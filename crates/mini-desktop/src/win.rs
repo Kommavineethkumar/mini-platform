@@ -123,9 +123,20 @@ pub fn downloads_dir() -> Option<PathBuf> {
 /// Open a link in the default browser. `url` must already be validated (http or https, no spaces). No shell
 /// and no command line are involved, so characters such as `&` and `"` stay part of the address.
 pub fn open_external(url: &str) -> Result<(), String> {
-    let target = HSTRING::from(url);
+    shell_open(&HSTRING::from(url))
+}
+
+/// Open a file (such as an app shortcut) with its default handler. `path` must already be validated.
+pub fn open_path(path: &std::path::Path) -> Result<(), String> {
+    // Canonical paths carry the `\\?\` prefix, which the shell does not reliably accept for drive paths.
+    let text = path.to_string_lossy();
+    let plain = text.strip_prefix(r"\\?\").filter(|rest| !rest.starts_with("UNC\\")).unwrap_or(&text);
+    shell_open(&HSTRING::from(plain))
+}
+
+fn shell_open(target: &HSTRING) -> Result<(), String> {
     // SAFETY: strings outlive the call; a result above 32 is success (the documented ShellExecute convention).
-    let r = unsafe { ShellExecuteW(None, windows::core::w!("open"), &target, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+    let r = unsafe { ShellExecuteW(None, windows::core::w!("open"), target, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
     if r.0 as isize > 32 {
         Ok(())
     } else {

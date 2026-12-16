@@ -78,6 +78,8 @@ export class Store {
   private answering = new Map<string, { inst: string; until: number }>();
   private answerTimer: unknown = null;
   private loadedWorkspace = "";
+  /** The workspace `doc` was read for. `load` clears `doc` in the same step it moves this on, so a doc on hand is always this workspace's. */
+  get docWorkspace(): string { return this.loadedWorkspace; }
   private pending = new Map<string, Doc>();
   private dedupeCache = new Map<string, { at: number; promise: Promise<unknown> }>();
   private lastResumeAt = -Infinity;
@@ -630,10 +632,10 @@ export class Store {
             return { runs: Array.isArray(out?.runs) ? (out.runs as BriefingRun[]) : [] };
           } catch (e) { return agentInstalled ? { runs: [], runsError: asDashError(e).message } : { runs: null }; }
         };
-        const [requests, agentRuns, bots, focus, due, recipes] = await Promise.all([
-          this.cachedRequests().catch(() => null), runs(), source("bots"), source("focus"), source("due"), source("recipes"),
+        const [requests, agentRuns, bots, focus, due, recipes, meetings] = await Promise.all([
+          this.cachedRequests().catch(() => null), runs(), source("bots"), source("focus"), source("due"), source("recipes"), source("meetings"),
         ]);
-        const input: BriefingInput = { requests, ...agentRuns, bots, focus, due, recipes };
+        const input: BriefingInput = { requests, ...agentRuns, bots, focus, due, recipes, meetings, now: this.now() };
         return input;
       }
       case "summary": {

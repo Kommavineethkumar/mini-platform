@@ -14,7 +14,9 @@
   --mt-bar-bg: linear-gradient(180deg, #ffffff, #f7f7f5);
   --mt-bar-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgba(0, 0, 0, .07), 0 12px 24px -10px rgba(0, 0, 0, .18), 0 30px 56px -24px rgba(0, 0, 0, .22);
   --mt-tray-shadow: inset 0 1px 2px rgba(0, 0, 0, .07), 0 0 0 1px rgba(0, 0, 0, .05), 0 12px 24px -12px rgba(0, 0, 0, .2);
-  --mt-well-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .05), inset 0 3px 7px rgba(0, 0, 0, .09);
+  /* A field's well: its edge ring (strengthened under Increase contrast, below), then the inner shade. */
+  --mt-well-edge: rgba(0, 0, 0, .05);
+  --mt-well-shadow: inset 0 0 0 1.5px var(--mt-well-edge), inset 0 3px 7px rgba(0, 0, 0, .09);
   --mt-rim: inset 0 1px 0 #fff, 0 0 0 1px rgba(0, 0, 0, .06);
   --mt-lift: 0 10px 20px -12px rgba(0, 0, 0, .2);
   --mt-sheet-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgba(0, 0, 0, .07), -16px 0 32px -16px rgba(0, 0, 0, .22);
@@ -46,12 +48,18 @@
   --mt-bar-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), inset 0 0 0 1px rgba(255, 255, 255, .035), 0 0 0 1px rgba(0, 0, 0, .45),
     0 14px 28px -10px rgba(0, 0, 0, .6), 0 34px 60px -24px rgba(0, 0, 0, .6);
   --mt-tray-shadow: inset 0 1px 0 rgba(255, 255, 255, .04), 0 0 0 1px rgba(0, 0, 0, .4), 0 14px 28px -12px rgba(0, 0, 0, .55);
-  --mt-well-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .075), inset 0 4px 10px rgba(0, 0, 0, .45);
+  --mt-well-edge: rgba(255, 255, 255, .075);
+  --mt-well-shadow: inset 0 0 0 1.5px var(--mt-well-edge), inset 0 4px 10px rgba(0, 0, 0, .45);
   --mt-rim: inset 0 1px 0 rgba(255, 255, 255, .08), inset 0 0 0 1px rgba(255, 255, 255, .035);
   --mt-lift: 0 10px 20px -12px rgba(0, 0, 0, .55);
   --mt-sheet-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(0, 0, 0, .5), -18px 0 36px -14px rgba(0, 0, 0, .7);
   --mt-scrim: rgba(0, 0, 0, .46);
 }
+/* Increase contrast (Appearance, or asked for by the system): a field's edge is a faint ring, so it takes the kit's strongest hairline, as
+   the kit's own fields do. After the light and dark blocks so it wins over both; --mt-well-shadow is declared on the same root, so it
+   picks this up. */
+:root[data-frame="sheet"][data-contrast="more"] { --mt-well-edge: var(--hair3); }
+@media (prefers-contrast: more) { :root[data-frame="sheet"]:not([data-contrast="more"]) { --mt-well-edge: var(--hair3); } }
 /* The bar docked to the top: the stage starts below it instead (the sheet's top, then the bar's 92px). The dock a person dragged is
    the one the sheet carries. */
 :root[data-frame="sheet"]:has(.mt-sheet[data-dock="top"]) { --frame-top: calc(var(--mt-top) + 92px); --frame-bottom: 0px; }
@@ -207,7 +215,7 @@
 :root[data-frame="sheet"] .mt-x svg { width: 15px; height: 15px; }
 :root[data-frame="sheet"] .mt-tile {
   display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: var(--frame-tile-radius); background: var(--field); box-shadow: inset 0 0 0 1px var(--x-hover);
-  color: var(--muted); font-family: var(--font-mono, ui-monospace, monospace); font-size: calc(9.5px * var(--text-scale, 1)); font-style: normal; font-weight: var(--fw-semibold); line-height: 1; letter-spacing: .02em;
+  color: var(--muted); font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--fs-micro); font-style: normal; font-weight: var(--fw-semibold); line-height: 1; letter-spacing: .02em;
 }
 :root[data-frame="sheet"] .mt-row[aria-current="true"] .mt-tile { background: var(--ground); }
 /* The state of a chat: an empty ring, a solid dot for a new reply, a turning dashed ring for work in progress. */

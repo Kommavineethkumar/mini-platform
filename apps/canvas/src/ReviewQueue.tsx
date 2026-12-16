@@ -25,6 +25,7 @@ export function ReviewQueue({ source, comments, resolving, replyNeedsAttention, 
   const pair = useMemo(() => ({}), [board, comments]);
   const [opened, setOpened] = useState<object>();
   const openNow = useRef<object>();
+  const section = useRef<HTMLElement>(null);
   const setOpen = (value: object | undefined) => { openNow.current = value; setOpened(value); };
   useLayoutEffect(() => {
     const close = () => setOpen(undefined);
@@ -33,7 +34,7 @@ export function ReviewQueue({ source, comments, resolving, replyNeedsAttention, 
       board.subscribe("status", status), comments.subscribe("status", status)];
     return () => { openNow.current = undefined; for (const off of offs) off(); };
   }, [board, comments]);
-  if (!source.current()) return null;
+  const current = source.current();
 
   const expanded = opened === pair;
   const openFrame = (id: ShapeId, trigger: EventTarget | null) => {
@@ -48,7 +49,7 @@ export function ReviewQueue({ source, comments, resolving, replyNeedsAttention, 
   const blocked = replyNeedsAttention();
   const frames = new Map<ShapeId, { name: string; open: number }>();
   let pending = 0, unavailable = 0;
-  if (expanded) for (const row of comments.entries()) {
+  if (current && expanded) for (const row of comments.entries()) {
     if (!isThreadId(row.id) || row.value.kind !== "thread") continue;
     if (!numbered(row) || resolving(row.id)) { pending++; continue; }
     if (row.value.resolved) continue;
@@ -56,8 +57,21 @@ export function ReviewQueue({ source, comments, resolving, replyNeedsAttention, 
     if (!frame || !numbered(frame) || frame.value.kind !== "frame" || !name) { unavailable++; continue; }
     frames.set(id, { name, open: (frames.get(id)?.open ?? 0) + 1 });
   }
-  return <section class="chat-note" aria-label="Review queue">
-    <Button size="sm" kind="ghost" class="flush" expanded={expanded}
+  // A peer can resolve the last thread or remove its frame while the row has keyboard focus.
+  const active = section.current?.ownerDocument.activeElement;
+  const activeRow = current && expanded && active && section.current?.contains(active)
+    ? active.closest<HTMLElement>("li[data-review-frame]") : null;
+  const frameKey = activeRow?.dataset.reviewFrame;
+  const retired = frameKey && ![...frames.keys()].some(id => id === frameKey) ? active : null;
+  useLayoutEffect(() => {
+    if (!retired || openNow.current !== pair || !source.current()) return;
+    const target = section.current?.querySelector<HTMLButtonElement>("button.review-queue-toggle");
+    const doc = target?.ownerDocument;
+    if (doc && (doc.activeElement === doc.body || doc.activeElement === retired)) target.focus({ preventScroll: true });
+  });
+  if (!current) return null;
+  return <section ref={section} class="chat-note" aria-label="Review queue">
+    <Button size="sm" kind="ghost" class="flush review-queue-toggle" expanded={expanded}
       onClick={() => { if (source.current()) setOpen(openNow.current === pair ? undefined : pair); }}>
       {expanded ? "Hide review queue" : "Review queue"}
     </Button>
@@ -65,7 +79,7 @@ export function ReviewQueue({ source, comments, resolving, replyNeedsAttention, 
       <p>Based on the board and comments currently visible in Mini.</p>
       {frames.size > 0 && blocked && <p role="status">Close the reply editor before switching frames from the review queue.</p>}
       {frames.size > 0 && <ul aria-label="Frames with open feedback">
-        {[...frames].map(([id, { name, open }]) => <li key={id}>
+        {[...frames].map(([id, { name, open }]) => <li key={id} data-review-frame={id}>
           <Button size="sm" kind="ghost" class="flush" disabled={blocked} label={`Open comments on ${name}, ${count(open, "open thread")}`}
             onClick={e => openFrame(id, e.currentTarget)}>{name}: {count(open, "open thread")}</Button>
         </li>)}

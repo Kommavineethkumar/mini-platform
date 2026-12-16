@@ -1,6 +1,6 @@
 // The memory actions' logic (remember, forget, recall, and reading the notes as files), kept apart from the worker so tests can run it on a fake store.
 import { ABOUT_KINDS, MEMORY_TYPES, SCOPE_KINDS, type About, type MemoryContext, type MemoryType, type SaveRequest, type ScopeKind, type Who } from "./types";
-import { MemoryEngine } from "./engine";
+import type { MemoryEngine } from "./engine";
 import { findFile, grepFiles, listFiles } from "./files";
 import { showCommit } from "./history";
 import { publicItem } from "./inject";

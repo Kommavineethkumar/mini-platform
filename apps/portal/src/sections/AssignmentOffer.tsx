@@ -4,6 +4,7 @@ import { mini } from "../host";
 import { getAccount, readAssignmentOfferReceipt, sendAssignmentOffer, type AssignmentOfferReceipt } from "../portal";
 
 type Pending = { nomineeId: string; requestId: string; reviewBinding: string };
+type Cleanup = { address: string; record: Pending; turn: number };
 type Props = { account: string; lead: string; order: string; workspace: string;
   proposal?: { nomineeId: string; name: string; binding: string } };
 
@@ -14,6 +15,9 @@ export function AssignmentOffer({ account, lead, order, workspace, proposal }: P
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending>();
   const [receipt, setReceipt] = useState<AssignmentOfferReceipt>();
+  const [cleanup, paintCleanup] = useState<Cleanup>();
+  const activeCleanup = useRef<Cleanup>();
+  const setCleanup = (next?: Cleanup) => { activeCleanup.current = next; paintCleanup(next); };
   const [error, setError] = useState("");
   const [failedMarkerRead, setFailedMarkerRead] = useState<number>();
   const [retryingMarker, setRetryingMarker] = useState(false);
@@ -44,6 +48,7 @@ export function AssignmentOffer({ account, lead, order, workspace, proposal }: P
     const turn = ++generation.current;
     setFailedMarkerRead(undefined);
     setRetryingMarker(retry);
+    setCleanup();
     setReady(false); setBusy(false); setPending(undefined); setReceipt(undefined); setError(""); attest("");
     if (!active()) return;
     try {
@@ -71,8 +76,35 @@ export function AssignmentOffer({ account, lead, order, workspace, proposal }: P
   const basis = proposal ? JSON.stringify([proposal.nomineeId, proposal.binding]) : "";
   useLayoutEffect(() => { attest(""); }, [basis]);
 
+  const clearConfirmedCheck = async (check: Cleanup) => {
+    const { address, record, turn } = check;
+    const stillCurrent = () => current(turn) && activeCleanup.current === check;
+    if (!stillCurrent()) return;
+    try {
+      const cleared = await exchange(address, record, undefined);
+      if (!stillCurrent()) return;
+      const newer = cleared ? undefined : await read(address);
+      if (!stillCurrent()) return;
+      if (newer?.requestId === record.requestId && newer.nomineeId === record.nomineeId && newer.reviewBinding === record.reviewBinding) {
+        setError("Portal confirmed the offer. Mini couldn’t clear this device’s check.");
+        return;
+      }
+      setCleanup(); setPending(newer);
+      setError(newer ? "Another saved check remains. Check it separately." : "");
+    } catch {
+      if (stillCurrent()) setError("Portal confirmed the offer. Mini couldn’t clear this device’s check.");
+    }
+  };
+  const retryCleanup = async (check: Cleanup) => {
+    if (!current(check.turn) || activeCleanup.current !== check || writing.current) return;
+    writing.current = true;
+    setBusy(true); setError("");
+    try { await clearConfirmedCheck(check); }
+    finally { writing.current = false; if (current(check.turn)) setBusy(false); }
+  };
+
   const action = async (send: boolean) => {
-    if (!active() || !ready || writing.current || (send && (!proposal || currentAttestation.current !== basis || pending || receipt)) || (!send && !pending)) return;
+    if (!active() || !ready || writing.current || activeCleanup.current || (send && (!proposal || currentAttestation.current !== basis || pending || receipt)) || (!send && !pending)) return;
     writing.current = true;
     const turn = generation.current;
     setBusy(true); setError("");
@@ -95,14 +127,9 @@ export function AssignmentOffer({ account, lead, order, workspace, proposal }: P
         : await readAssignmentOfferReceipt(account, order, lead, record);
       if (!current(turn)) return;
       if (!outcome) { setError("Portal has no receipt for this offer yet. The original request could still arrive."); return; }
-      const cleared = await exchange(address, record, undefined);
-      if (!current(turn)) return;
-      if (!cleared) {
-        const newer = await read(address);
-        if (current(turn)) { setPending(newer); setError("Another view changed the saved check. Review the current state."); }
-        return;
-      }
-      setPending(undefined); setReceipt(outcome); attest("");
+      const check = { address, record, turn };
+      setReceipt(outcome); setCleanup(check); attest("");
+      await clearConfirmedCheck(check);
     } catch {
       if (current(turn)) setError("Mini couldn’t confirm this offer. Check the saved receipt before sending again.");
     } finally {
@@ -116,7 +143,8 @@ export function AssignmentOffer({ account, lead, order, workspace, proposal }: P
     {error && <p role="alert">{error}</p>}
     {failedMarkerRead !== undefined && <Button size="sm" onClick={() => retryMarker(failedMarkerRead)}>Retry saved offer check</Button>}
     {retryingMarker && <p role="status">Checking the saved offer on this device…</p>}
-    {pending && <><p>There’s a saved check for this order. Checking won’t resend the offer.</p>
+    {cleanup && <Button size="sm" disabled={busy} onClick={() => void retryCleanup(cleanup)}>Retry local cleanup</Button>}
+    {pending && !cleanup && <><p>There’s a saved check for this order. Checking won’t resend the offer.</p>
       <Button size="sm" disabled={!ready || busy} onClick={() => void action(false)}>Check that the offer was sent</Button></>}
     {receipt && <p role="status">{receipt.state === "offered" ? "Offer saved. The order hasn’t moved."
       : `Portal recorded this offer as ${receipt.state}.`}</p>}

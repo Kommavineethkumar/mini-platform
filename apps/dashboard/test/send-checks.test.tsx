@@ -142,7 +142,7 @@ it("drops a delayed invitation navigation result after switching organisations",
 it("shows only the scoped saved Browser status before opening either app, and refreshes without opening", async () => {
   let status = "pending";
   const { cap } = await mounted({ read: () => ({ status, secret: "must-not-render" }) });
-  await vi.waitFor(() => expect(root.textContent).toContain("A saved Browser packet needs a send check."));
+  await vi.waitFor(() => expect(root.textContent).toContain("A saved Browser item needs a check before it is sent."));
   expect(cap.mock.calls).toEqual([
     ["shell.views", "readPacketCheck", { expectedContext: context }],
     ["shell.views", "readAgentCheck", { expectedContext: context }],
@@ -151,7 +151,7 @@ it("shows only the scoped saved Browser status before opening either app, and re
   expect(root.textContent).not.toContain("must-not-render");
   status = "clear";
   await click("Refresh check status");
-  await vi.waitFor(() => expect(root.textContent).toContain("No saved Browser packet needs a send check here."));
+  await vi.waitFor(() => expect(root.textContent).toContain("No saved Browser item needs a check here."));
   expect(cap.mock.calls.map(c => c[1])).toEqual(["readPacketCheck", "readAgentCheck", "readPlaybookCheck", "readPacketCheck", "readAgentCheck", "readPlaybookCheck"]);
 });
 
@@ -174,7 +174,7 @@ it("shows an older host as unsupported, not empty, and never falls back or polls
   await act(async () => shown(false));
   await act(async () => shown(true));
   expect(cap).toHaveBeenCalledTimes(3);
-  expect(root.textContent).not.toContain("No saved Browser packet needs");
+  expect(root.textContent).not.toContain("No saved Browser item needs");
   expect(button("Open Browser checks")).toBeDefined();
 });
 
@@ -191,8 +191,8 @@ it("can explicitly recheck an unsupported source after installing an update with
   expect(root.textContent).not.toContain("A saved playbook check is pending.");
   await click("Refresh check status");
   await vi.waitFor(() => expect(root.textContent).toContain("A saved playbook check is pending."));
-  expect(root.textContent).toContain("A saved Browser packet needs a send check.");
-  expect(root.textContent).toContain("An Agent plan needs a send check.");
+  expect(root.textContent).toContain("A saved Browser item needs a check before it is sent.");
+  expect(root.textContent).toContain("An Agent plan needs a check before it is sent.");
   expect(cap.mock.calls.map(call => call[1])).toEqual([
     "readPacketCheck", "readAgentCheck", "readPlaybookCheck",
     "readPacketCheck", "readAgentCheck", "readPlaybookCheck",
@@ -217,7 +217,7 @@ it("does not keep a delayed positive status when the project changes, or read wi
   await act(async () => { nav.context.project = "other-project"; changed(); });
   await vi.waitFor(() => expect(root.textContent).toContain("status is unavailable"));
   await act(async () => { resolveOld({ status: "pending" }); resolveOldAgent({ status: "pending" }); });
-  expect(root.textContent).not.toContain("needs a send check.");
+  expect(root.textContent).not.toContain("needs a check before it is sent.");
   expect(read).toHaveBeenCalledWith("shell.views", "readPacketCheck", { expectedContext: { ...context, project: "other-project" } });
   await act(async () => { nav.context.project = ""; changed(); });
   expect(read).toHaveBeenCalledTimes(2);
@@ -228,25 +228,25 @@ it("does not keep a delayed positive status when the project changes, or read wi
 it("refreshes a same-context sign-in notification without carrying the prior status forward", async () => {
   let status = "pending";
   const { changed, read } = await mounted({ read: () => ({ status }) });
-  await vi.waitFor(() => expect(root.textContent).toContain("A saved Browser packet needs a send check."));
+  await vi.waitFor(() => expect(root.textContent).toContain("A saved Browser item needs a check before it is sent."));
   status = "unknown";
   await act(async () => changed());
   await vi.waitFor(() => expect(root.textContent).toContain("No status yet"));
-  expect(root.textContent).not.toContain("A saved Browser packet needs a send check.");
+  expect(root.textContent).not.toContain("A saved Browser item needs a check before it is sent.");
   expect(read).toHaveBeenCalledTimes(2);
 });
 
 it("shows both pending statuses then leaves Agent pending when Browser is confirmed", async () => {
   let browserStatus = "pending";
   const { open, cap } = await mounted({ read: () => ({ status: browserStatus }), readAgent: () => ({ status: "pending" }) });
-  await vi.waitFor(() => expect(root.textContent).toContain("A saved Browser packet needs a send check."));
-  await vi.waitFor(() => expect(root.textContent).toContain("An Agent plan needs a send check."));
+  await vi.waitFor(() => expect(root.textContent).toContain("A saved Browser item needs a check before it is sent."));
+  await vi.waitFor(() => expect(root.textContent).toContain("An Agent plan needs a check before it is sent."));
   expect(open).not.toHaveBeenCalled();
 
   browserStatus = "clear";
   await click("Refresh check status");
-  await vi.waitFor(() => expect(root.textContent).toContain("No saved Browser packet needs a send check here."));
-  expect(root.textContent).toContain("An Agent plan needs a send check.");
+  await vi.waitFor(() => expect(root.textContent).toContain("No saved Browser item needs a check here."));
+  expect(root.textContent).toContain("An Agent plan needs a check before it is sent.");
   expect(cap.mock.calls.map(c => c[1])).toEqual(["readPacketCheck", "readAgentCheck", "readPlaybookCheck", "readPacketCheck", "readAgentCheck", "readPlaybookCheck"]);
 });
 
@@ -255,7 +255,7 @@ it("does not hide Browser status when the host cannot report Agent", async () =>
     read: () => ({ status: "pending" }), readAgent: () => Promise.reject({ code: "not_found" }),
   });
   await vi.waitFor(() => expect(root.textContent).toContain("This version of Mini can’t show Agent plan status"));
-  expect(root.textContent).toContain("A saved Browser packet needs a send check.");
+  expect(root.textContent).toContain("A saved Browser item needs a check before it is sent.");
   await act(async () => shown(false));
   await act(async () => shown(true));
   await vi.waitFor(() => expect(cap.mock.calls.map(c => c[1])).toEqual(["readPacketCheck", "readAgentCheck", "readPlaybookCheck", "readPacketCheck", "readPlaybookCheck"]));
@@ -289,7 +289,7 @@ it("an older host keeps the Playbook shortcut without hiding other saved check s
     readPlaybooks: () => Promise.reject({ code: "not_found" }),
   });
   await vi.waitFor(() => expect(root.textContent).toContain("This version of Mini can’t show saved playbook status here."));
-  expect(root.textContent).toContain("A saved Browser packet needs a send check.");
+  expect(root.textContent).toContain("A saved Browser item needs a check before it is sent.");
   expect(button("Open Playbook checks")).toBeDefined();
   expect(open).not.toHaveBeenCalled();
   await act(async () => { nav.context.project = ""; changed(); });
@@ -305,8 +305,8 @@ function need<T>(v: T | null | undefined, what: string): T {
 it("P168 distinguishes a private packet preparation from a send and discards a stale project reply", async () => {
   let status: unknown = { status: "preparation", packetTitle: "private title" };
   const { nav, open, changed } = await mounted({ read: () => status });
-  await vi.waitFor(() => expect(root.textContent).toContain("A saved Browser packet preparation needs a check."));
-  expect(root.textContent).not.toMatch(/private title|needs a send check/);
+  await vi.waitFor(() => expect(root.textContent).toContain("A saved Browser item preparation needs a check."));
+  expect(root.textContent).not.toMatch(/private title|needs a check before it is sent/);
   expect(open).not.toHaveBeenCalled();
   let reply!: (value: unknown) => void;
   status = new Promise(resolve => { reply = resolve; });
@@ -325,17 +325,17 @@ it("lets a stalled Browser status expire without hiding Agent or accepting an ol
     let send: unknown = new Promise(resolve => { stale = resolve; });
     const { cap, open } = await mounted({ read: () => send, readAgent: () => ({ status: "pending" }) });
     expect(root.textContent).toContain("Checking saved Browser status");
-    expect(root.textContent).toContain("An Agent plan needs a send check.");
+    expect(root.textContent).toContain("An Agent plan needs a check before it is sent.");
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
     expect(root.textContent).toContain("Browser status check timed out.");
-    expect(root.textContent).toContain("An Agent plan needs a send check.");
+    expect(root.textContent).toContain("An Agent plan needs a check before it is sent.");
     expect(need(button("Refresh check status"), "refresh button").disabled).toBe(false);
     await act(async () => stale({ status: "preparation" }));
     expect(root.textContent).not.toContain("preparation needs a check");
     expect(root.textContent).toContain("Browser status check timed out.");
     send = { status: "clear" };
     await click("Refresh check status");
-    expect(root.textContent).toContain("No saved Browser packet needs a send check here.");
+    expect(root.textContent).toContain("No saved Browser item needs a check here.");
     expect(open).not.toHaveBeenCalled();
     expect(cap.mock.calls.map(c => c[1])).toEqual([
       "readPacketCheck", "readAgentCheck", "readPlaybookCheck", "readPacketCheck", "readAgentCheck", "readPlaybookCheck",
@@ -343,4 +343,25 @@ it("lets a stalled Browser status expire without hiding Agent or accepting an ol
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("rests folded under one quiet line, and its buttons still work while folded", async () => {
+  const { open } = await mounted();
+  const head = need(root.querySelector<HTMLButtonElement>(".mini-disc-head"), "fold head");
+  expect(head.getAttribute("aria-expanded")).toBe("false");
+  expect(head.textContent).toContain("Checks before sending");
+  expect(root.querySelector("h2")).toBeNull();
+  open.mockResolvedValueOnce({ appId: "dev.mini.agent", viewId: "agent-send-checks" });
+  await click("Open Agent checks");
+  expect(open).toHaveBeenCalledTimes(1);
+  await act(async () => head.click());
+  expect(head.getAttribute("aria-expanded")).toBe("true");
+});
+
+it("opens itself and counts what waits when a check is pending", async () => {
+  await mounted({ read: () => ({ status: "pending" }) });
+  await vi.waitFor(() => expect(root.textContent).toContain("A saved Browser item needs a check before it is sent."));
+  const head = need(root.querySelector<HTMLButtonElement>(".mini-disc-head"), "fold head");
+  await vi.waitFor(() => expect(head.getAttribute("aria-expanded")).toBe("true"));
+  expect(head.textContent).toContain("Checks before sending · 1 waiting");
 });

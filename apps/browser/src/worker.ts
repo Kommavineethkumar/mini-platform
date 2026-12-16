@@ -2,11 +2,13 @@
 // Private tabs live in a different key and are never read here.
 import { addBookmark, addFolder, emptyBookmarks } from "./core/bookmarks";
 import { IMPORT_BATCHES_MAX, mergeBookmarkImport, parseBookmarkHtml, undoBookmarkImport, type ImportBatch } from "./core/bookmarkImport";
-import { searchHistory } from "./core/history";
+import { searchHistory, type HistoryWindow } from "./core/history";
 import { ABOUT_DEFAULT, ABOUT_MAX, LIST_DEFAULT, LIST_MAX, keptAboutPage, keptList, offsetOf } from "./core/kept";
 import { wakeEntries, type SidebarEntry } from "./core/sidebar";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { emptyTabs, tabsReducer } from "./core/tabs";
+import { EXPORT_CHARS_AGENT, EXPORT_CHARS_PERSON, tabsMarkdown } from "./core/tabsMarkdown";
+import { duplicateOf } from "./core/sameTabs";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 import { hostOf, normalizeWebUrl } from "./core/url";
 import { recentPagesWidget, tabsWidget } from "./widgets";
@@ -25,6 +27,30 @@ interface Ctx {
 
 const get = async <T>(ctx: Ctx, key: string): Promise<T | undefined> => (await ctx.cap("storage.kv", "get", { key }))?.value ?? undefined;
 const set = (ctx: Ctx, key: string, value: unknown) => ctx.cap("storage.kv", "set", { key, value });
+
+/** Export needs the whole shared tab list; old unsharded sessions need only their original read. */
+async function readExportTabs(ctx: Ctx): Promise<TabsState | undefined> {
+  const root = await get<TabsState & { shards?: number }>(ctx, KV.tabs);
+  const count = root?.shards ?? 0;
+  if (count === 0) return root;
+  const incomplete = () => new Error("Couldn’t read all saved tabs for export.");
+  // The Browser's session reader also bounds overflow reads to 32 shards.
+  if (!root || !Array.isArray(root.tabs) || !Number.isInteger(count) || count < 1 || count > 32) throw incomplete();
+  const shards = await Promise.all(Array.from({ length: count }, (_, i) =>
+    get<Pick<TabsState, "tabs">>(ctx, `${KV.tabs}.shard.${i + 1}`).catch(() => undefined)));
+  const tabs = root.tabs.slice();
+  const seen = new Set(tabs.map(t => t?.id));
+  for (const shard of shards) {
+    if (!Array.isArray(shard?.tabs) || !shard.tabs.length) throw incomplete();
+    for (const tab of shard.tabs) {
+      if (!tab || typeof tab.id !== "string" || !tab.id || seen.has(tab.id) || typeof tab.url !== "string" ||
+          typeof tab.private !== "boolean" || typeof tab.agent !== "boolean") throw incomplete();
+      seen.add(tab.id);
+      tabs.push(tab);
+    }
+  }
+  return { ...root, tabs };
+}
 
 async function updateSharedTabs<T>(ctx: Ctx, plan: (current: TabsState) => { state: TabsState; result: T }) {
   const write = tabWriter((cap, op, args) => ctx.cap(cap, op, args), (key, value) => set(ctx, key, value));
@@ -74,6 +100,20 @@ function keptLimit(v: unknown, fallback: number, max: number): number {
   return v;
 }
 
+/** The optional `since` / `until` of a history search: a time in epoch milliseconds, or not given. */
+function historyWindowOf(input: { since?: unknown; until?: unknown } | undefined): HistoryWindow {
+  const time = (name: "since" | "until"): number | undefined => {
+    const v = input?.[name];
+    if (v === undefined || v === null) return undefined;
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0) throw new InvalidInput(`${name} must be a time in milliseconds, such as 1700000000000.`);
+    return v;
+  };
+  const since = time("since");
+  const until = time("until");
+  if (since !== undefined && until !== undefined && since > until) throw new InvalidInput("since must not be later than until.");
+  return { since, until };
+}
+
 export default {
   async "browser.tabs.list.v1"(_input: unknown, ctx: Ctx) {
     const s = await get<TabsState>(ctx, KV.tabs);
@@ -88,8 +128,19 @@ export default {
   },
 
   /**
+   * The person's tabs and bookmarks as Markdown. Read-only. Private tabs, snoozed tabs and the agent's tabs are not in it. A
+   * bookmark made in a private tab, and the long budget, are only for the person, as in `browser.bookmarks.list.v1`.
+   */
+  async "browser.tabs.export.v1"(_input: unknown, ctx: Ctx) {
+    const person = seesPrivateBookmarks(ctx);
+    const [tabs, bookmarks] = await Promise.all([readExportTabs(ctx), get<BookmarksState>(ctx, KV.bookmarks)]);
+    return tabsMarkdown(tabs, bookmarks, { privateBookmarks: person, max: person ? EXPORT_CHARS_PERSON : EXPORT_CHARS_AGENT });
+  },
+
+  /**
    * The agent tidies the person's tabs. Without `groups` it only lists what it may plan with: for each open tab its id, title,
-   * host and group name, never the full address, so a path or query string with a token in it stays out of the model's hands.
+   * host and group name, and `duplicateOf` (the id of a tab already showing the same page, as "Close duplicate tabs" decides it),
+   * never the full address, so a path or query string with a token in it stays out of the model's hands.
    * With `groups` it files tabs into named groups (an existing group of that name is reused) and with `ungroup` takes tabs out.
    * Private tabs are not in storage the worker reads; pinned and snoozed tabs are left where they are.
    */
@@ -152,12 +203,14 @@ export default {
     });
     const names = new Map(state.groups.map((x) => [x.id, x.name]));
     const groupCounts = new Map<string, number>();
-    const tabs: { id: string; title: string; host: string; group: string | null; pinned: boolean; agent: boolean }[] = [];
+    const twins = duplicateOf(state.tabs, state.activeId);
+    const tabs: { id: string; title: string; host: string; group: string | null; pinned: boolean; agent: boolean; duplicateOf: string | null }[] = [];
     for (const t of state.tabs) {
       if (t.group) groupCounts.set(t.group, (groupCounts.get(t.group) ?? 0) + 1);
       if (!t.private && !t.snoozedUntil) {
         tabs.push({
           id: t.id, title: (t.title || hostOf(t.url)).slice(0, 120), host: hostOf(t.url), group: t.group ? names.get(t.group) ?? null : null, pinned: t.pinned, agent: t.agent,
+          duplicateOf: twins.get(t.id) ?? null,
         });
       }
     }
@@ -209,10 +262,11 @@ export default {
     return recentPagesWidget(history, bookmarks);
   },
 
-  async "browser.history.search.v1"(input: { q?: string; limit?: number } | undefined, ctx: Ctx) {
+  async "browser.history.search.v1"(input: { q?: string; limit?: number; since?: unknown; until?: unknown } | undefined, ctx: Ctx) {
     const limit = Math.min(200, Math.max(1, Math.floor(Number(input?.limit) || 25)));
+    const window = historyWindowOf(input);
     const list = (await get<HistoryEntry[]>(ctx, KV.history)) ?? [];
-    return { entries: searchHistory(list, String(input?.q ?? ""), limit) };
+    return { entries: searchHistory(list, String(input?.q ?? ""), limit, undefined, window) };
   },
 
   async "browser.bookmarks.list.v1"(_input: unknown, ctx: Ctx) {

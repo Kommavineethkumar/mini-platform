@@ -289,7 +289,7 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace, onInUs
             {editable && (
               <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                 <Button size="sm" onClick={() => { resetReview(); const row = newRow({ ...BLANK }); setRows(current => [...current, row]); }}>Add mapping</Button>
-                <Button size="sm" kind="primary" disabled={busy || !!error || JSON.stringify(mappings) === JSON.stringify(saved)} onClick={save}>Save mappings</Button>
+                <Button size="sm" disabled={busy || !!error || JSON.stringify(mappings) === JSON.stringify(saved)} onClick={save}>Save mappings</Button>
               </div>
             )}
             {error && rows.length > 0 && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
@@ -298,7 +298,7 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace, onInUs
                 <TextArea label="Provider snapshot" rows={5} mono value={text} onInput={(v) => { latestText.current = v; resetReview(); setText(v); }} hint="Paste the groups and member IDs your provider returned. Leave missing groups out. An empty list means the provider confirmed that group has no members. Preview changes nothing." />
                 <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                   <Button size="sm" disabled={busy} onClick={preview}>Preview</Button>
-                  <Button size="sm" kind="primary" disabled={busy || !journalReady || !!pending || !plan || !binding || plan.applied || noMappedGroups} onClick={apply}>Apply</Button>
+                  <Button size="sm" disabled={busy || !journalReady || !!pending || !plan || !binding || plan.applied || noMappedGroups} onClick={apply}>Apply</Button>
                 </div>
                 {plan && (
                   <Note>

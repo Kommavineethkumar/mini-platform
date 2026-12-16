@@ -55,10 +55,13 @@ import { dataLines, lastsWords, siteDetail, storedLines, storedSites, xrayOf, xr
 import { wv, type OriginsResult, type StoredResult } from "../webview";
 import { XrayLayers } from "./XrayLayers";
 import type { Layers } from "../core/xrayLayers";
-import { REPORT_BUTTON, REPORT_COPIED, REPORT_FAILED, REPORT_SAVE, REPORT_SAVE_FAILED, REPORT_SAVE_PRIVATE_TITLE, REPORT_SAVE_TITLE, REPORT_TITLE, reportFileName, reportSaved, xrayReport } from "../core/xrayReport";
+import { REPORT_BUTTON, REPORT_COPIED, REPORT_FAILED, REPORT_SAVE, REPORT_SAVE_FAILED, REPORT_SAVE_PRIVATE_TITLE, REPORT_SAVE_TITLE, REPORT_TITLE, agentFigureLine, agentFigureOf, reportFileName, reportSaved, xrayReport, type AgentFigure } from "../core/xrayReport";
+import { isUnsupported } from "../engines/model";
 import { copyText } from "../clipboard";
 import { saveText } from "../saveText";
 import { XrayThreads } from "./XrayThreads";
+import { useAgentStorage } from "./useAgentStorage";
+import { agentSiteOf } from "../core/agentStorageRows";
 import { signal } from "@preact/signals";
 import { keepXray, xrayKept } from "../xrayKeepState";
 import { stoppedLine, stoppedOf, stoppedTitle, type Stopped } from "../core/xrayStopped";
@@ -87,7 +90,7 @@ export const KEEP_SUB = "The outlines stay after this closes and come back on ea
 
 /** `address` is the tab's address and `loading` whether its page is still loading, both only so "What your cut changed"
  *  compares whole loads of the same page; neither is shown or kept beyond this tab's memory. */
-export function XraySection({ wvId, tabId, agentTab = false, address, loading = false }: { wvId: string; tabId?: string; agentTab?: boolean; address?: string; loading?: boolean }) {
+export function XraySection({ wvId, tabId, agentTab = false, address, loading = false, storageTab }: { wvId: string; tabId?: string; agentTab?: boolean; address?: string; loading?: boolean; storageTab: { url: string; private?: boolean } | null }) {
   const [x, setX] = useState<Xray | null>(null);
   const [raw, setRaw] = useState<OriginsResult | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -95,6 +98,11 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
   const [onPage, setOnPage] = useState(false);
   const [drawFailed, setDrawFailed] = useState(false);
   const [stored, setStored] = useState<StoredResult | "unsupported" | "failed" | null>(null);
+  // What agents saved for this page's site: counted here beside the engine's own figures. A private tab, or a page that is not
+  // on the web, has no site, so nothing is read for it and nothing about agent storage is shown or copied.
+  const agentSite = agentSiteOf(storageTab);
+  const agentRead = useAgentStorage(agentSite.kind === "site" ? agentSite.origin : undefined);
+  const agentFigure = agentFigureOf(agentSite.kind === "site", agentRead);
   const [layers, setLayers] = useState<Layers | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   // The request log as Scripts by layer read it, for which load, and whether the page was still loading then.
@@ -128,12 +136,12 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
         if (!live) return;
         // A failed read again takes the earlier load's figures away, so they are never shown as this load's.
         if (again) { setX(null); setRaw(null); setRefreshed(false); }
-        setFailed(e?.code === "unsupported" ? "This page's engine can't show this." : "Couldn't read this page's requests just now.");
+        setFailed(isUnsupported(e) ? "This page's engine can't show this." : "Couldn't read this page's requests just now.");
       },
     );
     wv.stored(wvId).then(
       (r) => { if (live) setStored(r); },
-      (e: { code?: string }) => { if (live) setStored(e?.code === "unsupported" ? "unsupported" : "failed"); },
+      (e: { code?: string }) => { if (live) setStored(isUnsupported(e) ? "unsupported" : "failed"); },
     );
     return () => { live = false; };
   }, [wvId, readNo]);
@@ -243,7 +251,7 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
   const shown = all ? owners : owners.slice(0, XRAY_FIRST);
   const grouped = ownersLine(owners);
   const cannotCut = cutUnsupported.value.has(wvId);
-  const reportAt = (now: Date) => xrayReport({ page, now, x, layers, cuts: { here, everywhere: cutAll, letThrough: allowed, paused: isPaused }, stops, stored: typeof stored === "string" ? null : stored, saved, watch: watch && delta ? { forMs: now.getTime() - watch.from, delta, seen, restarted: watch.from !== watch.started } : watched });
+  const reportAt = (now: Date) => xrayReport({ page, now, x, layers, cuts: { here, everywhere: cutAll, letThrough: allowed, paused: isPaused }, stops, stored: typeof stored === "string" ? null : stored, agentStorage: agentFigure, saved, watch: watch && delta ? { forMs: now.getTime() - watch.from, delta, seen, restarted: watch.from !== watch.started } : watched });
   const copyReport = async () => {
     setCopied((await copyText(reportAt(new Date()))) ? REPORT_COPIED : REPORT_FAILED);
   };
@@ -288,7 +296,7 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
       {cannotCut && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>This computer's engine can't cut sites yet.</div>}
       {page && <XrayAllCuts key={page} isPrivate={isPrivate} data={allCutsOf({ here: page, isPrivate, cuts: cuts.value, privateCuts: privateCuts.value, letThrough: letThrough.value, privateLetThrough: privateLetThrough.value, paused: paused.value, privatePaused: privatePaused.value, everywhere: everywhere.value, privateEverywhere: privateEverywhere.value, shownAbove: [...cutAll, ...allowed] })}
         actions={{ onCuts: (p, sites, on) => setCutsOn(p, sites, on, isPrivate), onLetThrough: (p, sites, on) => setLetThroughOn(p, sites, on, isPrivate), onLift: (site) => liftEverywhere(site, isPrivate) }} />}
-      <StoredPart stored={stored} />
+      <StoredPart stored={stored} agent={agentFigure} />
       {x && <div class="xray-report" style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)", flexWrap: "wrap", paddingTop: "var(--sp-1)" }}>
         <Button size="sm" kind="ghost" title={REPORT_TITLE} onClick={() => { void copyReport(); }}>{REPORT_BUTTON}</Button>
         <Button size="sm" kind="ghost" title={isPrivate ? REPORT_SAVE_PRIVATE_TITLE : REPORT_SAVE_TITLE} onClick={saveReport}>{REPORT_SAVE}</Button>
@@ -496,20 +504,24 @@ function CutPart({ page, stops, cut, everywhere, everywhereOutside, spared, letT
 }
 
 /** "Kept on this device": cookie counts per site and storage sizes, as the engine counted them just now. */
-function StoredPart({ stored }: { stored: StoredResult | "unsupported" | "failed" | null }) {
+function StoredPart({ stored, agent }: { stored: StoredResult | "unsupported" | "failed" | null; agent: AgentFigure | null }) {
   const [all, setAll] = useState(false);
-  if (stored === null) return null;
-  const lines = typeof stored === "string" ? [] : storedLines(stored);
-  const sites = typeof stored === "string" ? [] : storedSites(stored);
-  const data = typeof stored === "string" ? [] : dataLines(stored);
+  // Agent storage is not the engine's, so it is its own line: said where the engine cannot show its own figures, and while its read
+  // is still pending, as the copied report says it.
+  const agentLine = agentFigureLine(agent);
+  if (stored === null && !agentLine) return null;
+  const lines = stored === null || typeof stored === "string" ? [] : storedLines(stored);
+  const sites = stored === null || typeof stored === "string" ? [] : storedSites(stored);
+  const data = stored === null || typeof stored === "string" ? [] : dataLines(stored);
   const shown = all ? sites : sites.slice(0, XRAY_FIRST);
   return (
     <div class="xray-stored" style={{ paddingTop: "var(--sp-15)" }}>
       <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Kept on this device</div>
       {stored === "unsupported" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This page's engine can't show this.</div>}
       {stored === "failed" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Couldn't read what's kept just now.</div>}
-      {typeof stored !== "string" && !lines.length && !data.length && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing Mini can see</div>}
+      {stored !== null && typeof stored !== "string" && !lines.length && !data.length && !agentLine && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing Mini can see</div>}
       {lines.map((l) => <div key={l} style={{ fontSize: "var(--fs-sm)" }}>{l}</div>)}
+      {agentLine && <div class="xray-agent-storage" style={{ fontSize: "var(--fs-sm)" }}>{agentLine}</div>}
       {shown.length > 0 && (
         <ul class="xray-cookies" aria-label="Cookies by site" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
           {shown.map((s) => (
@@ -526,7 +538,7 @@ function StoredPart({ stored }: { stored: StoredResult | "unsupported" | "failed
           {data.map((l) => <li key={l} style={{ fontSize: "var(--fs-sm)" }}>{l}</li>)}
         </ul>
       )}
-      {typeof stored !== "string" && <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>Read from this device just now: counts only, never what they hold.</div>}
+      {stored !== null && typeof stored !== "string" && <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>Read from this device just now: counts only, never what they hold.</div>}
     </div>
   );
 }

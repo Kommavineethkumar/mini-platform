@@ -52,6 +52,7 @@ afterEach(async () => {
   if (oldUi) Object.defineProperty(mini, "ui", oldUi);
   vi.restoreAllMocks();
 });
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
 const byText = (t: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
 
 const showNoteRecipe = (recipe = TWO_STEP, installed = new Set([NOTES])) => act(() => render(
@@ -60,7 +61,7 @@ const showNoteRecipe = (recipe = TWO_STEP, installed = new Set([NOTES])) => act(
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const press = async (label: string) => act(async () => {
   const control = byText(label);
-  if (!control) throw new Error("Missing " + label);
+  if (!control) throw new Error(`Missing ${label}`);
   control.click();
   await settle();
 });
@@ -70,7 +71,8 @@ it("checks the exact required Notes action before any recipe step starts and ask
   const inventory = vi.mocked(mini.cap).mockResolvedValueOnce({ actions: [CREATE, noteAction("notes.update.v2", UPDATE.title)] })
     .mockResolvedValue({ actions: [CREATE, UPDATE] });
   await showNoteRecipe();
-  expect(root.textContent).toContain("Connected");
+  expect(byText("Get Notes")).toBeUndefined();
+  expect(document.querySelector('.rc-tile[title="Notes"]')).toBeTruthy();
   await press("Run");
   expect(inventory).not.toHaveBeenCalled();
   expect(run).not.toHaveBeenCalled();
@@ -115,8 +117,8 @@ it("does not consume a late action check after the recipe input changes", async 
   const held = new Promise<{ actions: typeof CREATE[] }>((resolve) => { finish = resolve; });
   const inventory = vi.mocked(mini.cap).mockReturnValueOnce(held).mockResolvedValue({ actions: [CREATE, UPDATE] });
   await showNoteRecipe({ ...TWO_STEP, steps: TWO_STEP.steps.map(({ ask: _ask, ...step }) => step) });
-  const field = root.querySelector<HTMLInputElement>("input")!;
-  const control = byText("Run")!;
+  const field = must(root.querySelector<HTMLInputElement>("input"));
+  const control = must(byText("Run"));
   await act(() => { control.click(); control.click(); });
   expect(run).not.toHaveBeenCalled();
   expect(inventory).toHaveBeenCalledTimes(1);
@@ -457,7 +459,7 @@ describe("reviewing a manual Recipe result for Team Board", () => {
     await press("Prepare Board update");
     expect(writeText).not.toHaveBeenCalled();
     await act(() => typeNote("A teammate can review the remaining item."));
-    const expected = "Manual Recipe check: " + words + " · Started: 2026-12-13T09:15:00.000Z · Note: A teammate can review the remaining item.";
+    const expected = `Manual Recipe check: ${words} · Started: 2026-12-13T09:15:00.000Z · Note: A teammate can review the remaining item.`;
     expect(root.querySelector('fieldset[aria-label="Board update preview"] pre')?.textContent).toBe(expected);
     await press("Copy update");
     expect(writeText).toHaveBeenCalledExactlyOnceWith(expected);
@@ -490,7 +492,7 @@ describe("reviewing a manual Recipe result for Team Board", () => {
     const client = (person: typeof sender): PortalClient => ({
       async request<T>(method: string, path: string, payload?: unknown): Promise<T> {
         if (method === "GET" && path === "/orgs/org/bots/members") return { bots: [] } as T;
-        const task = board.tasks.find(row => path === "/tasks/" + row.id + "/comments");
+        const task = board.tasks.find(row => path === `/tasks/${row.id}/comments`);
         if (!task) throw new Error("Unexpected Board fixture request");
         if (method === "GET") {
           reads.push({ taskId: task.id, actor: person.id });
@@ -499,14 +501,14 @@ describe("reviewing a manual Recipe result for Team Board", () => {
         if (method !== "POST" || person !== sender) throw new Error("Unexpected Board fixture write");
         const { body } = payload as { body: string };
         writes.push({ taskId: task.id, body, actor: person.id });
-        const comment: Comment = { id: "comment-" + writes.length, taskId: task.id, author: person, via: null, body, createdAt: BOARD_RUN_AT };
+        const comment: Comment = { id: `comment-${writes.length}`, taskId: task.id, author: person, via: null, body, createdAt: BOARD_RUN_AT };
         stored.set(task.id, [...stored.get(task.id) ?? [], comment]);
         return { comment } as T;
       },
     });
     const openExactCard = async (task: Task, person: typeof sender) => {
       const api = boardApi(client(person), BOARD_SCOPE);
-      await act(() => render(<TaskSheet key={person.id + ":" + task.id} task={task} data={board} meId={person.id} api={api}
+      await act(() => render(<TaskSheet key={`${person.id}:${task.id}`} task={task} data={board} meId={person.id} api={api}
         today="2026-12-13" agents={[]} onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root));
       await act(async () => { await settle(); });
     };
@@ -522,18 +524,18 @@ describe("reviewing a manual Recipe result for Team Board", () => {
     expect(writes).toEqual([]);
 
     await openExactCard(intended, sender);
-    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'));
     expect(input.type).toBe("text");
     // Model the person's paste through the actual single-line input's value sanitizer, not a direct POST.
     await act(() => {
-      input.value = copied!;
+      input.value = must(copied);
       input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }));
     });
     expect(input.value).toBe(reviewed);
     const exact = "Manual Recipe check: Partially completed · Started: 2026-12-13T09:15:00.000Z · Note: A teammate can review the remaining item. Leave the status unchanged.";
     expect(input.value).toBe(exact);
     expect(writes).toEqual([]);
-    const post = root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')!;
+    const post = must(root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]'));
     await act(async () => { post.click(); await settle(); });
     expect(writes).toEqual([{ taskId: intended.id, body: exact, actor: sender.id }]);
 
@@ -585,14 +587,14 @@ describe("reviewing a manual Recipe result for Team Board", () => {
     const run = await showAndRun();
     await press("Prepare Board update");
     await act(() => typeNote("Unsent draft"));
-    const firstCopy = byText("Copy update")!;
-    const cancel = byText("Cancel update")!;
+    const firstCopy = must(byText("Copy update"));
+    const cancel = must(byText("Cancel update"));
     await act(() => { cancel.click(); firstCopy.click(); });
     expect(writeText).not.toHaveBeenCalled();
     await press("Prepare Board update");
     expect(noteField().value).toBe("");
     await act(() => typeNote("Do not carry this across projects"));
-    const lastCopy = byText("Copy update")!;
+    const lastCopy = must(byText("Copy update"));
     await act(() => {
       changeContext({ ...BOARD_SCOPE, project: "test-account/other" });
       changeContext(BOARD_SCOPE);
@@ -626,8 +628,8 @@ describe("reviewing a manual Recipe result for Team Board", () => {
     const run = await showAndRun();
     await press("Prepare Board update");
     await act(() => typeNote("For the first result only"));
-    const oldCopy = byText("Copy update")!;
-    const nextRun = byText("Run")!;
+    const oldCopy = must(byText("Copy update"));
+    const nextRun = must(byText("Run"));
     run.mockResolvedValueOnce({ ...BOARD_RESULT, id: "next-result", at: BOARD_RUN_AT + 60_000, status: "ok" });
     await act(async () => { nextRun.click(); oldCopy.click(); await settle(); });
     expect(writeText).not.toHaveBeenCalled();
@@ -642,7 +644,7 @@ describe("reviewing a manual Recipe result for Team Board", () => {
     await showAndRun();
     await press("Prepare Board update");
     const field = noteField();
-    const oldCopy = byText("Copy update")!;
+    const oldCopy = must(byText("Copy update"));
     await act(() => {
       field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
       typeNote("Unfinished composition");

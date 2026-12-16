@@ -67,7 +67,7 @@ export const isDesktopShell = (): boolean | null => shellDesktop;
 
 /** Handshake with the shell (or set up the standalone preview). Safe to call repeatedly. */
 export function ready(): Promise<InitInfo> {
-  if (!top) return mini.ready().then((i) => { hostToken = i.token; if (typeof i.desktop === "boolean") shellDesktop = i.desktop; return i; });
+  if (!top) return mini.ready().then((i) => { hostToken = i.token; if (typeof i.desktop === "boolean") shellDesktop = i.desktop; tellEnginesTheme(i.theme); return i; });
   const dark = query.get("theme") ? query.get("theme") === "dark" : !!matchMedia?.("(prefers-color-scheme: dark)").matches;
   return mini.ready({
     standalone: {
@@ -78,6 +78,19 @@ export function ready(): Promise<InitInfo> {
     },
   });
 }
+
+/**
+ * Pages in the downloadable engines (Chromium, CEF) report `prefers-color-scheme` from Mini's theme, not the OS one, and
+ * new tabs start on Mini's ground colour instead of white. Sent once at `ready()` and again on every theme change; the
+ * host keeps the last value for pages opened later. Best effort: a host with no downloadable engine just declines it.
+ */
+let enginesTheme: string | null = null;
+function tellEnginesTheme(theme: unknown) {
+  if ((theme !== "light" && theme !== "dark") || theme === enginesTheme) return;
+  enginesTheme = theme;
+  void mini.cap("host.webview", "setAppearance", { scheme: theme }).catch(() => { enginesTheme = null; });
+}
+mini.on("theme", tellEnginesTheme);
 
 // ---------------------------------------------------------------- shell facts
 

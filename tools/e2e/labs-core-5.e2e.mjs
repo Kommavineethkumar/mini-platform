@@ -15,7 +15,7 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, openLabsTab, openSettingsTab, snap, startRealHost } from "./lib.mjs";
+import { check, done, openLabsTab, openLibrary, openSettingsTab, snap, startRealHost } from "./lib.mjs";
 
 const arg = (flag, fallback) => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : fallback; };
 const host = await startRealHost(resolve(arg("--binary", "target/debug/mini")));
@@ -93,7 +93,7 @@ const run = async (text, title) => {
 };
 const library = async () => {
   await settle();
-  await page.getByRole("button", { name: "Library", exact: true }).first().click();
+  await openLibrary(page);
   await page.getByRole("tab", { name: /^Installed/ }).or(page.getByRole("button", { name: /^Installed/ })).first().click();
   await wait(900);
 };

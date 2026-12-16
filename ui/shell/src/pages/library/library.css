@@ -87,7 +87,7 @@
 }
 .grow-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .grow-open:focus-visible { outline: none; }
-.grow-open:focus-visible::after { outline: var(--bw-strong) solid var(--accent); outline-offset: var(--bw-strong); }
+.grow-open:focus-visible::after { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); }
 .grow-tile[data-size="1"] .grow-name { font-weight: var(--fw-medium); }
 .grow-tile[data-size="2"] .grow-name { font-weight: var(--fw-semibold); }
 .grow-tile[data-size="3"] .grow-name { font-weight: var(--fw-semibold); font-size: var(--fs-lead); }
@@ -158,7 +158,7 @@
 }
 .st-shop:hover { border-color: var(--sel-strong); }
 .st-shop[aria-expanded="true"] { border-color: var(--accent); background: var(--sel); }
-.st-shop:focus-visible { outline: var(--bw-strong) solid var(--accent); outline-offset: var(--bw-strong); }
+.st-shop:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); }
 .st-aw {
   position: absolute; inset: 0 0 auto 0; height: var(--st-aw-height);
   border-radius: var(--r-md) var(--r-md) var(--r-2xl) var(--r-2xl) / var(--r-md) var(--r-md) var(--r-lg) var(--r-lg);
@@ -211,7 +211,7 @@
 .st-door-head { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
 .st-door-who { display: flex; flex-direction: column; gap: var(--sp-05); flex: 1; min-width: 0; }
 .st-door-name { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
-.st-door-name:focus-visible { outline: var(--bw-strong) solid var(--accent); outline-offset: var(--bw-strong); border-radius: var(--r-xs); }
+.st-door-name:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); border-radius: var(--r-xs); }
 .st-door-by, .st-door-where { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .st-door-sum { margin: 0; font-size: var(--fs-body); }
 .st-door-why { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--danger-wash); font-size: var(--fs-sm); }
@@ -269,9 +269,9 @@
 /* LIB-08: an update's progress, its failure with Retry, and the "updated" mark after it, on a Library card and an Updates row. */
 .upd-status { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; font-size: var(--fs-sm); }
 .upd-status[data-state="failed"] .upd-still { color: var(--muted); }
-.upd-retry { display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; cursor: pointer; font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-pill); background: var(--danger-wash); color: var(--danger-ink); }
+.upd-retry { display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; min-block-size: var(--hit-sm); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-pill); background: var(--danger-wash); color: var(--danger-ink); }
 .upd-retry:hover { box-shadow: inset 0 0 0 var(--bw) var(--danger-ink); }
-.upd-retry:disabled { opacity: var(--op-disabled); cursor: default; }
+.upd-retry:disabled { opacity: var(--op-disabled); }
 
 /* LIB-14: an add-on card's foot ("Adds to Editor") and the details' diagram of the host app with the parts the add-on fills. */
 .lib-adds { font-size: var(--fs-sm); color: var(--muted); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }

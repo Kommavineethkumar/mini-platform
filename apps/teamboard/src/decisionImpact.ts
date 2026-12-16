@@ -12,9 +12,9 @@ export function decisionImpactScope(c: Context, t: Task, actor: string): Decisio
   // Portal task rows carry their organization even though older/personal Board task types do not require it.
   const org = (t as Task & { orgId?: string }).orgId;
   if (!id(c?.account) || c.account === "acct_personal" || !id(org) || !id(actor) || !id(t.id) ||
-      !id(t.workspaceId) || !id(t.projectId) || c.workspace !== c.account + "/" + t.workspaceId ||
-      (c.org !== org && c.org !== c.account + "/" + org) ||
-      (c.project !== t.projectId && c.project !== c.account + "/" + t.projectId)) return;
+      !id(t.workspaceId) || !id(t.projectId) || c.workspace !== `${c.account}/${t.workspaceId}` ||
+      (c.org !== org && c.org !== `${c.account}/${org}`) ||
+      (c.project !== t.projectId && c.project !== `${c.account}/${t.projectId}`)) return;
   return { account: c.account, workspace: t.workspaceId, project: t.projectId, task: t.id,
     key: JSON.stringify([c.account, org, c.workspace, t.projectId, t.id, actor]) };
 }

@@ -4,8 +4,16 @@
 import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPlace, isGonePlace, isMorePlaces, isSpot, keepSpot, markMoved, markPlaceMoved, matchesPrimarySpot, rehome, restorePlace, settleHome, settleHomes, takeBackPlace, type PrimarySpotReview, type Spot } from "./place";
 import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
 import { historyTitle } from "./history";
+import { MAX_GROUP_NAME } from "./groupName";
 import { isFoundBy } from "./kinFound";
 import { isOpenedBy } from "./kinOpened";
+
+/** The item at a position the caller already knows is inside the list. A missing item is a broken assumption, so it throws instead of passing undefined along. */
+function nth<T>(list: readonly T[], i: number): T {
+  const v = list[i];
+  if (v === undefined) throw new Error(`tabs: no item at ${i}`);
+  return v;
+}
 
 export const emptyTabs = (): TabsState => ({ tabs: [], groups: [], activeId: null, rev: 0 });
 
@@ -65,7 +73,7 @@ function buildTabSummary(tabs: readonly Tab[]): TabSummary {
   let visibleNonPrivateCount = 0;
   let snoozed: Tab[] | null = null;
   for (let i = 0; i < tabs.length; i++) {
-    const t = tabs[i]!;
+    const t = nth(tabs, i);
     if (t.private) privateCount++;
     if (t.agent) agentCount++;
     if (t.peek) peekCount++;
@@ -158,7 +166,7 @@ function getIndexEntry(tabs: readonly Tab[]): TabIndex {
   const existing = idIndexCache.get(tabs);
   if (existing && (existing.owner === tabs || existing.shared)) return existing;
   const map = new Map<string, number>();
-  for (let i = 0; i < tabs.length; i++) map.set(tabs[i]!.id, i);
+  for (let i = 0; i < tabs.length; i++) map.set(nth(tabs, i).id, i);
   const entry: TabIndex = { map, owner: tabs, shared: false };
   idIndexCache.set(tabs, entry);
   return entry;
@@ -181,7 +189,7 @@ function setIndexHint(tabs: readonly Tab[], id: string | null, idx: number) {
  */
 export function findTabIndex(tabs: readonly Tab[], id: string | null | undefined): number {
   if (!id) return -1;
-  if (tabs === lastHintTabs && id === lastHintId && lastHintIdx >= 0 && lastHintIdx < tabs.length && tabs[lastHintIdx]!.id === id) {
+  if (tabs === lastHintTabs && id === lastHintId && lastHintIdx >= 0 && lastHintIdx < tabs.length && nth(tabs, lastHintIdx).id === id) {
     return lastHintIdx;
   }
   const cached = idIndexCache.get(tabs);
@@ -194,7 +202,7 @@ export function findTabIndex(tabs: readonly Tab[], id: string | null | undefined
     return idx === undefined ? -1 : idx;
   }
   if (tabs.length >= INDEX_THRESHOLD) seenLookup.add(tabs);
-  for (let i = 0; i < tabs.length; i++) if (tabs[i]!.id === id) return i;
+  for (let i = 0; i < tabs.length; i++) if (nth(tabs, i).id === id) return i;
   return -1;
 }
 
@@ -216,7 +224,7 @@ function shareIndex(src: readonly Tab[], out: readonly Tab[]) {
 
 /** Replace one tab in-place on a shallow copy, sharing the O(1) id-index map, summary, and delta in O(1). */
 function replaceTabAt(src: readonly Tab[], idx: number, nextTab: Tab): Tab[] {
-  const prevTab = src[idx]!;
+  const prevTab = nth(src, idx);
   const settledTab = settleHome(nextTab);
   const out = src.slice();
   out[idx] = settledTab;
@@ -240,8 +248,32 @@ export const isTabHome = (v: unknown): v is NonNullable<Tab["home"]> =>
   isObj(v) && str(v.url) && !!v.url && str(v.title) && (v.spot === undefined || isSpot(v.spot)) && (v.moved === undefined || v.moved === true)
   && (v.more === undefined || isMorePlaces(v.more)) && (v.gone === undefined || isGonePlace(v.gone));
 
+/** The longest name a person can give a tab, in characters. */
+export const MAX_TAB_NAME = 60;
+
+/** Invisible format characters (zero-width space, bidi marks and overrides, soft hyphen, BOM...) are dropped; joiners and emoji tags stay because emoji need them. */
+const HIDDEN_FORMAT = /(?!\u200c|\u200d|[\u{e0000}-\u{e007f}])\p{Cf}/gu;
+/** Control characters, white space and the blank "filler" letters (Hangul fillers, Braille blank) all read as a space. */
+const SPACE_LIKE = /[\p{Cc}\s\u115f\u1160\u3164\uffa0\u2800]+/gu;
+/** Anything that can be seen: not a joiner or an emoji tag on its own. */
+const VISIBLE = /(?!\u200c|\u200d|[\u{e0000}-\u{e007f}])[\s\S]/u;
+
+/**
+ * A name as it is kept: invisible format characters are removed, control characters, blank filler letters and runs of white
+ * space become one space, the ends are trimmed, and it is cut to MAX_TAB_NAME whole characters (never half of an emoji).
+ * Anything that is not text, or has nothing visible in it, gives "", which means no name.
+ */
+export function tabName(v: unknown): string {
+  if (!str(v)) return "";
+  const clean = v.replace(HIDDEN_FORMAT, "").replace(SPACE_LIKE, " ").trim();
+  if (!VISIBLE.test(clean)) return "";
+  const chars = Array.from(clean);
+  return chars.length > MAX_TAB_NAME ? chars.slice(0, MAX_TAB_NAME).join("").trim() : clean;
+}
+
 /** Optional tab fields, each kept only when it has its declared type: a wrong one could break the tab strip or the page. */
 const OPTIONAL: { [K in keyof Tab]?: (v: unknown) => boolean } = {
+  name: (v) => str(v) && v !== "" && tabName(v) === v,
   group: strOrNull, control: isControl, paused: bool, sleeping: bool, zoom: num, muted: bool, muteAsk: num, openedAt: num,
   parentId: strOrNull, openedBy: isOpenedBy, forkedFrom: (v) => str(v) && !!v, snoozedUntil: numOrNull, run: isRun, profile: str, engine: strOrNull, home: isTabHome, given: isGivenPlace,
 };
@@ -257,6 +289,8 @@ function restoreTab(raw: unknown): Tab | null {
   for (const [key, ok] of optionalFields) {
     if (raw[key] !== undefined && ok(raw[key])) (tab as unknown as Record<string, unknown>)[key] = raw[key];
   }
+  // A private or agent tab is never named, whatever the saved value says.
+  if (tab.name !== undefined && (tab.private || tab.agent)) delete tab.name;
   return tab;
 }
 
@@ -301,7 +335,7 @@ export function restoreTabs(raw: unknown, kind: "shared" | "private", rootGroupI
   }
   const validGroupIds = rootGroupIds ?? groupIds;
   for (let i = 0; i < tabs.length; i++) {
-    const t = tabs[i]!;
+    const t = nth(tabs, i);
     if (t.group != null && !validGroupIds.has(t.group)) t.group = null;
   }
   const activeId = str(raw.activeId) && seen.has(raw.activeId) ? raw.activeId : null;
@@ -318,12 +352,14 @@ export const sameSnooze = (tab: Tab | undefined, expected: SnoozeReview): boolea
   tab.url === expected.url && tab.profile === expected.profile && tab.openedAt === expected.openedAt;
 
 export type TabAction =
-  | { type: "open"; peek?: true; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; muted?: true; home?: Tab["home"]; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
+  | { type: "open"; peek?: true; top?: true; id: string; url: string; title?: string; name?: string; engine?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; muted?: true; home?: Tab["home"]; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
   | { type: "close"; id: string }
   | { type: "activate"; id: string; now: number }
   | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom" | "muted" | "muteAsk" | "engine" | "run" | "peek">> }
+  /** The person's own name for a tab (see `tabName` for how it is cleaned). An empty name removes it. Private and agent tabs are left alone. */
+  | { type: "rename"; id: string; name: string }
   /** With `now`, unpinning keeps the place a minute so it can be taken back (core/place.ts `givePlace`). */
-  | { type: "pin"; id: string; pinned: boolean; now?: number }
+  | { type: "pin"; id: string; pinned: boolean; now?: number; requireUngrouped?: true }
   /** Pins as places: make the page a pinned tab is on its place; with `now`, the old place is kept a minute for Undo. */
   | { type: "rehome"; id: string; now?: number }
   /** Pins as places: Undo of an unpin or a "Pin this page instead" that kept the place (`placeBack` only while it can). */
@@ -351,7 +387,7 @@ export type TabAction =
   | { type: "unsnooze"; id: string; now: number; expected?: SnoozeReview }
   | { type: "wakeDue"; now: number }
   /** Sidebar drag: `groupId` string = into that group (made when missing), null = out of any group, undefined = unchanged; `order` = index in the tab list. */
-  | { type: "moveTo"; id: string; groupId?: string | null; order?: number; now?: number }
+  | { type: "moveTo"; id: string; groupId?: string | null; order?: number; name?: string; now?: number }
   | { type: "closePrivate" }
   | { type: "openMany"; items: readonly { id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; sleeping?: boolean; now: number }[]; activateLast?: boolean }
   | { type: "replace"; state: TabsState };
@@ -371,7 +407,7 @@ let lastMruList: MruEntry[] = [];
 function buildMruTop(tabs: readonly Tab[], wantPrivate: boolean): MruEntry[] {
   const heap: MruEntry[] = [];
   for (let i = 0; i < tabs.length; i++) {
-    const t = tabs[i]!;
+    const t = nth(tabs, i);
     if (t.snoozedUntil || t.agent || t.private !== wantPrivate) continue;
     const la = t.lastActive;
     if (heap.length < MRU_CAP) {
@@ -380,13 +416,13 @@ function buildMruTop(tabs: readonly Tab[], wantPrivate: boolean): MruEntry[] {
       // Min-heap sift-up so heap[0] is always the smallest lastActive in the top-K set.
       while (pos > 0) {
         const parent = (pos - 1) >> 1;
-        if (heap[parent]!.tab.lastActive <= la) break;
-        const tmp = heap[parent]!;
-        heap[parent] = heap[pos]!;
+        if (nth(heap, parent).tab.lastActive <= la) break;
+        const tmp = nth(heap, parent);
+        heap[parent] = nth(heap, pos);
         heap[pos] = tmp;
         pos = parent;
       }
-    } else if (la > heap[0]!.tab.lastActive) {
+    } else if (la > nth(heap, 0).tab.lastActive) {
       heap[0] = { tab: t, idx: i };
       // Min-heap sift-down (at most log2(64) = 6 iterations).
       let pos = 0;
@@ -396,12 +432,12 @@ function buildMruTop(tabs: readonly Tab[], wantPrivate: boolean): MruEntry[] {
         if (left >= len) break;
         const right = left + 1;
         let smallest = left;
-        if (right < len && heap[right]!.tab.lastActive < heap[left]!.tab.lastActive) {
+        if (right < len && nth(heap, right).tab.lastActive < nth(heap, left).tab.lastActive) {
           smallest = right;
         }
-        if (heap[smallest]!.tab.lastActive >= la) break;
-        const tmp = heap[pos]!;
-        heap[pos] = heap[smallest]!;
+        if (nth(heap, smallest).tab.lastActive >= la) break;
+        const tmp = nth(heap, pos);
+        heap[pos] = nth(heap, smallest);
         heap[smallest] = tmp;
         pos = smallest;
       }
@@ -423,7 +459,7 @@ function neighbour(tabs: readonly Tab[], closing: Tab): string | null {
   if (tabs.length >= 64) {
     if (lastMruTabs === tabs && lastMruPrivate === closingPrivate && lastMruList.length > 0) {
       for (let i = 0; i < lastMruList.length; i++) {
-        const e = lastMruList[i]!;
+        const e = nth(lastMruList, i);
         if (e.tab.id !== closingId && !e.tab.snoozedUntil) {
           setIndexHint(tabs, e.tab.id, e.idx);
           return e.tab.id;
@@ -436,7 +472,7 @@ function neighbour(tabs: readonly Tab[], closing: Tab): string | null {
       lastMruPrivate = closingPrivate;
       lastMruList = top;
       for (let i = 0; i < top.length; i++) {
-        const e = top[i]!;
+        const e = nth(top, i);
         if (e.tab.id !== closingId) {
           setIndexHint(tabs, e.tab.id, e.idx);
           return e.tab.id;
@@ -452,7 +488,7 @@ function neighbour(tabs: readonly Tab[], closing: Tab): string | null {
   let bestAny: Tab | null = null;
   let bestAnyIdx = -1;
   for (let i = 0; i < tabs.length; i++) {
-    const t = tabs[i]!;
+    const t = nth(tabs, i);
     if (t.id === closingId || t.snoozedUntil) continue;
     if (!t.agent && t.private === closingPrivate) {
       if (!bestSame || t.lastActive > bestSame.lastActive) { bestSame = t; bestSameIdx = i; }
@@ -473,7 +509,7 @@ function pinnedFirst(tabs: readonly Tab[]): Tab[] {
   const pinned: Tab[] = [];
   const rest: Tab[] = [];
   for (let i = 0; i < tabs.length; i++) {
-    const t = tabs[i]!;
+    const t = nth(tabs, i);
     if (t.pinned) pinned.push(t);
     else rest.push(t);
   }
@@ -504,7 +540,7 @@ export function tabsReducer(s: TabsState, a: TabAction): TabsState {
   let updated: Tab[] | null = null;
   let stillHasGiven = false;
   for (let i = 0; i < src.length; i++) {
-    const t = src[i]!;
+    const t = nth(src, i);
     if (!t.given) continue;
     hasGiven = true;
     const n = dropStaleGiven(t, now);
@@ -525,6 +561,45 @@ export function tabsReducer(s: TabsState, a: TabAction): TabsState {
   return { ...settled, tabs: updated };
 }
 
+/**
+ * With "new tabs at the top" on, marks each open that names no place (no `after`, no `group`, not pinned, peek, agent or private)
+ * so it lands under the pinned tabs. Restored tabs, Duplicate, pop-ups and links all pass an explicit `group` or `after`, which is
+ * why they keep their place. The agent's `open` tool is a plain open, so it moves to the top too; that is intended. Returns the
+ * same array when off or when nothing qualifies, and never changes the actions it is given.
+ */
+export function topOpens(actions: TabAction[], on: boolean): TabAction[] {
+  const plain = (a: TabAction): boolean =>
+    a.type === "open" && !a.top && !a.after && a.group === undefined && !a.pinned && !a.peek && !a.agent && !a.private;
+  if (!on || !actions.some(plain)) return actions;
+  return actions.map((a): TabAction => (plain(a) && a.type === "open" ? { ...a, top: true } : a));
+}
+
+/**
+ * With "Open new tabs in the current group" on, places each open that names no place (the same plain open `topOpens` moves)
+ * after the last tab of the active tab's group, so the open's `after` makes it join that group. Several opens in one call
+ * follow each other in order. Only an ordinary group counts: nothing joins while a private or agent tab is active, or when
+ * the group's last tab is private. Applied before `topOpens`, so the group wins over "new tabs at the top". Returns the same
+ * array when off or when nothing qualifies, and never changes the actions it is given.
+ */
+export function groupOpens(actions: TabAction[], on: boolean, s: TabsState): TabAction[] {
+  const plain = (a: TabAction): boolean =>
+    a.type === "open" && !a.top && !a.after && a.group === undefined && !a.pinned && !a.peek && !a.agent && !a.private;
+  if (!on || !actions.some(plain)) return actions;
+  const active = s.activeId ? findTab(s.tabs, s.activeId) : undefined;
+  const group = active && !active.private && !active.agent ? active.group : null;
+  if (!group || !s.groups.some((g) => g.id === group)) return actions;
+  let last: Tab | undefined;
+  for (const t of s.tabs) if (t.group === group) last = t;
+  if (!last || last.private) return actions;
+  let after = last.id;
+  return actions.map((a): TabAction => {
+    if (!plain(a) || a.type !== "open") return a;
+    const placed: TabAction = { ...a, after };
+    after = a.id;
+    return placed;
+  });
+}
+
 function reduce(s: TabsState, a: TabAction): TabsState {
   switch (a.type) {
     case "replace":
@@ -536,8 +611,8 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       const seen = new Set<string>();
       const added: Tab[] = [];
       for (let i = 0; i < a.items.length; i++) {
-        const it = a.items[i]!;
-        if ((existing && existing.has(it.id)) || seen.has(it.id)) continue;
+        const it = nth(a.items, i);
+        if (existing?.has(it.id) || seen.has(it.id)) continue;
         seen.add(it.id);
         const tab: Tab = {
           id: it.id,
@@ -556,11 +631,11 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       }
       if (added.length === 0) return s;
       const tabs = new Array<Tab>(src.length + added.length);
-      for (let i = 0; i < src.length; i++) tabs[i] = src[i]!;
-      for (let i = 0; i < added.length; i++) tabs[src.length + i] = added[i]!;
+      for (let i = 0; i < src.length; i++) tabs[i] = nth(src, i);
+      for (let i = 0; i < added.length; i++) tabs[src.length + i] = nth(added, i);
       if (settledArrays.has(src) || src.length === 0) settledArrays.add(tabs);
       if (noGivenArrays.has(src) || src.length === 0) noGivenArrays.add(tabs);
-      const activeId = a.activateLast ? added[added.length - 1]!.id : s.activeId;
+      const activeId = a.activateLast ? nth(added, added.length - 1).id : s.activeId;
       return bump(s, { tabs, activeId });
     }
     case "open": {
@@ -586,7 +661,10 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       if (a.peek) rawTab.peek = true;
       if (a.parentId) rawTab.parentId = a.parentId;
       if (!isPriv && !isAgent) {
+        const name = a.name && tabName(a.name);
+        if (name) rawTab.name = name;
         if (a.muted === true) rawTab.muted = true;
+        if (a.engine) rawTab.engine = a.engine;
         if (isPinned && isTabHome(a.home)) rawTab.home = a.home;
         if (a.profile) rawTab.profile = a.profile;
         if (a.openedBy && isOpenedBy(a.openedBy)) rawTab.openedBy = { appId: a.openedBy.appId, id: a.openedBy.id };
@@ -596,11 +674,21 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       const at = a.after ? findTabIndex(s.tabs, a.after) : -1;
       const src = s.tabs;
       const tabs = src.slice();
+      // Where the new tab landed, so the index hint below never points at the wrong row.
+      let placed: number;
+      // "New tabs at the top": under the pinned tabs, and only for an ordinary tab opened with no place named.
+      const first = at < 0 && a.top && !tab.pinned && !tab.private && !tab.agent && !tab.peek ? tabs.findIndex((t) => !t.pinned) : -1;
       if (at >= 0) {
-        tab.group = tab.group ?? tabs[at]!.group ?? null;
+        tab.group = tab.group ?? nth(tabs, at).group ?? null;
         tabs.splice(at + 1, 0, tab);
+        placed = at + 1;
+      } else if (first >= 0) {
+        // A middle insert shifts every later index, so the id index is left to rebuild lazily (as for `after`).
+        tabs.splice(first, 0, tab);
+        placed = first;
       } else {
         tabs.push(tab);
+        placed = tabs.length - 1;
         // O(1) ownership transfer for sequential opens (10,000 tabs in O(N) instead of O(N²)):
         const entry = idIndexCache.get(src);
         if (entry && !entry.shared && entry.owner === src) {
@@ -615,18 +703,18 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       if (noGivenArrays.has(src)) noGivenArrays.add(tabs);
       propagateSummaryAppend(src, tabs, tab);
       const activate = a.activate ?? !a.agent;
-      if (activate) setIndexHint(tabs, a.id, at >= 0 ? at + 1 : tabs.length - 1);
+      if (activate) setIndexHint(tabs, a.id, placed);
       return bump(s, { tabs, activeId: activate ? a.id : s.activeId });
     }
     case "close": {
       const src = s.tabs;
       const idx = findTabIndex(src, a.id);
       if (idx < 0) return s;
-      const t = src[idx]!;
+      const t = nth(src, idx);
       const len = src.length;
       const tabs = new Array<Tab>(len - 1);
-      for (let i = 0; i < idx; i++) tabs[i] = src[i]!;
-      for (let i = idx + 1; i < len; i++) tabs[i - 1] = src[i]!;
+      for (let i = 0; i < idx; i++) tabs[i] = nth(src, i);
+      for (let i = idx + 1; i < len; i++) tabs[i - 1] = nth(src, i);
       if (idx === len - 1) {
         const entry = idIndexCache.get(src);
         if (entry && !entry.shared && entry.owner === src) {
@@ -639,7 +727,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       if (lastMruTabs === src && lastMruList.length > 0) {
         const nextMru: MruEntry[] = [];
         for (let i = 0; i < lastMruList.length; i++) {
-          const e = lastMruList[i]!;
+          const e = nth(lastMruList, i);
           if (e.idx === idx) continue;
           nextMru.push(e.idx > idx ? { tab: e.tab, idx: e.idx - 1 } : e);
         }
@@ -654,7 +742,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     case "activate": {
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0) return s;
-      const t = s.tabs[idx]!;
+      const t = nth(s.tabs, idx);
       const nextTab = { ...t, lastActive: a.now, sleeping: false, snoozedUntil: null };
       const tabs = replaceTabAt(s.tabs, idx, nextTab);
       setIndexHint(tabs, a.id, idx);
@@ -663,14 +751,14 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     case "touch": {
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0) return bump(s, {});
-      const t = s.tabs[idx]!;
+      const t = nth(s.tabs, idx);
       if (t.lastActive === a.now) return bump(s, {});
       return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...t, lastActive: a.now }) });
     }
     case "update": {
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0) return bump(s, {});
-      const t = s.tabs[idx]!;
+      const t = nth(s.tabs, idx);
       const title = a.patch.title === undefined ? undefined : historyTitle(a.patch.title);
       // Skip array cloning completely when every patched field already matches the tab.
       let changed = false;
@@ -687,10 +775,21 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       const patch = title === undefined ? p : { ...p, title };
       return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...t, ...patch }) });
     }
+    case "rename": {
+      const idx = findTabIndex(s.tabs, a.id);
+      const t = s.tabs[idx];
+      if (!t || t.private || t.agent) return s;
+      const name = tabName(a.name);
+      if (name === (t.name ?? "")) return s;
+      if (name) return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...t, name }) });
+      const { name: _removed, ...unnamed } = t;
+      return bump(s, { tabs: replaceTabAt(s.tabs, idx, unnamed) });
+    }
     case "pin": {
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0) return bump(s, { tabs: pinnedFirst(s.tabs) });
-      const t = s.tabs[idx]!;
+      const t = nth(s.tabs, idx);
+      if (a.pinned && a.requireUngrouped && t.group) return s;
       const give = (): Tab => {
         if (a.pinned) { if (!t.given) return t; const { given: _g, ...rest } = t; return rest; }
         return a.now != null && t.pinned ? givePlace(t, "unpinned", a.now) : t;
@@ -705,7 +804,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     case "rehome": {
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0) return s;
-      const t = s.tabs[idx]!;
+      const t = nth(s.tabs, idx);
       const moved = rehome(t);
       if (moved === t) return s;
       const kept = a.now != null && t.home && t.home.url !== moved.home?.url ? { ...moved, given: givePlace(t, "swapped", a.now).given } : moved;
@@ -714,7 +813,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     case "placeBack": {
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0) return s;
-      const t = s.tabs[idx]!;
+      const t = nth(s.tabs, idx);
       const back = takeBackPlace(t, a.now);
       if (back === t) return s;
       const copy = s.tabs.slice();
@@ -726,7 +825,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     case "placeSpot": case "placeMoved": case "placeAdd": case "placeForget": case "placeRestore": {
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0) return s;
-      const t = s.tabs[idx]!;
+      const t = nth(s.tabs, idx);
       if (a.type === "placeMoved" && a.expectedSpot && !matchesPrimarySpot(t, a.expectedSpot)) return s;
       const next = a.type === "placeMoved" ? (a.placeId ? markPlaceMoved(t, a.placeId, a.moved) : markMoved(t, a.moved))
         : a.type === "placeAdd" ? addPlace(t, a.placeId, a.spot)
@@ -739,16 +838,16 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       if (a.group && !s.groups.some((g) => g.id === a.group)) return s;
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0) return bump(s, {});
-      const t = s.tabs[idx]!;
+      const t = nth(s.tabs, idx);
       return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...t, group: a.group, pinned: a.group ? false : t.pinned }) });
     }
     case "createGroup": {
       if (a.ifMissing && s.groups.some(g => g.id === a.id)) return s;
-      const g: Group = { id: a.id, name: a.name.trim() || "Group", color: a.color ?? GROUP_COLORS[s.groups.length % GROUP_COLORS.length]!, collapsed: false };
+      const g: Group = { id: a.id, name: a.name.trim() || "Group", color: a.color ?? nth(GROUP_COLORS, s.groups.length % GROUP_COLORS.length), collapsed: false };
       let tabs = s.tabs;
       if (a.tabId) {
         const idx = findTabIndex(s.tabs, a.tabId);
-        if (idx >= 0) tabs = replaceTabAt(s.tabs, idx, { ...s.tabs[idx]!, group: g.id, pinned: false });
+        if (idx >= 0) tabs = replaceTabAt(s.tabs, idx, { ...nth(s.tabs, idx), group: g.id, pinned: false });
       }
       return bump(s, { groups: [...s.groups, g], tabs });
     }
@@ -761,11 +860,11 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     case "move": {
       const from = findTabIndex(s.tabs, a.id);
       if (from < 0 || a.id === a.beforeId) return s;
-      const t = s.tabs[from]!;
+      const t = nth(s.tabs, from);
       const rest = s.tabs.slice();
       rest.splice(from, 1);
       const idx = a.beforeId ? rest.findIndex((x) => x.id === a.beforeId) : -1;
-      const target = idx >= 0 ? rest[idx]! : null;
+      const target = idx >= 0 ? nth(rest, idx) : null;
       const moved: Tab = settleHome(target ? { ...t, group: target.group ?? null, pinned: target.pinned } : t);
       if (idx >= 0) rest.splice(idx, 0, moved); else rest.push(moved);
       if (settledArrays.has(s.tabs)) settledArrays.add(rest);
@@ -775,34 +874,34 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     case "sleep": {
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0) return s;
-      const t = s.tabs[idx]!;
+      const t = nth(s.tabs, idx);
       if (t.id === s.activeId || t.sleeping) return s;
       return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...t, sleeping: true }) });
     }
     case "wake": {
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0) return bump(s, {});
-      const t = s.tabs[idx]!;
+      const t = nth(s.tabs, idx);
       if (t.sleeping === false) return bump(s, {});
       return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...t, sleeping: false }) });
     }
     case "control": {
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0) return bump(s, {});
-      const t = s.tabs[idx]!;
+      const t = nth(s.tabs, idx);
       if (!t.agent) return bump(s, {});
       return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...t, control: a.control, paused: a.control === "person" && a.paused ? true : undefined }) });
     }
     case "release": {
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0) return bump(s, {});
-      const t = s.tabs[idx]!;
+      const t = nth(s.tabs, idx);
       return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...t, agent: false, control: undefined, paused: undefined }) });
     }
     case "snooze": {
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0 || !(a.until > a.now)) return s;
-      const t = s.tabs[idx]!;
+      const t = nth(s.tabs, idx);
       const tabs = replaceTabAt(s.tabs, idx, { ...t, snoozedUntil: a.until, sleeping: false });
       const activeId = s.activeId === a.id ? neighbour(tabs, t) : s.activeId;
       return bump(s, { tabs, activeId });
@@ -810,7 +909,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     case "unsnooze": {
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0) return s;
-      const tab = s.tabs[idx]!;
+      const tab = nth(s.tabs, idx);
       if (!tab.snoozedUntil || (a.expected && !sameSnooze(tab, a.expected))) return s;
       return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...tab, snoozedUntil: null, lastActive: a.now }) });
     }
@@ -818,7 +917,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       if (summaryCache.get(s.tabs)?.snoozedCount === 0) return s;
       let next: Tab[] | null = null;
       for (let i = 0; i < s.tabs.length; i++) {
-        const x = s.tabs[i]!;
+        const x = nth(s.tabs, i);
         if (x.snoozedUntil && x.snoozedUntil <= a.now) {
           if (!next) next = s.tabs.slice();
           next[i] = { ...x, snoozedUntil: null, lastActive: a.now };
@@ -833,14 +932,14 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     case "moveTo": {
       const from = findTabIndex(s.tabs, a.id);
       if (from < 0) return s;
-      const t = s.tabs[from]!;
+      const t = nth(s.tabs, from);
       if (t.private && a.groupId) return s;
       let groups = s.groups;
       let moved: Tab = t;
       if (a.groupId !== undefined) {
         if (a.groupId === null) moved = { ...t, group: null };
         else {
-          if (!groups.some((g) => g.id === a.groupId)) groups = [...groups, { id: a.groupId, name: "Group", color: GROUP_COLORS[groups.length % GROUP_COLORS.length]!, collapsed: false }];
+          if (!groups.some((g) => g.id === a.groupId)) groups = [...groups, { id: a.groupId, name: a.name?.trim().slice(0, MAX_GROUP_NAME).trimEnd() || "Group", color: nth(GROUP_COLORS, groups.length % GROUP_COLORS.length), collapsed: false }];
           moved = { ...t, group: a.groupId, pinned: false };
         }
       }
@@ -852,7 +951,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       if (typeof a.order !== "number" && a.groupId) {
         let last = -1;
         for (let i = rest.length - 1; i >= 0; i--) {
-          if (rest[i]!.group === a.groupId) { last = i; break; }
+          if (nth(rest, i).group === a.groupId) { last = i; break; }
         }
         at = last >= 0 ? last + 1 : rest.length;
       }
@@ -880,7 +979,7 @@ export function tabsToSleep(s: TabsState, now: number, minutes: number): string[
   const src = s.tabs;
   const activeId = s.activeId;
   for (let i = 0; i < src.length; i++) {
-    const t = src[i]!;
+    const t = nth(src, i);
     if (t.id !== activeId && !t.sleeping && !t.snoozedUntil && !t.agent && now - t.lastActive >= limit) {
       out.push(t.id);
     }
@@ -896,13 +995,13 @@ export function sections(s: TabsState) {
   const grouped = new Array<{ group: Group; tabs: Tab[] }>(s.groups.length);
   const byGroup = new Map<string, Tab[]>();
   for (let i = 0; i < s.groups.length; i++) {
-    const g = s.groups[i]!;
+    const g = nth(s.groups, i);
     const list: Tab[] = [];
     grouped[i] = { group: g, tabs: list };
     byGroup.set(g.id, list);
   }
   for (let i = 0; i < s.tabs.length; i++) {
-    const t = s.tabs[i]!;
+    const t = nth(s.tabs, i);
     if (t.snoozedUntil) continue;
     if (t.private) { priv.push(t); continue; }
     if (t.pinned) { pinned.push(t); continue; }
@@ -930,7 +1029,7 @@ export const splitPrivate = (s: TabsState) => {
   let sharedActive: string | null = null;
   const activeId = s.activeId;
   for (let i = 0; i < s.tabs.length; i++) {
-    const t = s.tabs[i]!;
+    const t = nth(s.tabs, i);
     if (t.peek) continue;
     if (t.private) priv.push(t);
     else {

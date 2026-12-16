@@ -118,8 +118,15 @@ describe("Policies editor with the lab on", () => {
     await vi.waitFor(() => expect(panel()).toBeTruthy());
     await flush();
     await vi.waitFor(() => expect(toggle("Read mode")?.disabled).toBe(false));
+    // One quiet status line instead of three pills: what is in force, then what is pending.
+    const status = () => root.querySelector('[role="status"]')?.textContent ?? "";
+    expect(status()).toContain("Published v2");
+    const bar = root.querySelector('[role="status"]')?.parentElement;
+    expect(bar?.querySelectorAll(".pill").length).toBe(0);
+    expect([...(bar?.querySelectorAll("button.primary") ?? [])].map((b) => b.textContent?.trim())).toEqual(["Publish…"]);
     await act(() => toggle("Read mode")?.click());
-    const save = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Save draft");
+    expect(status()).toContain("Unsaved edits");
+    const save =[...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Save draft");
     if (!save || save.disabled) throw new Error("Missing enabled draft save");
     await act(async () => { toggle("Full mode")?.click(); save.click(); save.click(); });
     await flush();

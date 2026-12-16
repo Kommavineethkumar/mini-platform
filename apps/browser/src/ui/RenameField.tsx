@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 
-export type RenameResult = "unconfirmed" | "duplicate-folder" | void;
+export type RenameResult = "unconfirmed" | "duplicate-folder" | undefined;
 
 export function RenameField(props: { value: string; label: string; opener: HTMLButtonElement; onSave: (name: string) => Promise<RenameResult>; onCancel: () => void }) {
   const input = useRef<HTMLInputElement>(null);

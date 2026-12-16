@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Address, ChatMessage, Conversation, MailItem, Message } from "@mini/types";
 import type { Session } from "./session";
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
 type Listener = (e: any) => void;
 const world = vi.hoisted(() => ({
@@ -24,6 +25,7 @@ const world = vi.hoisted(() => ({
   linkHistoryGate: null as Promise<void> | null,
   linkHistoryFailure: false,
   listError: null as null | Error,
+  mailError: null as null | Error,
   blockedList: null as Promise<void> | null,
   previewGate: null as Promise<void> | null,
   readMark: null as (() => Promise<void>) | null,
@@ -100,7 +102,7 @@ vi.mock("./host", async (orig) => {
       };
     },
     mail: {
-      async inbox() { call("inbox"); return world.convs.filter((c) => c.kind === "mail"); },
+      async inbox() { call("inbox"); if (world.mailError) throw world.mailError; return world.convs.filter((c) => c.kind === "mail"); },
       async send(m: any) {
         call("mail.send", m);
         const c = await messages.create({ kind: "mail", title: m.subject, members: m.to });
@@ -147,7 +149,7 @@ function reset() {
 }
 
 const root = document.createElement("div");
-beforeEach(() => { reset(); document.body.append(root); });
+beforeEach(() => { reset(); world.mailError = null; document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); root.remove(); document.body.innerHTML = ""; });
 
 function session(params: Record<string, string> = {}, role = "member"): Session {
@@ -201,7 +203,7 @@ describe("the list", () => {
     await act(async () => button(/^Mail$/).click());
     expect(rows().map((b) => b.querySelector(".msg-row-title")?.textContent)).toEqual(["Launch notes"]);
     await act(async () => button(/^All$/).click());
-    const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const search = must(root.querySelector<HTMLInputElement>('input[type="search"]'), "search box");
     await type(search, "other.example");
     expect(rows().map((b) => b.querySelector(".msg-row-title")?.textContent)).toEqual(["Launch notes"]);
     await type(search, "cal");
@@ -249,7 +251,7 @@ describe("the list", () => {
     await mount();
     if (initial === "empty") expect(root.textContent).toContain("No conversations yet");
     else if (initial === "filtered") {
-      await type(root.querySelector<HTMLInputElement>('input[type="search"]')!, "Current");
+      await type(must(root.querySelector<HTMLInputElement>('input[type="search"]'), "search box"), "Current");
       expect(root.textContent).toContain("Nothing matches");
     } else expect(rowFor(/^Channel: Previous workspace chat/)).toBeTruthy();
     world.listError = new Error("Fixture conversation refresh failed");
@@ -282,6 +284,23 @@ describe("the list", () => {
       expect(world.handles).toEqual([]);
       expect(world.calls.every(([kind]) => kind === "conversations" || kind === "inbox")).toBe(true);
     } finally { release(); }
+  });
+
+  it("keeps conversations usable while a failed mail preview awaits Retry", async () => {
+    world.convs = world.convs.map(row => ({ ...row, head: 0 }));
+    world.mailError = new Error("Fixture inbox outage");
+    await mount();
+    expect(rowFor(/^Channel: /)).toBeDefined();
+    expect(rowFor(/^Mail: Launch notes/)).toBeDefined();
+    expect(rowFor(/^Mail: Launch notes.*Draft attached/)).toBeUndefined();
+    const retry = button(/^Retry mail previews$/);
+    expect(retry, "A partial mail failure should offer its own read-only retry").toBeDefined();
+    expect(root.textContent).toContain("You can still open your conversations.");
+    world.mailError = null;
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(rowFor(/^Mail: Launch notes.*Draft attached/)).toBeDefined());
+    expect(button(/^Retry mail previews$/)).toBeUndefined();
+    expect(world.calls).toEqual([["conversations"], ["inbox"], ["conversations"], ["inbox"]]);
   });
 
   it("keeps a single pending message preview across an unrelated list refresh", async () => {
@@ -346,13 +365,13 @@ describe("a thread", () => {
     expect(world.calls).toContainEqual(["history", "c1", undefined, 50]);
     expect(items()).toHaveLength(51);
     expect(items()[0]).toBe("message 11");
-    const bot = [...root.querySelectorAll(".msg-item")].find((e) => e.textContent?.includes("Summary ready"))!;
+    const bot = must([...root.querySelectorAll(".msg-item")].find((e) => e.textContent?.includes("Summary ready")), "bot message");
     expect(bot.querySelector(".msg-who")?.textContent).toBe("scout (Bea Lund's bot)");
     expect(bot.querySelector(".msg-via")?.textContent).toBe("via scout");
-    const mention = [...root.querySelectorAll(".msg-item")].find((e) => e.textContent?.includes("can you look"))!;
+    const mention = must([...root.querySelectorAll(".msg-item")].find((e) => e.textContent?.includes("can you look")), "mention message");
     expect(mention.querySelector(".msg-mention[data-me]")?.textContent).toBe("@Amy");
     expect(mention.querySelector("button.msg-mention")?.getAttribute("aria-label")).toBe("@Cal: message Cal");
-    const pending = root.querySelector(".msg-item[data-pending]")!;
+    const pending = must(root.querySelector(".msg-item[data-pending]"), "pending message");
     expect(pending.textContent).toContain("queued hello");
     expect(pending.textContent).toContain("Waiting to send");
     expect(world.calls).toContainEqual(["markRead", "c1", { seq: 60 }]);
@@ -476,6 +495,39 @@ describe("a thread", () => {
     expect(button(/^Show earlier messages$/)).toBeUndefined();
   });
 
+  it.each([true, false])("preserves the current history scroll after a prepend (newer scroll: %s)", async newerScroll => {
+    await mount();
+    await open(/^Channel: design/);
+    const log = root.querySelector<HTMLElement>('[role="log"]');
+    if (!log) throw new Error("Missing conversation log");
+    let height = 1_000;
+    Object.defineProperties(log, {
+      scrollHeight: { configurable: true, get: () => height },
+      clientHeight: { configurable: true, value: 200 },
+    });
+    log.scrollTop = 300;
+    await act(() => { log.dispatchEvent(new Event("scroll")); });
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation(callback => frames.push(callback));
+    try {
+      const before = world.calls.length;
+      await act(() => { button(/^Show earlier messages$/).click(); });
+      await settle();
+      expect(items()[0]).toBe("message 1");
+      expect(frames).toHaveLength(1);
+      expect(world.calls.slice(before)).toEqual([["history", "c1", 0, 10]]);
+      height = 1_200;
+      if (newerScroll) {
+        log.scrollTop = 410;
+        await act(() => { log.dispatchEvent(new Event("scroll")); });
+      }
+      await act(() => { frames[0]!(0); });
+      expect(log.scrollTop, newerScroll ? "Do not overwrite a newer message scroll" : "Preserve the original prepend anchor").toBe(newerScroll ? 410 : 500);
+    } finally {
+      raf.mockRestore();
+    }
+  });
+
   it("pauses automatic older history reads after a failed page and offers one exact retry", async () => {
     world.linkHistoryFailure = true;
     await mount();
@@ -503,7 +555,7 @@ describe("a thread", () => {
   it("shows the portal's notice as its own line, never as a person, and a remote sender's host", async () => {
     await mount();
     await open(/^Mail: Launch notes/);
-    const note = root.querySelector('.msg-notice[role="note"]')!;
+    const note = must(root.querySelector('.msg-notice[role="note"]'), "notice");
     expect(note.textContent).toContain("Portal");
     expect(note.textContent).toContain("Not delivered to user:zed@other.example (their organization does not accept mail from yours).");
     expect([...root.querySelectorAll(".msg-who")].map((e) => e.textContent)).toEqual(["You", "zed@other.example"]);
@@ -529,7 +581,7 @@ describe("a thread", () => {
   it("adds a message that arrives live", async () => {
     await mount();
     await open(/^Direct message: Bea Lund/);
-    const h = world.handles.filter((x) => x.id === "c2" && !x.closed).at(-1)!;
+    const h = must(world.handles.filter((x) => x.id === "c2" && !x.closed).at(-1), "live handle");
     await act(async () => h.emit(stored("c2", 2, { body: "Are you there?" })));
     expect(items()).toEqual(["Lunch?", "Are you there?"]);
     expect(world.calls).toContainEqual(["markRead", "c2", { seq: 2 }]);
@@ -540,7 +592,7 @@ describe("the composer", () => {
   it("suggests people after @, sends mentions by address on Enter, and keeps Shift+Enter for a new line", async () => {
     await mount();
     await open(/^Direct message: Bea Lund/);
-    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    const box = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'), "message box");
     await type(box, "ping @c");
     const options = [...root.querySelectorAll('[role="listbox"] [role="option"]')].map((o) => o.textContent);
     expect(options).toEqual(["Cal cal@acme.test"]);
@@ -561,9 +613,9 @@ describe("the composer", () => {
     const inMail = field === "Subject";
     await mount();
     await open(inMail ? /^Mail: Launch notes/ : /^Direct message: Bea Lund/);
-    const body = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    const body = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'), "message box");
     await type(body, "A finished earlier draft");
-    const input = inMail ? root.querySelector<HTMLInputElement>('input[aria-label="Subject"]')! : body;
+    const input = inMail ? must(root.querySelector<HTMLInputElement>('input[aria-label="Subject"]'), "subject box") : body;
     if (inMail) await type(input, "Earlier subject");
     const send = button(/^Send$/);
     await act(() => {
@@ -591,7 +643,7 @@ describe("the composer", () => {
   it.each(["earlier option","fresh Enter"] as const)("keeps the exact existing thread draft through a same-turn mention event (%s)", async action => {
     await mount();
     await open(/^Direct message: Bea Lund/);
-    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    const box = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'), "message box");
     const enter = () => box.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true, cancelable:true }));
     const sends = () => world.calls.filter(([name]) => name === "send");
     if (action === "earlier option") await type(box, "old @c");
@@ -618,7 +670,7 @@ describe("the composer", () => {
     world.sendResult = (m) => ({ pending: true, clientId: "q9", conversation: "c2", from: me, body: m.body, at: Date.now() });
     await mount();
     await open(/^Direct message: Bea Lund/);
-    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    const box = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'), "message box");
     await type(box, "later");
     await key(box, "Enter");
     await settle();

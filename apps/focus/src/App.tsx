@@ -2,6 +2,7 @@ import { Icon, inShell } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BarDryRunView, timeOfDay, useBarDryRun } from "./BarDryRun";
+import { Durations } from "./Durations";
 
 export const APP_NAME = "Focus";
 const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
@@ -33,6 +34,18 @@ export function clock(seconds: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** A recent block's time, short: "Today 10:30", "Yesterday 09:10", "Mon 16:20" within the week, else "Dec 3". */
+export function whenShort(iso: string, now = Date.now()): string {
+  const at = new Date(iso), day = new Date(now);
+  day.setHours(0, 0, 0, 0);
+  const startOf = (daysBack: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate() - daysBack).getTime();
+  const ms = at.getTime();
+  if (ms >= startOf(0)) return `Today ${timeOfDay(ms)}`;
+  if (ms >= startOf(1)) return `Yesterday ${timeOfDay(ms)}`;
+  if (ms >= startOf(6)) return `${at.toLocaleDateString([], { weekday: "short" })} ${timeOfDay(ms)}`;
+  return at.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
 function setTitle(title: string): void {
   try { mini.ui?.setTitle?.(title, APP_NAME); } catch { /* not hosted */ }
 }
@@ -43,9 +56,9 @@ const TICKS = Array.from({ length: 12 }, (_, i) => {
   return { x1: CX + r1 * Math.sin(a), y1: CX - r1 * Math.cos(a), x2: CX + r2 * Math.sin(a), y2: CX - r2 * Math.cos(a) };
 });
 
-function Dial(props: { fraction: number; time: string; caption: string; state: "idle" | "active" | "paused" }) {
+function Dial(props: { fraction: number; time: string; caption: string; state: "idle" | "active" | "paused"; title?: string }) {
   const f = Math.min(1, Math.max(0, props.fraction));
-  return <div class={`dial ${props.state}`}>
+  return <div class={`dial ${props.state}`} title={props.title}>
     <svg viewBox={`0 0 ${DIAL} ${DIAL}`} aria-hidden="true" focusable="false">
       <g class="ticks">
         {TICKS.map((t, i) => <line key={i} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} />)}
@@ -84,7 +97,8 @@ function TimerDial(props: {
   const seconds = !props.paused && props.deadline !== undefined ? Math.max(0, Math.ceil((props.deadline - effectiveNow) / 1000)) : props.remainingSeconds;
   const progress = !props.paused && props.durationMin ? Math.min(1, Math.max(0, 1 - seconds / (props.durationMin * 60))) : props.baseProgress;
   return <>
-    <Dial state={props.paused ? "paused" : "active"} fraction={1 - progress} time={clock(seconds)} caption={props.paused ? "Paused" : "Remaining"} />
+    <Dial state={props.paused ? "paused" : "active"} fraction={1 - progress} time={clock(seconds)} caption={props.paused ? "Paused" : "Remaining"}
+      title={props.durationMin ? `${props.durationMin} min block` : undefined} />
     <progress class="sr-only" aria-label="Focus progress" value={progress} max={1} />
   </>;
 }
@@ -103,6 +117,9 @@ export function App() {
   const presetMinutesInput = useRef<HTMLInputElement>(null);
   const presetChoiceRevision = useRef(0);
   const [savingPresetAt, setSavingPresetAt] = useState<number>();
+  /** The answer to the person's own Save (a bad name or length, or a refusal), shown under the preset fields. */
+  const [presetError, setPresetError] = useState("");
+  const [customOpen, setCustomOpen] = useState(false);
   const [drafts, setDrafts] = useState(() => new Map<string | undefined, SetupDraft>());
   const currentDrafts = useRef(drafts);
   const [recent, setRecent] = useState<Digest[]>([]), [celebration, setCelebration] = useState("");
@@ -204,7 +221,7 @@ export function App() {
     const name = submittedName.trim();
     const minutes = Number(submittedMinutes);
     if (!name || !Number.isInteger(minutes) || minutes < 15 || minutes > 180) {
-      setError("Enter a name and 15–180 minutes.");
+      setPresetError("Enter a name and 15–180 minutes.");
       return;
     }
     const choiceAtSave = presetChoiceRevision.current;
@@ -222,12 +239,12 @@ export function App() {
         ...(choiceAtSave === presetChoiceRevision.current ? { chosen: added } : {}),
         ...(unchanged ? { presetTitle: "" } : {}),
       });
-      setError("");
+      setPresetError("");
     } catch (e) {
       if (alive.current && version === generation.current && draftWorkspace === mini.context?.workspace) {
         const message = errorText(e);
         if (message.startsWith("Saved presets changed.")) setPresetStatus("stale");
-        else setError(message);
+        else setPresetError(message);
       }
     } finally {
       if (savePresetFlight.current === version) savePresetFlight.current = undefined;
@@ -310,7 +327,7 @@ export function App() {
         workspace.current = mini.context?.workspace; generation.current++;
         setDraftWorkspace(workspace.current);
         setState(undefined); setDeadline(undefined); setRecent([]); setPresets([]); setPresetStatus("loading");
-        setAnnouncement(""); setCelebration(""); setError(""); setStatusError(""); setDigestError(""); setCheckingDigest(false); request();
+        setAnnouncement(""); setCelebration(""); setError(""); setPresetError(""); setStatusError(""); setDigestError(""); setCheckingDigest(false); request();
       }
     });
     const onVisibility = () => { if (!document.hidden) request(); };
@@ -398,18 +415,31 @@ export function App() {
   });
   const dryStart = dryRun?.kind === "start" ? dryRun : null;
   const dryMark = !!dryRun && dryRun.kind !== "refused" && dryRun.kind !== "start" && dryRun.known;
+  // One problem shows at a time, in its own place. The reply to the person's own Save comes first; then the timer, then a
+  // refused action, then presets and history reads (the top "Try again" re-runs every read that failed).
+  const presetsFailed = presetStatus === "unavailable" || presetStatus === "stale";
+  const problem = presetError ? "presets" : statusError ? "status" : error ? "action" : presetsFailed ? "presets" : digestError ? "history" : null;
+  const retryAll = () => {
+    if (statusError) refreshStatus.current();
+    if (presetsFailed) refreshPresets.current();
+    if (digestError) refreshDigests.current();
+  };
+  const draftClause = presetTitle.trim() ? " Your draft is still here." : "";
+  // The preset form opens itself when it holds a draft or a problem; the person can still close it.
+  const customNeeds = !!presetTitle.trim() || problem === "presets";
+  useEffect(() => { if (customNeeds) setCustomOpen(true); }, [customNeeds]);
 
   return <main class={`focus${shell ? " in-shell" : ""}${dryRun ? " dry" : ""}`}>
     {shell
       ? <h1 class="sr-only">{heading}</h1>
       : <header class="masthead"><h1>{APP_NAME}</h1><p>Timed single-task sessions</p></header>}
-    {error && <p role="alert" class="error">{error}</p>}
-    {statusError && <div>
+    {problem === "action" && <p role="alert" class="error">{error}</p>}
+    {problem === "status" && <div>
       <p role="alert" class="error">{state ? "Last confirmed Focus timer shown. " : ""}Could not check Focus timer: {statusError}</p>
-      <button type="button" class="sec-btn" disabled={checkingStatus} onClick={() => refreshStatus.current()}>Retry timer status</button>
+      <button type="button" class="sec-btn" disabled={checkingStatus} onClick={retryAll}>Try again</button>
     </div>}
     <p class="sr-only" aria-live="polite">{announcement}</p>
-    {active ? <section class={`stage-card timer${dryMark ? " dry-mark" : ""}`} data-mini-region="session" data-mini-region-label="Focus session" tabIndex={0} aria-label="Focus timer" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) toggle(); } }}>
+    {active ? <section class={`stage-card timer${dryMark ? " dry-mark" : ""}`} data-mini-region="session" data-mini-region-label="Focus session" tabIndex={0} aria-label="Focus timer" aria-keyshortcuts="Space" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) toggle(); } }}>
       <h2 class="intent">{state?.session?.title || "Focus block"}</h2>
       <TimerDial
         paused={paused}
@@ -445,17 +475,13 @@ export function App() {
           }}
           onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && composingIntentionAt.current !== generation.current) { e.preventDefault(); if (!e.repeat) start(); } }} />
       </label>
-      {presets.length > 0 && <div class="durations" role="group" aria-label="Duration">
-        {presets.map((p, i) => <button type="button" class="duration" disabled={starting} aria-pressed={i === index} title={p.title} onClick={() => { presetChoiceRevision.current++; updateDraft({ chosen: p }); }}>
-          <span class="num">{p.minutes}m</span>
-        </button>)}
-      </div>}
+      {presets.length > 0 && <Durations presets={presets} index={index} disabled={starting} onChoose={p => { presetChoiceRevision.current++; updateDraft({ chosen: p }); }} />}
       <button type="button" class="cta" onClick={start} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : `Start ${minutes}m focus`}</button>
-      <details class="custom">
+      <details class="custom" open={customOpen} onToggle={e => setCustomOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary><Icon name="plus" size={12} />Custom preset</summary>
         <div class="custom-row">
           <label>Name<input ref={presetNameInput} value={presetTitle} readOnly={savingPreset}
-            onInput={e => updateDraft({ presetTitle: e.currentTarget.value })}
+            onInput={e => { setPresetError(""); updateDraft({ presetTitle: e.currentTarget.value }); }}
             onCompositionStart={() => {
               if (draftWorkspace === workspace.current && draftWorkspace === mini.context?.workspace) composingPresetAt.current = generation.current;
             }}
@@ -465,33 +491,33 @@ export function App() {
               updateDraft({ presetTitle: e.currentTarget.value });
             }}
             placeholder="e.g. Writing" /></label>
-          <label class="mins">Minutes<input ref={presetMinutesInput} type="number" min="15" max="180" value={presetMinutes} readOnly={savingPreset} onInput={e => updateDraft({ presetMinutes: e.currentTarget.value })} /></label>
+          <label class="mins">Minutes<input ref={presetMinutesInput} type="number" min="15" max="180" value={presetMinutes} readOnly={savingPreset} onInput={e => { setPresetError(""); updateDraft({ presetMinutes: e.currentTarget.value }); }} /></label>
           <button type="button" class="sec-btn" disabled={savingPreset || presetStatus !== "loaded"} onClick={() => void savePreset()}>{savingPreset ? "Saving preset…" : "Save"}</button>
         </div>
         {presetStatus === "loading" && <p role="status">Checking focus presets…</p>}
-        {(presetStatus === "unavailable" || presetStatus === "stale") && <div>
-          <p role="alert">{presetStatus === "stale" ? "Saved presets changed. Your draft is still here." : "Could not load presets. Your draft is still here."}</p>
-          <button type="button" class="sec-btn" onClick={() => refreshPresets.current()}>Retry presets</button>
-        </div>}
+        {problem === "presets" && (presetError
+          ? <p role="alert" class="custom-error">{presetError}</p>
+          : <div>
+            <p role="alert" class="custom-error">{presetStatus === "stale" ? "Saved presets changed." : "Could not load presets."}{draftClause}</p>
+            <button type="button" class="sec-btn" onClick={() => refreshPresets.current()}>Try again</button>
+          </div>)}
       </details>
       {completed && <p class="done" role="status">{celebration || state?.lastDigest?.summary || "Block complete."} Take a breath.</p>}
       {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={13} />Close out hour in Capital</button>}
     </section>}
-    <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
+    {today > 0 && <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
       <span class="stat"><b>{today}</b> {today === 1 ? "block" : "blocks"} completed today</span>
-      <span class="sep" aria-hidden="true">·</span>
-      <span class="stat"><b>{active ? state?.session?.durationMin ?? minutes : minutes}m</b> target</span>
-    </p>
-    {(recent.length > 0 || digestError) && <section class="recent" aria-labelledby="recent-h" data-mini-region="recent" data-mini-region-label="Recent focus">
+    </p>}
+    {(recent.length > 0 || problem === "history") && <section class="recent" aria-labelledby="recent-h" data-mini-region="recent" data-mini-region-label="Recent focus">
       <h2 id="recent-h">Recent focus</h2>
-      {digestError && <div>
+      {problem === "history" && <div>
         <p role="alert" class="error">{recent.length ? "Last confirmed history shown. " : ""}Could not load recent focus: {digestError}</p>
         <button type="button" class="sec-btn" disabled={checkingDigest} onClick={() => refreshDigests.current()}>
-          {checkingDigest ? "Checking…" : "Retry recent focus"}
+          {checkingDigest ? "Checking…" : "Try again"}
         </button>
       </div>}
       {recent.length > 0 && <ul>
-        {recent.map(d => <li key={d.id}><strong>{d.title || "Focus block"}</strong> · {d.focusedMin} min{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt}>{new Date(d.completedAt).toLocaleString()}</time></li>)}
+        {recent.map(d => <li key={d.id}><strong>{d.title || "Focus block"}</strong> · {d.focusedMin} min{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt} title={new Date(d.completedAt).toLocaleString()}>{whenShort(d.completedAt)}</time></li>)}
       </ul>}
     </section>}
     {dryRun && <BarDryRunView run={dryRun} timeOf={timeOfDay} />}

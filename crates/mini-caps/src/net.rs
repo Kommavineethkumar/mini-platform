@@ -258,6 +258,14 @@ struct Target {
     verdict: Verdict,
 }
 
+/// Scheme, host and effective port: credentials follow a redirect only within one origin, as in browsers and curl.
+fn origin(t: &Target) -> (Option<&str>, &str, u16) {
+    let scheme = t.uri.scheme_str();
+    let default = if scheme == Some("https") { 443 } else { 80 };
+    let port = t.uri.authority().and_then(|a| a.port_u16()).unwrap_or(default);
+    (scheme, t.host.as_str(), port)
+}
+
 fn parse_target(url: &str, hosts: &[String]) -> MiniResult<Target> {
     let uri: http::Uri = url
         .parse()
@@ -490,7 +498,7 @@ fn run(call: CapCall) -> MiniResult<Value> {
                         ),
                     )
                 })?;
-                if next_t.host != target.host {
+                if origin(&next_t) != origin(&target) {
                     headers.retain(|(k, _)| {
                         !matches!(
                             k.to_ascii_lowercase().as_str(),

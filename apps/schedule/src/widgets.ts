@@ -5,7 +5,8 @@
 //   collab/v1/t/<scope key>/schedule/e/<id>   a team's read cache; the scope key says which workspace or project
 // Each entry is `{value, seq, by, at}` or a tombstone. The worker never talks to the team's server.
 import { collabScopeKey } from "@mini/types";
-import { KIND_ICON, KIND_LABEL, addDays, eventProblem, expandEvents, startOfDay, statusOf, upNext, type ScheduleEvent, type Stored } from "./model";
+import { KIND_ICON, KIND_LABEL, addDays, eventProblem, expandEvents, startOfDay, statusOf, upNext, type Occurrence, type ScheduleEvent, type Stored } from "./model";
+import { JOIN_ACTION, pickJoinable } from "./joinAction";
 import { islandsWords, nextIslands } from "./river";
 
 export const APP_ID = "dev.mini.schedule";
@@ -21,7 +22,7 @@ export interface ScheduleWidget {
   kind: "timeline" | "empty";
   title: string;
   updatedAt: number;
-  items?: { id: string; title: string; subtitle: string; time: number; icon: string; private: boolean; open: { app: string; view: string } }[];
+  items?: { id: string; title: string; subtitle: string; time: number; icon: string; private: boolean; open: { app: string; view: string }; action?: { id: string; label: string; input: { id: string } } }[];
   footer?: { text: string; open: { app: string; view: string } };
   empty?: { text: string };
   glance: { text: string; icon: string };
@@ -83,6 +84,15 @@ export function glanceOf(next: { start: number; end: number } | undefined, now: 
   return { text: `Next ${dayWord(next.start, now).toLowerCase()}`.slice(0, 24), icon: "cal" };
 }
 
+const JOIN_LABEL = "Join";
+
+/**
+ * The first row that can be joined now, or -1. It is the decision the join action makes (`pickJoinable`), so a button is never
+ * offered that the action would refuse. Only the event's id goes into the button: no title, link or notes.
+ */
+const joinRow = (rows: Occurrence[], now: number): number => rows.findIndex((o) => "occ" in pickJoinable([o], o.eventId, now));
+const joinAction = (o: Occurrence) => ({ id: JOIN_ACTION, label: JOIN_LABEL, input: { id: o.eventId } });
+
 /**
  * The next few events from every room read, soonest first. An "Only me" event (or any event of a personal workspace) is
  * marked `private`, so the host draws a bar instead of its title when Mini is locked, shared or presenting. The glance
@@ -93,12 +103,14 @@ export function nextWidget(events: Stored[], now = Date.now()): ScheduleWidget {
   const next = upNext(occurrences, now, MAX_ROWS);
   if (!next.length) return { kind: "empty", title: "Up next", updatedAt: now, empty: { text: "Nothing coming up. Plan something in Schedule and it shows up here." }, glance: glanceOf(undefined, now) };
   const open = { app: APP_ID, view: "main" };
+  const join = joinRow(next, now);
   return {
     kind: "timeline", title: "Up next", updatedAt: now,
-    items: next.map((o) => ({
+    items: next.map((o, i) => ({
       id: o.id, title: o.value.title,
       subtitle: [statusOf(o.value, now) === "live" ? "Live now" : null, o.value.live ? "Live in Mini" : null, KIND_LABEL[o.value.kind], o.repeating ? "Repeats" : null].filter(Boolean).join(" · "),
       time: o.value.start, icon: KIND_ICON[o.value.kind], private: o.private, open,
+      ...(i === join ? { action: joinAction(o) } : {}),
     })),
     footer: { text: "Open Schedule", open },
     glance: glanceOf(next[0]!.value, now),
@@ -118,12 +130,14 @@ export function islandsWidget(events: Stored[], now = Date.now()): ScheduleWidge
   const open = { app: APP_ID, view: "main" };
   const first = ahead.islands[0];
   if (!first) return { kind: "empty", title, updatedAt: now, empty: { text: words.now }, glance: glanceOf(undefined, now) };
+  const join = joinRow(ahead.islands, now);
   return {
     kind: "timeline", title, updatedAt: now,
     items: ahead.islands.map((o, i) => ({
       id: o.id, title: o.value.title,
       subtitle: i === 0 ? words.now : words.gap ?? "",
       time: o.value.start, icon: KIND_ICON[o.value.kind], private: o.private, open,
+      ...(i === join ? { action: joinAction(o) } : {}),
     })),
     footer: { text: ahead.islands.length === 1 ? words.gap ?? "Open Schedule" : "Open Schedule", open },
     glance: glanceOf(first.value, now),

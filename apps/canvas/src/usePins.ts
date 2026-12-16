@@ -171,15 +171,25 @@ export function usePins(host: PinsHost): PinsApi {
     if (pinFlight.current.has(intent)) return;
     pinFlight.current.add(intent);
     const was = pinnedKeys.has(board.key);
+    const reviewed = was && placesWorkspace.current === ws ? placesRef.current?.pins.find(pin => pin.key === board.key) : undefined;
     try {
       const spot = was ? null : spotHere();
-      let alreadyPinned = false;
+      let alreadyPinned = false, removed = false;
+      const expected = reviewed && JSON.stringify(reviewed);
       if (!await changePlaces((p) => {
-        if (was) return withoutPin(p, board.key);
+        if (was) {
+          // A lost compare can expose a newer saved spot; do not delete that newer pin on retry.
+          removed = !!expected && JSON.stringify(p.pins.find(pin => pin.key === board.key)) === expected;
+          return removed ? withoutPin(p, board.key) : p;
+        }
         // A pin made in another pane already has its own spot; changing that spot is a separate action.
         alreadyPinned = p.pins.some(pin => pin.key === board.key);
         return alreadyPinned ? p : withPin(p, board, spot);
       }) || roomRef.current !== r) return;
+      if (was && !removed) {
+        setToast("This board's pin changed in another pane. Check the pin before unpinning.");
+        return;
+      }
       tell(was ? `Unpinned ${board.title}` : alreadyPinned ? "This board was already pinned. Nothing was changed." : `Pinned ${board.title} to the sidebar`);
     } catch (e) {
       if (workspaceNow() === ws && roomRef.current === r) setToast(`Could not ${was ? "unpin" : "pin"} this board: ${explain(e)}`);
@@ -203,9 +213,11 @@ export function usePins(host: PinsHost): PinsApi {
   const placeAction = async (id: string, action: string): Promise<unknown> => {
     if (action === "place") {
       const ws = workspaceNow();
+      const startingMode = mode.current;
       const r = await boardReady();
       if (workspaceNow() !== ws || !placeBoardIn(r, ws)) return { done: false };
       if (r.scope.key !== id) { elsewhere(id); return { done: false }; }
+      const viewport = vpRef.current, selection = selRef.current;
       const kv = kvApi();
       let spot: unknown;
       try {
@@ -215,10 +227,14 @@ export function usePins(host: PinsHost): PinsApi {
         if (workspaceNow() === ws && roomRef.current === r && placeBoardIn(r, ws)) setToast("Could not read the saved spot. Try again.");
         return { done: false };
       }
-      // A drag, resize or marquee under way is the person's: going back waits for it rather than cut it short (text being
-      // typed is left to finish as their own edit when the canvas takes focus).
-      if (workspaceNow() !== ws || roomRef.current !== r || !placeBoardIn(r, ws) || (mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return { done: false };
+      // Do not blur (and implicitly save) an inline edit that started after this sidebar action.
+      // Deliberately going back from the same existing edit retains the usual focus/blur behavior.
+      const currentMode = mode.current;
+      if (workspaceNow() !== ws || roomRef.current !== r || !placeBoardIn(r, ws) ||
+          (currentMode.kind !== "idle" && !(currentMode.kind === "editingText" && currentMode === startingMode))) return { done: false };
       if (!spot) return { done: true, found: "none" };
+      // The completed read does not get to undo a newer same-board view or steal focus.
+      if (vpRef.current !== viewport || selRef.current !== selection) return { done: false };
       const at = resolveSpot(spot as Parameters<typeof resolveSpot>[0], stageSize(), boundsNow);
       if (at.found !== "exact" && !canJudgeMissingSpot(r)) {
         tell("Reconnect before checking this saved spot. The saved spot was kept.");
@@ -255,8 +271,8 @@ export function usePins(host: PinsHost): PinsApi {
     }
     if (action === "forgetSpot") {
       const ws = workspaceNow(), r = roomRef.current;
-      const reviewed = placesWorkspace.current === ws && placesRef.current?.pins.find((p) => p.key === id);
-      if (!r || !reviewed || !reviewed.spot || stateOf(id, reviewed.spot) !== "moved") return { done: false };
+      const reviewed = placesWorkspace.current === ws ? placesRef.current?.pins.find((p) => p.key === id) : undefined;
+      if (!r || !reviewed?.spot || stateOf(id, reviewed.spot) !== "moved") return { done: false };
       const expected = JSON.stringify(reviewed);
       let forgotten = false;
       const current = await changePlaces((p) => {
@@ -271,7 +287,21 @@ export function usePins(host: PinsHost): PinsApi {
         : "Reconnect before checking this saved spot. The saved spot was kept.");
       return { done: forgotten };
     }
-    if (action === "unpin") { await changePlaces((p) => withoutPin(p, id)); return { done: true }; }
+    if (action === "unpin") {
+      const ws = workspaceNow();
+      const reviewed = placesWorkspace.current === ws && placesRef.current?.pins.find(p => p.key === id);
+      if (!reviewed) return { done: false };
+      const expected = JSON.stringify(reviewed);
+      let removed = false;
+      const current = await changePlaces((p) => {
+        // A lost compare can expose an updated spot; the sidebar's old Unpin must not delete it.
+        removed = JSON.stringify(p.pins.find(pin => pin.key === id)) === expected;
+        return removed ? withoutPin(p, id) : p;
+      });
+      if (!current) return { done: false };
+      if (!removed) setToast("This board's pin changed in another pane. Check the pin before unpinning.");
+      return { done: removed };
+    }
     return { done: false };
   };
   placeActs.current = { refreshPlaces, openPlace, placeAction, publishPlaces, stateOf };

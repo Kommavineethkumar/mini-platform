@@ -10,6 +10,7 @@ import { appsStatus } from "../src/ui/ReplayScrubber";
 import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
+import { pickMore } from "./headerMore";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -145,7 +146,7 @@ const key = async (el: Element, k: string) => { await act(async () => { el.dispa
 /** Open the scrubber and move it to turn 1, where a rewind sets "Rewrite it" aside. */
 const toTurnOne = async (c: Controller) => {
   await show(c);
-  await click(btn("Replay"));
+  await pickMore("Replay");
   await settleUntil(() => !!slider());
   await key(must(slider(), "slider"), "ArrowLeft");
   expect(slider()?.getAttribute("aria-valuetext")).toBe("Turn 1 of 2: ‘Start the doc’");
@@ -257,7 +258,7 @@ describe("Replay: the scrubber's rewind through the apps", () => {
     const withRead = [run("r1", [tool("p1", "browser.read.v1", { title: "Read the brief", risk: "read" })]), ...runs().slice(1)];
     const s = await setup({ labsReplay: true }, { runs: withRead });
     await show(s.c);
-    await click(btn("Replay"));
+    await pickMore("Replay");
     await settleUntil(() => !!slider());
     const steps = () => must(root.querySelector<HTMLElement>('.ag-replay-steps-scrub [role="slider"]'), "step slider");
     await settleUntil(() => !!root.querySelector(".ag-replay-steps-scrub"));

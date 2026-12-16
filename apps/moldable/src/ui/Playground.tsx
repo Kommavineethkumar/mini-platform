@@ -1,7 +1,7 @@
 // Play: a script, its result and the variables it left behind. Always mounted (the App only hides it), so the text, the result
 // and the Coach's progress survive a visit to another surface.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Skeleton, Spinner, Toolbar, ToolbarButton } from "@mini/kit";
+import { MenuItem, Skeleton, Spinner, Toolbar, ToolbarButton } from "@mini/kit";
 import { ADD_VIEW_SNIPPET, FIRST_SCRIPT } from "../core/samples";
 import type { Outcome } from "../core/session";
 import type { SurfaceProps } from "../services";
@@ -9,6 +9,7 @@ import { namedValues } from "./BasicViews";
 import { Coach } from "./Coach";
 import { Debugger } from "./Debugger";
 import { Editor, type RunMode } from "./Editor";
+import { MenuButton } from "./MenuButton";
 import { ResultStrip } from "./ResultStrip";
 import type { SurfaceId } from "./surfaces";
 import { ViewHost } from "./ViewHost";
@@ -58,14 +59,21 @@ export function Playground({ services, inspect, incoming, announce, onOpenSurfac
 
   const failed = result.state === "done" && !result.outcome.result.ok ? result.outcome.result.error : undefined;
   const vars = session.variables();
+  const varCount = Object.keys(vars).length;
   return (
     <section class="mo-play" aria-label="Play">
       <Toolbar roving={false} role="group" label="Script actions" class="mo-toolbar">
         <ToolbarButton kind="primary" icon="play" disabled={running} onClick={() => run("run")}>Run</ToolbarButton>
         <ToolbarButton kind="plain" icon="eye" disabled={running} title="Open the result as an object you can explore" onClick={() => run("inspect")}>Run and inspect</ToolbarButton>
-        <ToolbarButton kind="plain" disabled={running} title="Show the result under the script" onClick={() => run("print")}>Print</ToolbarButton>
         {running && <ToolbarButton kind="plain" icon="stop" onClick={() => { if (signal.current) signal.current.aborted = true; }}>Stop</ToolbarButton>}
-        <ToolbarButton kind="ghost" disabled={result.state === "idle" || running} onClick={() => setResult({ state: "idle" })}>Clear</ToolbarButton>
+        <MenuButton iconOnly icon="more" label="More">
+          {(close) => (
+            <>
+              <MenuItem shortcut="Mod+P" disabled={running} onClick={() => { close(); void run("print"); }}>Run and print</MenuItem>
+              {result.state !== "idle" && !running && <MenuItem icon="x" onClick={() => { close(); setResult({ state: "idle" }); }}>Clear result</MenuItem>}
+            </>
+          )}
+        </MenuButton>
       </Toolbar>
       <Coach services={services} ran={ran} running={running}
         onAddView={() => setSource((s) => (s === null ? s : `${s.trimEnd()}\n\n${ADD_VIEW_SNIPPET}`))}
@@ -75,12 +83,12 @@ export function Playground({ services, inspect, incoming, announce, onOpenSurfac
       {result.state === "running" && <p role="status" class="mo-note"><Spinner /> Running…</p>}
       {result.state === "stopped" && <p role="status" class="mo-note">Stopped.</p>}
       {result.state === "done" && (failed
-        ? <Debugger error={failed} source={result.source} onInspect={inspect} onRunAgain={() => run("run")}
+        ? <Debugger error={failed} source={result.source} onInspect={inspect}
             onCopy={async (text) => announce((await services.copy(text)) ? "Copied." : "Could not copy.")} />
         : result.outcome.result.ok && <ResultStrip outcome={result.outcome} value={result.outcome.result.value} full={result.full} onInspect={inspect} />)}
       <details class="mo-vars">
-        <summary>Variables ({Object.keys(vars).length})</summary>
-        {Object.keys(vars).length ? <ViewHost spec={namedValues(vars)} onInspect={inspect} /> : <p class="mo-note">Variables you declare appear here.</p>}
+        <summary>{varCount ? `Variables (${varCount})` : "Variables"}</summary>
+        {varCount ? <ViewHost spec={namedValues(vars)} onInspect={inspect} /> : <p class="mo-note">Variables you declare appear here.</p>}
       </details>
     </section>
   );

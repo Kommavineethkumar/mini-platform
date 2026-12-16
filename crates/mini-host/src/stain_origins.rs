@@ -5450,7 +5450,6 @@ mod tests {
         note_action_output(st, &run("r2"), Some("r2"), &page("Write to tips@news.example.", &[]));
         let (kept, _) = list(st).unwrap();
         let tips = kept.iter().find(|k| k.display.as_deref() == Some("tips@news.example")).unwrap().id.clone();
-        let card = kept.iter().find(|k| k.display.as_deref() == Some("••••")).unwrap().id.clone();
         let (n, undo) = forget_kept_undo(st, Some(&tips), true).unwrap();
         let undo = undo.expect("an id for the Undo");
         assert!(n == 1 && undo_id_ok(&undo), "{undo}");

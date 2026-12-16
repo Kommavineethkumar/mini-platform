@@ -22,6 +22,9 @@ import { loadBots } from "./bots";
 type MessagesIdentity = Awaited<ReturnType<typeof mini.messages.me>>;
 type InboxRow = MailItem & { acknowledgedRead?: number };
 
+// Who a channel is shared with, in words; organisation-wide channels say nothing extra.
+const SCOPE_WORDS = { workspace: "Everyone in the workspace", project: "Project members" } as const;
+
 const sameInboxConversation = (a: Conversation, b: Conversation) =>
   a.id === b.id && a.org === b.org && a.kind === b.kind &&
   a.scope.kind === b.scope.kind && a.scope.id === b.scope.id &&
@@ -403,12 +406,12 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       <div class="tb-in-list-head">
         <h1 class={inShell() ? "sr-only" : "tb-in-h1"}>Inbox</h1>
         <span class="grow" />
-        <IconButton icon="kanban" label="Open the task board" onClick={() => mini.ui.openView({ view: "main" })} />
-        <Button size="sm" kind="primary" icon="plus" onClick={() => setCreating("dm")}>New</Button>
+        <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
+        <Button size="sm" icon="plus" title="New conversation" onClick={() => setCreating("dm")}>New</Button>
       </div>
       <search class="tb-in-tools">
         <input class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
-        <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />
+        {(kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
       </search>
       {state === "loading" && <p class="tb-in-note"><Spinner /> Loading your conversations</p>}
       {state === "error" && <div class="tb-in-note"><ErrorNote error={error?.message ?? ""} /><Button size="sm" onClick={() => { setState("loading"); void load(); }}>Try again</Button></div>}
@@ -420,7 +423,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           ? <p class="tb-in-note">The current conversation list can’t be confirmed.</p>
           : convs.length
           ? <p class="tb-in-note">Nothing matches. Try another search or show all kinds.</p>
-          : <Empty icon="mail" title="No conversations yet" sub={id.personal ? "Message one of your bots, start a channel or send mail." : "Message someone on your team, start a channel or send mail."} action={<Button kind="primary" onClick={() => setCreating("dm")}>Start a conversation</Button>} />
+          : <Empty icon="mail" title="No conversations yet" sub={id.personal ? "Message one of your bots, start a channel or send mail." : "Message someone on your team, start a channel or send mail."} action={<Button kind="primary" onClick={() => setCreating("dm")}>New conversation</Button>} />
       )}
       {state === "ready" && shown.length > 0 && (
         <ul class="tb-in-rows">
@@ -464,7 +467,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         void load();
       }} onChanged={load} />
   ) : (
-    <div class="tb-in-thread tb-in-thread-empty"><Empty icon="mail" title="Pick a conversation" sub="Or start one: a direct message, a channel or mail." action={<Button onClick={() => setCreating("dm")}>New conversation</Button>} /></div>
+    <div class="tb-in-thread tb-in-thread-empty"><Empty icon="mail" title="Pick a conversation" sub="Choose a conversation on the left, or start one with New." /></div>
   );
 
   return (
@@ -505,6 +508,8 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
   const olderFlight = useRef<{ handle: ConversationHandle }>();
   const log = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const [followingLatest, setFollowingLatest] = useState(true);
+  const nearLatest = (el: HTMLDivElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 40;
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -571,9 +576,11 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
   // Keep the newest in view while the reader is at the bottom.
   useEffect(() => {
     const el = log.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (el && stick.current) {
+      el.scrollTop = el.scrollHeight;
+      setFollowingLatest(nearLatest(el));
+    }
   }, [items.length, status]);
-  const onScroll = () => { const el = log.current; if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; };
 
   const member = !!conv && canWrite(conv, me);
   // A visible message is not yet a confirmed read mark.
@@ -582,9 +589,14 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
   const [readMarkFailed, setReadMarkFailed] = useState(false);
   const mark = async (retry = false) => {
     const h = handle.current;
-    if (!h || !conv || !member || status !== "ready" || latest <= readSeq || document.visibilityState === "hidden") return;
-    const scope = readMark.current?.handle === h ? readMark.current
-      : (readMark.current = { handle: h, confirmed: 0, busy: false, refused: false });
+    const el = log.current;
+    if (!h || !el || !stick.current || !nearLatest(el) || !conv || !member || status !== "ready" ||
+        latest <= readSeq || document.visibilityState === "hidden") return;
+    let scope = readMark.current;
+    if (scope?.handle !== h) {
+      scope = { handle: h, confirmed: 0, busy: false, refused: false };
+      readMark.current = scope;
+    }
     if (scope.busy || latest <= scope.confirmed || (!retry && scope.refused)) return;
     const seq = latest;
     scope.busy = true;
@@ -607,6 +619,14 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
     document.addEventListener("visibilitychange", visible);
     return () => document.removeEventListener("visibilitychange", visible);
   }, [latest, readSeq, member, status]);
+
+  const onScroll = () => {
+    const el = log.current;
+    if (!el) return;
+    stick.current = nearLatest(el);
+    setFollowingLatest(stick.current);
+    if (stick.current) void mark();
+  };
 
   const send = async (body: string, subject?: string) => {
     const h = handle.current;
@@ -635,7 +655,7 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
         <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[kind ?? "channel"]} size={14} /></span>
         <div class="tb-in-thread-title">
           <h2 class="ell">{kind === "channel" ? `# ${title}` : title || " "}</h2>
-          {conv && <span class="tb-in-thread-sub muted ell">{kind === "dm" ? KIND_LABEL.dm : `${conv.members.length} member${conv.members.length === 1 ? "" : "s"}`}{conv.scope.kind !== "org" ? ` · ${conv.scope.kind}` : ""}</span>}
+          {conv && <span class="tb-in-thread-sub muted ell">{kind === "dm" ? KIND_LABEL.dm : `${conv.members.length} member${conv.members.length === 1 ? "" : "s"}`}{conv.scope.kind !== "org" ? ` · ${SCOPE_WORDS[conv.scope.kind]}` : ""}</span>}
         </div>
         {conv && kind !== "dm" && (onBack
           ? <IconButton icon="users" label={`Members (${conv.members.length})`} onClick={() => setMembersOpen(true)} haspopup="dialog" />
@@ -643,7 +663,7 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
       </header>
       {status === "error" && <div class="tb-in-note"><ErrorNote error={error} /><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div>}
       {status === "ready" && member && readMarkFailed && <div class="tb-in-note" role="status">
-        Portal did not mark this conversation as read. <Button size="sm" onClick={() => void mark(true)}>Retry read mark</Button>
+        Portal did not mark this conversation as read. {!followingLatest && "Scroll to the latest message to retry. "}<Button size="sm" disabled={!followingLatest} onClick={() => void mark(true)}>Retry read mark</Button>
       </div>}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes keyboard focus so its messages can be scrolled without a pointer */}
       <div ref={log} class="tb-in-log" role="log" aria-label={`Messages${title ? ` in ${title}` : ""}`} aria-busy={status === "loading" || older} onScroll={onScroll} tabIndex={0}>
@@ -653,7 +673,14 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
             <AutoChunkSentinel enabled={!older && !olderError} root={log.current} rootMargin="320px 0px"
               onReach={() => { if (!olderPaused.current) void loadOlder(); }} />
             {olderError && <ErrorNote error={olderError} />}
-            <Button size="sm" disabled={older} onClick={() => void loadOlder()}>
+            <Button size="sm" disabled={older} onClick={event => {
+              const button = event.currentTarget;
+              // The focused button is disabled during loading and may disappear at the oldest page.
+              if (event.detail === 0 && button instanceof HTMLButtonElement && button.ownerDocument.activeElement === button) {
+                log.current?.focus({ preventScroll: true });
+              }
+              void loadOlder();
+            }}>
               {older ? "Loading…" : olderError ? "Retry earlier messages" : "Show earlier messages"}
             </Button>
           </div>
@@ -764,13 +791,16 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
     const at = query.start + p.name.length + 2;
     setTimeout(() => { if (input.current === el) { el.focus(); el.setSelectionRange(at, at); } }, 0);
   };
-  const submit = async () => {
+  const submit = async (submitter?: HTMLElement | null) => {
     const body = encodeMentions(draft, picked).trim();
-    if (!body || !input.current || composing.current.size || !drafts.begin(cid, reviewed)) return;
+    const message = input.current;
+    if (!body || !message || composing.current.size || !drafts.begin(cid, reviewed)) return;
+    // Hand off a focused Send button before it disables, not when a delayed reply arrives.
+    if (submitter && message.ownerDocument.activeElement === submitter) message.focus();
     let ok = false;
     try {
       ok = await onSend(body, kind === "mail" && subject.trim() ? subject.trim() : undefined);
-      if (ok && drafts.get(cid) === reviewed && input.current) { setQuery(null); input.current.focus(); }
+      if (ok && drafts.get(cid) === reviewed && input.current === message) setQuery(null);
     } finally {
       drafts.finish(cid, reviewed, ok);
     }
@@ -786,7 +816,7 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); }
   };
   return (
-    <form class="tb-in-compose" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <form class="tb-in-compose" onSubmit={(e) => { e.preventDefault(); void submit(e.submitter); }}>
       <span id="tb-in-keys" class="sr-only">Enter sends. Shift+Enter starts a new line.</span>
       {kind === "mail" && <input class="inp tb-in-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={e => typeSubject(e.currentTarget.value)} onCompositionStart={() => beginComposition("subject")}
         onCompositionEnd={e => { typeSubject(e.currentTarget.value); endComposition("subject"); }} />}
@@ -948,6 +978,9 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   type SentMail = { conversation: string; visit: number; context: string };
   const [sentMail, setSentMail] = useState<SentMail>();
   const sentReceipt = useRef<SentMail>();
+  type MailDiscard = { visit: number; context: string };
+  const discardReview = useRef<MailDiscard>();
+  const [discard, setDiscard] = useState<MailDiscard>();
   useLayoutEffect(() => {
     visible.current = true;
     let scope = contextKey();
@@ -957,10 +990,27 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
     });
     return () => { visible.current = false; off(); };
   }, []);
-  const close = () => {
+  const leave = () => {
     if (!visible.current) return;
     visible.current = false;
     onClose();
+  };
+  const close = () => {
+    if (!visible.current || discardReview.current) return;
+    if (latestKind.current === "mail" && !submitting.current && !sentReceipt.current &&
+        (latestMail.current.subject.trim() || latestMail.current.body.trim() || mailComposition.current.size > 0)) {
+      const review = { visit: visit.current, context: contextKey() };
+      discardReview.current = review;
+      setDiscard(review);
+      return;
+    }
+    leave();
+  };
+  const settleDiscard = (review: MailDiscard, discardDraft: boolean) => {
+    if (!visible.current || discardReview.current !== review) return;
+    discardReview.current = undefined;
+    setDiscard(undefined);
+    if (discardDraft && review.visit === visit.current && review.context === contextKey()) leave();
   };
   const [error, setError] = useState("");
   // A channel on a team board belongs to this board's project, or else its workspace; a personal one has no team to scope to.
@@ -979,9 +1029,10 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
     onOpened(conversation);
   };
   const submit = async (reopen?: SentMail) => {
-    if (!visible.current || submitting.current || (reopen ? !canOpen(reopen) : sentReceipt.current)) return;
+    if (!visible.current || submitting.current || discardReview.current || (reopen ? !canOpen(reopen) : sentReceipt.current)) return;
+    if (!reopen && latestKind.current !== kind) return;
     if (!reopen && kind === "channel" && titleComposition.current) return;
-    if (!reopen && kind === "mail" && (latestKind.current !== kind || mailComposition.current.size > 0)) return;
+    if (!reopen && kind === "mail" && mailComposition.current.size > 0) return;
     submitting.current = true;
     setError("");
     try {
@@ -1027,27 +1078,30 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
     } finally { submitting.current = false; if (visible.current) setBusy(false); }
   };
   const verb = kind === "dm" ? "Message" : kind === "channel" ? "Create channel" : "Send mail";
-  return (
+  return (<>
     <Dialog title="New conversation" width={520} onClose={close}
-      footer={<><Button onClick={close}>{sentMail ? "Close" : "Cancel"}</Button>
+      footer={<><Button onClick={leave}>{sentMail ? "Close" : "Cancel"}</Button>
         {sentMail ? <Button key="open-sent" kind="primary" disabled={busy || !canOpen(sentMail)} onClick={() => void submit(sentMail)}>
           {busy ? "Opening…" : "Open sent conversation"}
-        </Button> : <Button key="submit-new" kind="primary" disabled={busy || (kind === "channel" && composingTitle) || (kind === "mail" && composingMail)} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button>}
+        </Button> : <Button key="submit-new" kind="primary" disabled={busy || !!discard || (kind === "channel" && composingTitle) || (kind === "mail" && composingMail)} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button>}
       </>}>
       {sentMail ? <p role="status">Mail was sent. You can open the sent conversation without sending another copy.</p> : <>
-        <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => {
-          if (k !== "channel" && titleComposition.current) {
-            setTitleComposition(false);
-            setTitle(latestTitle.current);
-          }
-          if (k !== "mail" && mailComposition.current.size > 0) {
-            mailComposition.current.clear();
-            paintMailComposition(false);
-            paintMailText(latestMail.current);
-          }
-          latestKind.current = k;
-          setKind(k); setError("");
-        }} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
+        <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
+          <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => {
+            if (submitting.current || discardReview.current) return;
+            if (k !== "channel" && titleComposition.current) {
+              setTitleComposition(false);
+              setTitle(latestTitle.current);
+            }
+            if (k !== "mail" && mailComposition.current.size > 0) {
+              mailComposition.current.clear();
+              paintMailComposition(false);
+              paintMailText(latestMail.current);
+            }
+            latestKind.current = k;
+            setKind(k); setError("");
+          }} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
+        </fieldset>
         {kind === "dm" && <RecipientPicker r={dmTo} id="tb-in-new-dm" label="To" hint={outsideHint} />}
         {kind === "channel" && (
           <>
@@ -1076,7 +1130,12 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
       </>}
       <ErrorNote error={error || null} />
     </Dialog>
-  );
+    {discard && <Dialog alert title="Discard this mail draft?" sub="Your unsent wording will be lost." width={380}
+      onClose={() => settleDiscard(discard, false)} footer={<>
+        <Button onClick={() => settleDiscard(discard, false)}>Keep editing</Button>
+        <Button kind="danger" onClick={() => settleDiscard(discard, true)}>Discard mail draft</Button>
+      </>} />}
+  </>);
 }
 
 // ---------------------------------------------------------------- members

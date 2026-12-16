@@ -1,16 +1,16 @@
 import { bare, boardDoneColumn, reviewMoveReason } from "./core";
 import { Fragment, type ComponentChildren } from "preact";
-import { mini, type CollabRoom } from "@mini/sdk";
+import { mergeText, mini, type CollabRoom } from "@mini/sdk";
 import { viewClient } from "./api";
 import { buildTaskPrompt } from "./handoff";
 import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, BotAvatar, Button, CollabAvatarStack, CollabFieldLock, DateField, Dialog, EmptyPanel, ErrorNote, Icon, Listbox, Pill, Sheet, Skeleton, ago, useCollabRoom } from "@mini/kit";
+import { Avatar, BotAvatar, Button, CollabAvatarStack, CollabFieldLock, DateField, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, Pill, Popover, Sheet, Skeleton, ago, useCollabRoom } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
-import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
-import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValues, Milestone, Risk, Task } from "./core";
+import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, isEmptyValue, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
+import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
 import type { BoardApi, TaskDeletionReview, TaskPatch } from "./portal";
 import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
 import { blockedByServer } from "./triage";
@@ -29,9 +29,10 @@ import type { PersonalHeld } from "./personal";
 
 const NEW_AGENT = "agent:+new";
 
-export type ReadOpenCommentDraft = { api: BoardApi; boardId: string; taskId: string; text: () => string | undefined };
+export type OpenTaskDraft = { comment?: string; notes?: string };
+export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
-export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, blockFollowing, openCommentDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, blockFollowing, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** One surface (labs): where else this card lives, with its open buttons and "Make a separate copy". */
   linked?: ComponentChildren;
@@ -58,7 +59,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   onOpenTask?: (id: string) => void;
   /** Passive teammate following may change the task only when no draft or active operation would be lost. */
   blockFollowing?: { current: (() => boolean) | null };
-  openCommentDraft?: { current?: ReadOpenCommentDraft };
+  openTaskDraft?: { current?: ReadOpenTaskDraft };
   confirmedBlockerColumns?: BoardData["board"]["columns"];
 }) {
   // what the portal last said, for the patch and its conflict check
@@ -92,7 +93,11 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     const next = typeof value === "string" ? value : value(currentText.current.notes);
     currentText.current.notes = next; paintNotes(next);
   };
-  const [column, setColumn] = useState(task.column);
+  const [column, paintColumn] = useState(task.column);
+  const currentColumn = useRef(column);
+  const columnReview = useRef(column);
+  const columnBase = columnReview.current;
+  const setColumn = (value: string) => { currentColumn.current = value; paintColumn(value); };
   const [workflowRevision] = useState(data.board.reviewWorkflow?.revision);
   const completionAuthority = task.projectId && data.board.reviewWorkflow?.requireExactReview ? "pending" : undefined;
   const moveReason = reviewMoveReason(data.board, task.column, column, meId, completionAuthority);
@@ -117,7 +122,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   };
   const draftReviewed = () => composingTaskText.current.size === 0 && currentText.current.title === title &&
     currentText.current.notes === notes && currentAssignee.current === assignee && currentDue.current === due &&
-    currentLabels.current === labels && currentMilestone.current === milestoneId;
+    currentLabels.current === labels && currentMilestone.current === milestoneId && currentColumn.current === column &&
+    currentValues.current === values;
   const [bots, setBots] = useState<BotInfo[]>([]);
   const [pictures, setPictures] = useState<Record<string, string>>({});
   const [botReadAttempt, setBotReadAttempt] = useState(0);
@@ -182,10 +188,20 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const approvalScope = useMemo(() => ({ unconfirmed: false }), [sheet]);
   const [unconfirmedApproval, setUnconfirmedApproval] = useState<typeof approvalScope>();
   const decisionBlocked = deciding || unconfirmedApproval === approvalScope;
-  const [note, setNote] = useState<string | null>(null);
+  const [approvalReceipt, setApprovalReceipt] = useState<{
+    scope: typeof approvalScope; status: "pending" | "approved" | "rejected"; updatedAt: number;
+  }>();
+  const currentApprovalReceipt = approvalReceipt?.scope === approvalScope &&
+    approvalReceipt.updatedAt === task.updatedAt && approvalReceipt.status === task.approvalStatus ? approvalReceipt : undefined;
   const defs = data.board.fields ?? [];
   const shownFields = visibleFields(defs);
-  const [values, setValues] = useState<FieldValues>({ ...(task.fields ?? {}) });
+  const [values, paintValues] = useState<FieldValues>({ ...(task.fields ?? {}) });
+  const currentValues = useRef(values);
+  const setFieldValue = (id: string, value: FieldValue) => {
+    if (currentValues.current[id] === value) return;
+    currentValues.current = { ...currentValues.current, [id]: value };
+    paintValues(currentValues.current);
+  };
   const [saving, setSaving] = useState(false);
   const savingTask = useRef(false);
   useLayoutEffect(() => {
@@ -207,7 +223,11 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       dueReview.current = incomingDue;
       setDue(incomingDue);
     }
-  }, [sheet, task, title, notes, due, unfinishedTaskText, saving, data.board.personal]);
+    if (currentColumn.current === columnReview.current && task.column !== columnReview.current) {
+      columnReview.current = task.column;
+      setColumn(task.column);
+    }
+  }, [sheet, task, title, notes, due, column, unfinishedTaskText, saving, data.board.personal]);
   const editDraft = (change: () => void) => { if (sheet.open && canEdit && !savingTask.current) change(); };
   const [error, setError] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<{
@@ -231,6 +251,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const decisionDraftDirty = useRef(false);
   const setDiscard = (review?: typeof discard) => { currentDiscard.current = review; renderDiscard(review); };
   const [showProposals, setShowProposals] = useState(false);
+  const [sheetMenu, setSheetMenu] = useState<{ x: number; y: number } | null>(null);
   const [reviewDraft, setReviewDraft] = useState<Pick<TaskPatch, "title" | "notes">>();
   useEffect(() => { if (!canEdit) setReviewDraft(undefined); }, [canEdit]);
   const [comments, setComments] = useState<Comment[] | null>(null);
@@ -258,17 +279,22 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [posting, setPosting] = useState(false);
   const postingComment = useRef(false);
   useLayoutEffect(() => {
-    if (!openCommentDraft || data.board.personal) return;
-    const read: ReadOpenCommentDraft = {
+    if (!openTaskDraft || data.board.personal) return;
+    const read: ReadOpenTaskDraft = {
       api, boardId: task.boardId, taskId: task.id,
-      text: () => {
-        const value = commentDraft.current.text;
-        return sheet.open && !postingComment.current && value.trim() ? value : undefined;
+      read: () => {
+        if (!sheet.open) return undefined;
+        const comment = commentDraft.current.text;
+        const notes = currentText.current.notes;
+        const unsentComment = !postingComment.current && comment.trim() ? comment : undefined;
+        const unsavedNotes = canEdit && !savingTask.current && !reviewDraft && !showProposals &&
+          !composingTaskText.current.has("notes") && notes.trim() && notes.trimEnd() !== notesReview.current ? notes : undefined;
+        return unsentComment || unsavedNotes ? { comment: unsentComment, notes: unsavedNotes } : undefined;
       },
     };
-    openCommentDraft.current = read;
-    return () => { if (openCommentDraft.current === read) openCommentDraft.current = undefined; };
-  }, [openCommentDraft, api, sheet, task.boardId, task.id, data.board.personal]);
+    openTaskDraft.current = read;
+    return () => { if (openTaskDraft.current === read) openTaskDraft.current = undefined; };
+  }, [openTaskDraft, api, sheet, task.boardId, task.id, data.board.personal, canEdit, reviewDraft, showProposals]);
   const composingComment = useRef(false);
   const [unfinishedComment, setUnfinishedComment] = useState(false);
   const composeComment = (next: boolean) => { composingComment.current = next; setUnfinishedComment(next); };
@@ -282,6 +308,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     return reactionPending.has(key) || reactionsUnverified.has(key);
   };
   const listEnd = useRef<HTMLDivElement>(null);
+  const stopCommentReveal = useRef<() => void>();
+  useLayoutEffect(() => () => stopCommentReveal.current?.(), [sheet]);
 
   useEffect(() => {
     let live = true;
@@ -352,7 +380,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     const p: TaskPatch = {};
     if (title.trim() !== titleBase) p.title = title.trim();
     if (notes.trimEnd() !== notesBase) p.notes = notes;
-    if (column !== baseTask.column) p.column = column;
+    if (column !== columnBase) p.column = column;
     const a: AssigneeIn | null | undefined = assignee === NEW_AGENT ? (agentName.trim() ? { kind: "agent", name: agentName.trim() } : undefined) : assigneeFromValue(assignee);
     if (a !== undefined && assigneeInValue(a) !== assigneeValue(baseTask)) {
       p.assignee = a;
@@ -367,12 +395,14 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     const f = fieldsPatch(defs, baseTask.fields, values);
     if (Object.keys(f).length) p.fields = f;
     return p;
-  }, [title, titleBase, notes, notesBase, column, assignee, agentName, bots, due, dueBase, labels, milestoneId, risk, values, task]);
-  const patchBase = (change: Pick<TaskPatch, "title" | "notes" | "due">) => {
+  }, [title, titleBase, notes, notesBase, column, columnBase, assignee, agentName, bots, due, dueBase, labels, milestoneId, risk, values, task]);
+  const patchBase = (change: Pick<TaskPatch, "title" | "notes" | "due" | "column">) => {
     const title = change.title === undefined ? baseTask.title : titleBase;
     const notes = change.notes === undefined ? baseTask.notes : notesBase;
     const due = change.due === undefined ? baseTask.due : dueBase || null;
-    return title === baseTask.title && notes === baseTask.notes && due === baseTask.due ? baseTask : { ...baseTask, title, notes, due };
+    const column = change.column === undefined ? baseTask.column : columnBase;
+    return title === baseTask.title && notes === baseTask.notes && due === baseTask.due && column === baseTask.column
+      ? baseTask : { ...baseTask, title, notes, due, column };
   };
   const draftDecision = { labels: parseLabels(labels), notes };
   const decision = isDecision(draftDecision);
@@ -407,8 +437,12 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       return sheet.open && now?.account === account && now?.org === org && now?.workspace === workspace && now?.project === project;
     };
     try {
-      const t = await api.updateTask(task.id, { ...patch, ...(patch.column ? { workflowRevision } : {}), ...(!data.board.personal ? {base:patchBase(patch)}:{}), ...(force?{force:true}:{}) });
+      const sharedBase = data.board.personal ? undefined : patchBase(patch);
+      const t = await api.updateTask(task.id, { ...patch, ...(patch.column ? { workflowRevision } : {}), ...(sharedBase ? {base:sharedBase}:{}), ...(force?{force:true}:{}) });
       if (!currentSave()) return;
+      if (sharedBase && patch.column !== undefined && (t?.id !== task.id || t.boardId !== task.boardId || t.column !== patch.column)) {
+        throw new Error("Team Board could not confirm this status change. Your edit is still here. Check the task before trying again.");
+      }
       if (!data.board.personal && patch.due !== undefined && (t?.id !== task.id || t.boardId !== task.boardId || t.due !== patch.due)) {
         throw new Error("Team Board could not confirm this due date. Your edit is still here. Check the task before trying again.");
       }
@@ -417,6 +451,16 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         const savedTitle = patch.title.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
         if (t?.id !== task.id || t.boardId !== task.boardId || t.title !== savedTitle) {
           throw new Error("Team Board could not confirm this title change. Your edit is still here. Check the task before trying again.");
+        }
+      }
+      if (sharedBase && patch.notes !== undefined) {
+        const storedNotes = (value: string) => value.replace(/\p{White_Space}+$/u, "");
+        // Portal merges disjoint edits before trimming. Confirm only the exact merge of notes already seen on this task.
+        const merged = task.notes === sharedBase.notes ? null : mergeText(sharedBase.notes, patch.notes, task.notes);
+        const expectedMerge = merged === null ? null : storedNotes(merged);
+        if (t?.id !== task.id || t.boardId !== task.boardId ||
+            (t.notes !== storedNotes(patch.notes) && (expectedMerge === null || expectedMerge === task.notes || t.notes !== expectedMerge))) {
+          throw new Error("Team Board could not confirm these notes. Your edit is still here. Check the task before trying again.");
         }
       }
       onSaved(t);
@@ -442,7 +486,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       return;
     }
     decisionInFlight.current = true;
-    setDeciding(true); setError(null); setNote(null);
+    setDeciding(true); setError(null); setApprovalReceipt(undefined);
     try {
       const done = await (step === "request" ? api.requestApproval(task.id) : step === "approve" ? api.approveTask(task.id, reviewedAt) : api.rejectTask(task.id, reviewedAt));
       if (!sheet.open) return;
@@ -453,7 +497,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         return;
       }
       onSaved({ ...task, ...done });
-      setNote(step === "request" ? "Approval requested. An approver will review it." : step === "approve" ? "Approved. An agent may run this task now." : "Rejected. An agent will not run this task.");
+      setApprovalReceipt({ scope: approvalScope, status, updatedAt: done.updatedAt });
     } catch (e) { if (sheet.open) setError(approvalError(e, step)); }
     finally { decisionInFlight.current = false; if (sheet.open) setDeciding(false); }
   };
@@ -532,6 +576,21 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     if (!sheet.open || !canEdit || !body || postingComment.current || composingComment.current || currentDiscard.current) return;
     // Cancel reply keeps the wording, but a send from the old reply UI must not publish it to the whole task.
     if (replyTo && !parent) return;
+    stopCommentReveal.current?.();
+    const tail = listEnd.current;
+    const viewport = tail?.closest<HTMLElement>(".mini-sheet > .db");
+    const scrollTop = viewport?.scrollTop;
+    let moved = false;
+    let frame: number | undefined;
+    // Remember a move even if the reviewer returns to the submit position before the reply arrives.
+    const onScroll = () => { if (viewport?.scrollTop !== scrollTop) moved = true; };
+    const stop = () => {
+      viewport?.removeEventListener("scroll", onScroll);
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      if (stopCommentReveal.current === stop) stopCommentReveal.current = undefined;
+    };
+    stopCommentReveal.current = stop;
+    viewport?.addEventListener("scroll", onScroll, { passive: true });
     postingComment.current = true;
     setPosting(true);
     setPostError(null);
@@ -548,9 +607,21 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       // A Portal refresh may already show this comment, with newer thread details.
       setComments((cur) => cur?.some(row => row.id === c.id) ? cur : [...(cur ?? []), c]);
       setText(""); setReplyTo(null); onCommented(task.id);
-      requestAnimationFrame(() => listEnd.current?.scrollIntoView({ block: "nearest" }));
+      if (tail && viewport && !moved && viewport.scrollTop === scrollTop) {
+        frame = requestAnimationFrame(() => {
+          frame = undefined;
+          const reveal = stopCommentReveal.current === stop && sheet.open && listEnd.current === tail &&
+            !moved && viewport.scrollTop === scrollTop;
+          stop();
+          if (reveal) tail.scrollIntoView({ block: "nearest" });
+        });
+      }
     } catch (e) { if (sheet.open) setPostError(explain(e)); }
-    finally { postingComment.current = false; if (sheet.open) setPosting(false); }
+    finally {
+      if (frame === undefined) stop();
+      postingComment.current = false;
+      if (sheet.open) setPosting(false);
+    }
   };
 
   const chooseCommentMention = (select: HTMLSelectElement) => {
@@ -586,6 +657,15 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   };
 
   const people = data.people;
+  const savedParentAuthors = useMemo(() => {
+    const authors = new Map<string, string | undefined>();
+    for (const comment of comments ?? []) {
+      if (comment.taskId !== task.id) continue;
+      const author = comment.from && comment.fromName ? comment.fromName : comment.author.name;
+      authors.set(comment.id, authors.has(comment.id) ? undefined : author);
+    }
+    return authors;
+  }, [comments, task.id]);
   const parents = replyTo && comments && commentReceipt?.scope === commentScope && commentReceipt.rows === comments
     ? comments.filter(row => row?.id === replyTo) : [];
   const parent = parents.length === 1 && parents[0].taskId === task.id ? parents[0] : undefined;
@@ -624,8 +704,12 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     ...(kind === "agent" && (bots.some((b) => b.title === task.assigneeLabel) || !agents.includes(task.assigneeLabel!)) ? [{ value: current, label: `Agent: ${task.assigneeLabel}` }] : []),
     ...(canEdit ? [{ value: NEW_AGENT, label: "Another agent…" }] : []),
   ];
-  const colName = data.board.columns.find((c) => c.id === task.column)?.name ?? task.column;
+  const colName = data.board.columns.find((c) => c.id === task.column)?.name ?? "Unknown column";
   const ready = orderMilestones(milestones.filter((m) => m.status === "open" || m.id === task.milestoneId));
+  // Milestone, risk, labels and custom fields sit behind "More details" while they are all empty. Any saved or typed value,
+  // a required field or a cleared required field opens it, so nothing that needs the person is ever folded away.
+  const moreDetailsOpen = !!task.milestoneId || !!milestoneId || !!task.risk || !!risk || task.labels.length > 0 || !!labels.trim()
+    || cleared.length > 0 || shownFields.some((d) => d.required || !isEmptyValue(task.fields?.[d.id]) || !isEmptyValue(values[d.id]));
   const msProgress = (m: Milestone) => milestoneProgress(m, data.tasks, boardDoneColumn(data.board));
   // a high risk task needs an approver's yes before an agent or bot runs it (organisation boards only)
   const run = gate === "open"
@@ -643,8 +727,32 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
           ? <Button icon="shield" onClick={() => void decide("request")} disabled={decisionBlocked}>Request approval</Button>
           : null;
 
+  // The less used task actions sit in one More menu at the end of the footer; it is only there when it has a row.
+  const draftProposal = !personal && !!task.projectId && canEdit && gate === "open";
+  const compareProposals = !personal && !!task.projectId && !!api.proposals;
+  const reviewEdits = canEdit && canReview;
+  const closeSheetMenu = () => setSheetMenu(null);
+  const moreButton = (reviewEdits || draftProposal || compareProposals) && !discard
+    ? <IconButton icon="more" label="More task actions" haspopup="menu" expanded={!!sheetMenu}
+        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setSheetMenu((m) => m ? null : { x: Math.max(8, r.right - 240), y: r.top - 6 }); }} />
+    : null;
+
   return (
     <>
+      {sheetMenu && moreButton && (
+        <Popover x={sheetMenu.x} y={sheetMenu.y} up width={240} label="Task actions" onClose={closeSheetMenu}>
+          {reviewEdits && <MenuItem icon="eye" disabled={invalid || saving || !!reviewDraft || unfinishedTaskText}
+            onClick={() => { closeSheetMenu(); if (sheet.open && !currentDiscard.current && draftReviewed()) setReviewDraft({ title: patch.title, notes: patch.notes }); }}>Review edits</MenuItem>}
+          {draftProposal && <MenuItem icon="agent" disabled={dirty || saving} onClick={() => {
+            closeSheetMenu();
+            const ctx = mini.context;
+            if (!ctx?.account || !ctx.org || !ctx.project || bare(ctx.project) !== task.projectId) return;
+            mini.ui.openView({ app: "dev.mini.agent", view: "task-proposal", slot: "pane",
+              params: { account: ctx.account, org: bare(ctx.org), project: bare(ctx.project), taskId: task.id } });
+          }}>Draft proposal with Agent</MenuItem>}
+          {compareProposals && <MenuItem icon="layers" disabled={dirty || saving} onClick={() => { closeSheetMenu(); setShowProposals(true); }}>Compare proposals</MenuItem>}
+        </Popover>
+      )}
       <Sheet label={`Task: ${task.title}`} width={440} onClose={close}
         title={<input class="sheet-title" aria-label="Task title" value={title} readOnly={!canEdit || saving} maxLength={200} onInput={(e) => editDraft(() => setTitle(e.currentTarget.value))}
           onCompositionStart={() => startTaskComposition("title")} onCompositionEnd={e => finishTaskComposition("title", e.currentTarget.value)} />}
@@ -658,13 +766,13 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               {canDelete && <Button kind="danger" icon="trash" disabled={saving || !!deletionHere} onClick={() => void beginDelete()}>Delete</Button>}
               <span class="grow" />
               {run}
+              {moreButton}
               <Button disabled={saving} onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
-              {canReview && <Button size="sm" disabled={invalid || saving || !!reviewDraft || unfinishedTaskText} onClick={() => { if (sheet.open && !currentDiscard.current && draftReviewed()) setReviewDraft({ title: patch.title, notes: patch.notes }); }}>Review edits</Button>}
               <Button kind="primary" onClick={() => void save()} disabled={!dirty || invalid || saving || !!reviewDraft || unfinishedTaskText || unsavedCompletionEdits || (completingReview && !onReviewCompletion)}>
                 {saving ? "Saving…" : completingReview ? "Review completion" : "Save"}</Button>
             </>
           ) : (
-            <><span class="grow muted"><Icon name="lock" size={12} /> You can read this task but not change it.</span>{run}<Button onClick={close}>Close</Button></>
+            <><span class="grow muted"><Icon name="lock" size={12} /> You can read this task but not change it.</span>{run}{moreButton}<Button onClick={close}>Close</Button></>
           )
         }>
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>presenceRoom?.setPresence({editing:null})}>
@@ -672,15 +780,6 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
           {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}
           <CollabAvatarStack peers={presence.peers.filter(p=>p.selection?.includes(task.id))}/>
           <CollabFieldLock peers={presence.peers} field={`${task.id}:ts-notes`} />
-          {!personal && task.projectId && canEdit && gate === "open" && <Button size="sm" disabled={dirty || saving} onClick={() => {
-            const ctx = mini.context;
-            if (!ctx?.account || !ctx.org || !ctx.project || bare(ctx.project) !== task.projectId) return;
-            mini.ui.openView({ app: "dev.mini.agent", view: "task-proposal", slot: "pane",
-              params: { account: ctx.account, org: bare(ctx.org), project: bare(ctx.project), taskId: task.id } });
-          }}>Draft proposal with Agent</Button>}
-          {!personal && task.projectId && api.proposals && <Button size="sm" disabled={dirty || saving} onClick={() => setShowProposals(true)}>
-            Compare proposals
-          </Button>}
           {(task.labels.length > 0 || blockedByServer(task)) && (
             <div class="t-labels">
               <BlockedPill task={task} />
@@ -696,7 +795,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   : gate === "rejected" ? "An approver declined an agent run. Change the task, then ask again."
                   : "An agent can run this only after an approver says yes."}
               </span>
-              {note && <span class="approval-note">{note}</span>}
+              {currentApprovalReceipt && <span class="approval-note">{currentApprovalReceipt.status === "pending"
+                ? "Approval requested. An approver will review it." : currentApprovalReceipt.status === "approved"
+                  ? "Approved. An agent may run this task now." : "Rejected. An agent will not run this task."}</span>}
               {unconfirmedApproval === approvalScope && <span class="approval-note" role="alert">Portal did not confirm the approval decision. Refresh the board and reopen this task before trying again.</span>}
             </div>
           )}
@@ -718,7 +819,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             </select>
             <span class="k">Assignee</span>
             <div class="stack">
-              <Listbox ariaLabel="Assignee" value={assignee} options={assigneeOptions} disabled={!canEdit || saving} onChange={(value) => editDraft(() => setAssignee(value))} />
+              <Listbox ariaLabel="Assignee" value={!personal && !canEdit ? current : assignee} options={assigneeOptions} disabled={!canEdit || saving} onChange={(value) => editDraft(() => setAssignee(value))} />
               {!data.board.personal && canEdit && directory?.error && <div>
                 <p role="status">Could not load team bots: {directory.error}</p>
                 <Button size="sm" disabled={saving} onClick={() => editDraft(() => setBotReadAttempt(botReadAttempt + 1))}>Retry team bots</Button>
@@ -729,7 +830,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               <>
                 <span class="k">Bot work</span>
                 <span class="v" role="status"><Pill kind={workTone(task.work)} icon="agent">{workLabel(task.work)}</Pill>{task.work.error ? <span class="muted"> {task.work.error}</span> : null}
-                  {onStartWork && task.work.state === "waiting_owner" && task.work.wait === "start" ? <> <Button size="sm" kind="primary" onClick={() => onStartWork(task)} title="Read the task first: the bot runs on it as it is">Start</Button></> : null}
+                  {onStartWork && task.work.state === "waiting_owner" && task.work.wait === "start" ? <> <Button size="sm" onClick={() => onStartWork(task)} title="Read the task first: the bot runs on it as it is">Start</Button></> : null}
                   {onDeclineWork && task.work.state === "waiting_owner" && task.work.wait !== "result" ? <> <Button size="sm" onClick={() => onDeclineWork(task)}>Turn down</Button></> : null}
                 </span>
                 {heldReadError && task.work.state === "waiting_owner" && task.work.wait === "result" && <>
@@ -747,7 +848,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                         onCompositionStart={() => { composingHeld.current = true; }}
                         onCompositionEnd={e => { composingHeld.current = false; setHeldText(e.currentTarget.value); }} aria-describedby="ts-held-hint" />
                       <span id="ts-held-hint" class="muted">As it will be posted on the task as the bot; you can edit it.</span>
-                      {onPostReport && <Button size="sm" kind="primary" disabled={!heldText.trim() || !!discard} onClick={() => {
+                      {onPostReport && <Button size="sm" disabled={!heldText.trim() || !!discard} onClick={() => {
                         const text = heldInput.current?.value;
                         if (sheet.open && !currentDiscard.current && heldReview && !composingHeld.current && text?.trim()) onPostReport(task, text, heldReview);
                       }}>Post report</Button>}
@@ -762,6 +863,11 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               <DateField ariaLabel="Due" value={displayedDue} disabled={!canEdit || saving} min="1970-01-01" max="2200-12-31" onInput={(value) => editDraft(() => setDue(value))} />
               {due && canEdit && <button type="button" class="btn ghost sm" disabled={saving} onClick={() => editDraft(() => setDue(""))}>Clear</button>}
             </div>
+            <span class="k">Created by</span>
+            <span class="v">{task.createdBy.name}{task.via ? <> <Pill kind="agent" icon="agent">via {task.via}</Pill></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
+            <details class="set-disc kv-more" open={moreDetailsOpen || undefined}>
+            <summary>More details</summary>
+            <div class="kv">
             {(ready.length > 0 || task.milestoneId) && (
               <>
                 <label for="ts-ms">Milestone</label>
@@ -791,22 +897,24 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   <label id={`${id}-l`} for={id} class="fld" title={d.description}>{d.name}{d.required ? <span class="req" aria-label="required"> *</span> : null}</label>
                   <div class="fld-c">
                     {canEdit
-                      ? <FieldControl def={d} value={values[d.id]} disabled={saving} onChange={(v) => editDraft(() => setValues((cur) => ({ ...cur, [d.id]: v })))} people={people} agents={agents} meId={meId} id={id} invalid={bad} />
+                      ? <FieldControl def={d} value={values[d.id]} disabled={saving} onChange={(value) => editDraft(() => setFieldValue(d.id, value))} people={people} agents={agents} meId={meId} id={id} invalid={bad} />
                       : <FieldReadout def={d} value={values[d.id]} people={people} today={today} />}
                     {bad && <span class="hint err">{d.name} is required.</span>}
                   </div>
                 </Fragment>
               );
             })}
-            <span class="k">Created by</span>
-            <span class="v">{task.createdBy.name}{task.via ? <> <Pill kind="agent" icon="agent">via {task.via}</Pill></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
+            </div>
+            </details>
           </div>
 
           <div class="notes-field">
             {canEdit && (
               <div class="t-labels" role="group" aria-label="Decision record">
                 <Button size="sm" icon="check" aria-pressed={decision} disabled={saving || composingTaskText.current.has("labels")} onClick={() => editDraft(toggleDecision)}>{decision ? "Unmark decision" : "Mark as decision"}</Button>
-                <Button size="sm" onClick={() => editDraft(() => setNotes(applyDecisionTemplate))} disabled={!decision || saving}>Insert decision template</Button>
+                {decision && <Button size="sm" disabled={saving || composingTaskText.current.has("notes")} onClick={() => editDraft(() => {
+                  if (!composingTaskText.current.has("notes")) setNotes(applyDecisionTemplate);
+                })}>Insert decision template</Button>}
               </div>
             )}
             {reviewDate && <div class="approval pending" role="status">Review date {reviewDate} has passed. Revisit this decision.</div>}
@@ -836,9 +944,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                 <Avatar name={c.author.name} size={22} />
                 <div class="cm-main">
                   <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}{c.via && <Pill kind="agent" icon="agent">via {c.via}</Pill>}<span class="muted">{ago(c.createdAt)}</span></div>
-                  {c.thread?.parentId && <small class="muted">Reply to {comments?.find(parent=>parent.id===c.thread?.parentId)?.author.name ?? "a comment"}</small>}
+                  {c.thread?.parentId && <small class="muted">Reply to {savedParentAuthors.get(c.thread.parentId) || "a comment"}</small>}
                   <div class="cm-body">{c.body.replace(/@\{([^}]+)\}/g,(_,id)=>`@${data.people.find(p=>p.id===id)?.name??id}`)}</div>
-                  {!personal && canEdit && <div style={{display:"flex",gap:"var(--sp-1)"}}><button class="btn ghost sm" disabled={posting || !!discard || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} onClick={() => chooseReply(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} disabled={reactionLocked(c.id, emoji)} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
+                  {!personal && canEdit && <div class="cm-acts" style={{display:"flex",gap:"var(--sp-1)"}}><button class="btn ghost sm" disabled={posting || !!discard || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} onClick={() => chooseReply(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class={`btn ghost sm${c.thread?.reactions.some(r=>r.emoji===emoji) ? " has" : ""}`} aria-label={`React ${emoji}`} disabled={reactionLocked(c.id, emoji)} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
                 </div>
               </div>
             ))}
@@ -860,10 +968,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               </div>{replyTo && <p><span id="ts-reply-context" role="status">Replying to a comment{typeof parentAuthor === "string" && parentAuthor.trim() && parentExcerpt
                 ? ` by ${parentAuthor} · “${parentExcerpt}”` : ". Parent context isn’t confirmed."}</span>{" "}
                 <button class="btn ghost sm" disabled={posting || !!discard} onClick={() => { if (!postingComment.current && !currentDiscard.current) setReplyTo(null); }}>Cancel reply</button>
-              </p>}{!personal && <label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value=""
+              </p>}{!personal && <details class="set-disc"><summary>Mention someone</summary><label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value=""
                 disabled={posting || !!discard || unfinishedComment} onChange={e => chooseCommentMention(e.currentTarget)}>
                 <option value="">Choose a person…</option>{data.people.map(person => <option value={person.id}>{person.name}</option>)}
-              </select></label>}</div>
+              </select></label></details>}</div>
             )}
           </div>
         </div>

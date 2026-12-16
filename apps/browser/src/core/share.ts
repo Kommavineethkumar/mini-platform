@@ -22,6 +22,21 @@ export function askParams(q: string, article?: { url: string; title: string; tex
   return { prompt: q, page: { url: article.url, title: article.title, text: article.text } };
 }
 
+/** How much of the Reader's text goes along with the page when the Agent opens beside it. */
+export const AGENT_PAGE_TEXT_MAX = 40_000;
+
+/**
+ * The shell's Agent button in front of a Browser page (`browser.askAgent`, flow SHL-07): the params that open the Agent's
+ * panel beside the page with the page attached and an empty draft, so the person asks about what they are looking at.
+ * Only web pages go along, never a private tab's. Text is the Reader's, when it has read the page.
+ */
+export function pageAskParams(tab: { url: string; title?: string; private?: boolean } | null | undefined, text?: string): { prompt: string; page?: { url: string; title: string; text?: string } } {
+  if (!tab || tab.private || !isWebUrl(tab.url)) return { prompt: "" };
+  const title = ((tab.title ?? "").trim() || hostOf(tab.url) || tab.url).slice(0, 300);
+  const body = (text ?? "").trim();
+  return { prompt: "", page: { url: tab.url, title, ...(body ? { text: body.slice(0, AGENT_PAGE_TEXT_MAX) } : {}) } };
+}
+
 /** The URL an `open.url` intent asks the Browser to open, when it is one the Browser shows (http, https). */
 export function openUrlOf(intent: { intent: string; data: unknown } | null | undefined): string | null {
   if (!intent || intent.intent !== "open.url") return null;

@@ -337,7 +337,7 @@ describe("the Work page's held report", () => {
     expect(box.value).toBe(report);
     expect(box.maxLength).toBe(4000);
     // as shown
-    await act(async () => { button(root, "Post report")!.click(); });
+    await act(async () => { must(button(root, "Post report")).click(); });
     expect(workAct).toHaveBeenLastCalledWith("post", "t1", report, { run: "run_1", hash: "x" });
     // edited by the owner first
     const edited = "Checked: the notes are fine.";
@@ -396,6 +396,39 @@ describe("the Work page's held report", () => {
     await act(() => { button(root, "Post report")!.click(); });
     await vi.waitFor(() => expect(root.textContent).toContain("Could not post this report"));
   });
+
+  it.each(["post", "decline"] as const)(
+    "shows the current report's unconfirmed %s even while its body is unavailable",
+    async op => {
+      const initial = task();
+      const { root, workAct, recover } = page(initial, "Original report");
+      let finish!: (error: Error) => void;
+      const pending = new Promise<never>((_, reject) => { finish = reject; });
+      void pending.catch(() => {});
+      workAct.mockReturnValueOnce(pending);
+      const edit = root.querySelector("textarea")!;
+      await act(() => {
+        edit.value = "Private author edits";
+        edit.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const action = op === "post" ? "Post report" : "Turn down";
+      await act(() => { button(root, action)!.click(); });
+      recover(task());
+      await act(async () => { finish(new Error("Portal did not confirm this report decision.")); await pending.catch(() => {}); });
+      expect(root.textContent).toContain("Portal did not confirm this report decision.");
+      expect(root.querySelector<HTMLInputElement>("textarea")?.value).toBe("Private author edits");
+      expect(root.querySelector("textarea")?.readOnly).toBe(true);
+      expect(button(root, "Post report")).toBeUndefined();
+      expect(button(root, "Turn down")?.disabled).toBe(true);
+      expect(workAct).toHaveBeenCalledExactlyOnceWith(op, "t1", op === "post" ? "Private author edits" : undefined, { run: "run_1", hash: "x" });
+
+      recover(task({ work: { ...initial.work!, held: { run: "run_2", hash: "x" } } }), "Other report");
+      expect(root.textContent).not.toContain("Portal did not confirm this report decision.");
+      recover(task({ work: { ...initial.work!, state: "done" } }));
+      expect(root.textContent).not.toContain("Portal did not confirm this report decision.");
+      expect(workAct).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("offers no Post report for a report it cannot show (it is on another device, or no longer the one waiting)", () => {
     const { root } = page(task());
@@ -613,6 +646,47 @@ it("keeps the current private Work edit readable while the same report cannot be
   expect(workAct).not.toHaveBeenCalled();
 });
 
+it.each(["review", "complete editing"] as const)("recovers an interrupted report composition without accidentally posting it (%s)", async outcome => {
+  const report = task();
+  const { root, workAct, recover } = page(report, "Saved report");
+  const box = () => must(root.querySelector<HTMLTextAreaElement>("#work-report-t1"));
+  const retired = box();
+  const draft = "My unsent correction 確認";
+  await act(() => {
+    retired.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    retired.value = draft;
+    retired.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  recover(report);
+  expect(root.querySelector<HTMLTextAreaElement>("#work-report-t1-private-unavailable")?.value).toBe(draft);
+  expect(button(root, "Post report")).toBeUndefined();
+  recover(report, "Saved report");
+  expect(box()).not.toBe(retired);
+  expect(box().value).toBe(draft);
+  const post = must(button(root, "Post report"));
+  expect(post.disabled).toBe(true);
+  expect(root.textContent).toContain("Typing was interrupted. Review the draft before posting.");
+  await act(() => { retired.dispatchEvent(new Event("compositionend", { bubbles: true })); post.click(); });
+  expect(workAct).not.toHaveBeenCalled();
+  expect(post.disabled).toBe(true);
+
+  const visible = outcome === "review" ? draft : "My unsent correction 確認済み";
+  if (outcome === "review") {
+    await act(() => { must(button(root, "Keep this draft")).click(); });
+  } else {
+    await act(() => {
+      box().dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      box().value = visible;
+      box().dispatchEvent(new Event("compositionend", { bubbles: true }));
+    });
+  }
+  expect(box().value).toBe(visible);
+  expect(workAct).not.toHaveBeenCalled();
+  expect(post.disabled).toBe(false);
+  await act(() => { post.click(); });
+  expect(workAct).toHaveBeenCalledExactlyOnceWith("post", "t1", visible, { run: "run_1", hash: "x" });
+});
+
 it("sends one reviewed report when Post is clicked twice before repaint", async () => {
   const { root, workAct } = page(task(), "Reviewed report");
   const post = button(root, "Post report")!;
@@ -742,6 +816,80 @@ it("keeps unfinished Agent Work reports private until an explicit post", async (
     post.click(); post.click();
   });
   expect(workAct).toHaveBeenCalledExactlyOnceWith("post", "t1", "確認しました", { run: "run_1", hash: "x" });
+});
+
+it("distinguishes last-confirmed waiting and empty bot queues from fresh team work", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const convs = [{ id: "b1", title: "Triage", bot: true }, { id: "b2", title: "Planner", bot: true }];
+  const triage = { id: "b1", title: "Triage", registered: true, tasks: [task()], held: { t1: "An earlier report" } };
+  const planner = { id: "b2", title: "Planner", registered: true, tasks: [] as WorkTask[] };
+  const make = (work: UiState["work"]) => ({ convs, runs: {}, sessions: {}, work } as unknown as UiState);
+  let s = make({ loading: false, team: true, bots: [triage, planner] });
+  const loadWork = vi.fn(async () => {});
+  const workAct = vi.fn();
+  const c = { loadWork, workAct, scheduledRuns: async () => [] } as unknown as Controller;
+  const show = () => render(<WorkView c={c} s={s} />, root);
+  const triageRow = () => must(root.querySelector('[aria-label="Triage: work"]'));
+  const plannerRow = () => must(root.querySelector('[aria-label="Planner: work"]'));
+  const pending = () => [...root.querySelectorAll('[role="status"]')].some(node => node.textContent === "Checking team work…");
+  let fail = () => {}, settle = () => {};
+  const interrupted = new Promise<void>(resolve => { fail = resolve; });
+  const subsequent = new Promise<void>(resolve => { settle = resolve; });
+  try {
+    await act(show);
+    expect(triageRow().textContent).toContain("1 waiting for you");
+    expect(plannerRow().textContent).toContain("No open tasks.");
+    expect(root.textContent).not.toContain("Last confirmed:");
+    loadWork.mockClear();
+    const base = must(s.work);
+    const error = "Synthetic team queue failed";
+    loadWork.mockImplementationOnce(async () => {
+      s = make({ ...base, loading: true });
+      show();
+      await interrupted;
+      s = make({ ...base, error });
+      show();
+    });
+    await act(() => must(button(root, "Check now")).click());
+    const assertCached = () => {
+      expect(triageRow().textContent).toContain("Last confirmed: 1 waiting for you");
+      expect(plannerRow().textContent).toContain("Last confirmed: no open tasks.");
+      expect(triageRow().textContent).toContain("Check the release notes");
+      expect(triageRow().textContent).toContain("Takes work");
+      expect(button(root, "Post report")?.disabled).toBe(true);
+    };
+    assertCached();
+    expect(pending()).toBe(true);
+    await act(async () => { fail(); await interrupted; });
+    assertCached();
+    expect(pending()).toBe(false);
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain(error);
+
+    loadWork.mockImplementationOnce(async () => {
+      s = make({ ...base, loading: true, error });
+      show();
+      await subsequent;
+      const next = task({ id: "t2", title: "Read the new plan", assignee: "bot:usr_me/b2" as BotAddress });
+      s = make({ ...base, bots: [{ ...triage, tasks: [] }, { ...planner, tasks: [next] }] });
+      show();
+    });
+    await act(() => must(button(root, "Check now")).click());
+    assertCached();
+    expect(pending()).toBe(true);
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => { settle(); await subsequent; });
+    expect(triageRow().textContent).toContain("No open tasks.");
+    expect(plannerRow().textContent).toContain("1 waiting for you");
+    expect(root.textContent).not.toContain("Last confirmed:");
+    expect(pending()).toBe(false);
+    expect(loadWork).toHaveBeenCalledTimes(2);
+    expect(workAct).not.toHaveBeenCalled();
+  } finally {
+    fail();
+    settle();
+    await act(() => render(null, root));
+    root.remove();
+  }
 });
 
 it("retires an Agent Work report as soon as Check now is pressed", async () => {

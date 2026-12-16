@@ -2,12 +2,17 @@
 // Monitor's "CPU 12% · 214 MB". The shell looks at each on its refresh interval through the host (which runs the surface's own
 // action under that surface's claim), only while the window is shown and Mini is not locked. Turning a surface off in the picker
 // drops the line and its timer. Model and ticker: state/surfacesModel.ts.
+// Show it when it applies (docs/dev/SIMPLE_FIRST.md): only the top line shows, plus a quiet "N more" button whose pop-up lists
+// every other line (with its own menu rows), plus the Tape in the rail, where its time ribbon is not drawn. Stones, Rehearsal
+// and the Cue sheet keep their own chips in .sb-chips, so they are not listed twice. In the rail it is a dot.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { StatusData } from "@mini/types";
-import { Icon, MenuItem, Popover } from "@mini/kit";
+import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { api, HostError } from "../api/client";
 import { protection, showsLock } from "../state/lock";
 import { openView } from "../state/store";
+import { labTape } from "../state/labs";
+import { openTape } from "../state/deskTapeStore";
 import { statusAt, statusKey, createTicker, readStatus, surfaces, wireSurfaces, loadSurfaces, type Placed } from "../state/surfaces";
 import { EnvironmentBadge } from "./EnvironmentMenu";
 import "./sidebarStatus.css";
@@ -15,9 +20,9 @@ import "./sidebarStatus.css";
 /** True while the window shows and Mini is not locked: the only time a status line is looked at. */
 const visible = () => (typeof document === "undefined" || document.visibilityState === "visible") && !showsLock(protection.value);
 
-function StatusLine({ p, rail }: { p: Placed; rail: boolean }) {
+/** One surface's latest status, refreshed on its interval while it is mounted (null until the first answer). */
+function useStatus(p: Placed): StatusData | null {
   const [data, setData] = useState<StatusData | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const { appId } = p;
   const sid = p.surface.id;
   useEffect(() => {
@@ -37,19 +42,28 @@ function StatusLine({ p, rail }: { p: Placed; rail: boolean }) {
     ticker.start();
     return () => { ticker.stop(); document.removeEventListener("visibilitychange", wake); stopLockWatch(); };
   }, [appId, sid, p.surface.refreshSec]);
+  return data;
+}
 
+function StatusLine({ p, rail }: { p: Placed; rail: boolean }) {
+  const data = useStatus(p);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   if (!data) return null;
-  const open = (view?: string) => { setMenu(null); openView({ appId, viewId: view ?? p.surface.view }); };
+  // The bar is drawn for the eye only (a progress bar cannot sit inside a button); the button's name carries the percent,
+  // unless the status text already says it.
+  const pct = data.progress === undefined ? null : Math.round(data.progress * 100);
+  const name = `${p.appName}: ${data.text}${pct !== null && !data.text.includes(`${pct}%`) ? `, ${pct}% done` : ""}`;
+  const open = (view?: string) => { setMenu(null); openView({ appId: p.appId, viewId: view ?? p.surface.view }); };
   const onClick = (e: MouseEvent) => {
     if (data.menu?.length) { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left, y: r.top }); } else open();
   };
   return (
     <>
       <button type="button" class={`sb-status${data.tint ? ` t-${data.tint}` : ""}`} data-testid="sidebar-status" data-surface={statusKey(p)} title={data.tooltip ?? `${p.appName}: ${data.text}`}
-        aria-label={`${p.appName}: ${data.text}`} aria-haspopup={data.menu?.length ? "menu" : undefined} onClick={onClick as never}>
+        aria-label={name} aria-haspopup={data.menu?.length ? "menu" : undefined} onClick={onClick as never}>
         <Icon name={data.icon ?? "info"} size={13} />
         {!rail && <span class="t num">{data.text}</span>}
-        {data.progress !== undefined && <span class="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(data.progress * 100)}><i style={{ width: `${Math.round(data.progress * 100)}%` }} /></span>}
+        {pct !== null && <span class="bar" aria-hidden="true"><i style={{ width: `${pct}%` }} /></span>}
       </button>
       {menu && data.menu && (
         <Popover x={menu.x} y={Math.max(8, menu.y - 8 - 30 * data.menu.length)} width={220} onClose={() => setMenu(null)} label={`${p.appName} menu`}>
@@ -60,16 +74,63 @@ function StatusLine({ p, rail }: { p: Placed; rail: boolean }) {
   );
 }
 
+/** A folded line inside the "N more" pop-up: its words open its view, and its own menu rows follow it, indented. */
+function StatusRows({ p, close }: { p: Placed; close: () => void }) {
+  const data = useStatus(p);
+  if (!data) return null;
+  const open = (view?: string) => { close(); openView({ appId: p.appId, viewId: view ?? p.surface.view }); };
+  return (
+    <>
+      <MenuItem icon={data.icon ?? "info"} onClick={() => open()}>{`${p.appName}: ${data.text}`}</MenuItem>
+      {data.menu?.map((m) => <MenuItem key={m.id} indent={26} onClick={() => open(m.view)}>{m.label}</MenuItem>)}
+    </>
+  );
+}
+
+/** The live labs whose sidebar chip is not drawn, each with the action its chip runs. Stones, Rehearsal and the Cue sheet
+ *  always draw their chip in .sb-chips (in the rail too), so they are not listed again; only the Tape's time ribbon is
+ *  left out of the rail, so the rail's menu carries it. Each live lab shows once. */
+function liveLabs(rail: boolean): { id: string; label: string; icon: string; run: () => void }[] {
+  const out: { id: string; label: string; icon: string; run: () => void }[] = [];
+  if (rail && labTape.value) out.push({ id: "tape", label: "Tape", icon: "clock", run: openTape });
+  return out;
+}
+
 export function SidebarStatus({ rail }: { rail?: boolean }) {
   const mounted = useRef(false);
+  const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   useEffect(() => { if (!mounted.current) { mounted.current = true; wireSurfaces(); } }, []);
   const lines = statusAt(surfaces.value, "sidebar-footer");
   const badge = rail ? <EnvironmentBadge rail /> : null;
   if (!lines.length) return badge;
+  const [top, ...rest] = lines;
+  const labs = rest.length ? liveLabs(!!rail) : [];
+  const close = () => setMore(null);
+  const words = `${rest.length} more`;
+  const onMore = (e: MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setMore({ x: r.left, y: r.top });
+  };
   return (
     <>
       {badge}
-      <div class="sb-statuses" role="group" aria-label="Status">{lines.map((p) => <StatusLine key={statusKey(p)} p={p} rail={!!rail} />)}</div>
+      {/* biome-ignore lint/a11y/useSemanticElements: a column of sidebar buttons, not a form; a fieldset would bring form chrome into the sidebar */}
+      <div class="sb-statuses" role="group" aria-label="Status">
+        <StatusLine key={statusKey(top)} p={top} rail={!!rail} />
+        {rest.length > 0 && (
+          <button type="button" class="sb-status sb-status-more" data-testid="sidebar-status-more" aria-haspopup="menu" aria-expanded={!!more}
+            aria-label={`${words} status ${rest.length === 1 ? "line" : "lines"}`} title={words} onClick={onMore as never}>
+            {rail ? <span class="quiet-dot" /> : <span class="quiet-n">{words}</span>}
+          </button>
+        )}
+      </div>
+      {more && (
+        <Popover x={more.x} y={Math.max(8, more.y - 8 - 30 * (rest.length + labs.length + 1))} width={240} onClose={close} label="Status">
+          {rest.map((p) => <StatusRows key={statusKey(p)} p={p} close={close} />)}
+          {labs.length > 0 && <MenuSep />}
+          {labs.map((l) => <MenuItem key={l.id} icon={l.icon} onClick={() => { close(); l.run(); }}>{l.label}</MenuItem>)}
+        </Popover>
+      )}
     </>
   );
 }

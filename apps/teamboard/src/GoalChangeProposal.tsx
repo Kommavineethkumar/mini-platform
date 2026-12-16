@@ -26,6 +26,7 @@ const hash = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{64
 
 export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ctx; portfolio: string; owner: string; onClose: () => void }) {
   const [options, setOptions] = useState<Options>();
+  const currentPage = useRef<Options>();
   const [discard, paintDiscard] = useState<symbol>();
   const discardReview = useRef<symbol>();
   const setDiscard = (review?: symbol) => { discardReview.current = review; paintDiscard(review); };
@@ -51,8 +52,13 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
   };
   const [pending, setPending] = useState<Pending>();
   const [result, setResult] = useState<{ kind: "submitted" | "existing"; proposal: Proposal }>();
-  const [missing, setMissing] = useState(false);
-  const [dismiss, setDismiss] = useState(false);
+  type MissingCheck = { pending: Pending; dismiss: boolean };
+  const [missing, paintMissing] = useState<MissingCheck>();
+  const currentMissing = useRef<MissingCheck>();
+  const setMissing = (check?: MissingCheck) => {
+    currentMissing.current = check;
+    paintMissing(check);
+  };
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -84,6 +90,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     if (page?.portfolioId !== portfolio || page.requestingWorkspaceId !== workspace || !Array.isArray(page.orders)) {
       throw new Error("Portal did not return work orders for this portfolio and workspace.");
     }
+    currentPage.current = page;
     setOptions(page);
   };
   const run = async (operation: () => Promise<void>) => {
@@ -115,7 +122,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     await mini.kv.compareExchange?.(slot, r, undefined, ctx.workspace);
     checkScope();
     if (await readPending()) throw new Error("Mini could not clear the local check. Check the saved proposal again without resubmitting.");
-    setPending(undefined); setResult({ kind:"submitted", proposal:v }); setReview(undefined); setMissing(false); setDismiss(false);
+    setPending(undefined); setResult({ kind:"submitted", proposal:v }); setReview(undefined); setMissing();
   };
   const lookup = async (r: Pending) => {
     const path = `${proposals}/${encodeURIComponent(workspace)}/receipts/${encodeURIComponent(r.requestId)}?reviewBinding=${r.binding}`;
@@ -181,10 +188,26 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     leave();
   };
 
+  const openLatest = () => {
+    if (composing.current) return;
+    void run(async () => {
+      const answer = await client.request<{ proposal: Proposal | null }>("GET", `${proposals}/${encodeURIComponent(workspace)}/latest`);
+      checkScope();
+      if (answer?.proposal === null) throw new Error("No goal proposal has been recorded for this workspace.");
+      const saved = answer?.proposal;
+      if (!saved || !Number.isSafeInteger(saved.proposalRevision) || saved.proposalRevision < 1 ||
+          !/^[a-zA-Z0-9_-]{16,80}$/.test(saved.requestId) || !hash(saved.preview?.reviewBinding) ||
+          !matches(saved, { requestId: saved.requestId, binding: saved.preview.reviewBinding, revision: saved.proposalRevision })) throw new Error("Portal did not return the latest proposal for this workspace.");
+      setResult({ kind:"existing", proposal:saved });
+    });
+  };
+
   const returnToDraft = () => {
     if (!current() || lock.current || discardReview.current || result?.kind !== "existing") return;
     setResult(shown => shown === result ? undefined : shown);
   };
+
+  const offPage = options ? selected.filter(row => !options.orders.some(current => current.workOrderId === row.workOrderId)) : [];
 
   return <Dialog title="Propose a goal change" sub="Review selected work orders for this workspace before recording a proposal." width={720}
     onClose={close} footer={discard ? <>
@@ -208,19 +231,27 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
       </>
       : pending ? <>
         <Button disabled={busy} onClick={() => void run(async () => {
+          setMissing();
           const found = await lookup(pending);
-          if (found) await complete(found, pending); else setMissing(true);
+          if (found) await complete(found, pending); else setMissing({ pending, dismiss: false });
         })}>Check proposal status</Button>
-        {missing && <p>No proposal is recorded yet. The original send could still arrive.</p>}
-        {missing && !dismiss && <Button disabled={busy} onClick={() => setDismiss(true)}>Dismiss local check</Button>}
-        {dismiss && <>
-          <p>This does not cancel the original send.</p>
-          <Button disabled={busy} onClick={() => void run(async () => {
-            const found = await lookup(pending);
-            if (found) { await complete(found, pending); return; }
-            if (await mini.kv.compareExchange?.(slot, pending, undefined, ctx.workspace) !== true) throw new Error("The local check changed.");
-            checkScope(); setPending(undefined); setMissing(false); setDismiss(false); await showOptions();
-          })}>Confirm local dismissal</Button>
+        {missing?.pending === pending && <>
+          <p>Portal has not confirmed this proposal. The original send could still arrive.</p>
+          {!missing.dismiss ? <Button disabled={busy} onClick={() => {
+            if (!lock.current && current() && currentMissing.current === missing) setMissing({ ...missing, dismiss: true });
+          }}>Forget on this device</Button> : <>
+            <p>This does not cancel the original send.</p>
+            <Button disabled={busy} onClick={() => {
+              if (currentMissing.current !== missing) return;
+              void run(async () => {
+                setMissing();
+                const found = await lookup(pending);
+                if (found) { await complete(found, pending); return; }
+                if (await mini.kv.compareExchange?.(slot, pending, undefined, ctx.workspace) !== true) throw new Error("The local check changed.");
+                checkScope(); setPending(undefined); await showOptions();
+              });
+            }}>Confirm local dismissal</Button>
+          </>}
         </>}
       </> : review ? <>
         <h4>{review.preview.proposedGoal}</h4>
@@ -230,16 +261,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
         <Button disabled={busy || !!discard} onClick={() => { if (!discardReview.current) setReview(undefined); }}>Edit goal proposal</Button>
         <Button disabled={busy || !!discard} kind="primary" onClick={() => void submit(review)}>Record reviewed proposal</Button>
       </> : ready && <>
-        <Button disabled={busy} onClick={() => void run(async () => {
-          const answer = await client.request<{ proposal: Proposal | null }>("GET", `${proposals}/${encodeURIComponent(workspace)}/latest`);
-          checkScope();
-          if (answer?.proposal === null) throw new Error("No goal proposal has been recorded for this workspace.");
-          const saved = answer?.proposal;
-          if (!saved || !Number.isSafeInteger(saved.proposalRevision) || saved.proposalRevision < 1 ||
-              !/^[a-zA-Z0-9_-]{16,80}$/.test(saved.requestId) || !hash(saved.preview?.reviewBinding) ||
-              !matches(saved, { requestId: saved.requestId, binding: saved.preview.reviewBinding, revision: saved.proposalRevision })) throw new Error("Portal did not return the latest proposal for this workspace.");
-          setResult({ kind:"existing", proposal:saved });
-        })}>Open latest proposal</Button>
+        <Button disabled={busy || goalComposing} onClick={openLatest}>Open latest proposal</Button>
         <div onCompositionStart={() => { composing.current = true; setGoalComposing(true); }}
           onCompositionEnd={(e) => {
             if (e.target instanceof HTMLTextAreaElement) changeText(e.target.value);
@@ -249,8 +271,21 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
           <TextArea label="Proposed goal" value={text} onInput={changeText} disabled={busy || !!discard} maxLength={1800} />
         </div>
         <p>{selected.length} selected (up to 24)</p>
-        {options && <ul aria-label="Work orders available to review">{options.orders.map(row => <li key={row.workOrderId}>
-          <Checkbox label={`${row.label} · ${row.recipient.name} · ${row.status} · ${row.workOrderId.slice(-8)}`}
+        {offPage.length > 0 && <section aria-label="Selected from other pages">
+          <h4>Selected from other pages</h4>
+          <ul>{offPage.map(row => <li key={row.workOrderId}>
+            {row.label} · {row.recipient.name} · {row.workOrderId.slice(-8)}{" "}
+            <Button size="sm" label={`Remove ${row.label} for ${row.recipient.name} (${row.workOrderId.slice(-8)})`}
+              disabled={busy || !!discard} onClick={() => {
+                if (!current() || lock.current || discardReview.current || activeReview.current ||
+                    currentPage.current !== options || currentSelection.current !== selected) return;
+                changeSelection(row, false);
+              }}>Remove</Button>
+          </li>)}</ul>
+        </section>}
+        {options && <ul aria-label="Work orders available to review">{options.orders.map(row => <li key={row.workOrderId} title={row.workOrderId}>
+          {/* The short id only shows when two orders on the page would otherwise read the same. */}
+          <Checkbox label={<>{row.label} · {row.recipient.name} <span class="muted">· {row.status}{options.orders.some(o => o !== row && o.label === row.label && o.recipient.name === row.recipient.name) ? ` · ${row.workOrderId.slice(-8)}` : ""}</span></>}
             checked={selected.some(r => r.workOrderId === row.workOrderId)} disabled={busy || !!discard}
             onChange={on => changeSelection(row, on)} />
         </li>)}</ul>}

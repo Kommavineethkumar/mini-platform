@@ -19,6 +19,8 @@ const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle:
 
 /** The portfolio view: a lead sees every shared commitment across the projects, what changed since the last review and
  *  what is at risk with who decides next; a listed viewer sees the shared commitments only. */
+type DetailPhase = "checking" | "unavailable";
+
 export function Portfolio({ ctx }: { ctx: Ctx }) {
   const api = useMemo(() => portfolioApi(viewClient(ctx.account ?? ""), ctx), [ctx.account, ctx.org]);
   const [listing, setListing] = useState<PortfolioListing[] | null>(null);
@@ -28,7 +30,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const [id, setId] = useState<string>("");
   const [data, setData] = useState<PortfolioData | null>(null);
   const acceptedDetail = useRef<PortfolioData | null>(null);
-  const [summaryRefresh, setSummaryRefresh] = useState<{ snapshot: PortfolioData; phase: "checking" | "unavailable" }>();
+  const [detailRefresh, setDetailRefresh] = useState<{ api: typeof api; snapshot: PortfolioData; phase: DetailPhase }>();
   const body = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   type DetailRetry = { api: typeof api; id: string; checking: boolean };
@@ -67,16 +69,16 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
     const isCurrent = () => request === readGeneration.current && current.current.api === api && current.current.id === portfolio;
     if (isCurrent()) activeDetailRead.current = { api, id: portfolio, request };
     const snapshot = acceptedDetail.current;
-    const lastSummary = snapshot?.portfolio.id === portfolio && snapshot.view === "lead" ? snapshot : undefined;
+    const lastDetail = snapshot?.portfolio.id === portfolio ? snapshot : undefined;
     const retry = detailRetryRef.current;
     if (isCurrent() && retry?.api === api && retry.id === portfolio) setDetailRetry({ ...retry, checking: true });
-    if (lastSummary && isCurrent()) setSummaryRefresh({ snapshot: lastSummary, phase: "checking" });
+    if (lastDetail && isCurrent()) setDetailRefresh({ api, snapshot: lastDetail, phase: "checking" });
     try {
       const fresh = await api.read(portfolio);
       if (isCurrent()) {
         acceptedDetail.current = fresh;
         setDetailRetry();
-        setSummaryRefresh(undefined);
+        setDetailRefresh(undefined);
         denied.delete(portfolio); setData(fresh); setError(null); setNeedsRefresh(false);
       }
     } catch (e) {
@@ -89,10 +91,13 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
         setData(null);
         setGoalFor(undefined);
         setSelected(null);
-        setSummaryRefresh(undefined);
+        setDetailRefresh(undefined);
       } else {
-        if (lastSummary && acceptedDetail.current === lastSummary) setSummaryRefresh({ snapshot: lastSummary, phase: "unavailable" });
-        if (snapshot?.portfolio.id !== portfolio && !denied.has(portfolio)) setDetailRetry({ api, id: portfolio, checking: false });
+        if (lastDetail && acceptedDetail.current === lastDetail) setDetailRefresh({ api, snapshot: lastDetail, phase: "unavailable" });
+        // A lead with cached details can already use Refresh portfolio; a viewer needs the detail retry.
+        if (!denied.has(portfolio) && (snapshot?.portfolio.id !== portfolio || snapshot.view === "limited")) {
+          setDetailRetry({ api, id: portfolio, checking: false });
+        }
       }
       setError(explain(e));
     } finally {
@@ -132,7 +137,8 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const rows = useMemo(() => (data ? buildRows(data) : []), [data]);
   const timeline = useMemo(() => (data ? buildPortfolioTimeline(data, rows, dayString(new Date())) : null), [data, rows]);
   const sum = data?.portfolio.id === id ? summarize(data) : null;
-  const summaryPhase = summaryRefresh && summaryRefresh.snapshot === data ? summaryRefresh.phase : undefined;
+  const detailPhase = detailRefresh?.api === api && detailRefresh.snapshot === data && data?.portfolio.id === id
+    ? detailRefresh.phase : undefined;
   const lead = data?.view === "lead";
   const revealCommitment = (marker: PortfolioMarker, projectId: string) => {
     if (!data || acceptedDetail.current !== data || current.current.api !== api || current.current.id !== id ||
@@ -181,24 +187,24 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
         <div class="tb-head-row">
           {listing && listing.length > 1 ? (
             <select class="pf-pick" aria-label="Portfolio" value={id} onChange={(e) => selectPortfolio(e.currentTarget.value)}>
-              {listing.map((p) => <option value={p.id}>{denied.has(p.id) ? "Unavailable portfolio" : p.name}</option>)}
+              {listing.map((p) => <option value={p.id}>{denied.has(p.id) ? "Portfolio not available" : p.name}</option>)}
             </select>
           ) : <h1 class="pf-title">{data?.portfolio.name ?? (error ? "Portfolio" : <Skeleton width={160} height={16} />)}</h1>}
           <span class="tb-head-sub muted">{data ? (lead ? reviewLine(data) : "Shared commitments only") : ""}</span>
           {lead && data?.portfolio.id === id && <Button onClick={openGoal}>Propose goal change</Button>}
           {lead && data?.portfolio.id === id && <>
             {needsRefresh && <Button disabled={busy} onClick={() => void load(id)}>Refresh portfolio</Button>}
-            <Button kind="primary" icon="check" disabled={busy || needsRefresh || summaryPhase === "checking" || !data.reviewVersion} onClick={markReviewed}>Mark reviewed</Button>
+            <Button kind="primary" icon="check" disabled={busy || needsRefresh || detailPhase === "checking" || !data.reviewVersion} onClick={markReviewed}>Mark reviewed</Button>
           </>}
         </div>
         {lead && !data?.reviewVersion && <p class="muted">Update Portal to mark this portfolio reviewed.</p>}
         {sum && lead && (
           <div class="pf-sum" role="status">
-            {summaryPhase ? <span class="muted">{summaryPhase === "checking"
+            {detailPhase ? <span class="muted">{detailPhase === "checking"
               ? "Checking current portfolio summary. Showing the last confirmed commitments."
               : "Current portfolio summary unavailable. Showing the last confirmed commitments."}</span> : <>
-              <Pill kind={sum.atRisk ? "danger" : "ok"} icon={sum.atRisk ? "warn" : "check"}>{sum.atRisk ? `${sum.atRisk} at risk` : "Nothing at risk"}</Pill>
-              {data?.review && <Pill kind={sum.changed || sum.removed ? "warn" : "neutral"}>{sum.changed} changed{sum.removed ? `, ${sum.removed} removed` : ""} since review</Pill>}
+              {sum.atRisk ? <Pill kind="danger" icon="warn">{`${sum.atRisk} at risk`}</Pill> : <span class="muted">Nothing at risk</span>}
+              {data?.review && sum.changed + sum.removed > 0 && <Pill kind="warn">{sum.changed} changed{sum.removed ? `, ${sum.removed} removed` : ""} since review</Pill>}
             </>}
           </div>
         )}
@@ -215,12 +221,12 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
         {listError && <><ErrorNote error={listError} />{refreshListing("Retry portfolio list")}</>}
         {!data && !error && !listError && <Skeleton width={320} height={120} />}
         {data && timeline && <PortfolioTimelineView timeline={timeline} selected={selected} onReveal={revealCommitment} />}
-        {data && <PortfolioTable data={data} rows={rows} lead={!!lead} selected={selected} onSelect={setSelected} />}
+        {data && <PortfolioTable data={data} rows={rows} lead={!!lead} selected={selected} onSelect={setSelected} detailPhase={detailPhase} />}
         {data && lead && data.removedSince && (data.removedSince.items.length > 0 || data.removedSince.dependencies.length > 0) && (
           <section class="pf-removed" aria-label="Removed since the last review">
             <h2>Removed since the last review</h2>
             <ul>
-              {data.removedSince.items.map((r) => <li key={`${r.kind}:${r.itemId}`}>{r.title} <span class="muted">({r.kind}, no longer shared or deleted)</span></li>)}
+              {data.removedSince.items.map((r) => <li key={`${r.kind}:${r.itemId}`}>{r.title} <span class="muted">· {r.kind === "task" ? "Task" : "Milestone"}, no longer shared, or deleted</span></li>)}
               {data.removedSince.dependencies.length > 0 && <li>{data.removedSince.dependencies.length} dependency link{data.removedSince.dependencies.length === 1 ? "" : "s"} gone</li>}
             </ul>
           </section>
@@ -268,7 +274,7 @@ function PortfolioTimelineView({ timeline, selected, onReveal }: { timeline: Por
   );
 }
 
-function PortfolioTable({ data, rows, lead, selected, onSelect }: { data: PortfolioData; rows: PortfolioRow[]; lead: boolean; selected: string | null; onSelect: (key: string) => void }) {
+function PortfolioTable({ data, rows, lead, selected, onSelect, detailPhase }: { data: PortfolioData; rows: PortfolioRow[]; lead: boolean; selected: string | null; onSelect: (key: string) => void; detailPhase?: DetailPhase }) {
   // Arrow keys walk the rows (each row's title is its one tab stop), so the table is usable without a pointer.
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
@@ -281,7 +287,9 @@ function PortfolioTable({ data, rows, lead, selected, onSelect }: { data: Portfo
     next.focus();
     onSelect(next.dataset.key ?? "");
   };
-  if (!rows.length) return <EmptyPanel size="compact" icon={null} title="Nothing is shared into this portfolio yet." />;
+  if (!rows.length) return <EmptyPanel size="compact" icon={null} announce={!!detailPhase}
+    title={detailPhase === "checking" ? "Checking shared commitments…" : detailPhase === "unavailable"
+      ? "Could not confirm current shared commitments." : "Nothing is shared into this portfolio yet."} />;
   return (
     <div class="pf-table-wrap" onKeyDown={onKeyDown as never}>
       <table class="tv pf-table">

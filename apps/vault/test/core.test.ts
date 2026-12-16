@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { webcrypto } from "node:crypto";
 import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
-import { entropy, filterItems, generatePassword, generatePassphrase, groups, passphraseEntropy, strength, type Item } from "../src/core";
+import { entropy, filterItems, generatePassword, generatePassphrase, groups, kindLabel, passphraseEntropy, strength, visibleFilters, type Item } from "../src/core";
 
 Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
 const items: Item[] = [
@@ -17,6 +17,23 @@ describe("vault metadata", () => {
     expect(filterItems(items, "", "api_key").map(i => i.id)).toEqual(["2"]);
     expect(filterItems(items, "", "note").map(i => i.id)).toEqual(["3"]);
     expect(filterItems(items, "", "all")).toHaveLength(3);
+  });
+});
+describe("filter chips", () => {
+  const login = (id: string, hasTotp = false): Item => ({ id, name: id, kind: "login", hasTotp });
+  it("offers only the chips that would split the list", () => {
+    expect(visibleFilters([], "all")).toEqual(["all"]);
+    expect(visibleFilters([login("a"), login("b")], "all")).toEqual(["all"]);
+    expect(visibleFilters([login("a"), { id: "n", name: "n", kind: "note", hasTotp: false }], "all")).toEqual(["all", "login", "note"]);
+    expect(visibleFilters([login("a", true), login("b", true)], "all")).toEqual(["all"]);
+    expect(visibleFilters([login("a", true), login("b")], "all")).toEqual(["all", "totp"]);
+    expect(visibleFilters(items, "all")).toEqual(["all", "login", "api_key", "note", "totp"]);
+  });
+  it("keeps the chosen chip even when nothing matches it", () => {
+    expect(visibleFilters([login("a")], "api_key")).toEqual(["all", "api_key"]);
+  });
+  it("names each kind in plain words", () => {
+    expect(["login", "api_key", "note", "other"].map(kindLabel)).toEqual(["Login", "API key", "Secure note", "Secure note"]);
   });
 });
 describe("generator", () => {

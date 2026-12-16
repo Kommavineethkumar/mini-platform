@@ -159,7 +159,7 @@ export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
   const button = (
     <button type="button" ref={kk} class={`pocket-k${layer === "fan" ? " on" : ""}`} aria-expanded={layer === "fan"} aria-controls={arcId}
       aria-label={`Commands for ${name}`} title={`Commands for ${name}`} onClick={toggle}>
-      <span aria-hidden="true">⌘K</span>
+      <Icon name="zap" size={20} />
     </button>
   );
 

@@ -38,7 +38,7 @@ export function DeveloperMode(props: { toast: PageProps["toast"] }) {
   };
   return (
     <SettingGroup id="developer-mode-group" title="Developer mode" sub="Inspect Element for web pages and for Mini's own app views">
-      <Setting id="developer-mode" title="Developer mode" sub={info ? statusLine(info) : "Loading..."} lock={info && !info.allowed ? { who: activeOrgName(contexts.value) } : undefined}
+      <Setting id="developer-mode" title="Developer mode" sub={info ? statusLine(info) : "Loading…"} lock={info && !info.allowed ? { who: activeOrgName(contexts.value) } : undefined}
         help={<div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
           <div><b style={{ fontWeight: "var(--fw-semibold)" }}>What it turns on</b></div>
           <ul style={{ margin: 0, paddingLeft: 18 }}>{TURNS_ON.map((t) => <li>{t}</li>)}</ul>
@@ -135,8 +135,8 @@ export function Developer(props: PageProps) {
           : <div style={{ padding: "0 0 var(--sp-25)" }}><PackageDropZone onRead={setPicked} /></div>}
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "0 0 var(--sp-35)" }}>
           <div style={{ flex: 1 }}><Field value={file} onInput={(v) => { setFile(v); setFileErr(undefined); }} placeholder="/Users/you/builds/notes-1.0.0.minipkg" mono error={fileErr} onEnter={() => void doFile()} /></div>
-          <Button icon="upload" disabled={inspect.busy} onClick={() => void doFile()}>{inspect.busy ? "Reading..." : "Install"}</Button>
-          <Button icon="send" onClick={() => setPublish(true)}>Publish...</Button>
+          <Button icon="upload" disabled={inspect.busy} onClick={() => void doFile()}>{inspect.busy ? "Reading…" : "Install"}</Button>
+          <Button icon="send" onClick={() => setPublish(true)}>Publish…</Button>
         </div>
         <ErrorNote error={inspect.error} />
       </SettingGroup>
@@ -144,7 +144,7 @@ export function Developer(props: PageProps) {
         <Setting id="link-dev-app" title="Link a dev app" sub="Point Mini at an app folder." help={<>It shows a Dev pill and a reload log. To reload on every save, run <span class="mono">mini app dev</span> inside the folder (start one with <span class="mono">mini app new my-app</span>).</>} />
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "0 0 var(--sp-35)" }}>
           <div style={{ flex: 1 }}><Field value={dir} onInput={(v) => { setDir(v); setDirErr(undefined); }} placeholder="~/projects/my-app" mono error={dirErr} onEnter={doLink} /></div>
-          <Button kind="primary" icon="link" onClick={doLink} disabled={link.busy}>{link.busy ? "Linking..." : "Link folder"}</Button>
+          <Button kind="primary" icon="link" onClick={doLink} disabled={link.busy}>{link.busy ? "Linking…" : "Link folder"}</Button>
         </div>
         {linked && (
           <div data-testid="dev-linked" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", fontSize: textPx(12.5), padding: "0 0 var(--sp-3)" }}>

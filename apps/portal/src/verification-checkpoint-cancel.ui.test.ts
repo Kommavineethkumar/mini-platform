@@ -4,6 +4,8 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { VerificationCheckpoints } from "./sections/VerificationCheckpoints";
 
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 const { retryRead, exchange, write } = vi.hoisted(() => ({ retryRead: vi.fn(), exchange: vi.fn(async () => false), write: vi.fn() }));
 vi.mock("./host", async original => ({
   ...await original<typeof import("./host")>(),
@@ -19,11 +21,11 @@ vi.mock("./portal", async original => ({ ...await original<typeof import("./port
 it("does not prepare a verification report after its confirmation was cancelled", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const requestId = vi.spyOn(crypto, "randomUUID");
-  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  const button = (label: string) => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label), label);
   try {
     await act(() => render(h(VerificationCheckpoints, { account: "fixture", viewer: "viewer", order: "order", onClose: vi.fn() }), root));
     await vi.waitFor(() => expect(root.querySelector("select")).not.toBeNull());
-    const outcomes = root.querySelector("select")!;
+    const outcomes = must(root.querySelector("select"), "outcomes select");
     await act(() => { outcomes.value = "passed"; outcomes.dispatchEvent(new Event("change", { bubbles: true })); });
     await act(() => button("Review verification report").click());
     const staleSend = button("Send for review");
@@ -61,7 +63,7 @@ it("can refresh verification checkpoints after a teammate accepts the delivery",
 
 it("does not reserve a teammate verification review after cancelling, even when reopening the same row", async () => {
   const root = document.body.appendChild(document.createElement("div"));
-  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  const button = (label: string) => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label), label);
   const revision = { number: 1, binding: "a".repeat(64) };
   const checkpoint = { id: "report-fixture", revision: 1, outcome: "passed", state: "awaiting_review",
     reportedBy: { id: "teammate", name: "Fixture teammate" }, reportedAt: 1, scope: "not_reported", portalObservedRun: false, review: null };

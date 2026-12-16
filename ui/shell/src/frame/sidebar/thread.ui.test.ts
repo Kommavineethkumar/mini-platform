@@ -117,17 +117,22 @@ it("switches to Groups (the stacks lens), keeps the choice for the app and moves
   expect(radio("Day")?.getAttribute("aria-checked")).toBe("true");
 });
 
-it("names the focused app with up to three of its quick actions", () => {
+it("puts up to three of the focused app's quick actions beside the lens, shown on hover or focus; the app's name is in the top bar", () => {
   act(() => render(h(Both, {}), root));
-  expect(root.querySelector(".th-app .nm")?.textContent).toBe("Browser");
-  expect([...root.querySelectorAll(".th-app .sb-ib")].map((b) => b.getAttribute("aria-label"))).toEqual(["New tab", "New window", "Reopen tab"]);
-  // A core page names itself in the same row, with no app actions, so the list below does not jump; the lens control stays.
+  const line = () => root.querySelector('.th-head [data-rest-scope]');
+  const acts = () => [...(line()?.querySelectorAll(".sb-ib") ?? [])];
+  expect(root.querySelector(".th-app")).toBeNull();
+  expect(line()?.querySelector('[role="radiogroup"]')).not.toBeNull();
+  expect(acts().map((b) => b.getAttribute("aria-label"))).toEqual(["New tab", "New window", "Reopen tab"]);
+  expect(acts().every((b) => b.getAttribute("data-rest") === "hover")).toBe(true);
+  // Only the chosen lens word shows at rest; the others wait for hover or focus inside the lens line.
+  expect(radios().map((r) => r.getAttribute("data-rest"))).toEqual(radios().map((r) => (r.getAttribute("aria-checked") === "true" ? null : "hover")));
+  // A core page has no app actions; nothing focused yet, the same. The lens control stays.
   act(() => { layout.value = { mode: 1, items: [{ id: "settings", appId: "core", viewId: "settings", slot: "pane" }] }; focusedId.value = "settings"; });
-  expect(root.querySelector(".th-app .nm")?.textContent).toBe("Settings");
-  expect(root.querySelectorAll(".th-app .sb-ib")).toHaveLength(0);
-  // Nothing focused yet: an empty row of the same height, hidden from assistive tech.
+  expect(acts()).toHaveLength(0);
+  expect(root.querySelector(".th-app")).toBeNull();
   act(() => { layout.value = { mode: 1, items: [] }; });
-  expect(root.querySelector(".th-app")?.getAttribute("aria-hidden")).toBe("true");
+  expect(acts()).toHaveLength(0);
   expect(radios()).toHaveLength(3);
 });
 

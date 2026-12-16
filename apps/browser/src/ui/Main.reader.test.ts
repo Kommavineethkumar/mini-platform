@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Main } from "./Main";
@@ -37,6 +37,16 @@ const click = (label: string) => act(async () => {
   expect(target?.disabled, label).toBe(false);
   target?.click();
 });
+// Reader mode waits under More… at rest; the bar only shows "Leave reader mode" while Reader is on.
+const moreRow = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find((el) => el.textContent?.includes(text));
+const startReader = async () => {
+  await act(async () => { root.querySelector<HTMLButtonElement>('.br-bar button[aria-label="More"]')?.click(); });
+  await act(async () => { moreRow("More…")?.click(); });
+  const row = moreRow("Reader mode");
+  expect(row, "Reader mode row").toBeTruthy();
+  expect(row?.disabled, "Reader mode row").toBe(false);
+  await act(async () => { row?.click(); });
+};
 // Reader and its settings are lazily loaded. Wait for the actual view before exercising its lifecycle.
 const articleVisible = (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
 const askAboutArticle = () => [...document.querySelectorAll("button")]
@@ -45,6 +55,10 @@ const go = (url: string) => act(async () => { await dispatch({ type: "update", i
 const setLoading = (loading: boolean, loadStart: number) => act(async () => {
   pages.value = { ...pages.value, [tabId]: { ...pages.peek()[tabId], loading, loadStart } };
 });
+
+// Main loads these views on first use, and the first transform of a big module can outlast the wait below on a busy machine.
+// Loading them up front leaves the tests waiting only for the render itself.
+beforeAll(async () => { await Promise.all([import("./Reader"), import("./Typeset")]); }, 30_000);
 
 beforeEach(async () => {
   vi.mocked(fetchArticle).mockReset();
@@ -87,7 +101,7 @@ it("does not carry a pending web Find result into the same tab's Typeset article
     expect(findIn).toHaveBeenCalledExactlyOnceWith(tabId, "fixture", false);
 
     vi.mocked(fetchArticle).mockResolvedValueOnce(result("Rendered Typeset fixture"));
-    await click("Reader mode");
+    await startReader();
     await articleVisible("Rendered Typeset fixture");
     await act(async () => { finish({ found: true, count: 9 }); await late; });
     expect(root.querySelector(".find-count")?.textContent).not.toBe("1 of 9");
@@ -114,9 +128,10 @@ it.each(["finished", "cancelled"] as const)("keeps Reader preparation in a stabl
   const request = pending();
   const live = () => root.querySelector('.br-page [role="status"].reader-loading-status');
   const status = live();
-  const opener = button("Reader mode");
+  // Starting Reader from the keyboard leaves focus where the person had it.
+  const opener = button("More");
   opener?.focus();
-  await click("Reader mode");
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "R", code: "KeyR", ctrlKey: true, shiftKey: true, cancelable: true })); });
   expect(live()?.textContent).toBe("Simplifying the page");
   expect(status).not.toBeNull();
   expect(live()).toBe(status);
@@ -145,7 +160,7 @@ it.each([true, false])("settles the Browser Reader's startup appearance without 
     expect(reads.mock.calls.filter(([key]) => key === KV.readerPrefs)).toHaveLength(1);
     await setLoading(false, 10);
     vi.mocked(fetchArticle).mockResolvedValueOnce(result("Appearance fixture article"));
-    await click("Reader mode");
+    await startReader();
     await articleVisible("Appearance fixture article");
     const article = root.querySelector<HTMLElement>("article.reader");
     if (!article) throw new Error("Expected the Browser Reader");
@@ -194,28 +209,28 @@ it.each([
   expect(root.textContent).toContain("Reader stays open");
   expect(fetchArticle).toHaveBeenCalledTimes(1);
   await press(false);
-  expect(button("Reader mode")).not.toBeNull();
+  expect(button("Leave reader mode")).toBeNull();
   expect(root.textContent).not.toContain("Reader stays open");
 });
 
 it("does not bring Reader back after the person closes it, even while extraction is pending", async () => {
   const old = pending();
-  await click("Reader mode");
+  await startReader();
   expect(fetchArticle).toHaveBeenCalledWith(tabId);
   await click("Leave reader mode");
   await act(async () => { old.finish(result("Old article")); });
   expect(root.textContent).not.toContain("Old article");
-  expect(button("Reader mode")).not.toBeNull();
+  expect(button("Leave reader mode")).toBeNull();
 });
 
 it("does not replace the current Reader result with a late response from the first visit to the exact same URL", async () => {
   const old = pending();
-  await click("Reader mode");
+  await startReader();
   await go(B);
   await go(A);
-  expect(button("Reader mode")).not.toBeNull();
+  expect(button("Leave reader mode")).toBeNull();
   vi.mocked(fetchArticle).mockResolvedValueOnce(result("Second visit article"));
-  await click("Reader mode");
+  await startReader();
   await articleVisible("Second visit article");
   await act(async () => { old.finish(result("First visit article")); });
   expect(root.textContent).not.toContain("First visit article");
@@ -224,7 +239,7 @@ it("does not replace the current Reader result with a late response from the fir
 
 it("clears an already extracted article on a same-address reload, but keeps it for a fragment change", async () => {
   vi.mocked(fetchArticle).mockResolvedValueOnce(result("Current article"));
-  await click("Reader mode");
+  await startReader();
   await articleVisible("Current article");
   await go(`${A}#note`);
   expect(root.textContent).toContain("Current article");
@@ -235,10 +250,10 @@ it("clears an already extracted article on a same-address reload, but keeps it f
 
 it("ignores a cancelled read's late error instead of clearing the replacement reader", async () => {
   const old = pending();
-  await click("Reader mode");
+  await startReader();
   await click("Leave reader mode");
   vi.mocked(fetchArticle).mockResolvedValueOnce(result("Replacement article"));
-  await click("Reader mode");
+  await startReader();
   await act(async () => { old.reject(new Error("Late extraction error")); });
   await articleVisible("Replacement article");
   expect(root.textContent).not.toContain("Late extraction error");
@@ -252,7 +267,7 @@ it.each([
   ["foreground", "not an article"],
 ] as const)("Reader failure notice belongs to the current tab (%s, %s)", async (where, outcome) => {
   const read = pending();
-  await click("Reader mode");
+  await startReader();
   const other = `${tabId}-notice-other`;
   if (where === "background") {
     await act(async () => { await dispatch({ type: "open", id: other, url: B, private: false, agent: false, activate: true, now: Date.now() }); });
@@ -271,13 +286,13 @@ it.each([
   } else {
     expect(root.textContent).toContain(message);
   }
-  expect(button("Reader mode")).not.toBeNull();
+  expect(button("Leave reader mode")).toBeNull();
   expect(root.querySelector(".reader-loading-status")?.textContent).toBe("");
 });
 
 it("keeps successful Reader extraction available when returning to its background tab", async () => {
   const read = pending();
-  await click("Reader mode");
+  await startReader();
   await act(async () => { await dispatch({ type: "open", id: `${tabId}-ready-other`, url: B, private: false, agent: false, activate: true, now: Date.now() }); });
   await act(async () => { read.finish(result("Ready background article")); });
   expect(root.textContent).not.toContain("Ready background article");
@@ -293,7 +308,7 @@ it("retains the Reader position when switching tabs, but not across a same-addre
     return reader;
   };
   vi.mocked(fetchArticle).mockResolvedValueOnce(result("Reader visit with a saved position"));
-  await click("Reader mode");
+  await startReader();
   await articleVisible("Reader visit with a saved position");
   const previous = scroller();
   await act(() => { previous.scrollTop = 420; previous.dispatchEvent(new Event("scroll")); });
@@ -310,7 +325,7 @@ it("retains the Reader position when switching tabs, but not across a same-addre
   await setLoading(true, 20);
   await setLoading(false, 20);
   vi.mocked(fetchArticle).mockResolvedValueOnce(result("Same address, new Reader visit"));
-  await click("Reader mode");
+  await startReader();
   await articleVisible("Same address, new Reader visit");
   expect(scroller().scrollTop).toBe(0);
   expect(fetchArticle).toHaveBeenCalledTimes(2);
@@ -323,7 +338,7 @@ it("shares current text but not an excerpt from a background tab's previous visi
     await act(async () => { await toolbarItem?.({ id: "menu:share" }); });
   };
   vi.mocked(fetchArticle).mockResolvedValueOnce(result("Verified current excerpt"));
-  await click("Reader mode");
+  await startReader();
   await share();
   expect(send).toHaveBeenLastCalledWith({ intent: "share.url", data: expect.objectContaining({ url: A, excerpt: "Verified current excerpt" }) });
 
@@ -346,6 +361,7 @@ it("asks for one Share page handoff while the same page request is unresolved", 
   const opened = { ok: true, status: "opened", handler: "fixture.handler" } as const;
   const send = vi.spyOn(mini.intents, "send").mockReturnValueOnce(pending).mockResolvedValue(opened);
   await click("More");
+  await act(async () => { moreRow("More…")?.click(); });
   const share = [...document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find(b => b.textContent?.trim() === "Share page…");
   expect(share?.disabled).toBe(false);
   expect(toolbarItem).toBeTypeOf("function");
@@ -368,6 +384,7 @@ it.each(["different active tab", "same tab navigation"] as const)("never shares 
     return item;
   };
   await click("More");
+  await act(async () => { moreRow("More…")?.click(); });
   expect(share().disabled).toBe(false);
   if (change === "same tab navigation") await go(B);
   else await act(async () => { await dispatch({ type: "open", id: `${tabId}-new`, url: B, private: false, activate: true, now: Date.now() }); });
@@ -377,15 +394,16 @@ it.each(["different active tab", "same tab navigation"] as const)("never shares 
   expect(root.textContent).toContain("The page or workspace changed");
 
   await click("More");
+  await act(async () => { moreRow("More…")?.click(); });
   await act(async () => { share().click(); });
   expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.url", data: expect.objectContaining({ url: B }) });
 });
 
 it("drops an extraction whose returned document differs from the requested one", async () => {
   vi.mocked(fetchArticle).mockResolvedValueOnce(result("Wrong document text", B));
-  await click("Reader mode");
+  await startReader();
   expect(root.textContent).not.toContain("Wrong document text");
-  expect(button("Reader mode")).not.toBeNull();
+  expect(button("Leave reader mode")).toBeNull();
 });
 
 it("drops previous article text when a frame completes without a start callback at the same address", async () => {
@@ -393,7 +411,7 @@ it("drops previous article text when a frame completes without a start callback 
   const ask = vi.fn(async () => ({}));
   Object.assign(mini, { ui: { ...originalUi, openView: ask } });
   vi.mocked(fetchArticle).mockResolvedValueOnce(result("Old same-address excerpt"));
-  await click("Reader mode");
+  await startReader();
   await articleVisible("Old same-address excerpt");
   await click("Reader settings");
   await vi.waitFor(() => expect(askAboutArticle()).toBeDefined());
@@ -407,10 +425,10 @@ it("drops previous article text when a frame completes without a start callback 
   expect(send.mock.lastCall?.[0].data).not.toHaveProperty("excerpt");
 
   const old = pending();
-  await click("Reader mode");
+  await startReader();
   await act(async () => { onFrameLoad(tabId); });
   vi.mocked(fetchArticle).mockResolvedValueOnce(result("Fresh same-address excerpt"));
-  await click("Reader mode");
+  await startReader();
   await act(async () => { old.finish(result("Late second-visit excerpt")); });
   await articleVisible("Fresh same-address excerpt");
   expect(root.textContent).not.toContain("Late second-visit excerpt");

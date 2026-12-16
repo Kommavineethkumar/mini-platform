@@ -176,6 +176,9 @@ const teammate = async (name = "Asha", role: CollabRole = "member", maxEntryByte
 const note = (id: string, text: string, pinned = false, at = 1): Note => ({ id, text, pinned, createdAt: at, updatedAt: at });
 const byLabel = (label: string, root: ParentNode = host) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 const byText = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text) as HTMLButtonElement | undefined;
+/** The note toolbar's More button, and a row of the menu it opens (portalled: looked up in `document`). */
+const more = () => host.querySelector<HTMLButtonElement>('.editor .bar [aria-label="More"]');
+const moreRow = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')].find((b) => b.querySelector(".t")?.firstChild?.textContent === name);
 const titles = () => [...host.querySelectorAll(".item .title")].map((e) => e.textContent);
 const textarea = () => must(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]'));
 const type = async (text: string) => {
@@ -528,7 +531,7 @@ describe("Notes in a team workspace", () => {
     mocks.state.context = { workspace: "ws_1", account: "acc_1", org: "org_1", project: "proj_1" };
     const asha = await teammate();
     const original = "# Source plan\n\n[[Release notes]]";
-    const edited = original + "\n\nKeep the reviewed source edit.";
+    const edited = `${original}\n\nKeep the reviewed source edit.`;
     await asha.update("n_source", note("n_source", original));
     await mount(teamScope("member"));
     await click(host.querySelector(".item"));
@@ -678,7 +681,7 @@ describe("Notes in a team workspace", () => {
       await click(byText("Close task title review"));
       expect(document.activeElement).toBe(textarea());
       await click(byText("Review task title"));
-      await act(async () => { await asha.update("n_a", note("n_a", text + "\nRemote edit", false, 2)); });
+      await act(async () => { await asha.update("n_a", note("n_a", `${text}\nRemote edit`, false, 2)); });
       await vi.waitFor(() => expect(byText("Review task title")).toBeTruthy());
       expect(document.activeElement).toBe(textarea());
       expect(clipboard).not.toHaveBeenCalled();
@@ -793,6 +796,8 @@ describe("A note's kind in a team workspace", () => {
   const kindButton = () => [...host.querySelectorAll<HTMLButtonElement>(".editor .bar button")].find((b) => /Change kind/.test(b.getAttribute("aria-label") ?? ""));
   const menuItem = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Change kind"] [role="menuitem"]')].find((m) => m.textContent === name);
   const pick = async (name: string) => { await click(kindButton()); await click(menuItem(name)); };
+  /** A plain note's kind is changed from the toolbar's More menu. */
+  const pickFromMore = async (name: string) => { await click(more()); await click(moreRow("Change kind…")); await click(menuItem(name)); };
 
   it("changes a shared note's kind for everyone, and a plain note keeps no `kind` key", async () => {
     const asha = await teammate();
@@ -810,12 +815,14 @@ describe("A note's kind in a team workspace", () => {
 
     await pick("Note");
     expect("kind" in must(asha.get("n_a")).value).toBe(false);
-    expect(must(kindButton()).getAttribute("aria-label")).toBe("Change kind");
+    expect(kindButton()).toBeUndefined();
 
     // a plain note can be given a kind here too
     await click([...host.querySelectorAll(".item")].find((r) => r.querySelector(".title")?.textContent === "Plain"));
-    expect(must(kindButton()).disabled).toBe(false);
-    await pick("Recipe");
+    await click(more());
+    expect(must(moreRow("Change kind…")).disabled).toBe(false);
+    await click(more());
+    await pickFromMore("Recipe");
     expect(asha.get("n_b")?.value.kind).toBe("recipe");
     expect(mocks.api.update).not.toHaveBeenCalled();
   });
@@ -1016,7 +1023,11 @@ describe("Notes for a view-only role", () => {
       await click(host.querySelector(".item"));
       expect(textarea().getAttribute("aria-readonly")).toBe("true");
       expect(textarea().readOnly).toBe(true);
-      expect(byLabel("Delete note")).toBeNull();
+      await click(more());
+      expect(moreRow("Copy as Markdown")).toBeTruthy();
+      expect(moreRow("Delete note")).toBeUndefined();
+      expect(moreRow("Change kind…")).toBeUndefined();
+      await click(more());
       expect(must(byLabel("Pin note")).disabled).toBe(true);
       await type("Beta\nI should not be able to write this");
       expect(net.log.length).toBe(sent);
@@ -1074,6 +1085,7 @@ describe("Personal isolation", () => {
     await type("# Private first brief\nKeep this draft.");
     await vi.waitFor(() => expect(titles()).toContain("Private first brief"));
     const sent = net.log.length;
+    await click(more());
     await click(byText("Share as project brief…"));
     await vi.waitFor(() => expect(byText("Keep it personal")).toBeTruthy());
     expect(c.collab.scope().kind).toBe("personal");
@@ -1081,6 +1093,7 @@ describe("Personal isolation", () => {
     await click(byText("Keep it personal"));
     expect(mocks.request).not.toHaveBeenCalled();
     await click(byText("Back to notes"));
+    await click(more());
     await click(byText("Share as project brief…"));
     await vi.waitFor(() => expect(byText("Share with Design")).toBeTruthy());
     let sections: Section[] = [];

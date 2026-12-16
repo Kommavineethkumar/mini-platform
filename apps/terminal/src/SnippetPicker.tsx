@@ -35,6 +35,8 @@ export function SnippetPicker(props: {
   const editAdding = (patch: Partial<Snippet>) => {
     if (draft.current) setAdding({ ...draft.current, ...patch });
   };
+  // One "new" control at a time: the bar's New once snippets exist, the empty list's New snippet before that.
+  const startNew = () => setAdding({ id: "", name: "", text: "", run: false });
   type Fill = { s: Snippet; values: Record<string, string> };
   const [filling, paintFilling] = useState<Fill | null>(null);
   const currentFill = useRef<Fill | null>(null);
@@ -141,9 +143,10 @@ export function SnippetPicker(props: {
                 if (composingField.current !== e.currentTarget) return;
                 composingField.current = null; setI(0); setQ(e.currentTarget.value);
               }} />
-            <Button size="sm" onClick={() => setAdding({ id: "", name: "", text: "", run: false })}>New</Button>
+            {props.snippets.length > 0 && <Button size="sm" onClick={startNew}>New</Button>}
           </div>
           <div class="histn" aria-live="polite">{props.ended ? "This session has ended." : results.length ? `${results.length} snippet${results.length === 1 ? "" : "s"}` : props.snippets.length ? "No snippets match." : "No snippets yet. Save commands you run often."}</div>
+          {props.snippets.length === 0 && !props.ended && <div><Button kind="primary" size="sm" icon="plus" onClick={startNew}>New snippet</Button></div>}
           <div class="histlist" id="snip-list" role="listbox" aria-label="Snippets">
             {results.map((s, n) => (
               <div key={s.id} id={`snip-o-${n}`} class="hrow sniprow" role="option" aria-selected={n === i} onMouseMove={() => { if (input.current?.value === q) setI(n); }} onClick={() => { if (input.current?.value === q) choose(s); }}>

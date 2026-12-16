@@ -259,7 +259,7 @@ describe("jotting a note", () => {
       const input = field();
       await act(() => {
         input.dispatchEvent(new KeyboardEvent("keydown", {key:"Enter", ctrlKey:true, bubbles:true, cancelable:true}));
-        input.form!.dispatchEvent(new Event("submit", {bubbles:true, cancelable:true}));
+        must(input.form).dispatchEvent(new Event("submit", {bubbles:true, cancelable:true}));
       });
       expect(sources.createJot).toHaveBeenCalledExactlyOnceWith(
         {text:"Keep one copy of this jot", kind:"note", url:README, sourceTitle:"Mini README"}, "local:ws_1");

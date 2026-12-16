@@ -77,7 +77,11 @@ it.each(["More menu", "keyboard", "hosted toolbar"] as const)("counts rapid page
 
 const openSystemItem = () => must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
   .find(action => action.textContent?.trim() === "Open in system browser"));
-const openInPaneMore = () => act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click());
+// Opens More and its "More…" fold, so every row is in reach.
+const openInPaneMore = async () => {
+  await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click());
+  await act(() => must([...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find((row) => row.textContent?.includes("More…"))).click());
+};
 
 it.each([
   ["MacIntel", "⌘T", "⇧⌘N", "⇧⌘T", "⌘W", "⌘Y"],
@@ -375,8 +379,8 @@ it.each(["same visit", "IME draft", "private", "Agent", "left Start", "profile c
         await act(() => { owners.value = { ...originalOwners, [source]: { instance: "another-fixture-pane", at: Date.now() } }; });
         await act(() => { owners.value = originalOwners; });
       } else if (scenario === "switched project and back") {
-        await act(() => { readScope.mockReturnValue({ ...context, project: "other-start-fixture-project" }); contextCallbacks.forEach(update => update()); });
-        await act(() => { readScope.mockReturnValue(context); contextCallbacks.forEach(update => update()); });
+        await act(() => { readScope.mockReturnValue({ ...context, project: "other-start-fixture-project" }); contextCallbacks.forEach(update => { update(); }); });
+        await act(() => { readScope.mockReturnValue(context); contextCallbacks.forEach(update => { update(); }); });
       }
       laterFocus.focus();
       await act(async () => { await activate(source); });
@@ -499,6 +503,35 @@ it("reuses the active untouched new tab on repeated Cmd+T without reusing privat
     act(() => { shortcut(); });
     expect(tabs.value.activeId).not.toBe(privateId);
     expect(tabs.value.tabs.find(t => t.id === tabs.value.activeId)?.private).toBe(false);
+  } finally { await call("toolbar.hosted", { on: false, tabs: false }); }
+});
+
+it.each(["active", "remembered background"] as const)("keeps the %s named Start tab when New Tab is pressed", async place => {
+  const { activate, openTab } = await import("../tabActions");
+  const { dispatch } = await import("../state");
+  await call("toolbar.hosted", { on: true, tabs: false });
+  try {
+    const other = await openTab("https://current-tab.fixture.invalid/", { activate: false });
+    await call("toolbar.item", { id: "menu:newTab" });
+    const named = must(tabs.peek().activeId);
+    await act(async () => {
+      await dispatch({ type: "rename", id: named, name: "Review staging" });
+      if (place === "remembered background") await activate(other);
+    });
+    const before = tabs.peek().tabs.length;
+    posted.length = 0;
+    const shortcut = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "t", metaKey: true, cancelable: true }));
+    await act(() => { shortcut(); });
+    const fresh = must(tabs.peek().activeId);
+    expect(fresh).not.toBe(named);
+    expect(tabs.peek().tabs.length).toBe(before + 1);
+    expect(tabs.peek().tabs.find(t => t.id === named)).toMatchObject({ name: "Review staging", url: "mini://newtab" });
+    expect(tabs.peek().tabs.find(t => t.id === fresh)).toMatchObject({ url: "mini://newtab" });
+    expect(tabs.peek().tabs.find(t => t.id === fresh)?.name).toBeUndefined();
+    expect(posted.filter(m => m.type === "toolbar.omnibox")).toEqual([{ type: "toolbar.omnibox", op: "focus" }]);
+    await act(() => { shortcut(); });
+    expect(tabs.peek().activeId).toBe(fresh);
+    expect(tabs.peek().tabs.length).toBe(before + 1);
   } finally { await call("toolbar.hosted", { on: false, tabs: false }); }
 });
 
@@ -732,17 +765,17 @@ it.each([
     await act(() => { pages.value = { ...previous, [id]: { ...previous[id], wvId: "fixture-only" } }; });
     await call("toolbar.item", { id: "site" });
     expect(list).toHaveBeenCalledExactlyOnceWith({ site: "login-fixture.invalid" });
-    await vi.waitFor(() => expect(must(popup()).textContent).not.toContain("Looking…"));
+    await vi.waitFor(() => expect(popup()?.querySelector('[role="alert"]')?.textContent).toBe(notice));
     expect(must(popup()).textContent).not.toContain("No saved login");
-    expect(popup()?.querySelector('[role="alert"]')?.textContent).toBe(notice);
     expect(fill).not.toHaveBeenCalled();
 
-    // A fresh panel is a fresh list check; a confirmed empty reply can use the normal empty message.
+    // A fresh panel is a fresh list check; a confirmed empty reply adds no Saved logins section at all.
     await dismiss();
     expect(popup()).toBeNull();
     await call("toolbar.item", { id: "site" });
     expect(list).toHaveBeenCalledTimes(2);
-    await vi.waitFor(() => expect(popup()?.textContent).toContain("No saved login for login-fixture.invalid."));
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(must(popup()).textContent).not.toContain("Saved logins");
     expect(popup()?.querySelector('[role="alert"]')).toBeNull();
     expect(fill).not.toHaveBeenCalled();
   } finally { await dismiss(); list.mockRestore(); fill.mockRestore(); pages.value = previous; }
@@ -760,17 +793,17 @@ it.each(["held Escape", "legacy composing Escape"] as const)("keeps Peek open af
   expect(preview).not.toBe(source);
   await call("toolbar.item", { id: "menu:find" });
   const find = () => root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]');
-  const escape = (options: KeyboardEventInit = {}) => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...options });
-  await act(() => { must(find()).dispatchEvent(escape()); });
+  const escapeKey = (options: KeyboardEventInit = {}) => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...options });
+  await act(() => { must(find()).dispatchEvent(escapeKey()); });
   expect(find()).toBeNull();
   expect(tabs.peek().activeId).toBe(preview);
 
-  const held = escape({ repeat: key === "held Escape" });
+  const held = escapeKey({ repeat: key === "held Escape" });
   if (key === "legacy composing Escape") Object.defineProperty(held, "keyCode", { value: 229 });
   await act(() => { window.dispatchEvent(held); });
   expect(tabs.peek().activeId).toBe(preview);
   expect(root.querySelector('[aria-label="Link preview"]')).not.toBeNull();
-  await act(() => { window.dispatchEvent(escape()); });
+  await act(() => { window.dispatchEvent(escapeKey()); });
   expect(tabs.peek().activeId).toBe(source);
   expect(root.querySelector('[aria-label="Link preview"]')).toBeNull();
 });
@@ -844,6 +877,51 @@ it.each(["repeat Built-in", "competing Retry"] as const)(
     } finally { finish(); pages.value = original; }
   },
 );
+
+it.each([
+  ["Try again", "different tab"],
+  ["Open in Built-in", "new same-address visit"],
+  ["Try again", "same failed visit"],
+  ["Open in Built-in", "same failed visit"],
+] as const)("only shows a delayed %s refusal on its own failed visit (%s)", async (label, changed) => {
+  const { openTab } = await import("../tabActions");
+  const { pages } = await import("../pages");
+  let id = "", other = "";
+  await act(async () => {
+    id = await openTab("https://failed-page.fixture.invalid/recovery-feedback");
+    other = await openTab("https://other-page.fixture.invalid/", { activate: false });
+  });
+  const old = pages.peek();
+  const failure = { failed: "Synthetic first failure.", failedEngine: "chromium", loading: false, loadStart: 1 };
+  const issue = "Could not complete the previous fake recovery.";
+  let fail!: (e: Error) => void;
+  const held = new Promise<void>((_, reject) => { fail = reject; });
+  const run = label === "Try again" ? retryPage : useBuiltIn;
+  run.mockClear().mockReturnValueOnce(held);
+  const button = () => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label));
+  try {
+    await act(() => { pages.value = { ...old, [id]: failure }; });
+    await act(() => button().click());
+    expect(run).toHaveBeenCalledExactlyOnceWith(id);
+    await act(async () => {
+      if (changed === "different tab") tabs.value = { ...tabs.peek(), activeId: other };
+      if (changed === "new same-address visit") pages.value = { ...pages.peek(), [id]: { ...failure, loadStart: 2 } };
+      fail(new Error(issue));
+      await held.catch(() => {});
+    });
+    if (changed === "same failed visit") {
+      expect(root.textContent).toContain(issue);
+      await act(() => button().click());
+      expect(run.mock.calls).toEqual([[id], [id]]);
+    } else {
+      expect(root.textContent).not.toContain(issue);
+      expect(run).toHaveBeenCalledTimes(1);
+    }
+  } finally {
+    fail(new Error(issue));
+    pages.value = old;
+  }
+});
 
 it("does not find after the user closes Find during the debounce delay", async () => {
   await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
@@ -1074,7 +1152,7 @@ it("retains the Add Bookmark draft when another view saves that page first", asy
       name.value = "My unsaved title";
       name.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const saved = { id: "saved-elsewhere", url: url + "/", title: "Teammate’s title", folder: folder.id, addedAt: 1 };
+    const saved = { id: "saved-elsewhere", url: `${url}/`, title: "Teammate’s title", folder: folder.id, addedAt: 1 };
     const latest = { folders: [folder], items: [saved] };
     await mini.kv.set(key, latest);
 

@@ -1,13 +1,18 @@
-// Live engine events for Settings and first run: `engine.progress` while a pack downloads and `engine.changed` after a switch.
+// Live engine events for Settings and first run: `engine.progress` while a pack downloads, `engine.changed` after a
+// switch and `engines.changed` when a download is removed.
 // The shell store does not forward these, so this opens its own small events socket while a page needs it (shared, reference counted).
 import type { MiniEvent } from "@mini/types";
 import { api, hostUrl, shellToken, type EngineInfo, type EngineProgress, type SwitchResult } from "../../api/client";
 import { createEventClient, eventsUrl } from "../../state/events";
-import { loadPending, savePending, shortName, switchResultLine, type PendingSwitch } from "./engineLogic";
+import { loadPending, savePending, shortName, switchOutcome, type PendingSwitch } from "./engineLogic";
 
 export type EngineEvent =
   | ({ type: "engine.progress" } & EngineProgress)
-  | { type: "engine.changed"; from?: string; to: string };
+  | { type: "engine.changed"; from?: string; to: string }
+  // An engine's download was removed (possibly from another window, MCP or the CLI) without a switch.
+  | { type: "engines.changed"; id?: string };
+
+const TYPES: readonly string[] = ["engine.progress", "engine.changed", "engines.changed"];
 
 type Listener = (e: EngineEvent) => void;
 type Factory = typeof createEventClient;
@@ -22,11 +27,11 @@ export function createEngineBus(url: () => string, factory: Factory = createEven
       client ??= factory({
         url,
         topics: {
-          current: () => ({ types: ["engine.progress", "engine.changed"] }),
+          current: () => ({ types: [...TYPES] }),
           watch: () => () => {},
         },
         onEvent: (ev: MiniEvent) => {
-          if (ev.type !== "engine.progress" && ev.type !== "engine.changed") return;
+          if (!TYPES.includes(ev.type)) return;
           for (const l of [...listeners]) l(ev as unknown as EngineEvent);
         },
       });
@@ -69,7 +74,7 @@ export function createSwitchWatcher(d: WatcherDeps) {
       const to = list.find((e) => e.id === id);
       const r = await d.api.switchEngine(id, true);
       savePending(d.storage, undefined);
-      d.toast(`${to ? shortName(to) : "Your engine"} is ready. ${switchResultLine(r, to)}`);
+      d.toast(`${to ? shortName(to) : "Your engine"} is ready. ${switchOutcome(r, to)}`);
     } catch (e) {
       savePending(d.storage, undefined);
       // The host's own words say why (it already starts with "Mini did not switch:" when the engine would not start).

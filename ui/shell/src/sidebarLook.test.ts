@@ -126,3 +126,23 @@ describe("sidebar section labels and header icons stay legible", () => {
     expect(rule(sidebar, ".sb-sechead")).toContain("color: var(--sb-dim)");
   });
 });
+
+describe("the top band fades with the sidebar when the window is not key", () => {
+  const native = strip(readFileSync(join(SRC, "frame/native.css"), "utf8"));
+  const flat = native.replace(/\s+/g, " ");
+
+  it("band buttons, status items and the mode button dim, but the island does not", () => {
+    expect(flat).toContain("html.mini-inactive .topband :is(.ib, .tb-st, .tb-mode):not(.tb-center *) { opacity: var(--inactive-chrome); }");
+  });
+
+  it("the plain band title dims like a pane header's", () => {
+    expect(flat).toContain("html.mini-inactive .topband .tb-title :is(.a, .b) { opacity: var(--inactive-chrome-text); }");
+  });
+
+  it("forced colours undo the fade", () => {
+    const block = flat.slice(flat.indexOf("@media (forced-colors: active) { html.mini-inactive"));
+    expect(block.length).toBeLessThan(flat.length);
+    expect(block.slice(0, block.indexOf("}"))).toContain("html.mini-inactive .topband :is(.ib, .tb-st, .tb-mode):not(.tb-center *),");
+    expect(block.slice(0, block.indexOf("}"))).toContain("opacity: 1");
+  });
+});

@@ -1,7 +1,7 @@
 # Reader (`dev.mini.reader`)
 
 A PDF reader for Mini, built from the `pdfjs_clone` prototype: pdf.js canvas pages with a selectable text layer, a Liquid Glass
-toolbar, Light / Dark / Sepia / HDR reading modes, and a reflow reading view (Apple Books / Safari Reader style) for narrow panes
+toolbar, Light / Dark / Sepia reading modes with an Extra contrast switch, and a reading view (text only, reflowed) (Apple Books / Safari Reader style) for narrow panes
 and phones. The Agent can read, search and cite the open PDF.
 
 ## Why a separate app (and not a bigger Files)
@@ -43,7 +43,8 @@ vendor/pdfjs/        pdf.js 4.5.136 (Apache-2.0), minified; see its README
   height, code indentation from x offsets, list continuation, simple tables.
 * **Modes are CSS filters on the finished canvas** (Light = no filter, so pdf.js keeps its crisp native path). Switching never
   re-renders a page. `Auto` follows Mini's theme (`mini.on("theme")`); an explicit mode wins.
-* **Auto view.** Narrower than 640 px (a phone, a thin pane) reflows; wider draws pages. An explicit Pages/Reflow choice wins.
+* **Auto view.** Narrower than 640 px (a phone, a thin pane) shows the reading view; wider draws pages. An explicit Pages or
+  Reading view choice (Appearance › More options › Show as) wins.
 
 ## Agent and cross-app surface
 
@@ -67,12 +68,24 @@ not on that page) the review panel shows the page's text. Notes stay on the revi
 they are in the latest one. See [docs/design/document-review.md](../../docs/design/document-review.md).
 
 Outgoing, through standard intents (the sender never learns who handles them): **Ask the Agent about this page/selection**
-(`ask.agent` with the text attached) and **Save page/selection to Notes** (`share.text`, which opens Notes' Save to Notes sheet with the path and page as the source), **Save PDF to Notes** and **Kept about this PDF**.
+(`ask.agent` with the text attached) and **Save page/selection to Notes** (`share.text`, which opens Notes' Save to Notes sheet with the path and page as the source), **Save PDF to Notes** and **Notes about this PDF** (under More › More…).
 
 ## Keyboard
 
-`N`/`→`/`]` next page · `P`/`←`/`[` previous · `Home`/`End` · `G` go to page · `R` reading view · `T` cycle mode · `H` HDR ·
+`N`/`→`/`]` next page · `P`/`←`/`[` previous · `Home`/`End` · `G` go to page · `R` reading view · `T` next colour mode · `H` Extra contrast ·
 `+`/`-` zoom (pages) or text size (reading view) · `L` line spacing · `S` sidebar · `Ctrl/⌘ F` find (`Enter`/`Shift+Enter` next/previous) · `Esc` closes the innermost layer.
+
+## Where things moved
+
+The toolbar keeps the everyday controls; the rest moved, and stays reachable by its key and by the shortcuts sheet:
+
+* **View menu → Appearance.** Scroll, Side by side (was `Spreads`), Rotate, and under More options the Hand tool and Show as.
+* **HDR → Appearance › More options › Extra contrast** (was `HDR contrast`; `H` still turns it on and off).
+* **Zoom percents → Zoom › Other sizes…** The zoom menu opens on Fit width, Fit page and Actual size.
+* **Rare More rows → More › More…** Print, Present, saved places, Save PDF to Notes, Notes about this PDF (was
+  `Kept about this PDF`), Properties and Keyboard shortcuts.
+* **Find options** show once the field has text. **Results** shows once there is a query.
+* **Start screen:** the workspace path field and Keyboard shortcuts are under More options.
 
 ## Accessibility
 

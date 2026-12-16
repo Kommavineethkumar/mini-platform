@@ -51,6 +51,10 @@ describe("other host data", () => {
     const { agentId: _id, ...rest } = withId;
     expect(rest).toEqual(parseRequests([row()])[0]);
   });
+  it("activity leaves out another app's reads of the Dashboard's own widgets", () => {
+    const rows = parseActivity([{ id: "r", at: 1, kind: "action", action: "dashboard.widgets.read.v1", summary: "dev.mini.browser: Read Dashboard widgets" }, { id: "e", at: 2, kind: "action", action: "notes.create.v1", summary: "x" }]);
+    expect(rows.map((r) => r.id)).toEqual(["e"]);
+  });
   it("activity rows read well", () => {
     const [a] = parseActivity({ events: [{ id: "e1", at: 9, kind: "action", summary: "dev.mini.notes: Create a note", result: "ok", actor: { kind: "agent" }, appId: "dev.mini.notes" }] });
     expect(a).toMatchObject({ id: "e1", at: 9, actorKind: "agent" });

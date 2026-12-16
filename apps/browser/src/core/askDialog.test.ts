@@ -1,6 +1,6 @@
 // Labs, Ask from where it asked, round seventy-two: the rules and words for a page dialog on the agent's tab (core/askDialog.ts).
 import { describe, expect, it } from "vitest";
-import { DIALOG_AFTER_STEP_MS, dialogFromLine, dialogFromOf, stepCaused, stepKindOf, type AgentStep } from "./askDialog";
+import { DIALOG_AFTER_STEP_MS, DIALOG_LOOP_COUNT, DIALOG_LOOP_WINDOW_MS, PAGE_LOOP_BUTTON, PAGE_LOOP_LINE, PAGE_STOPPED_TOAST, countsForLoop, dialogBurst, dialogFromLine, dialogFromOf, stepCaused, stepKindOf, webOriginOf, type AgentStep } from "./askDialog";
 
 const step = (over: Partial<AgentStep> = {}): AgentStep => ({ tabId: "t1", kind: "used", name: "Remove", role: "button", startedAt: 1000, ...over });
 
@@ -69,5 +69,58 @@ describe("dialogFromLine", () => {
   });
   it("says when Mini couldn't tell", () => {
     expect(dialogFromLine({ unknown: true })).toBe("Mini couldn't tell which part of the page asked.");
+  });
+});
+
+describe("dialogBurst", () => {
+  it("is not looping for the first two dialogs, and is for the third inside the window", () => {
+    const a = dialogBurst([], 1000);
+    expect(a).toEqual({ times: [1000], looping: false });
+    const b = dialogBurst(a.times, 2000);
+    expect(b.looping).toBe(false);
+    const c = dialogBurst(b.times, 3000);
+    expect(c).toEqual({ times: [1000, 2000, 3000], looping: true });
+    expect(DIALOG_LOOP_COUNT).toBe(3);
+  });
+  it("forgets dialogs older than the window", () => {
+    const at = 100_000;
+    // Two old dialogs aged out: the third is a fresh start, not a loop.
+    expect(dialogBurst([at - DIALOG_LOOP_WINDOW_MS - 1, at - DIALOG_LOOP_WINDOW_MS], at)).toEqual({ times: [at], looping: false });
+    // A dialog exactly at the edge is old; one just inside still counts.
+    expect(dialogBurst([at - DIALOG_LOOP_WINDOW_MS + 1, at - 10], at).looping).toBe(true);
+    // A burst of three after a quiet gap is a loop.
+    const burst = [1000, 1100].reduce((t, x) => dialogBurst(t, x).times, [] as number[]);
+    expect(dialogBurst(burst, 1200).looping).toBe(true);
+  });
+  it("keeps the list at most 10 long after a long run", () => {
+    let times: number[] = [];
+    for (let i = 0; i < 40; i++) times = dialogBurst(times, 1000 + i).times;
+    expect(times).toHaveLength(10);
+    expect(times[9]).toBe(1039);
+  });
+});
+
+describe("countsForLoop", () => {
+  it("skips a leave-page question and counts the rest", () => {
+    expect(countsForLoop("beforeunload")).toBe(false);
+    for (const d of ["alert", "confirm", "prompt"] as const) expect(countsForLoop(d)).toBe(true);
+  });
+});
+
+describe("webOriginOf", () => {
+  it("gives the origin of a web address", () => {
+    expect(webOriginOf("https://shop.example/cart?x=1")).toBe("https://shop.example");
+    expect(webOriginOf("http://localhost:3000/a")).toBe("http://localhost:3000");
+  });
+  it("gives nothing for anything that is not a web page", () => {
+    for (const u of ["about:blank", "file:///tmp/a.html", "data:text/html,hi", "", undefined, "not a url"]) expect(webOriginOf(u)).toBe("");
+  });
+});
+
+describe("the words for a page that keeps asking", () => {
+  it("are plain sentences", () => {
+    expect(PAGE_LOOP_LINE).toBe("This page keeps asking.");
+    expect(PAGE_LOOP_BUTTON).toBe("Stop this page asking");
+    expect(PAGE_STOPPED_TOAST).toBe("This page can't ask again until you leave it.");
   });
 });

@@ -56,13 +56,20 @@ it("Back shows the drill-down list; a row opens its section", async () => {
   act(() => need(button("Back to all sections"), "Back").click());
   const nav = need(root.querySelector("nav[aria-label='Portal sections']"), "section list");
   expect(nav).toBeTruthy();
-  expect([...nav.querySelectorAll("h2")].map((x) => x.textContent)).toEqual(["Halcyon Works", "Admin"]);
+  expect([...nav.querySelectorAll("h2")].map((x) => x.textContent)).toEqual(["Halcyon Works"]);
   expect(root.querySelector(".portal-topbar h1")?.textContent).toBe("Halcyon Works");
   // The open section stays mounted, hidden, so going back to it keeps its place.
   expect((root.querySelector("main") as HTMLElement).hidden).toBe(true);
   expect(nav.querySelector("[aria-current='page']")?.textContent).toContain("Home");
-  expect(nav.textContent).toContain("4");
-  const approvals = need([...nav.querySelectorAll("button")].find((b) => b.textContent?.includes("Approvals")), "Approvals row");
+  // Admin is one row, with what waits there; it drills into its own list under a bar with Back.
+  const adminRow = need([...nav.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Admin")), "Admin row");
+  expect(adminRow.textContent).toContain("4");
+  expect(nav.textContent).not.toContain("Approvals");
+  act(() => adminRow.click());
+  expect(root.querySelector(".portal-topbar h1")?.textContent).toBe("Admin");
+  const admin = need(root.querySelector("nav[aria-label='Portal sections']"), "admin list");
+  expect([...admin.querySelectorAll("h2")].map((x) => x.textContent)).toEqual(["Admin"]);
+  const approvals = need([...admin.querySelectorAll("button")].find((b) => b.textContent?.includes("Approvals")), "Approvals row");
   act(() => approvals.click());
   expect(go).toHaveBeenCalledWith("approvals");
   expect(root.querySelector("nav[aria-label='Portal sections']")).toBeNull();
@@ -95,7 +102,12 @@ const navRows = () => [...root.querySelectorAll<HTMLButtonElement>("nav[aria-lab
 it("the list shows nav items, not every section", async () => {
   await mount(session());
   act(() => need(button("Back to all sections"), "Back").click());
-  const rows = [...need(root.querySelector("nav[aria-label='Portal sections']"), "list").querySelectorAll("li")].map((li) => li.querySelector(".t, [class*='title']")?.textContent ?? li.textContent);
+  const listRows = () => [...need(root.querySelector("nav[aria-label='Portal sections']"), "list").querySelectorAll("li")].map((li) => li.querySelector(".t, [class*='title']")?.textContent ?? li.textContent);
+  const top = listRows();
+  expect(top).toHaveLength(8);
+  expect(top.at(-1)).toContain("Admin");
+  act(() => need(button("Admin"), "Admin row").click());
+  const rows = [...top.slice(0, -1), ...listRows()];
   expect(rows).toHaveLength(15);
   for (const label of ["Library", "Agent work", "People and access", "Apps", "Activity"]) expect(rows.some((r) => r?.includes(label)), label).toBe(true);
   for (const label of ["Knowledge", "Devices", "Offboarding", "App settings"]) expect(rows.some((r) => r?.includes(label)), label).toBe(false);
@@ -130,7 +142,7 @@ it("an approver's Apps opens Catalog with no tab strip", async () => {
   width.px = 900;
   const go = vi.fn();
   await mount(session(go, "home", { role: "approver", isAdmin: false } as Partial<Session>));
-  expect(navRows().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Home", "Messages", "Projects", "People", "Library", "Requests", "Agent work", "Overview", "Approvals", "Apps", "Activity"]);
+  expect(navRows().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Home", "Messages", "Projects", "People", "Library", "Requests", "Agent work", "Admin", "Overview", "Approvals", "Apps", "Activity"]);
   act(() => need(navRows().find((b) => b.textContent?.includes("Apps")), "Apps").click());
   expect(go).toHaveBeenCalledWith("catalog");
   render(null, root);
@@ -144,7 +156,8 @@ it("the side nav opens an item at its first section and leaves the open item's t
   width.px = 900;
   const go = vi.fn();
   await mount(session(go, "devices"));
-  expect(navRows()).toHaveLength(15);
+  // Fifteen items and the Admin row.
+  expect(navRows()).toHaveLength(16);
   expect(navRows().find((b) => b.getAttribute("aria-current") === "page")?.textContent).toContain("People and access");
   act(() => need(navRows().find((b) => b.textContent?.includes("People and access")), "open item").click());
   expect(go).not.toHaveBeenCalled();
@@ -159,4 +172,73 @@ it("the footer says the view is up to date, with the server only as a tooltip", 
   expect(foot.textContent).toContain("Up to date");
   expect(foot.textContent).not.toContain("portal.example.test");
   expect(foot.getAttribute("title")).toBe("Connected to portal.example.test");
+});
+
+// ---- the folded Admin row and "Find a page" (wide pane).
+
+const adminToggle = () => need(root.querySelector<HTMLButtonElement>("nav[aria-label='Sections'] button[aria-expanded]"), "Admin row");
+const visibleRows = () => navRows().filter((b) => !b.closest("[hidden]")).map((b) => b.querySelector(".t")?.textContent);
+const quiet = { badges: { approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 } } as Partial<Session>;
+
+it("admin items sit behind one closed Admin row while nothing there waits", async () => {
+  width.px = 900;
+  const go = vi.fn();
+  const { forgetFolds } = await import("./fold");
+  forgetFolds();
+  await mount(session(go, "home", quiet));
+  expect(adminToggle().textContent).toContain("Admin");
+  expect(adminToggle().getAttribute("aria-expanded")).toBe("false");
+  expect(visibleRows()).toEqual(["Home", "Messages", "Projects", "People", "Library", "Requests", "Agent work", "Admin"]);
+  // Closed, the items are still in the page (hidden), so links and tests that look them up by id still find them.
+  expect(root.querySelector("#portal-navadmin-items")?.textContent).toContain("Approvals");
+  act(() => adminToggle().click());
+  expect(adminToggle().getAttribute("aria-expanded")).toBe("true");
+  expect(visibleRows()).toContain("Approvals");
+  act(() => need(navRows().find((b) => b.textContent?.includes("Approvals")), "Approvals").click());
+  expect(go).toHaveBeenCalledWith("approvals");
+  act(() => adminToggle().click());
+  forgetFolds();
+});
+
+it("the Admin row opens by itself when something there waits, or an admin page is open", async () => {
+  width.px = 900;
+  const { forgetFolds } = await import("./fold");
+  forgetFolds();
+  await mount(session(vi.fn(), "home"));
+  expect(adminToggle().getAttribute("aria-expanded")).toBe("true");
+  render(null, root);
+  await mount(session(vi.fn(), "policies", quiet));
+  expect(adminToggle().getAttribute("aria-expanded")).toBe("true");
+  forgetFolds();
+});
+
+it("a member sees no Admin row", async () => {
+  width.px = 900;
+  await mount(session(vi.fn(), "home", { role: "member", isAdmin: false, seesAdmin: false } as Partial<Session>));
+  expect(root.querySelector("nav[aria-label='Sections'] button[aria-expanded]")).toBeNull();
+});
+
+it("Find a page finds a page by a plain word and opens it", async () => {
+  width.px = 900;
+  const go = vi.fn();
+  await mount(session(go, "home", quiet));
+  const field = need(root.querySelector<HTMLInputElement>("input[aria-label='Find a page']"), "find field");
+  expect(field.type).toBe("search");
+  act(() => { field.value = "invite"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  const found = need(root.querySelector("ul[aria-label='Pages found']"), "results");
+  expect(found.textContent).toContain("Members");
+  expect(found.textContent).toContain("Admin · People and access");
+  expect(root.querySelector("[aria-live='polite']")?.textContent).toMatch(/page/);
+  act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(go).toHaveBeenCalledWith("members");
+  act(() => { field.value = "zzz"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(root.textContent).toContain("No pages match");
+  act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(root.querySelector<HTMLInputElement>("input[aria-label='Find a page']")?.value).toBe("");
+});
+
+it("the narrow list starts with Find a page", async () => {
+  await mount(session());
+  act(() => need(button("Back to all sections"), "Back").click());
+  expect(root.querySelector("nav[aria-label='Portal sections'] input[aria-label='Find a page']")).toBeTruthy();
 });

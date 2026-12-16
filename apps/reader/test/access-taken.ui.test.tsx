@@ -83,6 +83,9 @@ afterEach(async () => {
 
 async function mount() {
   await act(() => render(<App />, root));
+  // The Reader's session outlives one render, so the last test's "Showing page 1" can still be on screen: wait for this
+  // test's own PDF to be opened (its range source handed to the engine) before trusting the page text.
+  await vi.waitFor(() => expect(fx.source).not.toBeNull());
   await vi.waitFor(() => expect(root.textContent).toContain("Showing page 1"));
 }
 
@@ -176,5 +179,27 @@ describe("the Reader when its folder is taken back", () => {
     fx.context.workspace = "local:one";
     await tell("context", {});
     expect(taken()).toBeTruthy();
+  });
+
+  it("shows one notice at a time: the error first, the banner behind a quiet \"1 more\"", async () => {
+    await mount();
+    await word([FOLDER_CAP]);
+    // A copy cannot be made while the folder is taken, so its error and the banner wait together.
+    await act(() => { must(root.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click(); });
+    await act(() => { must(button("Save a copy")).click(); });
+    await vi.waitFor(() => expect(button("1 more")).toBeTruthy());
+    expect(root.querySelector('.notices [role="alert"]')?.textContent).toContain("Could not save a copy");
+    expect(taken()).toBeNull();
+    await act(() => { must(button("1 more")).click(); });
+    expect(root.querySelector('.notices [role="alert"]')).toBeTruthy();
+    expect(taken()).toBeTruthy();
+    expect(button("1 more")).toBeUndefined();
+    // The link is gone, so focus goes on to the notice it brought back.
+    expect(document.activeElement).toBe(button("Open in Library"));
+    // Once the list changes the notices fold back to one: dismissing the error leaves the banner alone.
+    await act(() => { must(root.querySelector<HTMLButtonElement>('.notices button[aria-label="Dismiss"]')).click(); });
+    expect(root.querySelector('.notices [role="alert"]')).toBeNull();
+    expect(taken()).toBeTruthy();
+    expect(button("1 more")).toBeUndefined();
   });
 });

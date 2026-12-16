@@ -6,6 +6,11 @@ import { AnswerShare } from "../src/ui/AnswerShare";
 import { sha256Hex } from "../src/core/store";
 import type { KvStore } from "../src/core/types";
 
+const need = <T,>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 let root: HTMLDivElement;
 const scope = { account: "account", org: "org", workspace: "workspace", project: "project" };
 const answer = { runId: "run", title: "Agent answer", content: "Exact reviewed answer." };
@@ -34,7 +39,7 @@ function fixtures() {
     if (path === "/me") return identity;
     if (method === "POST") throw new Error("Reply lost");
     const key = path.split("/").at(-1);
-    return { state: "shared", snapshotId: "snap_" + sha256Hex(`agent-answer-v1\0author\0${key}`),
+    return { state: "shared", snapshotId: `snap_${sha256Hex(`agent-answer-v1\0author\0${key}`)}`,
       projectId: scope.project, contentSha256: sha256Hex(answer.content) };
   });
   return { request, kv, saved,
@@ -44,7 +49,7 @@ function fixtures() {
 
 describe("retrying the initial share review checks", () => {
   const retryName = "Retry project check";
-  const attemptKey = "answer-share/v1/" + sha256Hex(JSON.stringify([scope.account, scope.org, scope.workspace, scope.project, identity.user.id, answer.runId]));
+  const attemptKey = `answer-share/v1/${sha256Hex(JSON.stringify([scope.account, scope.org, scope.workspace, scope.project, identity.user.id, answer.runId]))}`;
   const getMe = [scope.account, "GET", "/me"];
   const holdIdentity = () => {
     let finish!: (value: typeof identity) => void;
@@ -64,7 +69,7 @@ describe("retrying the initial share review checks", () => {
     expect(request.mock.calls).toEqual([getMe]);
     expect(get).not.toHaveBeenCalled();
 
-    await act(async () => { const retry = button(retryName)!; retry.click(); retry.click(); });
+    await act(async () => { const retry = need(button(retryName), "retry button"); retry.click(); retry.click(); });
     await shown("Share this answer");
     expect(root.textContent).toContain(answer.content);
     expect(root.textContent).toContain("Brief review");
@@ -77,7 +82,7 @@ describe("retrying the initial share review checks", () => {
 
   it("keeps an earlier attempt check-only after a failed local journal read", async () => {
     const { request, draw, kv, saved } = fixtures();
-    const entry = { attempt: { ...scope, author: identity.user.id, key: "1111111111111." + "a".repeat(32), contentSha256: sha256Hex(answer.content) } };
+    const entry = { attempt: { ...scope, author: identity.user.id, key: `1111111111111.${"a".repeat(32)}`, contentSha256: sha256Hex(answer.content) } };
     saved.set(attemptKey, entry);
     const get = vi.spyOn(kv, "get").mockRejectedValueOnce(new Error("Fixture journal unavailable"));
     const swap = vi.spyOn(kv, "compareExchange");
@@ -143,10 +148,10 @@ describe("retrying the initial share review checks", () => {
     let current = true;
     request.mockRejectedValueOnce(new Error("Fixture read failed")).mockRejectedValueOnce(new Error("Fixture new read failed"));
     await draw(undefined, () => current); await click("Share answer"); await shown(retryName);
-    await act(async () => { const retry = button(retryName)!; button("Cancel")!.click(); retry.click(); });
+    await act(async () => { const retry = need(button(retryName), "retry button"); need(button("Cancel"), "Cancel button").click(); retry.click(); });
     expect(request.mock.calls).toEqual([getMe]);
     await click("Share answer"); await shown(retryName);
-    await act(async () => { current = false; button(retryName)!.click(); });
+    await act(async () => { current = false; need(button(retryName), "retry button").click(); });
     expect(request.mock.calls).toEqual([getMe, getMe]);
     expect(get).not.toHaveBeenCalled();
   });
@@ -164,6 +169,45 @@ describe("retrying the initial share review checks", () => {
     expect(request.mock.calls).toEqual([getMe]);
     expect(get).not.toHaveBeenCalled();
   });
+});
+
+it("distinguishes a pending saved-answer receipt check from a previous unconfirmed result", async () => {
+  const { request, draw, kv, saved } = fixtures();
+  const key = `1111111111111.${"a".repeat(32)}`;
+  const digest = sha256Hex(answer.content);
+  const marker = `answer-share/v1/${sha256Hex(JSON.stringify([scope.account, scope.org, scope.workspace, scope.project, identity.user.id, answer.runId]))}`;
+  const entry = { attempt: { ...scope, author: identity.user.id, key, contentSha256: digest } };
+  saved.set(marker, entry);
+  const receipt = { state: "shared", snapshotId: `snap_${sha256Hex(`agent-answer-v1\0author\0${key}`)}`,
+    projectId: scope.project, contentSha256: digest };
+  let finish!: (value: typeof receipt) => void;
+  const held = new Promise<typeof receipt>(resolve => { finish = resolve; });
+  const persist = vi.spyOn(kv, "compareExchange");
+  const verify = vi.fn(async () => true);
+  try {
+    await draw(verify); await click("Share answer"); await shown("Check Portal");
+    request.mockResolvedValueOnce(identity).mockRejectedValueOnce(new Error("Fixture receipt unavailable"));
+    await click("Check Portal"); await has("Portal did not confirm the share.");
+    request.mockResolvedValueOnce(identity).mockReturnValueOnce(held);
+    const check = need(button("Check Portal"), "Check Portal button");
+    await act(() => { check.click(); check.click(); });
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(5));
+    const statuses = () => [...root.querySelectorAll('[role="status"]')].map(el => el.textContent);
+    expect(statuses()).toContain("Checking the saved share in Portal… Mini will not send it again.");
+    expect(root.textContent).not.toContain("Portal did not confirm the share.");
+    expect(check.disabled).toBe(true);
+    expect(button("Share this answer")).toBeUndefined();
+    expect(persist).not.toHaveBeenCalled();
+    expect([...saved]).toEqual([[marker, entry]]);
+
+    await act(async () => { finish(receipt); await held; });
+    await has("Your teammates can open it");
+    expect(statuses()).not.toContain("Checking the saved share in Portal… Mini will not send it again.");
+    expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+    expect(request.mock.calls[4]).toEqual(request.mock.calls[2]);
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(verify).not.toHaveBeenCalled();
+  } finally { finish(receipt); }
 });
 
 it("cancels without a share, then confirms once and reopens with read-only recovery", async () => {

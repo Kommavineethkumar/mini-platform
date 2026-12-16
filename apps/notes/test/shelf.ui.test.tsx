@@ -78,7 +78,7 @@ const use = (providers: FakeProvider[], timeoutMs = 150) => { host = fakeHost(pr
 const root = document.createElement("div");
 document.body.append(root);
 beforeEach(() => {
-  vi.clearAllMocks(); sdk.listeners.clear(); sdk.contexts.clear(); Object.assign(mini.context!, { workspace: "local:ws_1" }); sdk.params = {}; sdk.slot = "pane"; sdk.width = 1100;
+  vi.clearAllMocks(); sdk.listeners.clear(); sdk.contexts.clear(); Object.assign(must(mini.context), { workspace: "local:ws_1" }); sdk.params = {}; sdk.slot = "pane"; sdk.width = 1100;
   apiMocks.list.mockImplementation(async () => LIBRARY);
   apiMocks.trash.mockResolvedValue([]); apiMocks.search.mockResolvedValue([]);
   use([agent(), browser()]);
@@ -100,6 +100,7 @@ describe("the rail beside the list", () => {
     await mount();
     expect(rail()).toBeTruthy();
     expect(texts(".rail-cap")).toEqual(["Written", "Captured", "Agent", "Browser"]);
+    expect(root.querySelector(".rail-foot")?.textContent).toContain("keeps no copy");
     expect(texts(".rail-row")).toEqual(["All notes3", "Notes1", "Clips1", "Transcripts1", "Memory3", "Bookmarks7"]);
     expect(entry(MEM)?.querySelector(".lock")?.getAttribute("aria-label")).toBe("Only you can see this");
     expect(entry("kept:dev.mini.browser/bookmarks")?.querySelector(".lock")).toBeNull();
@@ -125,6 +126,8 @@ describe("the rail beside the list", () => {
     await wait(200);
     expect(texts(".rail-cap")).toEqual(["Written", "Captured"]);
     expect(root.querySelector(".rail-row[data-entry^='kept:']")).toBeNull();
+    // With nothing of another app's here, the line about other apps' things is not either.
+    expect(root.querySelector(".rail-foot")).toBeNull();
   });
 
   it("arrow keys walk the rail", async () => {
@@ -219,7 +222,7 @@ describe("the Agent's memory inside Notes", () => {
     await act(async () => {
       if (scope === "source") (entry("kept:dev.mini.browser/bookmarks") as HTMLElement).click();
       else {
-        Object.assign(mini.context!, { workspace: "local:ws_2" });
+        Object.assign(must(mini.context), { workspace: "local:ws_2" });
         for (const listener of sdk.contexts) listener(mini.context);
       }
       old.value = "old committed";
@@ -299,7 +302,7 @@ describe("another app's source, as the list", () => {
   });
 
   it("does not report an unreadable deep-linked item as removed", async () => {
-    const linked = { ...MEMORY[0]!, id:"outside-page", title:"Exact deep-linked item" };
+    const linked = { ...must(MEMORY[0]), id:"outside-page", title:"Exact deep-linked item" };
     let reads = 0;
     use([agent({ item: input => {
       expect((input as FakeInput)?.id).toBe(linked.id);

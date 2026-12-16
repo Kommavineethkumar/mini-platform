@@ -79,27 +79,42 @@ function PeekFileRow({ f, id }: { f: PeekFile; id: string }) {
   );
 }
 
-/** See its files: read once on opening, from the kept copies only. */
+/** See its files: read from the kept copies only, on opening or explicit retry. */
 function PeekStepFilesBox({ id, title, load }: { id: string; title: string; load: () => Promise<PeekStepFiles | undefined> }) {
-  const [result, setResult] = useState<{ load: typeof load; got?: PeekStepFiles; error?: string }>();
-  const current = result?.load === load ? result : undefined;
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{ load: typeof load; attempt: number; got?: PeekStepFiles; error?: string }>();
+  const forLoad = result?.load === load ? result : undefined;
+  const current = forLoad?.attempt === attempt ? forLoad : undefined;
   const busy = !current;
-  const { got, error } = current ?? {};
+  const error = current?.error;
+  const got = forLoad?.got;
+  const emptyStatus = !busy && !error && !got?.files.length
+    ? got && !got.retryable ? PEEK_FILE_WORDS.none : "Mini could not confirm saved files for this step."
+    : undefined;
+  const region = useRef<HTMLFieldSetElement>(null);
+  const retried = useRef<typeof result>();
+  const retry = (event: MouseEvent) => {
+    if (!current || (!current.error && !current.got?.retryable) || retried.current === current) return;
+    retried.current = current;
+    const box = region.current;
+    if (box && event.currentTarget === box.ownerDocument.activeElement) box.focus({ preventScroll: true });
+    setAttempt(n => n + 1);
+  };
   useEffect(() => {
     let live = true;
     load().then(
-      (got) => { if (live) setResult({ load, got }); },
-      (e: unknown) => { if (live) setResult({ load, error: `Mini could not read the kept copies: ${e instanceof Error ? e.message : String(e)}` }); },
+      (got) => { if (live) setResult({ load, attempt, got }); },
+      (e: unknown) => { if (live) setResult({ load, attempt, error: `Mini could not read the kept copies: ${e instanceof Error ? e.message : String(e)}` }); },
     );
     return () => { live = false; };
-  }, [load]);
+  }, [load, attempt]);
   return (
-    <fieldset id={id} class="ag-replay-peek-filebox" aria-label={`Files of “${title}”`} aria-busy={busy}>
+    <fieldset ref={region} tabIndex={-1} id={id} class="ag-replay-peek-filebox" aria-label={`Files of “${title}”`} aria-busy={busy}>
       <p class="muted ag-replay-peek-note">{PEEK_FILE_WORDS.readOnly} {PEEK_FILE_WORDS.thread}</p>
-      <span role="status" class="sr-only">{busy ? "Reading the kept copies." : got ? `${plural(got.files.length, "file")} as they were right after “${title}”.` : ""}</span>
+      <span role="status" class={emptyStatus ? "muted" : "sr-only"}>{busy ? "Reading the kept copies." : emptyStatus ?? (got?.files.length ? `${plural(got.files.length, "file")} as they were right after “${title}”.` : "")}</span>
       {busy && <span class="muted">Reading the kept copies…</span>}
       {error && <span role="alert" class="ag-replay-peek-fileerror">{shownMasked(error)}</span>}
-      {!busy && !error && !got?.files.length && <span class="muted">{PEEK_FILE_WORDS.none}</span>}
+      {current && (error || current.got?.retryable) && <Button size="sm" onClick={retry}>Retry kept copies</Button>}
       {got && got.files.length > 0 && (
         <ul class="ag-replay-peek-filelist" aria-label={`Files right after “${title}”`}>
           {got.files.map((f, i) => <PeekFileRow key={f.label} f={f} id={`${id}-f${i}`} />)}
@@ -123,6 +138,7 @@ export function ReplayBranchPeek({ c, s, conv, locked, onCompare }: {
   const p = s.replayPeek && s.replayPeek.convId === conv.id ? s.replayPeek : undefined;
   const peek = useMemo(() => (p ? peekBranch(conv, p.branchId, p.runs, p.runId) : undefined), [p, conv]);
   const [busy, setBusy] = useState(false);
+  const switching = useRef(false);
   // The one step whose files are open, by `WorldStep.id`, for this look only.
   const [filesOf, setFilesOf] = useState<string | undefined>(undefined);
   useEffect(() => setFilesOf(undefined), [p?.n]);
@@ -143,7 +159,7 @@ export function ReplayBranchPeek({ c, s, conv, locked, onCompare }: {
   // Focus moves to the look when it opens, so a keyboard user lands on it.
   useLayoutEffect(() => { if (peek) root.current?.focus(); }, [p?.n]);
   if (!p || !peek) return null;
-  const close = () => c.closeReplayPeek();
+  const close = () => { if (!switching.current) c.closeReplayPeek(); };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Escape") return;
     e.preventDefault();
@@ -151,8 +167,11 @@ export function ReplayBranchPeek({ c, s, conv, locked, onCompare }: {
     close();
   };
   const doSwitch = async () => {
+    if (switching.current || locked) return;
+    switching.current = true;
     setBusy(true);
-    try { await c.replayPeekSwitch(); } finally { setBusy(false); }
+    try { await c.replayPeekSwitch(); }
+    finally { switching.current = false; setBusy(false); }
   };
   return (
     <section ref={root} tabIndex={-1} class="ag-replay-peek" aria-labelledby="ag-replay-peek-h" onKeyDown={onKeyDown}
@@ -161,7 +180,7 @@ export function ReplayBranchPeek({ c, s, conv, locked, onCompare }: {
         <Icon name="branch" size={13} />
         <h3 id="ag-replay-peek-h" class="ag-replay-peek-title">The branch “{peek.label}”, set aside</h3>
       </div>
-      <p class="muted ag-replay-peek-line" role="status">{PEEK_WORDS.looking} {peekSummary(peek)}</p>
+      <p class="muted ag-replay-peek-line" role="status">{busy ? "Switching to this branch…" : `${PEEK_WORDS.looking} ${peekSummary(peek)}`}</p>
       {peek.turns.length > 0 && (
         <ol class="ag-replay-peek-turns" aria-label="Turns set aside">
           {peek.turns.map((t) => (
@@ -208,7 +227,7 @@ export function ReplayBranchPeek({ c, s, conv, locked, onCompare }: {
       <div class="ag-replay-peek-actions">
         <Button size="sm" kind="primary" disabled={locked || busy} busy={busy} onClick={() => void doSwitch()}
           title={locked ? PEEK_WORDS.busy : `Make “${peek.label}” the branch on screen; Switch back follows`}>Switch to this branch</Button>
-        {onCompare && <Button size="sm" kind="ghost" disabled={busy} onClick={() => onCompare(peek.branchId)}>Compare beside the thread</Button>}
+        {onCompare && <Button size="sm" kind="ghost" disabled={busy} onClick={() => { if (!switching.current) onCompare(peek.branchId); }}>Compare beside the thread</Button>}
         <Button size="sm" kind="ghost" disabled={busy} onClick={close} title="Close the look (Escape); nothing was changed">Close</Button>
       </div>
       {locked && <span class="muted">{PEEK_WORDS.busy}</span>}

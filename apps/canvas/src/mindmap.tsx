@@ -31,6 +31,8 @@ export interface MindMapHost {
   /** The board is loaded. */
   ready: boolean;
   readOnly: boolean;
+  /** Retain only the readable board that owned an outline copy. */
+  copyTarget(): (() => boolean) | null;
   /** Retain only the destination that was open when an asynchronous clipboard read began. */
   pasteTarget(): (() => boolean) | null;
   selection: readonly ShapeId[];
@@ -162,11 +164,18 @@ export function useMindMap(host: MindMapHost): MindMap {
     return true;
   }, []);
 
+  const outlineCopy = useRef(0);
   const copyOutline = useCallback(() => {
-    const h = live.current, id = h.selection.length === 1 ? h.selection[0] : undefined;
+    const h = live.current, target = h.copyTarget(), id = h.selection.length === 1 ? h.selection[0] : undefined;
+    if (!h.ready || !target?.()) return;
     const text = id ? outlineOf(h.layout().doc, id) : null;
     if (text === null) { h.say("Select one mind map node to copy its branch as an outline.", false); return; }
-    void copyText(text).then((ok) => live.current.say(ok ? "Copied the branch as an outline." : "Could not copy the outline here: the clipboard was refused.", ok));
+    const attempt = ++outlineCopy.current;
+    const current = () => outlineCopy.current === attempt && target();
+    // An already-started clipboard write is outside our control; only guard the fallback and its notice.
+    void copyText(text, current).then((ok) => {
+      if (current()) h.say(ok ? "Copied the branch as an outline." : "Could not copy the outline here: the clipboard was refused.", ok);
+    });
   }, []);
 
   const turn = useCallback((dir: MindDir) => { const id = node(); if (id) run(directionOps(ctx(), id, dir)); }, []);
@@ -180,12 +189,23 @@ export function useMindMap(host: MindMapHost): MindMap {
       const h = live.current, target = h.pasteTarget();
       if (!h.ready || h.readOnly || !target?.()) return;
       const request = ++latestPaste;
+      const at = midView(), parent = frameAt(h.layout(), at), viewport = { ...h.viewport() };
       const current = () => request === latestPaste && target();
       const fail = () => {
         if (current()) live.current.say("Could not read the clipboard here. Click the board and paste with Ctrl+V or Cmd+V instead.", false);
       };
       if (!navigator.clipboard?.readText) { fail(); return; }
-      navigator.clipboard.readText().then((text) => { if (current()) pasteOutline(text, midView()); }, fail);
+      navigator.clipboard.readText().then((text) => {
+        if (!current()) return;
+        const h = live.current, point = midView(), view = h.viewport();
+        // A teammate can move another frame under the same point while the clipboard read is pending.
+        if (point.x !== at.x || point.y !== at.y || view.x !== viewport.x || view.y !== viewport.y ||
+            view.zoom !== viewport.zoom || frameAt(h.layout(), at) !== parent) {
+          h.say("The paste location changed. Choose where to paste and try again.", false);
+          return;
+        }
+        pasteOutline(text, at);
+      }, fail);
     };
     const dirs: [MindDir, string][] = [["both", "both sides"], ["right", "to the right"], ["left", "to the left"], ["down", "downward"], ["up", "upward"]];
     const undo = [

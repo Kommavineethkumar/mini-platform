@@ -110,7 +110,12 @@ async function open(path: string, page?: number) {
   await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready"), { timeout: 10_000 });
   await flush();
 }
-const more = async () => { await act(async () => { must(host.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click(); }); };
+// Opens the More menu and its More… fold, where the place and Notes rows live.
+const more = async () => {
+  await act(async () => { must(host.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click(); });
+  const fold = [...host.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === "More…");
+  if (fold) await act(async () => { fold.click(); });
+};
 const item = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes(text));
 async function press(text: string) {
   if (!item(text)) await more();
@@ -232,6 +237,36 @@ it("cannot copy a citation from a dismissed More menu and copies once after reop
   }
 });
 
+it.each(["current page", "other page", "outside stage"])(
+  "quotes only the current Reader page in Copy citation (%s)", async location => {
+    await open("papers/paper.pdf");
+    const oldClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    const page = document.createElement("div");
+    page.className = "page";
+    page.dataset.page = location === "other page" ? "2" : "1";
+    page.textContent = location === "current page" ? "Section 1 of the paper" : "An unrelated passage";
+    (location === "outside stage" ? document.body : must(host.querySelector(".pages"))).append(page);
+    const selection = must(window.getSelection());
+    try {
+      const range = document.createRange();
+      range.selectNodeContents(must(page.firstChild));
+      selection.removeAllRanges();
+      selection.addRange(range);
+      expect(String(selection)).toBe(page.textContent);
+      await press("Copy citation");
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(location === "current page"
+        ? "[paper, p. 1] “Section 1 of the paper”" : "[paper, p. 1]");
+    } finally {
+      selection.removeAllRanges();
+      page.remove();
+      if (oldClipboard) Object.defineProperty(navigator, "clipboard", oldClipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  },
+);
+
 it.each([
   ["Ask the Agent", "ask.agent"],
   ["to Notes", "share.text"],
@@ -272,7 +307,7 @@ it.each(["Escape", "PDF switch"])("keeps the current PDF open after a stale Clos
   expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("idle");
 });
 
-it.each(["idle", "another PDF", "another workspace"] as const)(
+it.each(["idle", "idle with outside focus", "another PDF", "another workspace"] as const)(
   "refreshes Continue reading after closing and saving only in the original idle view (%s)", async next => {
     let release!: () => void;
     const hold = new Promise<void>(resolve => { release = resolve; });
@@ -285,10 +320,19 @@ it.each(["idle", "another PDF", "another workspace"] as const)(
       fx.documents = [{ ...record, progress: (record.page - 1) / (record.pages - 1), updatedAt: 1 }];
     };
     const reads = () => fx.calls.filter(({ id }) => id === "reader.library.list.v1").length;
+    const outside = document.createElement("button");
+    document.body.append(outside);
     try {
       await open(path, 3);
       const didRead = reads();
-      await press("Close PDF");
+      await more();
+      const close = must(item("Close PDF"));
+      const focus = next === "idle with outside focus" ? outside : close;
+      focus.focus();
+      expect(document.activeElement).toBe(focus);
+      await act(() => close.click());
+      const pathField = must(host.querySelector<HTMLInputElement>('input[aria-label="Workspace PDF path"]'));
+      expect(document.activeElement).toBe(next === "idle with outside focus" ? outside : pathField);
       expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("idle");
       expect(host.querySelector(".recent")).toBeNull();
       expect(reads()).toBe(didRead);
@@ -299,23 +343,25 @@ it.each(["idle", "another PDF", "another workspace"] as const)(
         fx.context.workspace = "ws-b";
         must(fx.listeners.get("context"))(undefined as never);
       });
+      if (next === "idle") outside.focus();
       const beforeRelease = reads();
       await act(async () => { release(); await hold; });
       await flush();
-      if (next === "idle") {
+      if (next === "idle" || next === "idle with outside focus") {
         expect(host.querySelector(".recent")?.textContent ?? "").toContain("page 3 of 5");
         expect(reads()).toBe(beforeRelease + 1);
+        expect(document.activeElement).toBe(outside);
       } else {
         expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe(next === "another PDF" ? "ready" : "idle");
         expect(host.querySelector(".recent")).toBeNull();
         expect(reads()).toBe(beforeRelease);
       }
-    } finally { release(); }
+    } finally { release(); outside.remove(); }
   },
 );
 
 // Where a note saved from the Reader came from: "Save … to Notes" opens Notes' capture sheet naming the workspace PDF and the
-// page on screen, "Save PDF to Notes" offers the document itself, and "Kept about this PDF" opens Notes' panel for it.
+// page on screen, "Save PDF to Notes" offers the document itself, and "Notes about this PDF" opens Notes' panel for it.
 it("Save page to Notes hands Notes' capture sheet the page with the PDF's path and page", async () => {
   await open("papers/paper.pdf");
   await press("Save page to Notes");
@@ -324,10 +370,10 @@ it("Save page to Notes hands Notes' capture sheet the page with the PDF's path a
   expect(fx.toasts).toEqual([]);
 });
 
-it("Save PDF to Notes and Kept about this PDF open Notes' own views for the open document", async () => {
+it("Save PDF to Notes and Notes about this PDF open Notes' own views for the open document", async () => {
   await open("papers/paper.pdf");
   await press("Save PDF to Notes");
-  await press("Kept about this PDF");
+  await press("Notes about this PDF");
   expect(fx.opened).toEqual([
     { app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture: { title: "paper", path: "papers/paper.pdf", page: 1, app: "Reader", prefer: "bookmark" } } },
     { app: "dev.mini.notes", view: "about", slot: "sidebar-panel", params: { path: "papers/paper.pdf", page: 1, title: "paper" } },

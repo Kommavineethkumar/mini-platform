@@ -14,7 +14,7 @@ export interface ViewState {
 }
 
 /** Whether the saved spread can show: not while presenting, and not in a pane under `NARROW_PX` wide. The one copy of the
- *  rule, for `viewOf` and for the View menu, which shows the Spreads choices as unavailable when it says no. */
+ *  rule, for `viewOf` and for the Appearance popover, which shows the Side by side choices as unavailable when it says no. */
 export function spreadsAllowed(pane: Size, presenting: boolean): boolean {
   return !presenting && pane.w >= NARROW_PX;
 }

@@ -13,6 +13,11 @@ import { freshRefusalText, pastChatDays, pastChatLine, pastChatTitle } from "../
 import { useCtl } from "../src/ui/common";
 import { Controller } from "../src/ui/controller";
 
+const need = <T,>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 function stub() {
   const data = new Map<string, unknown>();
   const toasts: string[] = [];
@@ -321,8 +326,8 @@ describe("Past chats on the bot's profile", () => {
     const getRun = vi.spyOn(c.store, "getRun");
     const cap = vi.spyOn(mini, "cap"), write = vi.spyOn(mini.kv, "set"), remove = vi.spyOn(mini.kv, "delete");
     const tool = vi.spyOn(mini, "invoke"), model = vi.spyOn(mini, "capStream");
-    await click(labelled("Read " + QUESTION));
-    const reader = () => document.querySelector('[role="dialog"][aria-label="Past chat: ' + QUESTION + '"]');
+    await click(labelled(`Read ${QUESTION}`));
+    const reader = () => document.querySelector(`[role="dialog"][aria-label="Past chat: ${QUESTION}"]`);
     await vi.waitFor(() => expect(reader()?.querySelector(".msg-agent")?.textContent).toBe(ANSWER));
     expect(getRun.mock.calls.map(([id]) => id)).toEqual(["r1"]);
     const branch = reader()?.querySelector("select");
@@ -350,8 +355,8 @@ describe("Past chats on the bot's profile", () => {
     const held = new Promise<Run>(resolve => { release = resolve; });
     const reads = vi.spyOn(c.store, "getRun").mockImplementation((runId, options) =>
       runId === branchRun.id ? held : lookup(runId, options));
-    await click(labelled("Read " + QUESTION));
-    const reader = () => document.querySelector('[role="dialog"][aria-label="Past chat: ' + QUESTION + '"]');
+    await click(labelled(`Read ${QUESTION}`));
+    const reader = () => document.querySelector(`[role="dialog"][aria-label="Past chat: ${QUESTION}"]`);
     await vi.waitFor(() => expect(reader()?.querySelector(".msg-agent")?.textContent).toBe(ANSWER));
     const branch = reader()?.querySelector("select");
     if (!branch) throw new Error("Missing archived branch picker");
@@ -388,8 +393,8 @@ describe("Past chats on the bot's profile", () => {
     const invoke = vi.spyOn(mini, "invoke");
     const model = vi.spyOn(mini, "capStream");
     const write = vi.spyOn(mini.kv, "set");
-    await click(labelled("Read " + QUESTION));
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Past chat: ' + QUESTION + '"]');
+    await click(labelled(`Read ${QUESTION}`));
+    const dialog = document.querySelector<HTMLElement>(`[role="dialog"][aria-label="Past chat: ${QUESTION}"]`);
     await vi.waitFor(() => expect(dialog?.querySelector(".bot-past-ended")?.textContent).toBe(outcome));
     expect(dialog?.querySelector(".msg-agent")).toBeNull();
     expect(open.mock.calls).toEqual([[id, archived.id]]);
@@ -434,10 +439,10 @@ describe("Past chats on the bot's profile", () => {
     await click(labelled(`Read ${QUESTION}`));
     await settle();
     const dialog = document.querySelector('[role="dialog"]');
-    expect([...dialog!.querySelectorAll(".msg-agent")].map(x => x.textContent)).toEqual(hasReply ? [ANSWER, "Later completed reply."] : ["Later completed reply."]);
+    expect([...need(dialog, "past chat dialog").querySelectorAll(".msg-agent")].map(x => x.textContent)).toEqual(hasReply ? [ANSWER, "Later completed reply."] : ["Later completed reply."]);
     expect(dialog?.querySelector(".bot-past-ended")?.textContent).toBe(evidence);
     expect(dialog?.querySelectorAll(".bot-past-ended")).toHaveLength(1);
-    expect(button("Resume", dialog!)).toBeUndefined();
+    expect(button("Resume", need(dialog, "past chat dialog"))).toBeUndefined();
   });
 
   it("deletes one after asking, and leaves the bot and its chat alone", async () => {

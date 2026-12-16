@@ -1,6 +1,8 @@
 // Saved layouts pinned to the sidebar (state/savedLayouts.ts): one click brings back a whole arrangement, with its apps
-// for a bundle. Full sidebar: a list under the favourites, each row with its glyph, name and hint, a ⋯ / right-click menu.
-// Rail: icon buttons with the glyph. From the launcher strip, applying one attaches the stage first.
+// for a bundle. Full sidebar: one folded row "Layouts · N" under the favourites (docs/dev/SIMPLE_FIRST.md); open, a list with
+// each row's glyph, name and hint, a ⋯ / right-click menu. Rail: icon buttons with the glyph. From the launcher strip, applying
+// one attaches the stage first.
+import { signal } from "@preact/signals";
 import { useRef, useState } from "preact/hooks";
 import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { openOnStage } from "../../state/stageMode";
@@ -8,6 +10,15 @@ import { applySavedLayout, deleteSavedLayoutUndoable, layoutHint, pinnedLayouts,
 import { RenameField, SavedGlyph } from "../LayoutPicker";
 
 type At = { s: SavedLayout; x: number; y: number } | null;
+
+/** Whether the full sidebar's list is open. It starts folded and is kept for this window's session. */
+const OPEN_KEY = "mini.sidebar.layoutsOpen";
+const readOpen = (): boolean => { try { return sessionStorage.getItem(OPEN_KEY) === "1"; } catch { return false; } };
+export const layoutsOpen = signal(readOpen());
+function setLayoutsOpen(open: boolean) {
+  layoutsOpen.value = open;
+  try { sessionStorage.setItem(OPEN_KEY, open ? "1" : "0"); } catch { /* private mode */ }
+}
 
 function LayoutMenu({ at, onClose, onRename }: { at: NonNullable<At>; onClose: () => void; onRename?: (s: SavedLayout) => void }) {
   const { s } = at;
@@ -42,11 +53,12 @@ export function PinnedLayouts({ rail }: { rail?: boolean }) {
   const key = (s: SavedLayout) => (e: KeyboardEvent) => {
     if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ s, x: r.left, y: r.bottom }); }
   };
+  const open = layoutsOpen.value;
   const menuEl = menu && <LayoutMenu at={menu} onClose={() => setMenu(null)} onRename={rail ? undefined : (s) => setRenaming(s.id)} />;
 
   if (rail) {
     return (
-      <div class="sb-lays-rail" role="toolbar" aria-label="Pinned layouts">
+      <fieldset class="sb-lays-rail" aria-label="Pinned layouts">
         {list.map((s) => (
           <button key={s.id} type="button" class={`app-btn sb-lay-ic${active === s.id ? " sel" : ""}`} aria-label={`Layout: ${s.name}`} title={`${s.name} · ${layoutHint(s)}`} aria-current={active === s.id ? "true" : undefined}
             onClick={() => apply(s)} onContextMenu={ctx(s) as never} onKeyDown={key(s) as never}>
@@ -54,13 +66,16 @@ export function PinnedLayouts({ rail }: { rail?: boolean }) {
           </button>
         ))}
         {menuEl}
-      </div>
+      </fieldset>
     );
   }
   return (
     <div class="sb-lays" role="group" aria-label="Pinned layouts">
-      <div class="sb-lays-h">Layouts</div>
-      <ul ref={listRef} class="sb-lays-list">
+      <button type="button" class="sb-sechead" aria-expanded={open} onClick={() => setLayoutsOpen(!open)}>
+        <span class="grow">Layouts · {list.length}</span>
+        <Icon name="right" size={9} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
+      </button>
+      {open && <ul ref={listRef} class="sb-lays-list">
         {list.map((s) => renaming === s.id ? (
           <li key={s.id} class="sb-lay sb-lay-rename"><RenameField s={s} onDone={endRename(s.id)} /></li>
         ) : (
@@ -76,7 +91,7 @@ export function PinnedLayouts({ rail }: { rail?: boolean }) {
             </button>
           </li>
         ))}
-      </ul>
+      </ul>}
       {menuEl}
     </div>
   );

@@ -55,7 +55,7 @@ describe("ExtensionsPage", () => {
   it("says Mini runs no extensions, and with the lab off offers Settings › Labs without turning anything on", () => {
     show();
     expect(root.querySelector('[data-testid="extensions-one"]')?.textContent).toBe("Mini doesn't run browser extensions.");
-    expect(root.querySelector('[data-testid="extensions-lab"]')?.textContent).toContain("it is off");
+    expect(root.querySelector('[data-testid="extensions-lab"]')?.textContent).toBe("Extensions are off. Turn them on in Settings › Labs.");
     const open = [...root.querySelectorAll("button")].find((b) => b.textContent === "Open Settings › Labs");
     act(() => open?.click());
     expect(openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "labs", row: "lab-exthole" } });

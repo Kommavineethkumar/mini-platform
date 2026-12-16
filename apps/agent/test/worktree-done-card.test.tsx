@@ -93,10 +93,34 @@ describe("WorktreeDoneCard", () => {
     expect(c.toggleInspector).not.toHaveBeenCalled();
   });
 
+  it("confirms no changes after a deliberate retry of the exact worktree read", async () => {
+    const c = ctl();
+    let finish!: () => void;
+    const confirmed = await c.gitChanges.getMockImplementation()!();
+    c.gitChanges.mockRejectedValueOnce(new Error("offline")).mockImplementationOnce(() =>
+      new Promise((resolve) => { finish = () => resolve(confirmed); }),
+    );
+    await show(c);
+    await act(() => { const retry = button("Retry changes"); retry.click(); retry.click(); });
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Checking worktree changes…");
+    await act(async () => finish());
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("No file changes reported in this worktree.");
+    expect(root.querySelector('[aria-label="Changed files"]')).toBeNull();
+    expect(root.querySelector("button")).toBeNull();
+    expect(c.gitChanges.mock.calls).toEqual([
+      ["base", { repo: WT.path, base: "abc123" }],
+      ["base", { repo: WT.path, base: "abc123" }],
+    ]);
+    expect(c.gitCreatePR).not.toHaveBeenCalled();
+    expect(c.removeWorktree).not.toHaveBeenCalled();
+    expect(c.toggleInspector).not.toHaveBeenCalled();
+  });
+
   it("ignores a retry outcome after switching worktrees", async () => {
     const c = ctl({ diffFiles: [dfile("src/old.ts")] });
     let finish!: () => void;
-    const original = c.gitChanges.getMockImplementation()!;
+    const original = c.gitChanges.getMockImplementation();
+    if (!original) throw new Error("Missing git changes mock");
     c.gitChanges.mockRejectedValueOnce(new Error("offline")).mockImplementationOnce(() =>
       new Promise((resolve) => { finish = () => { void original().then(resolve); }; }),
     );

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { completion, matchScore, suggest } from "./suggest";
-import type { Bookmark, HistoryEntry, Tab } from "./types";
+import { addressSuggestions } from "./omnibox";
+import type { Bookmark, HistoryEntry, SearchEngine, Tab } from "./types";
 
 const NOW = Date.parse("2026-11-07T12:00:00Z");
 const day = 86_400_000;
@@ -95,8 +96,40 @@ describe("suggest", () => {
 
   it("always ends with a web search row", () => {
     const rows = suggest("tauri webview memory", base);
-    expect(rows[rows.length - 1]).toMatchObject({ kind: "search", label: "Search the web" });
+    expect(rows[rows.length - 1]).toMatchObject({ kind: "search", label: "Search DuckDuckGo" });
     expect(rows[rows.length - 1]!.url).toContain("duckduckgo.com/?q=tauri+webview+memory");
+  });
+
+  it("labels the web search row with the engine name", () => {
+    const rows = suggest("tauri webview memory", base);
+    expect(rows[rows.length - 1]).toMatchObject({ kind: "search", label: "Search DuckDuckGo" });
+  });
+
+  it("names Google and Bing on the web search row", () => {
+    const google = suggest("tauri webview memory", { ...base, engine: "google" });
+    expect(google[google.length - 1]).toMatchObject({ kind: "search", label: "Search Google" });
+    expect(google.at(-1)?.url.startsWith("https://www.google.com/search?q=")).toBe(true);
+    const bing = suggest("tauri webview memory", { ...base, engine: "bing" });
+    expect(bing[bing.length - 1]).toMatchObject({ kind: "search", label: "Search Bing" });
+  });
+
+  it('says "Search the web" when the saved engine is not one we know', () => {
+    const rows = suggest("tauri webview memory", { ...base, engine: "web" as unknown as SearchEngine });
+    const last = rows.at(-1);
+    expect(last?.kind).toBe("search");
+    expect(last?.label).toBe("Search the web");
+    expect(last?.label).not.toContain("undefined");
+  });
+
+  it("does not read an inherited property as an engine name", () => {
+    const rows = suggest("tauri webview memory", { ...base, engine: "constructor" as unknown as SearchEngine });
+    expect(rows.at(-1)?.label).toBe("Search the web");
+  });
+
+  it("a typed URL still leads with Go and keeps the engine-named search row last", () => {
+    const rows = suggest("example.org", { ...base, tabs: [], history: [], bookmarks: [], engine: "google" });
+    expect(rows[0]).toMatchObject({ kind: "url", label: "Go" });
+    expect(rows[rows.length - 1]).toMatchObject({ kind: "search", label: "Search Google" });
   });
 
   it("offers Go for a typed URL that is not known, and keeps localhost:3000 as a URL", () => {
@@ -140,5 +173,37 @@ describe("completion (⇥)", () => {
   it("does not complete words or search rows", () => {
     expect(completion("tauri guides", suggest("tauri guides", base)[0])).toBeNull();
     expect(completion("x", { kind: "search", title: "x", url: "u", label: "", score: 0 })).toBeNull();
+  });
+});
+
+describe("international hosts in rows", () => {
+  const idn = "https://xn--bcher-kva.de/a";
+  const mixed = "https://xn--pple-43d.com/a";
+  const only = { tabs: [] as Tab[], bookmarks: [] as Bookmark[], history: [] as HistoryEntry[], engine: "duckduckgo" as const, now: NOW };
+
+  it("shows the Unicode host under a history, bookmark or tab row and keeps the address", () => {
+    const history = suggest("bcher", { ...only, history: [hist(idn, "Books")] }).find((r) => r.kind === "history");
+    const bookmark = suggest("bcher", { ...only, bookmarks: [bm("b", idn, "Books")] }).find((r) => r.kind === "bookmark");
+    const open = suggest("bcher", { ...only, tabs: [tab("t", idn, "Books")] }).find((r) => r.kind === "tab");
+    for (const row of [history, bookmark, open]) expect(row, String(row?.kind)).toMatchObject({ sub: "bücher.de", url: idn });
+  });
+
+  it("keeps the xn-- host under a mixed-script row", () => {
+    const row = suggest("pple", { ...only, history: [hist(mixed, "Fruit")] }).find((r) => r.kind === "history");
+    expect(row).toMatchObject({ sub: "xn--pple-43d.com", url: mixed });
+  });
+
+  it("shows the Unicode host in a tab search row", () => {
+    const rows = addressSuggestions("@tabs", null, { ...only, tabs: [tab("t9", idn, "Books")] });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "tab", tabId: "t9", url: idn, sub: "bücher.de" });
+  });
+
+  // Known limit, pinned so a later change is deliberate: matching still uses the address as the engine reports it.
+  it("still matches the xn-- form, not the Unicode text", () => {
+    const input = { ...only, history: [hist(idn, "Books")] };
+    expect(suggest("bücher", input).some((r) => r.url === idn)).toBe(false);
+    expect(suggest("bcher", input).some((r) => r.url === idn)).toBe(true);
+    expect(suggest("xn--bcher", input).some((r) => r.url === idn)).toBe(true);
   });
 });

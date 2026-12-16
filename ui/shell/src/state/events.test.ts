@@ -48,7 +48,7 @@ describe("events client", () => {
     expect(next.sent).toEqual([packet(true)]);
   });
 
-  it("delivers events, reconnects after a drop and reports status", () => {
+  it("delivers events, reconnects after a drop and reports status", async () => {
     FakeWS.all = [];
     const timers: (() => void)[] = [];
     const got: string[] = [], status: string[] = [];
@@ -61,6 +61,8 @@ describe("events client", () => {
     first.onmessage({ data: JSON.stringify({ type: "apps.changed", at: 1 }) });
     first.onmessage({ data: "not json" });
     first.onmessage({ data: JSON.stringify({ nope: 1 }) });
+    // Events are handed over in one microtask batch, so wait for it before looking.
+    await Promise.resolve();
     expect(got).toEqual(["apps.changed"]);
     first.onclose();
     expect(timers).toHaveLength(1);
@@ -74,7 +76,7 @@ describe("events client", () => {
     expect(FakeWS.all).toHaveLength(2); // no reconnect after close()
   });
 
-  it("asks for binary frames when it has a binary handler, and hands them over as they are", () => {
+  it("asks for binary frames when it has a binary handler, and hands them over as they are", async () => {
     FakeWS.all = [];
     const binary: ArrayBuffer[] = [], got: string[] = [];
     const c = createEventClient({ url: () => "ws://x/e?token=t", onEvent: (e) => got.push(e.type), onBinary: (b) => binary.push(b), WebSocketImpl: Fake });
@@ -86,6 +88,7 @@ describe("events client", () => {
     ws.onmessage({ data: buf });
     ws.onmessage({ data: JSON.stringify({ type: "webview.frame", at: 1 }) });
     expect(binary).toEqual([buf]);
+    await Promise.resolve(); // JSON events arrive in a microtask batch
     expect(got).toEqual(["webview.frame"]);
     c.close();
     expect(withBinaryFrames("ws://x")).toBe("ws://x?frames=binary");
@@ -94,6 +97,7 @@ describe("events client", () => {
     const [, second] = FakeWS.all;
     expect(second?.url).toBe("ws://y");
     second?.onmessage({ data: buf });
+    await Promise.resolve();
     expect(got).toEqual(["webview.frame"]);
     plain.close();
   });

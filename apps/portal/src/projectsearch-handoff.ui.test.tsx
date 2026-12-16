@@ -17,6 +17,10 @@ beforeEach(() => {
   for (const mock of [mocks.projectSearch, mocks.snapshot, mocks.openView]) mock.mockReset();
 });
 
+/** Waits until the search shows at least one result checkbox. */
+const waitForResultCheckbox = (root: HTMLElement) =>
+  vi.waitFor(() => expect(root.querySelector('input[type="checkbox"]')).not.toBeNull());
+
 it("only hands project search picks to Agent while their search is open", async () => {
   const root = document.createElement("div");
   document.body.append(root);
@@ -27,6 +31,7 @@ it("only hands project search picks to Agent while their search is open", async 
   const draw = () => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root);
   const choose = async () => {
     await act(async () => { button("Search").click(); });
+    await waitForResultCheckbox(root);
     act(() => (root.querySelector('input[type="checkbox"]') as HTMLInputElement).click());
     await act(async () => { button("Ask the Agent with 1").click(); });
   };
@@ -70,6 +75,7 @@ it("rechecks only the sources picked when Ask the Agent is clicked before repain
   try {
     await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
     await act(async () => button("Search").click());
+    await waitForResultCheckbox(root);
     const first = root.querySelector<HTMLInputElement>('[aria-label=\'Send "Old pick" to the Agent\']');
     const second = root.querySelector<HTMLInputElement>('[aria-label=\'Send "New pick" to the Agent\']');
     if (!first || !second) throw new Error("Missing result picks");
@@ -104,6 +110,7 @@ it.each(["click", "receipt"] as const)("does not hand off earlier project search
   try {
     await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
     await act(async () => button("Search").click());
+    await waitForResultCheckbox(root);
     const input = root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]');
     const pick = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
     if (!input || !pick) throw new Error("Missing project search controls");
@@ -146,6 +153,7 @@ it.each([403, 404])("clears Portal project search titles after lost access (%s)"
   try {
     await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
     await act(async () => button("Search").click());
+    await waitForResultCheckbox(root);
     expect(root.textContent).toContain(secret);
     const pick = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
     if (!pick) throw new Error("Missing the old result");
@@ -187,6 +195,7 @@ it("discards a refused source from both the refreshed search and the Agent draft
   try {
     await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
     await act(async () => button("Search").click());
+    await waitForResultCheckbox(root);
     const picks = [...root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
     expect(picks).toHaveLength(2);
     await act(() => { for (const pick of picks) pick.click(); });
@@ -222,6 +231,7 @@ it("does not hand off picked evidence after switching workspaces during recheck"
   try {
     await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
     await act(async () => need("Search").click());
+    await waitForResultCheckbox(root);
     const pick = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
     if (!pick) throw new Error("Missing pick");
     await act(() => pick.click());

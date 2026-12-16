@@ -4,7 +4,7 @@ import { AgentQueueView } from "./AgentQueueView";
 import { BacklogView } from "./BacklogView";
 import { BackupView } from "./BackupView";
 import { BarDryRunView, dryMarkFor, useBarDryRun } from "./BarDryRun";
-import { categories, closeHourFromParams, weeklyAnalytics, type Row } from "./core";
+import { categories, closeHourFromParams, explain, weeklyAnalytics, type Row } from "./core";
 import { PatternsView } from "./PatternsView";
 import { PromoteDialog } from "./PromoteDialog";
 import { capitalWordsOn, plainSentences, twoWeeks } from "./sentences";
@@ -16,7 +16,7 @@ export const APP_NAME = "Capital";
 export const TABS = ["Today", "7-Day Patterns", "Backlog", "Agent Queue", "History & Backup"] as const;
 /** The most hours the view reads (`hour.list`'s limit); the dry run knows an hour past it may still be kept. */
 const HOUR_LIMIT = 1000;
-const WORKSPACE_CHANGED = "Workspace changed; reopen Capital before continuing.";
+const WORKSPACE_CHANGED = "The workspace changed. Capital is loading it again.";
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
@@ -30,6 +30,8 @@ export function App() {
   const [intention, setIntention] = useState(""), [expectedOutput, setExpected] = useState(""), [category, setCategory] = useState<string>(categories[0]), [energy, setEnergy] = useState("Medium"), [promotion, setPromotion] = useState<Row | null>(null);
   const [closeHourId, setCloseHourId] = useState<{ id: string } | null>(null);
   const workspace = useRef(mini.context?.workspace);
+  // Bumped on every workspace switch so a read that began for the old workspace never lands on the new one.
+  const generation = useRef(0);
   const shell = inShell();
   const weekly = useMemo(() => (tab === "7-Day Patterns" && loaded ? weeklyAnalytics(hours, today()) : undefined), [hours, loaded, tab]);
   // Capital in plain sentences (Labs): Capital's own `labsCapitalWords` setting, followed live. Worked out here from the hours
@@ -38,12 +40,14 @@ export function App() {
   const sentences = useMemo(() => (words && weekly ? plainSentences(twoWeeks(hours, today())) : null), [words, weekly, hours]);
   const call = <T,>(action: string, input: object = {}) => mini.call<T>(`capital.${action}.v1`, input);
   async function refresh() {
+    const started = generation.current;
     try {
       if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
       const [h, b, t] = await Promise.all([call<{ hours: Row[] }>("hour.list", { limit: HOUR_LIMIT }), call<{ backlog: Row[] }>("backlog.list"), call<{ tasks: Row[] }>("task.list")]);
+      if (started !== generation.current) return;
       if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
       setHours(h.hours); setBacklog(b.backlog); setTasks(t.tasks); setLoaded(true); setError("");
-    } catch (e) { setError(String(e)); }
+    } catch (e) { if (started === generation.current) setError(explain(e)); }
   }
   async function act(action: string, input: object) {
     try {
@@ -51,7 +55,7 @@ export function App() {
       await call(action, { ...input, expectedWorkspace: workspace.current });
       await refresh();
       return true;
-    } catch (e) { setError(String(e)); return false; }
+    } catch (e) { setError(explain(e)); return false; }
   }
   useEffect(() => {
     void refresh();
@@ -61,13 +65,20 @@ export function App() {
     let offSettings = () => {};
     try { offSettings = mini.on("settings", (settings) => setWords(capitalWordsOn(settings))); } catch { /* a host without settings events */ }
     const off = mini.on("context", () => {
-      if (workspace.current !== mini.context?.workspace) { setHours([]); setBacklog([]); setTasks([]); setLoaded(false); setError(WORKSPACE_CHANGED); }
+      if (workspace.current === mini.context?.workspace) return;
+      workspace.current = mini.context?.workspace;
+      generation.current += 1;
+      setHours([]); setBacklog([]); setTasks([]); setLoaded(false); setError(""); setPromotion(null); setCloseHourId(null);
+      void refresh();
     });
+    // A parked pane or a gap in events can leave the hours and agent tasks stale: read them again.
+    const offVisible = mini.on("visibility", (visible) => { if (visible) void refresh(); });
+    const offLag = mini.on("events.lagged", () => { void refresh(); });
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === "KeyK") { e.preventDefault(); setTab("Today"); setTimeout(() => document.getElementById("intention")?.focus(), 0); }
     };
     window.addEventListener("keydown", handler);
-    return () => { off(); offParams(); offSettings(); window.removeEventListener("keydown", handler); };
+    return () => { off(); offVisible(); offLag(); offParams(); offSettings(); window.removeEventListener("keydown", handler); };
   }, []);
   useEffect(() => { setTitle(tab); }, [tab]);
   // The bar knows the pane: a dry run of a change, drawn from what the view already holds (BarDryRun.tsx). Records read for
@@ -81,7 +92,7 @@ export function App() {
   return <main class={`capital${shell ? " in-shell" : ""}${dryRun ? " dry" : ""}`}>
     {shell
       ? <h1 class="sr-only">{tab}</h1>
-      : <header class="masthead"><p class="eyebrow">Your time, intentionally</p><h1>{APP_NAME}</h1><p>Make the next hour count.</p></header>}
+      : <header class="masthead"><h1>{APP_NAME}</h1><p>Make the next hour count.</p></header>}
     <nav class="sections" aria-label="Capital sections">{TABS.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{t}</button>)}</nav>
     {error && <p role="alert" class="error">{error}</p>}
     {tab === "Today" && <TodayView dryMark={dryMark} closeHourId={closeHourId} hours={hours} act={act} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}

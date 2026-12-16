@@ -703,6 +703,10 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-topbar .ag-follow { color: var(--muted); height: var(--icon-hit); min-height: var(--icon-hit); }
 /* On: the agent ink on a solid raised plate with the agent line, readable on the glass header in every pack. */
 .ag-topbar .ag-follow.on { color: var(--agent-ink); background: var(--raised); box-shadow: inset 0 0 0 1px var(--agent-line); }
+/* A More button (the header's, the Inspector's "More sections") with something behind it that wants attention: a quiet
+   dot on its corner. The button's tooltip and name say why. */
+.ag-more-wrap { position: relative; display: inline-flex; flex: none; }
+.ag-more-wrap .ag-more-dot { position: absolute; top: var(--sp-1); right: var(--sp-1); pointer-events: none; }
 .ag-filter-bar { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-15) var(--sp-2); overflow-x: auto; scrollbar-width: none; }
 .ag-filter-bar button { flex: none; height: 24px; padding: 0 9px; border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); }
 .ag-filter-bar button:hover { background: var(--hover); color: var(--ink); }
@@ -760,6 +764,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-compare-open:hover { background: var(--hover); color: var(--ink); box-shadow: var(--c-btn-hov-sh, none); }
 .ag-compare { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); }
 .ag-compare-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+/* A real heading, drawn as the bold line of text it always was. */
+.ag-compare-head h2 { margin: 0; font: inherit; font-weight: bolder; }
 .ag-compare-split, .ag-compare-note { margin: 0; font-size: var(--fs-sm); }
 .ag-compare-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-2); align-items: start; }
 .ag-cmp-col { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); }
@@ -794,6 +800,12 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-plus-menu, .ag-mention-menu { min-width: 200px; max-width: min(340px, calc(100vw - 24px)); max-height: 300px; overflow: auto; padding: var(--sp-1); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--raised)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); font-size: var(--fs-sm); }
 .ag-plus-menu button, .ag-mention-menu [role="option"], .ag-mention-menu button { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 30px; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; text-align: left; }
 .ag-plus-menu button:hover, .ag-mention-menu [role="option"]:hover, .ag-mention-menu [aria-selected="true"], .ag-mention-menu button:hover { background: var(--sel); }
+/* A mention row is a name over its one-line note. The menu is a capped flex column, so rows must not shrink (they would
+   collapse to min-height and spill their note over the next row); the note gets one line, the full text on hover. */
+.ag-mention-menu > .mrow { flex: none; flex-direction: column; align-items: stretch; justify-content: center; gap: 1px; }
+.ag-mention-menu > .mrow > .l { min-width: 0; }
+.ag-mention-menu > .mrow > .l > .t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-mention-menu > .mrow > .s { min-width: 0; padding-left: calc(var(--sp-3) + var(--sp-15)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-slash-group { padding: var(--sp-15) var(--sp-2) var(--sp-05); font-size: var(--fs-micro); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .ag-queue-tray { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; padding: var(--sp-15) var(--sp-2); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); font-size: var(--fs-meta); color: var(--ink2); }
 .ag-queue-chip { display: inline-flex; align-items: center; gap: var(--sp-15); max-width: min(320px, 100%); height: 24px; padding: 0 var(--sp-1) 0 9px; border-radius: var(--c-chip-r, var(--r-pill)); background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1026,17 +1038,13 @@ button.bot-working-open:hover { background: var(--wash); }
   .ag-inspector { position: absolute; top: 0; right: 0; bottom: 0; z-index: 30; width: min(340px, 100%); box-shadow: var(--pop-shadow); }
   .ag-palette-backdrop { padding-top: var(--sp-4); }
   .ag-topbar-badges { display: none; }
-  /* Bots, Bot mail and Bot work are always in the bar, so at this width its buttons sit closer
-     together and Following is its icon alone (the word stays its spoken name, and its tooltip
-     still explains it): at the wide spacing the last buttons ran past the edge of a 400px pane. */
+  /* At this width the bar's buttons sit closer together and Following is its icon alone (the word
+     stays its spoken name, and its tooltip still explains it), so the bar keeps to one row. */
   .ag-topbar { gap: var(--sp-1); }
   .ag-follow-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
-/* A phone-width pane (360px): the Bots page bar holds the list toggle, Following and eleven icon buttons, which wrapped
-   to a second row at the spacing above. Here the buttons touch (each keeps its full hit box; the icons stay a gap apart
-   inside them), Following is a square icon button like the rest, and the bar's sides are narrower, so they fit one row.
-   Nothing is hidden: every button keeps its place and its name. A bar with still more (Stop, a chat's own controls)
-   wraps, as above. */
+/* A phone-width pane (360px): the buttons touch (each keeps its full hit box; the icons stay a gap apart inside them),
+   Following is a square icon button like the rest, and the bar's sides are narrower, so they fit one row. */
 @container ag-workspace (max-width: 400px) {
   .ag-topbar { gap: 0; padding-inline: var(--sp-2); }
   .ag-topbar .ag-follow { width: var(--icon-hit); min-width: var(--icon-hit); padding-inline: 0; }
@@ -1221,6 +1229,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-steer-ask-opt { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
 .ag-steer-ask-help, .ag-steer-ask-foot { font-size: var(--fs-meta); color: var(--muted); }
 .ag-slash-unknown { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-25); font-size: var(--fs-meta); color: var(--warn-ink); }
+.ag-skill-run { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-25); font-size: var(--fs-meta); color: var(--muted); }
 .ag-queue-chip.ag-queue-edit { height: auto; max-width: 100%; width: 100%; padding: var(--sp-1) var(--sp-15) var(--sp-1) 9px; border-radius: var(--r-lg); }
 .ag-queue-edit .inp { height: 24px; font-size: var(--fs-sm); }
 
@@ -1356,6 +1365,8 @@ button.todo-strip:hover { background: var(--hover); }
 }
 
 .ag-head.hosted { border-bottom: 0; }
+/* The side column's one header row (Panel.tsx merged): its empty part is the pane's drag handle, so a touch there drags, not scrolls. */
+.ag-head.merged { touch-action: none; -webkit-user-select: none; user-select: none; }
 /* The artwork is dark in both themes, so its accent is the dark theme's coral, a step lighter for small glyphs. */
 .ag-hero { --on-art: var(--art-ink); --on-art-2: rgba(243,244,238,.76); --on-art-coral: color-mix(in srgb, var(--art-coral) 80%, var(--art-white)); }
 .ag-hero .ag-scroll, .ag-hero .ag-thread-pane { display: none; }
@@ -1718,6 +1729,23 @@ button.todo-strip:hover { background: var(--hover); }
 .ph-wake li.here .ph-wake-stop { background: var(--agent-wash); color: var(--agent-ink); }
 .ph-wake li.held button { background: var(--sel); color: var(--ink); }
 .ph-wake-more { padding: 0 var(--sp-1); }
+
+/* BrowserPeek: a small floating card with a live picture of the agent's background Browser tab, its title, Show and Stop. */
+.bpeek { align-self: flex-end; width: min(300px, 100%); /* style-ok: the preview card's fixed width, like Aside's */ margin: 0 0 var(--sp-2) auto; padding: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-2); background: var(--raised); border: 1px solid var(--hair); border-radius: var(--r-xl); box-shadow: var(--pop-shadow); animation: ag-shade-in var(--dur-enter) var(--ease); }
+.bpeek-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.bpeek-dot { width: var(--sp-2); height: var(--sp-2); flex: none; border-radius: var(--r-round); background: var(--agent-ink, var(--accent)); animation: ag-shade-pulse var(--dur-loop) ease-in-out infinite; }
+.bpeek-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.bpeek-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); color: var(--ink); font-size: var(--fs-sm, inherit); }
+.bpeek-host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); color: var(--muted); }
+.bpeek-glass { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-lg); overflow: hidden; background: var(--wash); cursor: pointer; font: inherit; color: inherit; }
+.bpeek-glass:hover { border-color: var(--hair2); }
+.bpeek-glass:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
+.bpeek-glass.pic img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+.bpeek-wait { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.bpeek-foot { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.bpeek-status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); color: var(--ink2); }
+:root[data-motion="reduced"] .bpeek, :root[data-motion="reduced"] .bpeek-dot { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bpeek, :root:not([data-motion="full"]) .bpeek-dot { animation: none; } }
 
 /* Stain (labs, moonshots.html#stain): stained values on the request card, with the hatch the design gives a stained value; a
    washed or vouched value loses the hatch and keeps a plain outline. Calm warn tone, never danger. */

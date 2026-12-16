@@ -74,8 +74,20 @@ const ENGINE_OPS: &[&str] = &[
     "frameAck", "input", "cookies.export", "cookies.import", "cookies.sync",
     // § 3.1.1
     "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins", "anchor", "marks", "stored", "docCache",
-    "setStorePolicy", "clearStore", "clearStore.check", "preconnect",
+    "setStorePolicy", "setAppearance", "clearStore", "clearStore.check", "preconnect",
+    "setKeepAlive",
 ];
+
+/// `setAppearance {scheme}`: the `prefers-color-scheme` pages in the downloadable engines report. `"system"` (None)
+/// follows the OS appearance, which is what they do with no override.
+fn parse_color_scheme(scheme: &str) -> MiniResult<Option<&'static str>> {
+    match scheme {
+        "light" => Ok(Some("light")),
+        "dark" => Ok(Some("dark")),
+        "system" => Ok(None),
+        _ => Err(MiniError::invalid("scheme must be \"light\", \"dark\" or \"system\".")),
+    }
+}
 /// Host-internal op of a desktop provider: show the operating system's open dialog over a Mini window and return the
 /// chosen paths (`{paths}` or `{cancelled: true}`). `Actor::System` only; apps and agents never reach it.
 pub const PICK_FILES_OP: &str = "files.pick";
@@ -211,6 +223,182 @@ pub fn platform() -> &'static str {
         "linux-arm64"
     } else {
         "linux64"
+    }
+}
+
+/// The `features.page` block of an engine row: what the Browser can expect from a script it runs in a page.
+/// `evalReturnsValues` says whether the engine sends back what a script computed. Every engine does: the built-in
+/// one and the Chromium ones always did, and the CEF engine since its result channel landed (C5). The flag stays so
+/// that the Browser keeps its fail-safe for an engine that cannot, and for a host older than this field.
+fn page_features() -> Value {
+    json!({ "evalReturnsValues": true })
+}
+
+/// What a person can use on a page of the CEF engine today: the `features.automation` flags of its engine row. A flag is
+/// `true` only when the feature works on a CEF page right now. The Browser reads `false` as "this engine cannot do it",
+/// so it can hide the control or say so, instead of offering something that fails without a word.
+const CEF_AUTOMATION: &[(&str, bool)] = &[
+    ("snapshot", false),
+    ("trustedInput", true),
+    ("frames", false),
+    ("console", false),
+    ("network", false),
+    ("dialogs", true),
+    ("permissions", false),
+    ("auth", false),
+    ("fileChooser", false),
+    ("inspect", true),
+    ("isolatedWorld", false),
+];
+
+/// The page features of the CEF engine row, next to `evalReturnsValues` (see [`page_features`]). Same rule as
+/// [`CEF_AUTOMATION`]: every flag starts `false`, and the phase that makes the feature real turns its own flag on in the
+/// same change. `find` stays `false` until a search reports how many matches it found.
+const CEF_PAGE: &[(&str, bool)] = &[
+    ("find", false),
+    ("contextMenu", false),
+    ("download", false),
+    ("fullscreen", false),
+    ("print", false),
+    ("popupWidgets", false),
+    ("capture", false),
+];
+
+/// A table of flags as the JSON object an engine row carries.
+fn flags(table: &[(&str, bool)]) -> Value {
+    Value::Object(table.iter().map(|(name, on)| ((*name).to_string(), json!(on))).collect())
+}
+
+/// The `features` block of the CEF engine row. Every flag in it comes from the tables above, so the row cannot say more
+/// than the host does. `profiles` is false because CEF keeps no store apart (see [`cef_serves`]): the Browser then never
+/// picks it for a private, agent or project page.
+fn cef_features() -> Value {
+    let mut page = page_features();
+    if let (Some(page), Value::Object(own)) = (page.as_object_mut(), flags(CEF_PAGE)) {
+        page.extend(own);
+    }
+    json!({ "drm": [], "page": page, "automation": flags(CEF_AUTOMATION), "profiles": false })
+}
+
+/// What a person must be told when Mini switches between two engines, apart from what cannot be carried over (`NOT_MOVED`).
+/// This is the only place the text lives: Settings shows what the host returns, so no copy elsewhere can go stale. The
+/// change that makes sign-ins move to and from CEF changes this function.
+fn switch_warnings(from: &str, to: &str) -> Vec<String> {
+    if from != to && (from == CEF_ENGINE_ID || to == CEF_ENGINE_ID) {
+        vec!["Sign-ins are not carried over yet.".to_string()]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Whether the CEF engine may open a page of this store. Until each store has its own browsing context, CEF has one
+/// shared context and it belongs to the personal store, so a private, agent or project page must not open there: it
+/// would share cookies and logins with the person's own pages.
+fn cef_serves(store: Store) -> bool {
+    store == Store::Personal
+}
+
+/// Where a `create` call opens its page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CreateRoute {
+    /// The CEF engine.
+    Cef,
+    /// CEF was wanted and is running but cannot serve this store, so the built-in engine opens the page instead.
+    BuiltIn,
+    /// CEF was not wanted or is not running: the call goes to the engine it names, as it always did.
+    Other,
+}
+
+/// Decides where a page opens. A page that is not the person's own must never open in the one CEF context all pages
+/// share (see `cef_serves`), so a private, agent or project page goes to the built-in engine, which keeps each store
+/// apart. The store is read only when CEF is going to serve the call.
+fn create_route(wants_cef: bool, cef_enabled: bool, args: &Value) -> MiniResult<CreateRoute> {
+    if !(wants_cef && cef_enabled) {
+        return Ok(CreateRoute::Other);
+    }
+    Ok(if cef_serves(store_of(args)?) { CreateRoute::Cef } else { CreateRoute::BuiltIn })
+}
+
+/// Serves one op on an open page of the CEF engine. The caller has already checked that the page belongs to `app`.
+///
+/// An op CEF does not serve yet is refused as `unsupported` and never answered with a made-up success: a made-up
+/// answer reads as "nothing found" or "nothing blocked" and the person trusts it. The Browser reads that refusal
+/// and carries on without the feature. `setMuted` and `find` do real work today, and stay until their own changes.
+async fn cef_page_op(eng: &Engines, id: &str, app: &str, op: &str, args: &Value) -> MiniResult<Value> {
+    Ok(match op {
+        "navigate" => {
+            eng.cef.navigate(id, &validate_nav_url(arg_str(args, "url")?)?).await?;
+            json!({})
+        }
+        "setBounds" => {
+            let b = args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?;
+            let x = b.get("x").and_then(Value::as_f64).unwrap_or(0.0);
+            let y = b.get("y").and_then(Value::as_f64).unwrap_or(0.0);
+            let w = b.get("w").and_then(Value::as_f64).unwrap_or(1.0);
+            let h = b.get("h").and_then(Value::as_f64).unwrap_or(1.0);
+            let scale = args.get("scale").and_then(Value::as_f64).filter(|s| s.is_finite() && *s > 0.0);
+            let radius = args.get("radius").and_then(Value::as_f64).unwrap_or(0.0);
+            eng.cef.set_bounds(id, (x, y, w, h), scale, radius)?;
+            json!({})
+        }
+        "show" => { eng.cef.set_visible(id, true).await?; json!({}) }
+        // `reason: "occluded"` says the window went off screen or behind another: throttled, never put to sleep for that.
+        "hide" => {
+            let occluded = args.get("reason").and_then(Value::as_str) == Some("occluded");
+            eng.cef.set_visible_because(id, false, occluded).await?;
+            json!({})
+        }
+        "back" => { eng.cef.simple_op(id, "back").await?; json!({}) }
+        "forward" => { eng.cef.simple_op(id, "forward").await?; json!({}) }
+        "reload" => { eng.cef.simple_op(id, "reload").await?; json!({}) }
+        "stop" => { eng.cef.simple_op(id, "stop").await?; json!({}) }
+        "close" => { eng.cef.close(id)?; json!({}) }
+        "zoom" => {
+            let f = args.get("factor").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.25, 5.0);
+            eng.cef.zoom(id, f)?;
+            json!({})
+        }
+        "setMuted" => {
+            let m = opt_bool(args, "muted")?.unwrap_or(false);
+            eng.cef.set_muted(id, m)?;
+            json!({ "ok": true, "muted": m, "state": "confirmed" })
+        }
+        "setKeepAlive" => {
+            let on = opt_bool(args, "on")?.ok_or_else(|| MiniError::invalid("on is required."))?;
+            eng.cef.set_keep_alive(id, on)?;
+            json!({ "ok": true, "applied": true })
+        }
+        "find" => {
+            let text = args.get("text").and_then(Value::as_str).unwrap_or("");
+            let back = opt_bool(args, "backwards")?.unwrap_or(false);
+            eng.cef.find(id, text, back)?;
+            // C31: the helper has no find-result handler yet, so the count is unknown. `features.page.find` says so.
+            json!({ "found": !text.is_empty(), "count": 0, "index": 0 })
+        }
+        "eval" => {
+            // The page's answer, or the error that says why there is none (see `CefRuntime::eval`).
+            json!({ "result": eng.cef.eval(id, app, eval_script(args)?).await? })
+        }
+        // A page's alert, confirm or prompt: the answer, and keeping the request alive while a person decides. Other
+        // kinds of request (permission, sign-in, file chooser) are not raised by this engine yet, so their answers stay
+        // unsupported below.
+        "answerDialog" => eng.cef.answer_dialog(id, app, args).await?,
+        "holdPrompt" => eng.cef.hold_prompt(id, app, args)?,
+        _ => return Err(autoplan::err::unsupported(format!("This page's engine does not support {op} yet."))),
+    })
+}
+
+/// The answer to `create` for a page the built-in engine opened in place of CEF: it names the engine that really made the
+/// page, so the Browser does not record CEF for it.
+fn named_built_in(out: CapOutput) -> CapOutput {
+    match out {
+        CapOutput::Json(mut v) => {
+            if let Some(o) = v.as_object_mut() {
+                o.insert("engine".into(), json!(SYSTEM));
+            }
+            CapOutput::Json(v)
+        }
+        other => other,
     }
 }
 
@@ -642,7 +830,7 @@ impl Engines {
             "version": null, "downloadBytes": 0, "diskBytes": 0,
             "available": self.system.is_some(),
             "reason": if self.system.is_some() { Value::Null } else { json!("This Mini has no window (mini serve), so it has no built-in engine.") },
-            "features": { "drm": drm, "automation": if self.system.is_some() {
+            "features": { "drm": drm, "page": page_features(), "automation": if self.system.is_some() {
                 // CONTRACT § 3.1.1: what the built-in engine of this platform really does (crates/mini-desktop/src/auto_*.rs).
                 // macOS: native input (NSEvent; scrolling falls back to the page script), prompts and the file panel are Mini's own
                 // WKUIDelegate / WKNavigationDelegate in front of wry's (auto_mac_ui.rs; compiled, not yet run on a Mac); its network
@@ -726,6 +914,7 @@ impl Engines {
                     e["features"] = json!({});
                 }
             }
+            e["features"]["page"] = page_features();
             out.push(e);
         }
         if self.cef.enabled() {
@@ -740,7 +929,7 @@ impl Engines {
             out.push(json!({
                 "id": CEF_ENGINE_ID,
                 "family": "chromium",
-                "label": "CEF (120Hz)",
+                "label": "Smooth Chromium",
                 "builtIn": false,
                 "installed": true,
                 "enabled": true,
@@ -763,14 +952,7 @@ impl Engines {
                 "cpuUsedPct": res.cpu_used_pct,
                 "running": if self.cef.is_running() || st.total_tabs > 0 { json!([{ "store": "personal", "pages": st.live_tabs, "hibernated": st.hibernated_tabs }]) } else { json!([]) },
                 "platform": platform(),
-                "features": {
-                    "drm": [],
-                    "automation": {
-                        "snapshot": false, "trustedInput": true, "frames": false, "console": false,
-                        "network": false, "dialogs": false, "permissions": false, "auth": false,
-                        "fileChooser": false, "inspect": true, "isolatedWorld": false,
-                    }
-                },
+                "features": cef_features(),
             }));
         }
         Ok(out)
@@ -796,7 +978,7 @@ impl Engines {
     pub fn start_download(self: &Arc<Self>, state: &HostState, id: &str) -> MiniResult<Value> {
         if id == CEF_ENGINE_ID {
             if !self.cef.enabled() {
-                return Err(MiniError::new(ErrorCode::UnsupportedRole, "CEF (120Hz) is only available on macOS desktop."));
+                return Err(MiniError::new(ErrorCode::UnsupportedRole, "Smooth Chromium is only available on the Mac desktop app."));
             }
             if cef::installed_cef(&self.profile).is_some() {
                 return Ok(json!({ "id": CEF_ENGINE_ID, "phase": "ready", "received": 0, "total": 0 }));
@@ -829,14 +1011,17 @@ impl Engines {
                     Err(e) => Some(e.to_string()),
                 };
                 let ready = error.is_none();
-                {
+                let removed = {
                     let mut downloads = me.downloads.lock().unwrap();
                     if let Some((cur, _)) = downloads.get_mut(CEF_ENGINE_ID).filter(|(_, flag)| Arc::ptr_eq(flag, &cancel) && !cancel.load(Ordering::Relaxed)) {
                         let p = Progress { phase: if ready { "ready" } else { "error" }, error, ..cur.clone() };
                         me.record_progress(CEF_ENGINE_ID, cur, p);
                     }
-                }
-                if ready {
+                    !downloads.contains_key(CEF_ENGINE_ID)
+                };
+                // The installer cannot be stopped, so one whose download was removed meanwhile still installs the pack and
+                // sends no `ready` progress: tell Settings so it does not keep showing the pack as missing.
+                if ready && removed {
                     if let Ok(s) = me.state() {
                         s.emit(Event::new("engines.changed", json!({ "id": CEF_ENGINE_ID })));
                     }
@@ -994,6 +1179,8 @@ impl Engines {
             if current(state) == CEF_ENGINE_ID {
                 set_engine(state, SYSTEM, CEF_ENGINE_ID);
             }
+            // Settings reloads on this, so a window that did not delete it stops showing the pack as installed even when
+            // it was not the active engine (no `engine.changed` then).
             state.emit(Event::new("engines.changed", json!({ "id": CEF_ENGINE_ID })));
             return Ok(json!({ "id": CEF_ENGINE_ID, "freedBytes": freed, "stopped": true }));
         }
@@ -1127,7 +1314,7 @@ impl Engines {
             from = SYSTEM.into();
         }
         let (mut moved, mut skipped) = (0usize, 0usize);
-        let mut warnings: Vec<String> = Vec::new();
+        let mut warnings: Vec<String> = switch_warnings(&from, to);
         if migrate && from != to && from != CEF_ENGINE_ID && to != CEF_ENGINE_ID {
             for store in [Store::Personal, Store::Agent] {
                 match self.export(&from, store).await {
@@ -1222,6 +1409,25 @@ impl Engines {
         if !self.system_has("devtools.mode") { *applied = Some(want); }
     }
 
+    /// A shell view closed: close every CEF and Chromium page it owned, whichever app opened them, so a hidden page does
+    /// not keep running (audio, a renderer, memory) after the person closed its window or tab. WebKit pages close with
+    /// their view already. A Chromium page another view adopted in the meantime is kept: the close carries this
+    /// instance and is refused for a page that is no longer its own. Returns how many pages closed.
+    pub(crate) async fn close_view_pages(&self, view_instance: &str) -> usize {
+        let mut closed = 0;
+        for id in self.cef.ids_for_instance(view_instance) {
+            if self.cef.close(&id).is_ok() {
+                closed += 1;
+            }
+        }
+        for (id, app) in self.chromium.ids_for_instance(view_instance) {
+            if self.chromium.close(&id, &app, Some(view_instance)).await.is_ok() {
+                closed += 1;
+            }
+        }
+        closed
+    }
+
     async fn on_event(self: &Arc<Self>, state: &S, ev: &Event) {
         match ev.kind.as_str() {
             "memoryPressure" => {
@@ -1245,6 +1451,13 @@ impl Engines {
                 if let (Some(system),Some(id),Ok(context)) = (self.system.clone(),ev.payload.get("id").and_then(Value::as_str),state.current_context()) {
                     let op = if self.system_has("devtools.close") { "devtools.close" } else { "devtools.window" };
                     let _ = system.call(CapCall {actor:Actor::System,app_id:ev.app_id.clone(),context,op:op.into(),args:json!({"pageId":id,"closePageId":id}),constraints:json!({}),env:crate::env::host_env(state)}).await;
+                }
+            }
+            // Only the desktop emits this, untagged: an app-tagged copy is not the shell speaking, so it closes nothing.
+            "view.closed" if ev.app_id.is_none() => {
+                if let Some(instance) = ev.payload.get("viewInstance").and_then(Value::as_str).filter(|v| !v.is_empty()) {
+                    let (m, instance) = (self.clone(), instance.to_owned());
+                    tokio::spawn(async move { m.close_view_pages(&instance).await });
                 }
             }
             "settings.changed" => {
@@ -1670,6 +1883,15 @@ fn arg_str<'a>(a: &'a Value, k: &str) -> MiniResult<&'a str> {
     a.get(k).and_then(Value::as_str).ok_or_else(|| MiniError::invalid(format!("{k} is required.")))
 }
 
+/// The `script` of an `eval`: what every engine accepts, so a script that one engine refuses is refused by all.
+fn eval_script(a: &Value) -> MiniResult<&str> {
+    let script = arg_str(a, "script")?;
+    if script.trim().is_empty() || script.len() > 256 * 1024 {
+        return Err(MiniError::invalid("script must be 1 byte to 256 KB."));
+    }
+    Ok(script)
+}
+
 /// The caller's view (`viewInstance`, which the API takes from the request's instance header) for a view-scoped op.
 fn view_of(a: &Value) -> Option<&str> {
     a.get("viewInstance").and_then(Value::as_str)
@@ -1893,7 +2115,7 @@ impl WebviewRouter {
                     (Some(x), Some(y)) if x.is_finite() && y.is_finite() => Some((x.round() as i32, y.round() as i32)),
                     _ => None,
                 };
-                eng.cef.inspect(&id, mode, point)?;
+                eng.cef.inspect(&id, mode, point).await?;
                 return Ok(CapOutput::Json(json!({ "ok": true, "nativeCef": true })));
             }
             if !Chromium::is_ours(&id) {
@@ -1949,7 +2171,10 @@ impl WebviewRouter {
                     Some(_) => false,
                     None => current(&state) == CEF_ENGINE_ID,
                 };
-                if wants_cef && eng.cef.enabled() {
+                // Only a call that is going to CEF reads its store here; any other call keeps the checks it had.
+                let route = create_route(wants_cef, eng.cef.enabled(), &args)?;
+                let cef_available = route != CreateRoute::Other;
+                if route == CreateRoute::Cef {
                     let url = match args.get("url").and_then(Value::as_str) {
                         Some(u) if !u.is_empty() => validate_nav_url(u)?,
                         _ => "about:blank".into(),
@@ -1968,9 +2193,18 @@ impl WebviewRouter {
                     let h = b.get("h").and_then(Value::as_f64).unwrap_or(size.1 as f64);
                     let window = args.get("window").and_then(Value::as_str).unwrap_or("main");
                     let id = eng.cef.create(CEF_ENGINE_ID, &app, vi, window, &url, (x, y, w, h), scale, visible).await?;
+                    if opt_bool(&args, "agent")?.unwrap_or(false) {
+                        eng.cef.set_agent(&id, true)?;
+                    }
                     return Ok(CapOutput::Json(json!({ "id": id, "engine": CEF_ENGINE_ID, "kind": "native", "offscreen": false, "nativeCef": true })));
                 }
-                let Some(launch) = self.pick(&state, &args)? else { return self.forward(call).await };
+                // CEF was wanted and is available but cannot serve this store: the built-in engine opens the page, whatever
+                // engine the call named.
+                let launch = if cef_available { None } else { self.pick(&state, &args)? };
+                let Some(launch) = launch else {
+                    let opened = self.forward(call).await?;
+                    return Ok(if cef_available { named_built_in(opened) } else { opened });
+                };
                 let url = match args.get("url").and_then(Value::as_str) {
                     Some(u) if !u.is_empty() => validate_nav_url(u)?,
                     _ => "about:blank".into(),
@@ -2076,63 +2310,34 @@ impl WebviewRouter {
                 }
                 Ok(CapOutput::Json(json!({})))
             }
+            "setAppearance" => {
+                // Mini's theme for every page in the downloadable engines, open now and opened later. The built-in
+                // engine follows the window appearance by itself, so it hears this only if it asks for it.
+                // The setting reaches every app's pages, so only Browser (which mirrors Mini's theme) may change it.
+                if !is_browser(&app) || call.actor.is_agentic() {
+                    return Err(MiniError::forbidden("Only Browser sets the page theme; it follows Mini's theme."));
+                }
+                let scheme = parse_color_scheme(arg_str(&args, "scheme")?)?;
+                cr.set_color_scheme(scheme);
+                eng.cef.set_color_scheme(scheme);
+                if eng.system_has("setAppearance") {
+                    self.forward(call).await?;
+                }
+                Ok(CapOutput::Json(json!({})))
+            }
             _ => {
                 let id = arg_str(&args, "id")?.to_string();
                 if eng.cef.has_page(&id) {
-                    let out = match op.as_str() {
-                        "navigate" => {
-                            eng.cef.navigate(&id, &validate_nav_url(arg_str(&args, "url")?)?)?;
-                            json!({})
-                        }
-                        "setBounds" => {
-                            let b = args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?;
-                            let x = b.get("x").and_then(Value::as_f64).unwrap_or(0.0);
-                            let y = b.get("y").and_then(Value::as_f64).unwrap_or(0.0);
-                            let w = b.get("w").and_then(Value::as_f64).unwrap_or(1.0);
-                            let h = b.get("h").and_then(Value::as_f64).unwrap_or(1.0);
-                            let scale = args.get("scale").and_then(Value::as_f64).filter(|s| s.is_finite() && *s > 0.0);
-                            let radius = args.get("radius").and_then(Value::as_f64).unwrap_or(0.0);
-                            eng.cef.set_bounds(&id, (x, y, w, h), scale, radius)?;
-                            json!({})
-                        }
-                        "show" => { eng.cef.set_visible(&id, true)?; json!({}) }
-                        "hide" => { eng.cef.set_visible(&id, false)?; json!({}) }
-                        "back" => { eng.cef.simple_op(&id, "back")?; json!({}) }
-                        "forward" => { eng.cef.simple_op(&id, "forward")?; json!({}) }
-                        "reload" => { eng.cef.simple_op(&id, "reload")?; json!({}) }
-                        "stop" => { eng.cef.simple_op(&id, "stop")?; json!({}) }
-                        "close" => { eng.cef.close(&id)?; json!({}) }
-                        "zoom" => {
-                            let f = args.get("factor").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.25, 5.0);
-                            eng.cef.zoom(&id, f)?;
-                            json!({})
-                        }
-                        "setMuted" => {
-                            let m = opt_bool(&args, "muted")?.unwrap_or(false);
-                            eng.cef.set_muted(&id, m)?;
-                            json!({ "ok": true, "muted": m, "state": "confirmed" })
-                        }
-                        "find" => {
-                            let text = args.get("text").and_then(Value::as_str).unwrap_or("");
-                            let back = opt_bool(&args, "backwards")?.unwrap_or(false);
-                            eng.cef.find(&id, text, back)?;
-                            json!({ "found": !text.is_empty(), "count": 0, "index": 0 })
-                        }
-                        "eval" => {
-                            let script = arg_str(&args, "script")?;
-                            eng.cef.eval_fire(&id, script)?;
-                            json!({ "result": Value::Null })
-                        }
-                        "adopt" => json!({ "id": id, "adopted": true, "kind": "native" }),
-                        "setBlocked" => json!({ "ok": true, "blocked": 0 }),
-                        "overlay" | "anchor" | "marks" => json!({ "ok": true }),
-                        "watch" => json!({ "ok": true, "armed": false }),
-                        "origins" => json!({ "top": Value::Null, "origins": [], "other": 0, "since": 0, "complete": true }),
-                        "stored" => json!({ "top": Value::Null, "cookies": Value::Null, "local": Value::Null, "session": Value::Null }),
-                        "docCache" => json!({ "top": Value::Null, "noStore": Value::Null, "private": Value::Null }),
-                        _ => return Err(MiniError::new(ErrorCode::UnsupportedRole, format!("Native CEF does not support {op} yet."))),
-                    };
-                    return Ok(CapOutput::Json(out));
+                    // Same rule as the Chromium path: a page answers only to the app that opened it. Without this an
+                    // app could read another app's page by guessing its id and asking for `document.documentElement`.
+                    if !eng.cef.owns(&id, &app) {
+                        return Err(MiniError::forbidden("That page belongs to another app."));
+                    }
+                    return Ok(CapOutput::Json(cef_page_op(&eng, &id, &app, op.as_str(), &args).await?));
+                }
+                // Only the CEF governor hibernates hidden pages, so other engines have nothing to keep alive.
+                if op == "setKeepAlive" {
+                    return Ok(CapOutput::Json(json!({ "ok": true, "applied": false })));
                 }
                 if !Chromium::is_ours(&id) {
                     if op == "adopt" {
@@ -2192,10 +2397,7 @@ impl WebviewRouter {
                         json!({})
                     }
                     "eval" => {
-                        let script = arg_str(&args, "script")?;
-                        if script.trim().is_empty() || script.len() > 256 * 1024 {
-                            return Err(MiniError::invalid("script must be 1 byte to 256 KB."));
-                        }
+                        let script = eval_script(&args)?;
                         let result = cr.eval(&id, &app, script).await;
                         // The script may have changed the page's title (also one that then threw): the inspector and the app show it.
                         cr.script_may_have_retitled(&id);
@@ -2286,7 +2488,7 @@ impl Capability for WebviewRouter {
             "navigate" | "eval" | "fillCredentials" => SideEffect::External,
             // Acting on a page, and answering what a page asks for, is acting on the outside world.
             "edit" | "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => SideEffect::External,
-            "syncCookies" | "adopt" | "setMuted" | "setBlocked" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" | "clearStore" => SideEffect::Local,
+            "syncCookies" | "adopt" | "setMuted" | "setBlocked" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" | "setAppearance" | "clearStore" => SideEffect::Local,
             _ => SideEffect::None,
         }
     }
@@ -2553,6 +2755,131 @@ mod tests {
     }
 
     #[test]
+    fn every_engine_says_its_scripts_return_values() {
+        assert_eq!(page_features(), json!({ "evalReturnsValues": true }));
+    }
+
+    /// The ops a CEF page used to answer with a made-up success.
+    const ONCE_FAKED_ON_CEF: &[&str] = &["adopt", "setBlocked", "overlay", "anchor", "marks", "watch", "origins", "stored", "docCache"];
+
+    #[tokio::test]
+    async fn a_cef_page_refuses_the_ops_it_used_to_fake() {
+        let dir = tempfile::tempdir().unwrap();
+        let eng = Engines::new(dir.path(), None);
+        for op in ONCE_FAKED_ON_CEF {
+            let e = cef_page_op(&eng, "cef_1", "dev.mini.browser", op, &json!({ "id": "cef_1" })).await.expect_err(op);
+            assert_eq!(e.code, ErrorCode::UnsupportedRole, "{op}");
+            assert_eq!(e.message, format!("This page's engine does not support {op} yet."));
+            // The Browser reads the contract's own name for it, as for every other engine that cannot do an op.
+            assert_eq!(e.detail.as_ref().and_then(|d| d["code"].as_str()), Some("unsupported"), "{op}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cef_page_answers_dialogs_and_still_refuses_the_other_kinds_of_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let eng = Engines::new(dir.path(), None);
+        // Only dialogs are raised by this engine so far, so only their answer and `holdPrompt` are served.
+        for op in ["answerPermission", "answerAuth", "answerFileChooser"] {
+            let e = cef_page_op(&eng, "cef_1", "dev.mini.browser", op, &json!({ "requestId": "rq_1_abcd" })).await.expect_err(op);
+            assert_eq!(e.detail.as_ref().and_then(|d| d["code"].as_str()), Some("unsupported"), "{op}");
+        }
+        // No page `cef_1` is open, so these fail, but as "not open" and not as "unsupported".
+        for op in ["answerDialog", "holdPrompt"] {
+            let e = cef_page_op(&eng, "cef_1", "dev.mini.browser", op, &json!({ "requestId": "rq_1_abcd", "accept": true })).await.expect_err(op);
+            assert_eq!(e.code, ErrorCode::NotFound, "{op}");
+            assert_ne!(e.detail.as_ref().and_then(|d| d["code"].as_str()), Some("unsupported"), "{op}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_ops_cef_still_serves_are_not_refused_as_unsupported() {
+        let dir = tempfile::tempdir().unwrap();
+        let eng = Engines::new(dir.path(), None);
+        // No page `cef_1` is open, so these fail, but for that reason and not because CEF cannot do them.
+        for (op, args) in [("setMuted", json!({ "muted": true })), ("find", json!({ "text": "a" })), ("navigate", json!({ "url": "https://example.com/" }))] {
+            if let Err(e) = cef_page_op(&eng, "cef_1", "dev.mini.browser", op, &args).await {
+                assert_ne!(e.detail.as_ref().and_then(|d| d["code"].as_str()), Some("unsupported"), "{op}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_cef_row_claims_only_what_a_person_can_use() {
+        let f = cef_features();
+        assert_eq!(f["drm"], json!([]));
+        // One shared context: the row must not offer CEF for a private, agent or project page.
+        assert_eq!(f["profiles"], json!(false));
+        assert_eq!(f["profiles"], json!(cef_serves(Store::Agent)));
+        assert_eq!(f["page"]["evalReturnsValues"], json!(true));
+        for flag in ["find", "contextMenu", "download", "fullscreen", "print", "popupWidgets", "capture"] {
+            assert_eq!(f["page"][flag], json!(false), "{flag}");
+        }
+        assert_eq!(
+            f["automation"],
+            json!({
+                "snapshot": false, "trustedInput": true, "frames": false, "console": false, "network": false,
+                "dialogs": true, "permissions": false, "auth": false, "fileChooser": false, "inspect": true,
+                "isolatedWorld": false,
+            })
+        );
+    }
+
+    #[test]
+    fn only_the_personal_store_opens_in_cef() {
+        assert!(cef_serves(store_of(&json!({})).unwrap()));
+        for (what, args) in [("private", json!({ "private": true })), ("agent", json!({ "agent": true })), ("project", json!({ "project": "acme" }))] {
+            assert!(!cef_serves(store_of(&args).unwrap()), "{what}");
+        }
+    }
+
+    #[test]
+    fn create_routes_each_store_to_the_right_engine() {
+        let personal = json!({});
+        let others = [("private", json!({ "private": true })), ("agent", json!({ "agent": true })), ("project", json!({ "project": "acme" }))];
+        // CEF wanted and running: only the personal store opens there; every other store goes to the built-in engine.
+        assert_eq!(create_route(true, true, &personal).unwrap(), CreateRoute::Cef);
+        for (what, args) in &others {
+            assert_eq!(create_route(true, true, args).unwrap(), CreateRoute::BuiltIn, "{what}");
+        }
+        // CEF not wanted, or wanted but not running: the call goes where it named, whatever the store.
+        for (wants, enabled) in [(false, true), (false, false), (true, false)] {
+            assert_eq!(create_route(wants, enabled, &personal).unwrap(), CreateRoute::Other);
+            for (what, args) in &others {
+                assert_eq!(create_route(wants, enabled, args).unwrap(), CreateRoute::Other, "{what}");
+            }
+        }
+    }
+
+    #[test]
+    fn create_reads_the_store_only_for_a_call_that_goes_to_cef() {
+        let conflicting = json!({ "private": true, "agent": true });
+        assert!(create_route(true, true, &conflicting).is_err());
+        assert_eq!(create_route(false, true, &conflicting).unwrap(), CreateRoute::Other);
+        assert_eq!(create_route(true, false, &conflicting).unwrap(), CreateRoute::Other);
+    }
+
+    #[test]
+    fn a_page_opened_in_place_of_cef_names_the_built_in_engine() {
+        let CapOutput::Json(named) = named_built_in(CapOutput::Json(json!({ "id": "wv_7", "loading": true }))) else { panic!("a JSON answer stays JSON") };
+        assert_eq!(named, json!({ "id": "wv_7", "loading": true, "engine": SYSTEM }));
+        let CapOutput::Json(named) = named_built_in(CapOutput::Json(json!({ "id": "wv_8", "engine": CEF_ENGINE_ID }))) else { panic!("a JSON answer stays JSON") };
+        assert_eq!(named["engine"], json!(SYSTEM));
+    }
+
+    #[test]
+    fn switching_to_or_from_cef_says_sign_ins_stay_behind() {
+        let said = vec!["Sign-ins are not carried over yet.".to_string()];
+        assert_eq!(switch_warnings(SYSTEM, CEF_ENGINE_ID), said);
+        assert_eq!(switch_warnings(CEF_ENGINE_ID, SYSTEM), said);
+        assert_eq!(switch_warnings(CEF_ENGINE_ID, "dev.mini.engine.chromium"), said);
+        assert_eq!(switch_warnings("dev.mini.engine.chromium", CEF_ENGINE_ID), said);
+        // Nothing is left behind when no engine changes, or when neither engine is CEF.
+        assert!(switch_warnings(CEF_ENGINE_ID, CEF_ENGINE_ID).is_empty());
+        assert!(switch_warnings(SYSTEM, "dev.mini.engine.chromium").is_empty());
+    }
+
+    #[test]
     fn parses_engine_blocks() {
         let s = EngineSpec::parse(&block()).unwrap();
         assert_eq!(s.family, "chromium");
@@ -2769,6 +3096,15 @@ mod tests {
     }
 
     #[test]
+    fn set_appearance_is_a_local_engine_op_with_three_schemes() {
+        assert!(ENGINE_OPS.contains(&"setAppearance"), "Browser can only call ops the engines advertise");
+        assert_eq!(parse_color_scheme("light").unwrap(), Some("light"));
+        assert_eq!(parse_color_scheme("dark").unwrap(), Some("dark"));
+        assert_eq!(parse_color_scheme("system").unwrap(), None);
+        assert!(parse_color_scheme("Dark").is_err() && parse_color_scheme("").is_err());
+    }
+
+    #[test]
     fn a_file_without_a_mode_is_a_program_only_when_its_first_bytes_say_so() {
         assert!(is_program(MACHO) && is_program(&[0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 2]) && is_program(b"\x7fELF") && is_program(b"#!/bin/sh"));
         assert!(!is_program(b"<plist/>") && !is_program(b"") && !is_program(b"icu"));
@@ -2819,6 +3155,34 @@ mod tests {
         assert_eq!(engines.downloads.lock().unwrap()["pack"].0.phase,"downloading");
         engines.set_progress("pack",&fresh,Progress{phase:"verifying",received:10,..progress});
         assert_eq!(engines.downloads.lock().unwrap()["pack"].0.phase,"verifying");
+    }
+
+    #[tokio::test]
+    async fn a_closed_shell_view_closes_its_cef_pages_and_an_app_tagged_copy_closes_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().ui_dir(None).build().unwrap();
+        let eng = host.engines.clone();
+        let open = |app: &str, vi: &str| {
+            eng.cef.register_tab_in_pool("cef", app, vi, "main", "https://example.com/", (0.0, 0.0, 800.0, 600.0), 1.0, true).0
+        };
+        open("dev.mini.browser", "vi-1");
+        open("dev.mini.reader", "vi-1");
+        let kept = open("dev.mini.browser", "vi-2");
+
+        // An app cannot speak for the shell: a copy tagged with an app closes nothing.
+        let forged = Event::new("view.closed", json!({ "viewInstance": "vi-1" })).for_app("dev.mini.browser");
+        eng.on_event(&host.state, &forged).await;
+        tokio::task::yield_now().await;
+        assert_eq!(eng.cef.ids_for_instance("vi-1").len(), 2);
+
+        eng.on_event(&host.state, &Event::new("view.closed", json!({ "viewInstance": "vi-1" }))).await;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !eng.cef.ids_for_instance("vi-1").is_empty() {
+            assert!(Instant::now() < deadline, "the closed view's pages were not closed");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(eng.cef.ids_for_instance("vi-2"), vec![kept], "another view's page stays open");
+        assert_eq!(eng.close_view_pages("").await, 0, "an empty instance closes nothing");
     }
 
 }

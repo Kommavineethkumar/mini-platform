@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../api/client", () => ({ api: {} }));
 vi.mock("./store", () => ({}));
-vi.mock("./launcher", () => ({ openLauncher: vi.fn() }));
+vi.mock("./launcher", () => ({ launcherOpen: { value: false } }));
 vi.mock("./desktopBridge", () => ({ syncNativeAppMenu: vi.fn() }));
 vi.mock("../frame/appCommand", () => ({ notifyView: vi.fn() }));
 
@@ -29,11 +29,27 @@ describe("native App menu ids", () => {
     for (const id of ids) expect(id, id).toMatch(DESKTOP_MENU_ID);
   });
 
-  it("the Browser and the bare Mini menu too", () => {
-    for (const [v, a] of [[view("dev.mini.browser"), app("dev.mini.browser", "Browser")], [null, undefined]] as const) {
-      const { items } = buildNativeAppMenu(v, a, []);
-      for (const i of items) if ("id" in i && i.id) expect(i.id, i.id).toMatch(DESKTOP_MENU_ID);
-    }
+  it("the Browser's too", () => {
+    const { items } = buildNativeAppMenu(view("dev.mini.browser"), app("dev.mini.browser", "Browser"), []);
+    for (const i of items) if ("id" in i && i.id) expect(i.id, i.id).toMatch(DESKTOP_MENU_ID);
+  });
+});
+
+describe("with no app focused", () => {
+  // File already holds Command Palette… and All Apps…, and the Mini menu holds Settings…: a second "Mini" menu would only
+  // repeat ⌘K and ⌘,. The desktop app hides the app menu when it gets no items (macos.rs `update_app_menu`).
+  it("sends no items, so the desktop app hides the app menu", () => {
+    expect(buildNativeAppMenu(null, undefined, []).items).toEqual([]);
+    expect(buildNativeAppMenu(view("core"), app("core", "Mini"), [action("core", "core.x", "X")]).items).toEqual([]);
+    expect(buildNativeAppMenu(view("dev.mini.notes"), undefined, []).items).toEqual([]);
+  });
+});
+
+describe("actions that need input", () => {
+  it("end in an ellipsis, since they open the palette to ask; the id stays bare", () => {
+    const ask = { ...action("dev.mini.notes", "notes.note.find.v1", "Find note"), input: { required: ["text"] } } as ActionInfo;
+    const { items } = buildNativeAppMenu(view("dev.mini.notes"), app("dev.mini.notes", "Notes"), [action("dev.mini.notes", "notes.note.create.v1", "New note"), ask]);
+    expect(items.slice(0, 2)).toEqual([{ id: "action:notes.note.create.v1", label: "New note" }, { id: "action:notes.note.find.v1", label: "Find note…" }]);
   });
 });
 
@@ -57,5 +73,18 @@ describe("the Browser's App menu", () => {
     expect(key("browser.reload")?.shortcut).toBe("r");
     const keys = items.flatMap((i) => ("shortcut" in i && i.shortcut ? [i.shortcut] : []));
     expect(new Set(keys).size).toBe(keys.length);
+  });
+  it("lists Agent storage directly after Inspect Element, on ⌥⌘K, and the desktop app takes its id", () => {
+    const { items } = buildNativeAppMenu(view("dev.mini.browser"), app("dev.mini.browser", "Browser"), []);
+    const ids = items.map((i) => ("id" in i ? i.id : undefined));
+    const at = ids.indexOf("browser.agentStorage");
+    expect(at).toBeGreaterThan(0);
+    expect(ids[at - 1]).toBe("browser.inspectPick");
+    expect(items[at]).toEqual({ id: "browser.agentStorage", label: "Agent storage", shortcut: "Alt+k" });
+    expect(ids[at]).toMatch(DESKTOP_MENU_ID);
+  });
+  it("only the Browser's menu lists it", () => {
+    const { items } = buildNativeAppMenu(view("dev.mini.notes"), app("dev.mini.notes", "Notes"), []);
+    expect(items.some((i) => "id" in i && i.id === "browser.agentStorage")).toBe(false);
   });
 });

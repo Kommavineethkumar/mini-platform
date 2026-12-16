@@ -12,6 +12,11 @@ import type { CollabRoom } from "@mini/sdk";
 import type { BoardData, Comment, Task } from "../src/core";
 import { boardApi, type PortalClient } from "../src/portal";
 
+const must = <T,>(value: T | null | undefined, what = "value"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 const sdk = vi.hoisted(() => {
   const handlers = new Map<string, Set<(e: unknown) => void>>();
   const active = new Set<(a: boolean) => void>();
@@ -98,8 +103,8 @@ it("keeps edited private bot report text until leaving is deliberately confirmed
     await vi.advanceTimersByTimeAsync(0);
   });
   await act(async () => { await vi.advanceTimersByTimeAsync(10); });
-  const field = root.querySelector<HTMLTextAreaElement>("#ts-held")!;
-  const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === name || b.getAttribute("aria-label") === name)!;
+  const field = must(root.querySelector<HTMLTextAreaElement>("#ts-held"));
+  const button = (name: string) => must([...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === name || b.getAttribute("aria-label") === name));
   await act(() => {
     field.value = "My revised private report";
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -237,13 +242,13 @@ describe("task sheet comments", () => {
       return { members: [] };
     });
     const buttons = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent?.trim() === "Reply");
-    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
-    const post = root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')!;
-    await act(() => buttons()[0]!.click());
+    const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'));
+    const post = must(root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]'));
+    await act(() => must(buttons()[0]).click());
     await act(() => {
       input.value = body;
       input.dispatchEvent(new Event("input", { bubbles: true }));
-      buttons()[1]!.click(); // May happen before the typed value has repainted.
+      must(buttons()[1]).click(); // May happen before the typed value has repainted.
     });
     expect(input.value).toBe(body);
     await act(() => post.click());
@@ -254,12 +259,12 @@ describe("task sheet comments", () => {
   const sharedData: BoardData = { ...data(), tasks: [sharedTask], people: [{ id: "p", name: "Priya", email: "", role: "member" }],
     board: { ...data().board, orgId: "org_1", projectId: "p1", project: { id: "p1", name: "Release" } } };
   const earlier: Comment = { id: "earlier", taskId: task.id, author: { id: "s", name: "Sam" }, via: null,
-    body: "Earlier launch note for @{p} and @{unknown-id}. " + "x".repeat(160), createdAt: 10 };
+    body: `Earlier launch note for @{p} and @{unknown-id}. ${"x".repeat(160)}`, createdAt: 10 };
   const later: Comment = { ...earlier, id: "later", body: "Same author's newer note", createdAt: 20 };
-  const input = () => root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+  const input = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'));
   const replyStatus = () => [...root.querySelectorAll('[role="status"]')].find(e => e.textContent?.includes("Replying to a comment"));
   const typeReply = () => {
-    const reply = [...root.querySelectorAll<HTMLButtonElement>(".cm button")].find(b => b.textContent?.trim() === "Reply")!;
+    const reply = must([...root.querySelectorAll<HTMLButtonElement>(".cm button")].find(b => b.textContent?.trim() === "Reply"));
     reply.click();
     input().value = "My unsent reply to the earlier note";
     input().dispatchEvent(new Event("input", { bubbles: true }));
@@ -347,6 +352,35 @@ describe("task sheet comments", () => {
     expect(request.mock.calls.every(([method]) => method === "GET")).toBe(true);
   });
 
+  it.each([
+    ["bot", "Scout"],
+    ["human", "Sam"],
+    ["unnamed bot", "Sam"],
+    ["missing", "a comment"],
+    ["ambiguous", "a comment"],
+  ] as const)("attributes the exact saved reply parent: %s", async (kind, expected) => {
+    const scout: Comment = {...earlier, id: "scout-report", body: "Scout's release report",
+      from: "bot:s/scout", fromName: "Scout"};
+    const otherBot: Comment = {...scout, id: "other-report", body: "Sparrow's separate report",
+      from: "bot:s/sparrow", fromName: "Sparrow"};
+    const human: Comment = {...earlier, id: "sams-comment", body: "Sam's own comment"};
+    const unnamed: Comment = {...scout, id: "unnamed-report", fromName: null, body: "An unnamed bot's report"};
+    const replies = {...later, id: "reply", author: {id: "p", name: "Priya"}, body: "My saved reply",
+      thread: {parentId: kind === "human" ? human.id : kind === "unnamed bot" ? unnamed.id : "scout-report", reactions: []}};
+    const parents = kind === "missing" ? []
+      : kind === "ambiguous" ? [scout, {...scout, fromName: "Duplicate record"}] : [scout];
+    const request = vi.fn(async (method: string, path: string) => {
+      if (method !== "GET") throw new Error("A reply label cannot write");
+      return path.endsWith("/comments") ? {comments: [otherBot, replies, human, unnamed, ...parents]} : {members: []};
+    });
+    await mountReply(request)();
+    const reply = must([...root.querySelectorAll(".cm")].find(row => row.querySelector(".cm-body")?.textContent === replies.body));
+    expect(reply.querySelector("small")?.textContent).toBe(`Reply to ${expected}`);
+    expect(root.textContent).toContain("Sparrow");
+    expect(reads(request)).toBe(1);
+    expect(request.mock.calls.filter(([method]) => method !== "GET")).toEqual([]);
+  });
+
   it("shows Sam's exact older parent beside Priya's unsent reply without another read or write", async () => {
     let next = async (): Promise<{ comments: Comment[] }> => ({ comments: [earlier, later] });
     const request = vi.fn(async (method: string, path: string) => {
@@ -387,7 +421,7 @@ describe("task sheet comments", () => {
     }
     expect(reads(request)).toBe(6);
     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([]);
-    await act(() => root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')!.click());
+    await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')).click());
     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([
       ["POST", "/tasks/t1/comments", { body: "My unsent reply to the earlier note", via: undefined, parentId: "earlier" }],
     ]);
@@ -409,9 +443,9 @@ describe("task sheet comments", () => {
     await act(typeReply);
     expect(replyStatus()?.textContent).toContain("Earlier launch note");
     const before = input().value;
-    const post = button("Post comment")!;
+    const post = must(button("Post comment"));
     await act(() => {
-      button("Cancel reply")!.click();
+      must(button("Cancel reply")).click();
       if (action === "Post") post.click();
       else input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     });
@@ -422,10 +456,10 @@ describe("task sheet comments", () => {
 
     if (action === "Enter") {
       // The person can still choose the exact old thread after the composer shows the cancellation.
-      await act(() => button("Reply")!.click());
+      await act(() => must(button("Reply")).click());
       expect(replyStatus()?.textContent).toContain("Earlier launch note");
     }
-    await act(async () => { button("Post comment")!.click(); await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { must(button("Post comment")).click(); await vi.advanceTimersByTimeAsync(0); });
     expect(writes()).toEqual([["POST", "/tasks/t1/comments", {
       body: before, via: undefined, ...(action === "Enter" ? { parentId: earlier.id } : {}),
     }]]);
@@ -464,7 +498,7 @@ describe("task sheet comments", () => {
     }, close);
     const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b =>
       b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
-    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'));
     await act(() => button("Reply")?.click());
     await act(() => {
       input.value = body;
@@ -524,7 +558,7 @@ describe("task sheet comments", () => {
       if (method === "POST" && path.endsWith("/comments")) { shared = [original, fresh]; return delayed; }
       return { members: [] };
     });
-    const named = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === text)!;
+    const named = (text: string) => must([...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === text));
     const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
     await act(() => { input.value = "Earlier draft"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(() => {
@@ -551,7 +585,7 @@ describe("task sheet comments", () => {
     const post: Comment = { id: "comment", taskId: task.id, author: task.createdBy, via: null, body: "確認しました", createdAt: 1 };
     const request = await show(false, async (method, path) => path.endsWith("/comments")
       ? method === "POST" ? { comment: post } : { comments: [] } : { members: [] });
-    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'));
     await act(() => { input.focus(); input.value = post.body; input.dispatchEvent(new Event("input", { bubbles: true })); });
     const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing, repeat });
     Object.defineProperty(enter, "keyCode", { value: keyCode });
@@ -581,15 +615,15 @@ describe("task sheet comments", () => {
       const confirmed = vi.fn();
       const request = await show(false, async (method, path) => !path.endsWith("/comments") ? { members: [] }
         : method === "POST" ? { comment: receipt } : { comments: [original] }, undefined, confirmed);
-      const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(el => el.textContent?.trim() === text)!;
-      const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+      const button = (text: string) => must([...root.querySelectorAll<HTMLButtonElement>("button")].find(el => el.textContent?.trim() === text));
+      const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'));
       await act(() => {
         button("Reply").click();
         input.value = raw;
         input.dispatchEvent(new Event("input", { bubbles: true }));
       });
       await act(async () => {
-        root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')!.click();
+        must(root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')).click();
         await vi.advanceTimersByTimeAsync(0);
       });
       expect(request.mock.calls.filter(([method]) => method === "POST"))
@@ -648,9 +682,9 @@ describe("task sheet comments", () => {
         onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root);
       await vi.advanceTimersByTimeAsync(0);
     });
-    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
-    const mention = root.querySelector<HTMLSelectElement>('select[aria-label="Mention teammate"]')!;
-    const post = root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')!;
+    const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'));
+    const mention = must(root.querySelector<HTMLSelectElement>('select[aria-label="Mention teammate"]'));
+    const post = must(root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]'));
     const choose = () => { mention.value = teammate.id; mention.dispatchEvent(new Event("change", { bubbles: true })); };
     const writes = () => request.mock.calls.filter(c => c[0] === "POST");
     await act(() => { input.value = before; input.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -675,20 +709,76 @@ describe("task sheet comments", () => {
     expect(root.querySelector(".cm-body")?.textContent).toBe(`${finished} @${teammate.name}`);
   });
 
+  it.each(["while posting", "away and back", "after receipt before reveal", "stayed"] as const)(
+    "preserves deliberate Task Sheet scroll on a confirmed reply: %s", async movement => {
+      const original: Comment = {id: "root", taskId: task.id, author: {id: "t", name: "Teammate"}, via: null,
+        body: "Earlier discussion", createdAt: 10};
+      const reply: Comment = {...original, id: "confirmed", author: task.createdBy, body: "My exact reply",
+        createdAt: 20, thread: {parentId: original.id, reactions: []}};
+      let finish!: (result: {comment: Comment}) => void;
+      const delayed = new Promise<{comment: Comment}>(resolve => { finish = resolve; });
+      const onCommented = vi.fn();
+      const request = await show(false, async (method, path) => path.endsWith("/comments")
+        ? method === "POST" ? delayed : {comments: [original]} : {members: []}, undefined, onCommented);
+      const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'));
+      const title = must(root.querySelector<HTMLInputElement>('input[aria-label="Task title"]'));
+      const viewport = must(root.querySelector<HTMLElement>(".mini-sheet > .db"));
+      const tail = must(root.querySelector<HTMLDivElement>(".comments > div:not([class])"));
+      const move = (top: number) => {
+        viewport.scrollTop = top;
+        viewport.dispatchEvent(new Event("scroll"));
+      };
+      const reveal = vi.spyOn(tail, "scrollIntoView").mockImplementation(() => { viewport.scrollTop = 900; });
+
+      await act(() => {
+        move(260);
+        must([...root.querySelectorAll<HTMLButtonElement>(".cm button")].find(b => b.textContent?.trim() === "Reply")).click();
+        input.value = reply.body;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')).click());
+      expect(root.textContent).toContain("Posting comment…");
+      if (movement === "while posting" || movement === "away and back") {
+        await act(() => { title.focus(); move(80); });
+        if (movement === "away and back") await act(() => move(260));
+      }
+      await act(async () => { finish({ comment: reply }); await vi.advanceTimersByTimeAsync(0); });
+      expect(onCommented).toHaveBeenCalledExactlyOnceWith(task.id);
+      expect(root.querySelectorAll(".cm-body")).toHaveLength(2);
+      expect(root.textContent).toContain(reply.body);
+      expect(input.value).toBe("");
+      expect(reveal).not.toHaveBeenCalled(); // Receipt handled; the scheduled frame has not run.
+      if (movement === "after receipt before reveal") await act(() => { title.focus(); move(80); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+
+      if (movement === "stayed") {
+        expect(reveal).toHaveBeenCalledExactlyOnceWith({block: "nearest"});
+        expect(viewport.scrollTop).toBe(900);
+      } else {
+        expect(reveal).not.toHaveBeenCalled();
+        expect(viewport.scrollTop).toBe(movement === "away and back" ? 260 : 80);
+        expect(document.activeElement).toBe(title);
+      }
+      expect(request.mock.calls.filter(([method]) => method === "POST"))
+        .toEqual([["POST", "/tasks/t1/comments", {body: reply.body, via: undefined, parentId: original.id}]]);
+      expect(reads(request)).toBe(1);
+    },
+  );
+
   it("locks all comment composition while sending and refuses a duplicate Enter", async () => {
     const post: Comment = { id: "comment", taskId: task.id, author: task.createdBy, via: null, body: "One new comment", createdAt: 1 };
     let finish!: (result: { comment: Comment }) => void;
     const delayed = new Promise<{ comment: Comment }>(resolve => { finish = resolve; });
     const request = await show(false, async (method, path) => path.endsWith("/comments")
       ? method === "POST" ? delayed : { comments: [] } : { members: [] });
-    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'));
     await act(() => { input.value = post.body; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(() => {
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
     expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLength(1);
-    const mention = root.querySelector<HTMLSelectElement>('[aria-label="Mention teammate"]')!;
+    const mention = must(root.querySelector<HTMLSelectElement>('[aria-label="Mention teammate"]'));
     expect(mention.disabled).toBe(true);
     await act(async () => { finish({ comment: post }); await vi.advanceTimersByTimeAsync(0); });
     expect(root.querySelector(".cm-body")?.textContent).toBe(post.body);
@@ -731,7 +821,7 @@ describe("task sheet comments", () => {
     await burst();
     expect(root.textContent).toContain(original.body);
     expect(root.textContent).not.toContain("No comments yet.");
-    const retry = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Retry comments")!;
+    const retry = must([...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Retry comments"));
     await act(async () => { retry.click(); await vi.advanceTimersByTimeAsync(0); });
     expect(root.textContent).toContain(original.body);
     expect(root.textContent).not.toContain("Could not load comments");
@@ -753,7 +843,7 @@ describe("task sheet comments", () => {
     });
     await burst();
     expect(reads(request)).toBe(2);
-    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'));
     await act(() => { input.value = sent.body; input.dispatchEvent(new Event("input", { bubbles:true })); });
     await act(async () => {
       input.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true }));
@@ -780,7 +870,7 @@ describe("task sheet comments", () => {
       return ++gets === 1 ? { comments:[original] } : gets === 2 ? earlier : { comments:[reacted, peer] };
     });
     await act(async () => {
-      root.querySelector<HTMLButtonElement>('[aria-label="React 👍"]')!.click();
+      must(root.querySelector<HTMLButtonElement>('[aria-label="React 👍"]')).click();
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(reads(request)).toBe(2);
@@ -1077,7 +1167,7 @@ it("resets activity and following on a replacement Board room without following 
   const activity = (projectId: string, title: string) => sdk.emit("portal.event", {
     action: "task.updated", account: "acct", orgId: "org_1", workspaceId: "w1", projectId, detail: { title },
   });
-  const follow = () => root.querySelector<HTMLSelectElement>('select[aria-label="Follow teammate"]')!;
+  const follow = () => must(root.querySelector<HTMLSelectElement>('select[aria-label="Follow teammate"]'));
   await show(a);
   await act(() => {
     activity("p1", "Previous room only");

@@ -1,0 +1,54 @@
+// Command bar actions for the Browser's tab menus: Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site, Copy page
+// link as Markdown, Reopen closed tabs. They are
+// manifest actions answered by the Browser view (ui/Main.tsx) and run what the menu rows run, so the Undo and Bring back toasts, the
+// planner's refusals for private and agent tabs, and the double-press guards are the same. Nothing here reads or names a page.
+import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
+import { REOPEN_ALL_ACTION, TIDY_ACTION } from "./core/sidebar";
+import { closedTabsOn } from "./closedTabsLab";
+import { canCloseUnpinned, closeUnpinnedWithUndo } from "./closeUndo";
+import { handleSidebarCommand } from "./sidebar";
+import { siteMutedFor, siteMutes } from "./siteMute";
+import { activeTab, settings } from "./state";
+
+export const PALETTE_ACTION_IDS = [
+  "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.copyMarkdownLink.v1", "browser.tabs.reopenAll.v1",
+] as const;
+type PaletteActionId = (typeof PALETTE_ACTION_IDS)[number];
+
+const refuse = (text: string) => new MiniApiError("conflict", text);
+
+/** One command bar action. Failures are plain sentences the shell shows as they are. */
+export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx): Promise<{ ok: boolean } | { muted: boolean }> {
+  // Only the person at the command bar. Stricter than `openAction` on purpose: these close tabs and change site rules, so an
+  // assistant, another app, an outside caller or the system is refused, and so is any call that belongs to a task.
+  // A call with no context at all is the person (a direct call from the view itself).
+  if ((ctx && ctx.actor?.kind !== "user") || ctx?.task) throw refuse("Only you can run this from the command bar.");
+  const tab = activeTab.peek();
+  switch (id) {
+    case "browser.tabs.closeUnpinned.v1":
+      if (!canCloseUnpinned()) throw refuse("There aren't two unpinned tabs to close.");
+      return { ok: await closeUnpinnedWithUndo() };
+    case "browser.tabs.tidy.v1":
+      if (!tab) throw refuse("Open a tab first.");
+      // The same switch the menu row waits for: with it off, nothing is ever tidy, and "Nothing to tidy." would only confuse.
+      if (settings.peek().tidyAfterDays < 1) throw refuse("Turn on inactive tabs in Browser settings first.");
+      await handleSidebarCommand("sidebar.action", { id: tab.id, action: TIDY_ACTION });
+      return { ok: true };
+    case "browser.site.mute.v1": {
+      if (!tab) throw refuse("Open a web page first.");
+      const muted = siteMutedFor(siteMutes.peek(), tab.url);
+      await handleSidebarCommand("sidebar.action", { id: tab.id, action: muted ? "unmuteSite" : "muteSite" });
+      return { muted: !muted };
+    }
+    case "browser.page.copyMarkdownLink.v1":
+      if (!tab) throw refuse("Open a web page first.");
+      await handleSidebarCommand("sidebar.action", { id: tab.id, action: "copyMarkdownLink" });
+      return { ok: true };
+    case "browser.tabs.reopenAll.v1":
+      if (!tab) throw refuse("Open a tab first.");
+      // The menu row only shows with this lab on; without it the row would always say there is nothing to reopen.
+      if (!closedTabsOn.peek()) throw refuse("Turn on Closed tabs in the sidebar in Labs first.");
+      await handleSidebarCommand("sidebar.action", { id: tab.id, action: REOPEN_ALL_ACTION });
+      return { ok: true };
+  }
+}

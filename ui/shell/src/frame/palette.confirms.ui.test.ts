@@ -190,7 +190,8 @@ describe("SRC-06: risky rows ask once", () => {
     await press("Enter");
     expect(clearClipboardHistory).not.toHaveBeenCalled();
     expect(step()?.textContent).toContain("Wipe clipboard history and clear the pasteboard. This may not be undone. Run it?");
-    expect(document.activeElement?.textContent).toBe("Clear Clipboard History");
+    // It throws something away, so the step lands on Back: a second Return cancels rather than runs.
+    expect(document.activeElement?.textContent).toBe("Back");
     await press("Escape");
     expect(step()).toBeNull();
     expect(paletteOpen.value).toBe(true);
@@ -198,6 +199,13 @@ describe("SRC-06: risky rows ask once", () => {
     expect(clearClipboardHistory).not.toHaveBeenCalled();
     await press("Enter");
     await press("Enter");
+    expect(step()).toBeNull();
+    expect(document.activeElement).toBe(field());
+    expect(clearClipboardHistory).not.toHaveBeenCalled();
+    await press("Enter");
+    const run = must([...must(step(), "the confirm step").querySelectorAll("button")].find((b) => b.textContent === "Clear Clipboard History"), "Run");
+    expect(run.classList.contains("danger")).toBe(true);
+    await act(async () => { run.click(); });
     expect(clearClipboardHistory).toHaveBeenCalledTimes(1);
   });
 
@@ -214,7 +222,9 @@ describe("SRC-06: risky rows ask once", () => {
     expect(step()).toBeNull();
     expect(runCommand).not.toHaveBeenCalled();
     await press("Enter");
-    await press("Enter");
+    expect(document.activeElement?.textContent).toBe("Back");
+    const run = must([...must(step(), "the confirm step").querySelectorAll("button")].find((b) => b.classList.contains("danger")), "Run");
+    await act(async () => { run.click(); });
     expect(runCommand).toHaveBeenCalledWith(TAPE_FORGET_HOUR);
     vi.mocked(runCommand).mockClear();
     act(() => render(null, root));

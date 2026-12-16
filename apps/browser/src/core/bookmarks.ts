@@ -1,5 +1,5 @@
 import type { Bookmark, BookmarksState } from "./types";
-import { parseUrl } from "./url";
+import { hostOf, parseUrl } from "./url";
 
 export const emptyBookmarks = (): BookmarksState => ({ folders: [], items: [] });
 
@@ -78,4 +78,42 @@ export function renameFolder(s: BookmarksState, id: string, name: string): Bookm
   const f = s.folders.find((x) => x.id === id);
   if (!n || !f || f.name === n || s.folders.some((x) => x.id !== id && x.name.toLowerCase() === n.toLowerCase())) return s;
   return { ...s, folders: s.folders.map((x) => (x.id === id ? { ...x, name: n } : x)) };
+}
+
+/** How the Bookmarks page orders its rows. Display only: the stored order never changes. "saved" is the order kept (oldest first). */
+export type BookmarkOrder = "saved" | "newest" | "title";
+
+/** A stored order choice, read back; anything unknown is the order kept. */
+export const readBookmarkOrder = (raw: unknown): BookmarkOrder => (raw === "newest" || raw === "title" ? raw : "saved");
+
+const titleCollator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+
+/**
+ * The bookmarks in the chosen order, ties kept in the order saved. Pure: the input is never changed, and "saved" gives back the
+ * same array. A bookmark without a title sorts by its site's host.
+ */
+export function sortBookmarks<T extends Bookmark>(items: readonly T[], order: BookmarkOrder): readonly T[] {
+  if (order === "saved" || items.length < 2) return items;
+  const rows = items.map((b, i) => ({ b, i, key: order === "title" ? (b.title.trim() || hostOf(b.url) || b.url) : "" }));
+  rows.sort(order === "newest"
+    ? (x, y) => (y.b.addedAt - x.b.addedAt) || (x.i - y.i)
+    : (x, y) => titleCollator.compare(x.key, y.key) || (x.i - y.i));
+  return rows.map((r) => r.b);
+}
+
+/** "Open all" opens at most this many bookmarks at once; a bigger folder asks first. */
+export const OPEN_ALL_CAP = 20;
+
+/** The addresses saved in one folder, in the order kept, each page once (the same page saved twice opens one tab). */
+export function folderUrls(s: BookmarksState, folderId: string): string[] {
+  const seen = new Set<string>();
+  const urls: string[] = [];
+  for (const b of s.items) {
+    if (b.folder !== folderId) continue;
+    const key = bookmarkUrlKey(b.url);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    urls.push(b.url);
+  }
+  return urls;
 }

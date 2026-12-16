@@ -4,8 +4,9 @@ import { memo } from "preact/compat";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useComputed } from "@preact/signals";
 import { Icon, IconButton, MenuItem, MenuSep } from "@mini/kit";
+import { MiniApiError } from "@mini/sdk";
 import { canPlace, type Owners } from "../core/ownership";
-import { tabActions } from "../core/sidebar";
+import { RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, tabActions } from "../core/sidebar";
 import { findTab, findTabIndex, tabSummary } from "../core/tabs";
 import { handleSidebarCommand } from "../sidebar";
 import { quietToast } from "../live";
@@ -21,11 +22,17 @@ import { anchorBelow, Popup, SiteTile, titleOf } from "./common";
 import { askingLines } from "../askPulse";
 import { stripAsking } from "../core/askPulse";
 import { AskEdgeButton, revealChip, useAskEdges } from "./AskEdge";
+import { RenameTabDialog } from "./RenameTabDialog";
 import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
 
 type StripFocusKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
 type StripMenu = { id: string; x: number; y: number };
 const TAB_MENU_WIDTH = 220;
+/** Tab menu rows shown at rest; every other row waits behind "More…" in its usual order, and Close stays last. */
+const DAILY_TAB_IDS = new Set(["pause", "resume", "takeover", "home", "place", "pin", "unpin", "duplicate", "copyLink", "unsnooze"]);
+/** Mute or Unmute is a daily row only when the tab is making sound or already muted. */
+const dailyTabRow = (id: string, t: Tab, sounding: boolean) =>
+  DAILY_TAB_IDS.has(id) || ((id === "mute" || id === "unmute") && (sounding || !!t.muted));
 /** Engage horizontal window virtualization above this count so 500–5,000+ tabs keep DOM nodes tiny (~25–40). */
 export const VIRTUAL_TAB_THRESHOLD = 60;
 const EST_TAB_WIDTH = 160;
@@ -72,8 +79,18 @@ export const TabStrip = memo(function TabStrip() {
   const cur = active?.peek ? active.parentId : active?.id;
   const [menu, paintMenu] = useState<StripMenu | null>(null);
   const activeMenu = useRef<StripMenu | null>(null);
+  // The tab menu shows its daily rows at rest; "More…" reveals the rest in place and focuses the first revealed row.
+  const [menuMore, setMenuMore] = useState(false);
+  const firstRevealed = useRef<HTMLDivElement>(null);
+  const focusRevealed = useRef(false);
+  useLayoutEffect(() => {
+    if (!menuMore || !focusRevealed.current) return;
+    focusRevealed.current = false;
+    firstRevealed.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, [menuMore]);
   const openMenu = useCallback((next: StripMenu) => {
     activeMenu.current = next;
+    setMenuMore(false);
     paintMenu(next);
   }, []);
   const closeMenu = useCallback((expected: StripMenu) => {
@@ -83,6 +100,8 @@ export const TabStrip = memo(function TabStrip() {
     return true;
   }, []);
   useLayoutEffect(() => () => { activeMenu.current = null; }, []);
+  // "Rename tab…" asks for the name here, then sends it as one sidebar action; the title is only the field's starting text.
+  const [renameAsk, setRenameAsk] = useState<{ id: string; current: string; hasName: boolean } | null>(null);
   const rawGroups = tabs.value.groups;
   const groups = useMemo(() => new Map(rawGroups.map((g) => [g.id, g])), [rawGroups]);
   const held = owners.value;
@@ -119,13 +138,18 @@ export const TabStrip = memo(function TabStrip() {
   useLayoutEffect(() => {
     if (menu && !mt) closeMenu(menu);
   }, [menu, mt, closeMenu]);
+  // A tab that closed, went away or turned private or agent-owned takes the rename prompt with it.
+  const renaming = renameAsk ? findTab(shown, renameAsk.id) : undefined;
+  useLayoutEffect(() => {
+    if (renameAsk && (!renaming || renaming.private || renaming.agent)) setRenameAsk(null);
+  }, [renameAsk, renaming]);
   // Labs, Ask from where it asked: tabs whose permission card waits for the person (empty with the switch off).
   const asking = askingLines.value;
   // Round forty-eight: a pointer at the strip's edge for an asking chip scrolled out of view (only scrolls to it).
   const virtualized = shown.length > VIRTUAL_TAB_THRESHOLD;
   const moveFocus = useCallback((from: HTMLElement, key: StripFocusKey) => {
     const strip = stripRef.current;
-    if (!strip || !strip.contains(from)) return false;
+    if (!strip?.contains(from)) return false;
     const fromId = from.dataset.tabId ?? "";
     const index = findTabIndex(shown, fromId);
     if (index < 0 || !currentStripTab(fromId)) return false;
@@ -157,6 +181,12 @@ export const TabStrip = memo(function TabStrip() {
   }, [virtualized]);
   const runMenuAction = (menu: StripMenu, action: string) => {
     if (!closeMenu(menu) || !currentStripTab(menu.id)) return;
+    if (action === RENAME_ACTION) {
+      // The name is asked for first; nothing is sent until Save.
+      const t = currentStripTab(menu.id);
+      if (t && !t.private && !t.agent) setRenameAsk({ id: t.id, current: titleOf(t), hasName: !!t.name });
+      return;
+    }
     const from = stripRef.current;
     const { account, workspace, project } = mini.context ?? {};
     void handleSidebarCommand("sidebar.action", { id: menu.id, action }).catch(() => {
@@ -165,6 +195,23 @@ export const TabStrip = memo(function TabStrip() {
         quietToast("Browser couldn’t confirm that tab action. Check the tab before trying again.");
       }
     });
+  };
+  /** Sends the typed name (or, with null, takes the name away). Resolves null when done, else the sentence the prompt shows. */
+  const sendRename = async (id: string, name: string | null): Promise<string | null> => {
+    const from = stripRef.current;
+    const { account, workspace, project } = mini.context ?? {};
+    try {
+      await handleSidebarCommand("sidebar.action", name === null ? { id, action: RENAME_RESET_ACTION } : { id, action: RENAME_ACTION, name });
+      return null;
+    } catch (err) {
+      const current = mini.context;
+      if (!from?.isConnected || current?.account !== account || current?.workspace !== workspace || current?.project !== project) {
+        return "The account, workspace or project changed. Check the tab before trying again.";
+      }
+      // Only the Browser's own refusals (made here, so status 0) are worded for the person; host and storage text is never shown.
+      if (err instanceof MiniApiError && err.status === 0 && (err.code === "invalid_input" || err.code === "conflict" || err.code === "not_found")) return err.message;
+      return "Browser couldn’t rename that tab. Check the tab before trying again.";
+    }
   };
   useLayoutEffect(() => {
     // Keep keyboard switches visible without moving focus out of the address field or page.
@@ -230,13 +277,32 @@ export const TabStrip = memo(function TabStrip() {
       <IconButton icon="plus" label="New tab" onClick={() => newTab()} />
       {menu && mt && (
         <Popup label="Tab options" x={menu.x} y={menu.y} width={TAB_MENU_WIDTH} onClose={() => closeMenu(menu)}>
-          {tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined).map((a, i, all) => (
-            <div key={a.id}>
-              {(a.id === "close" || (i > 0 && all[i - 1]!.id.startsWith("snooze:") && !a.id.startsWith("snooze:")) || (a.id.startsWith("snooze:") && !all[i - 1]!.id.startsWith("snooze:") && i > 0)) && <MenuSep />}
-              <MenuItem danger={a.destructive} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>
-            </div>
-          ))}
+          {/* "Reset name" is left out of the menu, as in the sidebar's: the rename prompt offers it for a tab that has a name. "Rename group…" is the sidebar's alone for now: it needs a name. */}
+          {(() => {
+            const listed = tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined, false, undefined, 0, undefined, false, true).filter((a) => a.id !== RENAME_RESET_ACTION && a.id !== RENAME_GROUP_ACTION);
+            const close = listed.find((a) => a.id === "close");
+            const all = listed.filter((a) => a.id !== "close");
+            const sounding = audible.value.has(mt.id);
+            const daily = all.filter((a) => dailyTabRow(a.id, mt, sounding));
+            const rest = all.filter((a) => !dailyTabRow(a.id, mt, sounding));
+            return <>
+              {daily.map((a) => <MenuItem key={a.id} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>)}
+              {rest.length > 0 && (menuMore
+                ? rest.map((a, i) => (
+                  <div key={a.id} ref={i === 0 ? firstRevealed : undefined}>
+                    {i > 0 && rest[i - 1]!.id.startsWith("snooze:") !== a.id.startsWith("snooze:") && <MenuSep />}
+                    <MenuItem danger={a.destructive} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>
+                  </div>
+                ))
+                : <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMenuMore(true); }}>More…</MenuItem>)}
+              {close && <><MenuSep /><MenuItem danger onClick={() => runMenuAction(menu, close.id)}>{close.label}</MenuItem></>}
+            </>;
+          })()}
         </Popup>
+      )}
+      {renameAsk && renaming && (
+        <RenameTabDialog current={renameAsk.current} hasName={renameAsk.hasName} onSave={(name) => sendRename(renameAsk.id, name)}
+          onReset={() => sendRename(renameAsk.id, null)} onClose={() => setRenameAsk(null)} />
       )}
     </div>
   );
@@ -307,12 +373,24 @@ const MuteButton = memo(function MuteButton({ tab: t, tabIndex }: { tab: Tab; ta
       if (chip?.isConnected && !old.isConnected && document.activeElement === document.body) chip.focus();
     });
   }, []);
+  const soundAction = useRef(0);
+  const runSoundAction = (trigger: HTMLButtonElement, retry: boolean) => {
+    const revision = ++soundAction.current;
+    const chip = trigger.closest('[role="tab"]');
+    const { account, org, workspace, project } = mini.context ?? {};
+    void (retry ? retryTabMute(t.id) : setTabMuted(t.id)).catch(() => {
+      const now = mini.context;
+      if (soundAction.current !== revision || !chip?.isConnected || !currentStripTab(t.id) ||
+          now?.account !== account || now?.org !== org || now?.workspace !== workspace || now?.project !== project) return;
+      quietToast("Browser couldn’t confirm the tab’s audio setting. Check the tab before trying again.");
+    });
+  };
   if (!t.muted && !audibleSig.value && !status) return null;
   const verb = (muted: boolean) => (muted ? "mute" : "unmute");
   if (status?.state === "failed") {
     return (
       <button ref={soundRef} type="button" tabIndex={tabIndex} class="x mute-failed" style={{ opacity: 1, width: 22, color: "var(--danger-ink)" }} title={`Couldn't ${verb(status.muted)} this tab${status.error ? `: ${status.error}` : ""}. Click to try again.`}
-        aria-label={`Couldn't ${verb(status.muted)} tab. Try again`} onClick={(e) => { e.stopPropagation(); void retryTabMute(t.id); }}>
+        aria-label={`Couldn't ${verb(status.muted)} tab. Try again`} onClick={(e) => { e.stopPropagation(); runSoundAction(e.currentTarget, true); }}>
         <Icon name="speaker" size={12} /><span aria-hidden="true">!</span>
       </button>
     );
@@ -320,7 +398,7 @@ const MuteButton = memo(function MuteButton({ tab: t, tabIndex }: { tab: Tab; ta
   const pending = status?.state === "pending";
   return (
     <button ref={soundRef} type="button" tabIndex={tabIndex} class={`x${pending ? " mute-pending" : ""}`} style={{ opacity: pending ? 0.55 : 1, width: 22 }} aria-label={t.muted ? "Unmute Tab" : "Mute Tab"} aria-pressed={!!t.muted} aria-busy={pending}
-      title={pending ? (status.muted ? "Muting…" : "Unmuting…") : undefined} onClick={(e) => { e.stopPropagation(); void setTabMuted(t.id); }}>
+      title={pending ? (status.muted ? "Muting…" : "Unmuting…") : undefined} onClick={(e) => { e.stopPropagation(); runSoundAction(e.currentTarget, false); }}>
       <Icon name="speaker" size={12} />{t.muted && <span aria-hidden="true">×</span>}
     </button>
   );

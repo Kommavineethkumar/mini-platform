@@ -1,9 +1,9 @@
 // The Dashboard's Suggested shelf (AK10). A card names an app and a widget and gives a reason in at most 80 characters; it never shows
-// an item of the app's data. "Add" / "Build one" / "Not now" / "Don't suggest" (a menu: this one, or from my usage / from the app) are messages to the shell, which owns the limits and
+// an item of the app's data. "Add" / "Build one" and the card's More menu ("Not now", "Don't suggest…": this one, or from my usage / from the app) are messages to the shell, which owns the limits and
 // the ledger. The shelf is a part of the page, never a modal. A `build` card with `steps` suggests a small app instead of a widget.
 import { signal } from "@preact/signals";
 import { useState } from "preact/hooks";
-import { Button, Icon, MenuItem, Popover } from "@mini/kit";
+import { Button, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { dontSuggestChoices, type SuggestionCard, type SuggestionOp } from "@mini/types";
 import { parseCards, shelfCards } from "../core/suggested";
 import type { Bridge } from "../bridge";
@@ -42,8 +42,7 @@ export function Suggested({ store }: { store: Store }) {
             <p class="sg-why">{c.reason}</p>
             <div class="sg-actions">
               {c.kind === "add" ? <Button size="sm" kind="primary" onClick={() => sendOp(c.id, "add")}>Add</Button> : <Button size="sm" kind="primary" onClick={() => sendOp(c.id, "build")}>Build one</Button>}
-              <Button size="sm" kind="ghost" onClick={() => sendOp(c.id, "notNow")}>Not now</Button>
-              <DontSuggest card={c} onPick={(op) => sendOp(c.id, op)} />
+              <CardMore card={c} onPick={(op) => sendOp(c.id, op)} />
             </div>
           </article>
         ))}
@@ -52,18 +51,30 @@ export function Suggested({ store }: { store: Store }) {
   );
 }
 
-/** LIB-21: one "Don't suggest" button; its menu says how far it goes (the same choices as the shell's shelf). */
-function DontSuggest({ card, onPick }: { card: SuggestionCard; onPick: (op: SuggestionOp) => void }) {
+/** The name a card's More menu is labelled with: the widget for an add card, else what it would build from. */
+const cardName = (c: SuggestionCard) => c.kind === "add" ? (c.widgetTitle ?? c.widget) : c.steps ? "a small app" : (c.actionTitle ?? c.appName);
+
+/** One More per card: "Not now", then "Don't suggest…", which shows how far it goes in place (LIB-21: the same choices as the shell's shelf). */
+function CardMore({ card, onPick }: { card: SuggestionCard; onPick: (op: SuggestionOp) => void }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [never, setNever] = useState(false);
+  const close = () => { setAt(null); setNever(false); };
+  const pick = (op: SuggestionOp) => () => { close(); onPick(op); };
+  const label = `More for ${cardName(card)}`;
   return (
     <>
-      <Button size="sm" kind="ghost" haspopup="menu" expanded={!!at} onClick={(e) => {
+      <IconButton icon="more" label={label} haspopup="menu" expanded={!!at} onClick={(e) => {
+        if (at) return close();
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
         setAt({ x: r.left, y: r.bottom + 4 });
-      }}>Don't suggest</Button>
+      }} />
       {at && (
-        <Popover x={at.x} y={at.y} width={260} label="Don't suggest" onClose={() => setAt(null)}>
-          {dontSuggestChoices(card).map((o) => <MenuItem sub={o.sub} onClick={() => { setAt(null); onPick(o.op); }}>{o.label}</MenuItem>)}
+        <Popover x={at.x} y={at.y} width={260} label={label} onClose={close}>
+          <MenuItem onClick={pick("notNow")}>Not now</MenuItem>
+          <MenuSep />
+          {never
+            ? dontSuggestChoices(card).map((o) => <MenuItem key={o.op} sub={o.sub} onClick={pick(o.op)}>{o.label}</MenuItem>)
+            : <MenuItem onClick={() => setNever(true)}>Don't suggest…</MenuItem>}
         </Popover>
       )}
     </>

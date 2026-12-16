@@ -23,7 +23,7 @@
 .tide[data-tone="act"] .tide-count { color: var(--sys-accent); }
 .tide[data-tone="warn"] .tide-count { color: var(--danger); }
 .tide[data-tone="warn"] .tide-line { background: color-mix(in srgb, var(--danger) 55%, transparent); }
-.tide-count:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 1px; }
+.tide-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 .tide-tray {
   position: absolute; left: 50%; bottom: calc(var(--tide-h) + var(--hit-sm) + var(--sp-1)); transform: translateX(-50%);
@@ -44,7 +44,7 @@
 .tide-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tide-text { color: var(--ink); line-height: 1.35; overflow-wrap: anywhere; }
 .tide-when, .tide-why { color: var(--muted); font-size: var(--fs-meta); }
-.tide-item:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: -2px; }
+.tide-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .tide-x, .tide-keep { flex: none; width: var(--hit-sm); height: var(--hit-sm); color: var(--muted); }
 .tide-keep[aria-pressed="true"] { color: var(--sys-accent); }
 .tide-item.kept .tide-ic { color: var(--sys-accent); }

@@ -35,8 +35,12 @@ it("reviews the current query before a large board's visible search has caught u
     await act(async () => render(<Board ctx={{ account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }} />, root));
     await vi.waitFor(() => expect(root.querySelectorAll("[data-task]")).toHaveLength(100));
     const search = root.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]');
-    const openShare = share(root);
-    if (!search || !openShare) throw new Error("Missing board controls");
+    // Share snapshot is a row in the board's More menu; open the menu first, then type and pick the row in one go.
+    const more = root.querySelector<HTMLButtonElement>('[data-mini-region="toolbar"] button[aria-label="More"]');
+    if (!search || !more) throw new Error("Missing board controls");
+    await act(() => more.click());
+    const openShare = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Board actions"] [role="menuitem"]')].find(el => el.textContent?.trim() === "Share snapshot");
+    if (!openShare) throw new Error("Missing Share snapshot in More");
     await act(() => {
       search.value = "Review release";
       search.dispatchEvent(new Event("input", { bubbles: true }));

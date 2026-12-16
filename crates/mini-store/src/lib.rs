@@ -72,7 +72,18 @@ pub fn path_within(folder: &str, path: &str) -> bool {
 }
 
 fn db_err(e: rusqlite::Error) -> MiniError {
-    MiniError::new(ErrorCode::Internal, format!("storage error: {e}"))
+    // A full or read-only disk is something a person can fix, so say so in plain words.
+    match e.sqlite_error_code() {
+        Some(rusqlite::ErrorCode::DiskFull) => MiniError::new(
+            ErrorCode::Internal,
+            "Mini could not save because the disk is full. Free some space and try again.",
+        ),
+        Some(rusqlite::ErrorCode::ReadOnly) => MiniError::new(
+            ErrorCode::Internal,
+            "Mini could not save because its data folder is read-only.",
+        ),
+        _ => MiniError::new(ErrorCode::Internal, format!("storage error: {e}")),
+    }
 }
 fn json_err(e: serde_json::Error) -> MiniError {
     MiniError::new(ErrorCode::Internal, format!("stored data is corrupt: {e}"))
@@ -2552,6 +2563,37 @@ impl Store {
         Ok(ids)
     }
 
+    /// Expire the pending capability and credential requests `app_id` itself raised (it was stopped, turned off or
+    /// removed, so the call that asked is gone); returns their ids. Install, update, agent and action requests name
+    /// the app they are about, not the one asking, so they are left alone, as is Mini's own MCP consent.
+    pub fn requests_expire_for_app(&self, app_id: &str) -> MiniResult<Vec<String>> {
+        let raw: Vec<(String, String)> = {
+            let conn = self.reader();
+            let mut st = conn
+                .prepare_cached(
+                    "SELECT id, json FROM requests WHERE status = 'pending' AND kind IN ('capability', 'credential')",
+                )
+                .map_err(db_err)?;
+            let r = st
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(db_err)?;
+            r.collect::<Result<_, _>>().map_err(db_err)?
+        };
+        let mut ids = Vec::new();
+        for (id, json) in raw {
+            // The payload is sealed, so the asker is only known once it is opened.
+            let mut r: ApprovalRequest = self.request_value(&id, &json)?;
+            if r.app_id.as_deref() != Some(app_id) || r.capability.as_deref() == Some("mcp") {
+                continue;
+            }
+            r.status = RequestStatus::Expired;
+            if self.request_finish(&r)? {
+                ids.push(r.id);
+            }
+        }
+        Ok(ids)
+    }
+
     /// A task ended: every pending request naming it (any kind, questions included) and every allowed
     /// `allow_task` / `allow_task_site` approval for it become `expired`, in one IMMEDIATE transaction that also
     /// does the read, so no row can be decided in between. The store then refuses those approvals by itself,
@@ -3808,6 +3850,34 @@ mod tests {
     use super::*;
     use mini_contract::{new_id, Decision, RequestKind, Risk};
     use serde_json::json;
+
+    fn sqlite_failure(code: std::os::raw::c_int) -> rusqlite::Error {
+        rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None)
+    }
+
+    #[test]
+    fn disk_full_and_read_only_errors_use_plain_words() {
+        let full = db_err(sqlite_failure(rusqlite::ffi::SQLITE_FULL));
+        assert_eq!(full.code, ErrorCode::Internal);
+        assert_eq!(
+            full.message,
+            "Mini could not save because the disk is full. Free some space and try again."
+        );
+        let read_only = db_err(sqlite_failure(rusqlite::ffi::SQLITE_READONLY));
+        assert_eq!(read_only.code, ErrorCode::Internal);
+        assert_eq!(
+            read_only.message,
+            "Mini could not save because its data folder is read-only."
+        );
+    }
+
+    #[test]
+    fn other_storage_errors_keep_the_storage_error_text() {
+        let corrupt = db_err(sqlite_failure(rusqlite::ffi::SQLITE_CORRUPT));
+        assert!(corrupt.message.starts_with("storage error"));
+        let busy = db_err(sqlite_failure(rusqlite::ffi::SQLITE_BUSY));
+        assert!(busy.message.starts_with("storage error"));
+    }
 
     thread_local! {
         /// `PRAGMA secure_delete` on the writer as `migrate` began, on this thread.

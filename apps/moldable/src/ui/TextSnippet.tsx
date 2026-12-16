@@ -23,7 +23,7 @@ export function TextSnippet({ source, onChange, onOpenTitle }: Props) {
     <div ref={view} class="sf-prose" role="group" aria-label="Text" aria-description="Press Enter to edit." tabIndex={0}
       onClick={(e) => { if (!(e.target as Element).closest("a,button")) setEditing(true); }}
       onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) { e.preventDefault(); setEditing(true); } }}>
-      {blocks.length ? <RichText blocks={blocks} onOpenTitle={onOpenTitle} /> : <p class="sf-muted">Empty. Click to write.</p>}
+      {blocks.length ? <RichText blocks={blocks} onOpenTitle={onOpenTitle} /> : <p class="sf-muted">Empty. Click to write. Link a page with [[Title]].</p>}
     </div>
   );
 }

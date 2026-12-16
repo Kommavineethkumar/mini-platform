@@ -6,7 +6,7 @@
 
 /* ---- header: the app, the lens, the pane map -------------------------------------------------------------------------------- */
 .th-tab-actions, .th-workspace { display: flex; align-items: center; gap: var(--sp-05); }
-.th-workspace { padding: var(--sp-1) var(--sp-25); border-top: 1px solid var(--sb-sep); }
+.th-workspace { padding: var(--sp-1) var(--sp-3); }
 :is(.th-tab-actions, .th-workspace) .sb-allapps { flex: 1; min-width: 0; color: var(--sb-label); }
 :where(.th-tab-actions, .th-workspace) .sb-allapps .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .th-tab-actions .sb-ib { position: relative; color: var(--sb-label2); }
@@ -16,14 +16,14 @@
 .th-tab-actions .sb-ib[data-dot]::after { content: ""; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: var(--r-round); background: var(--sb-accent); }
 .th-head { display: flex; flex-direction: column; gap: var(--sp-15); }
 .th-app { display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm, 24px); padding: 0 0 0 var(--sp-1); min-width: 0; }
-.th-app .nm { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-semibold); letter-spacing: -.005em; }
+.th-app .nm { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: -.005em; }
 .th-app .sb-ib { color: var(--sb-label2); }
 /* The app's own colour, pulled toward the label colour: alone, a dark accent on the dark sidebar's hover fill is under 2:1. */
 .th-app .sb-ib:hover:not(:disabled) { color: color-mix(in oklch, var(--th-accent, var(--sb-accent)) 55%, var(--sb-label)); }
 .th-app .sb-ib:disabled { opacity: var(--op-disabled); }
 
-.th-lens { display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--sb-fill2)); box-shadow: inset 0 0 0 1px var(--sb-sep); }
-.th-lens [role="radio"] { flex: 1; min-width: 0; min-height: var(--hit-sm, 24px); display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: transparent; color: var(--sb-label2); font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.th-lens { display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-md)); background: transparent; box-shadow: none; }
+.th-lens [role="radio"] { flex: 1; min-width: 0; min-height: var(--hit-sm, 24px); display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: transparent; color: var(--sb-label2); font-size: var(--fs-meta); font-weight: var(--fw-medium); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .th-lens .th-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .th-lens [role="radio"]:hover { color: var(--sb-label); }
 /* Under a look the off segment also gets a soft tint on hover, so rest and hover differ by more than ink (no look: unchanged).
@@ -41,7 +41,7 @@
 
 /* The split as a small proportional map: a cell per column (its fr weight is inline), the dock as a strip under it. */
 .th-map { display: grid; gap: 3px; padding: 3px; border-radius: 9px; background: var(--sb-fill); box-shadow: inset 0 0 0 1px var(--sb-sep); }
-.th-cell { min-width: var(--hit-sm, 24px); display: flex; align-items: center; gap: 5px; min-height: var(--hit-sm, 24px); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--sb-fill2); color: var(--sb-label2); font-size: calc(11.5px * var(--text-scale, 1)); text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.th-cell { min-width: var(--hit-sm, 24px); display: flex; align-items: center; gap: 5px; min-height: var(--hit-sm, 24px); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--sb-fill2); color: var(--sb-label2); font-size: var(--fs-meta); text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .th-cell:hover { background: var(--sb-fill3); color: var(--sb-label); }
 .th-cell .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .th-cell[aria-pressed="true"] { background: var(--sb-sel); color: var(--sb-label); font-weight: 550; box-shadow: var(--sb-selshadow); }
@@ -60,7 +60,7 @@
 
 /* Related sunk tabs: a quiet panel under the sort control offering tabs that sank but relate to the row in front. Nothing
    moves until Bring back is pressed. */
-.th-resurface, .th-sank { margin: var(--sp-1) var(--sp-4) var(--sp-15); padding: var(--sp-2); border-radius: var(--r-md); background: var(--sb-fill); color: var(--sb-label2); font-size: var(--fs-sm); }
+.th-resurface, .th-sank { margin: var(--sp-1) var(--sp-4) var(--sp-15); padding: var(--sp-2); border-radius: var(--r-md); background: var(--sb-fill); color: var(--sb-label2); font-size: var(--fs-meta); }
 .th-rs-t { margin: 0 0 var(--sp-1); color: var(--sb-label); line-height: 1.4; }
 .th-rs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .th-rs-list li { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
@@ -93,7 +93,7 @@
 .th-ribbon .bars { display: flex; flex-direction: column-reverse; border-radius: var(--r-2xs); overflow: hidden; min-height: 2px; background: var(--sb-sep); }
 .th-ribbon .bars i { display: block; flex-basis: 0; min-height: 2px; background: var(--c); }
 .th-ribbon .bars.none { height: 2px; }
-.th-ribbon .hr { position: absolute; left: 50%; bottom: -14px; transform: translateX(-50%); font-size: calc(9.5px * var(--text-scale, 1)); color: var(--sb-label3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.th-ribbon .hr { position: absolute; left: 50%; bottom: -14px; transform: translateX(-50%); font-size: var(--fs-meta); color: var(--sb-label3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* A stack: a bead on the spine, its card, and (open) its rows. */
 .th-bead .bd::after { content: ""; position: absolute; left: -4px; top: 13px; width: 9px; height: 9px; border-radius: var(--r-round); background: var(--c, var(--sb-label3)); box-shadow: 0 0 0 2px var(--sb-ring); }
@@ -109,15 +109,15 @@
 .th-card { width: calc(100% - 14px); min-height: max(32px, var(--row, 28px)); display: flex; align-items: center; gap: var(--sp-2); margin: 3px var(--sp-2) var(--sp-05) var(--sp-15); padding: 3px var(--sp-2) 3px var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: var(--sb-label); text-align: left; transition: background-color var(--dur-fast) var(--ease); }
 .th-card:hover { background: var(--sb-fill); }
 .th-card .tx { min-width: 0; flex: 1; display: flex; flex-direction: column; }
-.th-card .nm { font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.th-card .sub { font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-card .nm { font-size: var(--fs-body); font-weight: var(--fw-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-card .sub { font-size: var(--fs-meta); color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .th-card > svg { color: var(--sb-label3); transition: transform var(--dur-base) var(--ease); }
 .th-bead[data-open] .th-card > svg { transform: rotate(90deg); }
 .th-card:hover .sb-th { left: calc(var(--i) * 7px); }
 .th-card[data-drop="into"], .th-ghead[data-drop="into"] { background: var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
 
 /* Stacks lens: foldable groups with a colour dot. */
-.th-ghead { width: 100%; min-height: max(30px, var(--hit-sm, 24px)); display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-4) var(--sp-05) var(--sp-35); border: 0; background: transparent; color: var(--sb-label); font-size: calc(12.5px * var(--text-scale, 1)); font-weight: var(--fw-semibold); text-align: left; }
+.th-ghead { width: 100%; min-height: max(30px, var(--hit-sm, 24px)); display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-4) var(--sp-05) var(--sp-35); border: 0; background: transparent; color: var(--sb-label); font-size: var(--fs-body); font-weight: var(--fw-semibold); text-align: left; }
 .th-ghead .nm { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .th-ghead > svg { color: var(--sb-label3); transition: transform var(--dur-base) var(--ease); }
 .th-group[data-open] > .th-ghead > svg { transform: rotate(90deg); }
@@ -125,7 +125,7 @@
 .th-group[data-live] .th-ghead .th-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--agent, var(--sb-accent)) 35%, transparent); }
 
 /* Folds (Earlier today, Later) and the loose tray. */
-.th-pill { width: calc(100% - 16px); min-height: max(30px, var(--hit-sm, 24px)); display: flex; align-items: center; gap: var(--sp-15); margin: var(--sp-15) var(--sp-2) 0; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: var(--sb-fill); color: var(--sb-label2); font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); text-align: left; }
+.th-pill { width: calc(100% - 16px); min-height: max(30px, var(--hit-sm, 24px)); display: flex; align-items: center; gap: var(--sp-15); margin: var(--sp-15) var(--sp-2) 0; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: var(--sb-fill); color: var(--sb-label2); font-size: var(--fs-meta); font-weight: var(--fw-medium); text-align: left; }
 .th-pill:hover { background: var(--sb-fill2); color: var(--sb-label); }
 .th-pill .grow { flex: 1; min-width: 0; }
 .th-list .sb-loose .t[aria-expanded] { cursor: default; }

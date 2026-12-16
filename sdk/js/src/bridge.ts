@@ -84,6 +84,8 @@ export class Bridge {
           resolve(r.init);
           return;
         }
+        // The shell can take live overlays back after the handshake (`overlay.live`): keep what `init` said current.
+        if (data.type === "overlay.live" && typeof data.on === "boolean" && this.initMessage) this.initMessage = { ...this.initMessage, liveOverlays: data.on };
         this.dispatch(data);
       });
       // `doc` names this document: every repeat carries the same token, so the shell can tell a repeat from the

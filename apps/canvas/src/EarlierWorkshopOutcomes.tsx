@@ -22,6 +22,8 @@ export function EarlierWorkshopOutcomes({ room, active, me, isOpen, readScope }:
   const binding = useMemo(() => ({}), [room, scope, active.id]);
   const currentBinding = useRef<object>();
   currentBinding.current = binding;
+  const section = useRef<HTMLElement>(null);
+  const visibleDisclosure = useRef<{ room: WorkshopRoom; scope: string | undefined; generation: number }>();
   const epoch = useRef(0);
   const generation = epoch.current;
   const [view, setView] = useState<{ binding: object; generation: number; choice?: Choice }>();
@@ -36,6 +38,21 @@ export function EarlierWorkshopOutcomes({ room, active, me, isOpen, readScope }:
   const current = () => currentBinding.current === binding && epoch.current === generation && isOpen() &&
     !!scope && room.name === WORKSHOP_ROOM && room.status === "live" && room.capabilities.canRead &&
     room.scope.self?.id === me && identity(room.scope) === scope && identity(readScope()) === scope;
+
+  // Teammates can retire a published outcome while its exact choice owns keyboard focus.
+  const previous = visibleDisclosure.current;
+  const pane = section.current;
+  const focused = pane?.ownerDocument.activeElement;
+  const retiredChoice = view && previous?.room === room && previous.scope === scope &&
+    previous.generation === generation && focused?.matches(".wk-earlier-choice") &&
+    pane?.contains(focused) ? focused : undefined;
+  useLayoutEffect(() => {
+    visibleDisclosure.current = { room, scope, generation };
+    if (!retiredChoice || retiredChoice.isConnected || !pane?.isConnected || section.current !== pane || !current()) return;
+    const { activeElement, body } = pane.ownerDocument;
+    if (!activeElement || activeElement === body || activeElement === retiredChoice)
+      pane.querySelector<HTMLButtonElement>(".wk-earlier-toggle")?.focus({ preventScroll: true });
+  });
 
   if (!current()) return null;
   const entries = room.entries(), exactActive = room.get(sessionId(active.facilitator.id));
@@ -53,16 +70,16 @@ export function EarlierWorkshopOutcomes({ room, active, me, isOpen, readScope }:
   };
   const outcome = selected ? exact(selected) : undefined;
   if (!earlier.length && !opened) return null;
-  return <section class="wk-section" aria-label="Earlier workshop outcomes">
-    <Button kind="ghost" size="sm" class="flush" aria-expanded={!!opened}
+  return <section ref={section} class="wk-section" aria-label="Earlier workshop outcomes">
+    <Button kind="ghost" size="sm" class="flush wk-earlier-toggle" aria-expanded={!!opened}
       onClick={() => { if (current()) setView(opened ? undefined : { binding, generation }); }}>
       {opened ? "Hide earlier outcomes" : "View earlier outcomes"}
     </Button>
     {opened && <>
-      <p class="chat-note">Only outcomes still stored in this workshop room are listed here. This is not the full history.</p>
+      <p class="chat-note">Only outcomes still stored in this workshop are listed here. This is not the full history.</p>
       <ul class="wk-list" aria-label="Retained published outcomes">
-        {earlier.map(({ row, outcome }) => <li key={row.id}>
-          <Button kind="ghost" size="sm" pressed={selected?.entry === row.id && selected.seq === row.seq}
+        {earlier.map(({ row, outcome }) => <li key={JSON.stringify([row.id, outcome.id, row.seq])}>
+          <Button kind="ghost" size="sm" class="wk-earlier-choice" pressed={selected?.entry === row.id && selected.seq === row.seq}
             onClick={() => {
               if (!current()) return;
               const choice = { entry: row.id, session: outcome.id, seq: row.seq };

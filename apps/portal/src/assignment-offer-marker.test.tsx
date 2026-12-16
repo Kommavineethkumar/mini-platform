@@ -101,3 +101,54 @@ it("requires explicit attestation after a successful empty read and rejects a re
     noEffects();
   } finally { finish(marker); }
 });
+
+it.each(["restored", "replaced", "context changed"] as const)("keeps a confirmed handoff offer when device cleanup fails (%s)", async scenario => {
+  const replaced = scenario === "replaced";
+  const newer = { ...marker, requestId: "12345678-1234-1234-1234-123456789013" };
+  fx.read.mockResolvedValueOnce(marker).mockResolvedValueOnce(newer);
+  fx.check.mockResolvedValue({ id: "saved-offer", workOrderId: props.order, nomineeId: marker.nomineeId, proposedBy: props.lead,
+    state: "offered", expiresAt: 10000 });
+  fx.exchange.mockRejectedValueOnce(new Error("Fixture cannot clear the device check")).mockResolvedValueOnce(!replaced);
+  await show();
+  const oldCheck = await readyButton("Check that the offer was sent");
+  await act(async () => oldCheck.click());
+  await vi.waitFor(() => expect(fx.exchange).toHaveBeenCalledTimes(1));
+  expect(root.textContent, "Local cleanup failure must not erase the confirmed assignment offer").toContain("Offer saved. The order hasn’t moved.");
+  expect(root.textContent).not.toContain("Mini couldn’t confirm this offer");
+  expect(button("Check that the offer was sent")).toBeUndefined();
+  const retry = await readyButton("Retry local cleanup");
+  if (scenario === "context changed") {
+    await act(async () => {
+      fx.context.workspace = "workspace-b";
+      for (const callback of fx.listeners) callback();
+      retry.click();
+    });
+    expect(button("Retry local cleanup")).toBeUndefined();
+    expect(root.textContent).not.toContain("Offer saved");
+    expect(fx.exchange).toHaveBeenCalledTimes(1);
+    expect(fx.check).toHaveBeenCalledTimes(1);
+    expect(fx.send).not.toHaveBeenCalled();
+    return;
+  }
+  await act(async () => { oldCheck.click(); retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(button("Retry local cleanup")).toBeUndefined());
+  expect(fx.exchange.mock.calls).toEqual([
+    [fx.read.mock.calls[0][0], marker, undefined, props.workspace],
+    [fx.read.mock.calls[0][0], marker, undefined, props.workspace],
+  ]);
+  expect(fx.check.mock.calls).toEqual([[props.account, props.order, props.lead, marker]]);
+  expect(fx.send).not.toHaveBeenCalled();
+  expect(button("Confirm handoff offer")).toBeUndefined();
+  expect(root.textContent).toContain("Offer saved. The order hasn’t moved.");
+  if (replaced) {
+    expect(fx.read.mock.calls).toEqual([fx.read.mock.calls[0], fx.read.mock.calls[0]]);
+    expect(await readyButton("Check that the offer was sent")).toBeDefined();
+    expect(root.textContent).toContain("Another saved check remains");
+  } else {
+    expect(fx.read).toHaveBeenCalledTimes(1);
+    expect(button("Check that the offer was sent")).toBeUndefined();
+  }
+  await act(async () => retry.click());
+  expect(fx.exchange).toHaveBeenCalledTimes(2);
+  expect(fx.check).toHaveBeenCalledTimes(1);
+});

@@ -12,6 +12,7 @@ import { cableBeads, cablePick, crossingLine, crossings, liveCables, pauseCable,
 import { labCables } from "../state/labs";
 import { occlude } from "../state/occlusion";
 import { appById } from "../state/store";
+import { visibleInterval } from "../state/visibleInterval";
 import { cableDrag, portKey } from "./CablePorts";
 import "./cables.css";
 
@@ -91,10 +92,10 @@ export function CableLayer() {
     if (!on || (!live.length && !pick)) return;
     const again = () => setTick((t) => t + 1);
     window.addEventListener("resize", again);
-    const t = setInterval(again, 1000);
+    const stop = visibleInterval(again, 1000);
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(again) : null;
     if (ref.current) ro?.observe(ref.current);
-    return () => { window.removeEventListener("resize", again); clearInterval(t); ro?.disconnect(); };
+    return () => { window.removeEventListener("resize", again); stop(); ro?.disconnect(); };
   }, [on, live.length, !!pick]);
 
   // A cable is being dragged: native pages step aside, as for a pane drag.

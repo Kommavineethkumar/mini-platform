@@ -12,12 +12,19 @@ import { heldTabs, newTabIdentity, profiles, projectsSupported } from "./profile
 
 let latestProfileRead = 0;
 let loadedProfileScope: string | undefined;
+let inventoryPublication: { scope: string } | undefined;
 let latestDefaultChoice: { scope: string; saving: boolean } | undefined;
+
+function publishInventory(scope: string, list: ProjectProfile[]) {
+  inventoryPublication = { scope };
+  profiles.value = list;
+}
 
 export async function loadProfiles() {
   const read = ++latestProfileRead;
   const { account, workspace, project } = mini.context ?? {};
   const scope = JSON.stringify([account, workspace, project]);
+  const inventoryAtRead = inventoryPublication;
   const choiceAtRead = latestDefaultChoice;
   const duringChoice = choiceAtRead?.scope === scope && choiceAtRead.saving;
   const [listRead, defaultRead] = await Promise.allSettled([
@@ -28,17 +35,24 @@ export async function loadProfiles() {
   if (read !== latestProfileRead || live?.account !== account || live?.workspace !== workspace || live?.project !== project) return false;
   // A read begun before a local choice, or while it was saving, can contain the old default.
   const keepLocalChoice = latestDefaultChoice?.scope === scope && (latestDefaultChoice !== choiceAtRead || duringChoice);
+  // A confirmed Add/Remove that settled after this read started owns the visible inventory.
+  const keepLocalInventory = inventoryPublication?.scope === scope && inventoryPublication !== inventoryAtRead;
   if (listRead.status === "rejected" || defaultRead.status === "rejected") {
     // A transient failure is not an empty list; keep the last verified choice only in its original context.
     if (loadedProfileScope !== scope) {
-      profiles.value = [];
+      if (inventoryPublication?.scope !== scope) {
+        inventoryPublication = undefined;
+        profiles.value = [];
+      }
       if (!keepLocalChoice) newTabIdentity.value = PERSONAL;
       loadedProfileScope = undefined;
     }
     return false;
   }
   loadedProfileScope = scope;
-  try { profiles.value = readProfiles(listRead.value); } catch { profiles.value = []; }
+  if (!keepLocalInventory) {
+    try { publishInventory(scope, readProfiles(listRead.value)); } catch { publishInventory(scope, []); }
+  }
   if (!keepLocalChoice) {
     const stored = defaultRead.value;
     const key = typeof stored === "string" && stored.startsWith("project-") ? stored.slice(8) : null;
@@ -73,7 +87,7 @@ function updateProfiles<T>(update: (list: ProjectProfile[]) => { list: ProjectPr
     const result = update(latest);
     if (result.list !== latest) await mini.kv.set(KV.profiles, result.list, workspace);
     assertCurrent();
-    profiles.value = result.list;
+    publishInventory(JSON.stringify([account, workspace, project]), result.list);
     return result.value;
   });
   profileWrites = next.catch(() => {});

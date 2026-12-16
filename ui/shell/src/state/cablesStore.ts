@@ -27,6 +27,7 @@ import { labCables } from "./labs";
 import { lockedPanes } from "./paneLocks";
 import { markCableUndone, recordSeam } from "./seamsSession";
 import { appById } from "./store";
+import { visibleInterval } from "./visibleInterval";
 import {
   BLOCK_POLL_MS, SCHEDULE_APP, SCHEDULE_POLL_MS, SETTLE_MS, addCrossing, cableLine, canPlug, cleanText, gate, markCrossing, nextEventOf, passed, PLUG_WORDS, previewOf, replyOutcome,
   type Cable, type CableEnd, type CableFrom, type Crossing, type OutputPort,
@@ -290,8 +291,8 @@ export async function pollBlocks(list: readonly Cable[] = liveCables.peek().filt
 
 // ---------------------------------------------------------------- wiring
 
-let pollTimer: ReturnType<typeof setInterval> | null = null;
-let blockTimer: ReturnType<typeof setInterval> | null = null;
+let pollTimer: (() => void) | null = null;
+let blockTimer: (() => void) | null = null;
 let stopEffects: (() => void) | null = null;
 
 /** Follow the lab, the layout and the panes on screen. Idempotent; called once at start. */
@@ -303,20 +304,20 @@ export function wireCables(): void {
     // Schedule is asked only while a live cable is plugged into it.
     effect(() => {
       const want = labCables.value && liveCables.value.some((c) => c.from.port === "next-event" && !c.paused);
-      if (want && !pollTimer) pollTimer = setInterval(() => void pollSchedule(), SCHEDULE_POLL_MS);
-      else if (!want && pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      if (want && !pollTimer) pollTimer = visibleInterval(() => void pollSchedule(), SCHEDULE_POLL_MS);
+      else if (!want && pollTimer) { pollTimer(); pollTimer = null; }
     }),
     // A followed paragraph is asked about only while a live cable follows it.
     effect(() => {
       const want = labCables.value && liveCables.value.some((c) => c.from.port === "block" && !c.paused);
-      if (want && !blockTimer) blockTimer = setInterval(() => void pollBlocks(), BLOCK_POLL_MS);
-      else if (!want && blockTimer) { clearInterval(blockTimer); blockTimer = null; }
+      if (want && !blockTimer) blockTimer = visibleInterval(() => void pollBlocks(), BLOCK_POLL_MS);
+      else if (!want && blockTimer) { blockTimer(); blockTimer = null; }
     }),
   ];
   stopEffects = () => {
     for (const s of stops) s();
-    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-    if (blockTimer) { clearInterval(blockTimer); blockTimer = null; }
+    pollTimer?.(); pollTimer = null;
+    blockTimer?.(); blockTimer = null;
   };
 }
 

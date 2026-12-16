@@ -1,7 +1,7 @@
 {
   "schema": "mini.app/v1",
   "id": "dev.mini.engine.chromium",
-  "name": "Chromium · developer preview (Chrome for Testing)",
+  "name": "Chromium · developer preview",
   "version": "0.2.0",
   "publisher": {
     "id": "mini",

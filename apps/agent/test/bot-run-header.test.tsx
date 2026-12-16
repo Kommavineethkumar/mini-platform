@@ -39,7 +39,7 @@ function stub() {
     ui: { setTitle() {}, island() {}, toast(t: string) { toasts.push(t); }, openView() {} },
     invoke: async () => ({ status: "ok", output: {} }),
   };
-  return { mini, data, toasts, announceContext: () => contextListeners.forEach(listener => listener()) };
+  return { mini, data, toasts, announceContext: () => contextListeners.forEach((listener) => { listener(); }) };
 }
 
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
@@ -54,6 +54,8 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
 const settle = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 
@@ -150,7 +152,7 @@ describe("Run Details individual Trace timing", () => {
     status: "ok", startedAt: at + 4_000, tokens: { inputTokens: 3, outputTokens: 2 } } as const;
   const row = (label: string) => {
     const found = [...root.querySelectorAll<HTMLElement>('.trace [role="row"]')].find((item) => item.querySelector(".lab")?.textContent?.includes(label));
-    if (!found) throw new Error("Missing Trace row: " + label);
+    if (!found) throw new Error(`Missing Trace row: ${label}`);
     return found;
   };
   const timeCell = (label: string) => row(label).querySelector(".num")?.textContent;
@@ -226,13 +228,13 @@ describe("Run Details Attempts", () => {
     }));
     const rows = attempts();
     expect(rows).toHaveLength(2);
-    expect(timing(rows[0]!)).toBe("fixture-primary · 2s");
-    expect(rows[0]!.textContent).toContain("Temporary error");
-    expect(rows[1]!.textContent).toContain("Fallback model");
-    expect(rows[1]!.textContent).not.toMatch(/\b(?:OK|Error|failed)\b/i);
+    expect(timing(must(rows[0]))).toBe("fixture-primary · 2s");
+    expect(must(rows[0]).textContent).toContain("Temporary error");
+    expect(must(rows[1]).textContent).toContain("Fallback model");
+    expect(must(rows[1]).textContent).not.toMatch(/\b(?:OK|Error|failed)\b/i);
     expect(tool).not.toHaveBeenCalled();
     expect(model).not.toHaveBeenCalled();
-    expect(timing(rows[1]!)).toBe("fixture-backup · No end recorded");
+    expect(timing(must(rows[1]))).toBe("fixture-backup · No end recorded");
   });
 
   it.each(["running", "done"] as const)("keeps the recorded or ongoing attempt's existing display in a %s run", async (status) => {
@@ -244,9 +246,9 @@ describe("Run Details Attempts", () => {
     }));
     const rows = attempts();
     expect(rows).toHaveLength(2);
-    expect(timing(rows[1]!)).toBe(status === "done" ? "fixture-backup · 5s" : "fixture-backup · going");
-    expect(rows[1]!.textContent).toContain("Fallback model");
-    expect(rows[1]!.textContent?.includes("OK")).toBe(status === "done");
+    expect(timing(must(rows[1]))).toBe(status === "done" ? "fixture-backup · 5s" : "fixture-backup · going");
+    expect(must(rows[1]).textContent).toContain("Fallback model");
+    expect(must(rows[1]).textContent?.includes("OK")).toBe(status === "done");
     expect(tool).not.toHaveBeenCalled();
     expect(model).not.toHaveBeenCalled();
   });
@@ -305,7 +307,7 @@ describe("the run page says who started the run", () => {
     await settle();
     expect(retryTrigger(), "a failed lookup must be distinct from a removed trigger").toBeDefined();
     expect(root.textContent).toContain("Could not read trigger details.");
-    const retry = retryTrigger()!;
+    const retry = must(retryTrigger());
     const outside = document.body.appendChild(document.createElement("button"));
     try {
       retry.focus();
@@ -329,6 +331,40 @@ describe("the run page says who started the run", () => {
     expect(writes).not.toHaveBeenCalled();
     expect(provider).not.toHaveBeenCalled();
   });
+
+  it.each(["unavailable bot", "wrong bot"] as const)(
+    "keeps the exact run trigger retry available after an %s lookup",
+    async kind => {
+      const { c, id, mini } = await setup();
+      const expected = await c.store.getConversation(id);
+      if (!expected) throw new Error("Missing exact test bot");
+      const other = {
+        ...expected, id: "other-bot",
+        botTriggers: expected.botTriggers?.map(trigger => ({ ...trigger, label: "Decoy trigger" })),
+      };
+      await c.store.saveRun(run("run_1", id, { origin: "worker", triggerSource: "trigger:trg_1" }));
+      const lookup = vi.spyOn(c.store, "getConversation")
+        .mockResolvedValueOnce(kind === "wrong bot" ? other : undefined)
+        .mockResolvedValueOnce(expected);
+      const stop = vi.spyOn(c, "requestStop");
+      const writes = vi.spyOn(mini.kv, "set");
+      const provider = vi.spyOn(mini, "capStream");
+      await act(() => render(<RunView c={c} runId="run_1" />, root));
+      await vi.waitFor(() => expect(lookup.mock.calls).toEqual([[id]]));
+      await settle();
+      expect(namedTrigger()).toBe("Started by a trigger");
+      expect(root.textContent).not.toContain("Decoy trigger");
+      expect(retryTrigger()).toBeDefined();
+      const retry = retryTrigger()!;
+      await act(async () => { retry.click(); retry.click(); });
+      await vi.waitFor(() => expect(namedTrigger()).toBe("Started by its schedule “Daily digest”"));
+      expect(retryTrigger()).toBeUndefined();
+      expect(lookup.mock.calls).toEqual([[id], [id]]);
+      expect(stop).not.toHaveBeenCalled();
+      expect(writes).not.toHaveBeenCalled();
+      expect(provider).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps a run's known trigger origin when the named trigger is truly missing", async () => {
     const { c, id } = await setup();
@@ -456,7 +492,7 @@ describe("Run Details Copy reply", () => {
     const label = status === "interrupted" ? "Copy saved reply" : "Copy reply";
     const copy = root.querySelector<HTMLButtonElement>(`button[title="${label}"]`);
     expect(copy?.getAttribute("aria-label")).toBe(label);
-    await act(() => copy!.click());
+    await act(() => must(copy).click());
     expect(writeText).toHaveBeenCalledExactlyOnceWith("Reply of received-reply.");
   });
 
@@ -467,10 +503,10 @@ describe("Run Details Copy reply", () => {
     writeText.mockReturnValueOnce(old.pending);
     try {
       await started(c, run("old-note", id));
-      await act(() => button()!.click());
+      await act(() => must(button()).click());
       expect(writeText).toHaveBeenCalledExactlyOnceWith("Reply of old-note.");
       await started(c, run("next-note", id));
-      await act(() => button()!.click());
+      await act(() => must(button()).click());
       await vi.waitFor(() => expect(button()?.getAttribute("aria-label")).toBe("Copied"));
       await act(old.refuse);
       expect(fallback).not.toHaveBeenCalled();
@@ -487,7 +523,7 @@ describe("Run Details Copy reply", () => {
     try {
       Object.assign(c.mini.context, { project: "original-project" });
       await started(c, original);
-      const previous = button()!;
+      const previous = must(button());
       await act(() => previous.click());
       expect(writeText).toHaveBeenCalledExactlyOnceWith("Reply of return-note.");
       await act(async () => {
@@ -505,7 +541,7 @@ describe("Run Details Copy reply", () => {
       expect(button()).toBeNull();
       await act(() => render(null, root));
       await started(c, original);
-      await act(() => button()!.click());
+      await act(() => must(button()).click());
       expect(writeText).toHaveBeenCalledTimes(2);
       await vi.waitFor(() => expect(button()?.getAttribute("aria-label")).toBe("Copied"));
     } finally { old.accept(); }
@@ -519,7 +555,7 @@ describe("Run Details Copy reply", () => {
     const original = run("revised-note", id);
     try {
       await started(c, original);
-      const previous = button()!;
+      const previous = must(button());
       await act(() => previous.click());
       expect(writeText).toHaveBeenCalledExactlyOnceWith("Reply of revised-note.");
       await act(async () => {
@@ -533,7 +569,7 @@ describe("Run Details Copy reply", () => {
         expect(button()).not.toBe(previous);
         expect(button()?.getAttribute("aria-label")).toBe("Copy reply");
       });
-      await act(() => button()!.click());
+      await act(() => must(button()).click());
       expect(writeText.mock.calls).toEqual([["Reply of revised-note."], ["Revised note text."]]);
     } finally { old.accept(); }
   });
@@ -543,7 +579,7 @@ describe("Run Details Copy reply", () => {
     const { writeText, copiedByCommand, fallback } = clipboard();
     writeText.mockRejectedValueOnce(new Error("Fixture clipboard refused"));
     await started(c, run("current-note", id));
-    await act(() => button()!.click());
+    await act(() => must(button()).click());
     expect(fallback).toHaveBeenCalledExactlyOnceWith("copy");
     expect(copiedByCommand).toEqual(["Reply of current-note."]);
     await vi.waitFor(() => expect(button()?.getAttribute("aria-label")).toBe("Copied"));
@@ -558,7 +594,7 @@ describe("Run Details Copy reply", () => {
     const restore = setStainClipSource(async () => "fixture-format-marker");
     try {
       await started(c, run("custom-note", id));
-      await act(() => button()!.click());
+      await act(() => must(button()).click());
       await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
       expect(fallback).toHaveBeenCalledTimes(1); // The pre-dispatch format attempt is still current.
       await act(() => render(null, root));
@@ -637,7 +673,8 @@ it("keeps one Agent recipe save with the run that started it", async () => {
   }
 });
 
-it.each([true, false])("announces a pending Run Details retry without saying the run is deleted (recovered: %s)", async recovered => {
+it.each([{ recovered: true, move: false }, { recovered: true, move: true }, { recovered: false, move: true }])(
+  "announces a pending Run Details retry without saying the run is deleted ($recovered, focus moves: $move)", async ({ recovered, move }) => {
   const { c, id, mini } = await setup();
   const fixture = run("run_retry", id, { title: "Recovered Agent run" });
   let finish!: () => void;
@@ -651,26 +688,32 @@ it.each([true, false])("announces a pending Run Details retry without saying the
   const resume = vi.spyOn(c, "resumeInterrupted");
   const stop = vi.spyOn(c, "requestStop");
   const tool = vi.spyOn(mini, "invoke"), model = vi.spyOn(mini, "capStream");
+  const outside = document.body.appendChild(document.createElement("button"));
   try {
     await act(() => render(<RunView c={c} runId={fixture.id} />, root));
     await vi.waitFor(() => expect(root.textContent).toContain("Could not read this run"));
     expect(root.textContent).not.toContain("This run is gone");
     const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry run details");
     if (!retry) throw new Error("Missing read-only Retry");
-    await act(() => { retry.click(); retry.click(); });
+    const region = retry.parentElement;
+    await act(() => { retry.focus(); retry.click(); retry.click(); });
+    expect(document.activeElement).toBe(region);
     expect(get.mock.calls).toEqual([[fixture.id], [fixture.id]]);
     expect(root.querySelector('[role="status"]')?.textContent ?? "").toBe("Checking saved run details…");
     expect(root.textContent).not.toContain("Could not read this run");
     expect(retry.disabled).toBe(true);
     expect(retry.getAttribute("aria-busy")).toBe("true");
+    if (move) outside.focus();
     await act(async () => { finish(); await held; });
 
     if (recovered) {
       await vi.waitFor(() => expect(root.textContent).toContain(fixture.title));
       expect(retry.isConnected).toBe(false);
+      expect(document.activeElement).toBe(move ? outside : root.querySelector("h1"));
     } else {
       await vi.waitFor(() => expect(root.textContent).toContain("Could not read this run"));
       expect(retry.disabled).toBe(false);
+      expect(document.activeElement).toBe(outside);
     }
     expect(get.mock.calls).toEqual([[fixture.id], [fixture.id]]);
     expect(resume).not.toHaveBeenCalled();
@@ -680,7 +723,8 @@ it.each([true, false])("announces a pending Run Details retry without saying the
     await act(() => render(<RunView c={c} runId="really-missing" />, root));
     await vi.waitFor(() => expect(root.textContent).toContain("This run is gone"));
     expect(root.textContent).not.toContain("Could not read this run");
-  } finally {
+  } finally { outside.remove();
+    if (move) outside.focus();
     await act(async () => { finish(); await held; });
   }
 });
@@ -744,7 +788,7 @@ it.each(["network_error", "forbidden"] as const)("qualifies earlier Activity evi
   }
   expect(root.textContent).toContain("Earlier confirmed activity");
   expect(root.textContent).toContain("Showing the last confirmed activity.");
-  await act(async () => { const retryButton = retry()!; retryButton.click(); retryButton.click(); });
+  await act(async () => { const retryButton = must(retry()); retryButton.click(); retryButton.click(); });
   await vi.waitFor(() => expect(root.textContent).toContain("Latest confirmed activity"));
   expect(root.textContent).not.toContain("Earlier confirmed activity");
   expect(root.textContent).not.toContain("Unrelated activity");
@@ -799,7 +843,7 @@ it.each([
   const save = vi.spyOn(c.store, "saveRun");
   const model = vi.spyOn(c.mini, "capStream");
   const invoke = vi.spyOn(c.mini, "invoke");
-  await act(async () => recoveryButton(choice)!.click());
+  await act(async () => must(recoveryButton(choice)).click());
   await vi.waitFor(() => expect(c.state.error).toContain("Synthetic recovery preflight read unavailable"));
   await vi.waitFor(() => expect(recoveryButton(choice)?.disabled).toBe(false));
   expect(root.querySelector('[role="alert"]')?.textContent ?? "").toContain(message);
@@ -821,7 +865,7 @@ it("does not show an unconfirmed interrupted recovery from a replaced run", asyn
   const pending = new Promise<"unconfirmed">(resolve => { finish = resolve; });
   const resume = vi.spyOn(c, "resumeInterrupted").mockReturnValue(pending);
   await started(c, old);
-  await act(() => recoveryButton("Resume")!.click());
+  await act(() => must(recoveryButton("Resume")).click());
   await act(() => render(<RunView c={c} runId={next.id} />, root));
   await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe(next.title));
   await act(async () => { finish("unconfirmed"); await pending; });
@@ -836,7 +880,7 @@ it("does not treat an unrelated chat error as an unconfirmed interrupted recover
   const discard = vi.spyOn(c, "discardInterrupted").mockResolvedValue();
   await started(c, r);
   await act(() => c.set({ error: "Unrelated synthetic chat error" }));
-  await act(async () => recoveryButton("Discard")!.click());
+  await act(async () => must(recoveryButton("Discard")).click());
   expect(root.textContent).not.toContain("Could not confirm that this run was discarded.");
   expect(root.textContent).not.toContain("Unrelated synthetic chat error");
   expect(discard).toHaveBeenCalledExactlyOnceWith(r.id);
@@ -849,8 +893,8 @@ it.each(["account", "project"] as const)("does not dispatch an old recovery cont
   const resume = vi.spyOn(c, "resumeInterrupted").mockResolvedValue();
   const discard = vi.spyOn(c, "discardInterrupted").mockResolvedValue();
   await started(c, r);
-  const oldResume = recoveryButton("Resume")!;
-  const oldDiscard = recoveryButton("Discard")!;
+  const oldResume = must(recoveryButton("Resume"));
+  const oldDiscard = must(recoveryButton("Discard"));
   expect(oldResume).toBeDefined();
   expect(oldDiscard).toBeDefined();
   await act(async () => {
@@ -870,8 +914,8 @@ it("keeps an interrupted recovery view retired when the same project is restored
   const resume = vi.spyOn(c, "resumeInterrupted").mockResolvedValue();
   const discard = vi.spyOn(c, "discardInterrupted").mockResolvedValue();
   await started(c, r);
-  const oldResume = recoveryButton("Resume")!;
-  const oldDiscard = recoveryButton("Discard")!;
+  const oldResume = must(recoveryButton("Resume"));
+  const oldDiscard = must(recoveryButton("Discard"));
   await act(async () => {
     Object.assign(c.mini.context, { project: "other-project" });
     announceContext();
@@ -885,7 +929,7 @@ it("keeps an interrupted recovery view retired when the same project is restored
   expect(recoveryButton("Discard")).toBeUndefined();
   await act(() => render(null, root));
   await started(c, r);
-  await act(async () => { recoveryButton("Discard")!.click(); });
+  await act(async () => { must(recoveryButton("Discard")).click(); });
   expect(discard).toHaveBeenCalledExactlyOnceWith(r.id);
 });
 
@@ -895,8 +939,8 @@ it("does not dispatch an old recovery control when the same run is no longer int
   const resume = vi.spyOn(c, "resumeInterrupted").mockResolvedValue();
   const discard = vi.spyOn(c, "discardInterrupted").mockResolvedValue();
   await started(c, r);
-  const oldResume = recoveryButton("Resume")!;
-  const oldDiscard = recoveryButton("Discard")!;
+  const oldResume = must(recoveryButton("Resume"));
+  const oldDiscard = must(recoveryButton("Discard"));
   await act(async () => {
     c.set({ runs: { ...c.state.runs, [r.id]: { ...r, status: "done" } } });
     oldResume.click(); oldDiscard.click();

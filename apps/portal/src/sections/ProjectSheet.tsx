@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, DateField, Dialog, Field, IconButton, KV, Pill, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
-import { Async, EmptyState, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
+import { Async, EmptyState, MoreMenu, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import {
   HEALTH, HEALTH_FROM_LABEL, HEALTH_KIND, HEALTH_LABEL, PROJECT_STATUSES, STATUS_KIND, STATUS_LABEL, canDeleteUpdate, canEditProject, canPostUpdate, dueText,
@@ -51,8 +51,10 @@ function ProjectView({ row, tasks, today, initialTab, onClose, onChanged }: Proj
   return (
     <Sheet title={row.name} sub={`${row.kind === "workspace" ? "Workspace board" : row.workspaceName} · ${row.roleLabel}`} width={520} onClose={onClose}
       footer={<>
-        {canEditProject(row) && <Button icon="edit" onClick={() => setEditing(true)}>Edit project</Button>}
-        {canEditProject(row) && <Button icon="download" onClick={() => setExporting(true)}>Export</Button>}
+        <MoreMenu label={`More for ${row.name}`} up items={[
+          ...(canEditProject(row) ? [{ label: "Edit project", icon: "edit", onClick: () => setEditing(true) }, { label: "Export…", icon: "download", onClick: () => setExporting(true) }] : []),
+          ...(isProject && row.manages ? [{ label: "Who has access", icon: "user", onClick: () => setTab("access") }] : []),
+        ]} />
         <span style={{ flex: 1 }} />
         <Button onClick={onClose}>Close</Button>
         <Button kind="primary" icon="kanban" onClick={() => openBoard(s, row)}>Open board</Button>
@@ -64,7 +66,7 @@ function ProjectView({ row, tasks, today, initialTab, onClose, onChanged }: Proj
         </>}
         {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
       </div>
-      {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, ...(row.manages ? [{ value: "access" as const, label: "Access" }] : [])]} />}
+      {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, ...(visibleTab === "access" ? [{ value: "access" as const, label: "Access" }] : [])]} />}
       {!isProject || visibleTab === "overview" ? <Overview row={row} tasks={tasks} today={today} />
         : visibleTab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} />
         : visibleTab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />
@@ -248,6 +250,8 @@ function useProjectConfirmationScope() {
 function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promise<void> }) {
   const s = useSession();
   const res = useResource(() => api.projectUpdates(row.projectId!), [row.projectId], false, ["tasks", "tree"]);
+  // A previous empty result does not confirm there are still no check-ins after a teammate update.
+  const visible = res.data?.length === 0 && (res.loading || res.error) ? { ...res, data: undefined } : res;
   const [writing, setWriting] = useState(false);
   const signal = useProjectConfirmationScope();
   const may = canPostUpdate(row, s.role);
@@ -265,7 +269,7 @@ function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promis
         <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>A short status from the team: what moved, what is next, what is in the way.</span>
         {may && <Button kind="primary" icon="plus" size="sm" onClick={() => setWriting(true)}>Post check-in</Button>}
       </div>
-      <Async res={res} rows={3} isEmpty={(d) => d.length === 0}
+      <Async res={visible} rows={3} isEmpty={(d) => d.length === 0}
         empty={<EmptyState icon="flag" title="No check-ins yet" sub="The latest check-in sets the project's health unless a manager set it directly." action={may ? <Button kind="primary" onClick={() => setWriting(true)}>Post the first check-in</Button> : undefined} />}>
         {(list) => (
           <ul class="portal-list" aria-label={`Check-ins for ${row.name}`}>
@@ -472,8 +476,10 @@ function Milestones({ row, today, onChanged }: { row: ProjectRow; today: string;
                   {may && (
                     <span style={{ display: "inline-flex", gap: "var(--sp-1)", flex: "none" }}>
                       <Button size="sm" disabled={busy} onClick={() => toggle(m)}>{m.status === "closed" ? "Reopen" : "Close"}</Button>
-                      <IconButton icon="edit" label={`Edit ${m.title}`} onClick={() => setEditing({ m })} />
-                      <IconButton icon="trash" label={`Delete ${m.title}`} onClick={() => void remove(m)} />
+                      <MoreMenu label={`More for ${m.title}`} items={[
+                        { label: "Edit", icon: "edit", onClick: () => setEditing({ m }) },
+                        { label: "Delete", icon: "trash", danger: true, sep: true, onClick: () => void remove(m) },
+                      ]} />
                     </span>
                   )}
                 </li>

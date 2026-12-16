@@ -8,6 +8,11 @@ import type { MeWorkspace, Milestone, Project } from "./types";
 
 import { Roadmap } from "./sections/Roadmap";
 
+const must = <T>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 const { loadMilestones } = vi.hoisted(() => ({ loadMilestones: vi.fn() }));
 vi.mock("./portal", async original => ({ ...await original<typeof import("./portal")>(), milestones: loadMilestones }));
 
@@ -30,16 +35,16 @@ describe("buildRoadmap", () => {
     expect(r.unplaced.map((x) => x.key)).toEqual(["p_c"]);
   });
   it("sorts marks by day and keeps undated open milestones aside", () => {
-    const a = r.lanes[0]!;
+    const a = must(r.lanes[0], "a");
     expect(a.marks.map((m) => m.id)).toEqual(["m0", "m1", "target:p_a"]);
     expect(a.undated.map((m) => m.id)).toEqual(["mx"]);
     expect(a.tone).toBe("warn");
   });
   it("marks overdue milestones and a passed target date with open work", () => {
-    const a = r.lanes[0]!;
+    const a = must(r.lanes[0], "a");
     expect(a.marks.find((m) => m.id === "m0")).toMatchObject({ overdue: true, tone: "danger", pct: 25 });
     expect(a.marks.find((m) => m.id === "m1")).toMatchObject({ overdue: false, tone: "progress" });
-    const b = r.lanes[1]!;
+    const b = must(r.lanes[1], "b");
     expect(b.marks.find((m) => m.kind === "target")).toMatchObject({ overdue: true, tone: "danger" });
     expect(b.marks.find((m) => m.id === "m2")).toMatchObject({ closed: true, overdue: false, tone: "ok" });
   });
@@ -91,7 +96,7 @@ it("does not call a roadmap empty while milestone reads failed", async () => {
     await vi.waitFor(() => expect(root.textContent).toContain("Could not load every project’s milestones"));
     expect(root.textContent).not.toContain("No project here has a target date");
     expect(root.textContent).not.toContain("Not on the roadmap yet");
-    const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry milestones")!;
+    const retry = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry milestones"), "retry");
     await act(() => retry.click());
     await vi.waitFor(() => expect(root.querySelector('[aria-label*="RESTORED"]')).not.toBeNull());
     expect(root.textContent).not.toContain("Could not load every project’s milestones");
@@ -102,23 +107,73 @@ it("does not call a roadmap empty while milestone reads failed", async () => {
   }
 });
 
-it("still loads later project milestones when the first batch has mixed read failures", async () => {
+it("starts one Roadmap milestone scan on rapid Retry and shows the pending check", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const shown = rows.filter(row => row.key === "p_b" || row.key === "p_c");
+  let recovering = false;
+  let finish!: (value: Milestone[]) => void;
+  const held = new Promise<Milestone[]>(resolve => { finish = resolve; });
+  loadMilestones.mockReset().mockImplementation(async id => {
+    if (id === "p_b") return miles.get(id);
+    if (id === "p_c" && recovering) return held;
+    throw new Error("One project’s milestones are temporarily unavailable");
+  });
+  try {
+    await act(() => render(h(Roadmap, { rows: shown, today: TODAY, onOpen: vi.fn() }), root));
+    const retry = await vi.waitFor(() => {
+      const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry milestones");
+      expect(found).toBeDefined();
+      return found!;
+    });
+    expect(root.querySelector('[aria-label*="M2"]')).not.toBeNull();
+    const initial = loadMilestones.mock.calls.length;
+    recovering = true;
+    await act(() => { retry.click(); retry.click(); });
+    expect(loadMilestones.mock.calls.slice(initial), "One deliberate retry runs a single milestone scan").toEqual([["p_b"], ["p_c"]]);
+    expect(retry.disabled).toBe(true);
+    expect(retry.textContent).toContain("Checking milestones");
+    expect(root.querySelector('[aria-label*="M2"]')).not.toBeNull();
+    await act(async () => { finish([ms("current fixture", "2026-12-01")]); await held; });
+    await vi.waitFor(() => expect(root.querySelector('[aria-label*="CURRENT FIXTURE"]')).not.toBeNull());
+    expect(root.textContent).not.toContain("Could not load every project’s milestones");
+    expect(loadMilestones.mock.calls.slice(initial)).toEqual([["p_b"], ["p_c"]]);
+  } finally {
+    finish([]);
+    await act(() => render(null, root));
+    root.remove();
+    loadMilestones.mockReset();
+  }
+});
+
+it.each([false, true])("still loads later visible milestones after first-batch failures (all 404: %s)", async allMissing => {
   const root = document.body.appendChild(document.createElement("div"));
   const workspaces = [{ ...tree[0], projects: Array.from({ length: 7 }, (_, n) => ({
     id: `acct/p_${n}`, name: `Project ${n}`, role: "member" as const,
   })) }];
   const all = rollupProjects({ workspaces, tasks: [], meId: "u", today: TODAY, orgAdmin: true });
+  const onOpen = vi.fn();
+  let active = 0, maxActive = 0;
   loadMilestones.mockReset().mockImplementation(async (id: string) => {
+    maxActive = Math.max(maxActive, ++active);
+    await Promise.resolve();
+    active--;
     if (id === "p_6") return [ms("served later", "2026-12-01")];
-    if (id === "p_0") throw { code: "not_found", status: 404, message: "No such route" };
+    if (id === "p_0" || allMissing) throw { code: "not_found", status: 404, message: "Project not found" };
     throw { code: "unavailable", status: 503, message: "Temporarily unavailable" };
   });
   try {
-    await act(() => render(h(Roadmap, { rows: all, today: TODAY, onOpen: vi.fn() }), root));
+    await act(() => render(h(Roadmap, { rows: all, today: TODAY, onOpen }), root));
     await vi.waitFor(() => expect(root.textContent).toContain("Could not load every project’s milestones"));
-    expect(loadMilestones).toHaveBeenCalledWith("p_6");
+    expect(loadMilestones.mock.calls, "Project-local 404s must not skip later visible milestones")
+      .toEqual(Array.from({ length: 7 }, (_, n) => [`p_${n}`]));
+    expect(maxActive).toBe(6);
     expect(root.textContent).toContain("Project 6");
-    expect(root.querySelector('[aria-label*="SERVED LATER"]')).not.toBeNull();
+    expect(root.textContent).not.toContain("Not on the roadmap yet");
+    expect(root.textContent).not.toContain("No project here has a target date");
+    const mark = root.querySelector<HTMLButtonElement>('[aria-label*="SERVED LATER"]');
+    expect(mark).not.toBeNull();
+    await act(() => mark?.click());
+    expect(onOpen.mock.calls).toEqual([["p_6", "milestones"]]);
   } finally {
     await act(() => render(null, root));
     root.remove();
@@ -229,7 +284,7 @@ it("keeps one logical Roadmap tab stop when dates are re-ordered", async () => {
     const next = mark("Alpha: milestone M1");
     expect(document.activeElement).toBe(next);
     expect(next.tabIndex).toBe(0);
-    const label = root.querySelector<HTMLButtonElement>('button[aria-label$="Open details"]')!;
+    const label = must(root.querySelector<HTMLButtonElement>('button[aria-label$="Open details"]'), "label");
     await act(() => { label.focus(); label.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); });
     expect(document.activeElement).toBe(label);
   } finally {

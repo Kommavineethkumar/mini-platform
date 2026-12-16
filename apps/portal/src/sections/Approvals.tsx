@@ -12,6 +12,7 @@ import { WorkspaceAccessRequests } from "./WorkspaceAccessRequests";
 import type { AgentRequest, Device } from "../types";
 import { defaultKind, jointToDecide, reasonError, pendingDevices, totalWaiting, waitingLine, type QueueCounts, type QueueKind } from "../approvalsQueue";
 import { DeviceRows, JointRows, ListingDecision, ListingRows, ProjectAccessRows, QueueChips } from "./ApprovalsQueue";
+import { Fold } from "../fold";
 import { PORTAL_DECISION, PORTAL_OFFER_LABEL, decidedWords, noLineSentence, portalCard, type PortalOffer } from "../approvalCard";
 
 type DecisionCheck = {
@@ -72,6 +73,8 @@ export function Approvals() {
   const projectList = projectRows ?? [];
   const counts: QueueCounts = { listings: listingList.length, agent: waiting.length, devices: deviceList.length, joint: jointList.length, project: projectList.length };
   const kind = picked ?? defaultKind(counts, false);
+  const kindsWaiting = Object.values(counts).filter((n) => n > 0).length;
+  const filtered = picked !== null || tab !== "waiting";
   const curListing = listingList.find((l) => l.id === listingSel) ?? listingList[0];
   const activeListing = useRef<typeof curListing>();
   activeListing.current = kind === "listings" ? curListing : undefined;
@@ -95,9 +98,15 @@ export function Approvals() {
             <PageHead title="Approvals" count={projectRows ? totalWaiting(counts) : undefined} />
             <p class="muted pt-queue-count">{projectRows ? waitingLine(counts)
               : `${totalWaiting(counts)} shown in other categories. Project access not yet checked.`}</p>
-            <QueueChips counts={counts} kind={kind} onPick={pickQueue} projectCountKnown={!!projectRows} />
           </div>
-          {kind === "agent" && <Segmented label="Queue" value={tab} onChange={(t) => { setTab(t); setSel(""); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />}
+          {/* The kind chips and Waiting/Decided only matter when more than one kind waits or a filter is set; otherwise the
+              queue already shows the one kind with something in it, and the filters stay folded (still in the page). */}
+          <Fold id="approvals-filters" title="Filters" autoOpen={filtered || kindsWaiting > 1}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+              <QueueChips counts={counts} kind={kind} onPick={pickQueue} projectCountKnown={!!projectRows} />
+              {kind === "agent" && <Segmented label="Queue" value={tab} onChange={(t) => { setTab(t); setSel(""); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />}
+            </div>
+          </Fold>
         </div>
         {kind === "agent" ? (
         <Async res={res} rows={4} isEmpty={() => list.length === 0} empty={<EmptyState icon={tab === "waiting" ? "check" : "history"} title={tab === "waiting" ? "Nothing waiting" : "Nothing decided yet"} sub={tab === "waiting" ? "Requests your policies route to admins appear here." : "Decisions you and other approvers make appear here."} />}>

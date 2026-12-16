@@ -3,7 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
-import { setAccount } from "./portal";
+import { clearPortalGetCache, setAccount } from "./portal";
 import { MyAiSpend } from "./sections/MyAiSpend";
 
 const world = vi.hoisted(() => ({ reply: null as unknown, fail: false, calls: [] as string[] }));
@@ -47,6 +47,8 @@ it("shows nothing when the gateway is off or cannot be read", async () => {
   render(null, root);
   world.fail = true;
   world.calls = [];
+  // The second mount must fetch again, not reuse the first reply.
+  clearPortalGetCache();
   await show();
   expect(world.calls).toEqual(["GET /orgs/org/gateway"]);
   expect(root.textContent).toBe("");

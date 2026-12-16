@@ -9,6 +9,72 @@ import { BranchCompare } from "../src/ui/BranchCompare";
 import type { Controller } from "../src/ui/controller";
 import { compareChoices, loadBranchCompare, type BranchCompare as Comparison, type CompareChoice } from "../src/ui/run/compare";
 
+it("never substitutes a same-titled fork when the selected comparison disappears", async () => {
+  const root = document.createElement("div");
+  const conv = { id: "conv", activeBranchId: "original" } as Conversation;
+  // The production Chat pane recomputes these choices whenever its saved chats change.
+  const exact = { id: "one", title: "Research fork", forkOf: { conversationId: "conv", title: "Original" } };
+  const decoy = { ...exact, id: "two" };
+  const result = (key: string) => ({
+    key,
+    left: { label: "Original", items: [] },
+    right: { label: key === "chat:one" ? "Exact saved thread" : "Other saved thread", items: [] },
+    split: { left: [], right: [], shared: 0 },
+    runs: {},
+  } satisfies Comparison);
+  let finish!: (data: Comparison) => void;
+  const held = new Promise<Comparison>(resolve => { finish = resolve; });
+  const loadBranchCompare = vi.fn((key: string) => key === "chat:one" ? held : Promise.resolve(result(key)));
+  const c = { loadBranchCompare } as unknown as Controller;
+  const draw = (forks: Array<typeof exact>) => act(() => render(<BranchCompare c={c} conv={conv}
+    choices={compareChoices(conv, forks)} initial="chat:one" onBack={() => {}} />, root));
+  try {
+    await draw([exact, decoy]);
+    expect(loadBranchCompare.mock.calls).toEqual([["chat:one"]]);
+    await draw([decoy]);
+    expect(loadBranchCompare.mock.calls).toEqual([["chat:one"]]);
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("The selected branch or fork is no longer available");
+    await act(() => { finish(result("chat:one")); });
+    expect(root.querySelector('[aria-label="Exact saved thread"], [aria-label="Other saved thread"]')).toBeNull();
+    const select = root.querySelector<HTMLSelectElement>('select[aria-label="Compare with"]');
+    if (!select) throw new Error("No way to choose the remaining fork");
+    await act(() => { select.value = "chat:two"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(() => expect(root.querySelector('[aria-label="Other saved thread"]')).not.toBeNull());
+    expect(loadBranchCompare.mock.calls).toEqual([["chat:one"], ["chat:two"]]);
+  } finally {
+    finish(result("chat:one"));
+    await act(() => render(null, root));
+  }
+});
+
+it("rechecks the exact same fork when the current transcript advances, ignoring an older read", async () => {
+  const root = document.createElement("div");
+  const before = { id: "conv", activeBranchId: "original", items: [] } as unknown as Conversation;
+  const added = { kind: "user", id: "new", text: "New saved message", at: 1 } as const;
+  const after = { ...before, items: [added] };
+  const choices: CompareChoice[] = [{ key: "fork", label: "Exact fork", detail: "Selected fork" }];
+  const result = (conv: Conversation, label: string) => ({
+    key: "fork", left: { label, items: conv.items }, right: { label: "Exact fork", items: [] },
+    split: { left: conv.items, right: [], shared: 0 }, runs: {},
+  } satisfies Comparison);
+  let finish!: (data: Comparison) => void;
+  const first = new Promise<Comparison>(resolve => { finish = resolve; });
+  const load = vi.fn().mockReturnValueOnce(first).mockResolvedValueOnce(result(after, "Current saved thread"));
+  const c = { loadBranchCompare: load } as unknown as Controller;
+  const draw = (conv: Conversation) => act(() => render(<BranchCompare c={c} conv={conv} choices={choices} initial="fork" onBack={() => {}} />, root));
+  try {
+    await draw(before);
+    expect(load.mock.calls).toEqual([["fork"]]);
+    await draw(after);
+    expect(load.mock.calls).toEqual([["fork"], ["fork"]]);
+    await vi.waitFor(() => expect(root.textContent).toContain(added.text));
+    await act(async () => { finish(result(before, "Earlier saved thread")); await first; });
+    expect(root.textContent).not.toContain("Earlier saved thread");
+    expect(root.textContent).toContain(added.text);
+    expect(root.textContent).toContain("Exact fork");
+  } finally { finish(result(before, "Earlier saved thread")); await act(() => render(null, root)); }
+});
+
 it("can retry reading the same selected comparison after a transient failure", async () => {
   const root = document.createElement("div");
   const choices: CompareChoice[] = [{ key: "fork", label: "Selected fork", detail: "Forked from this chat" }, { key: "other", label: "Other fork", detail: "Forked from this chat" }];
@@ -59,7 +125,7 @@ it.each([
   try {
     await act(() => { render(<BranchCompare c={c} conv={conv} choices={choices} initial="fork" onBack={() => {}} />, root); });
     await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).not.toBeNull());
-    const title = root.querySelector<HTMLElement>(".ag-compare-head b");
+    const title = root.querySelector<HTMLElement>(".ag-compare-head h2");
     const retry = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === button);
     if (!title || !retry) throw new Error("Missing the comparison title or retry button");
     const initialFocus = focusRetry ? retry : outside;

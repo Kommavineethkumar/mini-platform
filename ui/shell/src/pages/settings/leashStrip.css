@@ -3,7 +3,7 @@
 .ls-strip { display: flex; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-3); container-type: inline-size; }
 .ls-head { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .ls-item { border-radius: var(--c-card-r, var(--r-lg)); }
-.ls-item:focus-visible { outline: var(--bw-md) solid var(--sys-accent); outline-offset: var(--sp-05); }
+.ls-item:focus-visible { outline: var(--bw-md) solid var(--focus-ring); outline-offset: var(--sp-05); }
 .ls-err { font-size: var(--fs-sm); color: var(--danger-ink); }
 /* On the Requests page: above the request, as wide as its detail; nothing shows while there is no proposal and nothing said. */
 .ls-requests { max-width: 860px; }

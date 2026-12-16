@@ -9,10 +9,13 @@
 // through the parts `note`, `note-badge` and `note-button` (state/packStyle.ts). Placement reads what the frame drew: the room above
 // the pane's `.pbody`, measured again when the frame changes or the body resizes. Under Poster the card wears its app's colour pair,
 // read from the pair number the frame put on the pane's band.
+//
+// A series of notes also has a small close button, so a pointer can put the rest away early as Escape does; Got it and close
+// both mark every note of the series as seen. Next keeps focus from note to note, so a hidden status line says each new note.
 import { computed, effect, signal } from "@preact/signals";
 import type { MiniEvent } from "@mini/types";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Portal, useOverlayHold, useOverlayReady } from "@mini/kit";
+import { IconButton, Portal, useOverlayHold, useOverlayReady } from "@mini/kit";
 import { BUILDER_LAB_APP, labById, labOn, readLab } from "../state/labs";
 import { appById, dragging, eventTaps, focused, isRuntimeWindow, layout, paletteOpen } from "../state/store";
 import { packFrame } from "../state/themePack";
@@ -171,6 +174,7 @@ function FirstLookCard({ show, paneId }: { show: FirstLookShow; paneId: string }
       <div class="flk-top">
         <span id={`${ids}-t`} class="flk-title">{step.title}</span>
         {show.badge && <span class="flk-badge">{show.badge}</span>}
+        {!last && <IconButton icon="x" label="Close notes" size={12} onClick={close} />}
       </div>
       <p id={`${ids}-b`} class="flk-body">{step.body}</p>
       <div class="flk-foot">
@@ -179,6 +183,7 @@ function FirstLookCard({ show, paneId }: { show: FirstLookShow; paneId: string }
         {/* The focus ring is drawn on this holder in the card's own text colour, so it shows on whatever the theme paints the card. */}
         <span class="flk-act"><button ref={primary} type="button" class="flk-btn" onClick={() => (last ? close() : setAt(i + 1))}>{last ? "Got it" : "Next"}</button></span>
       </div>
+      <span class="sr-only" role="status">{i > 0 ? `Note ${count}. ${step.title}. ${step.body}` : ""}</span>
     </div>
   );
 }

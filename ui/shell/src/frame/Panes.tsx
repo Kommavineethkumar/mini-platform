@@ -13,14 +13,14 @@ import "./sayland.css";
 import { sayGlow } from "../state/saylandStore";
 import { signal } from "@preact/signals";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { planeEligible, trackPlane } from "./agentPlane";
-import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, longTip, textPx } from "@mini/kit";
+import { type PlaneDragPhase, planeEligible, trackPlane } from "./agentPlane";
+import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, longTip } from "@mini/kit";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { createArrangeOps, type ArrangeAction } from "../state/arrange";
 import { pushLayout } from "../state/layoutHistory";
 import {
-  CORE, DEFAULT_DOCK, MIN_DOCK, MIN_PANE, PANE_GAP, applyWidths, clampDock, columnDetents, columnSlots, columns, columnsFit, pixelTracks, shownColumn, detentPositions, dockOf, magnetizePoints, parseDrop, resetWidths, resizePair,
+  CORE, DEFAULT_DOCK, MIN_DOCK, MIN_PANE, PANE_GAP, SIDE_COLUMN_W, applyWidths, clampDock, columnDetents, columnSlots, columns, columnsFit, pixelTracks, shownColumn, detentPositions, dockOf, magnetizePoints, parseDrop, resetWidths, resizePair,
   setDockHeight, weights, type DetentPoint, type DetentState, type ItemSlot, type Mode, type ShellLayout, type ViewItem,
 } from "../state/layout";
 import {
@@ -59,7 +59,7 @@ import { CableLayer } from "./CableLayer";
 import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint } from "./sidebar/dnd";
 import { CorePage } from "./CorePage";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
-import { ViewActions } from "./ViewActions";
+import { MENU_W as PANE_MENU_W, PaneMenu, ViewActions } from "./ViewActions";
 import { PaneLeash } from "./PaneLeash";
 import { ForkPaneNote, ForkSlotNote } from "./ForkBranch";
 import { DeskHour } from "./DeskHour";
@@ -193,7 +193,7 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl" title={longTip(t.title)}>{t.title}</span></>}
       {sub && <span class="sub" title={longTip(sub)}>{sub}</span>}
       <PaneEnvTag compact={compact} />
-      {word && <span style={{ fontSize: textPx(11.5), color: state?.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{word}</span>}
+      {word && <span class="ph-state" data-kind={state?.kind}>{word}</span>}
       {ask && <span class="ph-ask" role="img" aria-label={ask} title={ask}><span class="ph-ask-dot"><Icon name="shield" size={11} /></span>{!compact && <span class="ph-ask-t">{ask}</span>}</span>}
       {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><ViewActions item={item} /></>}
     </div>
@@ -235,6 +235,64 @@ function runSettle(el: HTMLElement, id: string) {
   setTimeout(done, 400);
 }
 
+/** A view being moved by the pointer: `move` with each point (window coordinates), `finish` once on release or cancel. */
+interface PaneMove { move(x: number, y: number): void; finish(at: { x: number; y: number } | null, cancel: boolean): void }
+
+/**
+ * The move itself, with no pointer source: the pane (`el`) lifts once the point has travelled 5px from (`sx`, `sy`) and follows
+ * it; a drop zone moves it, leaving the window tears it off, a cancel puts it back. `startPaneMove` feeds it from a shell handle;
+ * the Agent side column feeds it from its own header row, relayed by its frame (`relayPaneMove`).
+ */
+function beginPaneMove(item: ViewItem, el: HTMLElement, sx: number, sy: number): PaneMove {
+  focusView(item.id);
+  let active = false, done = false;
+  const tilt = reducedMotion() ? "" : " rotate(-2deg) scale(1.02)";
+  const isOutside = (x: number, y: number) => x <= 0 || y <= 0 || x >= window.innerWidth - 1 || y >= window.innerHeight - 1;
+  return {
+    move(x, y) {
+      if (done) return;
+      const dx = x - sx, dy = y - sy;
+      if (!active) {
+        if (Math.hypot(dx, dy) < 5) return;
+        active = true;
+        dragging.value = item.id;
+        el.classList.add("lifting");
+      }
+      el.style.transform = `translate(${dx}px,${dy}px)${tilt}`;
+      const hit = document.elementsFromPoint?.(x, y).find((n) => (n as HTMLElement).dataset?.drop) as HTMLElement | undefined;
+      const key = hit?.dataset.drop ?? (isOutside(x, y) ? "tear" : null);
+      dropHover.value = key;
+      paperHot.value = paperDropRoom(key);
+      tearChip.value = key === "tear" ? { x: Math.max(64, Math.min(window.innerWidth - 64, x)), y: Math.max(18, Math.min(window.innerHeight - 18, y)) } : null;
+    },
+    finish(at, cancel) {
+      if (done) return;
+      done = true;
+      if (!active) return;
+      // Passing paper (labs.paper): let go on another Room's row opens "Pass this pane…" with that Room picked; the pane stays put.
+      const passTo = cancel ? null : paperDropRoom(dropHover.value);
+      const drop = cancel || passTo ? null : parseDrop(dropHover.value) ?? (at && isOutside(at.x, at.y) ? { kind: "tear" as const } : null);
+      const vis = el.getBoundingClientRect();
+      settleInfo = { id: item.id, x: vis.left, y: vis.top };
+      el.classList.remove("lifting");
+      el.style.transform = "";
+      dragging.value = null;
+      dropHover.value = null;
+      paperHot.value = null;
+      tearChip.value = null;
+      if (drop) {
+        if (drop.kind === "insert") insertItem(item.id, drop.index);
+        else if (drop.kind === "swap") moveItem(item.id, { slot: "pane", index: drop.index });
+        else if (drop.kind === "dock") moveItem(item.id, { slot: "dock" });
+        else if (drop.kind === "side") moveItem(item.id, { slot: "sidebar-panel" });
+        else tearOff([item.id]);
+      }
+      if (passTo) passByDrop(item, passTo);
+      requestAnimationFrame(() => requestAnimationFrame(() => runSettle(el, item.id)));
+    },
+  };
+}
+
 /** Drag a view by its handle (`head`): its pane header, or the band's breadcrumb while it is the only view on screen.
  *  The pane (`el`) lifts and follows the pointer; a drop zone moves it, leaving the window tears it off, Escape cancels. */
 function startPaneMove(e: PointerEvent, item: ViewItem, el: HTMLElement | null | undefined) {
@@ -242,53 +300,16 @@ function startPaneMove(e: PointerEvent, item: ViewItem, el: HTMLElement | null |
   focusView(item.id);
   const head = e.currentTarget as HTMLElement;
   if (!el) return;
-  const sx = e.clientX, sy = e.clientY;
-  let active = false;
+  const pm = beginPaneMove(item, el, e.clientX, e.clientY);
   try { head.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
-  const tilt = reducedMotion() ? "" : " rotate(-2deg) scale(1.02)";
-  const isOutside = (ev: PointerEvent) => ev.clientX <= 0 || ev.clientY <= 0 || ev.clientX >= window.innerWidth - 1 || ev.clientY >= window.innerHeight - 1;
-  const move = (ev: PointerEvent) => {
-    const dx = ev.clientX - sx, dy = ev.clientY - sy;
-    if (!active) {
-      if (Math.hypot(dx, dy) < 5) return;
-      active = true;
-      dragging.value = item.id;
-      el.classList.add("lifting");
-    }
-    el.style.transform = `translate(${dx}px,${dy}px)${tilt}`;
-    const hit = document.elementsFromPoint?.(ev.clientX, ev.clientY).find((n) => (n as HTMLElement).dataset?.drop) as HTMLElement | undefined;
-    const key = hit?.dataset.drop ?? (isOutside(ev) ? "tear" : null);
-    dropHover.value = key;
-    paperHot.value = paperDropRoom(key);
-    tearChip.value = key === "tear" ? { x: Math.max(64, Math.min(window.innerWidth - 64, ev.clientX)), y: Math.max(18, Math.min(window.innerHeight - 18, ev.clientY)) } : null;
-  };
+  const move = (ev: PointerEvent) => pm.move(ev.clientX, ev.clientY);
   const finish = (ev: PointerEvent | null, cancel: boolean) => {
     head.removeEventListener("pointermove", move);
     head.removeEventListener("pointerup", up);
     head.removeEventListener("pointercancel", cancelled);
     window.removeEventListener("keydown", key, true);
     try { head.releasePointerCapture(e.pointerId); } catch { /* already released */ }
-    if (!active) return;
-    // Passing paper (labs.paper): let go on another Room's row opens "Pass this pane…" with that Room picked; the pane stays put.
-    const passTo = cancel ? null : paperDropRoom(dropHover.value);
-    const drop = cancel || passTo ? null : parseDrop(dropHover.value) ?? (ev && isOutside(ev) ? { kind: "tear" as const } : null);
-    const vis = el.getBoundingClientRect();
-    settleInfo = { id: item.id, x: vis.left, y: vis.top };
-    el.classList.remove("lifting");
-    el.style.transform = "";
-    dragging.value = null;
-    dropHover.value = null;
-    paperHot.value = null;
-    tearChip.value = null;
-    if (drop) {
-      if (drop.kind === "insert") insertItem(item.id, drop.index);
-      else if (drop.kind === "swap") moveItem(item.id, { slot: "pane", index: drop.index });
-      else if (drop.kind === "dock") moveItem(item.id, { slot: "dock" });
-      else if (drop.kind === "side") moveItem(item.id, { slot: "sidebar-panel" });
-      else tearOff([item.id]);
-    }
-    if (passTo) passByDrop(item, passTo);
-    requestAnimationFrame(() => requestAnimationFrame(() => runSettle(el, item.id)));
+    pm.finish(ev ? { x: ev.clientX, y: ev.clientY } : null, cancel);
   };
   const up = (ev: PointerEvent) => finish(ev, false);
   const cancelled = () => finish(null, true);
@@ -297,6 +318,31 @@ function startPaneMove(e: PointerEvent, item: ViewItem, el: HTMLElement | null |
   head.addEventListener("pointerup", up);
   head.addEventListener("pointercancel", cancelled);
   window.addEventListener("keydown", key, true);
+}
+
+/**
+ * The Agent side column's move, driven by its frame: the app's header row is the handle, and the frame relays its pointer
+ * (agentPlane.ts `PLANE_DRAG`, already in this window's coordinates). Escape here cancels too, for when focus is in the shell.
+ * Returns the sink for the relayed phases.
+ */
+function relayPaneMove(item: ViewItem, pane: () => HTMLElement | null): (phase: PlaneDragPhase, x: number, y: number) => void {
+  let pm: PaneMove | null = null;
+  const key = (ev: KeyboardEvent) => { if (ev.key === "Escape") { ev.stopPropagation(); end(null, true); } };
+  const end = (at: { x: number; y: number } | null, cancel: boolean) => {
+    window.removeEventListener("keydown", key, true);
+    pm?.finish(at, cancel);
+    pm = null;
+  };
+  return (phase, x, y) => {
+    if (phase === "start") {
+      const el = pane();
+      if (pm) end(null, true);
+      if (!el) return;
+      pm = beginPaneMove(item, el, x, y);
+      window.addEventListener("keydown", key, true);
+    } else if (phase === "move") pm?.move(x, y);
+    else end(phase === "end" ? { x, y } : null, phase === "cancel");
+  };
 }
 
 /** The band breadcrumb's handle for the single view on screen: its pane has no header, so the move starts here. */
@@ -310,8 +356,19 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
   const onDown = (e: PointerEvent) => startPaneMove(e, item, ref.current);
   // The Agent panel as the rightmost column sits on the plane, not on a card (agentPlane.ts, design brief D5).
   const onPlane = planeEligible(item, pos, !!slideOver);
-  useLayoutEffect(() => (onPlane && ref.current ? trackPlane(ref.current, PANE_GAP, item.id) : undefined), [onPlane]);
   const def = frameDef(packFrame.value);
+  // There it is a side column with one header row, like the sidebar: the app's row carries the controls (its More button opens
+  // this pane's View options), so the shell draws none. A theme frame keeps its own pane head.
+  const merged = onPlane && !def;
+  const [planeMenu, setPlaneMenu] = useState<{ x: number; y: number } | null>(null);
+  const openPlaneMenu = (x: number, y: number) => setPlaneMenu({ x: Math.max(8, x - PANE_MENU_W), y: y + 4 });
+  // Merged, the empty part of the app's row is the pane's drag handle, as the shell header was: the frame relays the pointer.
+  useLayoutEffect(() => {
+    if (!onPlane || !ref.current) return undefined;
+    const head = merged ? { onMenu: openPlaneMenu, onDrag: relayPaneMove(item, () => ref.current) } : undefined;
+    return trackPlane(ref.current, PANE_GAP, item.id, head);
+  }, [onPlane, merged]);
+  useEffect(() => { if (!merged) setPlaneMenu(null); }, [merged]);
 
   const lifting = dragging.value === item.id;
   const came = lastAbsorbed.value;
@@ -328,9 +385,12 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
       onPointerDownCapture={() => focusView(item.id)}>
       {/* Ambient rim (labs.rim): under the frame layer, so it shows only over the pane's own chrome. */}
       <PaneRim id={item.id} here={focusedPane && multi} />
-      {def ? def.PaneHead && <def.PaneHead item={item} focusedPane={focusedPane} multi={multi} pos={pos} onPointerDown={onDown} /> : !bare && <PaneHeader item={item} onPointerDown={onDown} />}
+      {def ? def.PaneHead && <def.PaneHead item={item} focusedPane={focusedPane} multi={multi} pos={pos} onPointerDown={onDown} /> : !bare && !merged && <PaneHeader item={item} onPointerDown={onDown} />}
+      {/* Merged: View options without a header, for the ⌘A-style shortcut (Frame.tsx clicks it) and the app's More button. */}
+      {merged && <button type="button" hidden aria-label="View options" onClick={() => { const r = ref.current?.getBoundingClientRect(); if (r) openPlaneMenu(r.right - 8, r.top + 36); }} />}
+      {merged && planeMenu && <PaneMenu item={item} x={planeMenu.x} y={planeMenu.y} onClose={() => setPlaneMenu(null)} />}
       {/* Fork the moment (labs.fork): the classic header wears its "As it is now" note; any other head gets it as a band. */}
-      {(def || bare) && <ForkPaneNote item={item} band />}
+      {(def || bare || merged) && <ForkPaneNote item={item} band />}
       <LentBand item={item} />
       <div class="pbody" data-mini-region="shell.pane-body" data-mini-region-label="Pane body" inert={lockedPanes.value.has(item.id) || undefined}><ViewBody item={item} /></div>
       {/* Passing paper: a pane lent view only still scrolls, and only scrolls (frame/LentScroll.tsx). */}
@@ -508,12 +568,13 @@ export function Panes() {
   // and update whole-pixel gridTemplateColumns directly on the DOM node in lockstep with FrameLayer.
   const stageWRef = useRef(0);
   const stageElRef = useRef<HTMLDivElement | null>(null);
-  const trackMetaRef = useRef<{ mode: Mode; tablet: boolean; phone: boolean; colW: number[]; vis: number }>({
+  const trackMetaRef = useRef<{ mode: Mode; tablet: boolean; phone: boolean; colW: number[]; vis: number; sideW: number | null }>({
     mode: l.mode,
     tablet: false,
     phone: false,
     colW: [],
     vis: l.mode,
+    sideW: null,
   });
   const [narrowFit, setNarrowFit] = useState(false);
   const stageObs = useRef<ResizeObserver | null>(null);
@@ -523,7 +584,7 @@ export function Panes() {
     const nextNarrow = !columnsFit(w, m.mode) && !(m.tablet && columnsFit(w, tabletSplit(m.mode, m.tablet).shown));
     setNarrowFit((prev) => (prev === nextNarrow ? prev : nextNarrow));
     if (!nextNarrow && !m.phone && !resize.current && m.vis >= 2 && m.colW.length >= 2) {
-      const cols = pixelTracks(m.colW.slice(0, m.vis), w);
+      const cols = pixelTracks(m.colW.slice(0, m.vis), w, MIN_PANE, PANE_GAP, m.sideW);
       if (cols && el.style.gridTemplateColumns !== cols) {
         el.style.gridTemplateColumns = cols;
         syncFrameLayerNow();
@@ -608,8 +669,14 @@ export function Panes() {
   // The slide-over takes no track (gridTracks' `shown`), so only the columns side by side share the stage's pixels.
   const tracks = gridTracks(l, l.mode, narrow ? l.mode : vis);
   const { rows: templateRows, colW, dockH } = tracks;
-  trackMetaRef.current = { mode: l.mode, tablet, phone, colW, vis };
-  const templateCols = narrow ? "minmax(0, 1fr)" : pixelTracks(colW.slice(0, vis), stageW) ?? tracks.cols;
+  // The Agent panel as the last column on the plane is a side column with its own narrow width (layout.ts sideColumnWidth).
+  const lastCol = vis >= 2 ? slots[vis - 1] ?? null : null;
+  const lastSize = lastCol?.size ?? 0;
+  const sideW = lastCol && planeEligible(lastCol, "last", lastCol.id === slideItem?.id)
+    ? lastSize >= MIN_PANE ? lastSize : SIDE_COLUMN_W // a size under MIN_PANE is a preset weight, not pixels
+    : null;
+  trackMetaRef.current = { mode: l.mode, tablet, phone, colW, vis, sideW };
+  const templateCols = narrow ? "minmax(0, 1fr)" : pixelTracks(colW.slice(0, vis), stageW, MIN_PANE, PANE_GAP, sideW) ?? tracks.cols;
   const rowsTemplate = phone ? "minmax(0, 1fr)" : templateRows;
   /** Sizes each grip had when it got focus (Escape puts them back). */
   const atFocus = useRef<Record<string, number[]>>({});
@@ -908,7 +975,7 @@ export function Panes() {
             const before = filled && insertOk(i), after = filled && insertOk(i + 1);
             const out = [];
             if (self !== i) out.push(
-              <div key={`z${i}`} class={`zone${hot(`swap:${i}`)}`} data-drop={`swap:${i}`} style={{ ...place(i), marginLeft: before ? "26%" : 0, marginRight: after ? "26%" : 0 }} aria-hidden="true">{names[i]}</div>,
+              <div key={`z${i}`} class={`zone${hot(`swap:${i}`)}`} data-drop={`swap:${i}`} data-pos={before || after ? undefined : colPos(i)} style={{ ...place(i), marginLeft: before ? "26%" : 0, marginRight: after ? "26%" : 0 }} aria-hidden="true">{names[i]}</div>,
             );
             if (before) out.push(
               <div key={`il${i}`} class="zone-hit" data-drop={`insert:${i}`} style={{ ...place(i), justifySelf: "start", width: "26%" }} aria-hidden="true">
@@ -941,10 +1008,10 @@ export function Panes() {
         <>
           {cols.length === 0 && n === 1 && <div class={`zone xz${xh("stage")}`} data-drop="stage" style={{ gridColumn: "1 / -1", gridRow: "1 / -1" }} aria-hidden="true">Open in Stage</div>}
           {Array.from({ length: vis }, (_, i) => i).flatMap((i) => {
-            if (!slots[i]) return cols.length === 0 && n === 1 ? [] : [<div key={`xs${i}`} class={`zone xz${xh(`slot:${i}`)}`} data-drop={`slot:${i}`} style={place(i)} aria-hidden="true">Place in Slot {i + 1}</div>];
+            if (!slots[i]) return cols.length === 0 && n === 1 ? [] : [<div key={`xs${i}`} class={`zone xz${xh(`slot:${i}`)}`} data-drop={`slot:${i}`} data-pos={colPos(i)} style={place(i)} aria-hidden="true">Place in Slot {i + 1}</div>];
             const last = i === vis - 1;
             const out = [
-              <div key={`xw${i}`} class={`zone xz${xh(`swap:${i}`)}`} data-drop={`swap:${i}`} style={{ ...place(i), marginLeft: extInsert && i === 0 ? "26%" : 0, marginRight: extInsert ? "26%" : 0 }} aria-hidden="true">Replace {nameOf(i)}</div>,
+              <div key={`xw${i}`} class={`zone xz${xh(`swap:${i}`)}`} data-drop={`swap:${i}`} data-pos={extInsert ? undefined : colPos(i)} style={{ ...place(i), marginLeft: extInsert && i === 0 ? "26%" : 0, marginRight: extInsert ? "26%" : 0 }} aria-hidden="true">Replace {nameOf(i)}</div>,
             ];
             if (extInsert && i === 0) out.push(<div key="xi0" class={`zone xz ins-x${xh("insert:0")}`} data-drop="insert:0" style={{ ...place(i), justifySelf: "start", width: "24%" }} aria-hidden="true">Left</div>);
             if (extInsert) out.push(<div key={`xi${i + 1}`} class={`zone xz ins-x${xh(`insert:${i + 1}`)}`} data-drop={`insert:${i + 1}`} style={{ ...place(i), justifySelf: "end", width: "24%" }} aria-hidden="true">{last ? "Right" : "Between"}</div>);
@@ -993,8 +1060,12 @@ function PaneSwitch({ items, shown }: { items: ViewItem[]; shown: string | null 
     <div class="pane-switch" role="tablist" aria-label="Views in this layout">
       {items.map((it) => {
         const on = it.id === shown;
+        // Two views of one app ("Mail", "Mail") read the same; name the view too when it differs from the app.
+        const t = itemTitle(it);
+        const label = t.title && t.title !== t.app ? `${t.app} · ${t.title}` : t.app;
         return (
           <button key={it.id} type="button" role="tab" aria-selected={on} aria-controls={on ? `pane-${it.id}` : undefined} tabIndex={on ? 0 : -1}
+            title={label}
             onClick={() => focusView(it.id)}
             onKeyDown={(e) => {
               const k = (e as KeyboardEvent).key;
@@ -1005,7 +1076,7 @@ function PaneSwitch({ items, shown }: { items: ViewItem[]; shown: string | null 
               focusView(next.id);
               requestAnimationFrame(() => document.querySelector<HTMLElement>('.pane-switch [aria-selected="true"]')?.focus());
             }}>
-            <span class="ps-title">{itemTitle(it).app}</span>
+            <span class="ps-title">{label}</span>
           </button>
         );
       })}

@@ -3,8 +3,8 @@
 // and a form that saves what is on screen, with or without its apps. With a Portal connected (shareable layouts,
 // state/sharedLayouts.ts): the team layout of the workspace or project, layouts people shared with me, proposals to managers,
 // and Share… / Make team layout… / Propose on each saved layout.
-import { useEffect, useRef, useState } from "preact/hooks";
-import { Chip, Icon, Popover, Checkbox } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Chip, Icon, MenuItem, Popover, Checkbox, formatShortcut } from "@mini/kit";
 import "./layoutPicker.css";
 import "./shareLayout.css";
 import { PART_LABEL, partsOf } from "@mini/types/layoutBundle";
@@ -21,7 +21,12 @@ import {
 import { toast } from "../state/store";
 import { labIntentTile } from "../state/labSignals";
 import { lazyComponent } from "./lazy";
-import { PaneCountButton } from "./PaneCount";
+import { BAND_ICON, PaneCountButton } from "./PaneCount";
+import { isEditing, toggleEditMode } from "../state/layoutEdit";
+import { MORE_LABEL, useMoreFold } from "./menuFold";
+
+/** Saved layouts shown before More…; the rest, and what others shared or proposed, wait behind it in place. */
+const SAVED_SHOWN = 5;
 
 // Intent tiling (labs.intenttile) loads only once its lab is on and the menu opens.
 const IntentTileField = lazyComponent(() => import("./IntentTile").then((m) => m.IntentTileField));
@@ -177,6 +182,20 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
     if (!d.ok) { toast(d.message, { icon: "warn" }); return; }
     saveCopy(d);
   };
+  // Simple first: the first saved layouts, then one More… row for the rest (older layouts and recipes, Shared with me, Proposed
+  // changes). A More… row in place of a single row saves nothing, so a short list shows whole.
+  const [moreOpen, reveal] = useMoreFold();
+  const waiting = Math.max(0, saved.length - SAVED_SHOWN) + (portal ? shared.length + props.length : 0);
+  const folded = !moreOpen && waiting > 1;
+  const shownSaved = folded ? saved.slice(0, SAVED_SHOWN) : saved;
+  // After More…, the keyboard lands on the first row it showed (the More… row itself is gone).
+  const afterMore = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (!moreOpen) return;
+    const next = list.current?.querySelectorAll<HTMLElement>(".lp-apply")[SAVED_SHOWN]
+      ?? afterMore.current?.parentElement?.querySelector<HTMLElement>(".lp-shared [role=\"menuitem\"]:not(:disabled)");
+    next?.focus({ preventScroll: true });
+  }, [moreOpen]);
   const doPropose = (s: SavedLayout) => () => { void propose(s).then((r) => toast(r.message, { icon: r.ok ? "check" : "warn" })); };
   const save = (recipe = false) => { saveCurrentLayout({ name, includeApps: includeApps && hasViews, recipe: recipe && hasViews, pinned: pin }); setName(""); onClose(); };
 
@@ -188,6 +207,8 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
         <div class="lp-panes">
           {([1, 2, 3] as const).map((m) => <PaneCountButton key={m} m={m} on={n === m} inMenu />)}
         </div>
+        {/* The layout editor, as the band's Edit layout button does (that button rests quiet until hovered). */}
+        <MenuItem icon="edit" shortcut={formatShortcut("Mod+Shift+E")} onClick={run(toggleEditMode)}>{isEditing.value ? "Stop editing the layout" : "Edit layout"}</MenuItem>
         {/* Intent tiling (labs.intenttile): say what you are doing, see the arrangement and why, then Arrange. */}
         {labIntentTile.value && <IntentTileField glyph={LayoutGlyph} onDone={onClose} />}
         <div class="lp-h">Split &amp; pane arrangements</div>
@@ -222,7 +243,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
         {saved.length === 0 && <div class="lp-empty">Save the arrangement on screen to bring it back in one click, or pin it to the sidebar.</div>}
         {saved.length > 0 && (
           <div ref={list} class="lp-saved" role="group" aria-label="Saved layouts">
-            {saved.map((s) => { const on = isLayoutActive(s); if (renaming === s.id) return <RenameField key={s.id} s={s} onDone={endRename(s.id)} />; return (
+            {shownSaved.map((s) => { const on = isLayoutActive(s); if (renaming === s.id) return <RenameField key={s.id} s={s} onDone={endRename(s.id)} />; return (
               <div key={s.id} class={`lp-row${on ? " on" : ""}`}>
                 <button type="button" role="menuitem" class="lp-apply" aria-current={on ? "true" : undefined} aria-label={`${s.kind === "recipe" ? "Launch" : "Apply"} ${s.name}`} title={layoutHint(s)} onClick={run(() => applySavedLayout(s.id))}>
                   <SavedGlyph s={s} w={26} h={18} />
@@ -261,13 +282,15 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
           </div>
         )}
 
-        {portal && shared.length > 0 && (
+        {folded && <MenuItem icon="more" onClick={reveal}>{MORE_LABEL}</MenuItem>}
+        <span ref={afterMore} hidden />
+        {!folded && portal && shared.length > 0 && (
           <>
             <div class="lp-h">Shared with me</div>
             <div class="lp-shared" role="group" aria-label="Shared with me">{shared.map((r) => <ReceivedRow key={r.id} r={r} run={run} />)}</div>
           </>
         )}
-        {portal && props.length > 0 && (
+        {!folded && portal && props.length > 0 && (
           <>
             <div class="lp-h">Proposed changes</div>
             <div class="lp-shared" role="group" aria-label="Proposed changes">{props.map((r) => <ReceivedRow key={r.id} r={r} run={run} manager />)}</div>
@@ -309,7 +332,7 @@ export function LayoutPickerButton() {
   return (
     <>
       <button type="button" class="ib lp-btn" aria-label="Arrange and saved layouts" aria-haspopup="menu" aria-expanded={!!at} title="Arrange and saved layouts" onClick={(e) => open(e as unknown as MouseEvent)}>
-        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg width={BAND_ICON} height={BAND_ICON} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="2" y="3" width="12" height="10" rx="1.6" /><path d="M7 3v6M2 9h12" />
         </svg>
       </button>

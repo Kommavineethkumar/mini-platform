@@ -34,6 +34,7 @@ export interface ReviewPanelProps {
   onWriteConfirmed?(ops: DocOp[]): Promise<EditConfirmation>;
   /** The frame a comment on the one selected shape belongs to (the shape itself when it is a frame). */
   frame: ShapeId | null;
+  pinnedCommentCurrent?(shape: ShapeId, frame: ShapeId): boolean;
   frameName(id: ShapeId): string;
   /** The threads whose marker is on the one selected shape. */
   threads: readonly ThreadView[];
@@ -48,11 +49,15 @@ export interface ReviewPanelProps {
 /** What a frame shows of what it holds (clip.ts): `on` is `BoxShape.clip`. */
 const CLIP_CHOICES: { value: "off" | "on"; label: string }[] = [{ value: "off", label: "Show all" }, { value: "on", label: "Clip to frame" }];
 
-type CommentDraft = { text: string; pending?: { id: ThreadId; note: Thread }; problem?: string };
+type PinnedSend = { id: ThreadId; note: Thread };
+type CommentDraft = { text: string; pending?: PinnedSend; problem?: string };
 const emptyComment: CommentDraft = { text: "" };
 const matchesPinned = (value: Note | undefined, note: Thread) => value?.kind === "thread" &&
-  value.frame === note.frame && value.shape === note.shape && value.author.id === note.author.id &&
+  value.frame === note.frame && value.shape === note.shape && value.author?.id === note.author.id &&
   value.text === note.text && value.created === note.created;
+const confirmsPinned = (entry: ReturnType<FeedbackRoom["get"]>, sent: PinnedSend) =>
+  entry?.id === sent.id && !entry.pending && Number.isSafeInteger(entry.seq) && entry.seq > 0 &&
+  entry.by === sent.note.author.id && matchesPinned(entry.value, sent.note);
 
 export function ReviewPanel(p: ReviewPanelProps) {
   const all = p.selection.map((id) => p.doc.get(id)).filter((s): s is Shape => !!s);
@@ -84,13 +89,13 @@ export function ReviewPanel(p: ReviewPanelProps) {
     const change = room.subscribe("change", ({ entries }) => {
       for (const [key, draft] of drafts) {
         const sent = draft.pending;
-        if (sent && entries.some(e => e.id === sent.id && !e.pending && e.seq > 0 && matchesPinned(e.value, sent.note))) settle(key, draft, true);
+        if (sent && entries.some(e => confirmsPinned(e, sent))) settle(key, draft, true);
       }
     });
     const conflict = room.subscribe("conflict", ({ id, mine, theirs }) => {
       for (const [key, draft] of drafts) {
         const sent = draft.pending;
-        if (sent?.id === id && matchesPinned(mine, sent.note)) settle(key, draft, !theirs.pending && theirs.seq > 0 && matchesPinned(theirs.value, sent.note));
+        if (sent?.id === id && matchesPinned(mine, sent.note)) settle(key, draft, confirmsPinned(theirs, sent));
       }
     });
     return () => { change(); conflict(); };
@@ -170,7 +175,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
         {lines.length > 0 && <LineEdit lines={lines} disabled={p.readOnly} onWrite={write} />}
         {known && oneId && isBox(known) && (
           <Section title="Position and size">
-            <div class="review-grid">
+            <div class="review-grid" title={known.kind !== "frame" ? `X and Y are measured from the top-left corner of ${p.frame ? p.frameName(p.frame) : "the canvas"}.` : undefined}>
               {NUMBER_FIELDS.map(({ field, label, unit }) => (
                 <NumberEdit key={`${oneId}:${field}`} field={field} label={label} unit={unit} value={fieldValue(known, field)} disabled={p.readOnly}
                   onCancel={() => setProblem(null)} onCommit={(raw) => {
@@ -188,14 +193,15 @@ export function ReviewPanel(p: ReviewPanelProps) {
                   }} />
               ))}
             </div>
-            {known.kind !== "frame" && <p class="review-hint">X and Y are measured from the top-left corner of {p.frame ? p.frameName(p.frame) : "the canvas"}.</p>}
+            {known.kind !== "frame" && p.frame && <p class="review-hint">X and Y start at {p.frameName(p.frame)}'s top-left corner.</p>}
           </Section>
         )}
         {clips !== undefined && !p.readOnly && (
           <Section title="Frame">
-            <Segmented label={clips === "mixed" ? "Contents, mixed" : "Contents"} items={CLIP_CHOICES} value={clips}
-              onChange={(choice) => { if (canCommit() && choice !== "mixed") { setProblem(null); p.onWrite(clipOps(p.doc, p.selection, choice === "on")); } }} />
-            <p class="review-hint">Clipped, what reaches past the frame's edge is not drawn and cannot be clicked on the board. It is still listed in Layers.</p>
+            <div class="review-clip" title="Clipped, what reaches past the frame's edge is not drawn and cannot be clicked on the board. It is still listed in Layers.">
+              <Segmented label={clips === "mixed" ? "Contents, mixed" : "Contents"} items={CLIP_CHOICES} value={clips}
+                onChange={(choice) => { if (canCommit() && choice !== "mixed") { setProblem(null); p.onWrite(clipOps(p.doc, p.selection, choice === "on")); } }} />
+            </div>
           </Section>
         )}
         {shapes.length > 0 && (
@@ -500,6 +506,10 @@ function PinnedComments(p: ReviewPanelProps & {
   const submit = async () => {
     if (!p.isOpen() || !canWrite || !room || !frame || read().pending || composing.current || !box.current) return;
     const draft = box.current.value;
+    if (p.pinnedCommentCurrent?.(p.shape, frame) === false) {
+      edit({ ...read(), text: draft, problem: "This comment’s target changed. Your draft was kept." });
+      return;
+    }
     const why = textProblem(draft);
     if (why) { edit({ ...read(), problem: why }); return; }
     const pending = { id: noteId("t"), note: newThread(frame, p.me, draft, Date.now(), p.shape) };
@@ -508,10 +518,8 @@ function PinnedComments(p: ReviewPanelProps & {
       const saved = await room.update(pending.id, pending.note);
       const latest = read();
       if (latest.pending !== pending) return; // An exact receipt already settled this submission.
-      if (saved.pending) {
-        const current = room.get(pending.id);
-        if (!current || current.pending || current.seq <= 0 || !matchesPinned(current.value, pending.note)) return;
-      }
+      // An incomplete reply isn't permission to clear the draft or send it again.
+      if (!confirmsPinned(saved, pending) && !confirmsPinned(room.get(pending.id), pending)) return;
       edit({ text: latest.text === draft ? "" : latest.text });
     } catch (e) {
       if (read().pending !== pending) return;
@@ -546,6 +554,13 @@ function PinnedComments(p: ReviewPanelProps & {
       ))}
       {!p.frame && <p class="chat-note" role="note">Put this shape in a frame to comment on it.</p>}
       {room && p.frame && p.comments.full && <p class="chat-note" role="note">This canvas holds the most comments it can. Nothing new can be added.</p>}
+      {room?.capabilities.canRead && frame && p.comments.full && !p.comments.readOnly &&
+        (status === "live" || status === "offline") && !busy && text.trim() &&
+        <div class="chat-compose">
+          <label class="chat-input">Unsent comment for this shape
+            <textarea rows={2} aria-label="Unsent comment for this shape" value={text} readOnly />
+          </label>
+        </div>}
       {earlier.length > 0 && <details class="chat-note">
         <summary>Private comment drafts from another frame</summary>
         <p>These drafts were kept on this canvas and were not moved or posted.</p>
@@ -569,7 +584,7 @@ function PinnedComments(p: ReviewPanelProps & {
                 if (!e.repeat) void submit();
               }} />
           </label>
-          <Button size="sm" kind="primary" disabled={!!busy || !text.trim()} onClick={() => void submit()}>Comment</Button>
+          <Button size="sm" kind={text.trim() ? "primary" : undefined} disabled={!!busy || !text.trim()} onClick={() => void submit()}>Comment</Button>
         </div>
       )}
     </Section>
@@ -650,7 +665,7 @@ export function NextVersion(p: NextVersionProps) {
               <Button size="sm" kind="ghost" onClick={p.onDiscardRemovedDraft}>Discard local draft for removed frame</Button>
             </> : p.busyElsewhere && <p class="review-hint" role="note">Mini is already drafting another frame's next version.</p>}
             <div class="review-actions">
-              <Button size="sm" kind="primary" icon="agent" disabled={!p.open || !!p.blocked || p.busyElsewhere} onClick={p.onDraft}>
+              <Button size="sm" icon="agent" disabled={!p.open || !!p.blocked || p.busyElsewhere} onClick={p.onDraft}>
                 {p.draft?.status === "problem" ? "Try again" : "Draft next version"}
               </Button>
             </div>

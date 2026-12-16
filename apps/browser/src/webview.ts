@@ -11,7 +11,9 @@ import { mini, viewInstance } from "./mini";
 
 export interface WebviewEvent {
   type: "webview.event"; appId?: string; id: string;
-  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "peekLink" | "peekDismiss" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged" | "overlayGrab" | "marksPressed";
+  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "peekLink" | "peekDismiss" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged" | "overlayGrab" | "marksPressed"
+    /** The host's memory governor closed a hidden page to free RAM (CEF): the tab now sleeps and reloads when shown. */
+    | "hibernated";
   url?: string; title?: string; loading?: boolean; loadVersion?: number; reason?: string; error?: string;
   /** `download`: started | progress | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too). */
   downloadId?: string; suggestedFilename?: string; receivedBytes?: number; totalBytes?: number;
@@ -34,6 +36,8 @@ export interface WebviewEvent {
   multiple?: boolean; accept?: string[];
   /** `console` (errors only, at most one a second). */
   seq?: number; level?: string;
+  /** `loadError` when the engine went away (reason `helper_restarted`): `crashed`, and how many of the page's dialogs and requests it dropped. */
+  crashed?: boolean; promptsDropped?: number;
 }
 
 /**
@@ -151,7 +155,8 @@ export const wv = {
     return call("setBounds", { id, bounds, ...(scale ? { scale } : {}), ...(radius !== undefined ? { radius } : {}) });
   },
   show: (id: string) => call("show", { id }),
-  hide: (id: string) => call("hide", { id }),
+  /** `reason: "occluded"`: the window is off screen or behind another; the host throttles the page and never hibernates it for that. */
+  hide: (id: string, opts?: { reason?: "occluded" }) => call("hide", opts?.reason ? { id, reason: opts.reason } : { id }),
   back: (id: string) => call<NavigationResult>("back", { id }),
   forward: (id: string) => call<NavigationResult>("forward", { id }),
   reload: (id: string) => call<NavigationResult>("reload", { id }),
@@ -160,6 +165,9 @@ export const wv = {
   /** See {@link MuteResult}. An older host answers without `state`; one without the op rejects it as unknown (`not_found` "no operation", or `unsupported_role`), and only then does the caller fall back to eval. */
   setMuted: (id: string, muted: boolean, requestId?: string) => call<MuteResult>("setMuted", requestId === undefined ? { id, muted } : { id, muted, requestId }),
   close: (id: string) => call("close", { id }),
+  /** Ask the host's memory governor to keep a hidden page alive (it plays sound or holds unsent form input). Only critical
+   *  RAM pressure still hibernates it. Engines without a governor answer that they ignored it. */
+  setKeepAlive: (id: string, on: boolean) => call<{ ok?: boolean; applied?: boolean }>("setKeepAlive", { id, on }),
   list: () => call<{ webviews: { id: string; loading?: boolean }[] }>("list", {}),
   zoom: (id: string, factor: number) => call("zoom", { id, factor }),
   find: (id: string, text: string, backwards?: boolean) => call<{ found: boolean; count?: number; index?: number }>("find", { id, text, backwards }),

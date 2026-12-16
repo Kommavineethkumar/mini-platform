@@ -35,6 +35,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
   const [searchingRevision, setSearchingRevision] = useState<number>();
   const resultRevision = useRef<number>();
   const pending = useRef(false);
+  const searchOwner = useRef<AbortController>();
   const composingQuery = useRef(false);
   const query = useRef({ text: "", revision: 0 });
   const setQuery = (text: string) => {
@@ -42,10 +43,15 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
     const changed = cleanQuery(text) !== cleanQuery(previous.text);
     query.current = { text, revision: previous.revision + Number(changed) };
     setQ(text);
-    if (changed) { setData(null); choosePicks([]); setDropped([]); setError(null); setOpen(null); }
+    if (changed) {
+      searchOwner.current?.abort();
+      searchOwner.current = undefined;
+      setSearchingRevision(undefined);
+      setData(null); choosePicks([]); setDropped([]); setError(null); setOpen(null);
+    }
   };
   const once = async (fn: () => Promise<void>) => {
-    if (!active.current || pending.current || composingQuery.current) return;
+    if (!active.current || pending.current || searchOwner.current || composingQuery.current) return;
     pending.current = true;
     setBusy(true);
     try { await fn(); } finally { pending.current = false; if (active.current) setBusy(false); }
@@ -54,25 +60,32 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
   const active = useRef(false);
   useLayoutEffect(() => {
     active.current = true;
-    return () => { active.current = false; };
+    return () => { active.current = false; searchOwner.current?.abort(); searchOwner.current = undefined; };
   }, []);
 
   const deps = (query: string) => ({ search: () => api.projectSearch(projectId, query), snapshot: api.snapshot, task: api.task });
 
   const current = (revision: number) => active.current && !composingQuery.current && query.current.revision === revision;
 
-  const search = () => composingQuery.current ? undefined : once(async () => {
+  const search = async () => {
+    if (!active.current || pending.current || searchOwner.current || composingQuery.current) return;
     const { text, revision } = query.current;
+    const owner = new AbortController();
+    searchOwner.current = owner;
+    const account = api.getAccount();
+    const workspace = mini.context?.workspace;
+    const ownsSearch = () => searchOwner.current === owner && current(revision) &&
+      api.getAccount() === account && mini.context?.workspace === workspace;
     setSearchingRevision(revision);
     setError(null); setDropped([]);
     try {
-      const r = await api.withFreshPortalReads(() => api.projectSearch(projectId, cleanQuery(text)));
-      if (!current(revision)) return;
+      const r = await api.projectSearch(projectId, cleanQuery(text), owner.signal);
+      if (!ownsSearch()) return;
       resultRevision.current = revision;
       setData(r);
       choosePicks(prunePicks(currentPicks.current, r.results));
     } catch (e: any) {
-      if (!current(revision)) return;
+      if (!ownsSearch()) return;
       const failure = toPortalError(e);
       const retryable = ["network_error", "upstream_error", "timeout"].includes(failure.code) ||
         failure.status === 502 || failure.status === 503 || failure.status === 504;
@@ -82,9 +95,12 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
       setError(failure.code === "not_found" ? "You no longer have access to this project." :
         retryable && currentPicks.current.length ? `${failure.message} Search again to recover picks that are still available.` : failure.message);
     } finally {
-      if (active.current) setSearchingRevision(undefined);
+      if (searchOwner.current === owner) {
+        searchOwner.current = undefined;
+        if (active.current) setSearchingRevision(undefined);
+      }
     }
-  });
+  };
 
   /** Recheck the given results; show anything dropped and refresh the list from the fresh search. */
   const checked = async (rs: SearchResult[], stillHere = () => true): Promise<{ ok: Checked[]; view: SearchData } | null> => {
@@ -148,7 +164,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
             onCompositionEnd={text => { setQuery(text); composingQuery.current = false; }}
             onEnter={() => void search()} autoFocus />
         </div>
-        <Button kind="primary" disabled={busy} onClick={() => void search()}>Search</Button>
+        <Button kind="primary" disabled={busy || searchingRevision !== undefined} onClick={() => void search()}>Search</Button>
       </div>
       <Note icon="lock">Only what is shared in this project: task titles, published notes and research packets. Private notes, workspace-only snapshots and other projects never show here.</Note>
 
@@ -169,7 +185,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
                 {data.truncated ? `Newest ${results.length} of ${data.total}` : `${results.length} ${results.length === 1 ? "result" : "results"}`} in {data.project.name || projectName}
               </span>
               <span style={{ flex: 1 }} />
-              <Button kind="primary" size="sm" icon="agent" disabled={busy || picked.length === 0} onClick={() => void toAgent()}>
+              <Button kind="primary" size="sm" icon="agent" disabled={busy || searchingRevision !== undefined || picked.length === 0} onClick={() => void toAgent()}>
                 {picked.length ? `Ask the Agent with ${picked.length}` : "Pick results to ask the Agent"}
               </Button>
             </div>

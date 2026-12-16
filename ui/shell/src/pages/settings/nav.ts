@@ -1,4 +1,4 @@
-// The Settings nav model: eleven items in the side list; an item that owns several sections shows them as tabs.
+// The Settings nav model: ten items in the side list (the SIMPLE_FIRST budget); an item that owns several sections shows them as tabs.
 // Pure data and lookups, so the page, its search and the command palette all read the same names and cannot drift apart.
 // Every section keeps its id: old links, aliases and search results still land where the setting lives.
 
@@ -26,6 +26,8 @@ export interface NavItem {
 export const SETTINGS_NAV: readonly NavItem[] = [
   { id: "general", label: "General", icon: "gear", tabs: [
     { section: "general", label: "General", keywords: ["start page", "layout", "login", "background", "tips", "quicklinks", "import"] },
+    // Its own side-list item until round 2; a tab here keeps the list within ten, and its id and address are unchanged.
+    { section: "shortcuts", label: "Shortcuts", keywords: ["keyboard", "keys", "hotkeys", "hyper key"] },
   ] },
   { id: "appearance", label: "Appearance", icon: "eye", tabs: [
     { section: "appearance", label: "Look", keywords: ["theme", "dark", "light", "sidebar", "accent", "text size", "font", "contrast", "motion", "density", "accessibility"] },
@@ -51,9 +53,6 @@ export const SETTINGS_NAV: readonly NavItem[] = [
   { id: "accounts", label: "Accounts", icon: "org", tabs: [
     { section: "accounts", label: "Accounts and organisations", keywords: ["portal", "join", "organisation", "organization", "sign in", "org"] },
     { section: "workspaces", label: "Workspaces", keywords: ["folders", "local"] },
-  ] },
-  { id: "shortcuts", label: "Shortcuts", icon: "keyboard", tabs: [
-    { section: "shortcuts", label: "Shortcuts", keywords: ["keyboard", "keys", "hotkeys", "hyper key"] },
   ] },
   { id: "devices", label: "Devices and remote access", icon: "laptop", tabs: [
     { section: "relay", label: "Use Mini remotely", keywords: ["mini relay", "relay", "remote access", "tunnel", "pairing", "phone", "cloudflare"] },
@@ -104,11 +103,11 @@ export function firstSection(item: NavItem, flags: NavFlags): Section {
 /** A section's own name: its tab's name ("Models"); an item with one section has the item's name ("General"). */
 export function sectionLabel(section: string): string | undefined { return navTabOf(section)?.label; }
 
-/** Where a section is, in words: "Agent › Models", or "General" for an item with one section. */
+/** Where a section is, in words: "Agent › Models", or "General" for an item with one section or a tab named as its item. */
 export function sectionPath(section: string): string | undefined {
   const at = BY_SECTION.get(section);
   if (!at) return undefined;
-  return at.item.tabs.length > 1 ? `${at.item.label} › ${at.tab.label}` : at.item.label;
+  return at.item.tabs.length > 1 && at.tab.label !== at.item.label ? `${at.item.label} › ${at.tab.label}` : at.item.label;
 }
 
 /** The names a section answers to in the nav: its tab's and its item's. Search matches these as it matches the title. */

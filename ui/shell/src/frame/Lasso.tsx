@@ -109,12 +109,12 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
   const thumb = sel.kind === "image" && sel.image && IMAGE_TYPE.test(sel.image.mediaType) ? `data:${sel.image.mediaType};base64,${sel.image.data}` : null;
 
   return (
-    <div ref={root} class={`ls${pos ? "" : " measuring"}`} role="dialog" aria-label="Lasso: shortcuts for your selection" data-side={pos?.side} data-ready={ready ? "1" : "0"}
+    <div ref={root} class={`ls${pos ? "" : " measuring"}`} role="dialog" aria-label="Shortcuts for your selection" data-side={pos?.side} data-ready={ready ? "1" : "0"}
       style={{ left: pos?.left ?? 0, top: pos?.top ?? 0 }} onMouseDown={keepFocus} onKeyDown={onKeyDown}
       onFocusIn={() => { lassoPanelFocused.value = true; }} onFocusOut={(e) => { if (!root.current?.contains(e.relatedTarget as Node | null)) lassoPanelFocused.value = false; }}>
       <div class="ls-head">
         <span class="ls-chip" title="This is what will be sent">{thumb && <img class="ls-thumb" src={thumb} alt="" />}{chipText(sel)}</span>
-        <Button size="sm" icon="gear" label="Lasso settings" title="Lasso settings" onClick={settings} />
+        <Button size="sm" icon="gear" label="Selection shortcuts settings" title="Selection shortcuts settings" onClick={settings} />
       </div>
       {idle ? (
         <>

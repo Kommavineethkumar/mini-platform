@@ -805,18 +805,30 @@ pub(crate) fn pty_exit_frame(code: Option<i32>) -> String {
 }
 
 pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, RawQuery(query): RawQuery, ws: WebSocketUpgrade) -> ApiResult<Response> {
-    if !caller.is_shell() {
+    let app_id = if caller.is_shell() {
+        None
+    } else {
         if caller.kind == TokenKind::External {
             return Err(err(ErrorCode::Forbidden, "External agents cannot attach to terminals."));
         }
         let app_id = caller.app_id.clone().ok_or_else(|| err(ErrorCode::Forbidden, "Needs an app token."))?;
         let app = apps::find_app(&s, &app_id)?.ok_or_else(|| err(ErrorCode::Forbidden, "App not installed."))?;
         dispatch::grant_constraints(&s, &app, "host.pty")?;
-    }
+        Some(app_id)
+    };
     let pty = s
         .pty
         .clone()
         .ok_or_else(|| err(ErrorCode::UnsupportedRole, "Terminals are not available in this host."))?;
+    if let Some(app_id) = app_id.as_deref() {
+        // Attaching reads and types into the terminal, so it is held to the owner rule of every `host.pty` call.
+        let owner = pty
+            .sessions()
+            .into_iter()
+            .find_map(|(owner, info)| (info["id"] == id.as_str()).then_some(owner))
+            .ok_or_else(|| err(ErrorCode::NotFound, "No such terminal session."))?;
+        mini_caps::pty::owner_allows(owner.as_deref(), Some(app_id))?;
+    }
     let ((input, mut output, replay), mut flow, resume) =
         pty.attach_from(&id, pty_after(query.as_deref())).ok_or_else(|| err(ErrorCode::NotFound, "No such terminal session."))?;
     Ok(ws.on_upgrade(move |mut socket| async move {

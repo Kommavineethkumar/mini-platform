@@ -10,6 +10,11 @@ import {
 import { agentHandoff, buildTaskPrompt, reviewColumn, runBlockedReason } from "../src/handoff";
 import { DEFAULT_PREFS, nextView, parsePrefs, sortTasks } from "../src/table";
 
+const must = <T>(value: T | null | undefined, what = "value"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 const columns: Column[] = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "review", name: "Review" }, { id: "done", name: "Done" }];
 const TODAY = "2026-11-11"; // a Wednesday
 
@@ -61,8 +66,8 @@ describe("milestones", () => {
 
   it("adjusts the counts right after a move into or out of the last column", () => {
     const list = [ms("a", { totalTasks: 3, doneTasks: 1 }), ms("b", { totalTasks: 1, doneTasks: 0 })];
-    expect(adjustProgress(list, { milestoneId: "a", column: "doing" }, "done", "done")[0]!.doneTasks).toBe(2);
-    expect(adjustProgress(list, { milestoneId: "a", column: "done" }, "doing", "done")[0]!.doneTasks).toBe(0);
+    expect(must(adjustProgress(list, { milestoneId: "a", column: "doing" }, "done", "done")[0]).doneTasks).toBe(2);
+    expect(must(adjustProgress(list, { milestoneId: "a", column: "done" }, "doing", "done")[0]).doneTasks).toBe(0);
     expect(adjustProgress(list, { milestoneId: "a", column: "todo" }, "doing", "done")).toBe(list); // neither side is done: nothing changes
     expect(adjustProgress(list, { milestoneId: null, column: "todo" }, "done", "done")).toBe(list);
   });
@@ -183,7 +188,7 @@ describe("the timeline", () => {
   it("groups by milestone (open ones by target), puts loose and unknown-milestone tasks under No milestone, and keeps unscheduled aside", () => {
     const tl = buildTimeline({ tasks, milestones, columns, today: TODAY, group: "milestone" });
     expect(tl.rows.map((r) => r.label)).toEqual(["Docs", "Release 1.4", "No milestone"]);
-    const docs = tl.rows[0]!, rel = tl.rows[1]!, none = tl.rows[2]!;
+    const docs = must(tl.rows[0]), rel = must(tl.rows[1]), none = must(tl.rows[2]);
     expect(docs.items).toEqual([]);
     expect(docs.marker).toEqual({ milestone: milestones[1], offset: 23 }); // Nov 25 is 23 days after Nov 2
     expect(rel.items.map((i) => i.task.id)).toEqual(["c", "a", "b"]); // by date
@@ -198,7 +203,7 @@ describe("the timeline", () => {
   it("groups by status in column order and lists every milestone target on its own row of markers", () => {
     const tl = buildTimeline({ tasks, milestones, columns, today: TODAY, group: "status" });
     expect(tl.rows.map((r) => r.label)).toEqual(["To do", "Doing", "Done"]); // Review is empty: no row
-    expect(tl.rows[0]!.items.map((i) => i.task.id)).toEqual(["d", "f", "b"]);
+    expect(must(tl.rows[0]).items.map((i) => i.task.id)).toEqual(["d", "f", "b"]);
     expect(tl.markers.map((m) => m.milestone.id)).toEqual(["m2", "m1"]);
     expect(tl.unscheduled.map((t) => t.id)).toEqual(["e"]);
   });
@@ -206,15 +211,15 @@ describe("the timeline", () => {
   it("moves tasks on nearby days to their own lanes, and tasks a week apart share one", () => {
     const close = [task("1", { due: "2026-11-11" }), task("2", { due: "2026-11-12" }), task("3", { due: "2026-11-11", order: 1 }), task("4", { due: addDays("2026-11-11", PILL_DAYS) })];
     const tl = buildTimeline({ tasks: close, milestones: [], columns, today: TODAY, group: "status" });
-    const items = tl.rows[0]!.items;
+    const items = must(tl.rows[0]).items;
     expect(items.map((i) => [i.task.id, i.lane])).toEqual([["1", 0], ["3", 1], ["2", 2], ["4", 0]]);
-    expect(tl.rows[0]!.lanes).toBe(3);
+    expect(must(tl.rows[0]).lanes).toBe(3);
   });
 
   it("never draws more than a year, and shows an empty board as one calm month", () => {
     const far = buildTimeline({ tasks: [task("1", { due: "2031-01-01" })], milestones: [], columns, today: TODAY, group: "status" });
     expect(far.days).toBe(MAX_TIMELINE_DAYS);
-    expect(far.rows[0]!.items[0]!.offset).toBe(MAX_TIMELINE_DAYS - 1); // clamped onto the last day
+    expect(must(must(far.rows[0]).items[0]).offset).toBe(MAX_TIMELINE_DAYS - 1); // clamped onto the last day
     const empty = buildTimeline({ tasks: [], milestones: [], columns, today: TODAY, group: "milestone" });
     expect(empty.rows).toEqual([]);
     expect(empty.days).toBeGreaterThanOrEqual(35);
@@ -229,7 +234,7 @@ describe("the timeline", () => {
     const after = show(addDays(end, 1));
     expect(boundary).toMatchObject({ start, end, days: MAX_TIMELINE_DAYS, todayOffset: MAX_TIMELINE_DAYS - 1 });
     expect(after).toMatchObject({ start, end, days: MAX_TIMELINE_DAYS, todayOffset: -1 });
-    expect(after.rows[0]!.items[0]).toMatchObject({ offset: 0, task: old });
+    expect(must(after.rows[0]).items[0]).toMatchObject({ offset: 0, task: old });
   });
 
   it("ignores dates that are not real days and lists such tasks as unscheduled", () => {
@@ -248,10 +253,10 @@ describe("the agenda", () => {
     const agenda = buildAgenda({ tasks, milestones: [ms("m", { title: "Beta", dueDate: "2026-11-12" })], today: TODAY, doneColumn: "done" });
     expect(agenda.map((s) => s.label)).toEqual(["Overdue", "Mon, Nov 2", "Today · Wed, Nov 11", "Tomorrow · Thu, Nov 12"]);
     expect(agenda[0]).toMatchObject({ tone: "overdue" });
-    expect(agenda[0]!.entries.map((e) => (e.kind === "task" ? e.task.id : e.milestone.id))).toEqual(["d"]);
-    expect(agenda[1]!.entries[0]).toMatchObject({ kind: "task", done: true }); // finished work stays on its day, not under Overdue
+    expect(must(agenda[0]).entries.map((e) => (e.kind === "task" ? e.task.id : e.milestone.id))).toEqual(["d"]);
+    expect(must(agenda[1]).entries[0]).toMatchObject({ kind: "task", done: true }); // finished work stays on its day, not under Overdue
     expect(agenda[2]).toMatchObject({ tone: "today" });
-    expect(agenda[3]!.entries.map((e) => (e.kind === "task" ? e.task.id : e.milestone.id))).toEqual(["m", "c", "b"]);
+    expect(must(agenda[3]).entries.map((e) => (e.kind === "task" ? e.task.id : e.milestone.id))).toEqual(["m", "c", "b"]);
   });
 });
 

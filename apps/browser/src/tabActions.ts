@@ -1,6 +1,6 @@
 // Tab operations shared by the main view and the sidebar commands.
 import { signal } from "@preact/signals";
-import { closedEntry, closedIds, isTabId, keptClosedIds, popClosed, pushClosed, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
+import { CLOSED_CAP, closedEntry, closedIds, closedToday, isTabId, keptClosedIds, popClosed, pushClosed, pushClosedBatch, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
 import { findTab, type TabAction } from "./core/tabs";
 import { cleanZoom } from "./core/siteZoom";
@@ -11,6 +11,7 @@ import { copyText } from "./clipboard";
 import { mini, openBrowserView, viewInstance } from "./mini";
 import { readBeforeClose } from "./lookAgain";
 import { canPlace } from "./core/ownership";
+import { canCloseDuplicates, duplicatesToClose, type DuplicatePick } from "./core/sameTabs";
 import { closePage, hidePageNow, navigate, owners, preconnectUrl, restoreScrollOnLoad, scrollOf, sleepTab } from "./pages";
 import { dispatch, homeUrl, tabs, uid } from "./state";
 import { occlude } from "./shell";
@@ -44,7 +45,7 @@ export const newHomeTab = () => openTab(homeUrl());
 
 export async function activate(id: string) {
   const t = findTab(tabs.peek().tabs, id);
-  if (t && t.sleeping && !t.private) preconnectUrl(t.url);
+  if (t?.sleeping && !t.private) preconnectUrl(t.url);
   await dispatch({ type: "activate", id, now: Date.now() });
 }
 
@@ -55,6 +56,67 @@ export function switchableTabs() {
   const held = owners.peek(), me = viewInstance(), now = Date.now();
   return list.filter(t => !t.snoozedUntil && !t.agent && !pagesClosing.has(t.id) && (!t.peek || t.id === activeId)
     && t.private === !!current?.private && canPlace(held, t.id, me, now));
+}
+
+/**
+ * What "Close unpinned tabs" would close now: this pane's unpinned ordinary tabs, least recently used first, at most what recently
+ * closed tabs can hold (`left` is how many more qualify). Pinned, private, agent, Peek, snoozed, start page and blank tabs stay. From a
+ * private tab nothing qualifies: the other mode's tabs are off screen.
+ */
+export function unpinnedToClose(): { ids: string[]; left: number } {
+  const { tabs: list, activeId } = tabs.peek();
+  if (findTab(list, activeId)?.private) return { ids: [], left: 0 };
+  return oldestFirst(list.filter(closableHere()));
+}
+
+/** The tabs "Close unpinned tabs" and "Close group" may take now: one rule, so a menu row and its press cannot disagree. */
+function closableHere(): (t: Tab) => boolean {
+  const { groups } = tabs.peek();
+  const held = owners.peek(), me = viewInstance(), now = Date.now();
+  return t => !t.pinned && !t.private && !t.agent && !t.peek && !t.snoozedUntil && !pagesClosing.has(t.id)
+    && canPlace(held, t.id, me, now) && closedEntry(t, groups, undefined, now) !== null;
+}
+
+/** Least recently used first, at most what recently closed tabs can hold (`left` is how many more there are). */
+function oldestFirst(picked: Tab[]): { ids: string[]; left: number } {
+  picked.sort((a, b) => a.lastActive - b.lastActive);
+  return { ids: picked.slice(0, CLOSED_CAP).map(t => t.id), left: Math.max(0, picked.length - CLOSED_CAP) };
+}
+
+/** What "Close group" would close now: the group's tabs `unpinnedToClose` would take, in the same order. Nothing from a private tab. */
+export function groupToClose(groupId: string): { ids: string[]; left: number } {
+  const { tabs: list, activeId } = tabs.peek();
+  if (!groupId || findTab(list, activeId)?.private) return { ids: [], left: 0 };
+  const ok = closableHere();
+  return oldestFirst(list.filter(t => t.group === groupId && ok(t)));
+}
+
+/**
+ * The groups whose menus offer "Close group": 2 to `CLOSED_CAP` tabs the press would close (a bigger group gets no row, so no tab of
+ * it can fall out of recently closed tabs). One pass for all tabs, with the same rule as `groupToClose`.
+ */
+export function closableGroups(): ReadonlySet<string> {
+  const { tabs: list, activeId } = tabs.peek();
+  const out = new Set<string>();
+  if (findTab(list, activeId)?.private) return out;
+  const ok = closableHere(), counts = new Map<string, number>();
+  for (const t of list) if (t.group && ok(t)) counts.set(t.group, (counts.get(t.group) ?? 0) + 1);
+  for (const [id, n] of counts) if (n >= 2 && n <= CLOSED_CAP) out.add(id);
+  return out;
+}
+
+/** Whether `unpinnedToClose` finds two or more tabs, for the menus' row. The same rules in a loop that stops at the second. */
+export function canCloseUnpinned(): boolean {
+  const { tabs: list, activeId } = tabs.peek();
+  if (findTab(list, activeId)?.private) return false;
+  const held = owners.peek(), me = viewInstance(), now = Date.now();
+  let n = 0;
+  for (const t of list) {
+    if (t.pinned || t.private || t.agent || t.peek || t.snoozedUntil || pagesClosing.has(t.id)) continue;
+    if (!t.url || t.url === "about:blank" || t.url === `${INTERNAL_SCHEME}newtab`) continue; // `closedEntry` keeps no record of these
+    if (canPlace(held, t.id, me, now) && ++n > 1) return true;
+  }
+  return false;
 }
 
 function replacementTab(id: string, preferredId?: string) {
@@ -80,6 +142,29 @@ export function closeActions(tab: Tab, preferredId?: string): TabAction[] {
     return [close, { type: "open", id: uid("t"), url: `${INTERNAL_SCHEME}newtab`, private: tab.private, profile: tab.profile, now }];
   }
   return [close];
+}
+
+/**
+ * Close several tabs at once. When the tab in front is one of them, look at the whole set: focus goes to the most recently used tab
+ * that stays and can be shown here (same mode, not an agent tab, not another pane's). If every tab that stays is one of the others,
+ * a start page opens in the closing tab's mode, so the reducer never falls back to a private tab, an agent tab or another pane's page.
+ * With nothing at all left, only the closes go out and the Browser opens its own start page.
+ */
+function batchCloseActions(leaving: readonly Tab[]): TabAction[] {
+  const actions: TabAction[] = leaving.map((t) => ({ type: "close", id: t.id }));
+  const { activeId, tabs: list } = tabs.peek();
+  const front = leaving.find((t) => t.id === activeId);
+  if (!front) return actions;
+  const go = new Set(leaving.map((t) => t.id)), now = Date.now();
+  let best: Tab | undefined;
+  for (const candidate of switchableTabs()) {
+    if (!go.has(candidate.id) && (!best || candidate.lastActive > best.lastActive)) best = candidate;
+  }
+  if (best) actions.push({ type: "activate", id: best.id, now });
+  else if (list.some((x) => !go.has(x.id) && !x.snoozedUntil)) {
+    actions.push({ type: "open", id: uid("t"), url: `${INTERNAL_SCHEME}newtab`, private: front.private, profile: front.profile, now });
+  }
+  return actions;
 }
 
 // ---------------------------------------------------------------- recently closed tabs (B1b)
@@ -123,12 +208,27 @@ async function closing(t: Tab): Promise<ClosedTab | null> {
 const pagesClosing = new Map<string, Promise<void>>();
 
 /**
+ * Reserve a tab's page in `pagesClosing` (synchronously, so a same-turn reopen queues behind it), run `finish` once `ready` is
+ * settled, and release the reservation when the page is gone. Shared by `closeTab` and `tidyTabs`.
+ */
+function closeAfter<T>(id: string, ready: Promise<T>, finish: (v: T) => Promise<void>): Promise<void> {
+  const page = ready.then(finish).finally(() => { if (pagesClosing.get(id) === page) pagesClosing.delete(id); });
+  pagesClosing.set(id, page);
+  return page;
+}
+
+/**
  * Close a tab. Answers whether it went into recently closed tabs with its own id, so Undo (`undoCloseTab`) can bring that
  * very tab back (flow TAB-03); a private, agent or blank tab is never kept and answers false.
  */
 export async function closeTab(id: string): Promise<boolean> {
+  return await closeTabOutcome(id) === "remembered";
+}
+
+/** Keep an unavailable history distinct for the initiating UI; private, Agent, and blank tabs need no history notice. */
+export async function closeTabOutcome(id: string): Promise<"remembered" | "history-unconfirmed" | "no-undo"> {
   const t = tabs.value.tabs.find((x) => x.id === id);
-  if (!t || pagesClosing.has(id)) return false;
+  if (!t || pagesClosing.has(id)) return "no-undo";
   // Off the screen at once: the scroll position is read from the hidden page, and the close finishes after it.
   hidePageNow(id);
   // Look again (Labs): the page is being left for good; its reading is asked for now and waited for, briefly, before it goes.
@@ -137,22 +237,127 @@ export async function closeTab(id: string): Promise<boolean> {
   const capture = closing(t);
   const stored = closedSerial(async () => {
     const entry = await capture;
-    if (!entry) return false;
+    if (!entry) return "no-undo" as const;
     // Do not rewrite the saved ring from a failed or partial read. The tab still closes without Undo.
     const next = pushClosed(await readStored(true), entry);
     await mini.kv.set(KV.closed, next);
     keepClosed(next);
-    return entry.tabId === id;
-  }).catch(() => false);
-  const page = capture.then(async () => {
+    return entry.tabId === id ? "remembered" as const : "no-undo" as const;
+  }).catch(() => "history-unconfirmed" as const);
+  const page = closeAfter(id, capture, async () => {
     await dispatch(...closeActions(t));
     await reading;
     await closePage(id);
-  }).finally(() => { if (pagesClosing.get(id) === page) pagesClosing.delete(id); });
-  pagesClosing.set(id, page);
-  const [kept] = await Promise.all([stored, page]);
-  return kept;
+  });
+  const [outcome] = await Promise.all([stored, page]);
+  return outcome;
 }
+
+/**
+ * Close several tabs as one batch (Tidy inactive tabs, Close unpinned tabs): one write to recently closed tabs for all of them, each
+ * with its scroll position, and one dispatch. `ok` is asked again after the slow reads: a tab it refuses stays open. Nothing is deleted: each tab is an ordinary recently closed record, which `reopenClosed` brings
+ * back with the ids answered here. Answers those ids (newest first) and how many older records the batch pushed out of the ring. If the
+ * ring cannot be read completely or written, nothing is closed. A tab that was used while its scroll was being read stays open.
+ */
+async function closeBatch(ids: readonly string[], ok: (cur: Tab, was: Tab, activeId: string | null) => boolean): Promise<{ closed: string[]; evicted: number }> {
+  const picked = ids.map((id) => tabs.peek().tabs.find((x) => x.id === id))
+    .filter((t): t is Tab => !!t && !pagesClosing.has(t.id) && !t.private && !t.agent && !t.peek);
+  if (!picked.length) return { closed: [], evicted: 0 };
+  // Reserve the history slot before the scroll reads, as `closeTab` does; every page is reserved before the first await.
+  const captures = picked.map((t) => closing(t));
+  const stillIdle = (t: Tab) => {
+    const now = tabs.peek(), cur = now.tabs.find((x) => x.id === t.id);
+    return !!cur && ok(cur, t, now.activeId);
+  };
+  const nothing = { ring: new Map<string, string>(), evicted: 0 };
+  const stored = closedSerial(async () => {
+    const entries: ClosedTab[] = [], owner = new Map<ClosedTab, Tab>();
+    (await Promise.all(captures)).forEach((e, i) => { const t = picked[i]; if (e && t) { entries.push(e); owner.set(e, t); } });
+    if (!entries.length) return nothing;
+    // Do not rewrite the saved ring from a failed or partial read: then nothing closes.
+    const list = await readStored(true);
+    // Look again after the slow reads, so the window left for a tab to be used is the one write below.
+    const fresh = entries.filter((e) => { const t = owner.get(e); return !!t && stillIdle(t); });
+    if (!fresh.length) return nothing;
+    const batch = pushClosedBatch(list, fresh);
+    await mini.kv.set(KV.closed, batch.list);
+    keepClosed(batch.list);
+    const ring = new Map<string, string>();
+    batch.kept.forEach((e, i) => { const t = owner.get(e); if (t) ring.set(t.id, batch.ids[i] ?? ""); });
+    return { ring, evicted: batch.evicted.length };
+  }).catch(() => nothing);
+  // The ring is written: only now do the kept tabs leave the screen, and they close together. A tab used during the write stays
+  // open, and its record is taken back out of the ring, so Undo never opens a second copy of a tab that never left.
+  const readings = new Map<string, Promise<void>>();
+  const gone = stored.then(async ({ ring }) => {
+    const leaving = picked.filter((t) => ring.has(t.id) && stillIdle(t));
+    const go = new Set(leaving.map((t) => t.id));
+    const back = [...ring].filter(([id]) => !go.has(id)).map(([, ringId]) => ringId);
+    for (const t of leaving) { hidePageNow(t.id); readings.set(t.id, readBeforeClose(t.id)); }
+    if (leaving.length) await dispatch(...batchCloseActions(leaving));
+    if (back.length) await closedSerial(async () => {
+      const cur = await tryReadStored();
+      if (!cur) return;
+      const { taken, rest } = takeClosedById(cur, back);
+      if (!taken.length) return;
+      await mini.kv.set(KV.closed, rest);
+      keepClosed(rest);
+    }).catch(() => {});
+    return { go, back: new Set(back) };
+  });
+  const pages = picked.map((t) => closeAfter(t.id, gone, async ({ go }) => {
+    if (!go.has(t.id)) return;
+    await readings.get(t.id);
+    await closePage(t.id);
+  }));
+  const [{ ring, evicted }, { back }] = await Promise.all([stored, gone, ...pages]);
+  return { closed: [...ring.values()].filter((id) => !back.has(id)), evicted };
+}
+
+/** Tidy inactive tabs: also keep tabs the person just grouped or scheduled to reopen while the batch was saving. */
+export const tidyTabs = (ids: readonly string[]) => closeBatch(ids, (cur, was, activeId) =>
+  cur.id !== activeId && !cur.pinned && !cur.group && !cur.snoozedUntil && cur.lastActive === was.lastActive);
+
+/** Close unpinned tabs: the tab in front may go (`batchCloseActions` picks where focus lands); a tab pinned or snoozed since it was picked stays. */
+export const closeUnpinnedTabs = (ids: readonly string[]) => closeBatch(ids, (cur) => !cur.pinned && !cur.snoozedUntil && !cur.private && !cur.agent);
+
+/** Close group: as above, and a tab moved out of the group since it was picked stays open. */
+export const closeGroupTabs = (groupId: string) => (ids: readonly string[]) =>
+  closeBatch(ids, (cur) => !cur.pinned && !cur.snoozedUntil && !cur.private && !cur.agent && cur.group === groupId);
+
+/**
+ * Which tabs may count as copies of a page for "Close duplicate tabs": the ones this pane could close and the ring can keep. A pinned tab
+ * is not left out, so a pinned twin still counts as the page being shown. `mine` are the batch's own tabs, which `closeBatch` has
+ * already reserved as closing, so they are not refused here.
+ */
+function dupEligible(mine?: ReadonlySet<string>): (t: Tab) => boolean {
+  const held = owners.peek(), me = viewInstance(), now = Date.now(), { groups } = tabs.peek();
+  return (t) => (!!mine?.has(t.id) || !pagesClosing.has(t.id)) && canPlace(held, t.id, me, now) && closedEntry(t, groups, undefined, now) !== null;
+}
+
+/** What "Close duplicate tabs" would close now (see core/sameTabs.ts): the extra tabs on a page another tab shows, oldest first, at most what recently closed tabs can hold. */
+export function duplicatesToCloseNow(): DuplicatePick {
+  const { tabs: list, activeId } = tabs.peek();
+  return duplicatesToClose(list, activeId, dupEligible());
+}
+
+/** Whether `duplicatesToCloseNow` finds anything, for the menus' row. */
+export function canCloseDuplicateTabs(): boolean {
+  const { tabs: list, activeId } = tabs.peek();
+  return canCloseDuplicates(list, activeId, dupEligible());
+}
+
+/**
+ * Close duplicate tabs: a tab stays open if it was pinned, renamed, snoozed, regrouped, used or brought to the front, or moved to another address
+ * since it was picked, or if no other tab shows its page in the same group (the batch's own tabs do not count as gone).
+ */
+export const closeDuplicateTabs = (ids: readonly string[]) => {
+  const mine = new Set(ids);
+  return closeBatch(ids, (cur, was, activeId) => cur.id !== activeId && !cur.pinned && !cur.snoozedUntil && !cur.private && !cur.agent
+    && !(typeof cur.name === "string" && cur.name.trim() !== "") && cur.url === was.url && cur.lastActive === was.lastActive
+    && (cur.group ?? null) === (was.group ?? null)
+    && duplicatesToClose(tabs.peek().tabs, activeId, dupEligible(mine)).ids.includes(cur.id));
+};
 
 /** The sidebar action that undoes a close (flow TAB-03); `sidebar.close` names it in its answer when the tab can come back. */
 export const UNDO_CLOSE_ACTION = "undoClose";
@@ -186,13 +391,37 @@ export async function undoCloseTab(tabId: string): Promise<string | null> {
  * found it and the room that remembers it find it again. When a tab with that id is open already (another view reopened it, or
  * an older record), it opens with a new id and no links, as Shift+Cmd+T always did: never a second tab with one id.
  */
-export async function reopenClosed(ids?: readonly string[]): Promise<{ id: string; entry: ClosedTab }[]> {
+export function reopenClosed(ids?: readonly string[]): Promise<{ id: string; entry: ClosedTab }[]> {
+  return reopenFromHistory(list => {
+    if (ids) return takeClosedById(list, ids);
+    const { entry, rest } = popClosed(list);
+    return { taken: entry ? [entry] : [], rest };
+  }, ids === undefined);
+}
+
+/**
+ * "Reopen group": bring back this view's closed tabs of one group (closed since `since`, not pinned, as `closedGroups` counts
+ * them), chosen from the same complete read that it consumes, so a stale menu reopens only what the ring still has.
+ */
+export function reopenSessionGroup(groupId: string, since: number, enabled: () => boolean) {
+  return reopenFromHistory(list => takeClosedById(list, enabled()
+    ? closedToday(list, Date.now()).filter(x => x.tab.closedAt >= since && !x.tab.pinned && x.tab.group?.id === groupId).map(x => x.id)
+    : []), true);
+}
+
+/** Batch Reopen selects today's session entries from the same complete read that it consumes. */
+export function reopenSessionClosed(since: number, enabled: () => boolean) {
+  return reopenFromHistory(list => takeClosedById(list, enabled()
+    ? closedToday(list, Date.now()).filter(x => x.tab.closedAt >= since).map(x => x.id)
+    : []), true);
+}
+
+async function reopenFromHistory(select: (list: ClosedTab[]) => ReturnType<typeof takeClosedById>, requireComplete: boolean) {
   const taken = await closedSerial(async () => {
-    // Ordinary Reopen tells the user whether history was empty or unreadable. Keep the existing
-    // no-match behavior for exact sidebar/Undo requests.
-    const list = ids === undefined ? await readStored(true) : await tryReadStored();
+    // Keep the established no-match behavior for exact sidebar/Undo requests.
+    const list = requireComplete ? await readStored(true) : await tryReadStored();
     if (!list) return [];
-    const pick = ids ? takeClosedById(list, ids) : (() => { const { entry, rest } = popClosed(list); return { taken: entry ? [entry] : [], rest }; })();
+    const pick = select(list);
     if (!pick.taken.length) { keepClosed(list); return []; }
     await mini.kv.set(KV.closed, pick.rest);
     keepClosed(pick.rest);
@@ -205,6 +434,8 @@ export async function reopenClosed(ids?: readonly string[]): Promise<{ id: strin
   const now = Date.now();
   const opening = (entry: ClosedTab, id: string, group: string | null, kin: boolean): TabAction => ({
     type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, home: entry.home, activate: true, now,
+    ...(entry.name ? { name: entry.name } : {}),
+    ...(entry.engine ? { engine: entry.engine } : {}),
     ...(entry.muted ? { muted: true } : {}),
     ...(entry.profile ? { profile: entry.profile } : {}),
     ...(kin && entry.parentId ? { parentId: entry.parentId } : {}), ...(kin && entry.openedBy ? { openedBy: entry.openedBy } : {}),

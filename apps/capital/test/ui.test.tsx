@@ -3,17 +3,27 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-const mocks = vi.hoisted(() => ({ setTitle: vi.fn(), send: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  setTitle: vi.fn(), send: vi.fn(),
+  handlers: {} as Record<string, (arg?: unknown) => void>,
+  hourCalls: [] as Array<string | undefined>,
+  fail: null as Error | null,
+  ctx: { workspace: "local:one" },
+}));
 vi.mock("@mini/sdk", () => ({
   mini: {
-    context: { workspace: "local:one" },
+    context: mocks.ctx,
     view: { params: {} },
-    on: () => () => {},
+    on: (name: string, cb: (arg?: unknown) => void) => { mocks.handlers[name] = cb; return () => { delete mocks.handlers[name]; }; },
     ui: { setTitle: mocks.setTitle },
     intents: { send: mocks.send },
-    call: async (name: string) => name.includes("analytics.weekly")
-      ? { count: 0, outputCount: 0, interruptions: 0, recommendation: "", categoryCounts: {}, modes: { human: 0, agent: 0, oversight: 0 }, timeBands: { morning: 0, afternoon: 0, evening: 0 } }
-      : { hours: [], backlog: [], tasks: [] },
+    call: async (name: string) => {
+      if (mocks.fail) throw mocks.fail;
+      if (name.includes("hour.list")) mocks.hourCalls.push(mocks.ctx.workspace);
+      return name.includes("analytics.weekly")
+        ? { count: 0, outputCount: 0, interruptions: 0, recommendation: "", categoryCounts: {}, modes: { human: 0, agent: 0, oversight: 0 }, timeBands: { morning: 0, afternoon: 0, evening: 0 } }
+        : { hours: [], backlog: [], tasks: [] };
+    },
   },
 }));
 import { App } from "../src/App";
@@ -26,7 +36,7 @@ const hostInShell = (on: boolean) => Object.defineProperty(window, "parent", { c
 async function mount() { await act(async () => { render(<App />, host); }); await act(async () => { await Promise.resolve(); }); }
 const tab = (label: string) => [...host.querySelectorAll<HTMLButtonElement>("nav button")].find(b => b.textContent === label)!;
 
-afterEach(() => { render(null, host); vi.clearAllMocks(); if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
+afterEach(() => { render(null, host); mocks.fail = null; mocks.ctx.workspace = "local:one"; mocks.hourCalls.length = 0; vi.clearAllMocks(); if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
 
 describe("Capital chrome", () => {
   it("standalone keeps its masthead and names the view for the shell", async () => {
@@ -166,4 +176,32 @@ it("keeps a Capital backup import exclusive until the pending write settles", as
   await choose("retry-fixture");
   expect(apply).toHaveBeenCalledTimes(2);
   expect(apply).toHaveBeenLastCalledWith("backup.import", { backup: { version: 1, hours: [{ id: "retry-fixture" }], backlog: [], tasks: [] } });
+});
+
+describe("Capital after the workspace or the pane changes", () => {
+  it("reads the new workspace after a switch instead of asking to reopen", async () => {
+    await mount();
+    expect(mocks.hourCalls).toEqual(["local:one"]);
+    mocks.ctx.workspace = "local:two";
+    await act(async () => { mocks.handlers.context(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(mocks.hourCalls).toEqual(["local:one", "local:two"]);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("reads again when the pane is shown or events were missed", async () => {
+    await mount();
+    await act(async () => { mocks.handlers.visibility(false); });
+    expect(mocks.hourCalls).toHaveLength(1);
+    await act(async () => { mocks.handlers.visibility(true); });
+    expect(mocks.hourCalls).toHaveLength(2);
+    await act(async () => { mocks.handlers["events.lagged"](); });
+    expect(mocks.hourCalls).toHaveLength(3);
+  });
+
+  it("shows the plain message of a failed call, without an Error prefix", async () => {
+    mocks.fail = new Error("Capital could not read your hours.");
+    await mount();
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("Capital could not read your hours.");
+  });
 });

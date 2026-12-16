@@ -105,7 +105,7 @@ describe("reflow article", async () => {
 
 describe("chrome", () => {
   const noop = () => {};
-  const bar = { hidden: false, page: 3, pages: 10, view: "reflow" as const, prefs: DEFAULT_PREFS, effective: "light" as const, sidebar: false, findOpen: false, appearanceOpen: false, moreOpen: false, canReflow: true, onPage: noop, onSidebar: noop, onFind: noop, onAppearance: noop, onMore: noop, onView: noop, onSizeStep: noop, onHdr: noop, onOpen: noop, pageInput: { current: null }, stepTo: (d: 1 | -1) => stepPage(3, d, 10, "vertical", "none") };
+  const bar = { hidden: false, page: 3, pages: 10, view: "reflow" as const, prefs: DEFAULT_PREFS, sidebar: false, findOpen: false, appearanceOpen: false, moreOpen: false, canReflow: true, onPage: noop, onSidebar: noop, onFind: noop, onAppearance: noop, onMore: noop, onView: noop, onSizeStep: noop, onHdr: noop, pageInput: { current: null }, stepTo: (d: 1 | -1) => stepPage(3, d, 10, "vertical", "none") };
 
   it("the toolbar is a labelled toolbar of labelled buttons with the three glass layers", async () => {
     await act(async () => { render(<Bar {...bar} />, host); });
@@ -128,7 +128,7 @@ describe("chrome", () => {
 
   it("appearance exposes modes as a radiogroup and reports changes", async () => {
     const onChange = vi.fn();
-    await act(async () => { render(<Appearance prefs={{ ...DEFAULT_PREFS, mode: "dark" }} view="reflow" onChange={onChange} onClose={noop} />, host); });
+    await act(async () => { render(<Appearance prefs={{ ...DEFAULT_PREFS, mode: "dark" }} view="reflow" spreadsAllowed onChange={onChange} onRotate={noop} onClose={noop} />, host); });
     const group = host.querySelector("[role=radiogroup][aria-label='Reading mode']")!;
     expect([...group.querySelectorAll("[role=radio]")].map((r) => [r.textContent!.replace("Aa", ""), r.getAttribute("aria-checked")])).toEqual([["Auto", "false"], ["Light", "false"], ["Dark", "true"], ["Sepia", "false"]]);
     await act(async () => { ([...group.querySelectorAll("button")].find((b) => b.textContent!.includes("Sepia")) as HTMLButtonElement).click(); });
@@ -136,8 +136,8 @@ describe("chrome", () => {
     await act(async () => { (host.querySelector("[aria-label='Larger text']") as HTMLButtonElement).click(); });
     const patch = onChange.mock.calls.at(-1)![0] as (p: typeof DEFAULT_PREFS) => unknown;
     expect(patch(DEFAULT_PREFS)).toEqual({ fontPx: 21 });
-    // HDR is the kit's switch, and the Auto swatch carries a light and a dark ink so its letters read on both halves.
-    expect(host.querySelector("button.mini-switch[role=switch][aria-label='HDR contrast']")).toBeTruthy();
+    // Extra contrast is the kit's switch, and the Auto swatch carries a light and a dark ink so its letters read on both halves.
+    expect(host.querySelector("button.mini-switch[role=switch][aria-label='Extra contrast']")).toBeTruthy();
     expect(host.querySelector(".mode.auto .swatch .aa")).toBeTruthy();
   });
 
@@ -154,6 +154,17 @@ describe("chrome", () => {
     expect(host.querySelector(".results .more")?.textContent).toContain("first 1 of 5");
     await act(async () => { (host.querySelector(".results button") as HTMLButtonElement).click(); });
     expect(onHit).toHaveBeenCalledWith(hit);
+  });
+
+  it("the empty Results tab names the find key and offers a Find in PDF button", async () => {
+    const onFind = vi.fn();
+    await act(async () => { render(<Sidebar tab="results" onTab={noop} outline={[]} chapter={null} hits={[]} totalHits={0} query="" textReady progress="" onPage={noop} onHit={noop} onClose={noop} onFind={onFind} />, host); });
+    const body = host.querySelector(".side-body");
+    expect(body?.textContent).toMatch(/^Search the PDF with Find in PDF \((Ctrl\+F|⌘F)\)\./);
+    const button = [...(body?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Find in PDF");
+    if (!button) throw new Error("Expected a Find in PDF button");
+    await act(async () => { button.click(); });
+    expect(onFind).toHaveBeenCalledTimes(1);
   });
 
   it("the results list takes page hits, rows by position, with a lower-bound count", async () => {
@@ -186,11 +197,17 @@ describe("chrome", () => {
   it("the Pages tab appears only with its panel, between Contents and Results, and shows that panel", async () => {
     const onTab = vi.fn();
     const outline = [{ title: "One", page: 1, level: 1, source: "pdf" as const }];
-    const at = (tab: "outline" | "pages" | "results", panel?: ComponentChildren) => act(async () => {
-      render(<Sidebar tab={tab} onTab={onTab} outline={outline} chapter={null} hits={[]} totalHits={0} query="" textReady progress="" onPage={noop} onHit={noop} onClose={noop} pagesPanel={panel} />, host);
+    const at = (tab: "outline" | "pages" | "results", panel?: ComponentChildren, query = "q") => act(async () => {
+      render(<Sidebar tab={tab} onTab={onTab} outline={outline} chapter={null} hits={[]} totalHits={0} query={query} textReady progress="" onPage={noop} onHit={noop} onClose={noop} pagesPanel={panel} />, host);
     });
     const tabs = () => [...host.querySelectorAll("[role=tab]")].map((t) => t.textContent);
     await at("outline");
+    // A query with no hits gives no count: "Results", never "Results (0)".
+    expect(tabs()).toEqual(["Contents", "Results"]);
+    // With no query Results is offered only while it is the open tab.
+    await at("outline", undefined, "");
+    expect(tabs()).toEqual(["Contents"]);
+    await at("results", undefined, "");
     expect(tabs()).toEqual(["Contents", "Results"]);
     // Without its panel the tab cannot show, so "pages" shows Contents.
     await at("pages");

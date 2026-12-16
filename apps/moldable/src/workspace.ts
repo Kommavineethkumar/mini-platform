@@ -74,6 +74,7 @@ export const workspaceOver = (cap: Cap): Workspace => ({
       .map((e) => ({ name: e.name, kind: e.kind === "file" ? "file" : "dir", size: Number(e.size ?? 0) }));
   },
   read: async (path) => (await cap<{ content: string }>("host.fs", "read", { path: hostPath(path) })).content,
+  gitAvailable: false,
   git: async (args) => {
     checkGit(args);
     // Repository config can run helpers or redirect the worktree even for otherwise read-only commands.
@@ -111,11 +112,13 @@ export async function listFiles(ws: Workspace, limit = 5000, maxDepth = 8): Prom
 export function hostGlobals(ws: Workspace, listActions?: () => Promise<{ id: string; title: string; app?: string }[]>): Record<string, unknown> {
   return {
     fs: { list: (dir = "") => ws.list(dir), read: (path: string) => ws.read(path), files: async () => (await listFiles(ws)).files },
-    git: async (...args: string[]) => {
-      const r = await ws.git(args);
-      if (r.code !== 0) throw new Error(r.stderr.trim() || `git exited with ${r.code}`);
-      return r.stdout;
-    },
+    ...(ws.gitAvailable && {
+      git: async (...args: string[]) => {
+        const r = await ws.git(args);
+        if (r.code !== 0) throw new Error(r.stderr.trim() || `git exited with ${r.code}`);
+        return r.stdout;
+      },
+    }),
     ...(listActions && { actions: listActions }),
   };
 }

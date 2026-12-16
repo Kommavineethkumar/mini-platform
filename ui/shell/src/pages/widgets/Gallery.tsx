@@ -1,8 +1,8 @@
 // The Widget Gallery's cards and the add flow (AK8). Used by the Widget Gallery page and by the Widgets tab of an app's Library page.
 // A card shows the widget's `preview` (static sample data, never fetched) and the places it can go. Adding a widget of an app that
 // is not installed first installs it ("Install X to use"); nothing here runs an app action to draw a card.
-import { useMemo, useState } from "preact/hooks";
-import { Button, Empty, Icon, Pill, Segmented, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
+import { useId, useMemo, useRef, useState } from "preact/hooks";
+import { Button, Empty, Icon, Pill, Segmented, WG_SIZE_LABEL, WidgetCard, rovingNext, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import type { CatalogEntry, ContextsTree, WidgetSize } from "@mini/types";
 import { api, explain } from "../../api/client";
@@ -11,7 +11,7 @@ import { apps as appsSignal, catalogVersion } from "../../state";
 import { placeWidget, removeFromTopbar, sidebarFull, sidebarWidgets, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
 import { hasMenubarWidget, menubarPrefs, menubarWidgetsFull } from "../../state/menubarPrefs";
 import { SCHEDULE_APP, labById, readLab } from "../../state/labs";
-import { galleryWidgets, prerequisite, targetsFor, withLabPreviews, type GalleryWidget, type Target } from "../../state/widgetsModel";
+import { galleryWidgets, prerequisite, targetsFor, withLabPreviews, type GalleryWidget, type Target, type TargetChoice } from "../../state/widgetsModel";
 import { useContexts } from "../common/data";
 import { useLoad } from "../common/hooks";
 import { shellToast } from "../common/shell";
@@ -80,8 +80,23 @@ function Card({ w, busy, onAdd }: { w: GalleryWidget; busy: boolean; onAdd: (w: 
   });
   const inTopbar = topbarWidgets.value.find((x) => x.app === w.appId && x.widget === w.widget && !x.input);
   const pre = prerequisite(w);
+  // Why a place is unavailable is said in a visible line under the buttons, and each disabled button points at its line, so the
+  // reason never hides in a hover title. The top bar's "Already there" is said by its own Remove button instead.
+  const uid = useId();
+  const whyId = (t: TargetChoice) => (!t.enabled && t.why && !(t.target === "topbar" && inTopbar) ? `${uid}-why-${t.target}` : undefined);
+  // The size picker is one radio group: one tab stop (the checked size), arrow keys and Home / End move the choice.
+  const sizes = ORDER.filter((s) => w.sizes.includes(s));
+  const sizesRef = useRef<HTMLSpanElement>(null);
+  const moveSize = (e: KeyboardEvent) => {
+    const key = e.key === "ArrowDown" ? "ArrowRight" : e.key === "ArrowUp" ? "ArrowLeft" : e.key;
+    const n = rovingNext(sizes.map((value) => ({ value })), size, key);
+    if (!n) return;
+    e.preventDefault();
+    setSize(n.value);
+    (sizesRef.current?.children[sizes.indexOf(n.value)] as HTMLElement | undefined)?.focus();
+  };
   return (
-    <article class="wg-card" aria-label={`${w.title}, ${w.appName}`} data-widget={w.key} draggable={w.placements.includes("sidebar")}
+    <article class="wg-card" aria-label={`${w.title}, ${w.appName}`} data-widget={w.key} data-rest-scope="" draggable={w.placements.includes("sidebar")}
       onDragStart={(e) => { draggingWidget.current = w; e.dataTransfer?.setData(WIDGET_DRAG_TYPE, w.key); e.dataTransfer?.setData("text/plain", w.title); if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy"; }}
       onDragEnd={() => { draggingWidget.current = null; }}>
       <div class="wg-head">
@@ -93,24 +108,27 @@ function Card({ w, busy, onAdd }: { w: GalleryWidget; busy: boolean; onAdd: (w: 
       {w.description && <p class="wg-desc">{w.description}</p>}
       <div class="wg-pick">
         {w.sizes.length > 1 && (
-          <span class="wg-sizes" role="radiogroup" aria-label={`Size of ${w.title}`}>
-            {ORDER.filter((s) => w.sizes.includes(s)).map((s) => <button type="button" role="radio" aria-checked={size === s} aria-label={WG_SIZE_LABEL[s]} title={WG_SIZE_LABEL[s]} onClick={() => setSize(s)}>{s.toUpperCase()}</button>)}
+          <span ref={sizesRef} class="wg-sizes" role="radiogroup" aria-label={`Size of ${w.title}`} onKeyDown={moveSize}>
+            {sizes.map((s, i) => (
+              <button key={s} type="button" role="radio" aria-checked={size === s} aria-label={WG_SIZE_LABEL[s]} title={WG_SIZE_LABEL[s]}
+                tabIndex={size === s || (!sizes.includes(size) && i === 0) ? 0 : -1} onClick={() => setSize(s)}>{s.toUpperCase()}</button>
+            ))}
           </span>
         )}
-        <span title="Glass shows where your Mac supports it. Flat is the same widget with Reduce transparency.">
+        {/* A viewing choice, not an action: it rests until the card is hovered or focused (frame/quiet.css). */}
+        <span data-rest="hover" title="Glass shows where your Mac supports it. Flat is the same widget with Reduce transparency.">
           <Segmented<PreviewLook> label={`Preview ${w.title} as`} value={look} onChange={setLook} items={PREVIEW_LOOKS} />
         </span>
       </div>
       <div class="wg-actions">
         {targets.map((t) => (
-          <span key={t.target} title={t.why}>
-            <Button size="sm" kind={t.target === "dashboard" && t.enabled ? "primary" : ""} disabled={!t.enabled || busy} onClick={() => onAdd(w, t.target, size)}>{t.label}</Button>
-          </span>
+          <Button key={t.target} size="sm" kind={t.target === "dashboard" && t.enabled ? "primary" : ""} disabled={!t.enabled || busy} describedBy={whyId(t)}
+            onClick={() => onAdd(w, t.target, size)}>{t.label}</Button>
         ))}
         {inTopbar && <Button size="sm" kind="ghost" onClick={() => removeFromTopbar(inTopbar.id)}>Remove from top bar</Button>}
       </div>
       {pre.kind !== "none" && <div class="wg-note"><Icon name="info" size={12} /> {pre.label}. Adding it does that first.</div>}
-      {targets.filter((t) => !t.enabled && t.why && !(t.target === "topbar" && inTopbar)).map((t) => <div key={t.target} class="wg-note">{t.why}</div>)}
+      {targets.map((t) => { const id = whyId(t); return id && <div key={t.target} id={id} class="wg-note">{t.why}</div>; })}
     </article>
   );
 }

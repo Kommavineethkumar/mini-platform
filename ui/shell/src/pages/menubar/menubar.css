@@ -48,7 +48,9 @@
 
 .mb-metrics {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  /* One to three tiles share the width: a tile at 0 is left out. */
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   gap: var(--sp-15);
 }
 
@@ -285,15 +287,34 @@ button.mb-stat:hover {
   background: var(--accent);
 }
 
+/* Amount unknown: a short fill sweeps across the track (the kit's indeterminate line), so it never reads as 35% done. */
 .mb-bar.busy > span {
-  width: 35%;
-  opacity: 0.6;
+  width: 40%;
+  transform: translateX(-100%);
+  animation: mini-indet var(--dur-loop-fast) var(--ease) infinite;
+}
+
+/* Reduce Motion: no sweep; the whole track holds a still half-tone fill, so it reads as busy, not as empty or done. */
+:root[data-motion="reduced"] .mb-bar.busy > span {
+  animation: none;
+  transform: none;
+  width: 100%;
+  opacity: var(--op-dim);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .mb-bar.busy > span {
+    animation: none;
+    transform: none;
+    width: 100%;
+    opacity: var(--op-dim);
+  }
 }
 
 .mb-err {
   grid-column: 1 / -1;
   font-size: var(--fs-sm);
-  color: var(--danger, var(--warn));
+  color: var(--danger-ink, var(--danger));
 }
 
 .mb-chips,

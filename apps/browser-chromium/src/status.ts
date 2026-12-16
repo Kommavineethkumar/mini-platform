@@ -8,7 +8,7 @@ export interface Status {
 }
 
 export const downloadActive = (d?: Status["download"]) => !!d && ["downloading", "verifying", "unpacking", "warming"].includes(d.phase);
-export const phaseLabel = (phase: string) => ({ downloading: "Downloading", verifying: "Verifying", unpacking: "Unpacking", warming: "Warming" }[phase] ?? phase);
+export const phaseLabel = (phase: string) => ({ downloading: "Downloading", verifying: "Checking", unpacking: "Unpacking", warming: "Warming" }[phase] ?? phase);
 
 export function formatBytes(n: number | null | undefined): string {
   if (!n) return "0 MB";
@@ -32,11 +32,11 @@ export function statusLine(e: Status): string {
   if (p) return `Cannot start. ${p}`;
   if (!e.available) return e.reason ?? "Not available";
   if (e.downloaded) return e.local ? "Using an engine already on this computer" : "Downloaded";
-  return `Not downloaded (${formatBytes(e.downloadBytes)})`;
+  return "Not downloaded";
 }
 
 export type Tone = "ok" | "progress" | "danger" | "idle";
-/** The status pill: a tone for its colour and a word or two (the "Status" row keeps the full sentence). */
+/** The status dot: a tone for its colour and the word in its tooltip (the status line keeps the full sentence). */
 export function statusTone(e: Status & { running?: unknown[] | null }): { tone: Tone; label: string } {
   const d = e.download;
   if (d && !["ready", "error", "cancelled"].includes(d.phase)) return { tone: "progress", label: d.phase === "downloading" ? "Downloading" : d.phase === "verifying" ? "Checking" : d.phase === "warming" ? "Warming" : "Unpacking" };

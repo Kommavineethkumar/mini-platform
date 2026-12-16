@@ -75,7 +75,7 @@ function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen }: { first: 
   return (
     <SettingGroup id={first ? "account" : `account-${acct.id}`} title={acct.user.name || acct.user.email} sub={`${acct.user.email} · ${acct.portalUrl.replace(/^https?:\/\//, "")}`}>
       <Setting id={first ? "account-status" : `account-status-${acct.id}`} title="Signed in" sub={shown.hint ?? (acct.orgs.length === 0 ? "This account is not in an organisation yet." : "Leaving removes this organisation's data from this computer.")}
-        control={<div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}><Pill kind={shown.kind} dot>{shown.label}</Pill><Button kind="danger" onClick={onLeave}>Leave...</Button></div>} />
+        control={<div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}><Pill kind={shown.kind} dot>{shown.label}</Pill><Button kind="danger" onClick={onLeave}>Leave…</Button></div>} />
       {acct.orgs.map((o) => (
         <div style={{ padding: "var(--sp-1) 0 var(--sp-2)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", marginBottom: "var(--sp-15)" }}>
@@ -233,7 +233,7 @@ export function ConnectFields({ c, onSubmit }: { c: ReturnType<typeof useConnect
       onCompositionStart={() => { c.composing.current = true; }}
       onCompositionEnd={() => { c.composing.current = false; }}>
       <Segmented<ConnectForm["mode"]> label="How to connect" value={f.mode} onChange={(m) => set({ mode: m })} items={[{ value: "signin", label: "Sign in" }, { value: "invite", label: "I have an invite" }, { value: "create", label: "Create an account" }, { value: "recover", label: "Recover account" }]} />
-      {f.mode === "invite" && <Field label="Invite link or token" name="invite" invalid={c.atFault.includes("invite")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.invite} onInput={(v) => { const p = parseInvite(v); set({ invite: v, ...(p?.portalUrl ? { portal: p.portalUrl } : {}) }); }} placeholder="https://acme.mini.host/invite/..." error={errs.invite} mono autoFocus />}
+      {f.mode === "invite" && <Field label="Invite link or token" name="invite" invalid={c.atFault.includes("invite")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.invite} onInput={(v) => { const p = parseInvite(v); set({ invite: v, ...(p?.portalUrl ? { portal: p.portalUrl } : {}) }); }} placeholder="https://acme.mini.host/invite/…" error={errs.invite} mono autoFocus />}
       <Field label="Portal address" name="portal" invalid={c.atFault.includes("portal")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.portal} onInput={(v) => set({ portal: v })} placeholder="acme.mini.host" error={errs.portal} mono autoFocus={f.mode !== "invite"}
         hint={inv?.portalUrl ? "Taken from your invite link." : normalisePortalUrl(f.portal) ? `Mini connects to ${normalisePortalUrl(f.portal)}` : undefined} />
       {f.mode === "invite" && !labDoor.value && <InviteCardView invite={inv} portal={f.portal} />}
@@ -290,7 +290,7 @@ export function ConnectDialog({ onClose, onDone, initial }: { onClose: () => voi
   }
   if (gate.showing) {
     return (
-      <Dialog title={gate.stage === "door" ? `Invitation · ${gate.model.org}` : "Invitation"} width={760} onClose={c.busy ? () => {} : onClose}
+      <Dialog title={gate.stage === "door" ? `Invitation · ${gate.model.org}` : "Invitation"} width={760} onClose={c.busy ? undefined : onClose}
         footer={<DoorButtons gate={gate} c={c} />}>
         {gate.stage === "door" ? <DoorPanel m={gate.model} /> : <div role="status" class="muted">Reading the invite…</div>}
         {c.busy && <ConnectProgress onCancel={c.cancel} />}

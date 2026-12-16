@@ -162,11 +162,12 @@ export function SidebarWidgets() {
     placeWidget({ widget: g, target: "sidebar", size: g.sizes.includes("s") ? "s" : "m" }).then(toast, (err) => failToast(err));
   };
   return (
-    <div class="sb-widgets" role="region" aria-label="Widgets" data-drop={drop || undefined} {...({ ondragover: over, ondragleave: () => setDrop(""), ondrop: dropped } as Record<string, unknown>) /* lower case: the DOM event names, whatever the engine exposes */}>
+    <div class="sb-widgets" role="region" aria-label="Widgets" data-rest-scope="" data-drop={drop || undefined} {...({ ondragover: over, ondragleave: () => setDrop(""), ondrop: dropped } as Record<string, unknown>) /* lower case: the DOM event names, whatever the engine exposes */}>
       {list.length > 0 && <div class="sw-head"><span class="t">Widgets</span></div>}
       {list.length > 0 && <div class="sw-list">{list.map((w, i) => <Card key={w.id} w={w} index={i} count={list.length} />)}</div>}
       {drop && <div class="sw-drop" role="status">{drop === "ok" ? "Drop to add it to the sidebar" : drop === "full" ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets` : "Not available in the sidebar"}</div>}
-      <button type="button" class="sw-add" onClick={() => openCore("widgets")} disabled={false} title={full ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets` : undefined}>
+      {/* With no widget stored the row waits for hover or focus (docs/dev/SIMPLE_FIRST.md); the Sidebar ⋯ menu also adds one. */}
+      <button type="button" class="sw-add" data-rest={stored.length === 0 ? "hover" : undefined} onClick={() => openCore("widgets")} disabled={false} title={full ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets` : undefined}>
         <Icon name="plus" size={13} /><span class="t">{full ? `Widgets (${stored.length} of ${SIDEBAR_WIDGETS_MAX})` : "Add widget"}</span>
       </button>
     </div>

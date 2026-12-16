@@ -27,6 +27,19 @@ html[data-in-shell="true"] .page-h p { margin-top: 0; }
 .card-h { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
 .card-h p { margin-top: var(--sp-05); font-size: var(--fs-sm); }
 .note { font-size: var(--fs-sm); }
+/* Technical details: Processes and Health folded into one card, closed at rest. The cards inside drop their own frame. */
+.sm .sm-disc { background: var(--c-card-c, var(--raised)); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); min-width: 0; }
+.sm .sm-disc > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); font-weight: var(--fw-medium); color: var(--ink); border-radius: var(--c-card-r, var(--r-lg)); }
+.sm .sm-disc > summary::-webkit-details-marker { display: none; }
+.sm .sm-disc > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+.sm .sm-disc[open] > summary::before { transform: rotate(45deg); }
+.sm .sm-disc > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sm .sm-disc[open] > summary { border-bottom-left-radius: 0; border-bottom-right-radius: 0; box-shadow: inset 0 -1px 0 var(--hair); }
+.sm .sm-disc > .card { background: transparent; box-shadow: none; border-radius: 0; }
+.sm .sm-disc > .card + .card { border-top: 1px solid var(--hair); }
+/* Quiet results: Copy under the header, the cache actions in the Disk card. A failure reads in the warn ink. */
+.sm .sm-said { font-size: var(--fs-sm); }
+.sm .sm-said[data-fail] { color: var(--warn-ink); }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: var(--sp-25); }
 .tile { background: var(--c-card-c, var(--raised)); border: 0; border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); padding: var(--sp-3) var(--sp-35); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
@@ -97,7 +110,7 @@ body.compact-view { background: var(--side); }
 .boot-error { padding: var(--sp-4); color: var(--ink); }
 
 @media (forced-colors: active) {
-  .sm .card, .sm .tile, .sm .tip, .sm.compact, .sm .tbl-wrap { border: 1px solid CanvasText; box-shadow: none; }
+  .sm .card, .sm .sm-disc, .sm .tile, .sm .tip, .sm.compact, .sm .tbl-wrap { border: 1px solid CanvasText; box-shadow: none; }
 }
 
 /* System Monitor as a pond (Labs, labsPond). Calm water in the series blue; creatures in blue (fish, using the processor)

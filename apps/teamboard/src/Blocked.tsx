@@ -51,20 +51,34 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
 }) {
   const onBoard = useMemo(() => new Set(tasks.map((t) => t.id)), [tasks]);
   const [query, setQuery] = useState("");
+  const composingQuery = useRef(false);
+  const [queryComposing, setQueryComposing] = useState(false);
   const queryRevision = useRef(0);
   const shownQuery = queryRevision.current;
   const changeQuery = (next: string) => { queryRevision.current++; setQuery(next); };
+  const startQueryComposition = () => {
+    composingQuery.current = true;
+    queryRevision.current++;
+    setQueryComposing(true);
+  };
+  const finishQueryComposition = (value: string) => {
+    if (!composingQuery.current) return;
+    composingQuery.current = false;
+    changeQuery(value);
+    setQueryComposing(false);
+  };
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  const [supersededRemoval, setSupersededRemoval] = useState<Task>();
   const blockers = task.blockedBy ?? [];
   const open = openBlockers(task);
   const statusOf = (id: string) => {
     if (!confirmedColumns || !id || id === task.id || blockers.filter(b => b.id === id).length !== 1 ||
         tasks.filter(t => t.id === task.id).length !== 1) return;
     const matches = tasks.filter(t => t.id === id);
-    if (matches.length !== 1) return;
-    const b = matches[0]!;
+    const b = matches[0];
+    if (matches.length !== 1 || !b) return;
     if (b.boardId !== task.boardId || b.workspaceId !== task.workspaceId || b.projectId !== task.projectId) return;
     const column = confirmedColumns.filter(c => c.id === b.column && c.name?.trim());
     if (column.length !== 1) return;
@@ -87,9 +101,9 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
   };
 
   const add = async (other: Task) => {
-    if (pending.current || queryRevision.current !== shownQuery) return;
+    if (pending.current || composingQuery.current || queryRevision.current !== shownQuery) return;
     pending.current = true;
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setSupersededRemoval(undefined);
     const reviewedSearch = queryRevision.current;
     try {
       const t = await api.addDependency(task.id, other.id);
@@ -113,7 +127,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
   const remove = async (b: BlockedBy) => {
     if (pending.current) return;
     pending.current = true;
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setSupersededRemoval(undefined);
     try {
       const t = await api.removeDependency(task.id, b.id);
       // An absent list is not proof of an empty list. Accept the exact task's remaining blockers.
@@ -123,6 +137,17 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
         setError("Team Board could not confirm removing this blocker. Check the task before trying again.");
         return;
       }
+      const current = latestTask.current;
+      if (current.id === task.id && current.boardId === task.boardId &&
+          current.workspaceId === task.workspaceId && current.projectId === task.projectId &&
+          t.workspaceId === task.workspaceId && t.projectId === task.projectId &&
+          Number.isSafeInteger(t.updatedAt) && Number.isSafeInteger(current.updatedAt) &&
+          t.updatedAt >= task.updatedAt && current.updatedAt > t.updatedAt &&
+          current.blockedBy?.some(blocker => blocker.id === b.id)) {
+        // The earlier removal was acknowledged, but don't overwrite a later re-add by a teammate.
+        setSupersededRemoval(current);
+        return;
+      }
       showConfirmation(t);
     }
     catch (e) { setError(explain(e)); }
@@ -130,10 +155,26 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
   };
 
   if (!canEdit && blockers.length === 0) return null;
+  const finder = canEdit && !full && (
+    <div class="dep-add">
+      <span class="tb-ctl dep-find">
+        <Icon name="search" size={13} />
+        <input class="inp sm" type="search" aria-label="Find a task that blocks this one" placeholder="Add a blocker: search tasks" value={query} maxLength={80}
+          onInput={(e) => changeQuery(e.currentTarget.value)}
+          onCompositionStart={startQueryComposition} onCompositionEnd={(e) => finishQueryComposition(e.currentTarget.value)} />
+      </span>
+      {!queryComposing && query.trim() && (
+        matches.length > 0
+          ? <ul class="dep-pick" aria-label="Tasks you can add as a blocker">{matches.map((m) => (
+              <li key={m.id}><button type="button" class="dep-opt" disabled={busy} onClick={() => void add(m)}><Icon name="plus" size={12} /><span class="ell">{m.title}</span></button></li>
+            ))}</ul>
+          : <EmptyPanel size="inline" icon={null} class="tb-flush" title="No other task matches." />
+      )}
+    </div>
+  );
   return (
     <div class="blockers" role="group" aria-label="Blocked by">
-      <div class="cap">{open.length || blockers.length === 0 ? "Blocked by" : "Was blocked by"}</div>
-      {blockers.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="Nothing is holding this task up." />}
+      {blockers.length > 0 && <div class="cap">{open.length ? "Blocked by" : "Was blocked by"}</div>}
       {blockers.length > 0 && (
         <ul class="dep-list">
           {blockers.map((b) => {
@@ -144,7 +185,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
                 ? <button type="button" class="dep-t dep-open" title={`Open ${b.title}`} onClick={() => onOpenTask(b.id)}>{b.title}{b.done ? <span class="muted"> · done</span> : null}</button>
                 : <span class="dep-t">{b.title}{b.done ? <span class="muted"> · done</span> : null}</span>}
               {status && <details class="dep-status">
-                <summary>Inspect status</summary>
+                <summary>Why it is waiting</summary>
                 <span>Last confirmed on this board: {status.column} · {status.due ? `Due ${status.due}` : "No due date"}</span>
               </details>}
               {canEdit && <IconButton icon="x" label={`Remove blocker ${b.title}`} size={12} disabled={busy} onClick={() => void remove(b)} />}
@@ -152,23 +193,15 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
           ); })}
         </ul>
       )}
-      {canEdit && !full && (
-        <div class="dep-add">
-          <span class="tb-ctl dep-find">
-            <Icon name="search" size={13} />
-            <input class="inp sm" type="search" aria-label="Find a task that blocks this one" placeholder="Add a blocker: search tasks" value={query} maxLength={80}
-              onInput={(e) => changeQuery(e.currentTarget.value)} />
-          </span>
-          {query.trim() && (
-            matches.length > 0
-              ? <ul class="dep-pick" aria-label="Tasks you can add as a blocker">{matches.map((m) => (
-                  <li key={m.id}><button type="button" class="dep-opt" disabled={busy} onClick={() => void add(m)}><Icon name="plus" size={12} /><span class="ell">{m.title}</span></button></li>
-                ))}</ul>
-              : <EmptyPanel size="inline" icon={null} class="tb-flush" title="No other task matches." />
-          )}
-        </div>
-      )}
+      {/* One element either way, so the search field keeps focus and text when the first blocker lands. With no blockers the
+          finder folds behind "Add a blocker"; once there are some it stays open and the summary steps aside. */}
+      <details class="set-disc" open={blockers.length > 0 || undefined}>
+        <summary hidden={blockers.length > 0}>Add a blocker</summary>
+        {blockers.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="Nothing is holding this task up." />}
+        {finder}
+      </details>
       {canEdit && full && <div class="muted dep-none">A task can wait on at most {MAX_DEPENDENCIES} others.</div>}
+      {supersededRemoval === task && <p class="muted" role="status">The removal was confirmed, but the latest board still shows this blocker.</p>}
       <ErrorNote error={error} />
     </div>
   );

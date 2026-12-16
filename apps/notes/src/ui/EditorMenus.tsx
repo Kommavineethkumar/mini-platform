@@ -1,0 +1,96 @@
+// The editor's quieter menus. `EditorMore`: the one "More" button at the end of the note toolbar, holding what used to be a
+// row of buttons (change kind, copy, Also on…, share as a brief, the Team board, delete). `StartFromMenu`: the empty editor's
+// "Start from a template…", holding the starters that used to be a row of buttons. Both are kit menus (Popover + MenuItem).
+import { mini } from "@mini/sdk";
+import { Button, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { useEffect, useState } from "preact/hooks";
+import { kindOf, type NoteKind, type NoteView } from "../core";
+import { KIND_ICON } from "../kinds";
+import type { Surface } from "../labs/useSurface";
+import { RUN_STARTERS } from "../runs/starters";
+import { KindPicker } from "./KindMenu";
+import type { Sel } from "./types";
+
+/** Starters offered by the empty editor: each opens a new note already holding the template (saved like any typing). */
+const STARTERS = [
+  { label: "Meeting notes", icon: "users", text: "# Meeting notes\n\nAttendees: \n\n## Agenda\n- \n\n## Action items\n- [ ] " },
+  { label: "To-do list", icon: "check", text: "# To-do\n\n- [ ] \n- [ ] \n- [ ] " },
+  { label: "Daily journal", icon: "edit", text: `# Journal · ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}\n\n` },
+] as const;
+
+const MORE_WIDTH = 240;
+
+/** Put the keyboard back on the toolbar's More button, after a menu it led to has closed (or a control beside it has gone). */
+export function focusMore() {
+  document.querySelector<HTMLButtonElement>('.editor .editor-actions button[aria-label="More"]')?.focus({ preventScroll: true });
+}
+
+type At = { x: number; y: number };
+
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onShareBrief, onDelete, changeKind }: {
+  sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
+  /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
+  board: boolean;
+  surface: Surface; copy: () => Promise<boolean>; onShareBrief: () => void; onDelete: () => void; changeKind: (kind: NoteKind) => Promise<void>;
+}) {
+  const [at, setAt] = useState<At | null>(null);
+  const [open, setOpen] = useState(false);
+  // The picker a row opened in place of this menu; focus comes back to More when it closes.
+  const [follow, setFollow] = useState<"kind" | "also" | null>(null);
+  const { surf, alsoMenu, setAlsoMenu } = surface;
+  useEffect(() => {
+    if (follow === "also" && !alsoMenu) { setFollow(null); focusMore(); }
+  }, [follow, alsoMenu]);
+
+  const kind = current ? kindOf(current) : null;
+  const canKind = !!current && kind === "note" && !readOnly;
+  const canAlso = surf.on && sel.kind === "note";
+  const canShare = team && personalCopy && !!current;
+  const canDelete = !readOnly;
+
+  const close = () => setOpen(false);
+  const toggle = (e: MouseEvent) => {
+    const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setAt({ x: Math.max(8, b.right - MORE_WIDTH), y: b.bottom + 4 });
+    setOpen(!open);
+  };
+  const closeKind = () => { setFollow(null); focusMore(); };
+  return (
+    <>
+      <IconButton icon="more" label="More" haspopup="menu" expanded={open || follow !== null} onClick={toggle} />
+      {open && at && (
+        <Popover x={at.x} y={at.y} width={MORE_WIDTH} label="More" onClose={close}>
+          {canKind && <MenuItem icon={KIND_ICON.note} disabled={deleting !== null} onClick={() => { close(); setFollow("kind"); }}>Change kind…</MenuItem>}
+          <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>
+          {canAlso && <MenuItem icon="link" disabled={!current} onClick={() => { close(); setFollow("also"); setAlsoMenu({ x: at.x, y: at.y }); }}>Also on…</MenuItem>}
+          {canShare && <MenuItem icon="note" disabled={!draft.trim()} onClick={() => { close(); onShareBrief(); }}>Share as project brief…</MenuItem>}
+          {board && <MenuItem icon="kanban" onClick={() => { close(); void mini.ui.openView({ app: "dev.mini.teamboard", view: "main" }); }}>Open Team board</MenuItem>}
+          {canDelete && <MenuSep />}
+          {canDelete && <MenuItem icon="trash" danger disabled={!current || deleting !== null} onClick={() => { close(); onDelete(); }}>Delete note</MenuItem>}
+        </Popover>
+      )}
+      {follow === "kind" && at && kind && (
+        <KindPicker at={at} current={kind} onChange={(k) => void changeKind(k)} onClose={closeKind} />
+      )}
+    </>
+  );
+}
+
+/** The empty editor's second way in: a menu of starters. "New recipe" / "New notebook" are offered only with `startKind`. */
+export function StartFromMenu({ startFrom, startKind }: { startFrom: (text: string) => Promise<void>; startKind?: (kind: NoteKind, text: string) => Promise<void> }) {
+  const [at, setAt] = useState<At | null>(null);
+  const close = () => setAt(null);
+  return (
+    <>
+      <Button kind="ghost" icon="note" haspopup="menu" expanded={!!at}
+        onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: b.left, y: b.bottom + 4 }); }}>Start from a template…</Button>
+      {at && (
+        <Popover x={at.x} y={at.y} width={220} label="Templates" onClose={close}>
+          {STARTERS.map((t) => <MenuItem key={t.label} icon={t.icon} onClick={() => { close(); void startFrom(t.text); }}>{t.label}</MenuItem>)}
+          {startKind && <MenuSep />}
+          {startKind && RUN_STARTERS.map((t) => <MenuItem key={t.label} icon={t.icon} onClick={() => { close(); void startKind(t.kind, t.text); }}>{t.label}</MenuItem>)}
+        </Popover>
+      )}
+    </>
+  );
+}

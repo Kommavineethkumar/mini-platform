@@ -117,7 +117,12 @@ async function open(path: string) {
   await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready"), { timeout: 10_000 });
   await flush();
 }
-const more = async () => { await act(async () => { must(host.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click(); }); };
+// Opens the More menu and its More… fold, where the place and Notes rows live.
+const more = async () => {
+  await act(async () => { must(host.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click(); });
+  const fold = [...host.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === "More…");
+  if (fold) await act(async () => { fold.click(); });
+};
 const item = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes(text));
 /** Wait for the open PDF's text to be read (Copy citation needs it), so a kept spot carries its page's words. */
 const textRead = async () => { await more(); await vi.waitFor(() => expect(item("Copy citation")?.disabled).toBe(false), { timeout: 10_000 }); };
@@ -143,7 +148,45 @@ beforeEach(async () => {
 });
 afterEach(async () => { endPlaceLight(true); gravityLab.set(false); await act(async () => { render(null, host); }); host.remove(); fx.listeners.clear(); });
 
-it.each(["Pin to the sidebar", "Unpin from the sidebar", "Remember this spot", "Keep another place here"])(
+it.each(["More", "sidebar"])("does not claim to remember a spot when another Reader pane removed the pin (%s)", async surface => {
+  const path = "papers/paper.pdf";
+  const key = `ws-a|${placesKey("ws-a")}`;
+  await open(path);
+  await press("Pin to the sidebar");
+  await more();
+  expect(item("Remember this spot")).toBeDefined();
+  const peerPlaces = { v: 1, pins: [{ path: "other.pdf", title: "Other pane’s PDF", at: 1 }] };
+  kvHost.data.set(key, peerPlaces);
+  const writes = kvHost.set.mock.calls.length;
+  fx.toasts.length = 0;
+  stub.at = { page: 3, y: 0.5 };
+  const refusal = "This PDF is no longer pinned. Pin it again to remember a spot.";
+
+  if (surface === "More") {
+    await press("Remember this spot");
+    expect(fx.toasts).not.toContainEqual(expect.stringContaining("Mini will bring you back"));
+    expect(host.textContent).toContain(refusal);
+  } else {
+    await expect(command("action", { id: path, action: "spot" })).rejects.toMatchObject({ code: "conflict", message: refusal });
+    expect(fx.toasts).not.toContainEqual(expect.stringContaining("Mini will bring you back"));
+    await more(); // Close the previously opened menu.
+  }
+  expect(kvHost.set.mock.calls).toHaveLength(writes);
+  expect(kept()).toEqual(peerPlaces);
+  expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready");
+
+  await press("Pin to the sidebar");
+  stub.at = { page: 4, y: 0.2 };
+  await press("Remember this spot");
+  expect(kvHost.set.mock.calls).toHaveLength(writes + 2);
+  expect(kept()?.pins).toEqual(expect.arrayContaining([
+    expect.objectContaining({ path, spot: expect.objectContaining({ page: 4 }) }),
+    peerPlaces.pins[0],
+  ]));
+  expect(fx.toasts).toContainEqual(expect.stringContaining("Mini will bring you back to page 4"));
+}, 30_000);
+
+it.each(["Pin to the sidebar", "Unpin from the sidebar", "Remember this spot", "Keep another place in this PDF"])(
   "does not change a PDF place from a dismissed Reader menu: %s", async label => {
     await open("papers/paper.pdf");
     await textRead();
@@ -233,8 +276,8 @@ it("keeps a new workspace's pin controls unknown until rereading its saved place
   const path = "papers/paper.pdf", a = "ws-a", b = "ws-b", aKey = placesKey(a), bKey = placesKey(b);
   const aPins = { v: 1, pins: [{ path, title: "A's PDF", at: 1 }] };
   const bPins = { v: 1, pins: [] };
-  kvHost.data.set(a + "|" + aKey, aPins);
-  kvHost.data.set(b + "|" + bKey, bPins);
+  kvHost.data.set(`${a}|${aKey}`, aPins);
+  kvHost.data.set(`${b}|${bKey}`, bPins);
   await act(async () => { must(fx.listeners.get("context"))({} as never); });
   await vi.waitFor(() => expect(lastRows().map(r => r.id)).toEqual([path]));
   await open(path);
@@ -290,8 +333,8 @@ it("keeps a new workspace's pin controls unknown until rereading its saved place
     expect(stub.props?.gen).toBe(generation);
     expect(sidebar.set.mock.calls).toHaveLength(published);
     expect(kvHost.set.mock.calls).toHaveLength(writes);
-    expect(kvHost.data.get(a + "|" + aKey)).toEqual(aPins);
-    expect(kvHost.data.get(b + "|" + bKey)).toEqual(bPins);
+    expect(kvHost.data.get(`${a}|${aKey}`)).toEqual(aPins);
+    expect(kvHost.data.get(`${b}|${bKey}`)).toEqual(bPins);
   } finally {
     fail(new Error("End of fixture"));
     finish(bPins);
@@ -475,15 +518,15 @@ it("opens a pinned PDF from its row, marks one that left the folder, and gives t
 
 it("keeps more places in one PDF, each its own way back, and forgetting one or unpinning can be undone", async () => {
   await open("papers/paper.pdf");
-  expect(item("Keep another place here")).toBeUndefined(); // only once the PDF is pinned with a spot
+  expect(item("Keep another place in this PDF")).toBeUndefined(); // only once the PDF is pinned with a spot
   stub.at = { page: 2, y: 0.25 };
   await press("Pin to the sidebar");
   // A second place on the same page as the first is refused with why; further down it is another place.
-  await press("Keep another place here");
+  await press("Keep another place in this PDF");
   expect(must(kept()?.pins[0]).spot).toMatchObject({ page: 2 });
   expect((must(kept()?.pins[0]) as { more?: unknown[] }).more).toBeUndefined();
   stub.at = { page: 4, y: 0.6 };
-  await press("Keep another place here");
+  await press("Keep another place in this PDF");
   expect(fx.toasts.at(-1)).toMatch(/^Mini will bring you back here too, as .*, page 4$/);
   let actions = must(lastRows()[0]).actions;
   const back = must(actions.find((a) => a.id.startsWith("place:")));
@@ -526,7 +569,7 @@ it("does not open a different PDF from an obsolete named place", async () => {
   stub.at = { page:2, y:0.25 };
   await press("Pin to the sidebar");
   stub.at = { page:4, y:0.6 };
-  await press("Keep another place here");
+  await press("Keep another place in this PDF");
   const oldAction = must(must(lastRows()[0]).actions.find(a => a.id.startsWith("place:"))).id;
   await open("other.pdf");
   expect(await command("action", { id:"papers/paper.pdf", action:`forgetPlace:${oldAction.slice(6)}` })).toEqual({done:true});

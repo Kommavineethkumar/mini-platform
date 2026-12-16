@@ -1,6 +1,6 @@
 // Models (V2): providers (keys go to the host's vault), routing per task type.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Select, Table, Toggle } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, Select, Table, Toggle } from "@mini/kit";
 import { api, type AcpRegistration, type DetectedAgent, type DetectedView, type ModelProvider } from "../../api/client";
 import { contexts, modelsTick } from "../../state";
 import { visibleInterval } from "../../state/visibleInterval";
@@ -9,13 +9,13 @@ import { connectError, modelKeyError, planFix, routingError } from "../common/fi
 import { keepFix, scopeOf } from "../common/fixKeep";
 import { hasModel } from "../onboarding/logic";
 import { useAction, useLoad, useWatch } from "../common/hooks";
-import { ErrorState, Loading, useStagedFix } from "../common/ui";
+import { ConfirmDialog, ErrorState, Loading, useStagedFix } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { PROVIDER_KINDS, ROUTING_TASKS, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, hasSpeech, providerBody, validateProvider, type ProviderForm, type ProviderKind } from "./modelsLogic";
 import { AcpRegistry } from "./AcpRegistry";
-import { AgentHarness } from "./AgentHarness";
+import { AgentHarness, EnableRuntimeDialog } from "./AgentHarness";
 import { HARNESS_LINES, RUNTIME_PRESETS, protocolOf, type RuntimePreset } from "./harnessLogic";
-import { Choice, MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { Choice, ChoiceGroup, MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { QuotaMeters } from "./QuotaMeters";
 import { needsQuotaRefresh, quotaExpired, quotaReading, quotaText } from "./quotaMeter";
 
@@ -132,12 +132,11 @@ export function Models(props: PageProps) {
 
       {adding && <ProviderDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); props.toast("Provider added. Its key is in the vault."); void providers.reload(); }} />}
       {removing && (
-        <Dialog title={`Remove ${kindLabel(removing.kind)}?`} sub="Tasks routed to its models fall back to another provider." width={440} onClose={() => setRemoving(undefined)}
-          footer={<><Button onClick={() => setRemoving(undefined)} disabled={rm.busy}>Cancel</Button>
-            <Button kind="danger" disabled={rm.busy} onClick={async () => { const ok = await rm.run(() => api.deleteProvider(removing.id)); if (ok !== undefined) { setRemoving(undefined); props.toast("Provider removed"); void providers.reload(); void routing.reload(); } }}>Remove</Button></>}>
+        <ConfirmDialog title={`Remove ${kindLabel(removing.kind)}?`} sub="Tasks routed to its models fall back to another provider." confirm="Remove" danger
+          busy={rm.busy} error={rm.error} onClose={() => setRemoving(undefined)}
+          onConfirm={async () => { const ok = await rm.run(() => api.deleteProvider(removing.id)); if (ok !== undefined) { setRemoving(undefined); props.toast("Provider removed"); void providers.reload(); void routing.reload(); } }}>
           <div style={{ fontSize: "var(--fs-body)" }}>The key stays in the vault until you delete it there.</div>
-          <ErrorNote error={rm.error} />
-        </Dialog>
+        </ConfirmDialog>
       )}
     </>
   );
@@ -166,10 +165,10 @@ export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: 
   };
   return (
     <Dialog title="Add provider" sub="The key goes to the vault. Mini never shows it again." width={520} onClose={onClose}
-      footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Adding..." : "Add provider"}</Button></>}>
-      <div role="radiogroup" aria-label="Provider" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-2)" }}>
-        {PROVIDER_KINDS.map((p) => <Choice selected={f.kind === p.value} title={p.label} sub={p.sub} onClick={() => { setF(init(p.value)); setErrs({}); }} />)}
-      </div>
+      footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Adding…" : "Add provider"}</Button></>}>
+      <ChoiceGroup label="Provider" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-2)" }}>
+        {PROVIDER_KINDS.map((p) => <Choice key={p.value} selected={f.kind === p.value} title={p.label} sub={p.sub} onClick={() => { if (f.kind !== p.value) { setF(init(p.value)); setErrs({}); } }} />)}
+      </ChoiceGroup>
       {(f.kind === "ollama" || f.kind === "openai_compatible") && <Field label="Address" value={f.baseUrl} onInput={(v) => setF({ ...f, baseUrl: v })} mono placeholder="http://localhost:11434" error={errs.baseUrl} />}
       {m.keyed && <Field label={f.kind === "openai_compatible" ? "API key (if the server needs one)" : "API key"} type="password" value={f.apiKey} onInput={(v) => setF({ ...f, apiKey: v })} mono placeholder="Paste your key" error={errs.apiKey}
         hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Stored in the vault. The agent never sees it.</span>} />}
@@ -378,13 +377,8 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
       </details>}
     </div>)}
     <ErrorNote error={registrations.error ?? (!adding && !enabling ? action.error : undefined)} />
-    {enabling && <Dialog title={`Enable ${enabling.name} in Agent?`} width={500}
-      onClose={() => { if (!action.busy) setEnabling(undefined); }}
-      footer={<><Button disabled={action.busy} onClick={() => setEnabling(undefined)}>Cancel</Button>
-        <Button kind="primary" disabled={action.busy} onClick={() => void setTurns(enabling, true)}>Enable</Button></>}>
-      <p>Mini will send the conversation to this runtime. Enable commands you trust. The runtime can have its own tools, permissions, and billing.</p>
-      <ErrorNote error={action.error} />
-    </Dialog>}
+    {enabling && <EnableRuntimeDialog name={enabling.name} busy={action.busy} error={action.error} confirm="Enable"
+      onCancel={() => setEnabling(undefined)} onConfirm={() => void setTurns(enabling, true)} />}
     {adding && <Dialog title="Register agent provider" width={520} onClose={() => setAdding(false)} footer={<>
       <Button onClick={() => setAdding(false)} disabled={action.busy}>Cancel</Button>
       <Button kind="primary" onClick={add} disabled={action.busy || !name.trim() || !command.trim()}>Register</Button>

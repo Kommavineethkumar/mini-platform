@@ -29,14 +29,14 @@ Breakpoints (container width):
 
 |Surface|Regions|Primary|Secondary|Empty copy|Error copy|
 |---|---|---|---|---|---|
-|Play|editor; result strip|Run|Print, Inspect, Clear|"Write a script, then press Run."|"Script stopped: {message}. Line {n}."|
-|Inspector|breadcrumb; panes|activate item|Pin, Close, Close others|"Run something and inspect it to see it here."|"This view failed. Showing Raw instead."|
-|Notebook|page list + search; page; backlinks|New page|Add text/script/example, Run page|"No pages yet. Create one or load the sample."|"Page '{name}' does not exist. Create it?"|
-|Examples|toolbar; list (status, name, time, depends on); detail|Run all|Run one, Inspect result, Failed only|"No examples yet. Add one from a notebook page."|"{n} failed. First: {name} — {message}."|
-|Code|`Segmented` Files/Outline/Imports/History; symbol search; content|Inspect file|Copy path, Open in Play|"No workspace folder available."|"Could not read {path}."|
-|Tools|list (switch, title, applies to); editor; preview|New view|Duplicate, Delete, From template|"No views yet. Start from a template."|"View turned off after an error: {message}."|
+|Play|editor; result strip|Run|Run and inspect; More: Run and print, Clear result|"Write a script, then press Run."|"Script stopped: {message}. Line {n}."|
+|Inspector|breadcrumb; panes|activate item|Close pane (Alt+W); pane More: Keep this pane open (Alt+P), Close other panes; view tabs fold after 5 into "More views"|"Run something and inspect it to see it here."|"This view failed. Showing Raw instead."|
+|Notebook|page list + search (2+ pages); page; backlinks (only when a page links here)|New page|Add text/script/example, Run page; page More: Copy as markdown, Keep in Notes, Import markdown…, Delete page; snippet More: Move up/down, Delete snippet|"No pages yet. Create one or load the sample."|"Page '{name}' does not exist. Create it?"|
+|Examples|toolbar; list (status, name, time, depends on); detail|Run all|Row icons: Run, Inspect result (once passed); Failed only (once something failed)|"No examples yet. Add one from a notebook page."|"{n} failed. First: {name} — {message}."|
+|Code|`Segmented` Files/Outline/Imports/History; symbol search; content|Inspect file (with a file open)|More: Size map, Copy path, Open in Play|"No workspace folder available."|"Could not read {path}."|
+|Tools|list (switch, title, applies to); editor; preview|New view (templates in its menu) while empty, then Save|editor More: Duplicate, Delete view|"No views yet. Start from a template."|"View turned off after an error: {message}."|
 |Spotter|input; grouped results|open result|Mod+Enter inspects|"Search pages, examples, views, files, actions."|"No matches."|
-|Debugger|message; frames; locals; source with marked line|Inspect local|Run again, Copy error|—|"Stopped after {n} steps. The script may loop forever."|
+|Debugger|message; frames; locals; source with marked line|Inspect local|More: Copy error, Inspect error (Run is the toolbar's)|—|"Stopped after {n} steps. The script may loop forever."|
 
 ## 4. Inspector detail
 - Pane min 320px, default 400px, last flexes. One horizontal scroller, scroll-snap; newest pane scrolled into view.
@@ -55,10 +55,10 @@ Breakpoints (container width):
 |Mod+K|Spotter (only when focus is inside the app)|
 |Mod+Enter|Run|
 |Mod+Shift+Enter|Run and inspect|
-|Mod+P|Print result inline|
+|Mod+P|Run and print (result inline)|
 |Alt+1…5|Switch surface|
 |Alt+Left/Right|Previous/next pane|
-|Alt+W, Alt+P|Close pane, pin pane|
+|Alt+W, Alt+P|Close pane, keep the pane open (pin; in the pane's More)|
 |F6, Shift+F6|Cycle regions: nav, surface, dock|
 |Esc|Close Spotter/popover; else leave editor|
 |Arrows, Home, End|Move within tabs, lists, trees, tables|
@@ -96,7 +96,7 @@ Breakpoints (container width):
 Say object, view, tool, example, page; never phlow, gtView.
 - "Run"
 - "Run and inspect" — tooltip "Open the result as an object you can explore"
-- "Print" — tooltip "Show the result under the script"
+- "Run and print" (in Play's More)
 - "New view"
 - "A view is a custom tab for a kind of object."
 - "Run all examples"

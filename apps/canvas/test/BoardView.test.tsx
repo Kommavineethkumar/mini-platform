@@ -25,6 +25,7 @@ import { App } from "../src/App";
 import { BoardView } from "../src/BoardView";
 import type { CanvasRoom } from "../src/collab";
 import { validShape, type BoxShape, type Shape } from "../src/model";
+import { boardAction } from "./fixtures/boardMenus";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -99,7 +100,7 @@ describe("the board view", () => {
       return room;
     }) as MiniCollab["room"];
     await open({ "me1:1": rect() });
-    await act(() => el.querySelector<HTMLButtonElement>('button[aria-label="Layers"]')?.click());
+    await boardAction("Layers", el);
     await tick();
     expect(el.querySelector("canvas")?.getAttribute("aria-label")).toContain("1 shape");
     expect(el.querySelectorAll("ul.layers > li")).toHaveLength(1);
@@ -133,7 +134,7 @@ describe("the board view", () => {
     });
     try {
       await open(Object.fromEntries(Array.from({ length: 119 }, (_, i) => [`me1:${i+1}`, rect()])));
-      await act(() => el.querySelector<HTMLButtonElement>('button[aria-label="Layers"]')?.click());
+      await boardAction("Layers", el);
       const buttons = () => el.querySelectorAll<HTMLButtonElement>("ul.layers button[data-layer-id]");
       expect(buttons()).toHaveLength(60);
       await vi.waitFor(() => expect(showMore).toBeDefined());
@@ -166,7 +167,7 @@ describe("the board view", () => {
     for (const type of ["pointerdown", "pointerup"]) {
       await act(async () => { canvas.dispatchEvent(new PointerEvent(type, { clientX: 90, clientY: 90, bubbles: true, button: 0, pointerId: 1 })); });
     }
-    await act(async () => { el.querySelector<HTMLButtonElement>('button[aria-label="Layers"]')?.click(); });
+    await boardAction("Layers", el);
     await tick();
     expect(el.querySelectorAll("ul.layers > li")).toHaveLength(2);
     expect(normalise(el.innerHTML)).toMatchSnapshot();

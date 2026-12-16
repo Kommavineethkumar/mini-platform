@@ -192,22 +192,50 @@ export const CLEAR_WHO: { value: ClearWho; label: string }[] = [
 export const CLEAR_KINDS = "Browsing history: the pages you and the agent visited.";
 export const CLEAR_NOT_COVERED = "Cookies and site data are kept by the browser engine for each site; Mini cannot delete them from here yet. Passwords and bookmarks are never part of this.";
 
-/** The body for the clear op. */
-export function clearBody(range: ClearRange, who: ClearWho, now: number): { since?: number; agentOnly?: boolean } {
+/**
+ * Agent storage (what agents saved for web sites in the Browser) is not browsing history, so it is deleted only when asked for,
+ * and the host takes that only with a clear of everything: `agentStorage` together with `since`, `agentOnly` or `run` is
+ * refused (crates/mini-host/src/dataapi.rs, clear_browsing). So it is offered for "Mine and the agent's" over "All time" and
+ * for nothing else; offering it anywhere else would be a button the host answers with an error.
+ */
+export function agentStorageOffered(range: ClearRange, who: ClearWho): boolean {
+  return who === "everyone" && range === "all";
+}
+/** The row that offers it: plain words, no codenames. */
+export const CLEAR_AGENT_STORAGE = { title: "Agent storage", sub: "What agents saved for web sites in the Browser. It goes only with all browsing history, from all time.", label: "Also delete agent storage" };
+
+/** The body for the clear op. `agentStorage` is sent only where the host accepts it (agentStorageOffered). */
+export function clearBody(range: ClearRange, who: ClearWho, now: number, agentStorage = false): { since?: number; agentOnly?: boolean; agentStorage?: true } {
   if (who === "agent") return { agentOnly: true };
   const since = clearSince(range, now);
-  return since === undefined ? {} : { since };
+  if (since === undefined) return agentStorage ? { agentStorage: true } : {};
+  return { since };
 }
 /** The confirm question for a range and whose visits. */
-export function clearQuestion(range: ClearRange, who: ClearWho): string {
+export function clearQuestion(range: ClearRange, who: ClearWho, agentStorage = false): string {
+  if (agentStorage && agentStorageOffered(range, who)) return "Delete all browsing history and agent storage?";
   return who === "agent" ? "Delete all of the agent's browsing history?" : clearTitle(range);
 }
 /** The confirm dialog's line under the question. */
-export function clearWarning(who: ClearWho): string {
-  return who === "agent" ? "Every visit the agent made is deleted; your own visits stay. This cannot be undone." : "Visits by you and by the agent are deleted. This cannot be undone.";
+export function clearWarning(who: ClearWho, agentStorage = false): string {
+  if (who === "agent") return "Every visit the agent made is deleted; your own visits stay. This cannot be undone.";
+  return agentStorage
+    ? "Visits by you and by the agent are deleted, and so is everything agents saved for web sites. This cannot be undone."
+    : "Visits by you and by the agent are deleted. This cannot be undone.";
 }
-/** The result line, from the op's own count. */
-export function clearedLine(n: number): string {
-  if (!Number.isFinite(n) || n <= 0) return "Nothing to delete: no visits matched.";
-  return `Cleared ${n.toLocaleString("en-US")} ${n === 1 ? "visit" : "visits"}.`;
+/** Said when agent storage was asked for and the host's answer does not say what happened to it. */
+export const AGENT_STORAGE_NOT_DELETED = "Agent storage was not deleted.";
+
+/**
+ * The result line, from the op's own counts: visits, and the site stores whose agent storage went (only when it was asked for).
+ * The host counts per workspace, so a site kept in two workspaces is two site stores; the line says "site stores", not web sites.
+ */
+export function clearedLine(n: number, sites?: number): string {
+  const visits = !Number.isFinite(n) || n <= 0 ? "" : `${n.toLocaleString("en-US")} ${n === 1 ? "visit" : "visits"}`;
+  if (sites === undefined) return visits ? `Cleared ${visits}.` : "Nothing to delete: no visits matched.";
+  const stored = !Number.isFinite(sites) || sites <= 0 ? "" : `agent storage (${sites.toLocaleString("en-US")} ${sites === 1 ? "site store" : "site stores"})`;
+  if (visits && stored) return `Cleared ${visits} and ${stored}.`;
+  if (visits) return `Cleared ${visits}. No agent storage to delete.`;
+  if (stored) return `Cleared ${stored}. No visits to delete.`;
+  return "Nothing to delete: no visits matched and no agent storage was kept.";
 }

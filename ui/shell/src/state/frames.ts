@@ -4,7 +4,7 @@
 import { batch, computed, effect, signal } from "@preact/signals";
 import type { Context } from "@mini/types";
 import { api, type ShellApp } from "../api/client";
-import { callFrame, frameById, post } from "../frame/bridge";
+import { allFrames, callFrame, frameById, post } from "../frame/bridge";
 import { CORE, type ViewItem } from "./layout";
 import { DISCARD_GRACE_MS, DEFAULT_KEEP_ALIVE, checkpointDecision, clampLimit, park, planDiscard, removedItems, reusable, touch, type Parked } from "./frameLru";
 import { activeContext, appById, eventTaps, hiddenFrames, hooks, layout, readSetting, titles, toast, windowMode } from "./store";
@@ -140,6 +140,21 @@ function enforce() {
   for (const id of [...retained, ...checks.keys()]) if (!ids.has(id)) forgetCheck(id);
   const byId = new Map(parkedNow.map((p) => [p.item.id, p.app]));
   discard(planDiscard(parkedNow, keepAliveLimit.value, (item) => isKeepAlive(item, byId.get(item.id)), new Set([...discarding.value, ...retained])));
+}
+
+/**
+ * Mini is quitting: tell every running frame, shown or parked, `lifecycle {state:"discarding"}` so it saves (the
+ * Editor is asked for its checkpoint too, which saves its open documents), then resolve after the same grace a parked
+ * frame gets. Nothing is dropped and no toast is shown: the process ends either way. The desktop calls this through
+ * `window.__MINI_SHELL__.quitPrep` and waits a bounded time; it never waits on the answer alone.
+ */
+export function quitPrep(): Promise<void> {
+  for (const ctx of allFrames()) {
+    if (!ctx.ready) continue;
+    if (ctx.appId === "dev.mini.editor") void callFrame(ctx, "view.checkpoint.v1", {}, DISCARD_GRACE_MS).catch(() => undefined);
+    post(ctx, { type: "lifecycle", state: "discarding" });
+  }
+  return new Promise((resolve) => { setTimeout(resolve, DISCARD_GRACE_MS); });
 }
 
 /** Note that a frame was on screen (LRU order). */

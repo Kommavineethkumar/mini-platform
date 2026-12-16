@@ -612,6 +612,8 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
   // The entry: what is written carries the checksum of this write; `stamp` gives it the write's sequence number.
   const wrote = (id: ShapeId, was: Wrote | undefined, pin = false): Wrote => {
     const shape = want.get(id), same = was?.[0] === id;
+    // A shape held for an unsettled edit keeps the person's writing, so its sum is of what the board holds now: the Agent's
+    // next write to it (a status change) must still read as its own once `stamp` checks it against the board.
     const sum = heldSums.get(id) ?? (shape ? sumOf(held.has(id) ? board.get(id) ?? shape : shape) : 0);
     const w3: Wrote = [id, same ? was[1] : 0, sum];
     if (pin) w3.push(1);

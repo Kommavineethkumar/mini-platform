@@ -8,7 +8,7 @@ import { SessionProvider, useBoot, type Session } from "./session";
 import { ConfirmHost, ToastHost } from "./kitx";
 import { setAccount, clearPortalGetCache } from "./portal";
 
-const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, accessStatus: 200, accessHold: null as Promise<void> | null, requests: [] as string[], asked: false, terminal: undefined as { id: string; workspaceId: string; status: string } | undefined, askFails: false, lostAskReply: false, offer: false, patchTeam: vi.fn(),
+const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, accessStatus: 200, accessHold: null as Promise<void> | null, requests: [] as string[], asked: false, terminal: undefined as { id: string; workspaceId: string; status: string } | undefined, askFails: false, lostAskReply: false, offer: false, patchTeam: vi.fn(), createWorkspace: vi.fn(),
   withdrawStatus: 200, withdrawMessage: "", exactWithdrawal: "pending", readHold: null as Promise<void> | null, meWorkspaces: [] as unknown[], directoryRead: undefined as (() => Promise<unknown>) | undefined, projectRead: undefined as ((path: string) => Promise<unknown>) | undefined }));
 
 vi.mock("./host", async (orig) => {
@@ -27,6 +27,7 @@ vi.mock("./host", async (orig) => {
           state.requests.push(`${method} ${path}`);
           if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: state.role, workspaces: state.meWorkspaces }] };
           const u = new URL(path, "https://test.invalid").pathname;
+          if (method === "POST" && u === "/orgs/acme/workspaces") return state.createWorkspace(body);
           if (u === "/orgs/acme/workspaces") return state.directoryRead ? state.directoryRead() : { workspaces: state.workspaces };
           if (u === "/orgs/acme/workspace-access") {
             await state.readHold;
@@ -77,7 +78,7 @@ function Harness({ edit, workspace }: { edit?: boolean; workspace?: string }) {
 }
 const ws = (id: string, name: string, role?: string, more: Record<string, unknown> = {}) => ({ id, slug: id, name, ...(role ? { role } : {}), ...more });
 beforeEach(() => { clearPortalGetCache(); state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.terminal = undefined; state.askFails = false; state.lostAskReply = false; state.offer = false; state.requests.length = 0;
-  state.withdrawStatus = 200; state.withdrawMessage = ""; state.exactWithdrawal = "pending"; state.readHold = null; state.meWorkspaces = []; state.directoryRead = undefined; state.projectRead = undefined; document.body.append(root); });
+  state.withdrawStatus = 200; state.withdrawMessage = ""; state.exactWithdrawal = "pending"; state.readHold = null; state.meWorkspaces = []; state.directoryRead = undefined; state.projectRead = undefined; state.createWorkspace.mockReset(); document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); clearPortalGetCache(); root.remove(); });
 const mount = () => act(() => render(h(Harness, { edit: false }), root));
 
@@ -209,6 +210,36 @@ it("says so when the member is in no workspace", async () => {
   state.workspaces = [];
   mount();
   await findText("No workspaces yet");
+});
+
+it.each([false, true])("leaves workspace membership unconfirmed while its directory refresh is pending or fails (%s)", async hasAvailable => {
+  const cached = hasAvailable ? [ws("available", "Available workshop")] : [];
+  const empty = hasAvailable ? "You are not a member of any workspace yet." : "No workspaces yet";
+  const firstTeam = ws("product", "Your first team", "member");
+  let fail!: (error: unknown) => void;
+  const pending = new Promise<never>((_resolve, reject) => { fail = reject; });
+  const directory = vi.fn().mockResolvedValueOnce({ workspaces: cached }).mockReturnValueOnce(pending)
+    .mockResolvedValueOnce({ workspaces: [firstTeam, ...cached] });
+  state.directoryRead = directory;
+  mount();
+  await findText(empty);
+  await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+  await vi.waitFor(() => expect(directory).toHaveBeenCalledTimes(2));
+  try {
+    expect(root.textContent, "Do not infer no membership from the earlier directory").not.toContain(empty);
+    expect(root.textContent).toContain("Checking which workspaces you belong to");
+    if (hasAvailable) expect(root.textContent).toContain("Available workshop");
+  } finally {
+    await act(async () => { fail({ status: 503, message: "Synthetic directory unavailable" }); await pending.catch(() => {}); });
+  }
+  await findText("Could not confirm which workspaces you belong to");
+  expect(root.textContent).not.toContain(empty);
+  if (hasAvailable) expect(root.textContent).toContain("Available workshop");
+  click("Try again");
+  await findText("Your first team");
+  expect(root.textContent).not.toContain("Could not confirm which workspaces you belong to");
+  expect(directory).toHaveBeenCalledTimes(3);
+  expect(state.requests.every(request => request.startsWith("GET "))).toBe(true);
 });
 
 it("keeps the working view for organisation admins", async () => {
@@ -585,15 +616,21 @@ it("keeps Edit team in front and every other workspace action one menu away", as
   await act(() => render(h(Harness, { edit: true }), root));
   await findText("Edit team");
   const names = () => [...root.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
-  // In front: the main action and two menu openers, not a row of nine buttons.
-  expect(names()).toEqual(expect.arrayContaining(["Edit team", "Agent tools", "More for Product"]));
-  for (const moved of ["Agent services", "Goal reviews", "Shared Agent actions", "Rehearsal reviews", "Work orders", "Pilot checks", "Rename", "Delete"]) expect(names()).not.toContain(moved);
+  // In front: the main action and one menu opener, not a row of nine buttons.
+  expect(names()).toEqual(expect.arrayContaining(["Edit team", "More for Product"]));
+  for (const moved of ["Agent tools", "Agent services", "Goal reviews", "Shared Agent actions", "Rehearsal reviews", "Work orders", "Pilot checks", "Rename", "Delete"]) expect(names()).not.toContain(moved);
+  // "New workspace" is the page's primary; "Edit team" is not a second one.
+  const primaries = [...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim());
+  expect(primaries).toContain("New workspace");
+  expect(primaries).not.toContain("Edit team");
   const menuItems = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
   const item = (label: string) => menuItems().find((m) => m.textContent?.startsWith(label));
   const press = (label: string) => act(() => { const m = item(label); if (!m) throw new Error(`Missing menu item ${label}`); m.click(); });
 
-  await click("Agent tools");
+  await act(() => { root.querySelector<HTMLElement>('button[aria-label="More for Product"]')?.click(); });
   await vi.waitFor(() => expect(menuItems().length).toBeGreaterThan(0));
+  // Rename and Delete follow the agent tools in the same menu.
+  expect(menuItems().slice(-2).map((m) => m.textContent)).toEqual(["Rename", "Delete"]);
   // An organisation admin who is a workspace admin sees all six, each with a line that says what it is.
   for (const tool of ["Agent services", "Goal reviews", "Shared Agent actions", "Rehearsal reviews", "Work orders", "Pilot checks"]) {
     expect(item(tool), tool).toBeTruthy();
@@ -609,6 +646,19 @@ it("keeps Edit team in front and every other workspace action one menu away", as
   expect(item("Delete")).toBeTruthy();
   await press("Rename");
   await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')).not.toBeNull());
+});
+
+it("keeps one board button and one menu on each project row", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("P1");
+  const names = () => [...root.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
+  expect(names()).toEqual(expect.arrayContaining(["Board", "More for P1"]));
+  for (const moved of ["Members", "Rename P1", "Delete P1"]) expect(names()).not.toContain(moved);
+  const menuItems = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((m) => m.textContent);
+  await act(() => { root.querySelector<HTMLElement>('button[aria-label="More for P1"]')?.click(); });
+  await vi.waitFor(() => expect(menuItems()).toEqual(["Members", "Rename", "Delete"]));
 });
 
 
@@ -695,22 +745,59 @@ it("does not show a cached empty project list while checking a workspace or afte
   } finally { finish({ projects: [] }); }
 });
 
-it("closes the old Agent tools menu when switching to another workspace", async () => {
+it.each([false, true])("keeps confirmed workspace creation exact when the directory lags (manual selection: %s)", async manual => {
+  state.role = "admin";
+  const existing = ws("older", "Same name team", "admin");
+  const created = ws("new-exact", "Same name team", "admin");
+  state.workspaces = [existing];
+  state.directoryRead = async () => ({ workspaces: [...state.workspaces] });
+  state.createWorkspace.mockResolvedValue({ workspace: created });
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Edit team");
+  await click("New workspace");
+  const name = root.querySelector<HTMLInputElement>('[role="dialog"] input');
+  if (!name) throw new Error("Missing workspace name");
+  await act(() => { name.value = "Same name team"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+  await click("Create workspace");
+  await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')).toBeNull());
+  const row = (id: string) => [...root.querySelectorAll<HTMLButtonElement>('button.portal-cardbtn')]
+    .find(b => b.textContent?.trim().endsWith(id));
+  expect(row("older")?.getAttribute("aria-current"), "A lagging directory must not select a different workspace").toBeNull();
+  expect(root.textContent).toContain("isn’t in the current list yet");
+  expect(root.textContent).not.toContain("Edit team");
+  state.workspaces = [existing, created];
+  if (manual) {
+    await act(() => row("older")?.click());
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+  } else {
+    const check = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Check workspace list");
+    if (!check) throw new Error("Missing workspace list check");
+    await act(() => { check.click(); check.click(); });
+  }
+  await vi.waitFor(() => expect(row("new-exact")).toBeDefined());
+  expect(row(manual ? "older" : "new-exact")?.getAttribute("aria-current")).toBe("true");
+  expect(row(manual ? "new-exact" : "older")?.getAttribute("aria-current")).toBeNull();
+  expect(state.createWorkspace).toHaveBeenCalledExactlyOnceWith({ name: "Same name team", slug: "same-name-team" });
+  expect(state.requests.filter(request => request === "GET /orgs/acme/workspaces")).toHaveLength(3);
+  expect(state.requests.filter(request => request.startsWith("POST "))).toEqual(["POST /orgs/acme/workspaces"]);
+});
+
+it("closes the old workspace menu when switching to another workspace", async () => {
   state.role = "admin";
   state.workspaces = [ws("product", "Product", "admin"), ws("platform", "Platform", "admin")];
   await act(() => render(h(Harness, { edit: true }), root));
   await findText("Edit team");
-  await click("Agent tools");
+  await act(() => { root.querySelector<HTMLElement>('button[aria-label="More for Product"]')?.click(); });
   const menu = () => document.body.querySelector('[role="menu"]');
-  await vi.waitFor(() => expect(menu()?.getAttribute("aria-label")).toBe("Agent tools for Product"));
+  await vi.waitFor(() => expect(menu()?.getAttribute("aria-label")).toBe("More for Product"));
   const platform = [...root.querySelectorAll("button.portal-cardbtn")].find(b => b.textContent?.startsWith("Platform"));
   if (!(platform instanceof HTMLButtonElement)) throw new Error("Missing Platform workspace");
   // Enter/Space activates the workspace button without a pointer-down outside the popover.
   await act(() => { platform.click(); });
   expect(platform.getAttribute("aria-current")).toBe("true");
   expect(menu()).toBeNull();
-  await click("Agent tools");
-  await vi.waitFor(() => expect(menu()?.getAttribute("aria-label")).toBe("Agent tools for Platform"));
+  await act(() => { root.querySelector<HTMLElement>('button[aria-label="More for Platform"]')?.click(); });
+  await vi.waitFor(() => expect(menu()?.getAttribute("aria-label")).toBe("More for Platform"));
   expect(state.requests.every(request => request.startsWith("GET "))).toBe(true);
 });
 

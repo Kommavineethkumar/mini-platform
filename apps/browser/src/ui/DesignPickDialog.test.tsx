@@ -104,6 +104,32 @@ it("renders one labelled note per part, a thumbnail only for parts with a pictur
   expect(document.activeElement).toBe(notes()[1]);
 });
 
+it.each(["surviving note", "preview summary"])("preserves newer %s focus when a different Design Pick part is removed", async (destination) => {
+  await show(draftOf(part(1, "Keep this"), part(2), part(3, "Also keep this")));
+  const review = destination === "surviving note" ? notes()[0] : body().querySelector<HTMLElement>("details summary")!;
+  const remove = button("Remove part 2")!;
+  await act(async () => {
+    remove.focus();
+    remove.click();
+    review.focus();
+  });
+  expect(notes().map(n => n.value)).toEqual(["Keep this", "Also keep this"]);
+  expect(document.activeElement).toBe(review);
+  expect(flow.sendDesignDraft).not.toHaveBeenCalled();
+  expect(flow.pointOutElement).not.toHaveBeenCalled();
+});
+
+it("falls back to the remaining note if the removed Design Pick control had focus", async () => {
+  await show(draftOf(part(1), part(2, "Keep this")));
+  const remove = button("Remove part 1")!;
+  await act(async () => {
+    remove.focus();
+    remove.click();
+  });
+  expect(notes().map(n => n.value)).toEqual(["Keep this"]);
+  expect(document.activeElement).toBe(notes()[0]);
+});
+
 it("typing updates the note and the preview of what the Agent will get", async () => {
   await show(draftOf(part(1)));
   await type(notes()[0] as HTMLTextAreaElement, "Make it green.");

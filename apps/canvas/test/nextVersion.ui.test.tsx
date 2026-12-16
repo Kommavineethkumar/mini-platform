@@ -33,19 +33,21 @@ function mount(o: Partial<NextVersionProps> = {}) {
   act(() => { render(<NextVersion {...props} />, el); });
   return { el, props };
 }
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected a value"); return v; };
 const button = (el: HTMLElement, text: string) => [...el.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) as HTMLButtonElement | undefined;
 
 describe("NextVersion", () => {
   it("offers a draft when the frame has open comments, and not without them or on a view-only board", () => {
     const { el, props } = mount();
     expect(el.textContent).toContain("2 open comments on Sign up");
-    act(() => button(el, "Draft next version")!.click());
+    expect(button(el, "Draft next version")?.classList.contains("primary")).toBe(false);
+    act(() => must(button(el, "Draft next version")).click());
     expect(props.onDraft).toHaveBeenCalled();
     unmount();
-    expect(button(mount({ open: 0 }).el, "Draft next version")!.disabled).toBe(true);
+    expect(must(button(mount({ open: 0 }).el, "Draft next version")).disabled).toBe(true);
     unmount();
     const blocked = mount({ blocked: "Your access to this canvas is view only, so Mini cannot add a version to it." });
-    expect(button(blocked.el, "Draft next version")!.disabled).toBe(true);
+    expect(must(button(blocked.el, "Draft next version")).disabled).toBe(true);
     expect(blocked.el.textContent).toContain("view only");
   });
 
@@ -67,21 +69,21 @@ describe("NextVersion", () => {
     expect(el.querySelector(".review-onion svg")?.getAttribute("aria-label")).toBe("Now and Draft: 1 added, 1 removed");
     expect(el.querySelectorAll("[data-mark]")).toHaveLength(2);
     expect(el.textContent).toContain("Left as is");
-    act(() => button(el, "Place beside Sign up")!.click());
+    act(() => must(button(el, "Place beside Sign up")).click());
     expect(props.onPlace).toHaveBeenCalled();
-    act(() => button(el, "Discard")!.click());
+    act(() => must(button(el, "Discard")).click());
     expect(props.onDiscard).toHaveBeenCalled();
   });
 
   it("fades between Then and Next with the slider", () => {
     const { el } = mount({ draft: { frame: F, status: "ready", proposal: { frame: F, summary: "", w: 1, h: 1, shapes: [], answers: [] } }, compare });
     const slider = el.querySelector('input[type="range"]') as HTMLInputElement;
-    const next = () => el.querySelector('[data-layer="next"]')!.getAttribute("opacity");
+    const next = () => must(el.querySelector('[data-layer="next"]')).getAttribute("opacity");
     expect(next()).toBe("1");
     expect(slider.getAttribute("aria-valuetext")).toBe("Draft only");
     act(() => { slider.value = "25"; slider.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(next()).toBe("0.25");
-    expect(el.querySelector('[data-layer="then"]')!.getAttribute("opacity")).toBe("0.75");
+    expect(must(el.querySelector('[data-layer="then"]')).getAttribute("opacity")).toBe("0.75");
     expect(slider.getAttribute("aria-valuetext")).toBe("Now: 75%, Draft: 25%");
     act(() => { slider.value = "0"; slider.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(next()).toBe("0");
@@ -93,11 +95,11 @@ describe("NextVersion", () => {
     const rounds = [...el.querySelectorAll(".review-round")] as HTMLButtonElement[];
     expect(rounds.map((b) => b.textContent)).toEqual(["v1", "v2", "v3"]);
     expect(rounds.map(b => b.getAttribute("aria-label"))).toEqual(["v1: Sign up", "v2: Sign up · v2", "v3: Sign up · v3 (removed)"]);
-    expect(rounds[1]!.getAttribute("aria-current")).toBe("true");
-    expect(rounds[2]!.disabled).toBe(true);
-    act(() => rounds[0]!.click());
+    expect(must(rounds[1]).getAttribute("aria-current")).toBe("true");
+    expect(must(rounds[2]).disabled).toBe(true);
+    act(() => must(rounds[0]).click());
     expect(props.onShow).toHaveBeenCalledWith(F);
-    act(() => rounds[2]!.click());
+    act(() => must(rounds[2]).click());
     expect(props.onShow).toHaveBeenCalledExactlyOnceWith(F);
     expect(el.querySelector(".review-onion svg")?.getAttribute("aria-label")).toContain("v1 and v2");
     expect(el.querySelector('input[type="range"]')?.getAttribute("aria-valuetext")).toBe("v2 only");
@@ -105,7 +107,7 @@ describe("NextVersion", () => {
 
   it("waits while another frame's draft is in progress", () => {
     const { el } = mount({ busyElsewhere: true });
-    expect(button(el, "Draft next version")!.disabled).toBe(true);
+    expect(must(button(el, "Draft next version")).disabled).toBe(true);
     expect(el.textContent).toContain("already drafting");
   });
 });

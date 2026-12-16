@@ -3,6 +3,7 @@
 import { Button, Chip, ChipGroup, type ChipTone, Icon, Pill, StepsBar } from "@mini/kit";
 import { Fragment, type JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { stableStringify } from "../core/stall";
 import type { Mode, PlanArtifact, PlanStep, ReviewFinding, ReviewReport } from "../core/types";
 
 type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
@@ -44,7 +45,14 @@ export interface PlanCardProps {
   busy?: boolean;
 }
 
-export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardProps) {
+export function PlanCard(props: PlanCardProps) {
+  const { id, title, summary, createdAt, steps, risks } = props.plan;
+  // The approval can be recorded before its follow-up is confirmed; a status update is not a new draft.
+  const revision = stableStringify([id, title, summary, createdAt, steps?.map(({ id, text, files, verification }) => ({ id, text, files, verification })), risks]);
+  return <PlanDecisionCard key={revision} {...props} />;
+}
+
+function PlanDecisionCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardProps) {
   const [risksOpen, setRisksOpen] = useState(false);
   const [revising, showRevision] = useState(false);
   const revisionOpen = useRef(false);
@@ -58,6 +66,9 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
   const [feedback, setFeedback] = useState("");
   const [sent, setSent] = useState("");
   const [checking, setChecking] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState("");
+  const mounted = useRef(false);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const decided = useRef(false);
   const composingFeedback = useRef(false);
   const steps = plan.steps ?? [];
@@ -66,21 +77,32 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
   const st = PLAN_STATUS[plan.status] ?? PLAN_STATUS.draft;
   const risks = (plan.risks ?? []).filter(Boolean);
   const canAct = plan.status === "draft" && !sent && (!!onApprovePlan || !!onRevisePlan);
-  const decide = async (submit: () => boolean | Promise<boolean>, accepted: () => void) => {
+  const decide = async (submit: () => boolean | Promise<boolean>, accepted: () => void, action: "approval" | "revision request") => {
+    if (!mounted.current) return;
     decided.current = true;
     setChecking(true);
+    setUnconfirmed("");
+    const uncertain = () => {
+      if (!mounted.current) return;
+      decided.current = false;
+      setUnconfirmed(`Mini couldn’t confirm this ${action}. Check the current plan and chat before deciding again.`);
+    };
     try {
-      if (await submit() === false) decided.current = false;
+      const outcome = await submit();
+      if (!mounted.current) return;
+      if (outcome === false) uncertain();
       else accepted();
+    } catch {
+      uncertain();
     } finally {
-      setChecking(false);
+      if (mounted.current) setChecking(false);
     }
   };
   const approve = (mode?: Mode) => {
     if (!canAct || busy || decided.current || !onApprovePlan) return;
     void decide(() => onApprovePlan(mode), () => {
       setSent(mode === "full" ? "Approved. Starting the plan without asking at each step…" : "Approved. Starting the plan…");
-    });
+    }, "approval");
   };
   const revise = (value: string) => {
     const t = value.trim();
@@ -88,8 +110,9 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
     void decide(() => onRevisePlan(t), () => {
       setSent("Sent back for changes.");
       setRevising(false);
-    });
+    }, "revision request");
   };
+  const decisionStatus = checking ? "Checking the plan…" : unconfirmed || sent;
   return (
     <section class="plan-card" aria-label={`Plan: ${plan.title}`} style={card}>
       <div style={headRow}>
@@ -182,7 +205,7 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
           <Button type="submit" size="sm" kind="primary" disabled={busy || checking || !feedback.trim()}>Send feedback</Button>
         </form>
       )}
-      <div role="status" class={sent || checking ? "muted" : "visually-hidden"} style={sent || checking ? { fontSize: "var(--fs-meta)" } : undefined}>{checking ? "Checking the plan…" : sent}</div>
+      <div role="status" class={decisionStatus ? "muted" : "visually-hidden"} style={decisionStatus ? { fontSize: "var(--fs-meta)" } : undefined}>{decisionStatus}</div>
     </section>
   );
 }
@@ -276,12 +299,21 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
   // The chip pressed, if any: only that severity's findings show. A severity no longer in the report shows them all.
   const [picked, setPicked] = useState<Severity | null>(null);
   const filter = picked && counts.some((x) => x.sev === picked) ? picked : null;
-  useLayoutEffect(() => {
-    if (picked && !filter) setPicked(null);
-  }, [picked, filter]);
-  const shown = filter ? findings.filter((f) => f.severity === filter) : findings;
+  const reviewRegion = useRef<HTMLElement>(null);
   // The row's arrow keys, on the chips' own keydown as it bubbles (the row itself is not a control).
   const countsRow = useRef<HTMLDivElement>(null);
+  const beforeRemoval = picked && !filter ? countsRow.current : null;
+  const focused = beforeRemoval?.ownerDocument.activeElement;
+  const retiringControl = focused && beforeRemoval?.contains(focused) &&
+    focused.matches("button.review-count[aria-pressed=true], button.review-show-all") ? focused : undefined;
+  useLayoutEffect(() => {
+    if (!picked || filter) return;
+    if (retiringControl && !retiringControl.isConnected && retiringControl.ownerDocument.activeElement === retiringControl.ownerDocument.body) {
+      (countsRow.current?.querySelector<HTMLButtonElement>("button.review-count:not(:disabled)") ?? reviewRegion.current)?.focus({ preventScroll: true });
+    }
+    setPicked(null);
+  }, [picked, filter, retiringControl]);
+  const shown = filter ? findings.filter((f) => f.severity === filter) : findings;
   const showAll = (event: MouseEvent) => {
     const row = countsRow.current;
     // Only return focus when the control we are removing currently owns it.
@@ -297,7 +329,7 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
     return () => row.removeEventListener("keydown", chipKeys);
   }, [hasCounts]);
   return (
-    <section class="review-card" aria-label={`Review${review.target ? ` of ${review.target}` : ""}: ${v.label}`} style={card}>
+    <section ref={reviewRegion} tabIndex={-1} class="review-card" aria-label={`Review${review.target ? ` of ${review.target}` : ""}: ${v.label}`} style={card}>
       <div style={headRow}>
         <Icon name="search" size={14} color="var(--agent)" style={{ marginTop: "var(--sp-05)", flex: "none" }} />
         <div style={titleStyle}>Review{review.target && <span style={{ color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> · {review.target}</span>}</div>

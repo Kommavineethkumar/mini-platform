@@ -8,6 +8,7 @@ installAssetRecovery(); // before any lazy import can fail: a gone chunk or a mi
 import "@mini/kit";
 import "./styles.css";
 import "./sidebar.css";
+import "./frame/quiet.css";
 import "./frame/materials.css";
 import "./frame/frames/frames.css";
 import "./frame/frames/lamp/lamp.css";
@@ -20,9 +21,11 @@ import "./frame/frames/dial/dial.css";
 import "./frame/frames/sheet/sheet.css";
 import "./frame/frames/tint/tint.css";
 import "./motion.css";
+import { isLabKey, isShellKey } from "@mini/types/shellKeys";
 import { App, preloadWindow } from "./App";
+import { windowModule } from "./windowModule";
 import { previewPackId } from "./state/packPreview";
-import { focusView, init, isAuxiliaryWindow, isRuntimeWindow, openView, receivePopParams, viewsCameBack } from "./state/store";
+import { focusView, init, isAuxiliaryWindow, isRuntimeWindow, openView, receivePopParams, toast, viewsCameBack } from "./state/store";
 import { receiveScreenShared } from "./state/glanceSafeStore";
 import { isDesktop, parsePopBack, receiveWindowResult, receiveWindows } from "./state/popWindows";
 import { receiveMagnet } from "./state/magnet";
@@ -36,7 +39,7 @@ import { whenIdle } from "./state/idle";
 import { loadCommands, runCommandSoon, withCommands } from "./frame/commandsLoader";
 import {
   receiveAppMenuCommand, receiveClipboardHistory, receiveGlanceDispatch, receiveGlanceWatch, receiveMenubarShown,
-  receivePaletteDispatch, receivePaletteShown, receiveSystemApps, setPaletteDispatchHandler,
+  receivePaletteDispatch, receivePaletteShown, receiveSystemAppFailed, receiveSystemApps, setPaletteDispatchHandler,
 } from "./state/desktopBridge";
 
 // `?preview=<packId>`: the page a Themes gallery iframe loads. It draws that pack's chrome over fixture data and boots nothing else:
@@ -57,6 +60,7 @@ function bootShell() {
     __MINI_SHELL__: {
       command(name: string): boolean;
       nativePageFocus(instance: string): void;
+      shellKey(combo: unknown): boolean;
       windowResult(r: unknown): boolean;
       windows(l: unknown, meta?: unknown): boolean;
       popBack(v: unknown): boolean;
@@ -69,6 +73,7 @@ function bootShell() {
       paletteDispatch(m: unknown): boolean;
       clipboardHistory(m: unknown): boolean;
       systemApps(m: unknown): boolean;
+      systemAppFailed(m: unknown): boolean;
       menubarShown(m: unknown): boolean;
       appMenuCommand(id: unknown): boolean;
       glanceDispatch(m: unknown): boolean;
@@ -83,6 +88,14 @@ function bootShell() {
   }).__MINI_SHELL__ = {
     command: runCommandSoon, // before the command list has loaded: taken (true), and run once it has
     nativePageFocus: (instance) => handleNativePageFocus(focusView, instance),
+    // Windows and Linux have no native menu: a shell shortcut pressed while a native page has the keyboard comes here by name
+    // (mini-desktop's page script, the same table as @mini/types/shellKeys). Only the window's code shows native pages, so
+    // it has loaded by then and the import resolves at once; an auxiliary window never fetches it for this.
+    shellKey(combo: unknown) {
+      if (!windowModule.peek() || (!isShellKey(combo) && !isLabKey(combo))) return false;
+      void import("./frame/Frame").then((m) => { m.runNativePageShellKey(combo); }, () => {});
+      return true;
+    },
     // Windows (CONTRACT § 5): the desktop's answer to a `window.open` request, and a pop-out asking to move back here.
     windowResult: receiveWindowResult,
     windows: receiveWindows,
@@ -104,6 +117,7 @@ function bootShell() {
     paletteDispatch: receivePaletteDispatch,
     clipboardHistory: receiveClipboardHistory,
     systemApps: receiveSystemApps,
+    systemAppFailed: (m) => receiveSystemAppFailed(m, (text) => toast(text)),
     menubarShown: receiveMenubarShown,
     appMenuCommand: receiveAppMenuCommand,
     // The glance relay (state/glanceBoot.ts): a press in the menu bar popover or the notch island, and whether one is open.

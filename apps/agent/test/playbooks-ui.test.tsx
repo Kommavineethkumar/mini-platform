@@ -23,6 +23,12 @@ import {
   authorRun, captureOptions, notesCreate,
 } from "./playbookFixtures";
 
+/** The value, or the test fails here saying it was missing. */
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value === null || value === undefined) throw new Error(`Missing: ${what}`);
+  return value;
+}
+
 let root: HTMLElement | undefined;
 afterEach(() => {
   if (root) { render(null, root); root.remove(); root = undefined; }
@@ -98,8 +104,8 @@ async function typeInto(r: Element, label: string, value: string) {
 async function fillBrief(r: Element, legend: string, brief: { title: string; body: string }) {
   const set = [...r.querySelectorAll("fieldset")].find((f) => f.querySelector("legend")?.textContent?.trim() === legend);
   if (!set) throw new Error(`no brief "${legend}"`);
-  const title = set.querySelector("input")!;
-  const body = set.querySelector("textarea")!;
+  const title = must(set.querySelector("input"), "brief title");
+  const body = must(set.querySelector("textarea"), "brief body");
   await act(async () => {
     title.value = brief.title; title.dispatchEvent(new Event("input", { bubbles: true }));
     body.value = brief.body; body.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1532,7 +1538,7 @@ describe("Prompt 42 screens: the author captures and publishes", () => {
     await choose(r, "Review point 1 step", "draft");
     // A new review point holds sends and deletes by default; this one is only about sending, so untick deletes.
     const holds = [...r.querySelectorAll("label")].filter((l) => l.textContent?.startsWith("Hold: "));
-    const ticked = (word: string) => holds.find((l) => l.textContent?.includes(word))!.querySelector("input")!;
+    const ticked = (word: string) => must(must(holds.find((l) => l.textContent?.includes(word)), word).querySelector("input"), "tick box");
     expect(ticked("Sends or publishes").checked).toBe(true);
     expect(ticked("Deletes or overwrites").checked).toBe(true);
     await act(async () => { ticked("Deletes or overwrites").click(); });
@@ -1547,7 +1553,7 @@ describe("Prompt 42 screens: the author captures and publishes", () => {
     await click(r, "Save locally");
     expect(r.querySelector('[data-pb="published"]')?.textContent).toContain("revision 1");
     expect(onDone).toHaveBeenCalledTimes(1);
-    const rev = onDone.mock.calls[0]![0];
+    const rev = must(onDone.mock.calls[0])[0];
     expect(rev.reviewPoints).toEqual([{ id: "rp1", name: "Review the decision note", afterStep: "draft", holds: ["external"] }]);
     expect(JSON.stringify([...kv.data.values()])).not.toContain(AUTHOR_SECRET_TRANSCRIPT);
   });
@@ -1781,10 +1787,10 @@ describe("Prompt 42 screens: a teammate runs the playbook", () => {
 
     await click(r, "Start run");
     expect(started).toHaveLength(1);
-    expect(started[0]!.prompt).toContain(TEAM_BRIEF_A.title);
-    expect(started[0]!.prompt).not.toContain(AUTHOR_BRIEF_A.title);
-    expect(started[0]!.prompt).not.toContain(AUTHOR_SECRET_TRANSCRIPT);
-    expect(started[0]!.grantsUsed).toEqual([]);
+    expect(must(started[0], "started run").prompt).toContain(TEAM_BRIEF_A.title);
+    expect(must(started[0], "started run").prompt).not.toContain(AUTHOR_BRIEF_A.title);
+    expect(must(started[0], "started run").prompt).not.toContain(AUTHOR_SECRET_TRANSCRIPT);
+    expect(must(started[0], "started run").grantsUsed).toEqual([]);
     expect(onOpenChat).toHaveBeenCalledWith("conv_started");
   });
 
@@ -2515,3 +2521,55 @@ function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
 }
+
+it.each(["same project", "replacement project"] as const)(
+  "retries only local saved Playbook publication discovery in the %s",
+  async scope => {
+    const kv = new MemoryKv();
+    const request = vi.fn(async (_account: string, _method: string, _path: string) => ({ playbooks: [] }));
+    const { c, started, switchProject } = host({ role: "member", kv,
+      portal: { projectId: PROJECT, author: "member_author", request } });
+    const target = need(c.playbooks.portalTarget(false), "exact target");
+    const key = `playbook-publication:v1:${schemaHash([null, target.key, target.account, target.projectId, target.author])}`;
+    const marker = { v: 1, attempt: "33333333-3333-4333-8333-333333333333", playbookId: "saved-method",
+      revision: 4, methodHash: "a".repeat(64) };
+    await kv.set(key, marker);
+    const native = kv.get.bind(kv);
+    let reads = 0;
+    let finish!: () => void;
+    vi.spyOn(kv, "get").mockImplementation(<T,>(k: string): Promise<T | undefined> => {
+      if (k !== key) return native(k);
+      if (++reads === 1) return Promise.reject(new Error("Saved check temporarily unreadable."));
+      return new Promise(resolve => { finish = () => resolve(marker as T); });
+    });
+    const writes = vi.spyOn(kv, "set"), deletes = vi.spyOn(kv, "delete"), exchange = vi.spyOn(kv, "compareExchange");
+    const r = await mount(<PlaybooksPage c={c} />);
+    expect(r.textContent).toContain("Saved check temporarily unreadable.");
+    expect(button(r, "Check publication")).toBeUndefined();
+    const retry = need(button(r, "Retry saved publication check"), "retry");
+    await act(() => { retry.click(); retry.click(); });
+    await flush();
+    expect(reads).toBe(2);
+    expect(r.textContent).toContain("Looking for the saved publication check again…");
+    expect(r.textContent).not.toContain("Saved check temporarily unreadable.");
+    expect(button(r, "Check publication")).toBeUndefined();
+    if (scope === "replacement project") await act(() => switchProject("other-project"));
+    await act(async () => { finish(); });
+    await flush();
+    if (scope === "same project") {
+      expect(r.textContent).toContain("Saved publication check");
+      expect(r.textContent).toContain("Revision 4");
+      expect(button(r, "Check publication")).toBeDefined();
+    } else {
+      expect(r.textContent).not.toContain("Revision 4");
+      expect(button(r, "Check publication")).toBeUndefined();
+    }
+    expect(reads).toBe(2);
+    expect(request.mock.calls.every(([, method, path]) => method === "GET" && path.endsWith("/playbooks"))).toBe(true);
+    expect(kv.data.get(key)).toEqual(marker);
+    expect(writes).not.toHaveBeenCalled();
+    expect(deletes).not.toHaveBeenCalled();
+    expect(exchange).not.toHaveBeenCalled();
+    expect(started).toEqual([]);
+  },
+);

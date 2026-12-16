@@ -139,6 +139,44 @@ it("requires a fresh snapshot review when the tasks change under the confirmatio
   } finally { await act(() => render(null, root)); root.remove(); }
 });
 
+it.each([
+  ["same-title milestone", {milestone: {id: "old", title: "Review release"}}, {milestone: {id: "current", title: "Review release"}}],
+  ["task kind", {kind: "tasks"}, {kind: "decisions"}],
+] as const)("requires a fresh snapshot review when only the %s filter changes", async (_label, before, after) => {
+  const ctx = { account: "fixture", org: "fixture/org", workspace: "fixture/workspace" };
+  const request = vi.fn(async (_method: string, _path: string, body: {title: string; content: string}) => ({ snapshot: {
+    id: "snap_fixture", title: body.title, kind: "report", visibility: "org", workspaceId: "workspace", projectId: null,
+  } }));
+  const api = boardApi({request: request as PortalClient["request"]}, ctx);
+  const board: Board = { id: "board", workspace: { id: "workspace", name: "Shared area" }, project: null,
+    columns: [{ id: "todo", name: "To do" }], fields: [], cardFields: [] };
+  const root = document.body.appendChild(document.createElement("div"));
+  const show = (change: typeof before | typeof after) => act(() => render(
+    <ShareDialog api={api} board={board} scope={{workspaceId: "workspace"}} total={2} shown={[]} view="board"
+      filter={{who: "everyone", query: "", quick: [], field: null, ...change}} onClose={() => {}} />, root));
+  const submit = () => act(() => required([...root.querySelectorAll("button")].find(e => e.textContent?.trim() === "Share snapshot")).click());
+  try {
+    await show(before);
+    const title = required(root.querySelector<HTMLInputElement>('input[type="text"]'));
+    const exactTitle = "Reviewed empty selection";
+    await act(() => { title.value = exactTitle; title.dispatchEvent(new Event("input", {bubbles: true})); });
+    await show(after);
+    await submit();
+    expect(request).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("Reopen Share to review");
+    expect(title.value).toBe(exactTitle);
+
+    await act(() => render(null, root));
+    await show(after);
+    await show(structuredClone(after));
+    await submit();
+    expect(request).toHaveBeenCalledExactlyOnceWith("POST", "/orgs/org/snapshots",
+      expect.objectContaining({workspaceId: "workspace", visibility: "org"}));
+    const body = JSON.parse(required(request.mock.calls[0])[2].content);
+    expect(body).toMatchObject({filter: after, counts: {shown: 0, total: 2}, tasks: []});
+  } finally { await act(() => render(null, root)); root.remove(); }
+});
+
 it("only shares the finalized title with teammates after text composition ends", async () => {
   const request = vi.fn().mockResolvedValue({ snapshot: {
     id: "snap_fixture", title: "共同レビュー", kind: "report", visibility: "org", workspaceId: "workspace", projectId: null,
@@ -166,6 +204,75 @@ it("only shares the finalized title with teammates after text composition ends",
     });
     await act(() => { share.click(); share.click(); });
     expect(request).toHaveBeenCalledExactlyOnceWith("POST", "/orgs/org/snapshots", expect.objectContaining({ title: "共同レビュー" }));
+  } finally { await act(() => render(null, root)); root.remove(); }
+});
+
+it.each([
+  ["unflagged Escape", "clean Escape"],
+  ["header Close", "explicit Cancel"],
+  ["backdrop", "deliberate Share"],
+] as const)("keeps an actively composing snapshot title on %s", async (dismiss, done) => {
+  const titleText = "共同レビュー";
+  const request = vi.fn().mockResolvedValue({ snapshot: {
+    id: "snap_fixture", title: titleText, kind: "report", visibility: "org", workspaceId: "workspace", projectId: null,
+  } });
+  const ctx = { account: "fixture", org: "fixture/org", workspace: "fixture/workspace" };
+  const board: Board = { id: "board", workspace: { id: "workspace", name: "Shared area" }, project: null,
+    columns: [{ id: "todo", name: "To do" }], fields: [], cardFields: [] };
+  const root = document.body.appendChild(document.createElement("div"));
+  const close = vi.fn(() => render(null, root));
+  try {
+    await act(() => render(<ShareDialog api={boardApi({ request }, ctx)} board={board} scope={{ workspaceId: "workspace" }}
+      filter={{ who: "everyone", query: "", quick: [], field: null }} total={0} shown={[]} view="board" onClose={close} />, root));
+    const dlg = required(root.querySelector('[role="dialog"]'));
+    const title = required(dlg.querySelector<HTMLInputElement>('input[type="text"]'));
+    const notes = required(dlg.querySelector<HTMLInputElement>('input[type="checkbox"]'));
+    const button = (name: string) => required([...dlg.querySelectorAll("button")].find(e => e.textContent?.trim() === name));
+    const pressEscape = () => {
+      const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      title.dispatchEvent(event);
+      return event;
+    };
+    let key: KeyboardEvent | undefined;
+    await act(() => {
+      notes.checked = false;
+      notes.dispatchEvent(new Event("change", { bubbles: true }));
+      title.focus();
+      title.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      title.value = "きょうどう";
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+      if (dismiss === "unflagged Escape") key = pressEscape();
+      else if (dismiss === "header Close") required(dlg.querySelector<HTMLButtonElement>('button[aria-label="Close"]')).click();
+      else required(dlg.previousElementSibling as HTMLElement | null).click();
+    });
+    expect.soft(root.contains(title), "passive dismissal must keep the composing field mounted").toBe(true);
+    expect.soft(close).not.toHaveBeenCalled();
+    if (key) expect.soft(key.defaultPrevented).toBe(false);
+    expect(request).not.toHaveBeenCalled();
+    if (!root.contains(title)) return;
+    expect(title.value).toBe("きょうどう");
+    expect(notes.checked).toBe(false);
+    if (done === "explicit Cancel") {
+      await act(() => button("Cancel").click());
+    } else {
+      await act(() => {
+        title.value = titleText;
+        title.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      });
+      expect(title.value).toBe(titleText);
+      if (done === "clean Escape") await act(() => { pressEscape(); });
+      else {
+        const share = button("Share snapshot");
+        await act(async () => { share.click(); share.click(); });
+      }
+    }
+    expect(close).toHaveBeenCalledOnce();
+    expect(root.contains(title)).toBe(false);
+    if (done === "deliberate Share") {
+      expect(request).toHaveBeenCalledExactlyOnceWith("POST", "/orgs/org/snapshots", expect.objectContaining({ title: titleText }));
+    } else {
+      expect(request).not.toHaveBeenCalled();
+    }
   } finally { await act(() => render(null, root)); root.remove(); }
 });
 

@@ -1,7 +1,7 @@
 // Shared page chrome: states from X1 (loading, error, empty), icons, copy, confirm.
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { BusyButton, Button, Chip, Dialog, ErrorCard, ErrorNote, Icon, Skeleton, Tile, textPx } from "@mini/kit";
+import { BusyButton, Button, Chip, Dialog, ErrorCard, ErrorNote, Icon, Skeleton, Tile } from "@mini/kit";
 import { api } from "../../api/client";
 import { labKind, labPremended } from "../../state/labSignals";
 import { humanError } from "./errors";
@@ -30,7 +30,8 @@ export function Body({ children, max = 1120, pad = "22px 28px 32px", gap = 18 }:
 
 export function Loading({ rows = 4 }: { rows?: number }) {
   return (
-    <div role="status" aria-label="Loading" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", padding: "var(--sp-15) 0" }}>
+    <div role="status" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", padding: "var(--sp-15) 0" }}>
+      <span class="sr-only">Loading…</span>
       <Skeleton width={120} height={12} />
       {Array.from({ length: rows }, (_, i) => <Skeleton width={i % 2 ? "82%" : "96%"} height={10} />)}
       <Skeleton height={64} radius={10} />
@@ -350,8 +351,9 @@ function fixStatus(f: HeldFix): ComponentChildren {
  *  errors.ts `portalSlowDown`) gets a warning card that counts its wait down, tries once the wait is over, and offers
  *  "Try again now". A fix with several changes draws a tick by each (Fix it applies only the ticked ones) and, when its
  *  planner can try it, "Try it on a copy": Fix it stays off until the ticked changes passed on the copy, each with its own
- *  result. Every fix says how long Undo stays, and once that passes Undo goes with a plain line. With the lab off the markup is exactly
- *  the old state; `safe`, `todo`, `details` and `fix` are not drawn, and nothing is retried.
+ *  result. Every fix says how long Undo stays, and once that passes Undo goes with a plain line. With the lab off the old plain
+ *  state: what happened, then `safe` and `todo` as lines and `details` behind Technical details when the caller gave them;
+ *  `fix` is not drawn, and nothing is retried.
  *  With Kind failures on (labs.kind), the same card, and its words come from the shared catalogue (kindFailures.ts) read
  *  from `cause` (the error itself) or else from `error`: ① says what happened in plain words, the code and the system's
  *  words go behind Details, ② and ③ fill in where the caller gave none, and when trying again cannot help the one action is
@@ -490,10 +492,18 @@ export function ErrorState({ error, cause, onRetry, title = "Mini cannot load th
     );
   }
   return (
-    <div role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: "var(--sp-25)", padding: 36 }}>
+    <div role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: "var(--sp-25)", padding: "var(--sp-8) var(--sp-6)" }}>
       <Tile icon="warn" size={40} color="var(--muted)" bg="var(--wash)" radius={12} />
       <div style={{ fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)" }}>{title}</div>
-      <div class="muted" style={{ fontSize: textPx(12.5), maxWidth: 380 }}>{error}</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)", maxWidth: 380 }}>{error}</div>
+      {safe && <div class="muted" style={{ fontSize: "var(--fs-sm)", maxWidth: 380 }}>{safe}</div>}
+      {todo && <div style={{ fontSize: "var(--fs-sm)", maxWidth: 380 }}>{todo}</div>}
+      {details && (
+        <details class="muted" style={{ fontSize: "var(--fs-sm)", maxWidth: 380 }}>
+          <summary>Technical details</summary>
+          <div class="mono" style={{ overflowWrap: "anywhere" }}>{details}</div>
+        </details>
+      )}
       {onRetry && <Button icon="refresh" onClick={onRetry}>Try again</Button>}
     </div>
   );
@@ -591,20 +601,20 @@ export function ConfirmDialog(props: {
 
 /** Row used by lists of things with an icon, text and trailing controls. */
 export function ListRow({ lead, title, sub, right, onClick, selected }: { lead?: ComponentChildren; title: ComponentChildren; sub?: ComponentChildren; right?: ComponentChildren; onClick?: () => void; selected?: boolean }) {
-  const common = { class: "pg-row", style: { background: selected ? "var(--sel)" : "transparent" } };
+  const common = { class: "pg-row", "data-selected": selected ? "true" : undefined, style: { background: selected ? "var(--sel)" : "transparent" } };
   const body = (
     <>
       {lead}
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: "var(--fs-body)", fontWeight: 550, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</div>
+        <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</div>
         {sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sub}</div>}
       </div>
       {right}
     </>
   );
-  return onClick ? <button type="button" onClick={onClick} {...common} class="row pg-row" style={{ ...common.style, height: "auto" }}>{body}</button> : <div {...common}>{body}</div>;
+  return onClick ? <button type="button" onClick={onClick} {...common} aria-current={selected ? "true" : undefined} class="row pg-row" style={{ ...common.style, height: "auto" }}>{body}</button> : <div {...common}>{body}</div>;
 }
 
 export function BackLink({ label, onClick }: { label: string; onClick: () => void }) {
-  return <button type="button" onClick={onClick} style={{ border: 0, background: "transparent", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: "var(--sp-1)", padding: 0, fontSize: textPx(12.5), alignSelf: "flex-start" }}><Icon name="left" size={13} />{label}</button>;
+  return <button type="button" onClick={onClick} style={{ border: 0, background: "transparent", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: "var(--sp-1)", padding: 0, minHeight: "var(--hit-sm)", fontSize: "var(--fs-sm)", alignSelf: "flex-start" }}><Icon name="left" size={13} />{label}</button>;
 }

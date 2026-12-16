@@ -1,6 +1,6 @@
 // The frame: sidebar + top band + panes + overlays, global shortcuts and focus tracking.
 import { memo } from "preact/compat";
-import { browserShortcutCommand } from "./browserKeys";
+import { browserKeyOnce, browserShortcutCommand } from "./browserKeys";
 import { wireCables } from "../state/cablesStore";
 import { wireCircleIt } from "../state/circleitStore";
 import { CircleIt } from "./CircleIt";
@@ -13,7 +13,7 @@ import { wirePhoneShell } from "../state/phoneShellStore";
 import { labZoomOut, wireLabs, labCommons, labCueSheet } from "../state/labs";
 import { isCommonsKey } from "./commonsCommands";
 import { CUE_GO } from "./cueSheetCommands";
-import { wireLabKeys } from "./labKeys";
+import { runLabKey, wireLabKeys } from "./labKeys";
 import { wireFrameSwipes } from "./frameSwipes";
 import { wireLayoutRecall } from "../state/layoutRecallStore";
 import { wireCairn } from "../state/cairnStore";
@@ -78,7 +78,7 @@ import { Overlays } from "./FrameOverlays";
 import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
 import { launcherOpen, toggleLauncher } from "../state/launcher";
-import { shellKeyOf, type ShellKey } from "@mini/types/shellKeys";
+import { isLabKey, isShellKey, shellKeyOf, type ShellKey } from "@mini/types/shellKeys";
 
 import { Panes, isInteracting, arrange } from "./Panes";
 import { FrameLayer } from "./layer/FrameLayer";
@@ -143,11 +143,27 @@ function runShellKey(k: ShellKey) {
   else if (k === "Mod+/") shortcutsOpen.value = !shortcutsOpen.value;
   else if (k === "Mod+\\") toggleSidebar();
 }
+/** A reserved combo pressed outside the shell's own document is the shell's to run: not while the layout editor is on (its keys
+ *  come first in the shell too), and not when the person moved its action to another key (Settings › Shortcuts). */
+const forwardedShellKeyTaken = (combo: ShellKey): boolean => layoutEditPhase.peek() === "off" && shellKeyStillBound(combo);
+
+/**
+ * A shell shortcut pressed while a native page had the keyboard (Windows and Linux, which have no native menu to catch it;
+ * `window.__MINI_SHELL__.shellKey`, main.tsx). Under the same rules as the same combo forwarded from an app frame: a reserved
+ * key as `shell.key`, a lab key as `shell.labkey` (frame/labKeys.ts). False when the shell does not take it now.
+ */
+export function runNativePageShellKey(combo: unknown): boolean {
+  if (isLabKey(combo)) return runLabKey(combo);
+  if (!isShellKey(combo) || !forwardedShellKeyTaken(combo)) return false;
+  runShellKey(combo);
+  return true;
+}
+
 // Keyboard focus in an app frame keeps keydown from the shell's window; the frame's SDK runtime forwards the reserved
-// combos instead. Not while the layout editor is on: its keys come first in the shell too.
+// combos instead.
 function wireShellKeys() {
   handleCentrally("shell.key", (ctx, msg) => {
-    if (layoutEditPhase.peek() !== "off" || !shellKeyStillBound(msg.combo)) return;
+    if (!forwardedShellKeyTaken(msg.combo)) return;
     // ⌘, from an app that says where its pointer is: that app's part, with labs.point (layoutEdit/pointGesture.ts).
     if (msg.combo === "Mod+,") settingsKeyFromFrame(ctx, msg.point);
     else runShellKey(msg.combo);
@@ -253,8 +269,9 @@ function useGlobalKeys() {
         return;
       }
       // Pane arrangement by keyboard (collaborative-sdk-and-accessibility.md § 6.2): Ctrl+Alt on every platform. AltGr
-      // reports as Ctrl+Alt on Windows and types characters there, so it is left alone.
-      if (e.ctrlKey && e.altKey && !e.metaKey && !e.repeat && !e.isComposing && !e.getModifierState?.("AltGraph")) { if (arrangeKey(e)) { e.preventDefault(); e.stopPropagation(); } return; }
+      // reports as Ctrl+Alt on Windows and types characters there, so it is left alone. A Ctrl+Alt chord that is not an arrangement key
+      // goes on to the Browser's keys below (Ctrl+Alt+K is Agent storage); the Alt guard after them still keeps the rest for the page.
+      if (e.ctrlKey && e.altKey && !e.metaKey && !e.repeat && !e.isComposing && !e.getModifierState?.("AltGraph") && arrangeKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
       // Workspace switching (Ctrl+Shift+[ / ] on all OSes, or Alt+Shift+ArrowLeft/Right outside editable fields).
       if (e.ctrlKey && e.shiftKey && !e.metaKey && !e.altKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
         e.preventDefault(); e.stopPropagation();
@@ -281,8 +298,8 @@ function useGlobalKeys() {
         const cmd = browserShortcutCommand(e, mod);
         if (cmd) {
           stop();
-          // Keep held Reopen events consumed without asking the Browser to restore another tab.
-          if (!e.repeat || cmd !== "browser.reopenClosedTab") void notifyView(focusedItem.id, cmd);
+          // Keep held Reopen and Pin events consumed without asking the Browser to restore or toggle another tab.
+          if (!e.repeat || !browserKeyOnce(cmd)) void notifyView(focusedItem.id, cmd);
           return;
         }
       }

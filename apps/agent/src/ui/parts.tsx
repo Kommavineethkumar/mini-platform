@@ -5,19 +5,21 @@ import { costLabel } from "../core/pricing";
 import { Banner, Button, Chip, Condensed, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, useZoomLevel } from "@mini/kit";
 import { replyForZoom } from "./zoomModel";
 import { createContext, type ComponentChildren, type JSX } from "preact";
-import { useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { useLook } from "./look";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { SurfaceCard } from "./SurfaceCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
 import { dur, kTokens, openInEditor, openModelSettings, openRun, openView } from "./common";
+import { mcpFailureWords } from "../core/mcpStepWords";
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChatAnswerShare } from "./ChatAnswerShare";
 import { ResearchReport } from "./ResearchReport";
 import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
+import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview, isAttachmentRejection } from "../core/resilience";
 import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
 import { AGENT_STATE_WORD, agentName, agentStateWord, fanoutChildId, fanoutLine, plainLine, roleName, withoutEngineIds } from "./agents/family";
@@ -773,7 +775,14 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   // Engine ids ("id n_mxkw…") are not words a person reads: they are left out of the line.
   const summary = masked && step.summary ? shownMasked(step.summary) : step.summary;
   const said = nested ? "" : withoutEngineIds(step.subRunId && summary ? childLine(summary) : summary);
-  const error = masked && step.error ? shownMasked(step.error) : step.error;
+  // A tool whose server is not running says so in words (and offers the Tools list); other failures keep the host's message.
+  // Keyed on the action, not the family: a tool that takes a `command` argument is a "command" step but still an MCP call.
+  const toolWords = step.kind === "tool" && step.status === "error" && shortAction(step.action).startsWith("mcp.") ? mcpFailureWords(step.error) : undefined;
+  const errorWords = toolWords ?? step.error;
+  const error = masked && errorWords ? shownMasked(errorWords) : errorWords;
+  const openTools = !compact && toolWords && c
+    ? <Button size="sm" kind="ghost" icon="gear" onClick={() => openView(c, { app: "core", view: "settings", params: { section: "mcp-servers" } })}>Open tools</Button>
+    : null;
   if (family === "escalate") {
     return (
       <div class="step-escalate" role="note" aria-label="Model escalation">
@@ -797,6 +806,7 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
       </button>
       {/* Closed, a failed step still says why, in two lines at most (the stylesheet clamps it). */}
       {!open && !compact && step.status === "error" && error && <div class="step-err">{error}</div>}
+      {!open && openTools}
       {!compact && mark && c && <TrustMarkRow mark={mark} c={c} />}
       {!compact && fanout && (crewOn(c?.mini.settings) ? <CrewCard step={step} c={c} /> : <FanoutCard step={step} runId={stepRun} c={c} />)}
       {!compact && !fanout && family === "subagent" && <SubagentCard step={step} sub={sub} c={c} all={trace} />}
@@ -807,6 +817,7 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
           {detail && <>
           {step.risk && <div><RiskPill risk={step.risk} /></div>}
           {error && <div class="step-error">{error}</div>}
+          {openTools}
           {family === "edit" ? <EditView step={step} c={c} masked={masked} /> : family === "command" ? <TerminalView step={step} masked={masked} /> : family === "read" ? <ReadView step={step} masked={masked} /> : family === "mcp" ? <McpView step={step} masked={masked} /> : <GenericView step={step} masked={masked} />}
           <OutputNote step={step} shown={shownChars(step, family)} c={c} masked={masked} />
           {/* Copy as call (labs): the `mini call` line of the action this step called, placeholders only */}
@@ -1006,6 +1017,14 @@ function runActions(run: Run, c: Controller) {
   return { can, latest: can && chat?.lastRunId === run.id };
 }
 
+/** Whether this run is the chat's last item and the message just before it carried an image, page, file or terminal (not only a skill). */
+function carriedAttachments(run: Run, c: Controller): boolean {
+  const items = (c.state as Controller["state"] | undefined)?.conv?.items;
+  const last = items?.[items.length - 1];
+  const user = items?.[items.length - 2];
+  return last?.kind === "run" && last.runId === run.id && user?.kind === "user" && !!user.attachments?.some((a) => a.kind !== "skill");
+}
+
 /** What the thread can do with a run's plan and review, and with the run itself. Each is optional: without it, nothing is offered. */
 export interface RunHooks {
   shareAnswer?: boolean;
@@ -1053,6 +1072,53 @@ function PausedActions({ run, c }: { run: Run; c: Controller }) {
       <Button size="sm" icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>
     </>
   );
+}
+
+export function InterruptedRunActions({ c, runId, current, size }: { c: Controller; runId: string; current: () => boolean; size?: "sm" }) {
+  const mounted = useRef(true);
+  const inFlight = useRef(false);
+  type Choice = "resume" | "discard";
+  const [pending, setPending] = useState<Choice>();
+  const [unconfirmed, setUnconfirmed] = useState<Choice>();
+  useLayoutEffect(() => () => { mounted.current = false; }, []);
+  const recover = async (choice: Choice) => {
+    if (!mounted.current || inFlight.current || !current()) return;
+    inFlight.current = true;
+    setPending(choice);
+    setUnconfirmed(undefined);
+    const reportUnconfirmed = () => { if (mounted.current && current()) setUnconfirmed(choice); };
+    try {
+      const outcome = await (choice === "resume" ? c.resumeInterrupted(runId) : c.discardInterrupted(runId));
+      if (outcome === "unconfirmed") reportUnconfirmed();
+    } catch {
+      reportUnconfirmed();
+    } finally {
+      inFlight.current = false;
+      if (mounted.current && current()) setPending(undefined);
+    }
+  };
+  return <>
+    <Button size={size} icon="play" kind="primary" disabled={!!pending} onClick={() => void recover("resume")}>{pending === "resume" ? "Resuming…" : "Resume"}</Button>
+    <Button size={size} kind={size ? "ghost" : undefined} disabled={!!pending} onClick={() => void recover("discard")}>{pending === "discard" ? "Discarding…" : "Discard"}</Button>
+    {unconfirmed && <div class="muted" role="alert">{unconfirmed === "resume"
+      ? "Could not confirm that this run resumed." : "Could not confirm that this run was discarded."}</div>}
+  </>;
+}
+
+function TranscriptRunRecovery({ c, run }: { c: Controller; run: Run }) {
+  const scope = () => {
+    const context = c.mini?.context;
+    return JSON.stringify([c.state?.conv?.id, context?.account, context?.org, context?.workspace, context?.project]);
+  };
+  const opened = scope();
+  const current = () => {
+    if (opened !== scope()) return false;
+    const latest = c.state?.runs?.[run.id];
+    return !latest || (latest.status === "interrupted" && latest.conversationId === run.conversationId &&
+      latest.resume?.ownerId === run.resume?.ownerId && latest.resume?.generation === run.resume?.generation);
+  };
+  const key = JSON.stringify([opened, run.id, run.conversationId, run.resume?.ownerId, run.resume?.generation]);
+  return <InterruptedRunActions key={key} c={c} runId={run.id} current={current} size="sm" />;
 }
 
 /** Who a run is shown as coming from when it is a bot's: its name, its avatar as it is now, and its state in words. */
@@ -1152,7 +1218,10 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
   const reply = live ? "" : replyText(run);
   const acts = live ? { can: false, latest: false } : runActions(run, c);
   const retry = () => void c.retryRun(run.id);
-  const maxSteps = run.reason === "max_steps";
+  const retryPlain = () => void c.retryRun(run.id, { withoutAttachments: true });
+  const retryNeedsReview = !live && attachmentRetryNeedsReview(run);
+  const offerPlain = !retryNeedsReview && run.status === "error" && acts.latest && isAttachmentRejection(run.error) && carriedAttachments(run, c);
+  const canContinue = run.reason === "max_steps" || run.reason === "stopped";
   // A step at work has the one spinner on screen; the foot then keeps only the run's clock.
   const stepLive = run.steps.some((s) => s.kind === "tool" && s.status === "running");
   // A request or question card is on screen (the run's own, or a sub-agent's): the card is the run's status, so the foot
@@ -1193,20 +1262,24 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       {run.status === "interrupted" && (
         <div class="run-stopped" role="status">
           <span>Interrupted. Resume from the last saved step?</span>
-          <Button size="sm" kind="primary" icon="play" onClick={() => void c.resumeInterrupted(run.id)}>Resume</Button>
-          <Button size="sm" kind="ghost" onClick={() => void c.discardInterrupted(run.id)}>Discard</Button>
+          <TranscriptRunRecovery c={c} run={run} />
         </div>
       )}
       {run.status === "error" && (
         <div class="run-failed">
           <ErrorNote error={`${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} />
-          {acts.can && <Button size="sm" icon="refresh" onClick={retry}>Retry</Button>}
+          {offerPlain && <Button size="sm" kind="primary" icon="refresh" onClick={retryPlain}>Retry without attachments</Button>}
+          {acts.can && (retryNeedsReview ? <>
+            <p class="muted" role="status">{ATTACHMENT_RETRY_REVIEW}</p>
+            <Button size="sm" kind="ghost" onClick={() => openRun(c, run.id)}>Review saved run</Button>
+          </> : <Button size="sm" kind={offerPlain ? "ghost" : undefined} icon="refresh" onClick={retry}>Retry</Button>)}
         </div>
       )}
       {run.status === "stopped" && (
         <HaltedCard run={run} masked actions={<>
-          {maxSteps && acts.latest && <Button size="sm" kind="primary" icon="play" onClick={() => void c.continueAfterMaxSteps(run.id)}>Continue</Button>}
-          {!maxSteps && acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}
+          {/* Continue carries on in the same chat from what the run already finished; Retry starts the turn again. */}
+          {canContinue && acts.latest && <Button size="sm" kind="primary" icon="play" onClick={() => void c.continueRun(run.id)}>Continue</Button>}
+          {run.reason !== "max_steps" && acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}
           <Button size="sm" kind="ghost" onClick={() => openRun(c, run.id)}>Look at where it stopped</Button>
         </>} />
       )}

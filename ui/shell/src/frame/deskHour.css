@@ -55,7 +55,7 @@
   border: 1px solid var(--hair2); border-radius: var(--r-sm); background: var(--raised); color: var(--ink); font: inherit; text-align: left;
   cursor: default; box-shadow: var(--card-shadow); transition: transform var(--dur-fast) var(--ease); }
 .dh-thing:hover { transform: translateY(-2px); }
-.dh-thing:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.dh-thing:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 2px; }
 .dh-kicker { font-size: var(--fs-micro); color: var(--muted); letter-spacing: 0.02em; }
 .dh-title { font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .dh-sub { font-size: var(--fs-meta); color: var(--ink2); }

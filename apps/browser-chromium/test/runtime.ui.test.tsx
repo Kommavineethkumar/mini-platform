@@ -45,8 +45,21 @@ vi.mock("@mini/sdk", async (orig) => {
 let root: HTMLElement;
 let engine: Record<string, unknown>;
 const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 15)); });
-const button = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.includes(name))!;
-const click = (name: string) => act(async () => { button(name).click(); });
+// Exact names over the whole document, so menu rows (the kit's Popover renders outside `root`) are found too and
+// "Remove" is never mistaken for "Remove Chromium…". The download button carries its size, so it is found by its start.
+const buttons = () => [...document.querySelectorAll("button")];
+const must = <T,>(found: T | null | undefined, what: string): T => { if (found == null) throw new Error(`not found: ${what}`); return found; };
+const button = (name: string) => buttons().find((b) => b.textContent?.trim() === name);
+const buttonStarting = (name: string) => buttons().find((b) => b.textContent?.trim().startsWith(name));
+const click = (name: string) => act(async () => { must(button(name), name).click(); });
+const clickStarting = (name: string) => act(async () => { must(buttonStarting(name), name).click(); });
+const more = () => root.querySelector<HTMLButtonElement>('[aria-label="More"]');
+const openMore = () => act(async () => { must(more(), "More").click(); });
+const menuRows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
+const menuItems = () => menuRows().map((x) => x.textContent?.trim());
+const clickMenu = (name: string) => act(async () => { must(menuRows().find((x) => x.textContent?.trim() === name), name).click(); });
+const openDetails = () => act(async () => { must(root.querySelector<HTMLButtonElement>(".runtime-details .mini-disc-head"), "Details").click(); });
+const detailsBody = () => must(root.querySelector<HTMLElement>(".runtime-details .mini-disc-body"), "Details body");
 beforeEach(async () => {
   vi.clearAllMocks(); events.clear();
   root = document.createElement("div"); document.body.append(root);
@@ -112,13 +125,13 @@ it("does not poll periodically when idle (relies on engine.changed / engine.prog
 it("downloads through the broker and allows cancellation before the download request settles", async () => {
   let finish!: (v: { ok: boolean }) => void;
   vi.mocked(mini.ui.engineAction).mockImplementation(async (req) => req.action === "download" ? new Promise((resolve) => { finish = resolve; }) : { ok: true });
-  await mount(); expect(button("Download Chromium").textContent).toContain("200 MB");
-  await click("Download Chromium"); await tick();
-  expect(button("Cancel").disabled).toBe(false);
+  await mount(); expect(buttonStarting("Download Chromium")?.textContent).toContain("200 MB");
+  await clickStarting("Download Chromium"); await tick();
+  expect(button("Cancel")?.disabled).toBe(false);
   await click("Cancel"); await tick();
   expect(mini.ui.engineAction).toHaveBeenLastCalledWith({ action: "cancel", engineId: mini.app.id });
   await act(async () => finish({ ok: true }));
-  expect(button("Download Chromium")).toBeDefined();
+  expect(buttonStarting("Download Chromium")).toBeDefined();
 });
 it("subscribes to progress, shows phases and percentage, and updates the title", async () => {
   await mount();
@@ -135,9 +148,9 @@ it("subscribes to progress, shows phases and percentage, and updates the title",
 it("shows startup failures, repairs, and delegates Built-in selection to shell confirmation", async () => {
   engine = { ...engine, downloaded: true, startError: { message: "Runtime failed to start" } };
   await mount(); expect(root.textContent).toContain("Runtime failed to start");
-  await click("Use Built-in");
+  await openMore(); await clickMenu("Use Built-in");
   expect(mini.ui.openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "engine", sub: "engine", switchEngine: "system" } });
-  await click("Repair Runtime");
+  await openMore(); await clickMenu("Download again");
   expect(mini.ui.engineAction).toHaveBeenCalledWith({ action: "repair", engineId: mini.app.id });
 });
 it("shows both profile telemetry, the selected engine, and removal confirmation", async () => {
@@ -146,10 +159,13 @@ it("shows both profile telemetry, the selected engine, and removal confirmation"
     { store: "agent:run1", pages: 1, stats: { processes: 2, memoryBytes: 50 * 2 ** 20 } },
   ] };
   await mount();
-  expect(root.textContent).toContain("Active default engine"); expect(root.textContent).toContain("3 processes · 100 MB memory"); expect(root.textContent).toContain("2 processes · 50 MB memory");
-  await click("Open Browser"); expect(mini.ui.openView).toHaveBeenCalledWith({ app: "dev.mini.browser", view: "main" });
-  await click("Remove Runtime"); expect(mini.ui.engineAction).not.toHaveBeenCalled();
-  await click("Confirm Remove"); expect(mini.ui.engineAction).toHaveBeenLastCalledWith({ action: "remove", engineId: mini.app.id });
+  expect(root.textContent).toContain("Used for new tabs");
+  await openDetails(); expect(detailsBody().hidden).toBe(false);
+  expect(detailsBody().textContent).toContain("3 processes · 100 MB memory"); expect(detailsBody().textContent).toContain("2 processes · 50 MB memory");
+  await click("Open browser"); expect(mini.ui.openView).toHaveBeenCalledWith({ app: "dev.mini.browser", view: "main" });
+  await openMore(); await clickMenu("Remove Chromium…"); expect(mini.ui.engineAction).not.toHaveBeenCalled();
+  expect(root.querySelector(".runtime-confirm")?.textContent).toContain("It frees 400 MB.");
+  await click("Remove"); expect(mini.ui.engineAction).toHaveBeenLastCalledWith({ action: "remove", engineId: mini.app.id });
 });
 it("counts project profiles apart from the personal one (Prompt 33)", async () => {
   engine = { ...engine, downloaded: true, selected: true, running: [
@@ -158,51 +174,131 @@ it("counts project profiles apart from the personal one (Prompt 33)", async () =
   ] };
   await mount();
   const cards = [...root.querySelectorAll(".runtime-profile")].map((c) => c.textContent);
-  expect(cards.find((t) => t?.startsWith("Personal"))).toContain("1 running tab");
-  expect(cards.find((t) => t?.startsWith("Projects"))).toContain("3 running tabs");
+  expect(cards.find((t) => t?.startsWith("Personal"))).toContain("1 tab open");
+  expect(cards.find((t) => t?.startsWith("Projects"))).toContain("3 tabs open");
 });
 it("refreshes selection on engine.changed and exposes action failures", async () => {
   engine = { ...engine, downloaded: true };
   await mount();
   vi.mocked(mini.ui.engineAction).mockResolvedValue({ ok: false, error: "Engine is busy" });
-  await click("Use as Default Browser Engine"); await tick(); expect(root.textContent).toContain("Engine is busy");
+  await click("Use for new tabs"); await tick(); expect(root.textContent).toContain("Engine is busy");
   engine = { ...engine, selected: true };
   await act(async () => { emit("engine.changed", {}); }); await tick();
-  expect(root.textContent).toContain("Active default engine");
+  expect(root.textContent).toContain("Used for new tabs");
 });
-it("keeps a refused download as a failure with Try Again across polls, until the user retries", async () => {
+it("keeps a refused download as a failure with Try again across polls, until the user retries", async () => {
   await mount();
   vi.mocked(mini.ui.engineAction).mockResolvedValue({ ok: false, error: "This app cannot manage another engine." });
-  await click("Download Chromium"); await tick();
+  await clickStarting("Download Chromium"); await tick();
   expect(root.textContent).toContain("This app cannot manage another engine.");
-  expect(button("Try Again").textContent).toContain("200 MB");
+  expect(buttonStarting("Try again")?.textContent).toContain("200 MB");
   expect(root.querySelector("progress")).toBeNull();
   await act(async () => { emit("engine.changed", {}); }); await tick(); // a re-read returns the host's unchanged "not downloaded"
   expect(root.textContent).toContain("This app cannot manage another engine.");
-  expect(button("Try Again")).toBeDefined();
+  expect(buttonStarting("Try again")).toBeDefined();
   vi.mocked(mini.ui.engineAction).mockResolvedValue({ ok: true });
-  await click("Try Again"); await tick();
+  await clickStarting("Try again"); await tick();
   expect(root.textContent).not.toContain("This app cannot manage another engine.");
 });
 it("does not let an action error hide a later load error, and clears it when the state changes", async () => {
   engine = { ...engine, downloaded: true };
   await mount();
   vi.mocked(mini.ui.engineAction).mockResolvedValue({ ok: false, error: "Engine is busy" });
-  await click("Use as Default Browser Engine"); await tick();
+  await click("Use for new tabs"); await tick();
   vi.mocked(mini.hostFetch).mockImplementation(async () => new Response(JSON.stringify({ error: { message: "the store is locked" } }), { status: 500 }));
   await act(async () => { emit("engine.changed", {}); }); await tick();
-  const alerts = [...root.querySelectorAll('[role="alert"]')].map((a) => a.textContent);
-  expect(alerts.some((a) => a?.includes("Engine is busy"))).toBe(true);
-  expect(alerts.some((a) => a?.includes("the store is locked"))).toBe(true);
+  // One banner at a time (no start problem here, so the action error comes first); "1 more" shows the rest in place.
+  const alerts = () => [...root.querySelectorAll('[role="alert"]')].map((a) => a.textContent);
+  expect(alerts()).toHaveLength(1);
+  expect(alerts()[0]).toContain("Engine is busy");
+  await click("1 more");
+  expect(alerts().some((a) => a?.includes("Engine is busy"))).toBe(true);
+  expect(alerts().some((a) => a?.includes("the store is locked"))).toBe(true);
   vi.mocked(mini.hostFetch).mockImplementation(async () => new Response(JSON.stringify({ engines: [{ ...engine, selected: true }] })));
   await act(async () => { emit("engine.changed", {}); }); await tick();
   expect(root.querySelector('[role="alert"]')).toBeNull();
+  expect(buttons().some((b) => /more$|Show less/.test(b.textContent?.trim() ?? ""))).toBe(false);
 });
 it("carries the host's message through a load failure, falling back to the status", async () => {
   vi.mocked(mini.hostFetch).mockImplementation(async () => new Response(JSON.stringify({ error: { message: "The store is locked." } }), { status: 500 }));
   await mount();
-  expect(root.textContent).toContain("Could not load the runtime: The store is locked.");
+  expect(root.textContent).toContain("Could not load Chromium: The store is locked.");
   vi.mocked(mini.hostFetch).mockImplementation(async () => new Response("<html>", { status: 502 }));
-  await click("Try Again"); await tick();
-  expect(root.textContent).toContain("Could not load the runtime. Mini answered 502.");
+  await click("Try again"); await tick();
+  expect(root.textContent).toContain("Could not load Chromium. Mini answered 502.");
+});
+it("keeps the rare actions in one More menu when healthy and the default", async () => {
+  engine = { ...engine, downloaded: true, selected: true };
+  await mount();
+  expect(more()?.getAttribute("aria-haspopup")).toBe("menu");
+  await openMore();
+  expect(menuItems()).toEqual(["Check that it starts", "Remove Chromium…"]);
+  await clickMenu("Check that it starts");
+  expect(mini.ui.engineAction).toHaveBeenLastCalledWith({ action: "check", engineId: mini.app.id });
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+});
+it("keeps every recovery reachable from More when Chromium can't start and is not the default", async () => {
+  engine = { ...engine, downloaded: true, startError: { message: "Runtime failed to start" } };
+  await mount();
+  expect(root.querySelector("h2")?.textContent).toBe("Chromium can't start");
+  await openMore();
+  expect(menuItems()).toEqual(["Download again", "Use Built-in", "Open browser", "Use for new tabs", "Remove Chromium…"]);
+  await clickMenu("Use for new tabs");
+  expect(mini.ui.engineAction).toHaveBeenLastCalledWith({ action: "switch", engineId: mini.app.id });
+  await openMore(); await clickMenu("Open browser");
+  expect(mini.ui.openView).toHaveBeenCalledWith({ app: "dev.mini.browser", view: "main" });
+  await click("Try again");
+  expect(mini.ui.engineAction).toHaveBeenLastCalledWith({ action: "check", engineId: mini.app.id });
+});
+it("shows only what applies in each state, with one primary button at most", async () => {
+  const primaries = () => root.querySelectorAll("button.btn.primary").length;
+  await mount();
+  expect(more()).toBeNull(); expect(root.querySelector(".runtime-note")).toBeNull();
+  expect(button("Remove")).toBeUndefined(); expect(button("Open browser")).toBeUndefined();
+  expect(root.querySelector(".runtime-status")?.textContent).toBe("Not downloaded");
+  expect(primaries()).toBe(1);
+  await act(async () => { emit("engine.progress", { id: mini.app.id, phase: "downloading", received: 50 * 2 ** 20, total: 200 * 2 ** 20 }); });
+  expect(root.querySelector(".runtime-status")).toBeNull(); expect(more()).toBeNull(); expect(primaries()).toBe(0);
+  act(() => render(null, root));
+  engine = { ...engine, available: false, reason: "No build for this computer." };
+  await mount();
+  expect(buttonStarting("Download Chromium")).toBeUndefined();
+  expect(root.querySelector(".runtime-status")?.textContent).toBe("No build for this computer.");
+  expect(root.querySelector('[role="alert"]')).toBeNull();
+  expect(primaries()).toBe(0);
+  act(() => render(null, root));
+  engine = { ...engine, available: true, downloaded: true };
+  await mount();
+  expect(root.querySelector(".runtime-note")?.textContent).toBe("Tabs already open keep their current engine.");
+  expect(button("Use for new tabs")?.title).toBe("Make Chromium the default engine for new tabs");
+  expect(primaries()).toBe(1);
+});
+it("keeps the numbers in a closed Details row", async () => {
+  engine = { ...engine, downloaded: true, running: [{ store: "personal", pages: 3 }] };
+  await mount();
+  expect(detailsBody().hidden).toBe(true);
+  expect(root.querySelector(".runtime-details .mini-disc-sub")?.textContent).toBe("3 tabs open");
+  act(() => render(null, root));
+  engine = { ...engine, running: [] };
+  await mount();
+  expect(root.querySelector(".runtime-details .mini-disc-sub")).toBeNull();
+  await openDetails();
+  expect(detailsBody().hidden).toBe(false);
+  expect(detailsBody().textContent).toContain("No Chromium tabs are open.");
+  expect(detailsBody().textContent).toContain("Version123");
+});
+it("closes the remove confirm with Keep and removes nothing", async () => {
+  engine = { ...engine, downloaded: true, selected: true };
+  await mount();
+  await openMore(); await clickMenu("Remove Chromium…");
+  expect(root.querySelector(".runtime-confirm")).not.toBeNull();
+  expect(more()).toBeNull();
+  await click("Keep");
+  expect(root.querySelector(".runtime-confirm")).toBeNull();
+  expect(mini.ui.engineAction).not.toHaveBeenCalled();
+});
+it("says the default in the frame subtitle", async () => {
+  engine = { ...engine, downloaded: true, selected: true };
+  await mount();
+  expect(mini.ui.setTitle).toHaveBeenLastCalledWith("Chromium", "Downloaded · Used for new tabs");
 });

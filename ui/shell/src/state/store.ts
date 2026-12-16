@@ -42,7 +42,7 @@ import { appMotion, createMotionSync } from "./motion";
 import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
 import { applyThemePack, packById, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
-import { agentPanelStep, agentShown, sidePanelRoom } from "./agentPanel";
+import { agentPanelStep, agentPanelView, agentShown, sidebarViewOf } from "./agentPanel";
 import { narrowHides } from "./packLayout";
 import { startAppLookBridge } from "./appLooks";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
@@ -395,6 +395,8 @@ export const activeLabel = computed(() => {
 });
 
 export const focused = computed<ViewItem | null>(() => findItem(layout.value, focusedId.value) ?? columns(layout.value)[0] ?? null);
+/** The view the sidebar follows: the focused one, except the Agent's side pane, which leaves the sidebar on the view beside it. */
+export const sidebarFocused = computed<ViewItem | null>(() => sidebarViewOf(layout.value, focused.value, agentApp.value?.id));
 
 /** At or under this window width the top band has no room for a title (styles.css hides `.tb-title` at the same width). */
 export const BAND_TITLE_HIDDEN_AT = 1000;
@@ -491,9 +493,10 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
 }
 
 /** `ttl`: how long it stays up. With the Tide lab on, the kit's toast stack times it (pausing on hover and focus, and
- *  while the window is hidden). `actionFor`: how long the action stays good after the toast was raised, when it outlasts
- *  the toast (a delete that can be undone for 10 minutes); without it the action ends with the toast. `alsoOnPage`: the
- *  same news is already shown on a page (an error the page keeps), so the tide line does not keep a second copy. */
+ *  while the window is hidden); without it the store's timer waits the same way (`holdToasts`). `actionFor`: how long
+ *  the action stays good after the toast was raised, when it outlasts the toast (a delete that can be undone for 10
+ *  minutes); without it the action ends with the toast. `alsoOnPage`: the same news is already shown on a page (an
+ *  error the page keeps), so the tide line does not keep a second copy. */
 export interface ToastItem {
   id: number; text: string; action?: string; onAction?: () => void; icon?: string; ttl?: number;
   actionFor?: number; alsoOnPage?: boolean; at?: number;
@@ -514,6 +517,14 @@ export interface ToastItem {
 export interface NoticeSource { app: string; item?: string; workspace?: string }
 export const toasts = signal<ToastItem[]>([]);
 let toastSeq = 0;
+const noHold = (): boolean => false;
+let toastHold: () => boolean = noHold;
+/** The toast stack says whether the person is reading the toasts (hovered, focused, or the window hidden): while `held`
+ *  answers true the store's timer does not dismiss one. Returns the undo, which only clears its own `held`. */
+export function holdToasts(held: () => boolean): () => void {
+  toastHold = held;
+  return () => { if (toastHold === held) toastHold = noHold; };
+}
 /** Whether a notice's action is its own Undo, the only action of an app's notice the tide line may run. */
 export const isUndoAction = (t: Pick<ToastItem, "action" | "undo">): boolean => !!t.action && (!!t.undo || /^undo$/i.test(t.action.trim()));
 
@@ -559,10 +570,12 @@ export function toast(text: string, o: { action?: string; onAction?: () => void;
   for (const old of toasts.value.slice(0, -3)) { raisedAttention.delete(old.id); actionWindows.delete(old.id); }
   toasts.value = [...toasts.value.slice(-3), item];
   // Under Tide the toast stack dismisses it (frame/Overlays.tsx); this timer only checks again, so a toast that is
-  // still up when the lab is turned off goes within one more ttl.
+  // still up when the lab is turned off goes within one more ttl. Without Tide it dismisses the toast itself, unless the
+  // person is reading the toasts (`holdToasts`): then it checks again a ttl later, so a toast never goes from under them.
   const arm = () => setTimeout(() => {
-    if (!labTide.peek()) dismissToast(id);
-    else if (toasts.peek().some((t) => t.id === id)) arm();
+    if (!toasts.peek().some((t) => t.id === id)) return;
+    if (labTide.peek() || toastHold()) arm();
+    else dismissToast(id);
   }, ttl);
   arm();
   return id;
@@ -910,6 +923,10 @@ export function openView(req: OpenRequest): string | null {
     // A view an app opens with what it was sent (`unlisted`: a save sheet, never a destination of its own) opens beside
     // what is in front instead of replacing it, so closing it gives the space back to the app the person was in.
     if (view.unlisted === true && slot === "pane" && !req.placement && !req.newInstance) req = { ...req, placement: "beside" };
+    // The Agent's panel is a companion (flow SHL-07): an app that opens it in a pane (the Browser's Ask, its Agent button)
+    // gets it on the right of what is open, never in place of the page the person asked about.
+    if (slot === "pane" && !req.placement && !req.newInstance && req.column === undefined && req.index === undefined &&
+      app.id === agentApp.peek()?.id && agentPanelView({ id: app.id, views: app.manifest.views }) === viewId) req = { ...req, placement: "beside" };
   } else {
     viewId = viewId ?? "settings";
     slot = slot ?? "pane";
@@ -1154,7 +1171,9 @@ export function setMode(mode: Mode) {
   const r = lSetMode(layout.value, mode);
   commit(r.layout, r.closed);
 }
-export function moveItem(id: string, to: MoveTarget) { recordLayout(); commit(moveView(layout.value, id, to)); }
+/** A swap must not put the displaced view in a slot it does not declare. */
+const canHold = (i: ViewItem, s: ViewItem["slot"]) => slotsOf(i).includes(s);
+export function moveItem(id: string, to: MoveTarget) { recordLayout(); commit(moveView(layout.value, id, to, canHold)); }
 export function setLayout(next: ShellLayout) { commit(next); }
 
 // ---- Layout undo (state/layoutHistory.ts). Only arrangement changes record; resizes, opens and closes do not.
@@ -1252,7 +1271,7 @@ export function replaceLayout(next: ShellLayout, closed: readonly ViewItem[] = [
 /** A new view id for this window (a runtime window's ids name the window). */
 export function newItemId(): string { return isRuntimeWindow ? runtimeItemId() : newId(); }
 /** Reorder: put a view at column `index`, shifting the others (magnetic-layout-and-runtimes.md § 3.2). */
-export function insertItem(id: string, index: number) { recordLayout(); commit(insertView(layout.value, id, index, maxPanes.value), [], id); }
+export function insertItem(id: string, index: number) { recordLayout(); commit(insertView(layout.value, id, index, maxPanes.value, canHold), [], id); }
 export function swapItems(i: number, j: number) { recordLayout(); commit(swapColumns(layout.value, i, j)); }
 /** A layout preset (§ 3.3). `focus` closes the other columns; they reach recents like any closed view. */
 export function presetLayout(p: Preset) {
@@ -1283,16 +1302,18 @@ export function openBeside(id: string) {
   openView({ appId: it.appId, viewId: it.viewId, placement: "beside", newInstance: true, params });
 }
 /**
- * The Agent button (flow SHL-07): open the Agent's panel view as the sidebar panel when the sidebar shows in full and the
- * panel is free, else as a pane beside what is open; pressed again, close it wherever it is (state/agentPanel.ts).
+ * The Agent button (flow SHL-07): open the Agent's panel view as a pane on the right of what is open; in front of a
+ * Browser page, the Browser opens it with the page attached. Pressed again, close it wherever it is (state/agentPanel.ts).
  */
 export function toggleAgentPanel() {
   const ag = agentApp.value;
   if (!ag) { toast("Install an agent app to use the side panel.", { icon: "agent" }); return; }
-  const step = agentPanelStep(layout.value, { id: ag.id, views: ag.manifest.views }, !isRuntimeWindow && sidePanelRoom.peek());
+  const step = agentPanelStep(layout.value, { id: ag.id, views: ag.manifest.views }, focused.peek(), BROWSER_APP_ID);
   if (step.kind === "close") closeView(step.id);
-  else if (step.kind === "side") openView({ appId: ag.id, viewId: step.viewId, slot: "sidebar-panel" });
-  else openView({ appId: ag.id, slot: "pane", placement: "beside" });
+  else if (step.kind === "page") {
+    const itemId = step.itemId;
+    void import("../frame/appCommand").then((m) => m.notifyView(itemId, "browser.askAgent")).catch(() => {});
+  } else openView({ appId: ag.id, ...(step.viewId ? { viewId: step.viewId } : {}), slot: "pane", placement: "beside" });
 }
 /** The Agent is on screen, in the sidebar panel or a column: the band's button reads it (pressed, "Close agent panel"). */
 export const agentPanelOpen = computed(() => { const ag = agentApp.value; return !!ag && agentShown(layout.value, ag.id); });

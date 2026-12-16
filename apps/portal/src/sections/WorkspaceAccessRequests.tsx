@@ -30,14 +30,23 @@ function AccessQueue({ account, org, onDecided }: { account: string; org: string
     if (next) decisionChecks.current.set(key, next); else decisionChecks.current.delete(key);
     paintChecks(n => n + 1);
   };
+  const retrying = useRef(false);
+  const retry = async () => {
+    if (!live.current || retrying.current || res.loading) return;
+    retrying.current = true;
+    try { await res.reload(); }
+    finally { retrying.current = false; }
+  };
   if (res.error?.status === 404) return null; // Older Portals lack this route.
   if (res.error) return (
     <Section title="Workspace access">
-      <Banner tone="warn">Could not check workspace access requests. <LinkButton onClick={res.reload}>Retry workspace requests</LinkButton></Banner>
+      <Banner tone="warn">Could not check workspace access requests. <LinkButton onClick={retry}>Retry workspace requests</LinkButton></Banner>
     </Section>
   );
   const waiting = (res.data?.toDecide ?? []).filter(r => !settled.has(requestKey(r)));
-  if (!waiting.length) return null;
+  if (!waiting.length) return res.loading ? (
+    <Section title="Workspace access"><p role="status">Checking workspace access requests…</p></Section>
+  ) : null;
   return (
     <Section title="Workspace access">
       <ul class="portal-list gap" role="list">

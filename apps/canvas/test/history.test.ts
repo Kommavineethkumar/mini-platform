@@ -3,7 +3,7 @@
 // a moment or copy shapes out of one.
 import { describe, expect, it } from "vitest";
 import {
-  HISTORY_LIMITS, diffDocs, diffText, copyOps, hasRoom, leads, momentBytes, momentId, readTimeline, recordDue, recordEntries, restoreOps, sameShape, thinStep, validMoment,
+  HISTORY_LIMITS, diffDocs, diffText, copyOps, hasRoom, leads, momentBytes, momentId, readTimeline, recordDue, recordEntries, restoreOps, sameShape, thinStep, validMoment, visibleMomentDoc,
   type HistoryLimits, type Moment, type Timeline,
 } from "../src/history";
 import { emptyHistory, record, stepHistory, transact, validShape, type BoxShape, type Connector, type Doc, type Shape, type ShapeId } from "../src/model";
@@ -344,6 +344,29 @@ describe("restoring a moment", () => {
 });
 
 describe("copying shapes out of a moment", () => {
+  it("offers Copy only from a visible moment, not a hidden retained history base", () => {
+    const m = memory();
+    const first = docOf([["a:1", box()]]);
+    const current = docOf([["a:1", box()], ["a:2", box({ x: 300 })]]);
+    m.record(first, 1_000);
+    m.record(current, 61_000, HISTORY_LIMITS, ["Ben"]);
+    const before = m.read();
+    const source = need(before.moments[0]).id;
+    const latest = need(before.moments[1]).id;
+    expect(same(visibleMomentDoc(before, source), first)).toBe(true);
+    const hide = thinStep(before, 121_000, { ...HISTORY_LIMITS, moments: 1 }, m.id);
+    if (hide?.kind !== "rewrite") throw new Error("expected the retention rule to hide the old moment");
+    expect(hide.id).toBe(source);
+    m.held.set(hide.id, { value: hide.value, seq: hide.seq + 1 });
+    const retired = m.read();
+    expect(same(retired.docAt(source), first)).toBe(true); // Still useful internally as a chain base.
+    expect(retired.moments.map(moment => moment.id)).toEqual([latest]);
+    expect(visibleMomentDoc(retired, source)).toBeNull();
+    const copyable = need(visibleMomentDoc(retired, latest));
+    expect(same(copyable, current)).toBe(true);
+    expect(copyOps(current, copyable, [sid("a:2")], () => sid("b:1")).ids).toEqual([sid("b:1")]);
+  });
+
   const past = docOf([
     ["a:10", box({ kind: "frame", w: 800, h: 600, x: 100, y: 100, parent: { id: "root", pos: "a" } })],
     ["a:1", box({ x: 10, y: 10, parent: { id: sid("a:10"), pos: "a" } })],

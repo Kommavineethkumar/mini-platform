@@ -27,6 +27,7 @@ run('print', async ({ page, openDoc, until, goto, reports, readerInfo, percent }
   const moreItem = async (label) => {
     await page.click(MORE);
     await until('the More menu to open', (m) => !!document.querySelector(m), MENU);
+    await page.click(`${MENU} [role="menuitem"]:text-is("More…")`);
     await page.click(`${MENU} [role="menuitem"]:text-is("${label}")`);
   };
   const chooseRadio = (name) => page.click(`${DIALOG} label:has(input[type="radio"]):has-text("${name}")`);
@@ -62,9 +63,11 @@ run('print', async ({ page, openDoc, until, goto, reports, readerInfo, percent }
   {
     await page.click(MORE);
     await until('P1: the More menu to open', (m) => !!document.querySelector(m), MENU);
+    await page.click(`${MENU} [role="menuitem"]:text-is("More…")`);
+    await until('P1: More… to move focus to Print', () => document.activeElement?.textContent.trim() === 'Print');
     const items = await page.evaluate((m) => [...document.querySelectorAll(`${m} [role^="menuitem"]`)].map((e) => e.textContent.trim()), MENU);
     const at = items.indexOf('Print');
-    assert.ok(at > 0 && items[at - 1] === 'Properties' && items[at + 1] === 'Save a copy', `P1: Print sits between Properties and Save a copy (${JSON.stringify(items)})`);
+    assert.ok(at > 0 && items[at - 1] === 'Save a copy' && items[at + 1] === 'Present', `P1: Print opens the rows behind More…, between Save a copy and Present (${JSON.stringify(items)})`);
     const keys = await page.evaluate((m) => [...document.querySelectorAll(`${m} [role="menuitem"]`)].find((e) => e.textContent.trim() === 'Print').getAttribute('aria-keyshortcuts'), MENU);
     assert.match(String(keys), /P/i, `P1: the item announces its key (${keys})`);
     await page.click(`${MENU} [role="menuitem"]:text-is("Print")`);
@@ -264,6 +267,7 @@ run('print', async ({ page, openDoc, until, goto, reports, readerInfo, percent }
       await blur();
       await page.click(MORE);
       await until(`${what}: the More menu to open`, (m) => !!document.querySelector(m), MENU);
+      await page.click(`${MENU} [role="menuitem"]:text-is("More…")`);
       await page.click(`${MENU} [role="menuitem"]:text-is("Print")`);
       await onlyPrint(what);
       await hold();

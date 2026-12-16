@@ -13,6 +13,7 @@ type Checkpoint = { id: string; revision: number; outcome: Outcome; state: "awai
   review: { by: Person; at: number; stoodIn: boolean } | null };
 type Snapshot = { acceptedRevision: Revision | null; canPropose: boolean; canReview: boolean; checkpoints: Checkpoint[] };
 type Pending = { kind: "proposal" | "review"; id: string; revision: Revision; outcome: Outcome };
+type Confirmed = { action: Pending; record: Checkpoint };
 type Envelope = { workOrderId?: string; binding?: string; requestId?: string; checkpoint?: Checkpoint };
 const BAD_RECEIPT = "Portal did not confirm this exact verification.";
 const goodId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_-]{1,160}$/.test(value);
@@ -61,7 +62,9 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
   const [storageWarning, setStorageWarning] = useState("");
   const [working, setWorking] = useState(false);
   const [invalid, invalidate] = useState(false);
-  const [outcomeDraft, pick] = useState<{ revision: Revision; outcome: Outcome }>();
+  const [outcomeDraft, paintOutcome] = useState<{ revision: Revision; outcome: Outcome }>();
+  const currentOutcome = useRef<typeof outcomeDraft>();
+  const pick = (draft?: typeof outcomeDraft) => { currentOutcome.current = draft; paintOutcome(draft); };
   const [proposalReview, paintProposalReview] = useState<symbol | null>(null);
   const liveProposalReview = useRef<symbol | null>(null);
   const setProposalReview = (open: boolean) => {
@@ -75,6 +78,9 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
     paintSelectedReview(review);
   };
   const [pending, setPending] = useState<Pending>();
+  const [cleanup, showCleanup] = useState<Confirmed>();
+  const cleanupRef = useRef<Confirmed>();
+  const setCleanup = (value?: Confirmed) => { cleanupRef.current = value; showCleanup(value); };
   const [retryAllowed, allowRetry] = useState(false);
   const [dismissAllowed, allowDismiss] = useState(false);
 
@@ -91,7 +97,8 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
     return { ...got, checkpoints: got.checkpoints.filter(row => row.revision === got.acceptedRevision?.number) };
   }
   const showReadSnapshot = (next: Snapshot) => {
-    pick(draft => draft && sameRevision(draft.revision, next.acceptedRevision) ? draft : undefined);
+    const draft = currentOutcome.current;
+    pick(draft && sameRevision(draft.revision, next.acceptedRevision) ? draft : undefined);
     setSnapshot(next);
   };
   async function read() {
@@ -131,7 +138,7 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
   }, []);
 
   const finish = (action: Pending, record: Checkpoint, next?: Pending) => {
-    setSnapshot(old => old?.acceptedRevision?.number === record.revision ? ({
+    setSnapshot(old => old && sameRevision(action.revision, old.acceptedRevision) ? ({
       ...old, checkpoints: [...old.checkpoints.filter(p => p.id !== record.id), record],
     }) : old);
     setPending(next); allowRetry(false); allowDismiss(false); pick(undefined); setProposalReview(false); setSelectedReview(undefined);
@@ -140,8 +147,34 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
       : "Verification report saved; awaiting its own review.");
   };
 
+  async function clearConfirmed(receipt: Confirmed) {
+    const { action, record } = receipt;
+    let next: Pending | undefined;
+    try {
+      if (store && !await store.exchange(action, undefined)) {
+        next = await store.read();
+        if (next && next.kind === action.kind && next.id === action.id && next.outcome === action.outcome &&
+            sameRevision(next.revision, action.revision)) throw new Error("Receipt still saved");
+      }
+    } catch {
+      if (current()) {
+        setCleanup(receipt);
+        setError("Portal confirmed the verification. Mini couldn’t clear this device’s check.");
+      }
+      return;
+    }
+    if (current()) { setCleanup(); finish(action, record, next); }
+  }
+
+  async function retryCleanup(receipt: Confirmed) {
+    if (!current() || running.current || cleanupRef.current !== receipt) return;
+    running.current = true; setWorking(true); setError("");
+    try { await clearConfirmed(receipt); }
+    finally { running.current = false; if (current()) setWorking(false); }
+  }
+
   async function perform(action: Pending, mode: "write" | "check") {
-    if (!current() || running.current) return;
+    if (!current() || running.current || cleanupRef.current) return;
     const retry = mode === "write" && !!pending;
     const canWrite = (state?: Snapshot) => state?.acceptedRevision?.number === action.revision.number
       && state.acceptedRevision.binding === action.revision.binding
@@ -196,20 +229,7 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
         await unresolved("No review is recorded for this exact report. Nothing was sent again.");
         return;
       }
-      let next: Pending | undefined;
-      try {
-        if (store && !await store.exchange(action, undefined)) {
-          next = await store.read();
-          if (next && next.kind === action.kind && next.id === action.id && next.outcome === action.outcome &&
-              next.revision.binding === action.revision.binding && next.revision.number === action.revision.number) {
-            throw new Error("Receipt still saved");
-          }
-        }
-      } catch {
-        if (current()) setError("Portal confirmed the outcome, but Mini could not clear the local receipt. Check again before sending another.");
-        return;
-      }
-      if (current()) finish(action, record, next);
+      await clearConfirmed({ action, record });
     } catch (e) {
       if (current()) {
         const failure = toPortalError(e);
@@ -242,13 +262,14 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
   const picked = outcomeDraft && sameRevision(outcomeDraft.revision, revision) ? outcomeDraft.outcome : "";
   return <section aria-label="Verification checkpoints">
     <h4>Verification checkpoints</h4>
-    <Button size="sm" disabled={working} onClick={onClose}>Back to the timeline</Button>
+    <Button size="sm" disabled={working} onClick={() => { if (!running.current) { active.current = false; onClose(); } }}>Back to the timeline</Button>
     {invalid || !current() ? <p role="alert">The Portal workspace changed. Reopen the work order.</p> : <>
-      {working && <p role="status">Checking with Portal…</p>}
+      {working && <p role="status">{cleanup ? "Clearing this device’s check…" : "Checking with Portal…"}</p>}
       {error && <p role="alert">{error}</p>}
       {storageWarning && <p role="alert">{storageWarning}</p>}
       {notice && <p role="status">{notice}</p>}
-      {pending && <>
+      {cleanup && <Button size="sm" disabled={working} onClick={() => void retryCleanup(cleanup)}>Retry local cleanup</Button>}
+      {pending && !cleanup && <>
         <p>Saved verification action for revision {pending.revision.number}. Checking will not send it again.</p>
         <Button size="sm" disabled={working} onClick={() => void perform(pending, "check")}>Check Portal for this verification</Button>
         {retryAllowed && !storageWarning && <Button size="sm" disabled={working} onClick={() => void perform(pending, "write")}>Repeat this exact request</Button>}
@@ -283,7 +304,11 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
         {viewer && snapshot.canPropose && !storageWarning && !pending && !selectedReview && <>
           <Select label="Reported verification outcome" value={picked} disabled={working || !!proposalReview}
             options={[{ value: "", label: "Choose an outcome" }, ...Object.entries(OUTCOMES).map(([value, label]) => ({ value, label }))]}
-            onChange={value => { if (current() && !running.current) pick(outcome(value) ? { revision, outcome: value } : undefined); }} />
+            onChange={value => {
+              if (current() && !running.current && !liveProposalReview.current) {
+                pick(outcome(value) ? { revision, outcome: value } : undefined);
+              }
+            }} />
           {proposalReview && picked ? <>
             <p>Report {OUTCOMES[picked].toLowerCase()} for revision {revision.number}? This shares only the outcome with its reviewer.</p>
             <Button size="sm" disabled={working} onClick={() => setProposalReview(false)}>Cancel report</Button>
@@ -291,7 +316,12 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
               if (liveProposalReview.current !== proposalReview || running.current || !current()) return;
               void perform({ kind: "proposal", id: crypto.randomUUID(), revision, outcome: picked }, "write");
             }}>Send for review</Button>
-          </> : <Button size="sm" disabled={working || !picked} onClick={() => setProposalReview(true)}>Review verification report</Button>}
+          </> : <Button size="sm" disabled={working || !picked} onClick={() => {
+            if (current() && !running.current && !liveProposalReview.current &&
+                currentOutcome.current && sameRevision(currentOutcome.current.revision, revision)) {
+              setProposalReview(true);
+            }
+          }}>Review verification report</Button>}
         </>}
       </>}
       {snapshot && !pending && <Button size="sm" disabled={working} onClick={() => void read()}>Refresh verifications</Button>}

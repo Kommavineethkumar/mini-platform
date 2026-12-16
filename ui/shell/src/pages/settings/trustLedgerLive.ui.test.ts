@@ -80,7 +80,7 @@ describe("keeping the objects a list held", () => {
     expect(out.map((l) => l.id)).toEqual(["rule:r3", "rule:r1", "rule:r4"]);
     expect(out[0]).toBe(held[2]);
     const same = keepHeld(held, held.map((l) => structuredClone(l)));
-    same.forEach((l, k) => expect(l).toBe(held[k]));
+    same.forEach((l, k) => { expect(l).toBe(held[k]); });
     expect(out[1]).toBe(next[1]);
     expect(keepHeld(undefined, next)).toBe(next);
   });

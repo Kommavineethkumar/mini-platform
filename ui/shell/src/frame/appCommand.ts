@@ -40,8 +40,11 @@ export async function notifyView(itemId: string, name: string): Promise<void> {
   post(ctx, { type: "command", name, args: {} });
 }
 
-/** Resolves with the app's answer (`output`), or null when no frame took it. */
-export async function appCommand(appId: string, name: string, args: unknown = {}, opts: { open?: boolean; timeoutMs?: number } = {}): Promise<unknown> {
+/**
+ * Resolves with the app's answer (`output`), or null when no frame took it. `sayIfUnheard` tells the person when nothing
+ * took it, for a press that would otherwise vanish (an app with no view to open, or a view that did not answer).
+ */
+export async function appCommand(appId: string, name: string, args: unknown = {}, opts: { open?: boolean; timeoutMs?: number; sayIfUnheard?: boolean } = {}): Promise<unknown> {
   const app = appById.value.get(appId);
   if (!app || !app.enabled) return null;
   const mainView = app.manifest.views[0]?.id;
@@ -58,11 +61,17 @@ export async function appCommand(appId: string, name: string, args: unknown = {}
       return { done: true, out: res.output ?? null };
     }
   };
+  const unheard = () => {
+    if (opts.sayIfUnheard) toast(`${app.manifest.name} did not answer. Try again.`, { icon: "warn" });
+    return null;
+  };
   const first = await attempt();
-  if (first.done || opts.open === false || !mainView || !app.manifest.entry?.ui) return first.out;
+  if (first.done) return first.out;
+  if (opts.open === false || !mainView || !app.manifest.entry?.ui) return unheard();
   // Nobody open took it: show the app's main view and ask it.
   const id = openView({ appId, viewId: mainView });
-  if (!id) return null;
+  if (!id) return unheard();
   await frameFor(id);
-  return (await attempt()).out;
+  const second = await attempt();
+  return second.done ? second.out : unheard();
 }

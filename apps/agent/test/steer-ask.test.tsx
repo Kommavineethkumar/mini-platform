@@ -250,7 +250,8 @@ describe("the choice at the composer", () => {
     await t.type("Keep the follow-up private until I pick again");
     await t.key(t.input, "Enter");
     const oldSteer = need(t.pickButton("Steer now"), "old choice");
-    if (when === "before repaint") Object.assign(t.c, { state: { session: replacement } });
+    // The controller already holds the replacement run, still in the same chat; only the repaint is late.
+    if (when === "before repaint") Object.assign(t.c, { state: { conv: { id: "a", items: [] }, session: replacement } });
     else await t.show(true, { session: replacement });
     await act(async () => { oldSteer.click(); await Promise.resolve(); });
     expect(t.send).not.toHaveBeenCalled();

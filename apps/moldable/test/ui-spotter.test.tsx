@@ -9,7 +9,7 @@ import { Notebook } from "../src/ui/Notebook";
 import { Spotter } from "../src/ui/Spotter";
 import { Tools } from "../src/ui/Tools";
 import { makeProps, memoryWorkspace, wait } from "./surface-fixtures";
-import { key, mount, settle } from "./ui-helpers";
+import { key, mount, must, settle } from "./ui-helpers";
 import type { Services } from "../src/services";
 
 let current: ReturnType<typeof mount> | undefined;
@@ -81,6 +81,14 @@ describe("Spotter", () => {
     current = mount(<Notebook {...t.props} />);
     await settle();
     expect(current.q("article")!.getAttribute("aria-label")).toBe("Orders");
+  });
+
+  it("example results read Passed / Not run, not raw ids", async () => {
+    await open();
+    await type("totals");
+    const example = must(options().find((o) => o.textContent?.includes("totals add up")), "the example option");
+    expect(example.textContent).toContain("Not run");
+    expect(example.textContent).not.toContain("idle");
   });
 
   it("opens an example on the Examples surface and a tool view on the Tools surface", async () => {

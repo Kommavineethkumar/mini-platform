@@ -105,12 +105,17 @@ export function updateTitle(list: HistoryEntry[], url: string, title: string, sc
 // Match both Greek lowercase sigma forms, as in Bookmarks, without changing the original text.
 const historySearchText = (value: string) => value.toLowerCase().replaceAll("ς", "σ").normalize("NFC");
 
-export function searchHistory(list: HistoryEntry[], q: string, limit = 25, by?: "you" | "agent"): HistoryEntry[] {
+/** Only visits inside this window count; both ends are epoch milliseconds and inclusive. */
+export interface HistoryWindow { since?: number; until?: number }
+
+export function searchHistory(list: HistoryEntry[], q: string, limit = 25, by?: "you" | "agent", window?: HistoryWindow): HistoryEntry[] {
   const tokens = historySearchText(q).split(/\s+/).filter(Boolean);
   const out: HistoryEntry[] = [];
   for (let i = list.length - 1; i >= 0 && out.length < limit; i--) {
     const h = list[i]!;
     if (by && h.by !== by) continue;
+    if (window?.since !== undefined && h.visitedAt < window.since) continue;
+    if (window?.until !== undefined && h.visitedAt > window.until) continue;
     if (tokens.length) {
       const hay = historySearchText(h.title + " " + h.url + (h.by === "agent" ? " " + (h.runName ?? "") : ""));
       if (!tokens.every((t) => hay.includes(t))) continue;

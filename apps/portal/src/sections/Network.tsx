@@ -44,7 +44,7 @@ export function NetworkToolbar({ data, filter, onFilter, query, onQuery }: { dat
       <div class="net-tabs" role="group" aria-label="Show">
         {TABS.map((t) => (
           <button key={t.value} type="button" class="net-tab" aria-pressed={filter === t.value} onClick={() => onFilter(t.value)}>
-            {t.label} <span class="net-tab-n">{counts[t.value]}</span>
+            {t.label}{counts[t.value] > 0 && <> <span class="net-tab-n">{counts[t.value]}</span></>}
           </button>
         ))}
       </div>
@@ -574,6 +574,8 @@ export function NetworkCanvas(props: {
   const hint = drag?.over ? (() => { const s = toScreen(drag); return <div class="net-hint" role="status" style={{ left: s.x, top: s.y + 30 * v.k + 12 }}>Report to {nameOf(drag.over)}</div>; })() : null;
 
   const [zoomMenu, setZoomMenu] = useState<{ x: number; y: number } | null>(null);
+  // The key is on demand from the zoom menu; the canvas still keeps its room (see the layout above) so nothing jumps.
+  const [showKey, setShowKey] = useState(false);
   const pct = Math.round(v.k * 100);
   const tiers: NetTier[] = ["strong", "good", "weak", "cold"];
 
@@ -588,13 +590,13 @@ export function NetworkCanvas(props: {
         {world}
       </div>
 
-      <div class="net-legend net-chrome" role="group" aria-label="Legend">
+      {showKey && <div class="net-legend net-chrome" role="group" aria-label="Legend">
         <span class="net-leg"><span class="net-leg-line" />Reports to</span>
         <span class="net-leg"><span class="net-leg-line dotted" />Owns bot</span>
         <span class="net-leg"><span class="net-leg-line live" />Bots talking</span>
         <span class="net-leg-gap" aria-hidden="true" />
         {tiers.map((t) => <span key={t} class="net-leg"><span class="net-leg-dot" style={{ background: tierColorVar(t) }} />{TIER_LABEL[t]}</span>)}
-      </div>
+      </div>}
 
       {popBox}
       {hint}
@@ -615,7 +617,7 @@ export function NetworkCanvas(props: {
             <MenuItem key={z} check={pct === z} onClick={() => { setZoomMenu(null); zoomAt(z / 100, size.w / 2, size.h / 2, true); }}>{z}%</MenuItem>
           ))}
           <MenuSep />
-          <MenuItem onClick={() => { setZoomMenu(null); fit(); }}>Fit</MenuItem>
+          <MenuItem check={showKey} onClick={() => { setZoomMenu(null); setShowKey(!showKey); }}>Show key</MenuItem>
         </Popover>
       )}
     </div>

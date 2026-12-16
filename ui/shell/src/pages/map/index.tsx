@@ -72,7 +72,7 @@ export function MapPage(props: PageProps) {
             </div>
             <div>
               <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Layout</div>
-              <div style={{ fontSize: textPx(12.5) }}>{layouts.loading && !layouts.data ? "Loading..." : layoutSummary(layouts.data?.[current.id], curTiles)}</div>
+              <div style={{ fontSize: textPx(12.5) }}>{layouts.loading && !layouts.data ? "Loading…" : layoutSummary(layouts.data?.[current.id], curTiles)}</div>
             </div>
             {current.projects.length > 0 && (
               <div>
@@ -81,7 +81,7 @@ export function MapPage(props: PageProps) {
               </div>
             )}
             <div style={{ flex: 1 }} />
-            <Button kind="primary" disabled={current.active} onClick={() => void open(current)}>{current.active ? "Open now" : "Open workspace"}</Button>
+            <Button kind="primary" disabled={current.active} onClick={() => void open(current)}>{current.active ? "Already open" : "Open workspace"}</Button>
           </aside>
         )}
       </div>
@@ -91,7 +91,7 @@ export function MapPage(props: PageProps) {
 
 function WorkspaceFrame({ frame, tiles, selected, loading, onOpen }: { frame: Frame; tiles: ReturnType<typeof tilesOf>; selected: boolean; loading: boolean; onOpen: (project?: string) => void }) {
   return (
-    <div role="button" tabIndex={0} aria-label={`Open ${frame.name}`} aria-current={frame.active ? "true" : undefined}
+    <div role="button" tabIndex={0} aria-label={frame.active ? `Show ${frame.name}` : `Open ${frame.name}`} aria-current={frame.active ? "true" : undefined}
       onClick={() => onOpen()} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
       style={{ width: 360, maxWidth: "100%", borderRadius: "var(--r-2xl)", background: "var(--ground)", padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", boxShadow: frame.active ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : selected ? "0 0 0 1.5px var(--hair3), var(--card-shadow)" : "var(--card-shadow)", transition: "box-shadow var(--dur-fast) var(--ease)" }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-2)" }}>
@@ -100,7 +100,7 @@ function WorkspaceFrame({ frame, tiles, selected, loading, onOpen }: { frame: Fr
         <span style={{ flex: 1 }} />
         {frame.active && <Pill kind="ok" dot>Open</Pill>}
       </div>
-      {loading ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Loading...</div>
+      {loading ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Loading…</div>
         : tiles.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-35) var(--sp-1)" }}>Empty workspace</div>
         : (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-2)" }}>

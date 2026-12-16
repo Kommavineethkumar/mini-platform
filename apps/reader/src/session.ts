@@ -101,7 +101,7 @@ export class ReaderSession {
   private closing: Promise<void> = Promise.resolve();
   private lastLoad: Promise<void> = Promise.resolve();
   private requestedPage: number | undefined;
-  private failedWorkspaceRead?: { generation: number; missing: boolean };
+  private failedWorkspaceRead?: { generation: number; correctable: boolean };
   private source: RangeSource | null = null;
   private listeners = new Set<() => void>();
   private modelWaiters: ((m: ReadingModel | null) => void)[] = [];
@@ -206,7 +206,8 @@ export class ReaderSession {
         this.folder.refused(seq);
         if (this.folder.closed) { this.holdOpen(path); return this.state; }
       }
-      this.failedWorkspaceRead = { generation, missing: (e as { code?: unknown } | null)?.code === "not_found" };
+      const code = (e as { code?: unknown } | null)?.code;
+      this.failedWorkspaceRead = { generation, correctable: code === "not_found" || code === "timeout" };
       return this.fail(e);
     }
     return this.load();
@@ -217,9 +218,9 @@ export class ReaderSession {
       !!this.saveTo && sameWorkspace(this.saveTo.context, activeContext());
   }
 
-  /** Offer to correct the typed path only after a confirmed missing file, not a refusal or a parser/password failure. */
-  canCorrectMissingWorkspacePath(generation: number): boolean {
-    return this.canRetryWorkspaceRead(generation) && this.failedWorkspaceRead?.missing === true;
+  /** Offer to correct the typed path after a missing file or timeout, not a refusal or parser/password failure. */
+  canCorrectWorkspacePath(generation: number): boolean {
+    return this.canRetryWorkspaceRead(generation) && this.failedWorkspaceRead?.correctable === true;
   }
 
   /** Retry only the current workspace read, retaining the page requested for it. */
@@ -438,9 +439,14 @@ export class ReaderSession {
       try {
         const rec = (await api.library(30, saveTo.context)).documents.find((d) => d.path === this.state.path);
         if (stale()) return this.state;
-        positionKnown = true;
-        this.rotationKnown = true;
-        if (rec && rec.pages === doc.numPages) { savedPage = rec.page; rotation = cleanRotation(rec.rotation); }
+        // A malformed position is not evidence that beginning at page one is a new reading place.
+        const readablePosition = !rec || (Number.isSafeInteger(rec.page) && Number.isSafeInteger(rec.pages) &&
+          rec.page >= 1 && rec.page <= rec.pages);
+        if (readablePosition) {
+          positionKnown = true;
+          this.rotationKnown = true;
+          if (rec && rec.pages === doc.numPages) { savedPage = rec.page; rotation = cleanRotation(rec.rotation); }
+        }
       } catch { /* no library: use defaults unless this session still has the same file's pending position */ }
       if (stale()) return this.state;
       if (pending && this.stamp && pending.pages === doc.numPages

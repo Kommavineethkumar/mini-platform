@@ -108,6 +108,11 @@ const click = async (el: Element) => { await act(async () => { (el as HTMLElemen
 const type = async (el: HTMLInputElement, v: string) => { await act(async () => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const submit = async (form: Element) => { await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await flush(); };
 const acts = (op: string) => m.state.acts.filter((a) => a.op === op);
+const must = <T extends Element = HTMLElement>(sel: string) => {
+  const el = host.querySelector<T>(sel);
+  if (!el) throw new Error(`nothing matches "${sel}"`);
+  return el;
+};
 
 function basePairing(): PairingStatus {
   return { active: false, mode: "off", sessionId: null, pairCode: null, pairExpiresAt: null, pairingUrl: null, directPairingUrl: null, relayUrl: null, relayConnected: false, localPortalRunning: false, availablePortals: [], devices: [] };
@@ -143,7 +148,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(host.querySelector(".remote")?.getAttribute("data-layout")).toBe("deck");
     const pill = host.querySelector(".app-pill")!;
     expect(pill.textContent).toContain("Notes");
-    expect(pill.textContent).toContain("Auto");
+    expect(host.querySelector(".follow-toggle")?.getAttribute("aria-pressed")).toBe("true");
     const img = pill.querySelector<HTMLImageElement>("img.app-glyph");
     expect(img?.getAttribute("src")).toMatch(/^data:image\/svg\+xml;utf8,/);
     expect(pill.innerHTML).not.toContain("<path d=\"M4 2h8v12H4z\""); // the app's SVG is never inlined as markup
@@ -153,7 +158,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(scrub.textContent).toContain("Sync notes");
     expect(scrub.querySelector(".act.input")?.textContent).toContain("…");
     expect(scrub.textContent).not.toContain("Pinned widget");
-    for (const h of ["Apps", "Quick Actions", "App Options", "Top Bar & System"]) expect(host.textContent).toContain(h);
+    for (const h of ["Actions", "App options", "Top bar and system", "Apps"]) expect(host.textContent).toContain(h);
     // The focused app's widget is read live.
     expect(acts("read_widget")).toEqual([{ op: "read_widget", appId: "dev.mini.notes", widgetId: "pinned" }]);
     expect(host.querySelector(".w-value")?.textContent).toContain("7");
@@ -167,7 +172,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     const term = [...panel.querySelectorAll("button")].find((b) => b.textContent?.includes("Terminal"))!;
     await click(term);
     expect(host.querySelector(".app-pill")?.textContent).toContain("Terminal");
-    expect(host.querySelector(".app-pill")?.textContent).toContain("Pinned");
+    expect(host.querySelector(".follow-toggle")?.getAttribute("aria-pressed")).toBe("false");
     expect(byLabel("Terminal actions").textContent).toContain("New tab");
     await flush();
     expect(m.state.kv.get(PREFS_KEY)).toEqual({ appId: "dev.mini.terminal", followActive: false });
@@ -187,11 +192,11 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(toggle().textContent).toContain("Following");
     await click(toggle());
     expect(toggle().getAttribute("aria-pressed")).toBe("false");
-    expect(host.querySelector(".app-pill")?.textContent).toContain("Pinned");
+    expect(toggle().textContent).toContain("Follow");
     expect(m.state.kv.get(PREFS_KEY)).toEqual({ appId: "dev.mini.notes", followActive: false });
     await click(toggle());
     expect(toggle().getAttribute("aria-pressed")).toBe("true");
-    expect(host.querySelector(".app-pill")?.textContent).toContain("Auto");
+    expect(toggle().textContent).toContain("Following");
   });
 
   it("sends a prompt that the desktop follows, keeps talking to its chat, and can stop following", async () => {
@@ -278,8 +283,8 @@ describe("desktop Touch Bar and Control Deck", () => {
   it("approves a pending request from Needs You", async () => {
     m.state.snap = snapshot({ requests: [{ id: "rq1", kind: "action", appId: "dev.mini.notes", action: "notes.purge.v1", summary: "Agent wants to empty the trash", risk: "high", actor: { kind: "agent", appId: "dev.mini.agent", runId: "r1" }, createdAt: Date.now(), expiresAt: Date.now() + 120_000 }] });
     await mountDesktop();
-    expect(btn("1 Need You")).toBeTruthy();
-    expect(host.textContent).toContain("Needs You");
+    expect(btn("Needs you").querySelector(".num")?.textContent).toBe("1");
+    expect(host.textContent).toContain("Needs you");
     expect(host.textContent).toContain("high risk");
     // Inside Mini as on a phone: Don't allow and Allow once, nothing that lasts (TRUST-SPEC.md 5.11, S7).
     const card = host.querySelector(".deck .req")!;
@@ -476,7 +481,10 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(host.querySelector(".deck")).toBeNull();
     await click(byLabel("Allow once: Send 2 emails"));
     expect(acts("decide_request")).toEqual([{ op: "decide_request", requestId: "rq2", decision: "allow_once" }]);
-    await click(byLabel("Open control deck"));
+    // Opening the deck is a row in the strip's More.
+    await click(byLabel("More"));
+    expect(byLabel("More").getAttribute("role")).toBe("toolbar");
+    await click(btn("Open control deck"));
     expect(m.mini.ui.openView).toHaveBeenCalledWith({ view: "main", slot: "window" });
     // A control's details replace the strip, Touch Bar style.
     await click(btn("Search notes…"));
@@ -489,7 +497,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     const ask = { id: "rq3", kind: "action", summary: "Send the claim", risk: "medium" as const, actor: { kind: "agent" }, createdAt: Date.now(), expiresAt: Date.now() + 60_000 };
     m.state.snap = snapshot({ requests: [{ ...ask, stainHint: HINT }] });
     await mountDesktop();
-    await click(btn("1 Need You"));
+    await click(btn("Needs you"));
     const mark = host.querySelector(".req-row .req-stain-mark");
     expect(mark?.getAttribute("role")).toBe("img");
     expect(mark?.getAttribute("aria-label")).toBe(HINT);
@@ -514,7 +522,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(byLabel("Pair a phone")).toBeTruthy();
   });
 
-  it("lets Touch Bar switch between Follow Host and Follow Relay and toggle Follow App Opens without overwriting host prefs", async () => {
+  it("lets Touch Bar switch between following this computer and the other device, and match this computer's apps, without overwriting host prefs", async () => {
     m.state.kv.set(PREFS_KEY, { appId: "dev.mini.agent", followActive: false });
     m.state.snap = snapshot({
       viewer: { scope: "relay", relaySession: "mrs_1" },
@@ -528,26 +536,30 @@ describe("desktop Touch Bar and Control Deck", () => {
     });
     await mountDesktop();
 
-    // Relay does not inherit Host's pinned app; defaults to Auto · Host (Notes on desktop).
+    // Relay does not inherit Host's pinned app; it follows this computer's active app (Notes on desktop).
+    const toggle = () => must<HTMLButtonElement>(".follow-toggle");
     expect(host.querySelector(".app-pill")?.textContent).toContain("Notes");
-    expect(host.querySelector(".app-pill")?.textContent).toContain("Auto · Host");
+    expect(toggle().getAttribute("aria-pressed")).toBe("true");
+    expect(toggle().title).toContain("on this computer");
 
-    // Switch Touch Bar to Follow Relay -> follows Relay's active app (Terminal) and saves under remote.prefs.relay.
+    // Switch Touch Bar to follow the other device -> follows Relay's active app (Terminal) and saves under remote.prefs.relay.
     await click(host.querySelector(".app-pill")!);
     const panel = byLabel("Choose an app");
-    await click([...panel.querySelectorAll("button")].find((b) => b.textContent?.includes("Follow Relay"))!);
+    await click([...panel.querySelectorAll("button")].find((b) => b.textContent?.includes("Follow your other device"))!);
     expect(host.querySelector(".app-pill")?.textContent).toContain("Terminal");
-    expect(host.querySelector(".app-pill")?.textContent).toContain("Auto · Relay");
+    expect(toggle().title).toContain("on your other device");
     expect(byLabel("Terminal actions").textContent).toContain("New tab");
     expect(m.state.kv.get("remote.prefs.relay")).toEqual({ appId: null, followActive: true, followSource: "relay" });
     expect(m.state.kv.get(PREFS_KEY)).toEqual({ appId: "dev.mini.agent", followActive: false });
 
-    // Toggle Follow App Opens -> sends set_relay_follow command.
-    await click(btn("Follow App Opens"));
+    // Match this computer's apps (in the app picker) -> sends set_relay_follow command.
+    await click(must(".app-pill"));
+    await click(btn("Match this computer's apps"));
     expect(acts("set_relay_follow")).toEqual([{ op: "set_relay_follow", enabled: true, relaySession: "mrs_1" }]);
 
-    // Open in Relay sends focus_app scoped to target: "relay".
-    await click(btn("Open in Relay"));
+    // The focused app's More: "Open on your other device" sends focus_app scoped to target: "relay".
+    await click(byLabel("More for Terminal"));
+    await click(btn("Open on your other device"));
     expect(acts("focus_app").at(-1)).toEqual({ op: "focus_app", appId: "dev.mini.terminal", target: "relay", openIfClosed: true });
   });
 });
@@ -699,7 +711,7 @@ describe("phone remote over a relay pairing link", () => {
       env.setSnap(snap);
       await act(async () => { await mount(host, { linkEnv: env.env as never }); });
       await flush();
-      await click(btn("Needs You"));
+      await click(btn("Needs you"));
       return env;
     }
     const decided = (env: ReturnType<typeof linkEnv>) => env.requests.filter((r) => r.url.endsWith("/command") && r.body.op === "decide_request").map((r) => r.body.decision);
@@ -810,7 +822,7 @@ describe("phone remote over a relay pairing link", () => {
     await act(async () => { es.emit("snapshot", snapshot({}, { statusItems: [digestItem(rooms) as never] })); });
     await flush();
     expect(tabNames()).toContain("Capture");
-    await click(btn("Topbar"));
+    await click(btn("Apps"));
     expect(host.querySelector(".m-body")?.textContent).not.toContain("Say it, land it");
     await click(btn("Capture"));
     const ta = host.querySelector<HTMLTextAreaElement>(".sl textarea");
@@ -847,7 +859,7 @@ describe("phone remote over a relay pairing link", () => {
     await act(async () => { es.emit("snapshot", snapshot({}, { statusItems: [handItem({ v: 1, last: null }) as never] })); });
     await flush();
     expect(tabNames()).toContain("Hand");
-    await click(btn("Topbar"));
+    await click(btn("Apps"));
     expect(host.querySelector(".m-body")?.textContent).not.toContain("Remote hand");
     await click(btn("Hand"));
     const pad = host.querySelector<HTMLElement>(".rh-pad");
@@ -961,5 +973,135 @@ describe("phone remote over a relay pairing link", () => {
     await act(async () => { globalThis.dispatchEvent(new Event("online")); });
     expect(byLabel("Pair Remote").querySelector(".conn-pill")).toBeNull();
     online.mockRestore();
+  });
+});
+
+// ================================================================ declutter: moved controls stay reachable
+
+describe("declutter: moved controls stay reachable", () => {
+  const withNotes = (over: Partial<RemoteSnapshot["apps"][number]>, snap: Partial<RemoteSnapshot> = {}) =>
+    snapshot({ ...snap, apps: fixtureSnapshot().apps.map((a) => (a.id === "dev.mini.notes" ? { ...a, ...over } : a)) });
+
+  it("deck More has Use compact bar and Open in a window, and both still work", async () => {
+    await mountDesktop();
+    await click(byLabel("More"));
+    expect(btn("Open in a window")).toBeTruthy();
+    await click(btn("Open in a window"));
+    expect(m.mini.ui.openView).toHaveBeenCalledWith({ view: "main", slot: "window" });
+    await click(byLabel("More"));
+    await click(btn("Use compact bar"));
+    expect(host.querySelector(".remote")?.getAttribute("data-layout")).toBe("strip");
+  });
+
+  it("strip More opens in place and has Open control deck", async () => {
+    m.mini.view.slot = "dock";
+    await mountDesktop();
+    await click(byLabel("More"));
+    const panel = host.querySelector<HTMLElement>('.tb.sub[aria-label="More"]');
+    expect(panel).toBeTruthy();
+    expect(panel?.textContent).toContain("Open control deck");
+  });
+
+  it("shows six actions in the scrubber and lists the rest in More, all of them one press away", async () => {
+    const topbarActions = Array.from({ length: 12 }, (_, i) => ({ id: `t${i + 1}`, title: `Act ${i + 1}`, icon: "plus", action: "notes.sync.v1", input: { n: i + 1 } }));
+    m.state.snap = withNotes({ topbarActions });
+    await mountDesktop();
+    const scrub = byLabel("Notes actions");
+    expect(scrub.textContent).toContain("Act 6");
+    expect(scrub.textContent).not.toContain("Act 7");
+    await click(byLabel("More"));
+    expect(btn("Act 7")).toBeTruthy();
+    expect(buttons().some((b) => b.textContent?.includes("Act 12"))).toBe(false);
+    await click(btn("More actions…"));
+    await click(btn("Act 12"));
+    expect(acts("invoke_action").at(-1)).toMatchObject({ op: "invoke_action", action: "notes.sync.v1", input: { n: 12 } });
+  });
+
+  it("hides the alerts pill when nothing is live, and More opens the top bar with Do Not Disturb first", async () => {
+    await mountDesktop();
+    expect(host.querySelector(".tb-pill.alerts")).toBeNull();
+    await click(byLabel("More"));
+    await click(btn("Top bar and system"));
+    const first = byLabel("Top bar").querySelector("button");
+    expect(first?.textContent).toContain("Do Not Disturb");
+  });
+
+  it("puts Ask the agent in the focused app's More", async () => {
+    await mountDesktop();
+    expect(host.querySelector('form[aria-label="Quick Ask Agent"]')).toBeNull();
+    await click(byLabel("More for Notes"));
+    await click(btn("Ask the agent"));
+    expect(byLabel("Quick Ask Agent")).toBeTruthy();
+  });
+
+  it("folds App options until a value differs, and the stepper still saves", async () => {
+    await mountDesktop();
+    const fold = () => must<HTMLDetailsElement>("details.app-options");
+    expect(fold().open).toBe(false);
+    await click(byLabel("Increase Font size"));
+    expect(acts("update_app_settings")).toEqual([{ op: "update_app_settings", appId: "dev.mini.notes", patch: { fontSize: 15 } }]);
+    await act(async () => { render(null, host); });
+    m.state.snap = withNotes({ settingsValues: { spellcheck: true, sort: "edited", fontSize: 16 } });
+    await mountDesktop();
+    expect(fold().open).toBe(true);
+  });
+
+  it("drops the deck's app chips; the app pill's switcher still picks an app", async () => {
+    await mountDesktop();
+    expect(host.querySelector('.deck [aria-label="Apps to control"]')).toBeNull();
+    await click(must(".app-pill"));
+    const term = [...byLabel("Choose an app").querySelectorAll("button")].find((b) => b.textContent?.includes("Terminal"));
+    if (!term) throw new Error("no Terminal in the switcher");
+    await click(term);
+    expect(host.querySelector(".app-pill")?.textContent).toContain("Terminal");
+  });
+
+  it("shows action rows in plain words: no raw id, no external badge, and Can't be undone when destructive", async () => {
+    m.state.snap = withNotes({ actions: [...(fixtureSnapshot().apps[0]?.actions ?? []), { id: "notes.share.v1", title: "Share a note", sideEffect: "external", handler: "worker", input: { type: "object", properties: {} } }] });
+    await mountDesktop();
+    const list = must(".act-list");
+    expect(list.textContent).not.toContain("notes.sync.v1");
+    expect(list.textContent).not.toMatch(/\bexternal\b/);
+    expect(byLabel("Run Share a note").getAttribute("title")).toBe("Reaches outside Mini");
+    expect(list.textContent).toContain("Can't be undone");
+  });
+
+  describe("on the phone", () => {
+    let meta: HTMLMetaElement;
+    beforeEach(() => {
+      FakeES.all = [];
+      meta = document.createElement("meta");
+      meta.name = REMOTE_BOOTSTRAP_META;
+      meta.content = JSON.stringify({ sessionId: "rs_8f2b", apiBase: "/portal/v1/relay/sessions/rs_8f2b", via: "relay" });
+      document.head.append(meta);
+    });
+    afterEach(() => { meta.remove(); });
+
+    async function phone(snap: RemoteSnapshot) {
+      const env = linkEnv("");
+      env.store.set("mini.remote.client.rs_8f2b", JSON.stringify({ clientToken: "tok_1", deviceId: "dev_1" }));
+      env.setSnap(snap);
+      await act(async () => { await mount(host, { linkEnv: env.env as never }); });
+      await flush();
+      return env;
+    }
+    const tabNames = () => [...host.querySelectorAll(".m-tabs button")].map((b) => b.textContent?.trim());
+
+    it("has no Topbar tab; its strip More opens the top bar with Presenting", async () => {
+      await phone(snapshot());
+      expect(tabNames()).not.toContain("Topbar");
+      await click(byLabel("More"));
+      await click(btn("Top bar and system"));
+      expect(byLabel("Top bar").textContent).toContain("Presenting");
+    });
+
+    it("shows the Needs you tab only when something needs you", async () => {
+      await phone(snapshot());
+      expect(tabNames().some((t) => t?.startsWith("Needs you"))).toBe(false);
+      await act(async () => { render(null, host); });
+      await phone(snapshot({ requests: [{ id: "rq7", kind: "action", summary: "Send 2 emails", risk: "medium", actor: { kind: "agent" }, createdAt: Date.now(), expiresAt: Date.now() + 60_000 }] }));
+      const tab = [...host.querySelectorAll<HTMLElement>(".m-tabs button")].find((b) => b.textContent?.includes("Needs you"));
+      expect(tab?.querySelector(".m-badge")?.textContent).toBe("1");
+    });
   });
 });

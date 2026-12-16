@@ -108,7 +108,8 @@ fn rich() -> Value {
         "widgets": [{"id": "list", "title": "Notes", "description": "Recent notes.", "action": "rich.widget.v1", "sizes": ["s", "m"], "defaultSize": "m",
                      "placements": ["sidebar", "dashboard"], "privacy": "private", "preview": {"kind": "list", "title": "Notes", "items": []}}],
         "topbar": {"actions": [{"id": "add", "title": "Add a note", "icon": "plus", "action": "rich.note.add.v1"}]},
-        "intro": {"badge": "New", "notes": [{"title": "Rich is here", "body": "Notes now live in their own pane.", "view": "main"}]}
+        "intro": {"badge": "New", "notes": [{"title": "Rich is here", "body": "Notes now live in their own pane.", "view": "main"}]},
+        "needsComputer": true
     })
 }
 
@@ -235,6 +236,7 @@ async fn slim_rows_keep_everything_but_the_drop_set() {
     }
     let rich_slim = &slim["dev.test.rich"]["manifest"];
     assert_eq!(rich_slim["intro"]["notes"][0]["title"], "Rich is here", "the shell shows the First look note from the slim row");
+    assert_eq!(rich_slim["needsComputer"], json!(true), "the phone shell reads needsComputer from the slim row");
     assert_eq!(rich_slim["actions"][0]["input"], json!({ "required": ["text"] }));
     assert!(rich_slim["actions"][1].get("input").is_none(), "an action without required inputs sends no input");
     assert_eq!(rich_slim["capabilities"][0], json!({ "id": "storage.kv" }));
@@ -303,5 +305,84 @@ async fn action_previews_reach_the_action_list_and_app_rows() {
         assert_eq!(actions[0]["preview"], want, "{q}");
         assert!(actions[1].get("preview").is_none(), "{q}");
     }
+    t.host.stop().await.unwrap();
+}
+
+// ---------------------------------------------------------------- package bodies (hostapi-1)
+
+/// `api::PACKAGE_BODY_LIMIT` (the `api` module is private): the largest package as base64, plus 64 KiB for the rest of the JSON.
+const PACKAGE_BODY_LIMIT: usize = mini_host::apps::MAX_PACKAGE_BYTES * 4 / 3 + 64 * 1024;
+
+/// Declares a `declared`-byte body and streams it until the host answers, so a refusal is seen without sending it all.
+async fn oversized(t: &T, method: &str, path: &str, declared: usize) -> (u16, Value) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let addr = t.host.addr;
+    let (mut rd, mut wr) = tokio::net::TcpStream::connect(addr).await.unwrap().into_split();
+    let head = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {declared}\r\nConnection: close\r\n\r\n",
+        t.shell
+    );
+    let answered = Arc::new(AtomicBool::new(false));
+    let stop = answered.clone();
+    let writer = tokio::spawn(async move {
+        let chunk = vec![b'a'; 64 * 1024];
+        let mut left = declared;
+        if wr.write_all(head.as_bytes()).await.is_err() {
+            return;
+        }
+        while left > 0 && !stop.load(Ordering::SeqCst) {
+            let n = left.min(chunk.len());
+            if wr.write_all(&chunk[..n]).await.is_err() {
+                return;
+            }
+            left -= n;
+        }
+        // Keep the write half open: dropping it sends a FIN, and hyper takes the half-close as the client leaving and
+        // closes without answering. The task is aborted once the answer is read.
+        std::future::pending::<()>().await
+    });
+    let mut raw = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(60), async {
+        let mut buf = [0u8; 8192];
+        while let Ok(n @ 1..) = rd.read(&mut buf).await {
+            raw.extend_from_slice(&buf[..n]);
+            answered.store(true, Ordering::SeqCst);
+        }
+    })
+    .await;
+    writer.abort();
+    let text = String::from_utf8_lossy(&raw).to_string();
+    let status = text.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
+    let body = text.split("\r\n\r\n").nth(1).unwrap_or_default();
+    // hyper may chunk the body: take what is between the first `{` and the last `}`
+    let json = body.find('{').zip(body.rfind('}')).and_then(|(a, b)| serde_json::from_str(&body[a..=b]).ok()).unwrap_or(Value::String(text));
+    (status, json)
+}
+
+/// A dropped package reaches `/apps/install` as base64 JSON (`source.kind: "bytes"`), so packages past about 1.5 MB
+/// must get past the 2 MB default body limit; past the 50 MB package ceiling the refusal is plain words.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn package_install_accepts_bodies_beyond_2_mb() {
+    use base64::Engine;
+    let t = start().await;
+    let manifest = dash();
+    let file = pkg(t.dir.path(), &manifest);
+    // Pad the package with 2.4 MB stored as is, so its base64 is about 3.2 MB.
+    let mut zip = zip::ZipWriter::new_append(std::fs::OpenOptions::new().read(true).write(true).open(&file).unwrap()).unwrap();
+    zip.start_file("ui/pad.bin", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+    zip.write_all(&vec![7u8; 2_400_000]).unwrap();
+    zip.finish().unwrap();
+    let b64 = base64::engine::general_purpose::STANDARD.encode(std::fs::read(&file).unwrap());
+    assert!(b64.len() > 3_000_000, "the body is past the old 2 MB limit");
+    let r = t.post("/api/v1/apps/install", &t.shell, json!({ "source": { "kind": "bytes", "base64": b64 }, "scope": { "kind": "user" } })).await;
+    assert!(r["status"] == "review" || r["status"] == "installed", "{r}");
+    // Past the ceiling it is refused with the contract's error and plain words, not the server's own text.
+    let (st, r) = oversized(&t, "POST", "/api/v1/apps/install", PACKAGE_BODY_LIMIT + 1024).await;
+    assert_eq!((st, r["error"]["code"].as_str(), r["error"]["message"].as_str()), (400, Some("invalid_input"), Some("That request is too large.")), "{r}");
+    // Other routes keep the small default.
+    let (st, r) = oversized(&t, "PUT", "/api/v1/settings", 3_000_000).await;
+    assert_eq!((st, r["error"]["code"].as_str(), r["error"]["message"].as_str()), (400, Some("invalid_input"), Some("That request is too large.")), "{r}");
     t.host.stop().await.unwrap();
 }

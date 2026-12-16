@@ -162,6 +162,25 @@ describe("the list", () => {
     expect(document.querySelector(".rh-seen")?.textContent).toMatch(/not on screen/);
   });
 
+  it("the Agent step finds the top band's Agent button, whichever way its name reads", async () => {
+    for (const name of ["Open agent panel", "Close agent panel"]) {
+      const band = document.createElement("button");
+      band.setAttribute("aria-label", name);
+      band.getBoundingClientRect = () => ({ left: 900, top: 10, right: 928, bottom: 38, width: 28, height: 28, x: 900, y: 10, toJSON: () => ({}) }) as DOMRect;
+      document.body.append(band);
+      mount();
+      act(() => { rehearseOpen.value = true; });
+      await flush();
+      act(() => { steps()[3]?.dispatchEvent(new Event("focus")); });
+      await flush();
+      expect(document.querySelector(".rh-layer")?.getAttribute("data-step")).toBe("agent");
+      // Reduced motion draws no hand; the words say whether there was a button to walk to.
+      expect(document.querySelector(".rh-seen")?.textContent).toMatch(/^Showing it on your screen/);
+      act(() => { rehearseOpen.value = false; render(null, root); });
+      band.remove();
+    }
+  });
+
   it("turned off mid-rehearsal: the list and ghosts go, the watchers stop, and nothing more is stored", async () => {
     mount();
     act(() => { rehearseOpen.value = true; });

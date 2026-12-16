@@ -10,7 +10,7 @@ Priority: **P0** blocks daily use, or is a visible control that does nothing. **
 - `apps/browser/manifest.json`: id `dev.mini.browser` 1.2.0. One view `main` (full-page or pane). Roles: `desktop` only.
 - Actions: `browser.navigate.v1`, `browser.read.v1`, `browser.click.v1`, `browser.type.v1` (UI handler; they drive agent tabs), `browser.screenshot.v1` (returns `unsupported_role` on desktop), and worker actions `browser.tabs.list.v1`, `browser.history.search.v1`, `browser.bookmarks.list.v1`, `browser.bookmark.add.v1`, `browser.snooze.wake.v1`.
 - Intent `open.url` (http, https). Capabilities: `host.webview`, `shell.views`, `storage.kv`, `notify`, `vault`, `shell.sidebar`, `schedule`.
-- Settings: `searchEngine`, `homePage`, `sleepAfterMinutes` (30), `blockThirdPartyCookies` (true), `tabStrip`, `askBeforeEngineSwitch`.
+- Settings: `searchEngine`, `homePage`, `sleepAfterMinutes` (30), `blockThirdPartyCookies` (true), `tabStrip`, `askBeforeEngineSwitch`, `startWidgets` (true: show up to four Dashboard widgets in one row under the new tab page's tiles, never in a private tab; off hides the row and the Browser stops asking the Dashboard; the label reads "Show Dashboard widgets on new tabs"). When the Dashboard says it has widgets but none is fresh (`stale`), one quiet line in the row's place, "Open Dashboard to bring your widgets back here", opens the Dashboard instead; never in a private or agent tab.
 
 ### 1.2 What works today
 
@@ -91,7 +91,7 @@ What to copy:
 | Data controls | time range and site (B17) | six time ranges and six data types (privacy help) | history only |
 | Selection and lasso | right-click Ask, Summarize, Translate, Explain; lasso to Ask, OCR copy (B23) | Summarize and Translate; lasso Copy code and Search image | missing |
 | Find | Cmd+F | not documented | done |
-| Developer tools | Inspect Element; opt-in CDP subset (B19) | CLI, MCP, browser REPL (developers page) | Inspect element done (1.3.0) |
+| Developer tools | Inspect Element; opt-in CDP subset (B19) | CLI, MCP, browser REPL (developers page) | Inspect element done (1.3.0); Agent storage view beside it (1.9.0, section 4.2) |
 | Agent screenshots | page tools (26 tools, H4) | REPL with screenshots | unsupported on desktop |
 
 Aside's developer surface sits outside the Browser UI, so only the agent-facing parts apply here.
@@ -131,6 +131,16 @@ Closed gap rows above are struck through and say what shipped. The automation ac
 - Targets are refs. On `stale_ref` the Browser re-snapshots once and retries when the same role and name still exists exactly once (or in the same order among look-alikes); otherwise it returns `conflict` with fresh refs available.
 - Agent actions run only on agent tabs unless the person said yes to using their own tabs for this run (asked once per run, 90 s to answer). The person's private tabs are never offered. A per-task Incognito tab is a private agent tab (`browser.navigate.v1` with `incognito`).
 - `features.automation` from `GET /api/v1/engines` hides or refuses only what an engine explicitly reports as `false`.
+
+### 4.2 Agent storage (Browser 1.9.0)
+Added after this research; the rest of this page is as it was on 2026-11-07. A small key-value store an agent keeps per web site, the way a page keeps `localStorage`, shown in Mini's own **Agent storage** view because the prebuilt Chromium build has no room for a row of ours in its DevTools.
+- What it is: one store per site (scheme, host, port), shared by every agent; `scope: "page"` narrows an entry to one path. Kept in the Browser's kv (`browser.agentStorage.<site>`), never in the page, so page scripts cannot see it. `src/agentStorage.ts`.
+- Actions (all `.v1`, `handler: "ui"`): `browser.agent_storage.get` and `list` (side effect `none`), `set` and `remove` (`local`). Offered to outside agents, the Agent and the CLI like every other Browser action; they work only through a tab on the site (an agent tab, or the person's own with their yes), so the Agent's Room walls treat them as calls that pick the latest tab (`LATEST_TAB_ACTIONS` in `apps/agent/src/core/customs-panes.ts`). CONTRACT section 3.1.1 has the shapes.
+- Limits: key up to 128 characters, value up to 64 KB of JSON, 512 KB per site. Concurrent writers do not lose entries (compare-and-swap on the site's key, three tries, then `conflict`).
+- Private tabs: reads and writes are `forbidden`, and nothing in the Browser shows or counts agent storage while a private tab is in front (menus, Site information, the Labs X-ray).
+- To see it: the page menu below Inspect Element, the toolbar menu, the command bar, Site information › Show, or ⌥⌘K (Ctrl+Alt+K). The view lists each entry with its scope, size, when it was saved and a preview, shows the room used, removes one entry, and clears a site after a confirmation. The Labs X-ray's "Kept on this device" block counts it as its own line (`agentStorageLine`).
+- To clear it everywhere: Settings › Privacy and data › Delete browsing data › **Also delete agent storage** (host `POST data/clear-browsing {agentStorage: true}`, accepted only with all browsing history over all time, `crates/mini-host/src/dataapi.rs`).
+- Not built: the Browser has no separate "clear this one site's data" action, so the per-site clear is the Agent storage view's own button.
 
 ## 5. Quick wins (each under a day)
 1. ~~Reopen closed tab (G4)~~ Done in 1.3.0.

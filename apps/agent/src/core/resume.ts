@@ -43,7 +43,7 @@ export function goalForModel(goal: Goal): Omit<Goal, "resumeTokens" | "resumeFin
 }
 
 export function forgetGoalRun(goal: Goal, runId: string): Goal | undefined {
-  if (!Object.prototype.hasOwnProperty.call(goal.resumeTokens ?? {}, runId) && !Object.prototype.hasOwnProperty.call(goal.resumeFinals ?? {}, runId)) return undefined;
+  if (!Object.hasOwn(goal.resumeTokens ?? {}, runId) && !Object.hasOwn(goal.resumeFinals ?? {}, runId)) return undefined;
   const tokens = { ...goal.resumeTokens };
   const finals = { ...goal.resumeFinals };
   delete tokens[runId];

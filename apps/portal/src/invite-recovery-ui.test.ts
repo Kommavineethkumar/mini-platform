@@ -87,6 +87,30 @@ it("retires the old invitation-check retry after account recovery", async () => 
   expect(posts()).toHaveLength(0);
 });
 
+it("checks live identity on Retry after a cached invitation-pane role refusal", async () => {
+  fx.request.mockResolvedValueOnce({
+    user: { id: fx.user },
+    orgs: [{ id: "other-org", role: "owner" }, { id: fx.org, role: "member" }],
+  }).mockResolvedValueOnce(me());
+  await act(async () => render(h(InviteChecks, {}), root));
+  await text("You need permission to manage members in this organisation.");
+  expect(button("Open saved batch")).toBeUndefined();
+  const retry = need(button("Try again"), "invitation pane retry");
+  await act(async () => { retry.click(); retry.click(); });
+  const identityReads = () => fx.request.mock.calls.filter(([, , route]) => route === "/me");
+  expect(identityReads(), "Try again must reread the exact invitation pane account, not reuse a role refusal").toEqual([
+    [fx.account, "GET", "/me", undefined], [fx.account, "GET", "/me", undefined],
+  ]);
+  await text("Open saved batch");
+  await act(async () => retry.click());
+  expect(identityReads()).toHaveLength(2);
+  expect(fx.request.mock.calls).toHaveLength(2);
+  expect(root.querySelector("#invite-emails")).toBeNull();
+  expect(codes()).toEqual([]);
+  expect(fx.device.key).toBeUndefined();
+  expect(posts()).toEqual([]);
+});
+
 it("retries an unreadable invitation workspace list without clearing the recipient or sending", async () => {
   let reads = 0;
   fx.request.mockImplementation(async (_account: string, _method: string, route: string) => {

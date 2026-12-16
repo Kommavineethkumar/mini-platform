@@ -1,36 +1,30 @@
 // The editor pane: a note in Trash (read only), the empty state with its starters, or the open note with its toolbar, the
 // labs' strips, History, the text (write / split / preview), backlinks and the status bar. It holds no state of its own:
 // App.tsx owns the note, the save queue and the refs, and hands them down as `NoteEditorProps`.
-import { mini } from "@mini/sdk";
+import type { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { api } from "../api";
 import { RewindLookPanel } from "../RewindLookPanel";
 import type { RewindLook } from "../rewindLook";
 import type { StainMark } from "../stainMarks";
-import { Button, Chip, EmptyPanel, ErrorCard, ErrorNote, Icon, IconButton, IconSwapButton, Kbd, Segmented, Spinner, ago } from "@mini/kit";
+import { Button, Chip, EmptyPanel, ErrorCard, ErrorNote, Icon, IconButton, Kbd, Segmented, Spinner, ago, formatShortcut } from "@mini/kit";
 import type { NotesRoom } from "../collab";
 import { ConflictBanner } from "../ConflictBanner";
 import type { Choice } from "../conflict";
 import { kindOf, type NoteKind, type NoteView } from "../core";
 import { BatonReviewSlot, BatonStripSlot } from "../labs/BatonSlots";
-import { AlsoOnButton, AlsoOnMenu, SurfaceStrip } from "../labs/SurfaceStrip";
+import { AlsoOnMenu, SurfaceStrip } from "../labs/SurfaceStrip";
 import type { Baton } from "../labs/useBaton";
 import type { Surface } from "../labs/useSurface";
 import { Markdown } from "../markdown";
 import type { NoteSaveFailureCard } from "../saveFailure";
 import type { NoteHistory } from "./NoteHistory";
 import { HistoryPanel } from "./NoteHistory";
+import { EditorMore, StartFromMenu } from "./EditorMenus";
 import { KindMenu } from "./KindMenu";
 import { RunBlock } from "../runs/RunBlock";
-import { RUN_STARTERS, runKindOf } from "../runs/starters";
+import { runKindOf } from "../runs/starters";
 import { MODES, type Announce, type Mode, type NoteConflict, type NotesRefs, type PurgeChoice, type Ref, type SaveState, type Sel } from "./types";
-
-/** Starters offered by the empty editor: each opens a new note already holding the template (saved like any typing). */
-const STARTERS = [
-  { label: "Meeting notes", icon: "users", text: "# Meeting notes\n\nAttendees: \n\n## Agenda\n- \n\n## Action items\n- [ ] " },
-  { label: "To-do list", icon: "check", text: "# To-do\n\n- [ ] \n- [ ] \n- [ ] " },
-  { label: "Daily journal", icon: "edit", text: `# Journal · ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}\n\n` },
-] as const;
 
 export interface NoteEditorProps {
   refs: NotesRefs;
@@ -39,7 +33,7 @@ export interface NoteEditorProps {
   error: string | null; setError: (e: string | null) => void;
   /** The note in Trash being looked at, if it is still there. */
   trashed: NoteView | undefined; purging: boolean; restoreNote: (id: string) => Promise<void>; setConfirmPurge: (choice: PurgeChoice | null) => void;
-  back: () => Promise<boolean>; startNew: () => Promise<boolean>; startFrom: (text: string) => Promise<void>; focusSearch: () => void;
+  back: () => Promise<boolean>; startNew: () => Promise<boolean>; startFrom: (text: string) => Promise<void>;
   /** "New recipe" / "New notebook": a new note of that kind holding a starter (App.tsx `startKind`). Absent: not offered. */
   startKind?: (kind: NoteKind, text: string) => Promise<void>;
   /** The open note as the list has it (undefined for a new note not saved yet). */
@@ -67,7 +61,7 @@ export interface NoteEditorProps {
 export function NoteEditor({
   refs: { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer },
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
-  back, startNew, startFrom, startKind, focusSearch, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, deleting, onDelete, onShareBrief, copy,
+  back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, deleting, onDelete, onShareBrief, copy,
   surface, baton, history, actionItems, handOff, taskTitleCopy, sharedChanges, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
   toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
@@ -101,12 +95,9 @@ export function NoteEditor({
               title={readOnly ? (notes?.length ? "Pick a note to read" : room?.status === "offline" ? "No cached notes to show" : "No notes here yet") : "Capture a thought"}
               body={readOnly ? "Notes in this space are view only." : notes?.length ? "Open a note from the sidebar, or start from a template." : "Write in Markdown, or start from a template."}
               actions={!readOnly && (<>
-                <Button kind="primary" icon="plus" onClick={() => void startNew()}>New note<Kbd>⌘N</Kbd></Button>
-                {STARTERS.map((t) => <Button key={t.label} icon={t.icon} onClick={() => void startFrom(t.text)}>{t.label}</Button>)}
-                {startKind && RUN_STARTERS.map((t) => <Button key={t.label} icon={t.icon} onClick={() => void startKind(t.kind, t.text)}>{t.label}</Button>)}
-              </>)}>
-              {!!notes?.length && <Button kind="ghost" size="sm" icon="search" onClick={focusSearch}>Search {notes.length} {notes.length === 1 ? "note" : "notes"}</Button>}
-            </EmptyPanel>
+                <Button kind="primary" icon="plus" onClick={() => void startNew()}>New note<Kbd>{formatShortcut("Mod+N")}</Kbd></Button>
+                <StartFromMenu startFrom={startFrom} startKind={startKind} />
+              </>)} />
           )}
         </div>
       ) : (
@@ -123,21 +114,16 @@ export function NoteEditor({
               <button type="button" class={`btn sm ghost hist-toggle${historyOpen ? " on" : ""}`} aria-label="History" aria-pressed={historyOpen} aria-controls="note-history" onClick={() => void toggleHistory()} disabled={!current || !!room} title={room ? "History is kept for notes in a personal workspace" : "History"}>
                 <Icon name="history" size={13} /><span class="hist-label">History</span>
               </button>
-              <IconSwapButton icon="copy" activeIcon="check" label="Copy note Markdown" activeLabel="Copied note Markdown" onClick={copy} disabled={!draft} />
-              <AlsoOnButton surface={surface} sel={sel} current={current} />
-              {team && personalCopy && current && (
-                <Button size="sm" kind="ghost" haspopup="dialog" disabled={!draft.trim()} onClick={onShareBrief}>Share as project brief…</Button>
-              )}
-              {!readOnly && <IconButton icon="trash" label="Delete note" onClick={onDelete} disabled={!current || deleting !== null} />}
+              <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
+                surface={surface} copy={copy} onShareBrief={onShareBrief} onDelete={onDelete} changeKind={changeKind} />
             </div>
           </div>
           <SurfaceStrip surface={surface} sel={sel} current={current} draft={draft} />
           <AlsoOnMenu surface={surface} sel={sel} />
           <BatonStripSlot baton={baton} />
-          {(actionItems.length > 0 || ctx?.account) && (
+          {actionItems.length > 0 && (
             <div class="collaboration" data-mini-region="editor/collaboration" data-mini-region-label="Hand-off bar">
-              {actionItems.length > 0 && <><span class="num">{actionItems.length} open {actionItems.length === 1 ? "item" : "items"}</span><Button size="sm" onClick={handOff} disabled={workspace.current !== ctx?.workspace}>Hand off items</Button></>}
-              <Button size="sm" onClick={() => mini.ui.openView({ app: "dev.mini.teamboard", view: "main" })}>Open board</Button>
+              <span class="num">{actionItems.length} open {actionItems.length === 1 ? "item" : "items"}</span><Button size="sm" onClick={handOff} disabled={workspace.current !== ctx?.workspace}>Hand off items</Button>
             </div>
           )}
           {taskTitleCopy}

@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InstalledApp } from "@mini/types";
 import type { ViewItem } from "../state/layout";
+import { must } from "../testSupport";
 
 const HOST = "http://127.0.0.1:7410";
 const mk = (id: string, name: string): InstalledApp => ({
@@ -51,6 +52,11 @@ async function show(items: ViewItem[]) {
 }
 const toggle = (el: HTMLElement) => el.querySelector<HTMLButtonElement>('.pop-bar [aria-label="Show sidebar"], .pop-bar [aria-label="Hide sidebar"]')!;
 const click = (e: Element) => act(async () => { (e as HTMLElement).click(); });
+/** Open the sidebar menu and find its "Show: …" row (a detached window's scope). */
+const scopeRow = async (el: HTMLElement) => {
+  await click(el.querySelector('.sidebar [aria-label="Sidebar menu: layout"]')!);
+  return [...document.querySelectorAll<HTMLElement>('[role="menu"][aria-label="Sidebar"] [role="menuitem"]')].find((r) => r.textContent?.startsWith("Show: "))!;
+};
 const key = (init: KeyboardEventInit) => act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })); });
 const menuItem = (text: string) => [...document.querySelectorAll<HTMLElement>('[role="menu"][aria-label="Window options"] [role="menuitem"], [role="menu"][aria-label="Window options"] [role="menuitemcheckbox"], [role="menu"][aria-label="Window options"] [role="menuitemradio"]')].find((e) => e.textContent!.includes(text));
 
@@ -95,30 +101,33 @@ it("lists only this window's apps by default", async () => {
   const el = await show([item("dev.test.app", "a1"), item("dev.test.two", "b1")]);
   await click(toggle(el));
   expect([...(m.sb.sidebarAppScope.value ?? [])].sort()).toEqual(["dev.test.app", "dev.test.two"]);
-  const chip = el.querySelector<HTMLButtonElement>(".sidebar .sb-scope")!;
-  expect(chip.getAttribute("aria-pressed")).toBe("false");
-  expect(chip.textContent).toContain("App only");
+  // The scope is a row of the sidebar menu now, not a chip in the sidebar.
+  expect(el.querySelector(".sidebar .sb-scope")).toBeNull();
+  expect((await scopeRow(el)).textContent).toContain("Show: This window's apps");
   expect(el.querySelector('.sidebar .app-btn[aria-label="Third"]')).toBeNull();
 });
 
-it("the scope chip switches to the full workspace and saves the choice", async () => {
+it("the sidebar menu's Show row switches to the full workspace and saves the choice", async () => {
   const el = await show([item("dev.test.app", "a1")]);
   await click(toggle(el));
-  await click(el.querySelector(".sidebar .sb-scope")!);
+  await click(await scopeRow(el));
   expect(m.sb.detachedSidebarScope.value).toBe("workspace");
   expect(m.sb.sidebarAppScope.value).toBeNull();
   expect(save).toHaveBeenCalledWith({ "sidebar.detachedScope": "workspace" });
-  const chip = el.querySelector<HTMLButtonElement>(".sidebar .sb-scope")!;
-  expect(chip.getAttribute("aria-pressed")).toBe("true");
-  expect(chip.textContent).toContain("All apps");
-  await click(chip);
+  const row = await scopeRow(el);
+  expect(row.textContent).toContain("Show: Everything");
+  await click(row);
   expect(m.sb.detachedSidebarScope.value).toBe("app");
   expect(m.sb.sidebarAppScope.value).toEqual(["dev.test.app"]);
 });
 
 it("the window menu offers the sidebar and both scopes", async () => {
   const el = await show([item("dev.test.app", "a1")]);
-  await click(el.querySelector('.pop-bar [aria-label="Window options"]')!);
+  const more = must(el.querySelector<HTMLElement>('.pop-bar [aria-label="Window options"]'), "window options");
+  expect(more.getAttribute("aria-haspopup")).toBe("menu");
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  await click(more);
+  expect(more.getAttribute("aria-expanded")).toBe("true");
   expect(menuItem("Show sidebar")).toBeTruthy();
   expect(menuItem("Sidebar: Current app")).toBeTruthy();
   await click(menuItem("Sidebar: Full workspace")!);

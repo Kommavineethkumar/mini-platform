@@ -6,7 +6,10 @@ import { ConfirmHost } from "./kitx";
 import { setAccount } from "./portal";
 import { Shared } from "./sections/Shared";
 
-const fx = vi.hoisted(() => ({ retract: vi.fn(), base: "fixture", list: vi.fn(async () => [{ name: "release-guide", version: 1, body: "Fixture instructions", publishedAt: 1 }]) }));
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
+const fx = vi.hoisted(() => ({ retract: vi.fn(), base: "fixture", list: vi.fn(async () => [{ name: "release-guide", version: 1, body: "Fixture instructions", publishedAt: 1 }]),
+  versions: vi.fn(async (): Promise<{ version: number; description: string; publishedAt: number }[]> => []), read: vi.fn() }));
 vi.mock("./session", () => ({ useSession: () => ({
   account: fx.base, role: "admin", nav: { params: { tab: "skills" } },
   me: { user: { id: "viewer" } }, org: { id: "org", name: "Fixture", workspaces: [] },
@@ -14,7 +17,8 @@ vi.mock("./session", () => ({ useSession: () => ({
 vi.mock("./portal", async original => ({
   ...await original<typeof import("./portal")>(),
   scopedSkills: fx.list,
-  scopedSkillVersions: async () => [],
+  scopedSkillVersions: fx.versions,
+  scopedSkill: fx.read,
   retractScopedSkill: fx.retract,
 }));
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")]
@@ -66,7 +70,7 @@ it("keeps a current team skills filter clearable when the refreshed list becomes
   try {
     await act(() => render(h(Shared, {}), root));
     await vi.waitFor(() => expect(field()).not.toBeNull());
-    const search = field()!;
+    const search = must(field(), "skills search");
     await act(() => type(search, "fixture-skill-0"));
     expect(root.textContent).toContain("fixture-skill-0");
     expect(root.textContent).not.toContain("release-guide");
@@ -85,5 +89,106 @@ it("keeps a current team skills filter clearable when the refreshed list becomes
     root.remove();
     setAccount("");
     fx.list.mockClear();
+  }
+});
+
+
+it("keeps a historical skill body and Copy tied to the exact selected version", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const skill = (version: number, body: string) => ({ name: "release-guide", version, body, publishedAt: 1, description: "Fixture" });
+  const first = skill(1, "Exact first instructions");
+  const second = skill(2, "Exact second instructions");
+  let finish!: (v: typeof first) => void;
+  const held = new Promise<typeof first>(resolve => { finish = resolve; });
+  fx.list.mockClear().mockResolvedValueOnce([skill(3, "Exact current instructions")]);
+  fx.versions.mockReset().mockResolvedValue([3, 2, 1].map(version => ({ version, description: `Revision ${version}`, publishedAt: 1 })));
+  fx.read.mockReset().mockResolvedValueOnce(first).mockReturnValueOnce(held).mockResolvedValueOnce(second);
+  setAccount(fx.base);
+  const pick = (version: number) => {
+    const row = [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Versions"] button')].find(b => b.textContent?.startsWith(`v${version}`));
+    if (!row) throw new Error(`Missing history row ${version}`);
+    return act(() => row.click());
+  };
+  try {
+    await act(() => render(h(Shared, {}), root));
+    const skillRow = () => [...root.querySelectorAll<HTMLButtonElement>("button.portal-rowbtn")].find(b => b.textContent?.includes("release-guide"));
+    await vi.waitFor(() => expect(skillRow()).toBeDefined());
+    await act(() => skillRow()?.click());
+    await vi.waitFor(() => expect(root.querySelectorAll('[aria-label="Versions"] button')).toHaveLength(3));
+    await pick(1);
+    await vi.waitFor(() => expect(root.querySelector('[aria-label="Instructions, version 1"]')?.textContent).toBe(first.body));
+    await pick(2);
+    expect(root.textContent, "Skill history must not label an earlier body as the pending version").not.toContain(first.body);
+    expect(button("Copy")).toBeUndefined();
+    await act(() => finish(first));
+    await vi.waitFor(() => expect(root.textContent).toContain("Portal did not return the selected skill version."));
+    expect(root.textContent).not.toContain(first.body);
+    expect(button("Copy")).toBeUndefined();
+    await act(() => need("Try again").click());
+    await vi.waitFor(() => expect(root.querySelector('[aria-label="Instructions, version 2"]')?.textContent).toBe(second.body));
+    expect(button("Copy")).toBeDefined();
+    expect(fx.read.mock.calls).toEqual([[ "org", { kind: "org" }, "release-guide", 1 ],
+      [ "org", { kind: "org" }, "release-guide", 2 ], [ "org", { kind: "org" }, "release-guide", 2 ]]);
+    expect(fx.retract).not.toHaveBeenCalled();
+  } finally {
+    finish(first);
+    await act(() => render(null, root));
+    root.remove();
+    setAccount("");
+    fx.list.mockClear();
+    fx.versions.mockReset().mockResolvedValue([]);
+    fx.read.mockReset();
+  }
+});
+
+it("keeps a chosen historical skill revision through a same-skill publication", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const skill = (version: number) => ({ name: "release-guide", version, body: `Guide instructions v${version}`, publishedAt: 1 });
+  let latest = 3;
+  fx.list.mockClear().mockImplementation(async () => [skill(latest)]);
+  fx.versions.mockReset().mockImplementation(async () => Array.from({ length: latest }, (_, i) =>
+    ({ version: latest - i, description: `Revision ${latest - i}`, publishedAt: 1 })));
+  fx.read.mockReset().mockResolvedValue(skill(1));
+  setAccount(fx.base);
+  const row = (version: number) => [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Versions"] button')]
+    .find(b => b.textContent?.startsWith(`v${version}Revision`));
+  const shown = (version: number) => root.querySelector(`[aria-label="Instructions, version ${version}"]`)?.textContent;
+  const publishElsewhere = async (version: number) => {
+    latest = version;
+    await act(async () => { window.dispatchEvent(new Event("mini:portal.invalidate")); });
+    await vi.waitFor(() => expect(row(version)).toBeDefined());
+  };
+  try {
+    await act(() => render(h(Shared, {}), root));
+    const open = await vi.waitFor(() => {
+      const btn = root.querySelector<HTMLButtonElement>("button.portal-rowbtn");
+      if (!btn) throw new Error("Missing skill row");
+      return btn;
+    });
+    await act(() => open.click());
+    await vi.waitFor(() => expect(row(1)).toBeDefined());
+    expect(shown(3)).toBe(skill(3).body);
+    await act(() => row(1)!.click());
+    await vi.waitFor(() => expect(shown(1)).toBe(skill(1).body));
+    await publishElsewhere(4);
+    expect(shown(1), "A teammate publication must not replace the explicitly selected instructions").toBe(skill(1).body);
+    expect(shown(4)).toBeUndefined();
+    expect(row(1)?.getAttribute("aria-pressed")).toBe("true");
+    expect(root.textContent).toContain("Agents use v4");
+    expect(button("Copy")).toBeDefined();
+    await act(() => row(4)!.click());
+    expect(shown(4)).toBe(skill(4).body);
+    await publishElsewhere(5);
+    expect(shown(5)).toBe(skill(5).body);
+    // The original selection and the existing invalidation recheck both read only that exact revision.
+    expect(fx.read.mock.calls).toEqual(Array.from({ length: 2 }, () => ["org", { kind: "org" }, "release-guide", 1]));
+    expect(fx.retract).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    setAccount("");
+    fx.list.mockReset().mockResolvedValue([skill(1)]);
+    fx.versions.mockReset().mockResolvedValue([]);
+    fx.read.mockReset();
   }
 });

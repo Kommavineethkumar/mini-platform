@@ -22,8 +22,8 @@ function stub() {
     context: { workspace: "test" }, settings: {},
     on(ev: string, cb: (v: any) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
-      listeners.get(ev)!.add(cb);
-      return () => listeners.get(ev)!.delete(cb);
+      must(listeners.get(ev), "the listener set").add(cb);
+      return () => must(listeners.get(ev), "the listener set").delete(cb);
     },
     kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
     model: { models: async () => [{ id: "fake", provider: "test", default: true }, { id: "deep", name: "Deep", provider: "test" }] },
@@ -73,8 +73,12 @@ const key = async (el: Element | Document, k: string, o: KeyboardEventInit = {})
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
 const btn = (text: string, within: ParentNode = document) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const byLabel = <T extends Element = HTMLElement>(label: string, within: ParentNode = document) => within.querySelector<T>(`[aria-label="${label}"]`);
-const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
-const options = (label: string) => [...root.querySelectorAll(`[role="listbox"][aria-label="${label}"] [role="option"]`)].map((o) => o.querySelector(".l")!.textContent!.trim());
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
+const input = () => must(root.querySelector<HTMLTextAreaElement>("#ag-input"), "the message box");
+const options = (label: string) => [...root.querySelectorAll(`[role="listbox"][aria-label="${label}"] [role="option"]`)].map((o) => must(must(o.querySelector(".l"), "the option label").textContent, "the option text").trim());
 
 const user = (id: string, text: string): ConvItem => ({ kind: "user", id, text, at: 1 });
 const runItem = (id: string, runId: string): ConvItem => ({ kind: "run", id, runId, at: 1 });
@@ -260,7 +264,7 @@ describe("3 · Composer: @ mentions", () => {
   it("offers what fits the mention: bots and skills by name, a file only when a source can read one", async () => {
     const s = { convs: [{ id: "b1", title: "Orion", bot: true, updatedAt: 1 }, { id: "b2", title: "Old bot", bot: true, archived: true, updatedAt: 1 }, { id: "c1", title: "Orchard", updatedAt: 1 }], skills: [{ id: "p:or", name: "organize", description: "", source: "profile" }], memory: { items: [{ id: "m1", text: "Prefers Orkney oats" }] }, conv: undefined } as never;
     const at = (text: string) => ({ kind: text.includes("memory:") ? "memory" : text.includes("/") ? "file" : "bot", query: text.replace(/^@(memory:)?/, ""), start: 0, end: text.length }) as never;
-    expect(mentionItems(s, "@or", at("@or")).map((x) => `${x.kind}:${x.label}`)).toEqual(["bot:Orion", "skill:organize"]);
+    expect(mentionItems(s, "@or", at("@or")).map((x) => `${x.kind}:${x.label}`)).toEqual(["bot:Orion", "skill:organize", "chat:Orchard"]);
     expect(mentionItems(s, "@memory:ork", at("@memory:ork")).map((x) => x.kind)).toEqual(["memory"]);
     expect(mentionItems(s, "@src/a.ts", at("@src/a.ts"))).toEqual([]);
     expect(mentionItems(s, "@src/a.ts", at("@src/a.ts"), [{ kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true }]).map((x) => x.kind)).toEqual(["file"]);
@@ -277,7 +281,7 @@ describe("4 · Queue tray, and plan and review cards", () => {
     expect(tray.getAttribute("aria-label")).toBe("1 queued message");
     const chip = tray.querySelector(".ag-queue-chip")!;
     expect(chip.textContent).toContain("Queued:");
-    const how = chip.querySelector<HTMLButtonElement>(".ag-queue-how")!;
+    const how = must(chip.querySelector<HTMLButtonElement>(".ag-queue-how"), "the how button");
     expect(how.textContent).toBe("Queue");
     expect(how.getAttribute("aria-pressed")).toBe("false");
     await click(how);
@@ -684,21 +688,30 @@ describe("6 · Inspector", () => {
     return r;
   };
   const pane = () => root.querySelector<HTMLElement>("aside.ag-inspector")!;
-  const tab = (name: string) => [...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === name)!;
+  const tab = (name: string) => must([...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === name), `the ${name} tab`);
+  // The sections that are not tabs are rows of the Inspector's "More sections" menu.
+  const sectionRows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More sections"] [role="menuitem"]')];
+  const sections = async () => {
+    if (!sectionRows().length) await click(must(pane().querySelector<HTMLButtonElement>('button[aria-label="More sections"]'), "More sections"));
+    return sectionRows().map((r) => r.textContent?.trim());
+  };
+  const section = async (name: string) => { await sections(); await click(must(sectionRows().find((r) => r.textContent?.trim() === name), `the ${name} row`)); };
 
   it("Run: the run's facts, its trace and its checkpoints", async () => {
     const { c, views } = await openOn();
     expect(c.state.inspectorOpen).toBe(true);
-    expect([...pane().querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Agents", "Plan", "Changes", "Files", "Timeline", "Context", "Issues", "Rules", "Health"]);
+    expect([...pane().querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Agents", "Changes", "Files", "Context"]);
+    expect(await sections()).toEqual(["Plan", "Timeline", "Issues", "Rules", "Health"]);
+    await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(tab("Run").getAttribute("aria-selected")).toBe("true");
-    const body = pane().querySelector(".ag-inspector-body")!;
+    const body = must(pane().querySelector(".ag-inspector-body"), "the inspector body");
     expect(body.getAttribute("aria-label")).toBe("Run");
     expect(body.textContent).toContain("Tidy my notes");
     expect(body.textContent).toContain("1 action of 25 allowed");
     expect(body.textContent).toContain("Act · ask");
     await click(btn("Open trace", body));
     expect(views[views.length - 1]).toMatchObject({ view: "run", params: { runId: "r1" } });
-    expect(body.querySelector(".ag-checkpoint-list")!.textContent).toContain("Before the edit");
+    expect(must(body.querySelector(".ag-checkpoint-list"), "the checkpoint list").textContent).toContain("Before the edit");
     const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
     await click(byLabel("Restore files of checkpoint Before the edit", body));
     await settle();
@@ -734,16 +747,18 @@ describe("6 · Inspector", () => {
 
   it("Plan and Files: the chat's plan with its actions, and what the run changed", async () => {
     const { c } = await openOn();
-    await click(tab("Plan"));
+    await section("Plan");
     expect(c.state.inspectorTab).toBe("plan");
+    // An open section is a tab while it is open.
+    expect(tab("Plan").getAttribute("aria-selected")).toBe("true");
     const approve = vi.spyOn(c, "approvePlan").mockResolvedValue(true);
-    expect(pane().querySelector('[aria-label="Plan: Tag the notes"]')!.textContent).toContain("List the notes");
+    expect(must(pane().querySelector('[aria-label="Plan: Tag the notes"]'), "the plan").textContent).toContain("List the notes");
     await click(btn("Approve & Execute", pane()));
     expect(approve).toHaveBeenCalled();
     await click(tab("Changes"));
-    expect(pane().querySelector(".ag-inspector-body")!.getAttribute("aria-label")).toBe("Changes");
+    expect(must(pane().querySelector(".ag-inspector-body"), "the inspector body").getAttribute("aria-label")).toBe("Changes");
     expect(pane().textContent).toContain("src/a.ts");
-    const made = byLabel("Files this run made or replaced", pane())!;
+    const made = must(byLabel("Files this run made or replaced", pane()), "the made files list");
     expect(made.textContent).toContain("Summary note");
     expect(made.textContent).toContain("New");
   });
@@ -754,8 +769,8 @@ describe("6 · Inspector", () => {
     let finish!: () => void;
     const held = new Promise<void>(resolve => { finish = resolve; });
     const save = vi.spyOn(c, "pinContext").mockReturnValueOnce(held).mockResolvedValue(undefined);
-    const pin = byLabel<HTMLInputElement>("Context to pin", pane())!;
-    const submit = () => pin.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const pin = must(byLabel<HTMLInputElement>("Context to pin", pane()), "the pin field");
+    const submit = () => must(pin.form, "the pin form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     try {
       await type(pin, "Old wording");
       await act(() => {
@@ -790,7 +805,7 @@ describe("6 · Inspector", () => {
       return el;
     };
     const submit = () => act(async () => {
-      pin().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      must(pin().form, "the pin form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
       await Promise.resolve();
     });
     const first = "Keep the diagrams editable";
@@ -919,7 +934,7 @@ describe("6 · Inspector", () => {
     expect(root.textContent).toContain("Send a first message to pin context to this chat.");
     await act(async () => { await c.createBot("Orion"); });
     await act(() => { c.toggleInspector(true, "bot"); render(<Inspector c={c} s={c.state} sheet />, root); });
-    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Agents", "Plan", "Changes", "Files", "Timeline", "Context", "Issues", "Rules", "Health", "Bot"]);
+    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Agents", "Changes", "Files", "Context", "Bot"]);
     expect(root.querySelector(".ag-inspector-sheet")!.textContent).toContain("Orion");
     await click(btn("Open Bot Studio", root));
     expect(c.state.studioOpen).toBe(true);
@@ -1154,7 +1169,7 @@ describe("8 · Tasks and the side panel", () => {
     expect(row.textContent).toContain("The model refused.");
     await click(byLabel("Open bot Orion", row));
     await settle(20);
-    expect(open).toHaveBeenCalledWith(bot.id);
+    expect(open).toHaveBeenCalledExactlyOnceWith(bot.id, expect.any(Function));
     expect(onOpenChat).toHaveBeenCalled();
     expect(btn("Trace", row)).toBeTruthy();
   });

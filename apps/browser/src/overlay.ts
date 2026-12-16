@@ -6,6 +6,7 @@ import type { OverlayArgs } from "./webview";
 import { wv } from "./webview";
 import { HINT_MS, HINT_TEXT, targetOf, trailShown } from "./core/hands";
 import type { Tab } from "./core/types";
+import { isUnsupported } from "./engines/model";
 import { clearHands, handsOn, handsTracks, noteTarget, runGrab, setHandsOffHandler } from "./hands";
 
 /** Pages whose engine said it cannot draw the overlay: not asked again. */
@@ -49,7 +50,7 @@ async function send(wvId: string, a: OverlayArgs): Promise<boolean> {
   if (unsupported.has(wvId)) return false;
   try { await wv.overlay(wvId, a); return true; }
   catch (e) {
-    if (String((e as { code?: unknown }).code) === "unsupported") unsupported.add(wvId);
+    if (isUnsupported(e)) unsupported.add(wvId);
     return false;
   }
 }

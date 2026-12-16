@@ -5,7 +5,8 @@ import { act } from "preact/test-utils";
 import type { InstalledApp } from "@mini/types";
 import * as bridge from "./bridge";
 import { apps, contexts, focusedId, layout, toasts, winW, openView } from "../state/store";
-import { sidebarEntries, entries } from "../state/sidebar";
+import { sidebarEntries, entries, rowShow } from "../state/sidebar";
+import { DEFAULT_ROW_SHOW } from "../state/rowFacts";
 import { sidebarCommand } from "./sidebar/commands";
 import { EntryRow } from "./sidebar/rows";
 import { runUiInvoke } from "./uiInvoke";
@@ -19,6 +20,7 @@ import type { SbEntry } from "../state/sidebarModel";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { toolbarStates } from "../state/toolbar";
 import { layoutMode } from "../state/layoutModeModel";
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
 vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewBody: () => null, PaneHeader: () => null, dropHoverSignal: { value: null }, arrange: vi.fn() }));
 vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null }));
@@ -43,14 +45,14 @@ afterEach(() => { render(null, root); root.remove(); registrations.forEach((r) =
 it("opens a pane beside the caller and delivers the review only once that Editor is visible", async () => {
   const editor = "dev.mini.editor";
   apps.value = [app, { ...app, id: editor }];
-  layout.value = { mode: 1, items: [layout.value.items[0]!] };
+  layout.value = { mode: 1, items: [must(layout.value.items[0])] };
   const call = vi.spyOn(bridge, "callFrame").mockResolvedValue({ output: { review: "shown" } });
   const result = vi.spyOn(api, "uiResult").mockResolvedValue({} as never);
   const input = { path: "notes.md", review: { path: "notes.md" } };
   const pending = runUiInvoke({ type: "action.ui_invoke", at: 1, invocation: "review", appId: editor, action: "editor.open.v1", input });
-  const target = layout.value.items.find((item) => item.appId === editor)!;
+  const target = must(layout.value.items.find((item) => item.appId === editor));
   expect(layout.value.mode).toBe(2);
-  expect(layout.value.items[0]!.id).toBe("a");
+  expect(must(layout.value.items[0]).id).toBe("a");
   const registration = bridge.registerFrame({ itemId: target.id, appId: editor, hostOrigin: "http://localhost",
     win: { postMessage: vi.fn() } as unknown as Window, handler: vi.fn() });
   registrations.push(registration);
@@ -80,7 +82,7 @@ it("refuses a shown reply when the handling pane disappeared during delivery", a
     const result = vi.spyOn(api, "uiResult").mockResolvedValue({} as never);
     await runUiInvoke({ type: "action.ui_invoke", at: 1, invocation: "review", appId,
       action: "editor.open.v1", input: { review: {} } });
-    expect(call.mock.calls[0]![0].itemId).toBe("b");
+    expect(must(call.mock.calls[0])[0].itemId).toBe("b");
     expect(result).toHaveBeenCalledWith("review", { error: expect.objectContaining({ message: expect.stringContaining("no longer visible") }) });
   } finally {
     visibleFrames.value = previous;
@@ -159,7 +161,7 @@ describe("multiple Browser panes", () => {
     layout.value = { ...layout.value, mode: 1 };
     await sidebarCommand(row, "activate");
     expect(focusedId.value).toBe("a");
-    expect(call.mock.calls[0]![0].itemId).toBe("a");
+    expect(must(call.mock.calls[0])[0].itemId).toBe("a");
   });
   it("preserves the badge and selects only the focused owner's active row", () => {
     sidebarEntries.value = [row];
@@ -167,8 +169,12 @@ describe("multiple Browser panes", () => {
     expect(entries.value[0]!.selected).not.toBe(true);
     focusedId.value = "b";
     expect(entries.value[0]!.selected).toBe(true);
-    act(() => render(h(EntryRow, { node: { entry: row, children: [] }, onMenu: vi.fn() }), root));
-    expect(root.querySelector(".sb-engine-badge")?.textContent).toBe("Chromium");
+    // The engine chip is off by default; with it on, the row draws the badge it kept.
+    rowShow.value = { ...DEFAULT_ROW_SHOW, engine: true };
+    try {
+      act(() => render(h(EntryRow, { node: { entry: row, children: [] }, onMenu: vi.fn() }), root));
+      expect(root.querySelector(".sb-engine-badge")?.textContent).toBe("Chromium");
+    } finally { rowShow.value = DEFAULT_ROW_SHOW; }
   });
   it("routes a TopBand action through the host and into focused pane B", async () => {
     focusedId.value = "b";
@@ -182,7 +188,7 @@ describe("multiple Browser panes", () => {
     });
     await pressTopbarAction(appId, { id: "new", title: "New tab", action: "browser.new", icon: "plus" });
     expect(api.invoke).toHaveBeenCalledWith({ action: "browser.new", input: {} });
-    expect(call.mock.calls[0]![0].itemId).toBe("b");
+    expect(must(call.mock.calls[0])[0].itemId).toBe("b");
     expect(result).toHaveBeenCalledWith("invoke1", { output: { tabId: "new" } });
   });
   it("keeps declared handler priority and uses focused instance only to break ties", () => {

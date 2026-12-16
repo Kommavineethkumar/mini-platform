@@ -69,7 +69,7 @@ export function syncSidebar(api: BoardApi, ctx: Ctx, force = false): Promise<voi
 }
 
 /** Answers `sidebar.activate`: calls `open` with the task id; an explicit refusal is not reported as opened. */
-export function onSidebarActivate(open: (taskId: string) => void | boolean): () => void {
+export function onSidebarActivate(open: (taskId: string) => boolean | undefined): () => void {
   try {
     return mini.sidebar.on("activate", ({ id }) => ({ opened: open(id) !== false }));
   } catch {

@@ -3,6 +3,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 // Only the tab strip is real; the page, tab and host plumbing around it is stubbed with signals the tests drive.
 const tabs = signal<any>({ tabs: [], groups: [] });
 const activeTab = signal<any>(undefined);
@@ -31,7 +33,7 @@ const { TabStrip } = await import("./TabStrip");
 
 let root: HTMLDivElement;
 const tab = (id: string, extra: Record<string, unknown> = {}) => ({ id, url: `https://${id}.example/`, title: id.toUpperCase(), lastActive: 1, ...extra });
-const chip = (id: string) => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((el) => el.textContent?.includes(id.toUpperCase()))!;
+const chip = (id: string) => must([...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((el) => el.textContent?.includes(id.toUpperCase())), `tab ${id}`);
 /** The chip's sound control: any button other than Close. */
 const soundOf = (id: string) => [...chip(id).querySelectorAll<HTMLButtonElement>("button")].find((b) => !b.getAttribute("aria-label")?.startsWith("Close"));
 const show = async () => { await act(async () => render(h(TabStrip, {}), root)); };
@@ -114,7 +116,7 @@ it("moves focus through this pane's tabs without activating them, and leaves mod
 });
 
 describe("TabStrip sequential focus", () => {
-  const strip = () => root.querySelector<HTMLElement>('[role="tablist"][aria-label="Tabs"]')!;
+  const strip = () => must(root.querySelector<HTMLElement>('[role="tablist"][aria-label="Tabs"]'), "tab strip");
   const stops = () => [...strip().querySelectorAll<HTMLElement>('[role="tab"], button')]
     .filter(el => el.tabIndex === 0)
     .map(el => el.dataset.tabId ?? el.getAttribute("aria-label"));
@@ -139,7 +141,7 @@ describe("TabStrip sequential focus", () => {
     expect(chip("b").getAttribute("aria-selected")).toBe("false");
     expect(activate).not.toHaveBeenCalled();
 
-    const audio = soundOf("b")!;
+    const audio = must(soundOf("b"), "sound control");
     await act(() => audio.focus());
     expect(document.activeElement).toBe(audio);
     expect(stops()).toEqual(["b", "Unmute Tab", "Close B"]);
@@ -158,7 +160,7 @@ describe("TabStrip sequential focus", () => {
     const otherPane = document.body.appendChild(document.createElement("section"));
     const control = otherPane.appendChild(document.createElement("button"));
     try {
-      const close = chip("b").querySelector<HTMLButtonElement>('button[aria-label="Close B"]')!;
+      const close = must(chip("b").querySelector<HTMLButtonElement>('button[aria-label="Close B"]'), "close button");
       await act(() => close.focus());
       expect(stops()).toEqual(["b", "Close B"]);
       await act(() => control.focus());
@@ -215,7 +217,7 @@ describe("TabStrip sequential focus", () => {
     await act(() => { owners.value = {}; });
     expect(stops()).toEqual(["a", "Close A"]);
 
-    const newTab = root.querySelector<HTMLButtonElement>('button[aria-label="New tab"]')!;
+    const newTab = must(root.querySelector<HTMLButtonElement>('button[aria-label="New tab"]'), "new tab button");
     await act(() => { chip("b").focus(); newTab.focus(); });
     await act(() => { tabs.value = { tabs: [c], groups: [] }; });
     expect(stops()).toEqual(["c", "Close C"]);
@@ -416,6 +418,42 @@ describe("TabStrip options", () => {
     await act(() => { owners.value = {}; });
     expect(menu()).toBeNull();
   });
+
+  const optionNames = () => [...document.querySelectorAll<HTMLElement>('[aria-label="Tab options"] [role="menuitem"]')].map(el => el.textContent?.trim());
+
+  it("shows the daily rows at rest and reveals the rest in place under More…", async () => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    await show();
+    await act(() => { openOptions("b"); });
+    const atRest = optionNames();
+    expect(atRest).toEqual(expect.arrayContaining(["Pin tab", "Duplicate", "Copy link", "More…", "Close tab"]));
+    expect(atRest.at(-1)).toBe("Close tab");
+    expect(atRest.at(-2)).toBe("More…");
+    expect(atRest.length).toBeLessThanOrEqual(10);
+    expect(atRest).not.toContain("Open in split pane");
+    expect(atRest).not.toContain("Mute tab");
+    await act(() => { option("More…").click(); });
+    const revealed = optionNames();
+    expect(revealed).not.toContain("More…");
+    expect(revealed).toEqual(expect.arrayContaining(["Open in split pane", "Open in new window", "Mute tab", "Close tab"]));
+    expect(revealed.at(-1)).toBe("Close tab");
+    expect(document.activeElement?.getAttribute("role")).toBe("menuitem");
+    expect(document.activeElement?.textContent?.trim()).toBe(revealed[atRest.length - 2]);
+    await act(() => { option("Open in split pane").click(); });
+    expect(handleSidebarCommand).toHaveBeenCalledExactlyOnceWith("sidebar.action", { id: "b", action: "splitTab" });
+    await act(() => { openOptions("b"); });
+    expect(optionNames()).toContain("More…");
+  });
+
+  it("keeps Mute tab among the daily rows while the tab is making sound", async () => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    audible.value = new Set(["b"]);
+    await show();
+    await act(() => { openOptions("b"); });
+    expect(optionNames()).toContain("Mute tab");
+  });
 });
 
 describe("TabStrip sound control", () => {
@@ -424,7 +462,7 @@ describe("TabStrip sound control", () => {
     audible.value = new Set(["b"]);
     await show();
     expect(soundOf("a")).toBeUndefined();
-    const b = soundOf("b")!;
+    const b = must(soundOf("b"), "sound control");
     expect(b.getAttribute("aria-label")).toBe("Mute Tab");
     expect(b.getAttribute("aria-pressed")).toBe("false");
   });
@@ -434,14 +472,14 @@ describe("TabStrip sound control", () => {
     audible.value = new Set(["a"]);
     muteStatus.value = { a: { muted: true, state: "pending" } };
     await show();
-    const b = soundOf("a")!;
+    const b = must(soundOf("a"), "sound control");
     expect(b.getAttribute("aria-busy")).toBe("true");
     expect(b.getAttribute("aria-pressed")).toBe("true");
     expect(b.title).toBe("Muting…");
     expect(b.className).toContain("mute-pending");
     // Confirmation lifts the busy state; the control stays to unmute.
     await act(async () => { muteStatus.value = {}; audible.value = new Set(); });
-    const settled = soundOf("a")!;
+    const settled = must(soundOf("a"), "sound control");
     expect(settled.getAttribute("aria-busy")).toBe("false");
     expect(settled.getAttribute("aria-label")).toBe("Unmute Tab");
     expect(settled.title).toBe("");
@@ -451,7 +489,7 @@ describe("TabStrip sound control", () => {
     tabs.value = { tabs: [tab("a", { muted: false })], groups: [] };
     muteStatus.value = { a: { muted: false, state: "pending" } };
     await show();
-    expect(soundOf("a")!.title).toBe("Unmuting…");
+    expect(must(soundOf("a"), "sound control").title).toBe("Unmuting…");
   });
 
   it("says a failed mute failed and retries the same state on click, without activating the tab", async () => {
@@ -459,7 +497,7 @@ describe("TabStrip sound control", () => {
     audible.value = new Set(["a"]);
     muteStatus.value = { a: { muted: true, state: "failed", error: "The page hasn't confirmed it" } };
     await show();
-    const b = soundOf("a")!;
+    const b = must(soundOf("a"), "sound control");
     expect(b.getAttribute("aria-label")).toBe("Couldn't mute tab. Try again");
     expect(b.title).toBe("Couldn't mute this tab: The page hasn't confirmed it. Click to try again.");
     await act(async () => { b.click(); });
@@ -468,12 +506,47 @@ describe("TabStrip sound control", () => {
     expect(activate).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["mute", "current"], ["retry", "current"], ["mute", "workspace"], ["retry", "project"],
+    ["retry", "account"], ["mute", "closed tab"], ["retry", "unmounted strip"], ["mute", "newer click"],
+  ] as const)("reports an unconfirmed %s only for the current tab-strip action (%s)", async (action, after) => {
+    const before = { ...context };
+    const target = tab("b", { muted: action === "retry" });
+    tabs.value = { tabs: [tab("a"), target], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    audible.value = new Set(["b"]);
+    if (action === "retry") muteStatus.value = { b: { muted: true, state: "failed" } };
+    const dispatch = action === "retry" ? retryTabMute : setTabMuted;
+    let fail!: (error: Error) => void;
+    const inFlight = new Promise<void>((_, reject) => { fail = reject; });
+    // Observe the fixture promise even on the old code, so its missing notice is the only failure.
+    const observed = inFlight.catch(() => {});
+    dispatch.mockReturnValueOnce(inFlight);
+    try {
+      await show();
+      await act(() => { must(soundOf("b"), "sound control").click(); });
+      expect(dispatch).toHaveBeenCalledExactlyOnceWith("b");
+      if (after === "closed tab") await act(() => { tabs.value = { tabs: [tabs.value.tabs[0]], groups: [] }; });
+      else if (after === "unmounted strip") await act(() => render(null, root));
+      else if (after === "newer click") await act(() => { must(soundOf("b"), "sound control").click(); });
+      else if (after !== "current") context[after] = "next-fixture";
+
+      await act(async () => { fail(new Error("Fixture state save failed")); await observed; });
+
+      if (after === "current") expect(quietToast).toHaveBeenCalledExactlyOnceWith("Browser couldn’t confirm the tab’s audio setting. Check the tab before trying again.");
+      else expect(quietToast).not.toHaveBeenCalled();
+      expect(dispatch).toHaveBeenCalledTimes(after === "newer click" ? 2 : 1);
+      expect(action === "retry" ? setTabMuted : retryTabMute).not.toHaveBeenCalled();
+      expect(activate).not.toHaveBeenCalled();
+    } finally { fail(new Error("Fixture cleanup")); Object.assign(context, before); }
+  });
+
   it.each(["stayed on audio", "moved to another control"] as const)("keeps useful focus when a quiet tab’s Unmute button disappears (%s)", async where => {
     const speaking = tab("b", { muted: true });
     tabs.value = { tabs: [tab("a"), speaking], groups: [] };
     activeTab.value = tabs.value.tabs[0];
     await show();
-    const control = soundOf("b")!;
+    const control = must(soundOf("b"), "sound control");
     const outside = document.body.appendChild(document.createElement("input"));
     try {
       control.focus();
@@ -501,7 +574,7 @@ describe("TabStrip sound control", () => {
     tabs.value = { tabs: [tab("a")], groups: [] };
     audible.value = new Set(["a"]);
     await show();
-    await act(async () => { soundOf("a")!.click(); });
+    await act(async () => { must(soundOf("a"), "sound control").click(); });
     expect(setTabMuted).toHaveBeenCalledWith("a");
     expect(retryTabMute).not.toHaveBeenCalled();
   });

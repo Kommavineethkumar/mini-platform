@@ -181,7 +181,8 @@ describe("portfolio timeline marker navigation", () => {
   it("does not focus a retained marker after switching portfolios before repaint", async () => {
     data = sameTitleShares();
     listing = [...listing, { id: "pf2", name: "Support", role: "viewer" }];
-    const regular = sdk.mini.portal.request.getMockImplementation()!;
+    const regular = sdk.mini.portal.request.getMockImplementation();
+    if (!regular) throw new Error("missing request mock");
     sdk.mini.portal.request.mockImplementation((account, method, path, body) =>
       path === "portfolios/pf2" ? Promise.resolve({ ...data, portfolio: { ...data.portfolio, id: "pf2", name: "Support" } }) :
       regular(account, method, path, body));
@@ -273,7 +274,8 @@ describe("portfolio lead view", () => {
     await mount();
     await click(need(button("Mark reviewed"), "Mark reviewed"));
     expect(reviews).toBe(1);
-    expect(host.textContent).toContain("0 changed since review");
+    expect(host.textContent).not.toContain("changed since review");
+    expect(host.textContent).toContain("Last reviewed");
     expect(host.querySelector(".pf-removed")).toBeNull();
     expect(host.querySelector("table")?.textContent).not.toContain("Date moved");
   });
@@ -292,7 +294,8 @@ describe("portfolio lead view", () => {
     expect(reviews).toBe(1);
     await click(need(button("Mark reviewed"), "Mark reviewed"));
     expect(reviews).toBe(2);
-    expect(host.textContent).toContain("0 changed since review");
+    expect(host.textContent).not.toContain("changed since review");
+    expect(host.textContent).toContain("Last reviewed");
   });
 
   it("does not make an unfenced review on an older Portal", async () => {
@@ -324,6 +327,137 @@ describe("portfolio lead view", () => {
     await mount();
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("not found");
   });
+});
+
+it.each(["status check", "status check with dismissal open", "dismissal confirmation"] as const)(
+  "retires a past goal proposal not-confirmed result during a fresh %s", async action => {
+    const { GoalChangeProposal } = await import("../src/GoalChangeProposal");
+    const pending = {requestId: "fixture_request_007", binding: "a".repeat(64), revision: 2};
+    const slot = `teamboard.goal-proposal-pending.v1:${JSON.stringify([ctx.account, ctx.workspace, "pf1", "u_lead"])}`;
+    sdk.saved.set(slot, pending);
+    const receipt = `portfolios/pf1/goal-proposals/ws_1/receipts/${pending.requestId}?reviewBinding=${pending.binding}`;
+    const options = "portfolios/pf1/goal-change-options?requestingWorkspaceId=ws_1";
+    let refuse!: (error: Error) => void;
+    let next = async (): Promise<{state: string}> => ({state: "unconfirmed"});
+    const request = sdk.mini.portal.request.mockImplementation(async (account, method, path) => {
+      if (account !== ctx.account || method !== "GET") throw new Error("Unexpected proposal operation");
+      if (path === receipt) return next();
+      if (path === options && !sdk.saved.has(slot)) return {portfolioId: "pf1", requestingWorkspaceId: "ws_1", orders: []};
+      throw new Error("Unexpected proposal read");
+    });
+    await act(() => render(h(GoalChangeProposal, {ctx, portfolio: "pf1", owner: "u_lead", onClose: vi.fn()}), host));
+    await flush();
+    const check = () => need(button("Check proposal status"), "check proposal status");
+    const missingText = "The original send could still arrive.";
+    await click(check());
+    expect(host.textContent).toContain(missingText);
+    const dismiss = need(button("Forget on this device"), "dismissal review");
+    if (action !== "status check") await click(dismiss);
+    const confirm = button("Confirm local dismissal");
+    if (action !== "status check") expect(confirm).toBeDefined();
+
+    next = () => new Promise((_resolve, reject) => { refuse = reject; });
+    const fresh = action === "dismissal confirmation" ? need(confirm, "confirmation") : check();
+    await act(() => { fresh.click(); fresh.click(); });
+    await flush();
+    expect(host.textContent).toContain("Checking Portal…");
+    expect(host.textContent).not.toContain(missingText);
+    expect(button("Forget on this device")).toBeUndefined();
+    expect(button("Confirm local dismissal")).toBeUndefined();
+    expect(sdk.saved.get(slot)).toEqual(pending);
+    expect(sdk.mini.kv.compareExchange).not.toHaveBeenCalled();
+
+    await act(async () => { refuse(new Error("Temporary receipt read failure")); });
+    await flush();
+    expect(host.textContent).toContain("Temporary receipt read failure");
+    expect(host.textContent).not.toContain(missingText);
+    expect(check().disabled).toBe(false);
+    expect(button("Forget on this device")).toBeUndefined();
+    expect(button("Confirm local dismissal")).toBeUndefined();
+
+    next = async () => ({state: "unconfirmed"});
+    await click(check());
+    expect(host.textContent).toContain(missingText);
+    expect(button("Forget on this device")?.disabled).toBe(false);
+    expect(button("Confirm local dismissal")).toBeUndefined(); // A new result requires a new deliberate review.
+    expect(sdk.saved.get(slot)).toEqual(pending);
+    expect(sdk.mini.kv.compareExchange).not.toHaveBeenCalled();
+    expect(request.mock.calls).toEqual(Array.from({length: 3}, () => [ctx.account, "GET", receipt, undefined]));
+
+    if (action === "dismissal confirmation") {
+      await click(need(button("Forget on this device"), "fresh dismissal review"));
+      expect(sdk.saved.get(slot)).toEqual(pending);
+      expect(sdk.mini.kv.compareExchange).not.toHaveBeenCalled();
+      await click(need(button("Confirm local dismissal"), "fresh dismissal confirmation"));
+      expect(sdk.mini.kv.compareExchange).toHaveBeenCalledExactlyOnceWith(slot, pending, undefined, ctx.workspace);
+      expect(sdk.saved.has(slot)).toBe(false);
+      expect(request.mock.calls.slice(3)).toEqual([[ctx.account, "GET", receipt, undefined], [ctx.account, "GET", options, undefined]]);
+      expect(button("Check proposal status")).toBeUndefined();
+    }
+  },
+);
+
+it("keeps an exact off-page goal work order visible and removable without reloading", async () => {
+  const { GoalChangeProposal } = await import("../src/GoalChangeProposal");
+  const path = "portfolios/pf1/goal-change-options?requestingWorkspaceId=ws_1";
+  const after = `${path}&after=page-two`;
+  const first = {workOrderId: "work_api11111", label: "Launch review", status: "accepted",
+    recipient: {id: "api", name: "Integrations"}};
+  const second = {workOrderId: "work_ops22222", label: "Launch review", status: "closed",
+    recipient: {id: "ops", name: "Operations"}};
+  const request = sdk.mini.portal.request.mockImplementation(async (account, method, route) => {
+    if (account !== ctx.account || method !== "GET" || (route !== path && route !== after))
+      throw new Error("Unexpected goal work-order operation");
+    return {portfolioId: "pf1", requestingWorkspaceId: "ws_1", orders: [route === path ? first : second],
+      next: route === path ? "page-two" : null};
+  });
+  await act(() => render(h(GoalChangeProposal, {ctx, portfolio: "pf1", owner: "u_lead", onClose: vi.fn()}), host));
+  await flush();
+
+  const currentPage = () => need(host.querySelector('[aria-label="Work orders available to review"]'), "work order page");
+  const checkbox = () => need(currentPage().querySelector<HTMLInputElement>('input[type="checkbox"]'), "work order checkbox");
+  const selections = () => host.querySelector('[aria-label="Selected from other pages"]');
+  const exactRemove = (row: typeof first) => need([...need(selections(), "other-page selections")
+    .querySelectorAll<HTMLButtonElement>("button")].find(button =>
+      button.getAttribute("aria-label") === `Remove ${row.label} for ${row.recipient.name} (${row.workOrderId.slice(-8)})`), "exact Remove");
+  const text = need(host.querySelector<HTMLTextAreaElement>("textarea"), "goal text");
+  const draft = "Pilot only after both teams review.";
+  await act(() => { text.value = draft; text.dispatchEvent(new Event("input", {bubbles: true})); });
+  await click(checkbox());
+  expect(selections()).toBeNull();
+  await click(need(button("More work orders"), "next page"));
+  expect(currentPage().textContent).toContain(second.recipient.name);
+  expect(currentPage().textContent).not.toContain(first.recipient.name);
+  expect(host.textContent).toContain("1 selected");
+  expect(text.value).toBe(draft);
+  expect(selections(), "the selected work order is still visible off-page").not.toBeNull();
+  expect(selections()?.textContent).toContain("Launch review · Integrations · api11111");
+  expect(selections()?.textContent).not.toContain("accepted");
+  expect(selections()?.textContent).not.toContain("Operations");
+  await click(checkbox());
+  expect(checkbox().checked).toBe(true);
+  expect(host.textContent).toContain("2 selected");
+
+  const remove = exactRemove(first);
+  await act(() => { remove.click(); remove.click(); });
+  expect(selections()).toBeNull();
+  expect(checkbox().checked).toBe(true);
+  expect(host.textContent).toContain("1 selected");
+  expect(request.mock.calls).toEqual([[ctx.account, "GET", path, undefined], [ctx.account, "GET", after, undefined]]);
+
+  await click(need(button("First work-order page"), "first page"));
+  expect(checkbox().checked).toBe(false);
+  expect(selections()?.textContent).toContain("Launch review · Operations · ops22222");
+  await click(checkbox());
+  await click(need(button("More work orders"), "second visit"));
+  // The earlier Remove cannot remove a new deliberate selection of the same exact order.
+  await act(() => remove.click());
+  expect(exactRemove(first).disabled).toBe(false);
+  expect(checkbox().checked).toBe(true);
+  expect(host.textContent).toContain("2 selected");
+  expect(text.value).toBe(draft);
+  expect(request.mock.calls).toEqual([path, after, path, after].map(route => [ctx.account, "GET", route, undefined]));
+  expect(sdk.mini.kv.compareExchange).not.toHaveBeenCalled();
 });
 
 it("P67 records the exact reviewed proposal and privately checks a lost confirmation after reopening", async () => {

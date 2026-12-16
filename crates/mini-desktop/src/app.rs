@@ -35,9 +35,23 @@ const TICK: Duration = Duration::from_millis(500);
 const HOST_STOP_WAIT: Duration = Duration::from_secs(3);
 const RUNTIME_STOP_WAIT: Duration = Duration::from_secs(1);
 /// The longest a quit may take, from its first step: past it the process ends with whatever teardown is left. Above
-/// the bounded waits (the 2 s state flush, [`HOST_STOP_WAIT`], [`RUNTIME_STOP_WAIT`]); it catches only an unbounded
-/// step (a view or window that never closes), so an exit can never hang.
+/// the bounded waits ([`QUIT_PREP_WAIT`], the 2 s state flush, [`HOST_STOP_WAIT`], [`RUNTIME_STOP_WAIT`]); it
+/// catches only an unbounded step (a view or window that never closes), so an exit can never hang.
 const QUIT_DEADLINE: Duration = Duration::from_secs(10);
+/// How long a quit lets the shell's views save after it told them they are being discarded: the shell's own grace
+/// (`DISCARD_GRACE_MS`, 300 ms, ui/shell/src/state/frameLru.ts) plus a margin. Counted from the moment they were
+/// told; the windows go off screen meanwhile, so the person sees no extra delay.
+const QUIT_PREP_WAIT: Duration = Duration::from_millis(500);
+
+/// How much longer a quit still waits for the views to save, `elapsed` after it asked `asked` windows. Nothing when
+/// no window was asked; never more than [`QUIT_PREP_WAIT`], and nothing once it has passed, answered or not.
+fn quit_prep_left(asked: usize, elapsed: Duration) -> Duration {
+    if asked == 0 {
+        return Duration::ZERO;
+    }
+    QUIT_PREP_WAIT.saturating_sub(elapsed)
+}
+
 /// A `mini://` link that arrives this soon after launch (it may be the one that launched Mini) waits for the shell to load.
 const STARTUP_LINK_GRACE: Duration = Duration::from_secs(4);
 /// The most links held back during the startup grace.
@@ -273,24 +287,27 @@ pub(crate) enum UserEvent {
     NoticeClicked(String, serde_json::Value),
     /// The environment a clicked notice needed opened (no window was on it): `.0` is the notice's `open`.
     NoticeOpened(serde_json::Value, Result<mini_host::environments::Opened, mini_host::environments::BindError>),
-    /// macOS: a window was covered or uncovered, or (`activated`) Mini became the active app. Only wakes the loop so
-    /// it re-decides its timers; an activation also looks at the clipboard.
+    /// macOS: Mini became the active app (`activated`). Looks at the clipboard once.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Screen { activated: bool },
+    /// macOS: a window was covered, uncovered or moved off-stage (Stage Manager). It only wakes the loop; no surface is
+    /// closed, no shell is reloaded and the last CEF frame stays on its layer.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Occlusion,
     /// macOS: an accessibility display option (Reduce Transparency, Increase Contrast) changed in System Settings, or
     /// Low Power Mode went on or off.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     DisplayOptions,
     /// A validated `mini://` link, to act on now (one that arrived during startup is held back until the shell can hear it).
     DeepLink(crate::deeplink::DeepLink),
+    /// An OS application picked in the palette started its launcher, but the launcher exited with an error. Holds the
+    /// app's name, for the shell to tell the person.
+    SystemAppFailed(String),
     /// Native 120Hz CEF surface lifecycle/bounds command.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     CefCmd(crate::cef_surface::CefUiCmd),
     #[cfg(target_os = "macos")]
     CefPrepared(String, u32),
-    /// Zero-copy GPU IOSurface frame delivered from MiniCefHelper at 120Hz.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    CefFrame(crate::cef_surface::CefGpuFrame),
     Quit,
 }
 
@@ -649,7 +666,14 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             Box::new(move |body: String| {
                 let msg = match ipc::parse(&body) {
                     Ok(msg) => msg,
-                    Err(e) => return tracing::debug!("ignored a shell message: {}", e.message),
+                    Err(e) => {
+                        // Warn, so a shell that drifts from the contract shows in release logs; the budget keeps a
+                        // remote page from filling the log with bad messages.
+                        if budget.borrow_mut().take(Instant::now()).is_some() {
+                            tracing::warn!(window = %sender.window(), "ignored a shell message: {}", e.message);
+                        }
+                        return;
+                    }
                 };
                 match ipc::in_callback(&sender, msg) {
                     InCallback::Minimize => {
@@ -893,10 +917,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         }
                         ShellIpc::Window(WindowOp::Appearance(a)) => native.set_appearance(&win, a),
                         ShellIpc::Window(WindowOp::ForceGlass(on)) => native.set_forced_glass(on),
-                        // Only the main window's ground is the next start's first frame.
+                        // The live web view takes the new ground; only the main window's is the next start's first frame.
                         ShellIpc::Window(WindowOp::Ground { rgb, dark }) => {
+                            let ground = crate::window_state::Ground { rgb, dark };
+                            native.set_ground(&win, ground);
                             if win == crate::registry::MAIN_WINDOW {
-                                crate::window_state::Ground { rgb, dark }.save_with(&profile, native.saver());
+                                ground.save_with(&profile, native.saver());
                             }
                         }
                         ShellIpc::Window(WindowOp::Backdrop(choice)) => native.backdrop(&win, choice, &profile),
@@ -996,7 +1022,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             Move::OtherEnvironment => tracing::debug!(window = %win, from = %window_id, "refused to pull views from a window on another environment"),
                             _ => {}
                         },
-                        ShellIpc::ViewClosed { view_instance } => native.close_pages_for_instance(&view_instance),
+                        ShellIpc::ViewClosed { view_instance } => {
+                            native.close_pages_for_instance(&view_instance);
+                            if let Some(event) = view_closed_event(&view_instance) {
+                                sink.emit(event);
+                            }
+                        }
                         ShellIpc::AppStopped { app_id } => native.close_pages_for_app(&app_id),
                         ShellIpc::WebviewBounds { id, view_instance, bounds, radius, phase } => {
                             if id.starts_with("cef_") {
@@ -1154,8 +1185,17 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         }
                         ShellIpc::LaunchSystemApp { path } => {
                             native.hide_palette();
-                            if let Err(e) = crate::sysapps::launch_app(&path) {
+                            // The person picked this app by its name, so the failure names it the same way; with
+                            // no name the shell says "that app" in its own words.
+                            let name = crate::sysapps::app_name(std::path::Path::new(&path)).unwrap_or_default().to_string();
+                            let tx = proxy.clone();
+                            let failed_name = name.clone();
+                            let on_failed = move || {
+                                let _ = tx.send_event(UserEvent::SystemAppFailed(failed_name));
+                            };
+                            if let Err(e) = crate::sysapps::launch_app(&path, on_failed) {
                                 tracing::warn!("could not launch application: {}", e.message);
+                                native.run_in_shell(&scripts::system_app_failed_script(&name));
                             }
                         }
                         ShellIpc::ClipboardClear => native.clear_clipboard(),
@@ -1425,10 +1465,17 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                     sink.emit(HostEvent::new("view.open", open));
                 }
             }
+            Event::UserEvent(UserEvent::SystemAppFailed(name)) => {
+                tracing::warn!("application launcher exited with an error: {name}");
+                native.run_in_shell(&scripts::system_app_failed_script(&name));
+            }
             Event::UserEvent(UserEvent::Screen { activated }) => {
                 if activated {
                     native.poll_clipboard_now();
                 }
+            }
+            Event::UserEvent(UserEvent::Occlusion) => {
+                tracing::debug!("a window was covered or uncovered; nothing is closed or reloaded");
             }
             #[cfg(target_os = "macos")]
             Event::UserEvent(UserEvent::CefPrepared(window, ticket)) => {
@@ -1449,9 +1496,6 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                     _ => None,
                 };
                 cef_views.handle_cmd(cmd, win);
-            }
-            Event::UserEvent(UserEvent::CefFrame(frame)) => {
-                cef_views.present_frame(frame);
             }
             Event::UserEvent(UserEvent::Quit) | Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 menu.update_badge(|| None);
@@ -1643,9 +1687,18 @@ impl Finisher {
             tracing::warn!(secs = QUIT_DEADLINE.as_secs(), "quit: teardown overran its deadline; exiting now");
             std::process::exit(0);
         });
-        // Off screen first: what follows (closing views, the state flush, the host stop) can take seconds.
+        // Tell the views they are going away, so they save (an unsaved draft, an open note) before any web view
+        // closes. The host they save to keeps running until after the windows close.
+        let asked = native.quit_prep();
+        // Off screen first: what follows (the views' save, closing views, the state flush, the host stop) can take
+        // seconds.
         native.hide_for_quit();
         tracing::info!(ms = start.elapsed().as_millis() as u64, "quit: windows hidden");
+        let left = quit_prep_left(asked, start.elapsed());
+        if !left.is_zero() {
+            std::thread::sleep(left);
+            tracing::info!(ms = start.elapsed().as_millis() as u64, "quit: views had their time to save");
+        }
         native.shutdown();
         state.save_with(&self.profile, native.saver());
         // Every window-state file queued so far (the main window, the pop-outs just put away) is on disk before the
@@ -1656,6 +1709,13 @@ impl Finisher {
             let _ = rt.block_on(async { tokio::time::timeout(HOST_STOP_WAIT, running.stop()).await });
         }
     }
+}
+
+/// The host event that tells the engines a shell view closed, so its CEF and Chromium pages close with it (the WebKit
+/// pages close right here). Untagged: the host only acts on a `view.closed` the shell sent. A view without an instance
+/// owns no page, so it sends nothing.
+fn view_closed_event(view_instance: &str) -> Option<HostEvent> {
+    (!view_instance.is_empty()).then(|| HostEvent::new("view.closed", json!({ "viewInstance": view_instance })))
 }
 
 /// Sample the OS memory pressure (every [`MEMORY_SAMPLE_QUIET`], or [`MEMORY_SAMPLE_BUSY`] while it moves) and tell
@@ -1754,6 +1814,26 @@ mod tests {
         assert_eq!(palette_key_route(false, None), PaletteKey::Floating, "from another app it is the floating palette");
         assert_eq!(palette_key_route(true, None), PaletteKey::Floating, "a press while it is up closes it");
         assert_eq!(palette_key_route(true, Some("main".into())), PaletteKey::Floating);
+    }
+
+    #[test]
+    fn a_closed_view_tells_the_host_so_its_engine_pages_close_too() {
+        let e = super::view_closed_event("vi-7").expect("a view with an instance is announced");
+        assert_eq!(e.kind, "view.closed");
+        assert_eq!(serde_json::Value::Object(e.payload), serde_json::json!({ "viewInstance": "vi-7" }));
+        assert!(e.app_id.is_none(), "untagged: the host only acts on the shell's own event");
+        assert!(super::view_closed_event("").is_none(), "a view without an instance owns no page");
+    }
+
+    #[test]
+    fn quit_waits_for_views_to_save_only_when_some_were_asked() {
+        let d = Duration::ZERO;
+        assert_eq!(super::quit_prep_left(0, d), Duration::ZERO, "no view asked: nothing to wait for");
+        assert_eq!(super::quit_prep_left(2, d), super::QUIT_PREP_WAIT);
+        let half = super::QUIT_PREP_WAIT / 2;
+        assert_eq!(super::quit_prep_left(1, half), super::QUIT_PREP_WAIT - half, "hiding time counts");
+        assert_eq!(super::quit_prep_left(1, super::QUIT_PREP_WAIT * 3), Duration::ZERO, "never past the budget");
+        assert!(super::QUIT_PREP_WAIT + super::HOST_STOP_WAIT < super::QUIT_DEADLINE, "the save fits the deadline");
     }
 
     use super::*;

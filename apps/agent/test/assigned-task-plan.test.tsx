@@ -266,9 +266,13 @@ it("retries private revision records without saving or publishing", async () => 
   const publication = { id: "saved-revision", digest: "d".repeat(64), previewDigest: "e".repeat(64) };
   f.journal.set(`${address}:publication`, publication);
   const original = f.mini.kv.get;
-  let failed = false;
+  let publicationReads = 0;
+  let finish!: (value: typeof publication) => void;
   const read = vi.fn(((k: string) => {
-    if (k === `${address}:publication` && !failed) { failed = true; return Promise.reject(new Error("Unavailable")); }
+    if (k === `${address}:publication`) {
+      if (++publicationReads === 1) return Promise.reject(new Error("Unavailable"));
+      return new Promise<typeof publication>(resolve => { finish = resolve; });
+    }
     return original(k);
   }) as typeof original);
   f.mini.kv.get = read as typeof original;
@@ -278,7 +282,17 @@ it("retries private revision records without saving or publishing", async () => 
   expect(button("Write revised plan")?.disabled).toBe(true);
   const retry = need(button("Retry private revision check"), "retry");
   await act(() => { retry.click(); retry.click(); });
+  try {
+    await vi.waitFor(() => expect(publicationReads).toBe(2));
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Checking private revision records…");
+    expect(root.textContent).not.toContain("Mini could not read the private revision check.");
+    expect(button("Write revised plan")?.disabled).toBe(true);
+    expect(button("Check revision publication")).toBeUndefined();
+  } finally {
+    await act(async () => { finish(publication); });
+  }
   await vi.waitFor(() => expect(button("Check revision publication")?.disabled).toBe(false));
+  expect(root.textContent).not.toContain("Checking private revision records…");
   expect(read.mock.calls.filter(([k]) => k === `${address}:publication`)).toHaveLength(2);
   expect(f.journal.get(`${address}:publication`)).toEqual(publication);
   expect(portal).not.toHaveBeenCalled();
@@ -1625,6 +1639,7 @@ it.each(["same", "changed", "failed"] as const)("guards unsent private revision 
     if (method !== "GET") throw Error("Unexpected write");
     if (route.endsWith("/review")) return { receipt, reviewedTaskRevision };
     if (route === "/me") return { user: { id: seed.assigneeId } };
+    if (route.endsWith("/revision-draft")) throw new MiniApiError("not_found", "No saved fixture revision", 404);
     if (route.endsWith("/request-changes")) {
       const refreshed = ++reads === 2;
       if (refreshed) {
@@ -1635,7 +1650,7 @@ it.each(["same", "changed", "failed"] as const)("guards unsent private revision 
         reviewerId:receipt.reviewerId, planDigest:digest, workflowRevision:receipt.workflowRevision,
         reviewedRevision:reviewedTaskRevision, recordedAt:7, feedback:refreshed && outcome === "changed" ? "Changed feedback" : "Please add a verification step." }};
     }
-    throw Error("Unexpected route " + route);
+    throw Error(`Unexpected route ${route}`);
   });
   const f = fixture(seed, portal);
   f.journal.set(`assigned-plan.v1.${createHash("sha256").update(JSON.stringify(seed)).digest("hex")}`,
@@ -1650,14 +1665,29 @@ it.each(["same", "changed", "failed"] as const)("guards unsent private revision 
   await click("Check reviewer feedback");
   await click("Write revised plan");
   await instructions("Unsent revision text");
-  await click("Check reviewer feedback");
+  const button = (name: string) => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name), name);
+  const beforeCheck = portal.mock.calls.length;
+  await act(() => {
+    const check = button("Check reviewer feedback"), child = button("Check saved revision");
+    expect(child.disabled).toBe(false);
+    check.click();
+    expect(child.closest("fieldset")?.disabled).toBe(false); // the parent is synchronously running, but has not painted
+    child.click();
+  });
   await vi.waitFor(() => expect(reads).toBe(2));
-  const during = root.querySelector("textarea");
-  expect(during?.value).toBe("Unsent revision text");
-  expect(during?.closest("fieldset")?.disabled).toBe(true);
-  await act(async () => finish());
+  try {
+    const during = root.querySelector("textarea");
+    expect(during?.value).toBe("Unsent revision text");
+    expect(during?.closest("fieldset")?.disabled).toBe(true);
+    expect(portal.mock.calls.slice(beforeCheck).map(([, , route]) => route))
+      .toEqual(["/me", "/tasks/task/assigned-agent/review-plan/result/request-changes"]);
+  } finally { await act(async () => finish()); }
   if (outcome === "same") {
     await vi.waitFor(() => expect(root.querySelector("textarea")?.closest("fieldset")?.disabled).toBe(false));
+    expect(root.querySelector("textarea")?.value).toBe("Unsent revision text");
+    await click("Check saved revision");
+    await waitText("No saved revision was found. Mini did not resend it.");
+    expect(portal.mock.calls.filter(([, , route]) => route.endsWith("/revision-draft"))).toHaveLength(1);
     expect(root.querySelector("textarea")?.value).toBe("Unsent revision text");
   } else {
     await waitText("Mini could not verify reviewer feedback for this exact plan.");

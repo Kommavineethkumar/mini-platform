@@ -4,6 +4,7 @@ import { askConfirm } from "../../state/store";
 import { useAction, useLoad } from "../common/hooks";
 import { Setting, SettingGroup } from "../settings/SettingsUi";
 import { deviceOnline } from "./model";
+import { RelayTime } from "./Sessions";
 
 /** Devices allowed to reconnect without a new pairing code. Shows nothing until one exists. */
 export function RelayDevices({ sessions }: { sessions: number }) {
@@ -28,7 +29,7 @@ export function RelayDevices({ sessions }: { sessions: number }) {
       const online = live.data ? deviceOnline(device, devices, live.data.sessions) : undefined;
       return (
         <Setting key={device.id} title={<>{device.label || "Unnamed device"} <Pill>{device.scope === "full" ? "Full access" : "Read-only"}</Pill>{online !== undefined && <Pill dot kind={online ? "ok" : "neutral"}>{online ? "Connected" : "Not connected"}</Pill>}</>}
-          sub={<>Remembered {new Date(device.createdAt).toLocaleDateString()} · Last used {new Date(device.lastUsedAt).toLocaleString()}<br />Forgotten automatically after {new Date(device.expiresAt).toLocaleDateString()} unless used again{online === false && <><br />It can sign back in without a new pairing code.</>}</>}
+          sub={<>Remembered {new Date(device.createdAt).toLocaleDateString()} · Last used <RelayTime ms={device.lastUsedAt} /><br />Forgotten automatically after {new Date(device.expiresAt).toLocaleDateString()} unless used again{online === false && <><br />It can sign back in without a new pairing code.</>}</>}
           control={<Button disabled={action.busy} onClick={() => forget(device.id, device.label)}>Forget {device.label || "device"}</Button>} />
       );
     })}

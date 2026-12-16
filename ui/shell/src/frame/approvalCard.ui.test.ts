@@ -9,6 +9,7 @@ import { api, HostError } from "../api/client";
 import { AGENT_APP } from "../state/labs";
 import { apps, contexts, eventTaps, pendingRequests, reviewRequestId } from "../state/store";
 import { RequestReview } from "./Overlays";
+import { must } from "../testSupport";
 
 const req = (o: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
   id: "req_a", kind: "action", actor: { kind: "agent", runId: "run_1", appId: "dev.mini.agent" }, summary: "Send an email to accounts@northwind.example",
@@ -133,6 +134,49 @@ describe("the approval card in the review dialog", () => {
     act(() => { button("30 days")!.click(); });
     await act(async () => { button("Allow always for this")!.click(); await Promise.resolve(); });
     expect(decide).toHaveBeenCalledWith("req_a", "allow_always", { expiresInMs: 30 * 86_400_000, whereValue: "~/Projects" });
+  });
+
+  it("gives Where and Until one Tab stop each, moved and chosen with the arrow keys", () => {
+    open(req({ action: "editor.write.v1", summary: "Edit budget.test.js", risk: "low", detail: { where: "~/Projects/mini-docs", whereKind: "path", input: { path: "~/Projects/mini-docs/budget.test.js" } } }));
+    wait(520);
+    act(() => { must(button("Always for this…"), "Always for this button").click(); });
+    const radiosOf = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(`[role="radiogroup"][aria-label="${label}"] [role="radio"]`)];
+    const key = (k: string) => act(() => { must(document.activeElement, "focused element").dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); });
+    expect(radiosOf("Where").map((r) => r.tabIndex)).toEqual([0, -1]);
+    expect(document.activeElement).toBe(radiosOf("Where")[0]);
+    key("ArrowRight");
+    expect(document.activeElement).toBe(radiosOf("Where")[1]);
+    expect(radiosOf("Where").map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "true"]);
+    expect(radiosOf("Where").map((r) => r.tabIndex)).toEqual([-1, 0]);
+    expect(document.querySelector(".ac-sentence")?.textContent).toContain("in ~/Projects, until");
+    const until = radiosOf("Until");
+    expect(until.filter((r) => r.tabIndex === 0)).toEqual([until.find((r) => r.getAttribute("aria-checked") === "true")]);
+    act(() => { must(until[0], "first option").focus(); });
+    key("End");
+    expect(document.activeElement).toBe(until.at(-1));
+    expect(until.at(-1)?.getAttribute("aria-checked")).toBe("true");
+    key("Home");
+    expect(document.activeElement).toBe(until[0]);
+    expect(until[0]?.classList.contains("on")).toBe(true);
+  });
+
+  it("Escape and Back on the scope sheet step back to the card, with the focus on Always for this…", () => {
+    open(req({ action: "browser.navigate.v1", summary: "Open northwind.example", risk: "low", detail: { where: "northwind.example", whereKind: "site" } }));
+    wait(520);
+    act(() => { must(button("Always for this…"), "Always for this button").click(); });
+    expect(document.querySelector(".ac-sheet")).toBeTruthy();
+    act(() => { must(document.activeElement, "focused element").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(document.querySelector(".ac-sheet")).toBeNull();
+    expect(reviewRequestId.value).toBe("req_a");
+    expect(document.activeElement).toBe(button("Always for this…"));
+    act(() => { must(button("Always for this…"), "Always for this button").click(); });
+    act(() => { must(button("Back"), "Back button").click(); });
+    expect(document.querySelector(".ac-sheet")).toBeNull();
+    expect(document.activeElement).toBe(button("Always for this…"));
+    // A second Escape, with no sheet, closes the review without deciding.
+    act(() => { must(document.activeElement, "focused element").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(reviewRequestId.value).toBeNull();
+    expect(decide).not.toHaveBeenCalled();
   });
 
   it("names who a lasting yes covers: every external agent, not only the one asking", () => {
@@ -339,7 +383,8 @@ describe("a guest (TRUST-HOST.md Part 5, spec 5.6 External agent enters a pane)"
     const waiting = document.querySelector(".ac-waiting")!;
     expect(waiting.textContent).toContain("Claude Code is waiting");
     expect(waiting.textContent).toContain("5:00 left");
-    expect(waiting.textContent).toContain("MCP session · 12 min");
+    expect(waiting.textContent).toContain("Connected for 12 min");
+    expect(waiting.textContent).not.toContain("MCP");
     wait(61_000);
     expect(waiting.textContent).toContain("3:59 left");
   });

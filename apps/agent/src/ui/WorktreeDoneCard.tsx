@@ -59,6 +59,7 @@ function WorktreeDoneReview({ c, conv, run, running, wt }: WorktreeDoneCardProps
   const base = wt.baseCommit ?? wt.base;
   const [done, setDone] = useState<WorktreeDone | null>(null);
   const [readFailed, setReadFailed] = useState(false);
+  const [confirmedEmptyAfterRetry, setConfirmedEmptyAfterRetry] = useState(false);
   const [checking, setChecking] = useState(false);
   const reading = useRef(false);
   const [note, setNote] = useState("");
@@ -76,18 +77,21 @@ function WorktreeDoneReview({ c, conv, run, running, wt }: WorktreeDoneCardProps
   useLayoutEffect(() => () => { mounted.current = false; activeRemoval.current = null; }, []);
 
   // Commits since the base and edits not committed: a diff against the base (when there is one) and the status.
-  const load = async () => {
+  const load = async (retry = false) => {
     if (!mounted.current || reading.current) return;
     reading.current = true;
     setChecking(true);
     try {
       const r = await c.gitChanges(base ? "base" : "unstaged", { repo: wt.path, base });
       if (!mounted.current) return;
-      setDone(worktreeDone(r.status, base ? r.diff : null));
+      const result = worktreeDone(r.status, base ? r.diff : null);
+      setDone(result);
+      setConfirmedEmptyAfterRetry(retry && !result.files.length);
       setReadFailed(false);
     } catch {
       if (!mounted.current) return;
       setDone(null);
+      setConfirmedEmptyAfterRetry(false);
       setReadFailed(true);
     } finally {
       reading.current = false;
@@ -97,12 +101,12 @@ function WorktreeDoneReview({ c, conv, run, running, wt }: WorktreeDoneCardProps
   // The parent keys this review to the exact chat, run and worktree.
   useEffect(() => { void load(); }, []);
 
-  if (readFailed) return (
+  if (readFailed || confirmedEmptyAfterRetry) return (
     <section class="ag-wt-done" aria-label="Worktree changes">
-      <div class="muted" role="status">{checking ? "Checking worktree changes…" : "Could not read the worktree changes."}</div>
-      <div class="ag-wt-done-acts">
-        <Button size="sm" disabled={checking} onClick={() => void load()}>{checking ? "Checking changes…" : "Retry changes"}</Button>
-      </div>
+      <div class="muted" role="status">{checking ? "Checking worktree changes…" : readFailed ? "Could not read the worktree changes." : "No file changes reported in this worktree."}</div>
+      {readFailed && <div class="ag-wt-done-acts">
+        <Button size="sm" disabled={checking} onClick={() => void load(true)}>{checking ? "Checking changes…" : "Retry changes"}</Button>
+      </div>}
     </section>
   );
   if (!done?.files.length) return null;

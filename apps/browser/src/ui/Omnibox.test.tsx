@@ -1,17 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { signal } from "@preact/signals";
+import { computed, signal } from "@preact/signals";
 import type { Tab } from "../core/types";
+import { PASTE_MAX } from "../core/omnibox";
+import { parseInput } from "../core/url";
 
 // Only the address bar is real; state, tab actions and the site tile are stubs.
 const tabs = signal<unknown>({ tabs: [], groups: [] });
 const history = signal<unknown>([]);
 const bookmarks = signal<unknown>({ items: [], folders: [] });
-const settings = signal<unknown>({ searchEngine: "web" });
-vi.mock("../state", () => ({ tabs, history, bookmarks, settings }));
+const settings = signal<{ searchEngine: string; customSearch?: { name: string; template: string } | null }>({ searchEngine: "web" });
+// Same rule as state.ts searchChoice: the person's own engine wins over the built-in one.
+const searchChoice = computed(() => settings.value.customSearch ?? settings.value.searchEngine);
+vi.mock("../state", () => ({ tabs, history, bookmarks, settings, searchChoice }));
 vi.mock("../tabActions", () => ({ useOcclusion: vi.fn() }));
-vi.mock("./common", () => ({ SiteTile: () => null }));
+vi.mock("./common", async () => {
+  const { Popover } = await import("@mini/kit");
+  const { h } = await import("preact");
+  // The real kit Popover: where focus goes when the menu opens and closes is the point of the Paste and go tests.
+  return { SiteTile: () => null, Popup: (p: { onClose: () => void; children: unknown; x: number; y: number; width?: number; label: string }) => h(Popover, { x: p.x, y: p.y, width: p.width, onClose: p.onClose, label: p.label }, p.children as never) };
+});
 const suggestCalls: string[] = [];
 vi.mock("../core/suggest", async (orig) => {
   const real = await orig<typeof import("../core/suggest")>();
@@ -190,6 +199,26 @@ describe("Omnibox typing", () => {
     }
   });
 
+  it("shows two hints in the footer at rest and keeps Tab and Alt+Enter working from the full list in its title", async () => {
+    const onBeside = vi.fn();
+    await act(async () => render(h(Omnibox, { tab: { id: "a", url: "https://example.com/", title: "A", lastActive: 1 } as unknown as Tab, onGo: noop, onBeside, onAsk: noop, onSwitch: noop, onSite: noop }), root));
+    await act(() => input().focus());
+    await type("github.com/org/repo");
+    await act(() => { vi.advanceTimersByTime(100); });
+    const foot = root.querySelector<HTMLElement>(".sug-foot");
+    expect(foot?.children.length).toBe(2);
+    expect(foot?.textContent).toContain("ask the agent");
+    expect(foot?.textContent).not.toContain("complete");
+    expect(foot?.textContent).not.toContain("open beside");
+    expect(foot?.title).toContain("complete");
+    expect(foot?.title).toContain("open beside");
+    const key = (init: KeyboardEventInit) => act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })); });
+    await key({ key: "Tab" });
+    expect(input().value).not.toBe("github.com/org/repo");
+    await key({ key: "Enter", altKey: true });
+    expect(onBeside).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     { label: "Shift+Up", key: "ArrowUp", shiftKey: true },
     { label: "Option+Down", key: "ArrowDown", altKey: true },
@@ -241,6 +270,38 @@ describe("Omnibox typing", () => {
       await act(() => { input().dispatchEvent(e); });
       expect(e.defaultPrevented).toBe(false);
       expect(input().value).toBe("github.com/org/repo");
+    }
+  });
+
+  it.each([
+    ["Tab", "field"], ["Enter", "field"], ["Escape", "field"], ["Escape", "suggestion"],
+  ] as const)("leaves a handled %s alone in the %s but accepts a fresh press", async (key, from) => {
+    const go = vi.fn();
+    const draft = "github.com/org/repo";
+    await show("https://fixture.invalid/", go);
+    await act(() => input().focus());
+    await type(draft);
+    await act(() => { vi.advanceTimersByTime(100); });
+    const field = input();
+    const source = from === "field" ? field : root.querySelector<HTMLElement>('[role="option"]');
+    if (!source) throw new Error("Missing source for address shortcut");
+    await act(() => source.focus());
+    expect(field.getAttribute("aria-expanded")).toBe("true");
+    const press = () => source.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    // Simulate the outer UI using the key without stopping event propagation.
+    root.addEventListener("keydown", e => e.preventDefault(), { capture: true, once: true });
+    await act(() => { press(); });
+    expect(go).not.toHaveBeenCalled();
+    expect(field.value).toBe(draft);
+    expect(field.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(source);
+
+    await act(() => { press(); });
+    if (key === "Enter") expect(go).toHaveBeenCalledOnce();
+    else if (key === "Tab") expect(field.value).not.toBe(draft);
+    else {
+      expect(field.getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement).toBe(field);
     }
   });
 
@@ -601,4 +662,352 @@ it.each(["reranked", "replaced", "hovered", "closed before paint", "clicked afte
       expect(input().value).toBe("@tabs Fixture");
     }
   } finally { tabs.value = previous; }
+});
+
+describe("Omnibox paste and go", () => {
+  const rows = (id = "a") => ({ id, url: "https://example.com/here", title: "A", lastActive: 1 }) as unknown as Tab;
+  const spies = () => ({ onGo: vi.fn(), onBeside: vi.fn(), onAsk: vi.fn(), onSwitch: vi.fn() });
+  const mount = async (s: ReturnType<typeof spies>, tab: Tab = rows()) => {
+    await act(async () => render(h(Omnibox, { tab, ...s, onSite: noop }), root));
+  };
+  const focusField = () => act(async () => { input().focus(); });
+  const clip = (readText: () => Promise<string>) => { Object.defineProperty(navigator, "clipboard", { value: { readText }, configurable: true }); };
+  const rightClick = async () => {
+    const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    await act(async () => { input().dispatchEvent(e); });
+    return e;
+  };
+  const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const pasteItem = () => items().find((i) => i.textContent?.includes("Paste and go"));
+  const press = async () => {
+    const item = pasteItem();
+    if (!item) throw new Error("the Paste and go item is not shown");
+    await act(async () => { item.click(); await Promise.resolve(); await Promise.resolve(); });
+  };
+  const status = () => root.querySelector('[role="status"]')?.textContent;
+  const key = (target: Element, k: string) => act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+  const SORRY = "Mini could not read the clipboard. Paste into the address field yourself.";
+
+  afterEach(() => { vi.useRealTimers(); Reflect.deleteProperty(navigator, "clipboard"); });
+
+  it("opens a one-item menu on right-click in the focused field and cancels the native menu", async () => {
+    const s = spies();
+    await mount(s);
+    await focusField();
+    const e = await rightClick();
+    expect(e.defaultPrevented).toBe(true);
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Paste and go"]);
+  });
+
+  it("leaves a right-click on an unfocused field alone", async () => {
+    await mount(spies());
+    const e = await rightClick();
+    expect(e.defaultPrevented).toBe(false);
+    expect(items()).toEqual([]);
+  });
+
+  it("reads the clipboard once, only when the item is pressed, and goes to the pasted address", async () => {
+    const s = spies();
+    const read = vi.fn(async () => "  https://example.org/page \n");
+    clip(read);
+    await mount(s);
+    await focusField();
+    await rightClick();
+    expect(read).not.toHaveBeenCalled();
+    await press();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(s.onGo).toHaveBeenCalledExactlyOnceWith("https://example.org/page");
+    expect(s.onBeside).not.toHaveBeenCalled();
+    expect(s.onAsk).not.toHaveBeenCalled();
+    expect(s.onSwitch).not.toHaveBeenCalled();
+    expect(items()).toEqual([]);
+  });
+
+  it("searches pasted words on the chosen engine, and reads @tabs as words that cannot switch a tab", async () => {
+    for (const words of ["what is rust", "@tabs x"]) {
+      const s = spies();
+      clip(async () => words);
+      await mount(s);
+      await focusField();
+      await rightClick();
+      await press();
+      const p = parseInput(words, "web" as never);
+      expect(p.kind).toBe("search");
+      expect(s.onGo).toHaveBeenCalledExactlyOnceWith(p.kind === "search" ? p.url : "");
+      expect(s.onSwitch).not.toHaveBeenCalled();
+      expect(s.onAsk).not.toHaveBeenCalled();
+      await act(async () => render(null, root));
+    }
+  });
+
+  it("says so in plain words when the read is refused or there is no clipboard, and does nothing else", async () => {
+    for (const refuse of [true, false]) {
+      const s = spies();
+      if (refuse) clip(async () => { throw new Error("NotAllowedError"); }); else Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }); // the test DOM has its own clipboard, so say "none" outright
+      await mount(s);
+      await focusField();
+      await rightClick();
+      await press();
+      expect(status()).toBe(SORRY);
+      expect(s.onGo).not.toHaveBeenCalled();
+      expect(s.onBeside).not.toHaveBeenCalled();
+      expect(s.onAsk).not.toHaveBeenCalled();
+      expect(s.onSwitch).not.toHaveBeenCalled();
+      await act(async () => render(null, root));
+    }
+  });
+
+  it("says an empty clipboard has nothing to open, and a huge one is too much", async () => {
+    for (const [text, said] of [["  \n", "The clipboard has no text to open."], ["x".repeat(PASTE_MAX + 1), "The clipboard has too much text to open or search."]] as const) {
+      const s = spies();
+      clip(async () => text);
+      await mount(s);
+      await focusField();
+      await rightClick();
+      await press();
+      expect(status()).toBe(said);
+      expect(s.onGo).not.toHaveBeenCalled();
+      await act(async () => render(null, root));
+    }
+  });
+
+  it("keeps the typed draft and the focus when the menu is closed with Escape", async () => {
+    const s = spies();
+    await mount(s);
+    await focusField();
+    await type("edited");
+    await rightClick();
+    expect(input().value).toBe("edited");
+    expect(root.querySelector(".omni-field.focused")).not.toBeNull();
+    const item = pasteItem();
+    if (!item) throw new Error("the Paste and go item is not shown");
+    await key(item, "Escape");
+    expect(items()).toEqual([]);
+    expect(document.activeElement).toBe(input());
+    expect(input().value).toBe("edited");
+    expect(root.querySelector(".omni-field.focused")).not.toBeNull();
+  });
+
+  it("resets on a genuine blur and refocus after the menu, so the held guard does not stick", async () => {
+    vi.useFakeTimers();
+    await mount(spies());
+    await focusField();
+    await type("edited");
+    await rightClick();
+    const item = pasteItem();
+    if (!item) throw new Error("the Paste and go item is not shown");
+    await key(item, "Escape");
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(input().value).toBe("edited");
+    await act(async () => { input().blur(); await vi.advanceTimersByTimeAsync(200); });
+    expect(root.querySelector(".omni-field.focused")).toBeNull();
+    await focusField();
+    expect(input().value).toBe("https://example.com/here");
+  });
+
+  it("leaves the field as it would have when the menu closes and focus went somewhere else", async () => {
+    vi.useFakeTimers();
+    await mount(spies());
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+    try {
+      await focusField();
+      await type("edited");
+      await rightClick();
+      expect(items().length).toBe(1);
+      await act(async () => { elsewhere.focus(); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+      expect(items()).toEqual([]);
+      expect(root.querySelector(".omni-field.focused")).toBeNull();
+      expect(input().value).toBe("example.com");
+    } finally { elsewhere.remove(); }
+  });
+
+  it.each(["typing", "composing", "committing", "typing after refusal"] as const)("retires an older Paste and go after %s in the same field", async newer => {
+    const s = spies();
+    let resolve!: (text: string) => void, reject!: (error: Error) => void;
+    const pending = new Promise<string>((ok, no) => { resolve = ok; reject = no; });
+    const read = vi.fn(() => pending);
+    clip(read);
+    const address = "https://newer.example/notes";
+    await mount(s);
+    await focusField();
+    if (newer === "committing") await type(address);
+    await rightClick();
+    await press();
+    expect(document.activeElement).toBe(input());
+    try {
+      if (newer === "committing") await key(input(), "Enter");
+      else if (newer === "composing") await act(() => { input().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+      else await type(address);
+
+      await act(async () => {
+        if (newer === "typing after refusal") reject(new Error("Fixture clipboard read refused"));
+        else resolve("https://older.example/article");
+        await pending.catch(() => undefined);
+      });
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(status()).toBeUndefined();
+      if (newer !== "committing") {
+        expect(s.onGo).not.toHaveBeenCalled();
+        expect(document.activeElement).toBe(input());
+        if (newer === "composing") await act(() => {
+          input().value = address;
+          input().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+        });
+        expect(input().value).toBe(address);
+        await key(input(), "Enter");
+      }
+      expect(s.onGo).toHaveBeenCalledExactlyOnceWith(address);
+    } finally { resolve(""); }
+  });
+
+  it.each([true, false])("leaves another Browser control alone after a delayed Paste and go (read succeeds=%s)", async ok => {
+    vi.useFakeTimers();
+    const s = spies();
+    let resolve!: (text: string) => void, reject!: (error: Error) => void;
+    const waiting = new Promise<string>((yes, no) => { resolve = yes; reject = no; });
+    clip(() => waiting);
+    const other = document.body.appendChild(document.createElement("input"));
+    try {
+      await mount(s);
+      await focusField();
+      await rightClick();
+      await press();
+      await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+      await act(() => { other.focus(); });
+      await act(async () => {
+        if (ok) resolve("https://example.org/old");
+        else reject(new Error("Fixture clipboard unavailable"));
+        await waiting.catch(() => undefined);
+      });
+      expect(s.onGo).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(other);
+      expect(status()).toBeUndefined();
+    } finally { resolve(""); other.remove(); }
+  });
+
+  it("does nothing when the tab changes while the read is pending", async () => {
+    const s = spies();
+    let resolve!: (t: string) => void;
+    clip(() => new Promise<string>((r) => { resolve = r; }));
+    await mount(s);
+    await focusField();
+    await rightClick();
+    await press();
+    await mount(s, rows("b"));
+    await act(async () => { resolve("https://example.org/"); await Promise.resolve(); await Promise.resolve(); });
+    expect(s.onGo).not.toHaveBeenCalled();
+    expect(status()).toBeUndefined();
+  });
+
+  it("does nothing when the field is gone before the read comes back", async () => {
+    vi.useFakeTimers();
+    const s = spies();
+    let resolve!: (t: string) => void;
+    clip(() => new Promise<string>((r) => { resolve = r; }));
+    await mount(s);
+    await focusField();
+    await rightClick();
+    await press();
+    await act(async () => render(null, root));
+    await act(async () => { resolve("https://example.org/"); await Promise.resolve(); await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    expect(s.onGo).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("blurs the field after a paste like Enter does, and a following Enter goes nowhere", async () => {
+    const s = spies();
+    clip(async () => "https://example.org/");
+    await mount(s);
+    await focusField();
+    await rightClick();
+    await press();
+    expect(root.querySelector(".omni-field.focused")).toBeNull();
+    expect(document.activeElement).not.toBe(input());
+    await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(s.onGo).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows no status line on an untouched field", async () => {
+    await mount(spies());
+    await focusField();
+    expect(root.querySelector('[role="status"]')).toBeNull();
+  });
+});
+
+describe("Omnibox with a custom search engine", () => {
+  beforeEach(() => { settings.value = { searchEngine: "duckduckgo", customSearch: { name: "Kagi", template: "https://kagi.com/search?q=%s" } }; vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); settings.value = { searchEngine: "web" }; });
+
+  it("names the person's engine on the search row and searches there on Enter", async () => {
+    const go = vi.fn();
+    await show("https://example.com/", go);
+    await act(() => input().focus());
+    await type("rust lifetimes");
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(root.textContent).toContain("Search Kagi");
+    expect(root.textContent).not.toContain("DuckDuckGo");
+    await act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(go).toHaveBeenCalledExactlyOnceWith("https://kagi.com/search?q=rust%20lifetimes");
+  });
+});
+
+describe("Omnibox middle-click", () => {
+  const rowsOf = () => [...root.querySelectorAll<HTMLElement>('[role="option"]')];
+  const titled = (title: string) => {
+    const row = rowsOf().find((r) => r.querySelector(".mini-lr-title > span:first-child")?.textContent === title);
+    if (!row) throw new Error(`no suggestion titled ${title}`);
+    return row;
+  };
+  const middle = async (row: HTMLElement) => {
+    const ev = new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true });
+    await act(() => { row.dispatchEvent(ev); });
+    return ev;
+  };
+  const mount = async (onGo: (url: string) => void, onBackground: (url: string) => void) => {
+    await act(async () => render(h(Omnibox, { tab: { id: "a", url: "https://example.com/", title: "A", lastActive: 1 } as unknown as Tab, onGo, onBeside: noop, onAsk: noop, onSwitch: noop, onSite: noop, onBackground }), root));
+    await act(() => input().focus());
+  };
+  afterEach(() => { history.value = []; });
+
+  it("opens a history suggestion behind the current tab and leaves the tab and the list alone", async () => {
+    history.value = [{ url: "https://example.org/a", title: "Page A", visitedAt: 2000, by: "you" }, { url: "https://example.org/b", title: "Page B", visitedAt: 1000, by: "you" }];
+    const go = vi.fn(), behind = vi.fn();
+    await mount(go, behind);
+    const ev = await middle(titled("Page A"));
+    expect(ev.defaultPrevented).toBe(true);
+    expect(behind).toHaveBeenCalledExactlyOnceWith("https://example.org/a");
+    await middle(titled("Page B"));
+    expect(behind).toHaveBeenLastCalledWith("https://example.org/b");
+    expect(go).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input());
+    expect(rowsOf().length).toBeGreaterThan(0);
+  });
+
+  it("opens a search row's search behind the current tab", async () => {
+    settings.value = { searchEngine: "duckduckgo" };
+    const go = vi.fn(), behind = vi.fn();
+    try {
+    await mount(go, behind);
+    await type("rust lifetimes");
+    const search = rowsOf().find((r) => r.querySelector('[data-icon="search"], svg') && /rust lifetimes/.test(r.textContent ?? "") && !/Ask/.test(r.textContent ?? ""));
+    if (!search) throw new Error("no search row");
+    await middle(search);
+    expect(behind).toHaveBeenCalledExactlyOnceWith("https://duckduckgo.com/?q=rust+lifetimes");
+    expect(go).not.toHaveBeenCalled();
+    } finally { settings.value = { searchEngine: "web" }; }
+  });
+
+  it("ignores a left button and Ask rows", async () => {
+    const go = vi.fn(), behind = vi.fn();
+    await mount(go, behind);
+    await type("rust lifetimes");
+    for (const row of rowsOf()) await act(() => { row.dispatchEvent(new MouseEvent("auxclick", { button: 2, bubbles: true })); });
+    const ask = rowsOf().find((r) => /Ask/.test(r.textContent ?? ""));
+    if (ask) await middle(ask);
+    expect(behind).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalled();
+  });
 });

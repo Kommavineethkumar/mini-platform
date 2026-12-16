@@ -350,7 +350,7 @@ describe("a thought beside a highlight", () => {
     }
     expect(involved.querySelector("textarea")).toBeNull();
     const label = action === "Enter" ? "Edit thought" : "Add a thought";
-    const next = must(involved.querySelector<HTMLButtonElement>('button[aria-label="' + label + '"]'), label);
+    const next = must(involved.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`), label);
     expect(document.activeElement === next).toBe(true);
     expect(involved.querySelector(".hl-note")?.textContent).toBe(action === "Enter" ? "A synthetic second thought" : undefined);
   });
@@ -823,6 +823,46 @@ describe("with the switch off, or a private tab", () => {
 describe("recolouring a highlight from the keyboard", () => {
   const status = () => root.querySelector('.hl-rail [role="status"]')?.textContent;
   const quote = () => must(card()?.querySelector<HTMLButtonElement>(".hl-quote"), "The passage in the rail");
+
+  it.each(["replaced article", "different tab with the same article", "current rail"] as const)(
+    "keeps deferred recolor feedback in its original rail (%s)", async (target) => {
+      const first = { id: "first-tab", url: article.url };
+      await show({ url: article.url, title: article.title }, article, first);
+      select(1, 0, 8); await mouseup(block(1)); await press("Highlight yellow");
+      toasts.length = 0;
+      const originalSet = kv.set;
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      const refused = target !== "replaced article";
+      const save = vi.spyOn(kv, "set").mockImplementationOnce(async (key, value) => {
+        await gate;
+        if (refused) throw new Error("Fixture color save refused");
+        await originalSet(key, value);
+      });
+      try {
+        quote().focus();
+        await key(quote(), "2");
+        expect(save).toHaveBeenCalledOnce();
+        if (target === "replaced article") {
+          const other = { ...article, title: "Other article", url: "https://other.invalid/" };
+          await show({ url: other.url, title: other.title }, other, { id: "other-tab", url: other.url });
+        } else if (target !== "current rail") {
+          await show({ url: article.url, title: article.title }, article, { ...first, id: "other-tab" });
+        }
+        release();
+        await settle();
+
+        const color = (kv.m.get(KV.highlights) as Record<string, { items: { color: string }[] }>)[article.url]?.items[0]?.color;
+        expect(color).toBe(refused ? "yellow" : "blue");
+        expect(save).toHaveBeenCalledOnce();
+        expect(status()).toBe(target === "current rail" ? "Couldn't change the colour" : "");
+        expect(toasts).toEqual(target === "current rail" ? ["Fixture color save refused"] : []);
+      } finally {
+        release();
+        save.mockRestore();
+      }
+    },
+  );
 
   it("focus a passage in the rail, then 1 to 4 pick a colour and C steps on; the new colour is said out loud", async () => {
     await show({ url: article.url, title: article.title });

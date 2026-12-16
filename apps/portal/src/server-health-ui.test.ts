@@ -10,7 +10,7 @@ const shellViews = vi.hoisted(() => ({ cbs: new Set<(v: boolean) => void>(), dri
 /** What the shell does when it parks or shows this frame: tells `mini.on("visibility")` listeners and the SDK's own frame state. */
 const setShown = (visible: boolean) => { shellViews.drive(visible); for (const cb of [...shellViews.cbs]) cb(visible); };
 const fixture = vi.hoisted(() => ({
-  account: "first", operator: true, health: vi.fn(), stats: vi.fn(), orgs: vi.fn(), export: vi.fn(), record: vi.fn(), download: vi.fn(),
+  account: "first", operator: true, health: vi.fn(), stats: vi.fn(), orgs: vi.fn(), bundle: vi.fn(), export: vi.fn(), record: vi.fn(), download: vi.fn(),
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const real = await orig<typeof import("@mini/sdk")>();
@@ -37,12 +37,13 @@ vi.mock("@mini/sdk", async (orig) => {
   shellViews.drive = (visible) => deliver({ type: "visibility", visible });
   const driven = new Set<PropertyKey>(["visible", "onActive", "activeInterval"]);
   return { ...real, mini: new Proxy(real.mini, {
-    get: (target, key, recv) => key === "on" ? on : key === "request" ? fixture.orgs : driven.has(key) ? Reflect.get(shell, key) : Reflect.get(target, key, recv),
+    get: (target, key, recv) => key === "on" ? on : key === "request" ? (...args: unknown[]) =>
+      String(args[1]).endsWith("/catalog/bundle") ? fixture.bundle(...args) : fixture.orgs(...args) : driven.has(key) ? Reflect.get(shell, key) : Reflect.get(target, key, recv),
   }) };
 });
 vi.mock("./session", async (orig) => ({
   ...(await orig<typeof import("./session")>()),
-  useSession: () => ({ account: fixture.account, me: { user: { id: "operator" } }, portalHost: "Fixture Portal", isOperator: fixture.operator }),
+  useSession: () => ({ account: fixture.account, me: { user: { id: "operator" } }, portalHost: "Fixture Portal", isOperator: fixture.operator, nav: { section: "server", params: {} } }),
 }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
@@ -65,6 +66,7 @@ const sample = (label: string, ttl = 60_000): HealthReport => ({
 beforeEach(() => {
   shellViews.cbs.clear();
   fixture.account = "first"; fixture.operator = true;
+  fixture.bundle.mockReset().mockResolvedValue({ origins: {}, lastImport: null, highestBundleVersion: null });
   fixture.health.mockReset(); fixture.stats.mockResolvedValue({}); fixture.orgs.mockReset().mockResolvedValue({ orgs: [] }); fixture.export.mockReset(); fixture.record.mockReset(); fixture.download.mockReset().mockReturnValue(true);
 });
 afterEach(() => { render(null, root); vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -73,6 +75,42 @@ const open = async () => { await act(async () => { render(h(Server, {}), root); 
 const directory = () => root.querySelector('section[aria-label="Organisations on this server"]');
 const directoryCheck = () => directory()?.querySelector<HTMLButtonElement>("button");
 const organisation = (name: string) => ({ id: "o_fixture", name, slug: "fixture", members: 1, createdAt: 1000 });
+
+it("keeps a failed signed-bundle status check visible and retries only that operator's exact read", async () => {
+  fixture.health.mockResolvedValue(sample("Healthy"));
+  const expected = ["GET", "/api/v1/portal/first/catalog/bundle", undefined, { cache: "no-store" }];
+  const catalog = () => root.querySelector('section[aria-label="Private catalog"]');
+  const check = () => [...(catalog()?.querySelectorAll("button") ?? [])].find(b => b.textContent === "Check bundle status");
+  let finish!: (value: unknown) => void;
+  const held = new Promise(resolve => { finish = resolve; });
+  fixture.bundle.mockRejectedValueOnce({ status: 503, message: "Waiting for service" })
+    .mockResolvedValueOnce({ origins: {} }).mockReturnValueOnce(held);
+  try {
+    await open();
+    expect(catalog()?.textContent, "An unavailable import-status read must leave a visible recovery").toContain("Could not check the last signed-bundle import");
+    expect(catalog()?.textContent).not.toContain("No app here");
+    expect(fixture.bundle.mock.calls).toEqual([expected]);
+    await act(async () => { check()?.click(); });
+    await settle();
+    expect(catalog()?.textContent).toContain("Could not check the last signed-bundle import");
+    expect(catalog()?.textContent).not.toContain("No app here");
+    await act(async () => { const button = check(); button?.click(); button?.click(); });
+    expect(fixture.bundle.mock.calls).toEqual([expected, expected, expected]);
+    expect(catalog()?.textContent).toContain("Checking the last signed-bundle import");
+    expect(catalog()?.textContent).not.toContain("No app here");
+    await act(async () => { finish({
+      origins: { "fixture.notes@2.0.0": {} }, highestBundleVersion: 2,
+      lastImport: { outcome: "valid", reason: "Signed import recorded", checkedAt: 1000, packages: [{ appId: "fixture.notes", version: "2.0.0" }] },
+    }); });
+    await settle();
+    expect(catalog()?.textContent).toContain("Signed import recorded");
+    expect(catalog()?.textContent).toContain("fixture.notes 2.0.0");
+    expect(catalog()?.textContent).not.toContain("Checking");
+    expect(fixture.health).toHaveBeenCalledTimes(1);
+    expect(fixture.stats).toHaveBeenCalledTimes(1);
+    expect(fixture.orgs).toHaveBeenCalledTimes(1);
+  } finally { finish({}); }
+});
 
 it("checks the organisation directory independently and replaces an unconfirmed result with Retry", async () => {
   fixture.health.mockResolvedValue(sample("Healthy"));

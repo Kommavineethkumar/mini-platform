@@ -15,6 +15,7 @@ import { PacketCorrections } from "./PacketCorrections";
 import { mini } from "../host";
 import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./PartnerReview";
 import { PartnerWorkOrders } from "./PartnerWorkOrders";
+import { Fold } from "../fold";
 
 type Tab = "snapshots" | "partners" | "skills";
 const isTab = (t: string | undefined): t is Tab => t === "snapshots" || t === "partners" || t === "skills";
@@ -32,7 +33,7 @@ export function Shared() {
   }, [params]);
   return (
     <Page>
-      <PageHead title="Shared" sub="Snapshots your teammates shared, partner reviews, and the instructions your organisation, workspaces and projects give their agents." />
+      <PageHead title="Shared" sub="Snapshots, partner reviews and team skills." />
       {/* Library's page tabs sit above this section (nav.ts), so its own views are a Segmented control, one level down. */}
       <div class="portal-subtabs"><Segmented<Tab> label="Shared views" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} /></div>
       {tab === "snapshots" ? <Snapshots key={JSON.stringify([s.account, s.org.id])} takeLaunch={takeSnapshotLaunch} /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
@@ -69,10 +70,14 @@ function Snapshots({ takeLaunch }: { takeLaunch: () => string | undefined }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <div class="portal-toolbar">
-        <Segmented<KindFilter> label="Kind" value={kind} onChange={setKind} items={[{ value: "", label: "All" }, ...SNAPSHOT_KINDS.map((k) => ({ value: k, label: snapshotLabel(k) }))]} />
-        {whereOptions.length > 1 && <Select label="" width={200} value={where} options={whereOptions} onChange={setWhere} />}
-        <Checkbox checked={mine} onChange={setMine} label="Only mine" />
+        <Select<KindFilter> label="Kind" width={200} value={kind} onChange={setKind} options={[{ value: "", label: "All" }, ...SNAPSHOT_KINDS.map((k) => ({ value: k, label: snapshotLabel(k) }))]} />
       </div>
+      <Fold id="shared-snapshot-filters" title="More options" sub="Where it was shared, and only yours" autoOpen={where !== "" || mine}>
+        <div class="portal-toolbar">
+          {whereOptions.length > 1 && <Select label="Where" width={200} value={where} options={whereOptions} onChange={setWhere} />}
+          <Checkbox checked={mine} onChange={setMine} label="Only mine" />
+        </div>
+      </Fold>
       <SnapshotList key={JSON.stringify([kind, where, mine])} kind={kind} where={where} mine={mine} takeLaunch={takeLaunch} />
     </div>
   );
@@ -222,12 +227,14 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
   };
   const snap = res.error || (res.loading && retrying.current) ? undefined : res.data;
   const packet = snap ? packetOf(snap.body) : null;
+  const closing = useRef(false);
+  const close = () => { closing.current = true; onClose(); };
 
   const [sharing, setSharing] = useState(false);
   // Partner review is for project snapshots, by whoever made one or an org admin; the portal checks again.
   const canShare = !!snap?.projectId && canDeleteSnapshot(snap, s.me.user.id, s.org);
   return (
-    <Sheet title={snap?.title ?? "Shared snapshot"} sub={snap ? `${snapshotLabel(snap.kind)} · shared by ${snap.authorName ?? s.nameOf(snap.authorId)} · ${fmtTime(snap.createdAt)}` : undefined} width={520} onClose={onClose}
+    <Sheet title={snap?.title ?? "Shared snapshot"} sub={snap ? `${snapshotLabel(snap.kind)} · shared by ${snap.authorName ?? s.nameOf(snap.authorId)} · ${fmtTime(snap.createdAt)}` : undefined} width={520} onClose={close}
       footer={snap ? <>
         {canDeleteSnapshot(snap, s.me.user.id, s.org) && <Button kind="danger" icon="trash" onClick={() => void onDelete(snap)}>Delete</Button>}
         <span style={{ flex: 1 }} />
@@ -248,7 +255,7 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
             <Note icon="eye">A read-only copy of what was shared. Changes to the original do not show here.</Note>
             {packet && snap.projectId && snap.orgId && bare(snap.orgId) === bare(s.org.id) && !res.loading
               ? <PacketReviewBody key={JSON.stringify([snap.id, snap.projectId, snap.packetLineage?.revision ?? packet.revision])}
-                  account={s.account} org={bare(s.org.id)} project={bare(snap.projectId)} id={snap.id} packet={packet} />
+                  account={s.account} org={bare(s.org.id)} project={bare(snap.projectId)} id={snap.id} packet={packet} current={() => !closing.current} />
               : <>
                   {packet && snap.projectId && !res.loading && <p role="status">Review history may be incomplete. Portal did not confirm the review scope.</p>}
                   <SnapshotBody view={viewOfSnapshot(snap.body)} reviewsUnavailable />
@@ -269,14 +276,25 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
   );
 }
 
-function PacketReviewBody({ account, org, project, id, packet }: { account: string; org: string; project: string; id: string; packet: NonNullable<ReturnType<typeof packetOf>> }) {
+function PacketReviewBody({ account, org, project, id, packet, current }: {
+  account: string; org: string; project: string; id: string; packet: NonNullable<ReturnType<typeof packetOf>>; current: () => boolean;
+}) {
   const lifetime = useMemo(() => new AbortController(), []);
   useLayoutEffect(() => () => lifetime.abort(), [lifetime]);
   const reviews = useResource(() => api.packetReviews(account, org, project, id, lifetime.signal), [account, org, project, id]);
+  const retrying = useRef(false);
+  const retryable = useRef(false);
+  retryable.current = !!reviews.error && !reviews.loading;
+  useLayoutEffect(() => { if (!reviews.loading) retrying.current = false; }, [reviews.loading, reviews.error, reviews.loadedAt]);
+  const retry = () => {
+    if (!retryable.current || retrying.current || lifetime.signal.aborted || !current() || api.getAccount() !== account) return;
+    retrying.current = true;
+    void reviews.reload();
+  };
   const data = reviews.loading || reviews.error ? undefined : reviews.data;
   return <>
     {reviews.loading && <p role="status">Checking teammate reviews…</p>}
-    {reviews.error && <p role="alert">Could not load teammate reviews. <Button size="sm" onClick={reviews.reload}>Retry teammate reviews</Button></p>}
+    {reviews.error && <p role="alert">Could not load teammate reviews. <Button size="sm" onClick={retry}>Retry teammate reviews</Button></p>}
     {data && <p role="status">{data.coverage === "partial" ? "Review history may be incomplete. Showing only the reviews Mini could check." : "Review history may be incomplete. Portal did not confirm the full history."}</p>}
     <SnapshotBody view={packet} reviews={data?.entries} reviewsUnavailable />
   </>;
@@ -443,16 +461,25 @@ function Skills() {
 function SkillSheet({ skill, scope, onClose, onEdit, onRetracted }: { skill: Skill; scope: SkillScope; onClose: () => void; onEdit: () => void; onRetracted: () => Promise<void> }) {
   const s = useSession();
   const org = bare(s.org.id);
-  const [version, setVersion] = useState<number>(skill.version);
-  useEffect(() => setVersion(skill.version), [skill.name, skill.version]);
   const publisher = canPublishScoped(scope, s.role, s.org);
   const seesVersions = scope.kind === "org" ? canSeeSkillVersions(s.role) : publisher;
+  const scopeId = scope.kind === "org" ? "" : scope.id;
+  const identity = JSON.stringify([s.account, s.me.user.id, org, scope.kind, scopeId, skill.name]);
+  const [selection, setSelection] = useState<{ identity: string; version: number }>();
+  // The default follows current instructions; a deliberate historical review does not.
+  const version = seesVersions && selection?.identity === identity ? selection.version : skill.version;
   const versions = useResource(() => api.scopedSkillVersions(org, scope, skill.name), [org, skill.name, skill.version], !seesVersions);
-  const old = useResource(() => api.scopedSkill(org, scope, skill.name, version), [org, skill.name, version], version === skill.version);
-  const shown = version === skill.version ? skill : old.data;
+  const old = useResource(async () => {
+    const selected = await api.scopedSkill(org, scope, skill.name, version);
+    if (selected?.name !== skill.name || selected.version !== version) {
+      throw new Error("Portal did not return the selected skill version.");
+    }
+    return selected;
+  }, [org, scope.kind, scope.kind === "org" ? "" : scope.id, skill.name, version], version === skill.version);
+  const shown = version === skill.version ? skill :
+    !old.loading && !old.error && old.data?.name === skill.name && old.data.version === version ? old.data : undefined;
   const where = skillScopeLabel(scope, s.org);
   const canRetract = canRetractScoped(scope, s.role, s.org);
-  const scopeId = scope.kind === "org" ? "" : scope.id;
   const review = useMemo(() => ({ abort: new AbortController(), pending: false }),
     [s.account, s.me.user.id, org, scope.kind, scopeId, skill.name, skill.version, canRetract]);
   useLayoutEffect(() => () => review.abort.abort(), [review]);
@@ -484,7 +511,7 @@ function SkillSheet({ skill, scope, onClose, onEdit, onRetracted }: { skill: Ski
         ["Applies to", <Pill kind={scope.kind === "org" ? "neutral" : "progress"}>{where}</Pill>],
         ["Version", <span class="num">v{version}{version === skill.version ? " (current)" : ""}</span>],
         ["Published", shown ? `${fmtTime(shown.publishedAt)} by ${shown.publishedBy?.name ?? "someone"}` : "…"],
-        ["Size", <span class="num">{fmtBytes(shown?.bytes ?? 0)}</span>],
+        ["Size", <span class="num">{shown ? fmtBytes(shown.bytes ?? utf8Bytes(shown.body)) : "…"}</span>],
       ]} />
       {version !== skill.version && <Note icon="history">You are reading an older version. Agents use v{skill.version}.</Note>}
       {old.error && version !== skill.version ? <ErrorState error={old.error} onRetry={old.reload} /> : !shown ? <LoadingRows rows={4} /> : <pre class="mono portal-pre" aria-label={`Instructions, version ${version}`}>{shown.body}</pre>}
@@ -495,7 +522,7 @@ function SkillSheet({ skill, scope, onClose, onEdit, onRetracted }: { skill: Ski
               <ul class="portal-list" aria-label="Versions">
                 {vs.map((v) => (
                   <li key={v.version} class="portal-row">
-                    <button type="button" class="portal-rowbtn" aria-pressed={v.version === version} onClick={() => setVersion(v.version)}>
+                    <button type="button" class="portal-rowbtn" aria-pressed={v.version === version} onClick={() => setSelection(v.version === skill.version ? undefined : { identity, version: v.version })}>
                       <span class="num" style={{ fontWeight: "var(--fw-semibold)", width: 34 }}>v{v.version}</span>
                       <span style={{ flex: 1, minWidth: 0 }} class="ell">{v.description || "No description"}</span>
                       <span class="muted portal-hide-narrow" style={{ fontSize: "var(--fs-meta)" }}>{v.publishedBy?.name ?? ""} · {ago(v.publishedAt)}</span>
@@ -526,6 +553,7 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
   const close = () => { if (review.open) { review.open = false; onClose(); } };
   const draft = { name: name.trim(), description, body };
   const exactDraft = useRef(draft);
+  const composingInstructions = useRef(false);
   const openedDraft = useRef(draft).current;
   const [dismissBlocked, setDismissBlocked] = useState(false);
   const dismiss = () => {
@@ -549,7 +577,7 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
   const where = skillScopeLabel(scope, s.org);
 
   const publish = async () => {
-    if (!currentReview() || review.sending) return;
+    if (!currentReview() || review.sending || composingInstructions.current) return;
     const latest = exactDraft.current;
     const reviewed = { ...latest, name: latest.name.trim() };
     if (reviewed.name !== draft.name || skillUnchanged(reviewed, current)) return;
@@ -576,7 +604,14 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
         hint={!existing && current ? `A skill with this name exists here. Publishing adds v${next}.` : "Lowercase letters, numbers, dashes and underscores."}
         onInput={(v) => editDraft("name", v.includes(" ") ? skillSlug(v) : v.toLowerCase(), setName)} />
       <Field label="Description" value={description} placeholder="One line on when an agent should use it" error={show ? errors.description : undefined} onInput={v => editDraft("description", v, setDescription)} />
-      <div>
+      <div onCompositionStart={event => {
+        if (event.target instanceof HTMLTextAreaElement && currentReview() && !review.sending) composingInstructions.current = true;
+      }} onCompositionEnd={event => {
+        if (event.target instanceof HTMLTextAreaElement && composingInstructions.current) {
+          editDraft("body", event.target.value, setBody);
+          composingInstructions.current = false;
+        }
+      }}>
         <TextArea label="Instructions (Markdown)" mono rows={14} value={body} onInput={v => editDraft("body", v, setBody)} placeholder={"# Release notes\n\nWrite in the past tense. Group changes under Added, Changed and Fixed."} />
         <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
           {show && errors.body ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span> : <span>Never put passwords, tokens or keys in a skill.</span>}

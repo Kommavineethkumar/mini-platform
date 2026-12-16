@@ -15,6 +15,7 @@ import { apps, focusedId, layout, layoutHistory, toasts, undoLayout, winW } from
 import { RewindDeskMount, TapePreviewMount } from "./DeskTape";
 import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { Sidebar } from "./Sidebar";
+import { must } from "../testSupport";
 
 const v = (id: string, appId: string, slot: ViewItem["slot"] = "pane"): ViewItem => ({ id, appId, viewId: "main", slot });
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane", "dock", "sidebar-panel"] }] } }) as never;
@@ -156,6 +157,31 @@ describe("Rewind the desk", () => {
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["term"]);
   });
 
+  it("is modal: focus comes in on the scrubber, Tab stays inside, Escape closes it alone and focus goes back", () => {
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    act(() => { rewindOpen.value = true; });
+    drawOver();
+    const dlg = must(over.querySelector<HTMLElement>('[role="dialog"]'), "dialog");
+    expect(document.activeElement).toBe(dlg.querySelector('[role="slider"]'));
+    const done = must([...dlg.querySelectorAll<HTMLButtonElement>(".sl-ft button")].find((b) => b.textContent === "Done"), "Done button");
+    done.focus();
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    act(() => { done.dispatchEvent(tab); });
+    expect(tab.defaultPrevented).toBe(true);
+    expect(document.activeElement).not.toBe(done);
+    expect(dlg.contains(document.activeElement)).toBe(true);
+    const under = vi.fn();
+    document.addEventListener("keydown", under);
+    key(must(document.activeElement, "focused element"), "Escape");
+    document.removeEventListener("keydown", under);
+    expect(rewindOpen.value).toBe(false);
+    expect(under).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
   it("closes on Escape, and draws nothing with the lab off", () => {
     act(() => { rewindOpen.value = true; });
     drawOver();
@@ -176,7 +202,13 @@ describe("the sidebar", () => {
     expect(root.querySelector(".tp-body")).toBeNull();
     expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Thread");
     expect(root.querySelector('[data-testid="time-ribbon"]')).toBeNull();
-    const menu = () => { act(() => root.querySelector<HTMLButtonElement>('[aria-label="Sidebar menu: layout"]')!.click()); return [...document.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]')].map((m) => m.textContent ?? ""); };
+    // The layouts wait behind the menu's "Layout: …" row, which shows them in place.
+    // In a browser the menu's backdrop takes the click that closes it; here the click reaches the button and keeps the same
+    // menu open, so the row is only there the first time.
+    const menu = () => {
+      act(() => root.querySelector<HTMLButtonElement>('[aria-label="Sidebar menu: layout"]')!.click());
+      act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.startsWith("Layout: "))?.click());
+      return [...document.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]')].map((m) => m.textContent ?? ""); };
     expect(menu().some((t) => t.startsWith("Tape"))).toBe(false);
     act(() => root.querySelector<HTMLButtonElement>('[aria-label="Sidebar menu: layout"]')!.click());
     act(() => { labTape.value = true; });

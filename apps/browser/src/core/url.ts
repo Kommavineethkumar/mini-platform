@@ -1,5 +1,5 @@
 // Omnibox parsing: URL vs search vs internal page.
-import type { SearchEngine } from "./types";
+import type { CustomSearch, SearchChoice, SearchEngine } from "./types";
 
 export interface ParsedUrl { href: string; protocol: string; host: string; pathname: string; search: string }
 
@@ -166,6 +166,14 @@ export const SEARCH_URLS: Record<SearchEngine, string> = {
   bing: "https://www.bing.com/search?q=",
 };
 
+const SEARCH_NAMES: Record<SearchEngine, string> = { duckduckgo: "DuckDuckGo", google: "Google", bing: "Bing" };
+
+/** The engine's plain name for words on screen, or "the web" when the saved value is not one we know. */
+export function searchName(engine: SearchChoice): string {
+  if (typeof engine === "object" && engine !== null) return engine.name || "the web";
+  return Object.hasOwn(SEARCH_NAMES, engine) ? SEARCH_NAMES[engine] : "the web";
+}
+
 export type Parsed =
   | { kind: "empty" }
   | { kind: "url"; url: string }
@@ -181,8 +189,41 @@ const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/i;
 const LOCAL_SUFFIX_RE = /\.(?:local|localhost|test|internal|lan|home)$/i;
 
-export function searchUrl(query: string, engine: SearchEngine = "duckduckgo"): string {
+export function searchUrl(query: string, engine: SearchChoice = "duckduckgo"): string {
+  // A person's own engine gets standard encoding; a function replacement keeps `$` in the words from being read as a pattern.
+  if (typeof engine === "object" && engine !== null) return engine.template.replaceAll("%s", () => encodeURIComponent(query));
   return SEARCH_URLS[engine] + encodeURIComponent(query).replace(/%20/g, "+");
+}
+
+const CUSTOM_ADDRESS_MAX = 500;
+const CUSTOM_NAME_MAX = 40;
+// Plain ASCII names only (xn-- for other scripts): no parser's own host rules, or a width-folded digit, can change the answer.
+const CUSTOM_HOST_RE = /^([a-z0-9._-]+)(?::(\d{1,5}))?$/i;
+
+/**
+ * A search engine the person typed in: a name and an https address with `%s` (one to three times) where the words go.
+ * Null for anything else: other schemes, credentials, a fragment, spaces, an IP, local or one-word host, a bad port.
+ * The same answer with or without a global URL, so the host is checked here and not left to the parser.
+ */
+export function parseCustomSearch(name: unknown, address: unknown): CustomSearch | null {
+  if (typeof name !== "string" || typeof address !== "string") return null;
+  const template = address.trim();
+  if (template.length > CUSTOM_ADDRESS_MAX || /[\s\\#]|\p{Cc}/u.test(template)) return null;
+  const marks = template.split("%s").length - 1;
+  if (marks < 1 || marks > 3 || !/^https:\/\//i.test(template)) return null;
+  const authority = template.slice("https://".length).replace(/[/?#].*$/, "");
+  if (authority.includes("@") || authority.includes("%s")) return null;
+  if (parseUrl(template)?.protocol !== "https:") return null;
+  // The host and port come from what was typed (an empty one, `%`, a bad character or a port past 65535 is refused here).
+  const hostPort = CUSTOM_HOST_RE.exec(authority);
+  if (!hostPort) return null;
+  const [, rawHost = "", port] = hostPort;
+  if (port !== undefined && (Number(port) < 1 || Number(port) > 65535)) return null;
+  const hostname = rawHost.toLowerCase().replace(/\.+$/, "");
+  // A last label that starts with a digit is a number in some spelling (127.1, 0x7f.1), never a real top-level name.
+  if (!hostname || hostname.split(".").some((label) => !label) || isLocalHost(hostname) || /(?:^|\.)\d[^.]*$/.test(hostname)) return null;
+  const cleaned = Array.from(name.replace(/\p{Cc}/gu, " ").trim()).slice(0, CUSTOM_NAME_MAX).join("").trim();
+  return { name: cleaned || displayHost(`https://${hostname}/`), template };
 }
 
 /** Split "host[:port]" out of an authority-like string (no scheme). Returns the bare host. */
@@ -225,7 +266,7 @@ export const isInternal = (url: string) => internalPage(url) !== null;
  * - explicit HTTP(S) URLs allow spaces after the authority. Other text with spaces is a search.
  * - javascript:, data:, file: ... -> search (never navigated to)
  */
-export function parseInput(raw: string, engine: SearchEngine = "duckduckgo"): Parsed {
+export function parseInput(raw: string, engine: SearchChoice = "duckduckgo"): Parsed {
   const query = raw.trim();
   if (!query) return { kind: "empty" };
   const search = (): Parsed => ({ kind: "search", url: searchUrl(query, engine), query });
@@ -270,6 +311,113 @@ export function hostOf(url: string): string {
   return u.host.startsWith("www.") ? u.host.slice(4) : u.host;
 }
 
+// International names. The engine reports them as `xn--` text; a person should read `bücher.de`, unless the name could pass for another
+// site. The rule mirrors ui/shell/src/state/trustModel.ts `isMixedScript` (spec 5.5 rule 4) but works per label: the shell's whole-host
+// rule keeps every `xn--` name raw. It is kept in step by hand, not imported. Any doubt leaves the label in its `xn--` form.
+// The tables are built on first use inside unicodeHost's try, so a runtime without \p{...} escapes only ever shows the raw host.
+const IDN_SCRIPTS = ["Latin", "Cyrillic", "Greek", "Armenian", "Hebrew", "Arabic", "Thai", "Hangul", "Han", "Hiragana", "Katakana"];
+const IDN_JAPANESE = ["Han", "Hiragana", "Katakana"];
+const IDN_KOREAN = ["Han", "Hangul"];
+// Cyrillic and Greek letters that look like Latin ones, and Latin-script letters that are not accented forms of a-z (ß æ ø œ đ ł ð þ).
+const IDN_LOOKALIKES = "асеорхуіјѕӏԁԛԝһονριυ";
+const IDN_LATIN_EXTRA = "ßæøœđłðþ";
+let idnTables: { scripts: [string, RegExp][]; letter: RegExp; mark: RegExp; plain: RegExp } | null = null;
+
+/** RFC 3492 decode of one `xn--` label, or null when it is not valid punycode. */
+function punyDecode(label: string): string | null {
+  if (label.length > 63) return null;
+  const input = label.slice(4);
+  const basic = Math.max(0, input.lastIndexOf("-"));
+  const out: number[] = [];
+  for (let j = 0; j < basic; j++) {
+    const c = input.charCodeAt(j);
+    if (c >= 0x80) return null;
+    out.push(c);
+  }
+  let n = 128, i = 0, bias = 72;
+  for (let at = basic > 0 ? basic + 1 : 0; at < input.length;) {
+    const before = i;
+    for (let w = 1, k = 36; ; k += 36) {
+      if (at >= input.length) return null;
+      const c = input.charCodeAt(at++);
+      const digit = c >= 48 && c <= 57 ? c - 22 : c >= 65 && c <= 90 ? c - 65 : c >= 97 && c <= 122 ? c - 97 : 36;
+      if (digit >= 36) return null;
+      i += digit * w;
+      if (i > 0x7fffffff) return null;
+      const t = k <= bias ? 1 : k >= bias + 26 ? 26 : k - bias;
+      if (digit < t) break;
+      w *= 36 - t;
+      if (w > 0x7fffffff) return null;
+    }
+    const len = out.length + 1;
+    let delta = before === 0 ? Math.floor((i - before) / 700) : (i - before) >> 1;
+    delta += Math.floor(delta / len);
+    let step = 0;
+    while (delta > 455) { delta = Math.floor(delta / 35); step += 36; }
+    bias = step + Math.floor((36 * delta) / (delta + 38));
+    n += Math.floor(i / len);
+    i %= len;
+    if (n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff)) return null;
+    out.splice(i++, 0, n);
+  }
+  return String.fromCodePoint(...out);
+}
+
+/** One label as a person sees it: decoded when it is safe to, else exactly as given. */
+function labelShown(label: string): string {
+  if (!label.startsWith("xn--")) return label;
+  const text = punyDecode(label);
+  if (!text || !/\P{ASCII}/u.test(text) || text !== text.normalize("NFC") || text !== text.toLowerCase()) return label;
+  if (!idnTables) {
+    idnTables = {
+      scripts: IDN_SCRIPTS.map((s): [string, RegExp] => [s, new RegExp(`\\p{scx=${s}}`, "u")]),
+      letter: /\p{L}/u,
+      mark: /\p{M}/u,
+      plain: /^[\p{L}\p{M}\p{N}-]+$/u,
+    };
+  }
+  const t = idnTables;
+  if (!t.plain.test(text)) return label;
+  const letters = Array.from(text).filter(c => t.letter.test(c));
+  let common: string[] | null = null;
+  const used = new Set<string>();
+  for (const c of letters) {
+    const own = t.scripts.filter(([, re]) => re.test(c)).map(([s]) => s);
+    if (!own.length) return label;
+    for (const s of own) used.add(s);
+    common = common ? common.filter(s => own.includes(s)) : own;
+  }
+  if (!common) return label;
+  if (!common.length) {
+    const within = (group: string[]) => [...used].every(s => group.includes(s));
+    if (!within(IDN_JAPANESE) && !within(IDN_KOREAN)) return label;
+  }
+  if ((common.includes("Cyrillic") || common.includes("Greek")) && letters.every(c => IDN_LOOKALIKES.includes(c))) return label;
+  if (common.includes("Latin")) {
+    if (t.mark.test(text)) return label;
+    for (const c of letters) {
+      if (c < "\u0080" || IDN_LATIN_EXTRA.includes(c)) continue;
+      const d = c.normalize("NFD");
+      if (d.length < 2 || d.charCodeAt(0) >= 0x80 || !Array.from(d.slice(1)).every(m => t.mark.test(m))) return label;
+    }
+  }
+  return text;
+}
+
+/** A host (optionally with a port) with its safe `xn--` labels decoded; anything else comes back unchanged. */
+export function unicodeHost(host: string): string {
+  if (!host.includes("xn--")) return host;
+  try {
+    const port = /:\d+$/.exec(host)?.[0] ?? "";
+    return host.slice(0, host.length - port.length).split(".").map(labelShown).join(".") + port;
+  } catch { return host; }
+}
+
+/** `hostOf` as a person reads it. For showing only: never for matching, comparing or navigating. */
+export function displayHost(url: string): string {
+  return unicodeHost(hostOf(url));
+}
+
 /** "github.com/mini/pull/18" – host and path, no scheme, no trailing slash. */
 export function displayUrl(url: string): string {
   if (isInternal(url)) return url;
@@ -299,8 +447,9 @@ export function normalizeWebUrl(raw: string): string | null {
   return p.kind === "url" ? p.url : null;
 }
 
-/** What a tab is called in lists: its title, else its host, else the address. Internal pages have fixed names. */
-export function pageTitle(t: { title: string; url: string }): string {
+/** What a tab is called in lists: the name the person gave it, else its title, else its host, else the address. Internal pages have fixed names. */
+export function pageTitle(t: { title: string; url: string; name?: string }): string {
+  if (t.name) return t.name;
   if (t.url.startsWith(INTERNAL_SCHEME)) {
     const p = t.url.slice(INTERNAL_SCHEME.length);
     return p === "history" ? "History" : p === "bookmarks" ? "Bookmarks" : p === "extensions" ? "Extensions" : "New tab";
@@ -323,5 +472,5 @@ export function securityOf(url: string): Security {
 export function fieldText(url: string): string {
   if (!url || url === INTERNAL_SCHEME + "newtab") return "";
   if (isInternal(url)) return pageTitle({ title: "", url });
-  return hostOf(url) || url;
+  return displayHost(url) || url;
 }

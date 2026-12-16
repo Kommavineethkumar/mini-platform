@@ -37,6 +37,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
   const dropsList = useRef<HTMLUListElement>(null);
   const prevStatus = useRef(st?.status);
   const composingGoal = useSignal(false);
+  useLayoutEffect(() => { composingGoal.value = false; }, [tabId, article]);
   const [lit, setLit] = useState<{ key: string; ids: number[] } | null>(null);
   const rw = st?.rewrite;
   const dropFocus = useRef<{ id: string; from: HTMLButtonElement; rewrite: typeof rw }>();
@@ -140,13 +141,14 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
 
       {st.status === "asking" && (
         <form ref={askForm} class="rw-ask" onSubmit={(e) => { e.preventDefault(); run(); }}>
+          {st.preparationFailed && <p class="rw-note" role="alert">Couldn’t finish this rewrite. Your settings are still here. Try again.</p>}
           <Segmented label="Rewrite it" value={st.ask.mode} items={MODES} onChange={(mode) => {
             if (mode !== "goal") composingGoal.value = false;
             setAsk(tabId, { ...st.ask, mode });
           }} />
           {st.ask.mode === "goal" && (
-            <Field label="Your goal" value={st.ask.goal ?? ""} placeholder="What do you want from this page?" autoFocus
-              onInput={updateGoal} onCompositionStart={() => { composingGoal.value = true; }}
+            <Field key={tabId} label="Your goal" value={st.ask.goal ?? ""} placeholder="What do you want from this page?" autoFocus
+              onInput={(goal) => { if (!composingGoal.peek()) updateGoal(goal); }} onCompositionStart={() => { composingGoal.value = true; }}
               onCompositionEnd={(goal) => { updateGoal(goal); composingGoal.value = false; }} />
           )}
           {condenser && !missing && st.ask.mode !== "plainer" && (

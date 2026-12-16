@@ -66,6 +66,7 @@ beforeEach(() => {
 });
 afterEach(() => root.remove());
 const tryAgain = () => [...root.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent?.trim() === "Try again");
+const mustTryAgain = () => { const button = tryAgain(); if (!button) throw new Error("the Try again button is not there"); return button; };
 const hint = () => ({ instance: "other-pane", at: Date.now() });
 const noWrites = () => { expect(fx.set).not.toHaveBeenCalled(); expect(fx.remove).not.toHaveBeenCalled(); };
 const heldRead = () => {
@@ -82,7 +83,7 @@ it("lets a transient failure retry only the Browser session hint, then starts on
   await import("./main");
   await vi.waitFor(() => expect(tryAgain()).toBeDefined());
   expect(fx.boot).not.toHaveBeenCalled();
-  const button = tryAgain()!;
+  const button = mustTryAgain();
   button.click(); button.click();
   expect(fx.get.mock.calls).toEqual([["browser.focus"], ["browser.focus"]]);
   expect(fx.boot).not.toHaveBeenCalled();
@@ -104,7 +105,7 @@ it("retires a held session hint if the Browser context changes and then returns"
   const finish = heldRead();
   await import("./main");
   await vi.waitFor(() => expect(tryAgain()).toBeDefined());
-  tryAgain()!.click();
+  mustTryAgain().click();
   for (const workspace of ["fixture/different", "fixture/workspace"]) {
     fx.context.workspace = workspace;
     for (const listener of fx.listeners) listener();

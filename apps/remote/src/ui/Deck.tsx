@@ -1,9 +1,9 @@
-// The Control Deck: what the strip shows, with room — app switcher and open views, Needs You, the focused app's live
-// status (views, sessions, agent runs, routines, its widget), all its actions, its options, and the top bar.
+// The Control Deck: what the strip shows, with room — Needs you, the focused app's live status (views, sessions, agent
+// runs, routines, its widget), all its actions, sending to the desktop, the open views, its options, and the top bar.
 import { LiveOutput } from "./LiveOutput";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Badge, Chip, EmptyPanel, Icon, Toggle, ago } from "@mini/kit";
+import { Badge, Chip, EmptyPanel, Icon, IconButton, MenuItem, Popover, Toggle, ago } from "@mini/kit";
 import type { RemoteAppDescriptor, RemoteSettingField } from "../protocol";
 import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, isZeroInput, plural } from "../model";
 import { AppGlyph, FeedbackIcon } from "./bits";
@@ -23,33 +23,42 @@ export function Section({ title, icon, right, children, id }: { title: string; i
 
 // ---------------------------------------------------------------- app rail
 
-export function AppRail({ ctl }: { ctl: RemoteCtl }) {
+/** A view's place in plain words: "Pane", "Sidebar", … Unknown places say nothing. */
+const SLOT_WORDS: Record<string, string> = { pane: "Pane", "sidebar-panel": "Sidebar", "full-page": "Full page", window: "Window", dock: "Dock" };
+
+/** The views open on the followed shell (this computer, or the other device), without Remote's own. */
+function railViews(ctl: RemoteCtl) {
   const relay = ctl.snapshot.relayShell ?? null;
   const inRelayMode = ctl.target.source === "relay" && !!relay;
-  const views = (inRelayMode ? relay.openViews : ctl.snapshot.shell.openViews).filter((v) => v.appId !== "dev.mini.remote");
+  return { relay, inRelayMode, views: (inRelayMode ? relay.openViews : ctl.snapshot.shell.openViews).filter((v) => v.appId !== "dev.mini.remote") };
+}
+
+/** The follow choices and app chips, then the open views. `chips={false}` (the deck) leaves the chips to the bar's app pill. */
+export function AppRail({ ctl, chips = true }: { ctl: RemoteCtl; chips?: boolean }) {
+  const { relay, inRelayMode, views } = railViews(ctl);
   const apps = ctl.snapshot.apps.filter((a) => a.id !== "dev.mini.remote");
   const current = ctl.target.app?.id;
   return (
     <div class="rail" data-mini-region="rail" data-mini-region-label="Apps to control">
-      <div class="chips" role="listbox" aria-label="Apps to control">
+      {chips && <div class="chips" role="listbox" aria-label="Apps to control">
         {relay ? (
           <>
             <button type="button" role="option" aria-selected={ctl.target.following && ctl.target.source === "host"} class={`chip follow${ctl.target.following && ctl.target.source === "host" ? " on" : ""}`} onClick={() => { ctl.haptic(); ctl.setFollowSource("host"); }}>
-              <Icon name="laptop" size={14} />Follow Host
+              <Icon name="laptop" size={14} />Follow this computer
             </button>
             <button type="button" role="option" aria-selected={ctl.target.following && ctl.target.source === "relay"} class={`chip follow${ctl.target.following && ctl.target.source === "relay" ? " on" : ""}`} onClick={() => { ctl.haptic(); ctl.setFollowSource("relay"); }}>
-              <Icon name="globe" size={14} />Follow Relay
+              <Icon name="globe" size={14} />Follow your other device
             </button>
             <Chip
               pressed={relay.followHostApps}
-              title="When on, Mini Relay opens or switches apps whenever the host machine changes apps"
+              title="When on, Mini on your other device opens or switches apps whenever this computer does"
               lead={<FeedbackIcon state={ctl.feedback["relay:follow"]} icon="sync" size={14} />}
               onClick={() => { void ctl.setRelayFollowHostApps(!relay.followHostApps); }}
-            >Follow App Opens</Chip>
+            >Match this computer's apps</Chip>
           </>
         ) : (
           <button type="button" role="option" aria-selected={ctl.target.following} class={`chip follow${ctl.target.following ? " on" : ""}`} onClick={() => { ctl.haptic(); ctl.focusOn(null); }}>
-            <Icon name="cursor" size={14} />Follow Active
+            <Icon name="cursor" size={14} />Follow active app
           </button>
         )}
         {apps.map((a) => (
@@ -57,19 +66,21 @@ export function AppRail({ ctl }: { ctl: RemoteCtl }) {
             <AppGlyph app={a} size={14} via={ctl.via} />{a.name}
           </button>
         ))}
-      </div>
+      </div>}
       {views.length > 0 && (
         <ul class="views" aria-label={inRelayMode ? "Open in Relay" : "Open in Mini"}>
           {views.map((v) => {
             const app = apps.find((a) => a.id === v.appId);
+            const slot = SLOT_WORDS[v.slot];
+            const where = v.subtitle ?? [app?.name ?? v.appId, slot].filter(Boolean).join(" · ");
             return (
               <li key={v.id} class={`view-row${v.focused ? " focused" : ""}${v.appId === current ? " current" : ""}`}>
                 <button type="button" class="view-pick" onClick={() => ctl.focusOn(v.appId)} aria-label={`Control ${app?.name ?? v.appId}`}>
                   <AppGlyph app={app} size={16} via={ctl.via} />
-                  <span class="view-text"><strong>{v.title || app?.name || v.appId}</strong><span class="muted">{v.subtitle ?? `${app?.name ?? v.appId} · ${v.slot}`}</span></span>
+                  <span class="view-text"><strong>{v.title || app?.name || v.appId}</strong><span class="muted">{where}</span></span>
                 </button>
                 <button type="button" class="tb-btn sm" onClick={() => void ctl.send({ op: "focus_app", appId: v.appId, viewId: v.viewId, slot: v.slot, ...(inRelayMode ? { target: "relay" as const } : {}) }, `focus:${v.id}`)}>
-                  <FeedbackIcon state={ctl.feedback[`focus:${v.id}`]} icon="popout" size={12} />{inRelayMode ? "Focus in Relay" : "Focus on Desktop"}
+                  <FeedbackIcon state={ctl.feedback[`focus:${v.id}`]} icon="popout" size={12} />{inRelayMode ? "Focus on your other device" : "Focus on desktop"}
                 </button>
               </li>
             );
@@ -82,9 +93,12 @@ export function AppRail({ ctl }: { ctl: RemoteCtl }) {
 
 // ---------------------------------------------------------------- focused app
 
+const MENU_WIDTH = 220;
+
 export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteCtl; askOpen?: boolean }) {
   const app = ctl.target.app;
   const [askOpen, setAskOpen] = useState(askOpenInit);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   if (!app) return <EmptyPanel size="inline" icon={null} title="No app to control yet. Open one in Mini." />;
   const s = ctl.snapshot;
   const relay = s.relayShell ?? null;
@@ -95,7 +109,13 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
   const isAgent = app.id === AGENT_APP_ID;
   const runs = isAgent ? activeRuns(s) : [];
   const fb = (k: string) => ctl.feedback[k];
-  const autoBadge = relay ? (ctl.target.source === "relay" ? "Auto · Relay" : "Auto · Host") : "Auto";
+  // One visible button; the rest of the head's choices are in its More menu. Following or staying on this app is the
+  // bar's Follow toggle.
+  const more: { key: string; icon: string; label: string; onClick: () => void }[] = [
+    ...(isAgent ? [{ key: "focus", icon: "popout", label: "Focus on desktop", onClick: () => void focusOnDesktop(ctl, app.id) }] : []),
+    ...(relay ? [{ key: "relay", icon: "globe", label: "Open on your other device", onClick: () => void focusOnDesktop(ctl, app.id, undefined, "relay") }] : []),
+    ...(!isAgent ? [{ key: "ask", icon: "agent", label: askOpen ? "Hide the ask box" : "Ask the agent", onClick: () => setAskOpen(!askOpen) }] : []),
+  ];
   return (
     <div class="focused">
       <div class="focused-head">
@@ -104,13 +124,22 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
           <strong>{app.name}</strong>
           <span class="muted">{[views.length ? plural(views.length, "open view") : "Not open", sessions.length ? plural(sessions.filter((x) => x.status === "running").length, "running session") : ""].filter(Boolean).join(" · ")}</span>
         </div>
-        {ctl.target.following ? <Badge kind="ok">{autoBadge}</Badge> : (
-          <button type="button" class="tb-btn sm" onClick={() => ctl.focusOn(null)} title="Follow the active app again"><Icon name="pin" size={12} />Pinned · Unpin</button>
+        {isAgent ? (
+          <button type="button" class="tb-btn sm" onClick={() => void newChat(ctl)}><FeedbackIcon state={fb("agent:new")} icon="plus" size={12} />New chat</button>
+        ) : (
+          <button type="button" class="tb-btn sm" onClick={() => void focusOnDesktop(ctl, app.id)}><FeedbackIcon state={fb(`focus:${app.id}`)} icon="popout" size={12} />Focus on desktop</button>
         )}
-        {ctl.target.following && <button type="button" class="tb-btn sm" onClick={() => ctl.focusOn(app.id)} title="Keep Remote on this app"><Icon name="pin" size={12} />Pin</button>}
-        <button type="button" class="tb-btn sm" onClick={() => void focusOnDesktop(ctl, app.id)}><FeedbackIcon state={fb(`focus:${app.id}`)} icon="popout" size={12} />Focus on Desktop</button>
-        {relay && <button type="button" class="tb-btn sm" onClick={() => void focusOnDesktop(ctl, app.id, undefined, "relay")}><FeedbackIcon state={fb(`focus:relay:${app.id}`)} icon="globe" size={12} />Open in Relay</button>}
-        {!isAgent && <button type="button" class={`tb-btn sm${askOpen ? " on" : ""}`} aria-pressed={askOpen} onClick={() => setAskOpen(!askOpen)}><Icon name="agent" size={12} />Ask Agent</button>}
+        {more.length > 0 && (
+          <IconButton icon="more" label={`More for ${app.name}`} haspopup="menu" expanded={!!menu} onClick={(e) => {
+            const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+            setMenu(menu ? null : { x: r.right - MENU_WIDTH, y: r.bottom + 4 });
+          }} />
+        )}
+        {menu && (
+          <Popover role="menu" label={`More for ${app.name}`} width={MENU_WIDTH} x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
+            {more.map((m) => <MenuItem key={m.key} icon={m.icon} onClick={() => { setMenu(null); m.onClick(); }}>{m.label}</MenuItem>)}
+          </Popover>
+        )}
       </div>
 
       {(isAgent || askOpen) && <AskBar ctl={ctl} context={isAgent ? undefined : app} />}
@@ -130,15 +159,12 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
           })}
         </ul>
       )}
-      {isAgent && <div class="row-btns"><button type="button" class="tb-btn sm" onClick={() => void newChat(ctl)}><FeedbackIcon state={fb("agent:new")} icon="plus" size={12} />New Chat</button></div>}
-
       {sessions.length > 0 && (
         <ul class="sessions" aria-label="Sessions">
           {sessions.map((x) => (
             <li key={x.id} class="sess-row">
               <Icon name={x.kind === "pty" || app.id === "dev.mini.terminal" ? "term" : "server"} size={14} />
               <span class="sess-text"><strong>{x.title}</strong><span class="muted">{x.status}{x.startedAt ? ` · started ${ago(x.startedAt)}` : ""}</span></span>
-              <Badge kind={x.status === "running" ? "ok" : "neutral"}>{x.status}</Badge>
             </li>
           ))}
         </ul>
@@ -152,7 +178,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
               <span class="rout-text"><strong>{r.label}</strong><span class="muted">{r.describe ?? r.kind}{r.lastStatus ? ` · last ${r.lastStatus}` : ""}{r.nextAt ? ` · next ${new Date(r.nextAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</span></span>
               {!r.enabled && <Badge>Off</Badge>}
               <button type="button" class="tb-btn sm" onClick={() => { ctl.haptic(); void ctl.send({ op: "run_routine", appId: r.appId, kind: r.kind, id: r.id }, `rout:${r.id}`); }}>
-                <FeedbackIcon state={fb(`rout:${r.id}`)} icon="play" size={12} />Run Now
+                <FeedbackIcon state={fb(`rout:${r.id}`)} icon="play" size={12} />Run now
               </button>
             </li>
           ))}
@@ -281,28 +307,22 @@ export function WidgetBody({ ctl, app, d }: { ctl: RemoteCtl; app: RemoteAppDesc
 export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
   const app = ctl.target.app;
   if (!app) return null;
-  const { topbar, all } = ctl.layout;
+  // The app's top-bar actions are first in the bar's scrubber, right above, so they are not repeated here.
+  const { all } = ctl.layout;
   const feeds = app.actions.filter((a) => isFeedAction(app, a));
   return (
     <div class="actions">
-      {topbar.length > 0 && (
-        <div class="chips" aria-label="Top-bar actions">
-          {topbar.map(({ topbar: t, action }) => (
-            <Chip key={t.id} lead={<FeedbackIcon state={ctl.feedback[`tb:${t.id}`]} icon={t.icon} size={13} />} onClick={() => launch(ctl, app, t.action, { ...(action ? { action } : {}), ...(t.input ? { preset: t.input } : {}), ...(t.confirm ? { confirm: t.confirm } : {}), title: t.title, key: `tb:${t.id}` })}>{t.title}</Chip>
-          ))}
-        </div>
-      )}
       <ul class="act-list">
         {all.map((a) => {
           const pinned = ctl.isPinned(app.id, a.id);
           return (
             <li key={a.id} class="act-row">
-              <button type="button" class={`star${pinned ? " on" : ""}`} aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${a.title}`} title={pinned ? "Unpin from the Touch Bar" : "Pin to the Touch Bar"} onClick={() => { ctl.haptic(); ctl.togglePin(app.id, a.id); }}>
+              <button type="button" class={`star${pinned ? " on" : ""}`} aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${a.title}`} title={pinned ? "Unpin from the bar" : "Pin to the bar"} onClick={() => { ctl.haptic(); ctl.togglePin(app.id, a.id); }}>
                 <Icon name="star" size={13} />
               </button>
-              <span class="act-text"><strong>{a.title}</strong><span class="muted">{a.description ?? a.id}</span></span>
-              {a.sideEffect !== "none" && a.sideEffect !== "local" && <Badge kind={a.sideEffect === "destructive" ? "danger" : "warn"}>{a.sideEffect}</Badge>}
-              <button type="button" class="tb-btn sm" aria-label={`Run ${a.title}`} onClick={() => launch(ctl, app, a.id, { action: a })}>
+              <span class="act-text"><strong>{a.title}</strong>{a.description && <span class="muted">{a.description}</span>}</span>
+              {a.sideEffect === "destructive" && <Badge kind="danger">Can't be undone</Badge>}
+              <button type="button" class="tb-btn sm" aria-label={`Run ${a.title}`} title={a.sideEffect === "external" ? "Reaches outside Mini" : undefined} onClick={() => launch(ctl, app, a.id, { action: a })}>
                 <FeedbackIcon state={ctl.feedback[`act:${a.id}`]} icon={isZeroInput(a) ? "play" : "edit"} size={12} />{isZeroInput(a) ? "Run" : "Run…"}
               </button>
             </li>
@@ -316,8 +336,13 @@ export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
 
 // ---------------------------------------------------------------- options
 
+/** The focused app's options, folded under "App options" until one differs from its default (then it opens by itself). */
 export function AppOptions({ ctl }: { ctl: RemoteCtl }) {
   const app = ctl.target.app;
+  const changed = !!app && app.settingsSchema.some((f) => app.settingsValues[f.key] !== undefined && app.settingsValues[f.key] !== f.default);
+  const [open, setOpen] = useState(changed);
+  // Opens when a value differs; never closed for the person.
+  useEffect(() => { if (changed) setOpen(true); }, [changed]);
   if (!app || !app.settingsSchema.length) return null;
   const set = (key: string, value: unknown) => {
     ctl.haptic();
@@ -327,9 +352,12 @@ export function AppOptions({ ctl }: { ctl: RemoteCtl }) {
     void ctl.send({ op: "update_app_settings", appId: app.id, patch: { [key]: value } }, `set:${app.id}:${key}`).then((r) => { if (!r.ok) patch(prev); });
   };
   return (
-    <ul class="options">
-      {app.settingsSchema.map((f) => <OptionRow key={f.key} ctl={ctl} f={f} value={app.settingsValues[f.key] ?? f.default} onSet={(v) => set(f.key, v)} appId={app.id} />)}
-    </ul>
+    <details class="set-disc app-options" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>App options</summary>
+      <ul class="options">
+        {app.settingsSchema.map((f) => <OptionRow key={f.key} ctl={ctl} f={f} value={app.settingsValues[f.key] ?? f.default} onSet={(v) => set(f.key, v)} appId={app.id} />)}
+      </ul>
+    </details>
   );
 }
 
@@ -367,15 +395,17 @@ function OptionRow({ ctl, f, value, onSet, appId }: { ctl: RemoteCtl; f: RemoteS
 export function Deck({ ctl }: { ctl: RemoteCtl }) {
   const app = ctl.target.app;
   const needs = ctl.snapshot.requests.length;
+  // The bar's app pill picks the app, so the deck shows only the open views, and only when there are some.
+  const hasViews = railViews(ctl).views.length > 0;
   return (
     <div class="deck">
-      {needs > 0 && <Section id="needs" title="Needs You" icon="bell" right={<Badge kind="warn">{needs}</Badge>}><NeedsList ctl={ctl} /></Section>}
-      <Section id="apps" title="Apps" icon="grid"><AppRail ctl={ctl} />
-      <LiveOutput ctl={ctl} /></Section>
+      {needs > 0 && <Section id="needs" title="Needs you" icon="bell" right={<Badge kind="warn">{needs}</Badge>}><NeedsList ctl={ctl} /></Section>}
       <Section id="focused" title={app ? app.name : "Focused app"} icon="cursor"><FocusedApp ctl={ctl} /></Section>
-      {app && <Section id="actions" title="Quick Actions" icon="zap" right={<span class="muted">Star to pin to the Touch Bar</span>}><ActionsList ctl={ctl} /></Section>}
-      {app && app.settingsSchema.length > 0 && <Section id="options" title="App Options" icon="gear"><AppOptions ctl={ctl} /></Section>}
-      <Section id="topbar" title="Top Bar & System" icon="bell"><TopbarList ctl={ctl} /></Section>
+      {app && <Section id="actions" title="Actions" icon="zap"><ActionsList ctl={ctl} /></Section>}
+      <LiveOutput ctl={ctl} />
+      {hasViews && <Section id="apps" title="Apps" icon="grid"><AppRail ctl={ctl} chips={false} /></Section>}
+      {app && app.settingsSchema.length > 0 && <section class="deck-sec"><AppOptions ctl={ctl} /></section>}
+      <Section id="topbar" title="Top bar and system" icon="bell"><TopbarList ctl={ctl} /></Section>
     </div>
   );
 }

@@ -7,7 +7,7 @@ use crate::agent_cli::{parse_patterns, UserPattern};
 use crate::agent_status::{self, Mark, Step, Tracker};
 use crate::fg_proc::{self, Foreground};
 use crate::pty_stream::{FlowClient, FlowGate, Pipe, Replay, Scrollback, FLOW_HIGH, FLOW_LOW, FLOW_STALL, FLUSH_MAX, FLUSH_WINDOW, PENDING_MAX, READ_BUF};
-use crate::roots::{expand, Roots};
+use crate::roots::{expand, no_base_folder, Roots};
 use crate::shell_integration::BootstrapDir;
 use crate::util::*;
 use base64::Engine;
@@ -751,6 +751,12 @@ impl PtyManager {
 
     pub fn owner_of(&self, id: &str) -> Option<Option<String>> {
         lock(&self.reg).sessions.get(id).map(|s| s.owner.clone())
+    }
+
+    /// Whether the caller may use session `id`: `app_id` is the calling app, `None` for the shell.
+    pub fn can_access(&self, id: &str, app_id: Option<&str>) -> MiniResult<()> {
+        let owner = self.owner_of(id).ok_or_else(|| MiniError::not_found("no such terminal session"))?;
+        owner_allows(owner.as_deref(), app_id)
     }
 
     pub fn list(&self) -> Vec<Value> {
@@ -1617,15 +1623,16 @@ fn dim(args: &Value, key: &str, default: u16) -> MiniResult<u16> {
 }
 
 fn check_owner(mgr: &PtyManager, call: &CapCall, id: &str) -> MiniResult<()> {
-    match mgr.owner_of(id) {
-        None => Err(MiniError::not_found("no such terminal session")),
-        Some(Some(owner)) => match &call.app_id {
-            Some(a) if *a != owner => {
-                Err(MiniError::forbidden("that terminal belongs to another app"))
-            }
-            _ => Ok(()),
-        },
-        Some(None) => Ok(()),
+    mgr.can_access(id, call.app_id.as_deref())
+}
+
+/// The one rule for who may use a terminal owned by `owner`: its own app, or the shell (`app_id` `None`). A session the
+/// shell started (no owner) is open to any app holding `host.pty`. Exposed so hosts that look sessions up through
+/// another backend apply the same rule as [`PtyManager::can_access`].
+pub fn owner_allows(owner: Option<&str>, app_id: Option<&str>) -> MiniResult<()> {
+    match (owner, app_id) {
+        (Some(owner), Some(app)) if app != owner => Err(MiniError::forbidden("that terminal belongs to another app")),
+        _ => Ok(()),
     }
 }
 
@@ -1637,8 +1644,7 @@ fn spawn_cwd(call: &CapCall) -> MiniResult<PathBuf> {
     let default = || {
         env.workspace_folder(ctx)
             .filter(|p| p.is_dir())
-            .or_else(home_dir)
-            .unwrap_or_else(|| PathBuf::from("/"))
+            .unwrap_or_else(home_or_root)
     };
     let dir = match (&roots, requested) {
         (Some(r), Some(c)) => {
@@ -1657,8 +1663,7 @@ fn spawn_cwd(call: &CapCall) -> MiniResult<PathBuf> {
             _ => r.first().to_path_buf(),
         },
         (None, Some(c)) => {
-            let p = expand(c, env, ctx)
-                .ok_or_else(|| MiniError::invalid("this workspace has no folder"))?;
+            let p = expand(c, env, ctx).ok_or_else(|| no_base_folder(c))?;
             if !p.is_absolute() {
                 return Err(MiniError::invalid("`cwd` must be an absolute path"));
             }
@@ -2241,5 +2246,36 @@ mod meta_tests {
         assert!(mgr.scrollback_text(&id).unwrap().contains("red"));
         assert!(!mgr.scrollback_text(&id).unwrap().contains("\x1b"));
         let _ = mgr.kill(&id);
+    }
+
+    #[tokio::test]
+    async fn only_the_owner_or_the_shell_can_access_an_owned_terminal() {
+        let mgr = PtyManager::new();
+        let spawn = |owner: Option<&str>| {
+            let opts = SpawnOptions {
+                cwd: std::env::temp_dir(),
+                shell: Some("/bin/sh".into()),
+                args: Some(vec!["-c".into(), "sleep 30".into()]),
+                cols: 80,
+                rows: 24,
+                env: vec![],
+                owner: owner.map(Into::into),
+            };
+            mgr.spawn(opts, FakeEnv::temp()).unwrap()["id"].as_str().unwrap().to_string()
+        };
+        let owned = spawn(Some("dev.term"));
+        let unowned = spawn(None);
+
+        assert!(mgr.can_access(&owned, Some("dev.term")).is_ok());
+        assert!(mgr.can_access(&owned, None).is_ok(), "the shell reaches every terminal");
+        let e = mgr.can_access(&owned, Some("dev.other")).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+        assert_eq!(e.message, "that terminal belongs to another app");
+        assert!(mgr.can_access(&unowned, Some("dev.other")).is_ok(), "a terminal the shell started is open to apps");
+        assert_eq!(mgr.can_access("pty_missing", None).unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(mgr.can_access("pty_missing", Some("dev.term")).unwrap_err().code, ErrorCode::NotFound);
+
+        let _ = mgr.kill(&owned);
+        let _ = mgr.kill(&unowned);
     }
 }

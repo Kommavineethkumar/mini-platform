@@ -84,6 +84,7 @@ describe("the pad", () => {
     await show({ v: 1, last: null });
     expect(sent.map((w) => w.kind)).toEqual(["move"]);
     expect(sent[0]).toMatchObject({ x: 0.5, y: 0.5, phone: "Your phone · Android Chrome" });
+    expect(root.querySelector(".rh-state")?.textContent).toBe("Your phone · Android Chrome · cursor on the Mac");
     key("ArrowRight"); key("ArrowRight"); key("ArrowDown", true);
     expect(sent).toHaveLength(1);
     await act(async () => { vi.advanceTimersByTime(MOVE_MS); });
@@ -125,10 +126,12 @@ describe("the pad", () => {
     await act(async () => { vi.advanceTimersByTime(MOVE_MS); });
     expect(sent.length).toBe(before);
     expect(root.textContent).toContain("Mini is locked on the Mac.");
+    expect(root.querySelector(".rh-state")?.textContent).toBe("Paused");
     expect(pad().getAttribute("aria-disabled")).toBe("true");
     await act(async () => { render(null, root); });
     sent = [];
     await show({ v: 1, last: null }, false);
+    expect(root.querySelector(".rh-state")?.textContent).toBe("Offline");
     key("Enter");
     expect(sent).toEqual([]);
   });

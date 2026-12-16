@@ -73,6 +73,8 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
   const [selectedApps,setSelectedApps] = useState<string[]>([]);
   const [custom, setCustom] = useState("");
   const [copied, setCopied] = useState(false);
+  // "More pairing options" folds the duration and the other-network (relay) choices away.
+  const [moreOpen, setMoreOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   // A layout effect, so Escape works from the moment the dialog is on screen (a passive effect runs a frame later).
@@ -101,6 +103,10 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
   }, []);
   const portals = p?.availablePortals.filter(x => (x.status === "online" || x.status === "connected") && isPortalUrl(x.url)) ?? [];
   const selectedPortal = portals.find(x => x.url === portal) ?? portals[0];
+  // Open the fold by itself (never close it) once it holds something in use: a connected portal, a changed duration
+  // or a typed portal address. A layout effect, so it never paints closed first.
+  const moreInUse = portals.length > 0 || duration !== 240 || custom.trim() !== "";
+  useLayoutEffect(() => { if (moreInUse) setMoreOpen(true); }, [moreInUse]);
 
   async function act(label: string, fn: () => Promise<PairingStatus>) {
     if (!activeDialog.current || changingPairing.current) return;
@@ -161,44 +167,49 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
             </div>
           ) : api ? (
             <div class="pair-start">
-              <label class="field">Access scope<select aria-label="Access scope" value={scope} onChange={e=>{const v=e.currentTarget.value;if(v==="full"||v==="read_only"||v==="approvals_only"||v==="selected_apps")setScope(v);}}><option value="full">Full Access</option><option value="read_only">Read Only</option><option value="approvals_only">Approvals Only</option><option value="selected_apps">Selected Apps</option></select></label>
-              <label class="field">Session duration<select aria-label="Session duration" value={duration} onChange={e=>setDuration(Number(e.currentTarget.value))}><option value={30}>30 minutes</option><option value={240}>4 hours</option><option value={720}>12 hours</option><option value={1440}>24 hours</option></select></label>
+              <label class="field">Access scope<select aria-label="Access scope" value={scope} onChange={e=>{const v=e.currentTarget.value;if(v==="full"||v==="read_only"||v==="approvals_only"||v==="selected_apps")setScope(v);}}><option value="full">Full access</option><option value="read_only">Read only</option><option value="approvals_only">Approvals only</option><option value="selected_apps">Selected apps</option></select></label>
               {scope==="selected_apps"&&<fieldset><legend>Apps this device may control</legend>{ctl.snapshot.apps.map(app=><Checkbox key={app.id} checked={selectedApps.includes(app.id)} onChange={on=>setSelectedApps(ids=>on?[...ids,app.id]:ids.filter(id=>id!==app.id))} label={app.name}/>)}</fieldset>}
-              <h3>Direct Link <span class="muted">Same network</span></h3>
-              <p class="muted">Connect your phone to the same LAN or Wi-Fi as this Mini.</p>
+              <h3>Direct Link</h3>
+              <p class="muted">Your phone and this Mini on the same Wi-Fi or network.</p>
               <Button kind="primary" size="sm" icon="link" onClick={() => void start({ mode: "direct" }, "direct")} disabled={!!busy}>{busy === "direct" ? "Starting…" : "Start Direct Link Pairing"}</Button>
-              <h3>Relay pairing <span class="muted">Another network</span></h3>
-              <p class="muted">Choose a connected portal or enter its HTTPS address. Both devices need to be able to reach it.</p>
-              {selectedPortal && (
-                <div class="copy-row">
-                  <select aria-label="Relay portal" value={selectedPortal.url} onChange={(e) => setPortal(e.currentTarget.value)}>
-                    {portals.map((x) => <option key={x.id} value={x.url}>{x.url} · {x.status}</option>)}
-                  </select>
-                  <Button size="sm" onClick={() => void start({ mode: "relay", relayUrl: selectedPortal.url }, "portal")} disabled={!!busy}>Start Relay Pairing</Button>
+              <details class="set-disc pair-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
+                <summary>More pairing options</summary>
+                <div class="pair-more-body">
+                  <label class="field">Session duration<select aria-label="Session duration" value={duration} onChange={e=>setDuration(Number(e.currentTarget.value))}><option value={30}>30 minutes</option><option value={240}>4 hours</option><option value={720}>12 hours</option><option value={1440}>24 hours</option></select></label>
+                  <h3>From another network</h3>
+                  <p class="muted">Choose a connected portal or enter its HTTPS address. Both devices need to be able to reach it.</p>
+                  {selectedPortal && (
+                    <div class="copy-row">
+                      <select aria-label="Relay portal" value={selectedPortal.url} onChange={(e) => setPortal(e.currentTarget.value)}>
+                        {portals.map((x) => <option key={x.id} value={x.url}>{new URL(x.url).host}</option>)}
+                      </select>
+                      <Button size="sm" onClick={() => void start({ mode: "relay", relayUrl: selectedPortal.url }, "portal")} disabled={!!busy}>Start Relay Pairing</Button>
+                    </div>
+                  )}
+                  <form class="copy-row" noValidate onSubmit={(e) => {
+                    e.preventDefault();
+                    const u = custom.trim();
+                    if (!isPortalUrl(u) || new URL(u).protocol !== "https:") { setError("Enter the HTTPS portal base URL, such as https://mini.example.com, without a path."); return; }
+                    void start({ mode: "relay", relayUrl: u }, "custom");
+                  }}>
+                    <input type="url" aria-label="Custom relay URL" placeholder="https://relay.example.com" value={custom} onInput={(e) => setCustom(e.currentTarget.value)} />
+                    <Button size="sm" type="submit" disabled={!!busy || !custom.trim()}>Use Relay</Button>
+                  </form>
                 </div>
-              )}
-              <form class="copy-row" noValidate onSubmit={(e) => {
-                e.preventDefault();
-                const u = custom.trim();
-                if (!isPortalUrl(u) || new URL(u).protocol !== "https:") { setError("Enter the HTTPS portal base URL, such as https://mini.example.com, without a path."); return; }
-                void start({ mode: "relay", relayUrl: u }, "custom");
-              }}>
-                <input type="url" aria-label="Custom relay URL" placeholder="https://relay.example.com" value={custom} onInput={(e) => setCustom(e.currentTarget.value)} />
-                <Button size="sm" type="submit" disabled={!!busy || !custom.trim()}>Use Relay</Button>
-              </form>
+              </details>
               {busy && <Spinner />}
             </div>
           ) : null}
 
           {api && (
             <section class="devices" aria-label="Connected mobile devices">
-              <h3>Connected Mobile Devices</h3>
+              <h3>Paired phones</h3>
               {p?.devices.length ? (
                 <ul>
                   {p.devices.map((d) => (
                     <li key={d.id} class="dev-row">
                       <Icon name="laptop" size={14} />
-                      <span class="dev-text"><strong>{d.name}</strong><span class="muted">{d.via === "relay" ? "Relay" : "Direct"} · seen {ago(d.lastSeenAt)}</span></span>
+                      <span class="dev-text"><strong>{d.name}</strong><span class="muted">{d.via === "relay" ? "Another network" : "Same network"} · seen {ago(d.lastSeenAt)}</span></span>
                       <Button size="sm" kind="danger" label={`Revoke ${d.name}`} onClick={() => void act(`revoke:${d.id}`, () => api.revoke(d.id))} disabled={!!busy}>Revoke</Button>
                     </li>
                   ))}

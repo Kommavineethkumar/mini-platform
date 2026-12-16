@@ -22,7 +22,6 @@ use mini_contract::{ErrorCode, MiniError, MiniResult};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send, sel};
-use objc2::MainThreadOnly as _;
 use objc2_foundation::{MainThreadMarker, NSError, NSString};
 use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKContentWorld, WKWebView};
 use std::cell::RefCell;

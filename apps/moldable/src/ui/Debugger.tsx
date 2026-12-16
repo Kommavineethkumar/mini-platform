@@ -1,13 +1,14 @@
 // A failed run, inline: the message, the frames it died in, the locals of the selected frame and the source with the line marked.
 import { useState } from "preact/hooks";
-import { Button, Icon } from "@mini/kit";
+import { Icon, MenuItem } from "@mini/kit";
 import type { ScriptError } from "../core/lang/errors";
 import { namedValues, type Inspect } from "./BasicViews";
+import { MenuButton } from "./MenuButton";
 import { ViewHost } from "./ViewHost";
 
-interface Props { error: ScriptError; source: string; onInspect: Inspect; onRunAgain(): void; onCopy(text: string): void }
+interface Props { error: ScriptError; source: string; onInspect: Inspect; onCopy(text: string): void }
 
-export function Debugger({ error, source, onInspect, onRunAgain, onCopy }: Props) {
+export function Debugger({ error, source, onInspect, onCopy }: Props) {
   const [at, setAt] = useState(0);
   const frame = error.frames[Math.min(at, error.frames.length - 1)];
   const summary = [`${error.name}: ${error.message} (line ${error.line})`, ...error.frames.map((f) => `  at ${f.name} (line ${f.line})`)].join("\n");
@@ -23,11 +24,16 @@ export function Debugger({ error, source, onInspect, onRunAgain, onCopy }: Props
 
   return (
     <section class="mo-debugger" aria-label="Debugger">
-      <p role="alert" class="mo-error"><Icon name="warn" size={14} /> Script stopped: {error.message}. Line {error.line}.</p>
-      <div class="mo-row-gap">
-        <Button size="sm" icon="play" onClick={onRunAgain}>Run again</Button>
-        <Button size="sm" icon="copy" onClick={() => onCopy(summary)}>Copy error</Button>
-        <Button size="sm" icon="eye" onClick={() => onInspect(error.value, error.name)}>Inspect error</Button>
+      <div class="mo-debug-head">
+        <p role="alert" class="mo-error"><Icon name="warn" size={14} /> Script stopped: {error.message}. Line {error.line}.</p>
+        <MenuButton iconOnly icon="more" label="More">
+          {(close) => (
+            <>
+              <MenuItem icon="copy" onClick={() => { close(); onCopy(summary); }}>Copy error</MenuItem>
+              <MenuItem icon="eye" onClick={() => { close(); onInspect(error.value, error.name); }}>Inspect error</MenuItem>
+            </>
+          )}
+        </MenuButton>
       </div>
       {frame && (
         <div class="mo-debug-cols">

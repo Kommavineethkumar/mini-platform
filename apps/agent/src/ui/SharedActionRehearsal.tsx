@@ -37,7 +37,8 @@ function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevis
   };
   const [statusAttempt, retryStatus] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [missing, setMissing] = useState(false);
+  const [resultCheck, setResultCheck] = useState<"checking" | "missing">();
+  const missing = resultCheck === "missing";
   const [discard, showDiscard] = useState<symbol>();
   const discardReview = useRef<symbol>();
   const setDiscard = (review?: symbol) => {
@@ -67,7 +68,7 @@ function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevis
     catch (e) {
       if (active.current) {
         if (e instanceof FixtureCheckChangedError) {
-          setPendingId(undefined); setMissing(false); setDiscard(); setReady(false);
+          setPendingId(undefined); setResultCheck(undefined); setDiscard(); setReady(false);
         }
         setError(errorText(e));
       }
@@ -84,12 +85,20 @@ function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevis
     {ready && (pendingId ? <>
       <p>Check the previous rehearsal before submitting another. Checking does not run the action again.</p>
       <Button size="sm" disabled={busy} onClick={() => void perform(async () => {
-        const saved = await api.check(pendingId);
-        if (!active.current) return;
-        if (saved) { setPendingId(undefined); setMissing(false); setDiscard(); setResult(saved); }
-        else setMissing(true);
+        setDiscard();
+        setResultCheck("checking");
+        try {
+          const saved = await api.check(pendingId);
+          if (!active.current) return;
+          if (saved) { setPendingId(undefined); setResultCheck(undefined); setResult(saved); }
+          else setResultCheck("missing");
+        } catch (e) {
+          if (active.current) setResultCheck(undefined);
+          throw e;
+        }
       })}>Check rehearsal result</Button>
-      {missing && <p role="status">No result is recorded yet. The original confirmation could still arrive.</p>}
+      {resultCheck === "checking" ? <p role="status">Checking the rehearsal result…</p>
+        : missing && <p role="status">No result is recorded yet. The original confirmation could still arrive.</p>}
       {missing && !discard && <Button size="sm" disabled={busy} onClick={() => setDiscard(Symbol())}>Dismiss local check</Button>}
       {discard && <>
         <p>This only removes the check from this device. It does not cancel the original confirmation.</p>
@@ -99,7 +108,7 @@ function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevis
           setDiscard();
           const saved = await api.dismiss(pendingId);
           if (active.current) {
-            setPendingId(undefined); setMissing(false);
+            setPendingId(undefined); setResultCheck(undefined);
             if (saved) setResult(saved);
           }
         })}>Confirm local dismissal</Button>

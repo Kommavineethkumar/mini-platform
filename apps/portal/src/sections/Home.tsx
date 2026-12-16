@@ -1,5 +1,5 @@
 import { useEffect, useRef, useMemo, useState } from "preact/hooks";
-import { Button, Card, Pill, Section, Select, Stat, Tile } from "@mini/kit";
+import { Button, Card, Pill, Section, Tile } from "@mini/kit";
 import * as api from "../portal";
 import { isForbidden, toPortalError } from "../host";
 import { Async, EmptyState, Page, Who, useResource } from "../kitx";
@@ -18,6 +18,7 @@ import { OutsideMail } from "./FederationSettings";
 import { openBoard } from "./Projects";
 import { PolicyYouCanRead, usePolicyReadSwitch } from "./PolicyRead";
 import { FloorOnHome } from "./Floor";
+import { Fold } from "../fold";
 
 type News = { id: string; at: number; who?: string; title: string; body: string; kind: string; go?: () => void };
 
@@ -49,7 +50,8 @@ export function Home() {
 }
 
 // Home, top to bottom: the greeting, "Needs you" (one list: approvals, decisions, due tasks and the inbox), "Your work",
-// "Your workspaces and projects", then the rest, each only when it has something to show.
+// "Your workspaces and projects", then "More on Home": one closed fold holding the rest (apps, shared, team skills,
+// news, the catalog and outside mail), which opens by itself when something in it failed or a workspace was chosen.
 function HomeContent({ needs }: InboxLayoutProps) {
   const s = useSession();
   const org = bare(s.org.id);
@@ -85,6 +87,16 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const currentSkills = skills.loading || skills.error ? undefined : skills.data;
   // Older Portals have no skills route; transient errors can be checked again.
   const skillReadFailed = !!skills.error && skills.error.status !== 404 && !isForbidden(skills.error);
+  const skillScope = JSON.stringify([s.account, s.me.user.id, org]);
+  const skillRetry = useRef({ scope: skillScope, pending: false });
+  if (skillRetry.current.scope !== skillScope) skillRetry.current = { scope: skillScope, pending: false };
+  const skillAttempt = skillRetry.current;
+  const retrySkills = async () => {
+    if (skillRetry.current !== skillAttempt || skillAttempt.pending || !skillReadFailed) return;
+    skillAttempt.pending = true;
+    try { await skills.reload(); } finally { skillAttempt.pending = false; }
+  };
+  const checkingSkills = skills.loading && skillAttempt.pending;
   const tasks = useResource(() => api.orgTasks(org, { assignee: "me" }), [org], false, ["tasks"]);
   const shared = useResource(() => api.snapshots(org, { limit: 5 }), [org], false, ["snapshots"]);
   // People and approvals are counted only where the role may see them: a member without a directory or an Approvals section sees neither number.
@@ -114,16 +126,20 @@ function HomeContent({ needs }: InboxLayoutProps) {
 
   const names = new Map((catalog.data ?? []).map((c) => [c.packageId, c.name]));
   const work = useMemo(() => myWork(tasks.data ?? [], s.me.user.id, today), [tasks.data, s.me.user.id, today]);
+  const checkingEmptyWork = tasks.data !== undefined && work.open === 0 && (tasks.loading || !!tasks.error);
+  const visibleWork = checkingEmptyWork ? { ...tasks, data: undefined, loadedAt: undefined } : tasks;
   // Tasks that are overdue or due this week are rows of Needs you; Your work lists what comes after them.
   const later = useMemo(() => myWork((tasks.data ?? []).filter((t) => !isNeededTask(t, s.me.user.id, today)), s.me.user.id, today).next, [tasks.data, s.me.user.id, today]);
   const role = ROLE_LABEL[s.role as keyof typeof ROLE_LABEL] ?? s.role;
+  const manages = s.role === "owner" || s.role === "admin";
   const facts = [
-    `${role} of ${s.org.name}`,
+    manages ? `You manage ${s.org.name}` : `${role} of ${s.org.name}`,
     headcount.data ? `${headcount.data} ${headcount.data === 1 ? "person" : "people"}` : "",
     `${wsList.length} ${wsList.length === 1 ? "workspace" : "workspaces"}`,
   ].filter(Boolean).join(" · ");
   const hasShared = (shared.data?.length ?? 0) > 0 || !!shared.error;
-  // With several workspaces the picker stays, so an empty one can be swapped for another; with one, an empty panel is hidden.
+  // With several workspaces the panel stays, so an empty one can be swapped for another from Your workspaces and
+  // projects; with one, an empty panel is hidden.
   const checkingWorkspaceApps = wsList.length === 1 && effective.loading && effective.data === undefined;
   const hasApps = workspaceUnavailable || checkingWorkspaceApps || (effective.data?.length ?? 0) > 0 || !!effective.error || wsList.length > 1;
   const hasCatalog = checkingCatalogRetry || (catalog.data?.length ?? 0) > 0 || !!catalog.error;
@@ -131,6 +147,8 @@ function HomeContent({ needs }: InboxLayoutProps) {
     ...(notes.data ?? []).map((r) => announcementOf(r, s.nameOf)).filter((x): x is News => !!x),
     ...memberNews(currentPolicy, currentSkills).map((n) => ({ ...n, go: n.kind === "Team skill" ? () => s.go("shared", { tab: "skills" }) : undefined })),
   ].sort((a, b) => b.at - a.at).slice(0, 3);
+  // "More on Home" opens by itself when something in it failed, or a workspace was linked or chosen (its apps are inside).
+  const moreNeedsYou = !!selected || !!effective.error || !!catalog.error || skillReadFailed || !!shared.error || !!notes.error;
 
   return (
     <Page>
@@ -144,15 +162,10 @@ function HomeContent({ needs }: InboxLayoutProps) {
         today, approvals: canApprove ? waiting.data : undefined, onApprovals: canApprove ? () => s.go("approvals") : undefined,
       })}
 
-      <Section title="Your work" sub={tasks.data ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
-        <Async res={tasks} rows={3}>
+      <Section title="Your work" sub={visibleWork.data ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
+        <Async res={visibleWork} rows={3}>
           {() => (
-            <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-              <div class="portal-stats" aria-live="polite">
-                <div class="card" style={{ padding: "var(--sp-25) var(--sp-35)" }}><Stat size={22} n={<span class="num">{work.open}</span>} label="Assigned to you" /></div>
-                <div class="card" style={{ padding: "var(--sp-25) var(--sp-35)" }}><Stat size={22} n={<span class="num" style={{ color: work.overdue ? "var(--danger-ink)" : undefined }}>{work.overdue}</span>} label="Overdue" /></div>
-                <div class="card" style={{ padding: "var(--sp-25) var(--sp-35)" }}><Stat size={22} n={<span class="num">{work.dueSoon}</span>} label="Due this week" /></div>
-              </div>
+            <div aria-live="polite">
               {work.open === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>Nothing is assigned to you. Tasks people give you on a board show up here.</div>
                 : later.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>Everything assigned to you is due this week or overdue. It is listed under Needs you.</div> : (
                 <ul class="portal-list" aria-label="Your next tasks">
@@ -186,7 +199,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
                     <span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: 13.5 }}>{w.name}</span>
                     <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{w.projects.length ? `${w.projects.length} project${w.projects.length === 1 ? "" : "s"}` : "No projects"}</span>
                   </span>
-                  <Pill kind={w.role === "admin" || !w.role ? "progress" : "neutral"}>{w.role === "admin" ? "Workspace admin" : w.role ? "Member" : "Org admin"}</Pill>
+                  {w.role === "admin" && <Pill kind="progress">Workspace admin</Pill>}
                 </button>
                 {w.projects.length > 0 && (
                   <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap", paddingLeft: 46 }}>
@@ -201,96 +214,99 @@ function HomeContent({ needs }: InboxLayoutProps) {
       <FloorOnHome />
 
       <AccessNotices />
-      {news.length > 0 && (
-        <ul class="portal-list gap" aria-label="News from your organisation">
-          {news.map((n) => (
-            <li key={n.id}>
-              <Card style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-start" }}>
-                <Who name={n.who ?? "Your organisation"} size={30} />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}><b style={{ fontSize: 13.5 }}>{n.title}</b><Pill kind="progress">{n.kind}</Pill></div>
-                  {n.body && <div style={{ fontSize: "var(--fs-body)", marginTop: 3 }}>{n.body}</div>}
-                  <div class="muted" style={{ fontSize: 11.5, marginTop: "var(--sp-1)" }}>{n.who ? `${n.who} · ` : ""}{ago(n.at)}</div>
-                </div>
-                {n.go && <Button size="sm" onClick={n.go} aria-label={`Read: ${n.title}`}>Read</Button>}
-              </Card>
-            </li>
-          ))}
-        </ul>
-      )}
       {readable && <PolicyYouCanRead policies={currentPolicy?.policies} orgName={s.org.name} failed={!!policy.error} loading={policy.loading} onRetry={() => void policy.reload()} />}
 
-      {(hasShared || hasApps) && (
-        <div class={hasShared && hasApps ? "portal-home-columns" : undefined}>
-          {hasShared && (
-            <Section title="Shared with you" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared")}>See all</Button>}>
-              <Async res={shared} rows={2}>
-                {(items) => (
-                  <ul class="portal-list" aria-label="Recently shared">
-                    {items.map((m) => (
-                      <li key={m.id} class="portal-row">
-                        <button type="button" class="portal-rowbtn" onClick={() => s.go("shared", { tab: "snapshots", snapshot: m.id })}>
-                          <Tile icon={snapshotIcon(m.kind)} size={26} />
-                          <span style={{ flex: 1, minWidth: 0 }}>
-                            <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{m.title}</span>
-                            <span class="muted ell" style={{ display: "block", fontSize: 11.5 }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {snapshotWhere(m, s.org)} · {ago(m.createdAt)}</span>
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Async>
-            </Section>
-          )}
-
-          {hasApps && (
-            <Section title="Apps for your workspace" right={!workspaceUnavailable && wsList.length > 1 ? <Select label="" width={170} value={wsId} options={wsList.map((w) => ({ value: bare(w.id), label: w.name }))} onChange={setWsId} /> : undefined}>
-              {workspaceUnavailable ? <p class="muted" role="status">The selected workspace isn't in your current list. Choose a workspace from Your workspaces and projects to check its apps.</p>
-                : checkingWorkspaceApps ? <p class="muted" role="status">Checking workspace apps…</p> : <Async res={effective} rows={3} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No apps are set for {ws?.name ?? "this workspace"}. Choose another workspace to see its apps.</div>}>
-                {(items) => (
-                  <div style={{ display: "flex", flexDirection: "column" }}>
-                    {[...items].sort((a, b) => Number(b.required) - Number(a.required)).map((i) => (
-                      <div key={i.packageId} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "9px 0", borderTop: "1px solid var(--hair)" }}>
-                        <Tile icon="box" size={26} />
-                        <span class="ell" style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-body)" }}>{i.name ?? names.get(i.packageId) ?? i.packageId}</span>
-                        <Pill kind={i.required ? "progress" : "neutral"}>{i.required ? "Required" : "Suggested"}</Pill>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </Async>}
-            </Section>
-          )}
-        </div>
-      )}
-
-      {skillReadFailed && <Section title="Team skills" right={<Button size="sm" disabled={skills.loading} onClick={() => void skills.reload()}>Retry team skills</Button>}>
-        <p class="muted" role="status">Mini couldn’t check team skills.</p>
-      </Section>}
-      {!!currentSkills?.length && (
-        <Section title="Team skills" sub={`${currentSkills.length}`} right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "skills" })}>See all</Button>}>
-          <div class="muted" style={{ fontSize: 12.5 }}>Your agents follow these instructions from your organisation: {currentSkills.slice(0, 4).map((k) => k.name).join(", ")}{currentSkills.length > 4 ? ` and ${currentSkills.length - 4} more` : ""}.</div>
-        </Section>
-      )}
-
-      {hasCatalog && (
-        <Section title="Recently added to the catalog" sub={ws ? scopeLabel(s, "workspace", ws.id).replace("Workspace · ", "") : undefined}>
-          {checkingCatalogRetry ? <p class="muted" role="status">Checking the catalog…</p> : <Async res={{ ...catalog, reload: retryCatalog }} rows={2}>
-            {(items) => (
-              <div class="portal-cards">
-                {[...items].sort((a, b) => (b.approvedAt ?? 0) - (a.approvedAt ?? 0)).slice(0, 6).map((c) => (
-                  <Card key={c.packageId} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-3)", minWidth: 0 }}>
-                    <Tile icon="box" size={28} />
-                    <div style={{ lineHeight: 1.25, minWidth: 0 }}><div class="ell" style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.name}</div><div class="muted" style={{ fontSize: 11.5 }}>v{c.version}{c.approvedAt ? ` · ${ago(c.approvedAt)}` : ""}</div></div>
-                  </Card>
-                ))}
-              </div>
+      <Fold id="home-more" title="More on Home" sub="Apps, shared items, team skills, news, the catalog and outside mail" autoOpen={moreNeedsYou}>
+        {(hasShared || hasApps) && (
+          <div class={hasShared && hasApps ? "portal-home-columns" : undefined}>
+            {hasShared && (
+              <Section title="Shared with you" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared")}>See all</Button>}>
+                <Async res={shared} rows={2}>
+                  {(items) => (
+                    <ul class="portal-list" aria-label="Recently shared">
+                      {items.map((m) => (
+                        <li key={m.id} class="portal-row">
+                          <button type="button" class="portal-rowbtn" onClick={() => s.go("shared", { tab: "snapshots", snapshot: m.id })}>
+                            <Tile icon={snapshotIcon(m.kind)} size={26} />
+                            <span style={{ flex: 1, minWidth: 0 }}>
+                              <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{m.title}</span>
+                              <span class="muted ell" style={{ display: "block", fontSize: 11.5 }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {snapshotWhere(m, s.org)} · {ago(m.createdAt)}</span>
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Async>
+              </Section>
             )}
-          </Async>}
-        </Section>
-      )}
-      <OutsideMail />
+
+            {hasApps && (
+              <Section title="Apps for your workspace" sub={!workspaceUnavailable && wsList.length > 1 ? ws?.name : undefined}>
+                {workspaceUnavailable ? <p class="muted" role="status">The selected workspace isn't in your current list. Choose a workspace from Your workspaces and projects to check its apps.</p>
+                  : checkingWorkspaceApps ? <p class="muted" role="status">Checking workspace apps…</p> : <Async res={effective} rows={3} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No apps are set for {ws?.name ?? "this workspace"}. Choose another workspace to see its apps.</div>}>
+                  {(items) => (
+                    <div style={{ display: "flex", flexDirection: "column" }}>
+                      {[...items].sort((a, b) => Number(b.required) - Number(a.required)).map((i) => (
+                        <div key={i.packageId} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "9px 0", borderTop: "1px solid var(--hair)" }}>
+                          <Tile icon="box" size={26} />
+                          <span class="ell" style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-body)" }}>{i.name ?? names.get(i.packageId) ?? i.packageId}</span>
+                          <Pill kind={i.required ? "progress" : "neutral"}>{i.required ? "Required" : "Suggested"}</Pill>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </Async>}
+              </Section>
+            )}
+          </div>
+        )}
+
+        {(skillReadFailed || checkingSkills) && <Section title="Team skills"
+          right={<Button size="sm" disabled={checkingSkills} onClick={() => void retrySkills()}>Retry team skills</Button>}>
+          <p class="muted" role="status">{checkingSkills ? "Checking team skills…" : "Mini couldn’t check team skills."}</p>
+        </Section>}
+        {!!currentSkills?.length && (
+          <Section title="Team skills" sub={`${currentSkills.length}`} right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "skills" })}>See all</Button>}>
+            <div class="muted" style={{ fontSize: 12.5 }}>Your agents follow these instructions from your organisation: {currentSkills.slice(0, 4).map((k) => k.name).join(", ")}{currentSkills.length > 4 ? ` and ${currentSkills.length - 4} more` : ""}.</div>
+          </Section>
+        )}
+
+        {hasCatalog && (
+          <Section title="Recently added to the catalog" sub={ws ? scopeLabel(s, "workspace", ws.id).replace("Workspace · ", "") : undefined}>
+            {checkingCatalogRetry ? <p class="muted" role="status">Checking the catalog…</p> : <Async res={{ ...catalog, reload: retryCatalog }} rows={2}>
+              {(items) => (
+                <div class="portal-cards">
+                  {[...items].sort((a, b) => (b.approvedAt ?? 0) - (a.approvedAt ?? 0)).slice(0, 6).map((c) => (
+                    <Card key={c.packageId} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-3)", minWidth: 0 }}>
+                      <Tile icon="box" size={28} />
+                      <div style={{ lineHeight: 1.25, minWidth: 0 }}><div class="ell" style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.name}</div><div class="muted" style={{ fontSize: 11.5 }}>v{c.version}{c.approvedAt ? ` · ${ago(c.approvedAt)}` : ""}</div></div>
+                    </Card>
+                  ))}
+                </div>
+              )}
+            </Async>}
+          </Section>
+        )}
+        {news.length > 0 && (
+          <ul class="portal-list gap" aria-label="News from your organisation">
+            {news.map((n) => (
+              <li key={n.id}>
+                <Card style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-start" }}>
+                  <Who name={n.who ?? "Your organisation"} size={30} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}><b style={{ fontSize: 13.5 }}>{n.title}</b><Pill kind="progress">{n.kind}</Pill></div>
+                    {n.body && <div style={{ fontSize: "var(--fs-body)", marginTop: 3 }}>{n.body}</div>}
+                    <div class="muted" style={{ fontSize: 11.5, marginTop: "var(--sp-1)" }}>{n.who ? `${n.who} · ` : ""}{ago(n.at)}</div>
+                  </div>
+                  {n.go && <Button size="sm" onClick={n.go} label={`Read: ${n.title}`}>Read</Button>}
+                </Card>
+              </li>
+            ))}
+          </ul>
+        )}
+        <OutsideMail />
+      </Fold>
     </Page>
   );
 }

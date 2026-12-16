@@ -30,10 +30,12 @@ const validDraft = (value: SavedDraft) => value.v === 1 && typeof value.id === "
   value.picked.every(p => p && typeof p.name === "string" && addressParts(p.address)?.kind === "user");
 type DraftStorage = { kv: Kv; workspace: string; key: string };
 
-export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible = true }: {
+export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible = true, closeRequest }: {
   chat: CanvasChat; peers: readonly Peer[]; onClose: () => void; draftStorage?: DraftStorage;
   /** Presentation and History leave Chat mounted but keep its messages out of view. */
   readingVisible?: boolean;
+  /** Toolbar dismissal goes through the same draft review as the header. */
+  closeRequest?: { current?: (() => void) | undefined };
 }) {
   const [draft, setDraft] = useState("");
   const [picked, setPicked] = useState<Person[]>([]);
@@ -57,6 +59,10 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
     paintQuery(next);
     setActive(null);
   };
+  const heading = useRef<HTMLSpanElement>(null);
+  const retryHistory = chat.retryHistory;
+  const currentHistoryRetry = useRef(retryHistory);
+  currentHistoryRetry.current = retryHistory;
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const list = useRef<HTMLOListElement>(null);
@@ -152,16 +158,23 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
     return () => { activeCloseReview.current = undefined; };
   }, [chat.identity, kv, workspace, key]);
   useLayoutEffect(() => {
+    if (!input.current) composing.current = false;
     if (closeReview && currentDraft.current !== closeReview.draft) retireCloseReview();
   });
   const requestClose = () => {
-    if (closed.current || writing.current || !live.current) return;
+    // Composition can start before the first input event. Do not treat that editor as clean.
+    if (closed.current || writing.current || !live.current || (composing.current && input.current)) return;
     const current = currentDraft.current;
     if (!loaded || !current.text.trim() || (availableDraft && matchesDraft(availableDraft, current))) { close(); return; }
     const review = { draft: current };
     activeCloseReview.current = review;
     showCloseReview(review);
   };
+  useLayoutEffect(() => {
+    if (!closeRequest) return;
+    closeRequest.current = requestClose;
+    return () => { if (closeRequest.current === requestClose) closeRequest.current = undefined; };
+  });
   const dismissRefusal = async (clientId: string) => {
     if (closed.current || dismissal.current || writing.current || !loaded || !live.current) return;
     dismissal.current = true;
@@ -178,11 +191,14 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
   };
   const editable = loaded && !busy;
   const useSavedDraft = () => {
-    if (closed.current || !live.current || !editable || writing.current || !chat.canWrite || !availableDraft || currentDraft.current.text.length) return;
+    const field = input.current;
+    // The browser may already hold an unfinished composition before the first input event reaches us.
+    if (closed.current || !live.current || !editable || writing.current || !chat.canWrite || !availableDraft ||
+        !field?.isConnected || composing.current || field.value.length || currentDraft.current.text.length) return;
     editDraft(availableDraft.text, availableDraft.picked);
     setQuery(null);
     setRestored(true);
-    input.current?.focus();
+    field.focus();
   };
 
   // People to mention: whoever is on the canvas now, and everyone in its chat.
@@ -336,7 +352,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
         e.preventDefault();
         const next = index < 0 ? (e.key === "ArrowDown" ? 0 : choices.length - 1)
           : (index + (e.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length;
-        setActive(choices[next]!.address);
+        const nextChoice = choices[next];
+        if (nextChoice) setActive(nextChoice.address);
         return;
       }
       if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); if (index >= 0) pick(choices[index]!, reviewed); return; }
@@ -350,7 +367,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
   return (
     <aside class="chat" aria-label="Chat" data-mini-region="chat" data-mini-region-label="Chat">
       <header class="chat-head" data-mini-region="chat/header" data-mini-region-label="Chat header">
-        <span class="chat-title">Chat</span>
+        <span ref={heading} class="chat-title" role="heading" aria-level={2} tabIndex={-1}>Chat</span>
         <IconButton icon="x" label="Close chat" onClick={requestClose} disabled={busy} />
       </header>
       {closeReview && <Dialog alert title="Close without keeping your message?"
@@ -358,7 +375,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
         footer={<>
           <Button onClick={() => { if (activeCloseReview.current === closeReview) retireCloseReview(); }}>Keep chat open</Button>
           <Button kind="danger" onClick={() => {
-            if (activeCloseReview.current !== closeReview || currentDraft.current !== closeReview.draft || !live.current || writing.current) return;
+            if (activeCloseReview.current !== closeReview || currentDraft.current !== closeReview.draft ||
+                !live.current || writing.current || composing.current) return;
             retireCloseReview();
             close();
           }}>Discard message and close</Button>
@@ -366,8 +384,11 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
         <p>Closing will discard the text in this message box. Nothing will be sent.</p>
       </Dialog>}
       <ErrorNote error={chat.error} />
-      {chat.retryHistory && <Button type="button" size="sm" onClick={() => {
-        if (!closed.current) chat.retryHistory?.();
+      {retryHistory && <Button type="button" size="sm" onClick={event => {
+        const source = event.currentTarget as HTMLButtonElement | null, title = heading.current;
+        if (closed.current || !live.current || currentHistoryRetry.current !== retryHistory || !source?.isConnected) return;
+        if (title?.isConnected && title.ownerDocument.activeElement === source) title.focus({ preventScroll: true });
+        retryHistory();
       }}>Retry reading chat</Button>}
       {problem && <p role="alert" class="chat-note">{problem}</p>}
       {readFailure && <div class="chat-note">
@@ -379,8 +400,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
         }}>Retry reading draft</Button>
       </div>}
       {held && !chat.refusals.some(row => row.clientId === held.attemptId) && <div class="chat-note" style={{ flexDirection: "column", alignItems: "stretch" }}>
-        <p>{deliveryConfirmed ? "Portal confirmed delivery. Retry to clear the saved copy on this device without sending again."
-          : "This send is not confirmed. Copy your text or check Portal without sending again."}</p>
+        <p>{deliveryConfirmed ? "Delivered. Retry to clear the saved copy on this device without sending again."
+          : "This send is not confirmed. Copy your text, or check again without sending."}</p>
         <textarea class="inp" aria-label={deliveryConfirmed ? "Confirmed chat send" : "Unconfirmed chat send"} rows={2} readOnly value={held.submitted.text} />
         <Button type="button" size="sm" disabled={!editable || (!deliveryConfirmed && chat.status !== "ready")}
           onClick={() => void checkSend()}>{deliveryConfirmed ? "Retry cleanup" : "Check send"}</Button>
@@ -413,7 +434,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
       )}
       {chat.status === "ready" && chat.refusals.length > 0 && <section aria-label="Refused messages on this device">
         {chat.refusals.map(row => <div class="chat-note" key={row.clientId} style={{ flexDirection: "column", alignItems: "stretch" }}>
-          <p>Not sent. Portal refused this message because the chat was read-only. Only you can copy this text on this device.</p>
+          <p>Not sent: this chat is read-only. Only you can copy this text on this device.</p>
           <textarea class="inp" aria-label="Refused message text" rows={2} readOnly
             value={segments(row.body).map(s => "mention" in s ? `@${chat.names[s.mention] ?? s.mention}` : s.text).join("")} />
           <Button type="button" size="sm" disabled={dismissing || !editable} onClick={() => void dismissRefusal(row.clientId)}>Dismiss refused message</Button>
@@ -431,8 +452,21 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
             <textarea ref={input} class="inp" rows={2} aria-label="Message" placeholder="Message, @ to mention" value={draft} disabled={!editable}
               role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls="chat-people"
               aria-activedescendant={active >= 0 ? `chat-person-${active}` : undefined}
-              onCompositionStart={() => { composing.current = true; }}
-              onCompositionEnd={() => { composing.current = false; }}
+              onCompositionStart={() => {
+                composing.current = true;
+                if (activeCloseReview.current) retireCloseReview();
+              }}
+              onCompositionEnd={(e) => {
+                const field = e.currentTarget;
+                if (closed.current || field !== input.current) return;
+                // A close click can beat the trailing input event. Stage the finished field first.
+                if (field.value !== currentDraft.current.text) {
+                  editDraft(field.value);
+                  setRestored(false);
+                  setQuery(null);
+                }
+                composing.current = false;
+              }}
               onInput={(e) => typed(e.currentTarget)} onKeyDown={onKey}
               onClick={(e) => dismissMovedQuery(e.currentTarget)}
               onKeyUp={(e) => { if (!e.isComposing && e.keyCode !== 229) dismissMovedQuery(e.currentTarget); }}
@@ -447,9 +481,17 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
             <Button type="submit" kind="primary" size="sm" disabled={!editable || !!held || !draft.trim()}>Send</Button>
-            {draftStorage && <Button type="button" size="sm" disabled={!editable || !draft.trim()} onClick={() => void saveDraft()}>Save draft on this device</Button>}
-            {availableDraft && <Button type="button" size="sm" disabled={!editable} onClick={() => void discardDraft()}>Discard saved draft</Button>}
           </div>
+          {/* Send stands alone; keeping a draft on this device waits here, open by itself when there is a draft or a problem. */}
+          {(draftStorage || availableDraft) && (
+            <details class="set-disc chat-draft-opts" open={!!availableDraft || !!problem}>
+              <summary>Draft options</summary>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
+                {draftStorage && <Button type="button" size="sm" disabled={!editable || !draft.trim()} onClick={() => void saveDraft()}>Save draft on this device</Button>}
+                {availableDraft && <Button type="button" size="sm" disabled={!editable} onClick={() => void discardDraft()}>Discard saved draft</Button>}
+              </div>
+            </details>
+          )}
         </form>
       ) : <>
         <p class="chat-note">You can read this chat but not write in it.</p>

@@ -14,6 +14,7 @@ export interface PresentModeProps {
   skipped: ReadonlySet<ShapeId>;
   /** Set whether to skip this frame: a change to the board. Absent when this person cannot edit it. */
   onSkip?: ((id: ShapeId, skip: boolean) => void) | undefined;
+  skipPending?: { has(id: ShapeId): boolean };
   name: (id: ShapeId) => string;
   /** Where to begin, when that frame is in the deck. */
   from?: ShapeId | null;
@@ -36,7 +37,7 @@ const canFullscreen = (el: HTMLElement | null): el is HTMLElement => {
   return !!el && !!doc && doc.fullscreenEnabled === true && typeof el.requestFullscreen === "function";
 };
 
-export function PresentMode({ order, skipped, onSkip, name, from = null, follow, onSlide, onExit }: PresentModeProps) {
+export function PresentMode({ order, skipped, onSkip, skipPending, name, from = null, follow, onSlide, onExit }: PresentModeProps) {
   // The presenter's own, and written nowhere: where the show stands.
   const [state, setState] = useState<PresentState>(() => ({ slide: from, index: 0 }));
   const [deckOpen, setDeckOpen] = useState(false);
@@ -45,10 +46,17 @@ export function PresentMode({ order, skipped, onSkip, name, from = null, follow,
   const deck = useRef<HTMLUListElement>(null);
   const beforeDeck = deck.current;
   const active = beforeDeck?.ownerDocument.activeElement;
-  const focusedSlide = active instanceof HTMLInputElement && beforeDeck?.contains(active) ? active.dataset.slide : undefined;
-  const removingFocus = deckOpen && !follow && focusedSlide !== undefined && !order.some(id => id === focusedSlide);
+  const focusedBox = active instanceof HTMLInputElement && beforeDeck?.contains(active) ? active : undefined;
+  const focusedSlide = focusedBox?.dataset.slide;
+  const currentSlide = order.find(id => id === focusedSlide);
+  const removingFocus = focusedSlide !== undefined && currentSlide === undefined;
+  const disablingFocus = currentSlide !== undefined && !focusedBox?.disabled && skipPending?.has(currentSlide);
   useLayoutEffect(() => {
-    if (!removingFocus || !beforeDeck || beforeDeck !== deck.current || active?.isConnected) return;
+    if (!deckOpen || follow || !beforeDeck || beforeDeck !== deck.current) return;
+    // A shared skip keeps its row but temporarily removes it from keyboard navigation.
+    const retired = (removingFocus && !focusedBox?.isConnected) ||
+      (disablingFocus && focusedBox?.disabled && beforeDeck.contains(focusedBox));
+    if (!retired) return;
     const doc = beforeDeck.ownerDocument;
     if (doc.activeElement === doc.body || doc.activeElement === active) {
       root.current?.querySelector<HTMLButtonElement>('button[aria-label="Slides"]')?.focus({ preventScroll: true });
@@ -131,21 +139,22 @@ export function PresentMode({ order, skipped, onSkip, name, from = null, follow,
 
   // The follower holds the viewport even when the presenter has no slide. That frame is not the current slide.
   const noSlide = follow?.state.slide === null;
-  const count = follow && (follow.offline || noSlide || here.slide === null || !slides.includes(here.slide)) ? "" : slideCount(slides, here);
+  const waiting = follow?.state.slide != null && here.slide !== follow.state.slide;
+  const count = follow && (follow.offline || noSlide || waiting || here.slide === null || !slides.includes(here.slide)) ? "" : slideCount(slides, here);
   const title = !noSlide && here.slide ? name(here.slide) : "";
   const empty = follow
     ? (follow.state.slide === null ? `${follow.name} has no slide to show.` : `Waiting for the frame ${follow.name} is showing to arrive on this board.`)
     : order.length ? "Every frame is skipped. Turn one back on to show it." : "This board has no top-level frames to present.";
-  const waiting = follow?.state.slide != null && here.slide !== follow.state.slide;
+  const waitingNote = waiting ? (title ? `${empty} Still showing ${title}.` : empty) : null;
   const offlineNote = follow?.offline ? title ? `Offline. Still showing ${title}.` : `Offline. Waiting to reconnect to ${follow.name}’s presentation.` : null;
-  const said = offlineNote ?? (noSlide ? empty : waiting && title ? `${empty} Still showing ${title}.`
+  const said = offlineNote ?? waitingNote ?? (noSlide ? empty
     : here.slide ? [count && `Slide ${count}`, title].filter(Boolean).join(": ") : follow ? empty : count);
   return (
     <section ref={root} class="canvas-present" aria-label="Presentation" tabIndex={-1} data-mini-region="presentation" data-mini-region-label="Presentation" data-following={follow ? "" : undefined}>
       {/* The layer over the stage: a press goes on, and nothing reaches the tools. Out of the tab order and hidden from
           assistive technology, which have the Next button below; the press leaves focus where it was. */}
       <button type="button" class="canvas-present-stage" tabIndex={-1} aria-hidden="true" onMouseDown={(e) => e.preventDefault()} onClick={() => go(1)} />
-      {(offlineNote || noSlide || here.slide === null || waiting) && <p class="canvas-present-empty">{offlineNote ?? empty}</p>}
+      {(offlineNote || noSlide || here.slide === null || waiting) && <p class="canvas-present-empty">{offlineNote ?? waitingNote ?? empty}</p>}
       {follow ? (
         <div class="canvas-present-bar" role="toolbar" aria-label="Presentation controls">
           <span class="canvas-present-title">Following {follow.name}</span>
@@ -162,10 +171,11 @@ export function PresentMode({ order, skipped, onSkip, name, from = null, follow,
             return (
               <li key={id} data-current={id === here.slide ? "" : undefined}>
                 <label>
-                  <input type="checkbox" data-slide={id} checked={on} disabled={!onSkip} aria-label={`Show ${name(id)}`} aria-describedby={onSkip ? undefined : "canvas-present-fixed"} onChange={(e) => onSkip?.(id, !e.currentTarget.checked)} />
+                  <input type="checkbox" data-slide={id} checked={on} disabled={!onSkip || skipPending?.has(id)} aria-label={`Show ${name(id)}`} aria-describedby={onSkip ? undefined : "canvas-present-fixed"} onChange={(e) => onSkip?.(id, !e.currentTarget.checked)} />
                   <span>{name(id)}</span>
                 </label>
-                {!on && <span class="canvas-present-skipped">Skipped</span>}
+                {skipPending?.has(id) ? <span class="canvas-present-skipped" role="status">Waiting for Canvas to confirm</span>
+                  : !on && <span class="canvas-present-skipped">Skipped</span>}
               </li>
             );
           })}

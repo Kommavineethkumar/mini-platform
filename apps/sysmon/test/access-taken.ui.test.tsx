@@ -15,6 +15,15 @@ afterEach(() => render(null, host));
 
 const qa = (s: string) => [...host.querySelectorAll(s)] as HTMLElement[];
 const button = (text: string) => qa("button").find((b) => b.textContent?.includes(text));
+// The header's More menu renders in a portal on document.body; pressing More again closes it.
+const more = () => act(() => { (host.querySelector('button[aria-label="More"]') as HTMLElement).click(); });
+const rows = () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].map((b) => b.textContent ?? "");
+const row = (t: string) => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((b) => b.textContent?.includes(t)) ?? null;
+const pick = (t: string): HTMLElement => {
+  const r = row(t);
+  if (!r) throw new Error(`no More row "${t}"`);
+  return r;
+};
 const taken = () => host.querySelector<HTMLElement>("[data-access-taken]");
 const refused = () => Object.assign(new Error("not granted"), { code: "capability_not_granted" });
 const flush = () => act(async () => { await settle(); });
@@ -32,7 +41,10 @@ async function mount(mode: "diagnostics" | "compact", answers: MetricsSnapshot[]
 describe("Diagnostics when Mini's resource use is taken back", () => {
   it("shows one banner with Open in Library, keeps the numbers and offers nothing that would ask", async () => {
     const { live, f, openLibrary } = await mount("diagnostics");
-    expect(button("Measure again")).toBeTruthy();
+    await more();
+    expect(row("Measure disk again")).toBeTruthy();
+    expect(row("Open cache folder")).toBeTruthy();
+    await more();
     expect(button("Clear cache")).toBeTruthy();
     await act(() => { live.access({ lost: [METRICS_CAP], back: [] }); });
     const banner = taken();
@@ -43,9 +55,10 @@ describe("Diagnostics when Mini's resource use is taken back", () => {
     expect(qa("[data-access-taken]")).toHaveLength(1);
     expect(host.textContent).toContain("12%");
     expect(host.textContent).toContain("(stopped: not allowed)");
-    expect(button("Measure again")).toBeUndefined();
     expect(button("Clear cache")).toBeUndefined();
-    expect(button("Open folder")).toBeUndefined();
+    await more();
+    expect(rows()).toEqual(["Refresh", "Show charts as tables"]);
+    await more();
     expect(f.pending()).toHaveLength(0);
     const open = button("Open in Library");
     expect(open).toBeTruthy();
@@ -60,7 +73,9 @@ describe("Diagnostics when Mini's resource use is taken back", () => {
     await flush();
     expect(taken()).toBeNull();
     expect(host.textContent).toContain("40%");
-    expect(button("Measure again")).toBeTruthy();
+    await more();
+    expect(row("Measure disk again")).toBeTruthy();
+    await more();
   });
 
   it("says it is not allowed, with no raw error, when the host refuses from the first look", async () => {
@@ -78,16 +93,19 @@ describe("Diagnostics when Mini's resource use is taken back", () => {
     let allow = false;
     const { live } = await mount("diagnostics", (n) => (n === 0 ? snapshot({ t: 1000 }) : allow ? snapshot({ t: 9000 }) : refused()));
     await act(() => { live.access({ lost: [METRICS_CAP], back: [] }); });
-    await act(async () => { button("Refresh")?.click(); await settle(); });
+    await more();
+    await act(async () => { pick("Refresh").click(); await settle(); });
     expect(taken()?.textContent).toContain("still not allowed");
     allow = true;
-    await act(async () => { button("Refresh")?.click(); await settle(); });
+    await more();
+    await act(async () => { pick("Refresh").click(); await settle(); });
     expect(taken()).toBeNull();
   });
 
   it("a cache action the host refuses stops the feed with the banner, not the raw words", async () => {
     const { live, actions } = await mount("diagnostics", undefined, { openCacheFolder: vi.fn(async () => { throw refused(); }) });
-    await act(async () => { button("Open folder")?.click(); await settle(); });
+    await more();
+    await act(async () => { pick("Open cache folder").click(); await settle(); });
     expect(actions.openCacheFolder).toHaveBeenCalledOnce();
     expect(live.taken).toBe("refusal");
     expect(taken()).toBeTruthy();

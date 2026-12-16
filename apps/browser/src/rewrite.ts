@@ -14,6 +14,7 @@ export interface RewriteState {
   ask: RewriteAsk;
   status: "asking" | "working" | "ready";
   rewrite?: Rewrite;
+  preparationFailed?: boolean;
   /** Dropped passages the person put back (`DroppedPassage.id`). */
   restored: string[];
   /** Which run is current, so a late answer for an older ask is ignored. */
@@ -53,7 +54,7 @@ export const showOriginal = (tabId: string) => patch(tabId, { front: false });
 export const showRewrite = (tabId: string) => patch(tabId, { front: true });
 export const setAsk = (tabId: string, ask: RewriteAsk) => patch(tabId, { ask });
 /** Ask again: back to the form, keeping what was asked. */
-export const askAgain = (tabId: string) => patch(tabId, { status: "asking", run: ++runSequence });
+export const askAgain = (tabId: string) => patch(tabId, { status: "asking", run: ++runSequence, preparationFailed: undefined });
 
 /** Forget the tab's rewrite (closed, or the tab left Reader or the page). */
 export function closeRewrite(tabId: string): void {
@@ -79,21 +80,28 @@ export async function runRewrite(tabId: string, blocks: readonly Block[], conden
   if (!cur || !allowed(tabId, isPrivate)) return;
   const run = ++runSequence;
   const ask: RewriteAsk = modelMissing.value ? { ...cur.ask, local: true } : cur.ask;
-  patch(tabId, { status: "working", run, restored: [], rewrite: undefined });
+  patch(tabId, { status: "working", run, restored: [], rewrite: undefined, preparationFailed: undefined });
   const currentRun = () => {
     const now = rewrites.peek()[tabId];
     return now?.run === run && now.article === cur.article;
   };
   // Loading the rewrite code can yield while the user closes the review or switches it off.
-  const { makeRewrite } = await import("./core/rewrite");
-  if (!currentRun()) return;
-  if (!allowed(tabId, isPrivate)) { closeRewrite(tabId); return; }
-  const { rewrite, modelFailed } = await makeRewrite(blocks, ask, condenser);
-  if (!currentRun()) return;
-  // The tab may have gone private, or the setting been turned off, while the model was answering: then nothing is shown.
-  if (!allowed(tabId, isPrivate)) { closeRewrite(tabId); return; }
-  if (modelFailed) modelMissing.value = modelFailed;
-  patch(tabId, { status: "ready", rewrite });
+  try {
+    const { makeRewrite } = await import("./core/rewrite");
+    if (!currentRun()) return;
+    if (!allowed(tabId, isPrivate)) { closeRewrite(tabId); return; }
+    const { rewrite, modelFailed } = await makeRewrite(blocks, ask, condenser);
+    if (!currentRun()) return;
+    // The tab may have gone private, or the setting been turned off, while the model was answering: then nothing is shown.
+    if (!allowed(tabId, isPrivate)) { closeRewrite(tabId); return; }
+    if (modelFailed) modelMissing.value = modelFailed;
+    patch(tabId, { status: "ready", rewrite });
+  } catch {
+    if (!currentRun()) return;
+    if (!allowed(tabId, isPrivate)) { closeRewrite(tabId); return; }
+    // Normal model refusal is handled inside makeRewrite. An unexpected preparation error leaves the person's ask intact.
+    patch(tabId, { status: "asking", preparationFailed: true });
+  }
 }
 
 /** Test hook. */

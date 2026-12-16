@@ -213,7 +213,7 @@ function RevisionPicker({ account, order, label, value, change }: {
 function ComparisonView({ account, left, right }: { account: string; left: RecommendationRef; right: RecommendationRef }) {
   const key = JSON.stringify([left.order.id, left.revision, right.order.id, right.revision]);
   const { result, reload } = useScopedRead(account, key, () => compareRecommendations(account, left, right),
-    "Comparison unavailable. You may no longer review both reports, or this Portal may not support comparisons.");
+    "Comparison unavailable. You may no longer review both reports, or this Portal may not support comparisons.", true);
   if (!result) return <p role="status">Loading comparison…</p>;
   if (result.error) return <p role="alert">{result.error} <Button size="sm" onClick={reload}>Retry comparison</Button></p>;
   const comparison = result.data;
@@ -312,7 +312,7 @@ function ComparisonDecision({ initial, account, left, right }: {
     busy.current = true;
     setPending(true); setMessage("");
     try {
-      const fresh = await compareRecommendations(account, left, right);
+      const fresh = await compareRecommendations(account, left, right, { fresh: true });
       if (fresh.binding !== binding) throw new Error("Portal could not confirm the same report pair.");
       if (active()) {
         setReport(fresh); setNeedsCheck(false);
@@ -536,10 +536,15 @@ function Timeline({ account, order, receiving, viewer }: { account: string; orde
   const setComposing = (open: boolean) => { composerOpen.current = open; paintComposing(open); };
   const [dispatchNotice, setDispatchNotice] = useState("");
   const [focus, setFocus] = useState<number>();
-  const { result, reload } = useScopedRead(account, order.id, () => workOrderHistory.open(account, order.id),
+  const [reportRevision, chooseReportRevision] = useState<number>();
+  const { result, reload, isCurrent } = useScopedRead(account, order.id, () => workOrderHistory.open(account, order.id),
     "Timeline unavailable. This Portal may not support it, or you may no longer have access.", true);
   const timeline = result?.data;
   const revisions = timeline ? submittedRevisions(timeline.events) : [];
+  // Keep the choice while checking, but retire it if a completed read no longer lists the exact revision.
+  useLayoutEffect(() => {
+    if (timeline && reportRevision !== undefined && !revisions.includes(reportRevision)) chooseReportRevision(undefined);
+  }, [timeline, reportRevision]);
   const focusedRevision = focus !== undefined && revisions.length > 1 && revisions.includes(focus) ? focus : undefined;
   const milestones = timeline?.events.filter(event => {
     const revision = deliveryRevision(event);
@@ -602,7 +607,7 @@ function Timeline({ account, order, receiving, viewer }: { account: string; orde
       {timeline.fixtureDispatch && <TestDispatch account={account} order={order} receiving={receiving}
         viewer={viewer} dispatch={timeline.fixtureDispatch} onRecorded={message => { setDispatchNotice(message); reload(); }} />}
       <p>This history shows shared milestones. It does not include private Agent plans or tool activity.</p>
-      <DeliveryRevisionChooser account={account} orderId={order.id} revisions={revisions} />
+      <DeliveryRevisionChooser account={account} orderId={order.id} revisions={revisions} chosen={reportRevision} choose={revision => { if (isCurrent()) chooseReportRevision(revision); }} />
       {receiving && <ReceivedSummaryChooser account={account} orderId={order.id} revisions={revisions} />}
       {timeline.coverage.approvalReleases === "none_recorded" && <p class="muted">No release approvals were recorded for this order.</p>}
       {timeline.coverage.approvalReleases === "not_included" && <p class="muted">This Portal does not include release approvals in the timeline.</p>}
@@ -631,15 +636,16 @@ function Timeline({ account, order, receiving, viewer }: { account: string; orde
   </section>;
 }
 
-function DeliveryRevisionChooser({ account, orderId, revisions }: { account: string; orderId: string; revisions: number[] }) {
-  const [chosen, choose] = useState<number>();
+function DeliveryRevisionChooser({ account, orderId, revisions, chosen, choose }: { account: string; orderId: string;
+  revisions: number[]; chosen?: number; choose: (revision: number | undefined) => void;
+}) {
   const [opened, open] = useState<number>();
   if (!revisions.length) return null;
   const active = chosen !== undefined && revisions.includes(chosen);
   return <section aria-label="Shared delivery reports">
     <h4>Shared delivery reports</h4>
     <label>Report revision{" "}
-      <select value={active ? chosen : ""} onChange={e => {
+      <select value={active ? String(chosen) : ""} onChange={e => {
         choose(Number(e.currentTarget.value) || undefined); open(undefined);
       }}>
         <option value="">Choose an exact revision</option>
@@ -674,10 +680,13 @@ function ExactDeliveryRevision({ account, orderId, number }: { account: string; 
     "This delivery revision is unavailable. Check the selected work order and your access.");
   const data = result?.data;
   const r = data?.revision;
-  const [blocked, setBlocked] = useState(false);
+  const [confirmation, setConfirmation] = useState<"unconfirmed" | "recorded">();
+  const blocked = confirmation !== undefined;
   const [notice, setNotice] = useState("");
   const [checking, setChecking] = useState(false);
   const check = () => { setChecking(true); reload(); };
+  // Retrying the report must also recover an unsettled decision on that exact revision.
+  const refresh = confirmation === "unconfirmed" ? check : reload;
   useEffect(() => {
     if (!checking || !result) return;
     setChecking(false);
@@ -688,7 +697,7 @@ function ExactDeliveryRevision({ account, orderId, number }: { account: string; 
   }, [checking, result, data]);
   return <section aria-label="Opened delivery report">
     {!result && <p role="status">Opening delivery revision…</p>}
-    {result?.error && <><p role="alert">{result.error}</p><Button size="sm" onClick={reload}>Retry report</Button></>}
+    {result?.error && <><p role="alert">{result.error}</p><Button size="sm" onClick={refresh}>Retry report</Button></>}
     {data === null && <p>This Portal version does not open individual delivery revisions.</p>}
     {r && data && <>
       <h4>{r.artifact.title} · revision {r.number}</h4>
@@ -731,9 +740,9 @@ function ExactDeliveryRevision({ account, orderId, number }: { account: string; 
       {blocked && !r.verdict && <Button size="sm" onClick={check}>Check this exact decision</Button>}
       {data.canReview === true && r.number === data.currentRevision && !r.verdict && !r.checks.superseded && !blocked &&
         <ExactDeliveryDecision key={r.binding} account={account} opened={data} onBlocked={message => {
-          setBlocked(true); setNotice(message);
-        }} onSaved={() => { setBlocked(true); setNotice("Decision recorded. Loading this exact revision."); reload(); }} />}
-      <Button size="sm" onClick={reload}>Refresh this revision</Button>
+          setConfirmation("unconfirmed"); setNotice(message);
+        }} onSaved={() => { setConfirmation("recorded"); setNotice("Decision recorded. Loading this exact revision."); reload(); }} />}
+      <Button size="sm" onClick={refresh}>Refresh this revision</Button>
     </>}
   </section>;
 }

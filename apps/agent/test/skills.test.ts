@@ -2,8 +2,8 @@
 // the agent.skill.read.v1 action, and the Controller sending a skill's instructions with the message.
 import { describe, expect, it } from "vitest";
 import { userContent } from "../src/core/loop";
-import { asSkillBody, asSkills, parseSlash, skillsBlock, slashMatches, sourceLabel } from "../src/core/skills";
-import type { SkillInfo } from "../src/core/types";
+import { asSkillBody, asSkills, parseSlash, skillByPlainName, skillsBlock, slashMatches, sourceLabel } from "../src/core/skills";
+import type { PromptTemplate, SkillInfo } from "../src/core/types";
 import { runTurn } from "../src/core/loop";
 import worker from "../src/worker";
 import { Controller } from "../src/ui/controller";
@@ -28,6 +28,8 @@ describe("what the host returns", () => {
   it("names where a skill came from for people", () => {
     expect(sourceLabel("profile")).toBe("your skills folder");
     expect(sourceLabel("app:dev.x.reports")).toBe("the app dev.x.reports");
+    expect(sourceLabel("app:dev.mini.agent")).toBe("Mini's starter skills");
+    expect(sourceLabel("app:dev.mini.agent.extra")).toBe("the app dev.mini.agent.extra");
     expect(sourceLabel("team:acme")).toBe("your team (acme)");
   });
 });
@@ -70,6 +72,36 @@ describe("/name and /compact", () => {
     expect(slashMatches("/co", skills)[0]).toMatchObject({ name: "compact", kind: "command" });
     expect(slashMatches("/triage more", skills)).toEqual([]);
     expect(slashMatches("hi", skills)).toEqual([]);
+  });
+});
+
+describe("a skill named by the whole message", () => {
+  const skills = [sk("triage", "Sort the inbox", { id: "app:a:triage", shadowed: true }), sk("triage", "Sort the inbox"), sk("weekly-report")];
+
+  it("finds the skill when the whole message is its name, ignoring case and surrounding spaces", () => {
+    expect(skillByPlainName("triage", skills)).toMatchObject({ id: "profile:triage" });
+    expect(skillByPlainName("  Triage \n", skills)).toMatchObject({ id: "profile:triage" });
+    expect(skillByPlainName("weekly-report", skills)?.name).toBe("weekly-report");
+  });
+
+  it("picks the usable skill, never a shadowed one", () => {
+    expect(skillByPlainName("triage", [skills[0]])).toBeUndefined();
+    expect(skillByPlainName("triage", skills)?.shadowed).toBeFalsy();
+  });
+
+  it("finds nothing for a sentence, the slash form, blank text, a partial name or a path", () => {
+    for (const t of ["triage the inbox", "/triage", "", "   ", "tri", "triage.", "etc/hosts", "triage\nmore", "weekly report"]) expect(skillByPlainName(t, skills), t).toBeUndefined();
+  });
+
+  it("leaves the words the composer and controller handle first alone, even when a skill has that name", () => {
+    const named = ["compact", "goal", "resume", "schedule"].map((n) => sk(n));
+    for (const n of ["compact", "goal", "resume", "schedule"]) expect(skillByPlainName(n, named), n).toBeUndefined();
+  });
+
+  it("leaves a word alone when a prompt template has that name, because the controller expands templates before skills", () => {
+    const tpl: PromptTemplate = { id: "t1", name: "triage", description: "", body: "Sort the inbox", createdAt: 0 };
+    expect(skillByPlainName("triage", skills, [tpl])).toBeUndefined();
+    expect(skillByPlainName("weekly-report", skills, [tpl])?.name).toBe("weekly-report");
   });
 });
 

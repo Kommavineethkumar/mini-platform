@@ -20,6 +20,13 @@ const listed = { checks: [{ check, when: { rule: "Every Monday at 09:00 (Europe/
 ] }] };
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
 const button = (s: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === s) as HTMLButtonElement;
+// Pause, Remove and (on a paused check) Run this week now sit in the card's More (⋯) menu, which portals outside `host`.
+const menuRow = async (name: string) => {
+  if (!document.querySelector('[role="menuitem"]')) await act(() => { host.querySelector<HTMLButtonElement>('[aria-label="More"]')?.click(); });
+  const row = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.trim() === name);
+  if (!row) throw new Error(`Missing menu row: ${name}`);
+  return row;
+};
 
 it("shows when it runs, what each run gathered, what failed and who saw it", async () => {
   mocks.call.mockImplementation(async (action: string) => action === "checkin.check.list.v1" ? listed : {});
@@ -27,12 +34,13 @@ it("shows when it runs, what each run gathered, what failed and who saw it", asy
   await flush();
   const text = host.textContent ?? "";
   expect(text).toContain("Every Monday at 09:00 (Europe/Berlin)");
-  expect(text).toContain("2026-11-30 08:00 UTC");
+  expect(text).toContain("Mon 30 Nov, 09:00 CET");
+  expect(host.querySelector('.num[title="2026-11-30 08:00 UTC"]')).not.toBeNull();
   expect(text).toContain("Seen by 1: Dev");
   expect(text).toContain("Failed while writing the digest: The digest provider is not answering.");
   expect(text).toContain("Missed");
   expect(text).toContain("New readers since your approval: Casey");
-  expect(text).toContain("2 duplicate wakes ignored");
+  expect(text).toContain("Started 2 extra times");
   expect(text).toContain("Run the payments regression");
   await act(async () => { button("Approve and publish").click(); });
   await flush();
@@ -149,13 +157,14 @@ it("accepts one Weekly Check decision when Approve and Remove arrive before repa
   await flush();
   const actions = () => mocks.call.mock.calls.filter(([action]) => action !== "checkin.check.list.v1");
   try {
-    await act(() => { button("Approve and publish").click(); button("Approve and publish").click(); button("Remove").click(); });
+    const remove = await menuRow("Remove");
+    await act(() => { button("Approve and publish").click(); button("Approve and publish").click(); remove.click(); });
     expect(actions()).toEqual([["checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48", reviewedScopeHash: "reviewed-scope" }]]);
-    expect(button("Remove").disabled).toBe(true);
+    expect((await menuRow("Remove")).disabled).toBe(true);
     await act(async () => { finish({ run: { period: "2026-W48", status: "publishing" } }); });
     await flush();
     expect(host.textContent).toContain("Publication is not confirmed yet.");
-    expect(button("Remove").disabled).toBe(false);
+    expect((await menuRow("Remove")).disabled).toBe(false);
     expect(actions()).toHaveLength(1);
   } finally { await act(async () => { finish?.({}); }); }
 });
@@ -166,7 +175,7 @@ it.each([
   ["Retry", "retry", { run: { period: "2026-W46", status: "failed" } }, "The check failed. See the run for details."],
   ["Retry", "retry", { run: { period: "2026-W46", status: "publishing" } }, "Publication is not confirmed yet."],
   ["Retry", "retry", { run: { period: "2026-W46", status: "published", publication: { updateId: "fixture" } } }, "Published to the project."],
-  ["Retry", "retry", { run: { period: "2026-W48", status: "published", publication: { updateId: "wrong-week" } } }, "Could not confirm the retry for 2026-W46."],
+  ["Retry", "retry", { run: { period: "2026-W48", status: "published", publication: { updateId: "wrong-week" } } }, /^Could not confirm the retry for Week of (9 Nov|Nov 9)\.$/],
   ["Retry", "retry", { run: null, retryUnavailable: true }, "This run is no longer eligible for retry. Nothing was started."],
 ] as const)("shows the worker outcome for %s: %o", async (label, trigger, result, message) => {
   mocks.call.mockImplementation(async (action: string) => action === "checkin.check.list.v1" ? listed : result);
@@ -174,7 +183,9 @@ it.each([
   await flush();
   await act(() => { button(label).click(); });
   await flush();
-  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(message);
+  const shown = host.querySelector('[aria-live="polite"]')?.textContent;
+  if (typeof message === "string") expect(shown).toBe(message);
+  else expect(shown).toMatch(message);
   expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.run.v1")).toEqual([
     ["checkin.check.run.v1", { checkId: "chk1", trigger, ...(trigger === "retry" ? { retryPeriod: "2026-W46" } : {}) }],
   ]);
@@ -236,7 +247,8 @@ it("keeps the weekly check on Cancel and removes it only after one fresh confirm
   await act(() => render(<CheckPanel ctx={ctx} />, host));
   await flush();
   const removals = () => mocks.call.mock.calls.filter(([action]) => action === "checkin.check.remove.v1");
-  await act(() => button("Remove").click());
+  const removeRow = await menuRow("Remove");
+  await act(() => removeRow.click());
   expect(removals()).toEqual([]);
   expect(host.textContent).toContain("deletes its run history");
   await act(() => {
@@ -246,7 +258,8 @@ it("keeps the weekly check on Cancel and removes it only after one fresh confirm
   });
   expect(removals()).toEqual([]);
   expect(host.textContent).toContain("Every Monday at 09:00");
-  await act(() => button("Remove").click());
+  const removeAgain = await menuRow("Remove");
+  await act(() => removeAgain.click());
   await act(() => { const confirm = button("Remove check"); confirm.click(); confirm.click(); });
   await flush();
   expect(removals()).toEqual([["checkin.check.remove.v1", { checkId: "chk1" }]]);
@@ -274,7 +287,8 @@ it("distinguishes a saved Weekly Check from a failed host schedule update", asyn
   await flush();
   expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(`Check saved. ${scheduleWarning}`);
   expect(button("Schedule")).toBeUndefined();
-  await act(() => button("Pause").click());
+  const pauseRow = await menuRow("Pause");
+  await act(() => pauseRow.click());
   await flush();
   expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(`Pause saved. ${scheduleWarning}`);
   expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.save.v1")).toHaveLength(1);
@@ -297,7 +311,8 @@ it.each([false, true])("checks the Weekly Check list without resending an unconf
   });
   await act(() => render(<CheckPanel ctx={ctx} />, host));
   await flush();
-  await act(() => button("Remove").click());
+  const removeRow = await menuRow("Remove");
+  await act(() => removeRow.click());
   await act(() => { const confirm = button("Remove check"); confirm.click(); confirm.click(); });
   await flush();
   expect(reads).toBe(2);
@@ -367,11 +382,16 @@ it.each(["Pause", "Resume"] as const)("reloads the saved Weekly Check status whe
   });
   await act(() => render(<CheckPanel ctx={ctx} />, host));
   await flush();
-  await act(() => { const control = button(action); control.click(); control.click(); });
+  const control = pausing ? await menuRow("Pause") : button("Resume");
+  await act(() => { control.click(); control.click(); });
   await flush();
   expect(reads).toBe(2);
-  expect(button(pausing ? "Resume" : "Pause")).toBeDefined();
-  expect(button(action)).toBeUndefined();
+  if (pausing) {
+    expect(button("Resume")).toBeDefined();
+  } else {
+    expect(button("Resume")).toBeUndefined();
+    expect(await menuRow("Pause")).toBeDefined();
+  }
   expect(host.textContent).toContain(pausing ? "Could not confirm pausing the check" : "Could not confirm resuming the check");
   expect(host.textContent).not.toContain(pausing ? "Check paused." : "Check resumed.");
   expect(mocks.call.mock.calls.filter(([op]) => op === "checkin.check.pause.v1")).toEqual([
@@ -404,7 +424,7 @@ it("reloads the exact Weekly Check run after a publication reply is lost", async
   expect(button("Approve and publish")).toBeUndefined();
   expect(host.textContent).toContain("Could not confirm publication from the approval reply");
   expect(host.textContent).not.toContain("Published to the project.");
-  const exactRun = [...host.querySelectorAll("details")].find(row => row.querySelector("summary")?.textContent?.includes("2026-W48"));
+  const exactRun = [...host.querySelectorAll("details")].find(row => row.querySelector('summary .num[title="2026-W48"]'));
   expect(exactRun?.querySelector("summary")?.textContent).toContain("Published");
   expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.approve.v1")).toEqual([
     ["checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48", reviewedScopeHash: "reviewed-scope" }],
@@ -435,10 +455,83 @@ it.each(["Run this week now", "Retry"] as const)("checks the saved Weekly Check 
   await flush();
   expect(reads).toBe(2);
   expect(host.textContent).toContain("Could not confirm the run from the reply");
-  const exactRun = [...host.querySelectorAll("details")].find(row => row.querySelector("summary")?.textContent?.includes(week));
+  const exactRun = [...host.querySelectorAll("details")].find(row => row.querySelector(`summary .num[title="${week}"]`));
   expect(exactRun?.querySelector("summary")?.textContent).toContain("Running");
   if (retry) expect(button("Retry")).toBeUndefined();
   expect(mocks.call.mock.calls.filter(([op]) => op === "checkin.check.run.v1")).toEqual([
     ["checkin.check.run.v1", { checkId: "chk1", ...(retry ? { trigger: "retry", retryPeriod: week } : { trigger: "manual" }) }],
   ]);
+});
+
+it("card More menu reaches Pause and Remove; Remove keeps its confirm", async () => {
+  mocks.call.mockImplementation(async (action: string) => action === "checkin.check.list.v1" ? listed : {});
+  await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
+  await flush();
+  expect(button("Run this week now")).toBeDefined();
+  expect(button("Pause")).toBeUndefined();
+  expect(button("Remove")).toBeUndefined();
+  const pause = await menuRow("Pause");
+  await act(() => pause.click());
+  await flush();
+  expect(mocks.call).toHaveBeenCalledWith("checkin.check.pause.v1", { checkId: "chk1", paused: true });
+  const remove = await menuRow("Remove");
+  await act(() => remove.click());
+  const confirm = host.querySelector('[aria-label="Confirm check removal"]');
+  expect(confirm?.textContent).toContain("Keep check");
+  expect(confirm?.textContent).toContain("Remove check");
+  expect(mocks.call.mock.calls.some(([action]) => action === "checkin.check.remove.v1")).toBe(false);
+});
+
+it("a paused check shows Resume and keeps Run in More", async () => {
+  mocks.call.mockImplementation(async (action: string) => action === "checkin.check.list.v1" ? { checks: [{ ...listed.checks[0], check: { ...check, status: "paused" } }] } : {});
+  await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
+  await flush();
+  expect(button("Resume")).toBeDefined();
+  expect(button("Run this week now")).toBeUndefined();
+  const runNow = await menuRow("Run this week now");
+  await act(() => runNow.click());
+  await flush();
+  expect(mocks.call).toHaveBeenCalledWith("checkin.check.run.v1", { checkId: "chk1", trigger: "manual" });
+});
+
+it("only the newest 6 runs show until Show older runs", async () => {
+  const published = (week: number) => ({ period: `2026-W${String(week).padStart(2, "0")}`, scheduledFor: 0, status: "published", trigger: "schedule", startedAt: 0, attempts: 1, duplicateWakes: 0, publication: { updateId: `u${week}`, publishedAt: 0, created: true } });
+  const runs = [48, 47, 46, 45, 44, 43, 42, 41].map(published);
+  runs.push({ ...published(40), status: "held_scope" });
+  mocks.call.mockImplementation(async (action: string) => action === "checkin.check.list.v1" ? { checks: [{ ...listed.checks[0], seen: {}, runs }] } : {});
+  await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
+  await flush();
+  expect(host.querySelectorAll("details")).toHaveLength(7);
+  expect(host.querySelector('summary .num[title="2026-W40"]')).not.toBeNull();
+  expect(host.querySelector('summary .num[title="2026-W42"]')).toBeNull();
+  await act(() => button("Show older runs (2)").click());
+  expect(host.querySelectorAll("details")).toHaveLength(9);
+  expect(button("Show older runs (2)")).toBeUndefined();
+  expect(host.querySelector('summary .num[title="2026-W48"]')?.textContent).toMatch(/Week of (23 Nov|Nov 23)/);
+});
+
+it("Preview is the primary until previewed, then Schedule", async () => {
+  const preview = { check, gathered, digest: { title: "Weekly check 2026-W48", body: "## Overdue", health: "at_risk" }, audience: check.scope.audience, scopeHash: "h1", when: { rule: "Every Monday at 09:00", next: "Mon 30 Nov" }, definitions: { testTask: "A test task.", staleReview: "A stale review.", delivery: "Inside Mini only.", audience: "" } };
+  mocks.call.mockImplementation(async (action: string) => action === "checkin.check.list.v1" ? { checks: [] } : action === "checkin.check.preview.v1" ? preview : {});
+  await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
+  await flush();
+  expect(button("Preview").className).toContain("primary");
+  await act(async () => { button("Preview").click(); });
+  await flush();
+  expect(button("Preview").className).not.toContain("primary");
+  expect(button("Schedule").className).toContain("primary");
+});
+
+it("What it gathers fold keeps the lists in the DOM", async () => {
+  const preview = { check, gathered, digest: { title: "Weekly check 2026-W48", body: "## Overdue", health: "at_risk" }, audience: check.scope.audience, scopeHash: "h1", when: { rule: "Every Monday at 09:00", next: "Mon 30 Nov" }, definitions: { testTask: "A test task.", staleReview: "A stale review.", delivery: "Inside Mini only.", audience: "" } };
+  mocks.call.mockImplementation(async (action: string) => action === "checkin.check.list.v1" ? { checks: [] } : action === "checkin.check.preview.v1" ? preview : {});
+  await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
+  await flush();
+  await act(async () => { button("Preview").click(); });
+  await flush();
+  const fold = [...host.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find(b => b.textContent?.includes("What it gathers"));
+  expect(fold?.getAttribute("aria-expanded")).toBe("false");
+  expect(host.querySelector('[aria-label="What was gathered"]')).not.toBeNull();
+  expect(host.textContent).toContain("Run the payments regression");
+  expect(host.textContent).toContain("Inside Mini only.");
 });

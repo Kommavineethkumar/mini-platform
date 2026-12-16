@@ -1,7 +1,7 @@
 // AGT-23 · Compare branches: the open thread and another one side by side from where they split, read-only, with the way
 // back to the chat. It only reads (ui/run/compare.ts): nothing here runs the agent, sends, switches or changes a branch.
 import { Button, Icon, Select } from "@mini/kit";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Conversation, ConvItem, Run } from "../core/types";
 import type { Controller } from "./controller";
 import { replyText } from "./copy";
@@ -47,13 +47,17 @@ export function splitLine(d: Pick<Compare, "split">): string {
 export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Controller; conv: Conversation; choices: CompareChoice[]; initial?: string; onBack: () => void }) {
   const [key, setKey] = useState(initial ?? "");
   const [attempt, setAttempt] = useState(0);
-  const choice = choices.find((x) => x.key === key) ?? choices[0];
+  // Use the first choice only before a comparison is selected, never when that exact thread goes away.
+  const choice = key ? choices.find((x) => x.key === key) : choices[0];
   const selected = choice?.key ?? "";
-  const scope = JSON.stringify([conv.id, conv.activeBranchId, selected]);
-  const [read, setRead] = useState<{ scope: string; result: Compare | { error: string } }>();
+  const missing = !!key && !choice;
+  const options = choices.map((x) => ({ value: x.key, label: x.label }));
+  // Selecting the same fork does not make a read of an earlier current transcript valid.
+  const scope = useMemo(() => ({}), [c, conv.id, conv.activeBranchId, conv.title, conv.items, conv.branches, selected]);
+  const [read, setRead] = useState<{ scope: typeof scope; result: Compare | { error: string } }>();
   const data = read?.scope === scope ? read.result : undefined;
   const retried = useRef<typeof read>();
-  const title = useRef<HTMLElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
   const retry = (event: MouseEvent) => {
     if (!read || read.scope !== scope || retried.current === read) return;
     retried.current = read;
@@ -62,7 +66,7 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
     if (heading && event.currentTarget === heading.ownerDocument.activeElement) heading.focus();
     setAttempt((n) => n + 1);
   };
-  useLayoutEffect(() => { if (key !== selected) setKey(selected); }, [key, selected]);
+  useLayoutEffect(() => { if (!key && selected) setKey(selected); }, [key, selected]);
   useLayoutEffect(() => {
     if (!selected) return;
     let live = true;
@@ -80,11 +84,13 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
     <section class="ag-compare" aria-label="Compare branches" data-mini-region="branch-compare" data-mini-region-label="Compare branches">
       <div class="ag-compare-head">
         <Button size="sm" kind="ghost" icon="left" onClick={onBack}>Back to chat</Button>
-        <b ref={title} role="heading" aria-level={2} tabIndex={-1}>Compare branches</b>
+        <h2 ref={title} tabIndex={-1}>Compare branches</h2>
         <span style={{ flex: 1 }} />
-        {choices.length > 1 && <Select ariaLabel="Compare with" value={selected} options={choices.map((x) => ({ value: x.key, label: x.label }))} onChange={setKey} />}
+        {choices.length > 0 && <Select ariaLabel="Compare with" value={missing ? key : selected}
+          options={missing ? [{ value: key, label: "Selected thread unavailable" }, ...options] : options} onChange={setKey} />}
       </div>
-      {!choices.length ? <p class="muted">This chat has no other branch or fork to compare with.</p>
+      {missing ? <p role="alert">The selected branch or fork is no longer available to compare.</p>
+        : !choices.length ? <p class="muted">This chat has no other branch or fork to compare with.</p>
         : !data ? <p class="muted" role="status">Reading both threads…</p>
         : "error" in data ? <><p role="alert">{data.error}</p><Button size="sm" onClick={retry}>Try again</Button></>
         : (

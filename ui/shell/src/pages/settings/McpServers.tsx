@@ -3,6 +3,7 @@ import { useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, Pill, Select, Table, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { contexts, mcpTick } from "../../state";
+import { askConfirm } from "../../state/store";
 import { labAgentIds, labPremended } from "../../state/labSignals";
 import { AgentIds } from "./AgentIds";
 import { fenceText, workspaceChoices } from "./agentIdsModel";
@@ -65,7 +66,12 @@ export function McpServers(props: PageProps) {
                   <RowMenu label={`Server ${s.name}`} items={[
                     { text: "Edit", icon: "edit", run: () => setEditing({ editing: true, draft: draftOfServer(s) }) },
                     ...(s.enabled ? [{ text: "Turn off", icon: "pause", run: () => void run(s, "disable") }] : []),
-                    { text: "Remove", icon: "trash", danger: true, run: async () => { const ok = await act.run(() => api.mcpDelete(s.name)); if (ok !== undefined) props.toast(`${s.name} removed`); void list.reload(); } },
+                    { text: "Remove…", icon: "trash", danger: true, run: () => askConfirm({
+                      title: `Remove ${s.name}?`,
+                      body: "Mini stops the server and forgets its settings. The agent loses its tools until you add it again.",
+                      confirm: "Remove", danger: true,
+                      run: async () => { const ok = await act.run(() => api.mcpDelete(s.name)); if (ok !== undefined) props.toast(`${s.name} removed`); void list.reload(); },
+                    }) },
                   ]} />) },
               ]} />
           )}
@@ -93,6 +99,8 @@ export function McpServers(props: PageProps) {
 
 function ServerDialog({ editing, draft, others, onClose, onSaved }: { editing: boolean; draft: McpDraft; others: string[]; onClose: () => void; onSaved: (name: string) => void }) {
   const [d, setD] = useState<McpDraft>(draft);
+  // Decided once, so clearing a field while typing does not fold it away; a save error in it opens it again.
+  const [moreOpen] = useState(!!(draft.cwd || draft.env));
   const [errs, setErrs] = useState<Record<string, string>>({});
   const act = useAction();
   const save = async () => {
@@ -104,15 +112,20 @@ function ServerDialog({ editing, draft, others, onClose, onSaved }: { editing: b
   };
   return (
     <Dialog title={editing ? `Edit ${d.name}` : "Add MCP server"} width={520} onClose={onClose}
-      footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving..." : "Save"}</Button></>}>
+      footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : "Save"}</Button></>}>
       <Field label="Name" value={d.name} onInput={(v) => setD({ ...d, name: v })} placeholder="files" mono error={errs.name} disabled={editing} autoFocus hint="Its tools become mcp.<name>.<tool>." />
       <Select label="How Mini reaches it" value={d.transport} onChange={(v) => setD({ ...d, transport: v })} options={[{ value: "stdio", label: "Run a program on this computer" }, { value: "http", label: "Connect to a web address" }]} />
       {d.transport === "stdio" ? (
         <>
           <Field label="Command" value={d.command} onInput={(v) => setD({ ...d, command: v })} placeholder="npx" mono error={errs.command} />
           <Field label="Arguments" value={d.args} onInput={(v) => setD({ ...d, args: v })} placeholder='-y @modelcontextprotocol/server-filesystem "/Users/me/docs"' mono />
-          <Field label="Folder" value={d.cwd} onInput={(v) => setD({ ...d, cwd: v })} placeholder="Optional" mono />
-          <Field label="Environment" value={d.env} onInput={(v) => setD({ ...d, env: v })} placeholder="API_KEY=vault:vi_123" mono error={errs.env} hint="One NAME=value per line." />
+          {/* Simple first (docs/dev/SIMPLE_FIRST.md): the optional fields wait under one fold, open whenever one is filled in
+              or has a problem, so nothing set is ever hidden. */}
+          <details class="set-disc" open={moreOpen || !!errs.env}>
+            <summary>More options · folder, environment</summary>
+            <Field label="Folder" value={d.cwd} onInput={(v) => setD({ ...d, cwd: v })} placeholder="Optional" mono />
+            <Field label="Environment" value={d.env} onInput={(v) => setD({ ...d, env: v })} placeholder="API_KEY=vault:vi_123" mono error={errs.env} hint="One NAME=value per line." />
+          </details>
         </>
       ) : (
         <>

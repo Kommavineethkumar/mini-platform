@@ -18,6 +18,8 @@ function stub() {
   const data = new Map<string, unknown>();
   const mini = {
     context: { workspace: "test" }, settings: {}, on: () => () => {},
+    // The view is always showing here, so the SDK's visibility-aware timer is a plain interval.
+    activeInterval: (fn: () => void, ms: number) => { const timer = setInterval(fn, ms); return () => clearInterval(timer); },
     kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
     model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
     cap: async (cap: string, op: string, arg: { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } }) => {
@@ -402,7 +404,7 @@ describe("the inspector's Agents tab", () => {
     await act(() => render(<Host />, root));
     await settle();
     // The tab counts the rows the list shows.
-    expect(text('[role="tab"]').slice(0, 3)).toEqual(["Run", `Agents · ${all(".ag-inspector-body .ag-agent-row").length}`, "Plan"]);
+    expect(text('[role="tab"]').slice(0, 3)).toEqual(["Run", `Agents · ${all(".ag-inspector-body .ag-agent-row").length}`, "Changes"]);
     expect(the('[role="tab"][aria-selected="true"]').textContent).toBe("Agents · 4");
     expect(text(".ag-inspector-body .ag-agents-list > li > .ag-agent-row .ag-agent-name")).toContain("Relay");
     // The Run tab no longer lists helpers as raw job ids.

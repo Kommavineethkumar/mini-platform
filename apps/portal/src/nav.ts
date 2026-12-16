@@ -58,3 +58,12 @@ export function navItemOf(section: SectionId): NavItemDef | undefined {
 
 /** True when the item shows a tab strip: the person can open more than one of its sections. */
 export const hasTabs = (item: NavItem) => item.sections.length > 1;
+
+/** Admin and operator items sit behind one "Admin" row in the nav, closed until opened or until something there waits. */
+export const isAdminItem = (item: { group: NavGroup }) => item.group !== "org";
+
+/** The fold (`fold.tsx`) that remembers whether the nav's Admin row is open. */
+export const ADMIN_FOLD = "nav-admin";
+
+/** A group's heading: the organisation's name, "Admin" or "Operator". */
+export const groupLabel = (group: NavGroup, orgName: string) => (group === "org" ? orgName : group === "admin" ? "Admin" : "Operator");

@@ -35,7 +35,7 @@ function Unlock({ initialized, onDone }: { initialized: boolean; onDone: () => v
         <Empty icon="lock" title={initialized ? "The vault is locked" : "Set up your vault"} sub={initialized ? "Enter your passphrase to see and use your items." : "Choose a passphrase, or leave it empty to use this computer's own key."} />
         <Field label="Passphrase" type="password" value={pass} onInput={setPass} onEnter={go} placeholder={initialized ? "Passphrase" : "Optional"} autoFocus />
         <ErrorNote error={act.error} />
-        <Button kind="primary" onClick={go} disabled={act.busy}>{act.busy ? "Working..." : initialized ? "Unlock" : "Create vault"}</Button>
+        <Button kind="primary" onClick={go} disabled={act.busy}>{act.busy ? "Working…" : initialized ? "Unlock" : "Create vault"}</Button>
       </div>
     </SettingGroup>
   );
@@ -133,7 +133,7 @@ function Detail({ item, onEdit, onDelete }: { item: VaultItemMeta; onEdit: () =>
           ) : <span class="mono" aria-label="Hidden">{mask()}</span>],
         ]} />
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
-          {secrets ? <Button icon="eyeoff" size="sm" onClick={() => setSecrets(undefined)}>Hide</Button> : <Button icon="eye" size="sm" onClick={reveal} disabled={act.busy}>{act.busy ? "Checking..." : "Show"}</Button>}
+          {secrets ? <Button icon="eyeoff" size="sm" onClick={() => setSecrets(undefined)}>Hide</Button> : <Button icon="eye" size="sm" onClick={reveal} disabled={act.busy}>{act.busy ? "Checking…" : "Show"}</Button>}
           <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{secrets ? "Hides itself after 30 seconds. Copied values are cleared from the clipboard after 60 seconds." : "Hidden until you ask."}</span>
         </div>
         <ErrorNote error={act.error} />
@@ -159,7 +159,7 @@ function ItemDialog({ id, init, onClose, onSaved }: { id?: string; init: ItemFor
   };
   return (
     <Dialog title={editing ? "Edit item" : "New item"} width={500} onClose={onClose}
-      footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving..." : "Save"}</Button></>}>
+      footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : "Save"}</Button></>}>
       {!editing && <Select label="Kind" value={f.kind} onChange={(v) => setF({ ...emptyItem(v), title: f.title })} options={KINDS.map((k) => ({ value: k.value, label: k.label }))} />}
       <Field label="Name" value={f.title} onInput={(v) => setF({ ...f, title: v })} error={errs.title} autoFocus placeholder={f.kind === "login" ? "github.com" : f.kind === "api_key" ? "Anthropic key" : "Recovery codes"} />
       {f.kind === "login" && <>

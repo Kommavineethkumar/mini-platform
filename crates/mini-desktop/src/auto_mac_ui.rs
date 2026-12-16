@@ -544,10 +544,8 @@ pub fn send_input(wk: &AnyObject, events: &[RawEvent]) -> MiniResult<()> {
             RawEvent::Wheel { dx, dy, .. } if wheel_delta(*dx).is_none() || wheel_delta(*dy).is_none() => {
                 return Err(unsupported("Native scrolling requires whole pixel deltas."));
             }
-            RawEvent::KeyDown { key, .. } | RawEvent::KeyUp { key, .. } => {
-                if mackeys::key_code(&key.code).is_none() {
-                    return Err(unsupported("That key has no hardware code on macOS; the page script types it instead."));
-                }
+            RawEvent::KeyDown { key, .. } | RawEvent::KeyUp { key, .. } if mackeys::key_code(&key.code).is_none() => {
+                return Err(unsupported("That key has no hardware code on macOS; the page script types it instead."));
             }
             _ => {}
         }

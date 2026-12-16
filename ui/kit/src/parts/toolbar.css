@@ -48,7 +48,7 @@
 [data-material="liquid"] .mini-tb-btn:is(.ib, .btn):is([aria-pressed="true"], [aria-checked="true"], [data-selected]):not([data-kind="primary"]) { background: var(--sel-strong); }
 
 /* Badge: a count pill in the icon's top corner, or inline after a text button's label; `data-dot` is a bare dot. The count
-   is text, so it takes the badge pair (white on --badge-red passes 4.5:1 in light, white on --accent does not) and a
+   is text, so it takes the badge pair (white on --badge-red passes 4.5:1 in light and dark, white on --accent does not) and a
    min-height that grows with the text size instead of clipping it. The dot has no text and keeps the accent. */
 .mini-tb-badge {
   display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;

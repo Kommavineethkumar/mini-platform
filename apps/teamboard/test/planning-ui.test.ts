@@ -152,6 +152,11 @@ const titles = () => [...host.querySelectorAll(".tb-cols [data-task]")].map((n) 
 const button = (text: string, root: ParentNode = document) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(text)) as HTMLButtonElement;
 const byLabel = (label: string, root: ParentNode = document) => root.querySelector(`[aria-label="${label}"]`) as HTMLElement;
 const click = async (el: Element | null | undefined) => { expect(el, "element to click").toBeTruthy(); await act(async () => { (el as HTMLElement).click(); }); await flush(); };
+// Refresh board and Milestones live in the board's More menu (⋯, last in the toolbar).
+const viaMore = async (row: string) => {
+  await click(host.querySelector('[data-mini-region="toolbar"] button[aria-label="More"]'));
+  await click([...document.querySelectorAll<HTMLElement>('[role="menu"][aria-label="Board actions"] [role="menuitem"]')].find((b) => b.textContent?.trim().startsWith(row)));
+};
 const sheet = () => document.querySelector("aside.mini-sheet") as HTMLElement | null;
 const dialog = () => document.querySelector('[role="dialog"]:not(.mini-sheet)') as HTMLElement | null;
 const openTask = async (id: string) => { await click(host.querySelector(`[data-task="${id}"]`)); expect(sheet(), `sheet of ${id}`).toBeTruthy(); };
@@ -421,7 +426,7 @@ describe("milestones", () => {
     await type(title, rawTitle);
     await type(customer, rawCustomer);
     tasks.push(mk("teammate-new", "New card from a teammate", "doing", 3));
-    await click(byLabel("Refresh board", host));
+    await viaMore("Refresh board");
     expect(titles()).toContain("New card from a teammate");
 
     const target = must(byLabel("Add a task to Doing", host));
@@ -544,7 +549,7 @@ describe("milestones", () => {
 
   it("manages milestones in a sheet: add one, change one, delete one", async () => {
     await mount();
-    await click(byLabel("Manage milestones", host));
+    await viaMore("Milestones");
     expect(must(sheet(), "sheet()").textContent).toContain("Release 1.4");
     expect(must(sheet(), "sheet()").textContent).toContain("1/3");
 
@@ -577,7 +582,7 @@ describe("milestones", () => {
   it("a person who cannot edit sees milestones but no way to change them", async () => {
     can = { write: false, delete: false, columns: false };
     await mount();
-    await click(byLabel("Manage milestones", host));
+    await viaMore("Milestones");
     expect(button("New milestone", must(sheet(), "sheet()"))).toBeUndefined();
     await click(must(sheet(), "sheet()").querySelector(".ms-row"));
     expect((document.getElementById("ms-title") as HTMLInputElement).readOnly).toBe(true);
@@ -796,7 +801,7 @@ describe("the blocked-move gate", () => {
     expect(sent("POST", /^tasks\/a4\/move$/)).toHaveLength(1);
     expect(host.querySelector(".tb-undo")).not.toBeNull();
     must(tasks.find(t => t.id === "a4"), "fixture task").column = "review";
-    await click(byLabel("Refresh board", host));
+    await viaMore("Refresh board");
     expect(host.querySelector('.tb-cols .col:nth-child(3) [data-task="a4"]')).not.toBeNull();
     await click(host.querySelector(".tb-undo-btn"));
     expect(sent("POST", /^tasks\/a4\/move$/)).toHaveLength(1);
@@ -1013,7 +1018,7 @@ describe("the timeline view", () => {
     const advance = async (days: number) => {
       task.due = offset(days);
       task.updatedAt++;
-      await click(byLabel("Refresh board", host));
+      await viaMore("Refresh board");
     };
     const mutations = () => seen().filter(r => r.method !== "GET");
     const notice = "The due date changed while you were dragging. Your move wasn’t applied.";
@@ -1076,7 +1081,7 @@ describe("the timeline view", () => {
 
       task.due = offset(8);
       task.updatedAt++;
-      await click(byLabel("Refresh board", host));
+      await viaMore("Refresh board");
       const laterPosition = pill().style.left;
       const reads = seen().length;
       await act(async () => { deliver({ task: must(committed) }); await pending; });
@@ -1564,7 +1569,7 @@ it("keeps one latest card when Board refresh sees a task before its Quick Add re
     await type(title, "First saved title");
     await key("Enter", title);
     expect(sent("POST", /\/tasks$/)).toHaveLength(1);
-    await click(byLabel("Refresh board", host));
+    await viaMore("Refresh board");
     await vi.waitFor(() => expect(added()).toHaveLength(1));
     expect(added()[0]?.textContent).toContain("The teammate renamed this new task");
     await act(async () => { finish(); await pending; });
@@ -1613,3 +1618,60 @@ it("places a Kanban card using its actual drop coordinate and the current column
   expect(calls).toHaveLength(2);
   expect(calls[1]?.body).toMatchObject({ column: "doing", index: 1 });
 });
+
+it.each(["confirmed", "refused"] as const)(
+  "settles one shared Timeline due-date change per task before another when the first is %s", async outcome => {
+    const fallback = must(sdk.mini.portal.request.getMockImplementation());
+    let release = () => {};
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      if (method === "PATCH" && path === "tasks/a1" && body.due === offset(4)) {
+        await pending;
+        if (outcome === "refused") throw new Error("The first date change was refused");
+      }
+      return fallback(account, method, path, body);
+    });
+    const dueWrites = () => sent("PATCH", /^tasks\/(a1|a2)$/).map(({ path, body }) => [path, body.due, body.base?.due]);
+    try {
+      sdk.kv.set("teamboard.view.prj_1", { view: "timeline", sort: null });
+      await mount();
+      const drag = (id: string, pointerId: number, days: number) => {
+        const pill = must(host.querySelector<HTMLButtonElement>(`.tl [data-task="${id}"]`));
+        const grid = must(host.querySelector<HTMLElement>(".tl-grid"));
+        must(pill.parentElement).getBoundingClientRect = () => new DOMRect(0, 0, Number(grid.style.getPropertyValue("--days")) * 20, 100);
+        const fire = (type: string, clientX: number) =>
+          pill.dispatchEvent(new PointerEvent(type, { pointerId, button: 0, clientX, bubbles: true }));
+        fire("pointerdown", 0);
+        fire("pointerup", days * 20);
+      };
+      const reads = () => seen().filter(read => read.method === "GET").length;
+      const previousReads = reads();
+      await act(() => { drag("a1", 1, 1); drag("a1", 2, 2); });
+      expect(dueWrites()).toEqual([["tasks/a1", offset(4), offset(3)]]);
+      expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Wait for the current due-date change before moving this task again.");
+
+      await act(() => drag("a2", 3, 1));
+      expect(dueWrites()).toEqual([
+        ["tasks/a1", offset(4), offset(3)],
+        ["tasks/a2", offset(11), offset(10)],
+      ]);
+      await act(async () => { release(); await pending; });
+      await flush();
+      expect(dueWrites()).toHaveLength(2);
+      const currentStart = outcome === "confirmed" ? 4 : 3;
+      expect(must(tasks.find(task => task.id === "a1")).due).toBe(offset(currentStart));
+      if (outcome === "refused") expect(sdk.mini.ui.toastError).toHaveBeenCalledWith("The first date change was refused");
+      await act(() => drag("a1", 4, 3));
+      await flush();
+      expect(dueWrites()).toEqual([
+        ["tasks/a1", offset(4), offset(3)],
+        ["tasks/a2", offset(11), offset(10)],
+        ["tasks/a1", offset(currentStart + 3), offset(currentStart)],
+      ]);
+      expect(reads()).toBe(previousReads);
+    } finally {
+      await act(async () => { release(); await pending; });
+      sdk.mini.portal.request.mockImplementation(fallback);
+    }
+  },
+);

@@ -1301,7 +1301,7 @@ it.each(["dialog", "pane"] as const)("hands focused packet closure review to Kee
   await act(() => {
     previousReview.click();
     client.context = { ...initialContext, project: "p-2" };
-    subscribers.forEach(handler => handler(client.context));
+    subscribers.forEach(handler => { handler(client.context); });
   });
   expect(root.textContent).toContain("Reopen packet send checks.");
   expect(root.textContent).not.toContain("Keep send check");

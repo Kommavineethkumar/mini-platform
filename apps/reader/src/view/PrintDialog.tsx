@@ -127,7 +127,7 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
   }
 
   return (
-    <Dialog title="Print" width={420} onClose={close} footer={footer}>
+    <Dialog title="Print" width={420} onClose={close} canEscape={() => !composingNow.current} footer={footer}>
       <div ref={body} class="print-body">{content}</div>
     </Dialog>
   );

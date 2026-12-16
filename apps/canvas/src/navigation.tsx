@@ -6,12 +6,13 @@
 // (sdk/types/shellKeys.ts, SHELL_KEYS), so the Canvas's menu opens on Mod+J, and on "/" while the board has focus.
 // Links. A link is view params (links.ts): the shell hands them over as `mini.view.params` and `view.params`.
 import type { ComponentChildren } from "preact";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, IconButton, formatShortcut } from "@mini/kit";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, IconButton } from "@mini/kit";
 import { mini, type Kv } from "@mini/sdk";
 import type { CollabPeer } from "@mini/types";
 import { livePresent } from "./collab";
 import { clipOps } from "./clip";
+import type { EditConfirmation } from "./edits";
 import { boardCommands, frameCommands, registerAll, type BoardActions, type PanelEntry } from "./boardCommands";
 import { CommandMenu } from "./CommandMenu";
 import { commands, pushRecent, readRecents, type Command, type CommandContext } from "./commands";
@@ -44,6 +45,8 @@ export interface NavigationHost {
   setSelection: (ids: ShapeId[]) => void;
   /** Change the board, as one undo step. False when nothing was written (a view-only board). */
   commit: (ops: DocOp[]) => boolean;
+  commitConfirmed(ops: DocOp[]): Promise<EditConfirmation>;
+  skipStillPending(id: ShapeId): boolean;
   zoom: { min: number; max: number };
   /** The copy board this view shows, or null for the shared board. */
   board: string | null;
@@ -56,6 +59,8 @@ export interface NavigationHost {
   openBoard: (board: string | null) => void;
   /** Put away what a link would otherwise lose or hide before it is followed: the text being typed is kept, board history is left. */
   settle: () => void;
+  /** Don't replace the board underneath a newer inline edit, its confirmation, or its unsaved text copy. */
+  inlineLinkHold?: "editing" | "saving" | "recovery" | null;
   frameName: (id: ShapeId) => string;
   toast: (text: string) => void;
   say: (text: string) => void;
@@ -84,8 +89,14 @@ export interface Navigation {
   openParams: (params: unknown) => void;
   /** A replacement generation must not inherit the previous board's slideshow or its saved selection. */
   retirePresentation(): void;
-  /** The toolbar's buttons for the menu and for presenting. */
-  toolbar: ComponentChildren;
+  /** Opens the command menu (the board's More menu has a row for it). */
+  openMenu: () => void;
+  /** The command menu is open. */
+  menuOpen: boolean;
+  /** The board has frames to present. */
+  canPresent: boolean;
+  /** Presents the frames as slides, from the one selected frame when there is one. */
+  startPresent: () => void;
   /** The menu and the presentation, when open. */
   overlay: ComponentChildren;
 }
@@ -155,7 +166,14 @@ export function useNavigation(host: NavigationHost): Navigation {
   const presenting = show !== null || followed !== null;
   const before = useRef<{ viewport: Viewport; selection: ShapeId[] } | null>(null);
   const slide = useRef<PresentState>({ slide: null, index: 0 });
+  const pendingSkips = useRef(new Map<ShapeId, { previous: boolean; settled: boolean }>());
+  const [, redrawSkips] = useState(0);
 
+  useLayoutEffect(() => {
+    for (const [id, pending] of pendingSkips.current) {
+      if (pending.settled && !live.current.skipStillPending(id)) pendingSkips.current.delete(id);
+    }
+  });
   const { doc, tree } = host.layout();
   const order = slideOrder(doc, tree);
   const name = (id: ShapeId): string => textOf(doc.get(id))?.trim() || host.frameName(id);
@@ -246,6 +264,28 @@ export function useNavigation(host: NavigationHost): Navigation {
     h.setViewport(was.viewport, true);
     const still = was.selection.filter((id) => h.layout().doc.has(id));
     if (still.length) h.setSelection(still);
+  };
+
+  const retirePresentation = () => {
+    pendingSkips.current.clear();
+    resetPresentation();
+  };
+  const setSlideSkipped = (id: ShapeId, skip: boolean) => {
+    const h = live.current, { doc, tree } = h.layout();
+    if (!before.current || h.readOnly || pendingSkips.current.has(id) || !slideOrder(doc, tree).includes(id)) return;
+    const previous = slidesSkipped(doc, [id]).has(id);
+    if (previous === skip) return;
+    const pending = { previous, settled: false };
+    pendingSkips.current.set(id, pending);
+    redrawSkips(n => n + 1);
+    const settle = () => {
+      if (pendingSkips.current.get(id) !== pending) return;
+      pending.settled = true;
+      // The SDK can settle the call while a durable offline queue still owns the optimistic value.
+      if (!live.current.skipStillPending(id)) pendingSkips.current.delete(id);
+      redrawSkips(n => n + 1);
+    };
+    void h.commitConfirmed(toggleSkip(doc, id)).then(settle, settle);
   };
 
   const actions = (): BoardActions => {
@@ -346,11 +386,12 @@ export function useNavigation(host: NavigationHost): Navigation {
       setChecked(arrived);
     }, () => { if (currentLink(arrived)) live.current.toast(LINK_NO_BOARD); });
   }, [arrived, dialogs]);
-  // A slow copy check can finish after a dialog opens. Keep the checked link, not a second device lookup.
+  // A slow copy check can finish after another editor opens. Keep the checked link, not a second device lookup.
   useEffect(() => {
     if (!checked) return;
     if (!currentLink(checked)) { setChecked(null); return; }
     const h = live.current;
+    if (h.inlineLinkHold) return; // Only the person finishes the edit or dismisses its private recovery copy.
     if (dialogOpen()) {
       h.toast(LINK_HELD);
       return afterDialog(() => setDialogs(n => n + 1));
@@ -358,16 +399,20 @@ export function useNavigation(host: NavigationHost): Navigation {
     setChecked(null);
     if (checked.board !== h.board) h.openBoard(checked.board);
     setPending(checked);
-  }, [checked, dialogs]);
+  }, [checked, dialogs, host.inlineLinkHold]);
   const needsLiveLink = (found: ReturnType<typeof resolveLink>) => found.kind === "gone" || found.missing > 0;
-  const waitingForLink = !!(pending && host.ready && host.boardOffline && pending.board === host.board &&
-    currentLink(pending) && needsLiveLink(resolveLink(pending, doc)));
+  const pendingFound = pending && host.ready && pending.board === host.board && currentLink(pending) ? resolveLink(pending, doc) : null;
+  const waitingForLink = !!(pendingFound && host.boardOffline && needsLiveLink(pendingFound));
+  const editHoldingLink = ((checked && currentLink(checked)) || (pendingFound && pendingFound.kind !== "gone" && !waitingForLink))
+    ? host.inlineLinkHold : null;
   // A complete cached link works offline; missing shapes can only be judged when the shared board is current.
   useEffect(() => {
     if (!pending || !host.ready || pending.board !== host.board) return;
     if (!currentLink(pending)) { setPending(null); return; }
     const found = resolveLink(pending, live.current.layout().doc);
     if (live.current.boardOffline && needsLiveLink(found)) return;
+    // Reconnect can make the target available behind a newer inline edit. Wait without finishing it on the person's behalf.
+    if (found.kind !== "gone" && live.current.inlineLinkHold) return;
     // A link deferred for reconnect can outlive the interaction it arrived in.
     if (dialogOpen()) {
       live.current.toast(LINK_HELD);
@@ -377,7 +422,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     if (found.kind === "gone") { live.current.toast(LINK_GONE); return; }
     goTo(found.ids);
     if (found.missing) live.current.say(found.missing === 1 ? "One linked shape was deleted." : `${found.missing} linked shapes were deleted.`);
-  }, [pending, host.ready, host.board, host.boardOffline, doc, dialogs]);
+  }, [pending, host.ready, host.board, host.boardOffline, doc, dialogs, host.inlineLinkHold]);
 
   // While presenting, the slide stays fitted: as it changes, as a teammate moves or resizes its frame, as the stage resizes.
   const shown = presenting ? slide.current.slide : null;
@@ -413,15 +458,37 @@ export function useNavigation(host: NavigationHost): Navigation {
   }, [presentingNow]);
   const offered = presenting || host.boardOffline ? [] : presenters.filter((p) => !dismissed.includes(p.session));
 
+  // A teammate can withdraw the offer currently under the keyboard. Recover focus, not the old action.
+  const offers = useRef<HTMLUListElement>(null);
+  const previousOffers = offers.current;
+  const active = previousOffers?.ownerDocument.activeElement;
+  const activeRow = active && previousOffers?.contains(active) ? active.closest("li") : null;
+  const offerIndex = activeRow && previousOffers ? [...previousOffers.children].indexOf(activeRow) : -1;
+  useLayoutEffect(() => {
+    if (presenting || menuOpen || !active || active.isConnected || offerIndex < 0) return;
+    const doc = active.ownerDocument;
+    if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement !== active) return;
+    const rows = offers.current?.querySelectorAll<HTMLLIElement>("li");
+    const fallback = rows?.[Math.min(offerIndex, rows.length - 1)] ??
+      live.current.stage()?.querySelector<HTMLCanvasElement>("canvas:not([hidden])");
+    fallback?.focus({ preventScroll: true });
+  });
+
   const hasSlides = order.length > 0;
-  const toolbar = (
-    <span class="group">
-      <IconButton icon="search" label="Command menu" title={`Command menu (${formatShortcut(MENU_SHORTCUT)})`} haspopup="dialog" expanded={menuOpen} onClick={() => setMenuOpen(true)} />
-      <IconButton icon="play" label="Present frames as slides" disabled={!hasSlides} onClick={() => { const [one] = host.selection; present(one && host.selection.length === 1 && order.includes(one) ? one : null); }} />
-    </span>
-  );
+  const startPresent = () => { const [one] = host.selection; present(one && host.selection.length === 1 && order.includes(one) ? one : null); };
+  const presenterSkipped = slidesSkipped(doc, order);
+  // A skip changes what followers see, not just the checkbox. Hold the last deck until the write settles.
+  const presenterPending = new Set<ShapeId>();
+  for (const [id, { previous, settled }] of pendingSkips.current) {
+    if (settled && !host.skipStillPending(id)) continue;
+    presenterPending.add(id);
+    if (previous) presenterSkipped.add(id); else presenterSkipped.delete(id);
+  }
   const overlay = (
     <>
+      {editHoldingLink && <p class="chat-note" role="status">{editHoldingLink === "editing" ? "Finish editing to open this Canvas link."
+        : editHoldingLink === "saving" ? "Waiting for Canvas to confirm your text before opening this link."
+          : "Review or dismiss the unsaved text before opening this Canvas link."}</p>}
       {waitingForLink && <div class="chat-note">
         <p role="status">Waiting to check this Canvas link after reconnecting.</p>
         <Button size="sm" kind="ghost" onClick={() => {
@@ -431,12 +498,8 @@ export function useNavigation(host: NavigationHost): Navigation {
         }}>Cancel opening link</Button>
       </div>}
       {show && (
-        <PresentMode order={order} skipped={slidesSkipped(doc, order)} name={name} from={show.from} onExit={leave}
-          onSkip={host.readOnly ? undefined : (id, skip) => {
-            const h = live.current, { doc, tree } = h.layout();
-            if (!before.current || h.readOnly || !slideOrder(doc, tree).includes(id) || slidesSkipped(doc, [id]).has(id) === skip) return;
-            h.commit(toggleSkip(doc, id));
-          }}
+        <PresentMode order={order} skipped={presenterSkipped} name={name} from={show.from} onExit={leave}
+          skipPending={presenterPending} onSkip={host.readOnly ? undefined : setSlideSkipped}
           onSlide={(s) => { if (before.current) { slide.current = s; setSlideTick((n) => n + 1); live.current.present?.(s); } }} />
       )}
       {followed && !show && (
@@ -448,9 +511,9 @@ export function useNavigation(host: NavigationHost): Navigation {
       )}
       {/* Who is presenting, one line each: beside the board, never over it, and nothing waits on an answer. */}
       {offered.length > 0 && (
-        <ul class="canvas-follow" role="status" aria-label="Presentations">
+        <ul ref={offers} class="canvas-follow" role="status" aria-label="Presentations">
           {offered.map((p) => (
-            <li key={p.session}>
+            <li key={p.session} tabIndex={-1}>
               <span class="canvas-follow-who">{p.name} is presenting</span>
               <Button size="sm" kind="ghost" onClick={() => follow(p)}>Follow</Button>
               <IconButton icon="x" label={`Dismiss: ${p.name} is presenting`} onClick={() => setDismissed((was) => [...was, p.session])} />
@@ -461,5 +524,5 @@ export function useNavigation(host: NavigationHost): Navigation {
       {menuOpen && <CommandMenu commands={available} recents={recents} onRun={run} onClose={() => { if (activeMenu.current === menu) setMenuOpen(false); }} />}
     </>
   );
-  return { presenting, openParams, retirePresentation: resetPresentation, toolbar, overlay };
+  return { presenting, openParams, retirePresentation, openMenu: () => setMenuOpen(true), menuOpen, canPresent: hasSlides, startPresent, overlay };
 }

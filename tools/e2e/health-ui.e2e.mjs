@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startRealHost } from "./lib.mjs";
+import { portalNav } from "./portal-nav.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const arg = (n, fb) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : fb; };
@@ -110,7 +111,7 @@ async function main() {
 
   await check("operator: Server screen shows the Backup row as stale, and events are not a failure", async () => {
     const { page, f } = await openPortal("operator@health.test", {});
-    const server = f.getByRole("button", { name: "Server", exact: true }).first();
+    const server = await portalNav(f, "Server", { timeout: 30000 });
     await framePointerReady(page, server, "the Portal's Server button");
     const clickedAt = Date.now();
     try { await server.click({ timeout: 20000 }); }

@@ -27,7 +27,7 @@ import { marksFor } from "./trustMark";
 import { reachLine, receiptRows, runReach, runReversibility } from "./runReach";
 import { isLiveRun } from "./run/RunClock";
 import { runEnd } from "./run/summary";
-import { RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
+import { InterruptedRunActions, RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
 import { preciseDur, toastError } from "./common";
 import { ReplayTraceActions, useTraceReplay } from "./ReplayStepEntry";
 import { NumbersMasked, shownMasked, stepTitleMasked } from "./numbersShown";
@@ -248,37 +248,6 @@ function RunSkills({ c, run }: { c: Controller; run: Run }) {
   );
 }
 
-function InterruptedRunActions({ c, runId, current }: { c: Controller; runId: string; current: () => boolean }) {
-  const mounted = useRef(true);
-  const inFlight = useRef(false);
-  type Choice = "resume" | "discard";
-  const [pending, setPending] = useState<Choice>();
-  const [unconfirmed, setUnconfirmed] = useState<Choice>();
-  useLayoutEffect(() => () => { mounted.current = false; }, []);
-  const recover = async (choice: Choice) => {
-    if (!mounted.current || inFlight.current || !current()) return;
-    inFlight.current = true;
-    setPending(choice);
-    setUnconfirmed(undefined);
-    const reportUnconfirmed = () => { if (mounted.current && current()) setUnconfirmed(choice); };
-    try {
-      const outcome = await (choice === "resume" ? c.resumeInterrupted(runId) : c.discardInterrupted(runId));
-      if (outcome === "unconfirmed") reportUnconfirmed();
-    } catch {
-      reportUnconfirmed();
-    } finally {
-      inFlight.current = false;
-      if (mounted.current && current()) setPending(undefined);
-    }
-  };
-  return <>
-    <Button icon="play" kind="primary" disabled={!!pending} onClick={() => void recover("resume")}>{pending === "resume" ? "Resuming…" : "Resume"}</Button>
-    <Button disabled={!!pending} onClick={() => void recover("discard")}>{pending === "discard" ? "Discarding…" : "Discard"}</Button>
-    {unconfirmed && <div class="muted" role="alert">{unconfirmed === "resume"
-      ? "Could not confirm that this run resumed." : "Could not confirm that this run was discarded."}</div>}
-  </>;
-}
-
 function RunReplyCopy({ reply, interrupted, current }: { reply: string; interrupted: boolean; current: () => boolean }) {
   const mounted = useRef(false);
   useLayoutEffect(() => {
@@ -309,6 +278,17 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const [readIssue, setReadIssue] = useState<"failed" | "retrying">();
   const readFailed = readIssue !== undefined;
   const retryRead = useRef<() => void>(() => {});
+  const retryRegion = useRef<HTMLDivElement>(null);
+  const recoveredHeading = useRef<HTMLElement>(null);
+  const moveRetryFocus = useRef<HTMLDivElement>();
+  useLayoutEffect(() => {
+    const from = moveRetryFocus.current;
+    moveRetryFocus.current = undefined;
+    const active = from?.ownerDocument.activeElement;
+    if (from && (active === from || (!from.isConnected && active === from.ownerDocument.body))) {
+      recoveredHeading.current?.focus({ preventScroll: true });
+    }
+  }, [readIssue, run]);
   // What was loaded is kept with the run (or chat) it was loaded for, so one run's page never shows another's.
   const activityScope = runActivityScope(c, runId);
   const opening = useRef({ controller: c, scope: activityScope, retired: false });
@@ -347,7 +327,10 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
     if (!runId) return;
     let alive = true, reading = false, failed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
+    // A pane the shell has parked keeps a visible document, so the shell's word decides too. Only the onActive
+    // subscription below sets `shown`: it must not wait for the controller to hear the same change first.
+    let shown = c.isViewVisible();
+    const hidden = () => !shown;
     const load = async () => {
       if (!alive || reading) return;
       reading = true;
@@ -366,6 +349,10 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
       // A decision can update the open run without changing its status while this saved record is being read.
       const newer = c.state.runs[runId];
       if (newer?.id === runId && newer !== before && runActivityScope(c, runId) === activityScope) r = newer;
+      const region = retryRegion.current;
+      if (failed && region && region.ownerDocument.activeElement === region && (!r || r.id === runId)) {
+        moveRetryFocus.current = region;
+      }
       failed = false;
       setReadIssue(undefined);
       setRun(r ?? null);
@@ -389,13 +376,24 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
     retryRead.current = retry;
     void load();
     const back = () => { if (alive && !failed && !hidden() && !timer) void load(); };
-    document.addEventListener("visibilitychange", back);
+    // Parked or hidden: drop the 1 s timer. Shown again: one catch-up read, which re-arms it while the run is live.
+    const onActive = (active: boolean) => {
+      shown = active;
+      if (active) back();
+      else { clearTimeout(timer); timer = undefined; }
+    };
+    // Test fakes of the SDK may lack onActive: the controller's view, re-read on `visibilitychange`, stands in.
+    const offActive = typeof c.mini.onActive === "function" ? c.mini.onActive(onActive) : (() => {
+      const vis = () => onActive(c.isViewVisible());
+      document.addEventListener("visibilitychange", vis);
+      return () => document.removeEventListener("visibilitychange", vis);
+    })();
     window.addEventListener("focus", back);
     return () => {
       alive = false;
       if (retryRead.current === retry) retryRead.current = () => {};
       clearTimeout(timer);
-      document.removeEventListener("visibilitychange", back);
+      offActive();
       window.removeEventListener("focus", back);
     };
   }, [c, runId, runId ? s.runs[runId]?.status : undefined]);
@@ -459,16 +457,20 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
       if (!current()) return;
       failed = false;
       setTriggers(from ? { ...target, retry, retrying: true } : undefined);
+      const unavailable = () => {
+        failed = true;
+        setTriggers({ ...target, retry });
+      };
       try {
         const conv = await c.store.getConversation(target.of);
         if (!current()) return;
-        const value = { ...target, list: conv?.id === target.of ? conv?.botTriggers : undefined };
+        // A missing or different bot record does not establish that this bot removed the trigger.
+        if (conv?.id !== target.of) { unavailable(); return; }
+        const value = { ...target, list: conv.botTriggers };
         if (from && from.ownerDocument.activeElement === from) triggerFocus.current = { from, value };
         setTriggers(value);
       } catch {
-        if (!current()) return;
-        failed = true;
-        setTriggers({ ...target, retry });
+        if (current()) unavailable();
       }
     };
     const retry = (event: MouseEvent) => {
@@ -490,13 +492,20 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   }, [visibleTrigger]);
 
   if (!runId) return <Empty icon="list" title="No run selected" sub="Open a run from a chat to inspect it." />;
-  if (readFailed) return <div style={{ padding: "var(--sp-6)" }}>
+  if (readFailed) return <div ref={retryRegion} tabIndex={-1} role="region" aria-label="Saved run details" style={{ padding: "var(--sp-6)" }}>
     {readIssue === "retrying" ? <p class="muted" role="status">Checking saved run details…</p>
       : <ErrorNote error="Could not read this run. Checking again will not restart it." />}
-    <Button size="sm" disabled={readIssue === "retrying"} busy={readIssue === "retrying"} onClick={() => retryRead.current()}>Retry run details</Button>
+    <Button size="sm" disabled={readIssue === "retrying"} busy={readIssue === "retrying"} onClick={event => {
+      if (readIssue !== "failed") return;
+      const region = retryRegion.current;
+      if (region && event.currentTarget === region.ownerDocument.activeElement) region.focus({ preventScroll: true });
+      retryRead.current();
+    }}>Retry run details</Button>
   </div>;
   if (run === undefined || (run && run.id !== runId)) return <div style={{ padding: "var(--sp-6)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}><Skeleton width="50%" height={18} /><Skeleton /><Skeleton width="70%" /></div>;
-  if (run === null) return <Empty icon="list" title="This run is gone" sub="It may have been deleted with its chat." />;
+  if (run === null) return <div ref={node => { recoveredHeading.current = node; }} tabIndex={-1} role="region" aria-label="This run is gone">
+    <Empty icon="list" title="This run is gone" sub="It may have been deleted with its chat." />
+  </div>;
   // Whose run this is (when its chat is a bot this view lists) and who started it, in words.
   const bot = s.convs.find((x) => x.id === run.conversationId && x.bot);
   const startedBy = runStartedBy(run, { triggers: visibleTrigger?.list, convs: s.convs });
@@ -581,7 +590,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           {bot ? <BotFace s={s} bot={bot} size="lg" /> : <Tile icon="agent" size={36} radius={10} color="var(--agent)" />}
           <div class="run-head-text">
             <span class="muted num">{costLabel(run.cost, run.costBudgetUsd)}</span>
-            <h1 style={{ margin: 0, fontSize: "var(--fs-head)", fontWeight: 650, letterSpacing: "-.01em" }}>{run.title}</h1>
+            <h1 ref={node => { recoveredHeading.current = node; }} tabIndex={-1} style={{ margin: 0, fontSize: "var(--fs-head)", fontWeight: 650, letterSpacing: "-.01em" }}>{run.title}</h1>
             <div class="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
               {bot && <><b class="run-bot">{bot.title.trim() || "This bot"}</b> · </>}{from
                 ? <button type="button" class="lnk run-started" onClick={goBack}>{from.botId && <BotFaceOf s={s} id={from.botId} otherwise={null} />}{from.words}</button>

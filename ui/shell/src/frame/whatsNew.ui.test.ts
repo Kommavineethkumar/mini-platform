@@ -49,7 +49,7 @@ describe("the restored-session strip", () => {
     act(() => must(open, "What’s new").click());
     const dlg = document.querySelector<HTMLElement>(".mini-dialog");
     expect(dlg?.textContent).toContain("What’s new in Mini 1.4.2");
-    expect(dlg?.textContent).toContain("Updated from 1.4.1");
+    expect(dlg?.textContent).toContain("Updated from 1.4.1. Your panes came back as you left them.");
     expect(dlg?.textContent).toContain("Notes 2.6.0 → 2.7.0");
     act(() => must(btn(must(dlg, "dialog"), "Got it"), "Got it").click());
     expect(whatsNew.value).toBeNull();
@@ -72,5 +72,16 @@ describe("with no strip", () => {
     expect(t?.action).toBe("What’s new");
     act(() => t?.onAction?.());
     expect(document.querySelector(".mini-dialog")?.textContent).toContain("Notes 2.6.0 → 2.7.0");
+  });
+
+  it("does not say the panes came back when nothing was restored", () => {
+    resumeInfo.value = null;
+    whatsNew.value = note;
+    act(() => render(h(WhatsNewMount, {}), root));
+    act(() => { vi.advanceTimersByTime(TOAST_AFTER_MS + 10); });
+    act(() => toasts.value.at(-1)?.onAction?.());
+    const said = document.querySelector(".mini-dialog")?.textContent ?? "";
+    expect(said).toContain("Updated from 1.4.1.");
+    expect(said).not.toContain("Your panes came back");
   });
 });

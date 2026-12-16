@@ -44,8 +44,8 @@ export const ROW_PROPS: readonly { id: RowProp; label: string; hint: string; def
   { id: "activity", label: "Activity", hint: "A spinner while a row is working", default: true },
   { id: "audio", label: "Audio", hint: "A speaker on rows playing sound", default: true },
   { id: "agent", label: "Agent mark", hint: "A mark on rows the Agent is using", default: true },
-  { id: "engine", label: "Engine", hint: "The engine chip on a tab", default: true },
-  { id: "spark", label: "Live chart", hint: "The small chart an app draws on a row", default: true },
+  { id: "engine", label: "Engine", hint: "The engine chip on a tab", default: false },
+  { id: "spark", label: "Live chart", hint: "The small chart an app draws on a row", default: false },
   { id: "pane", label: "Pane mark", hint: "Which pane shows a row when split", default: true },
 ];
 
@@ -130,6 +130,28 @@ export function rowView(f: RowFacts, show: RowShow, pane?: PaneName | null): Row
     spark: show.spark ? f.spark : null,
     pane: show.pane ? (pane ?? null) : null,
   };
+}
+
+/** The marks a row can carry on its right, from the one that matters most. */
+export type RowMark = "needs" | "activity" | "unread" | "audio" | "badge";
+const MARKS: readonly RowMark[] = ["needs", "activity", "unread", "audio", "badge"];
+
+const hasMark = (v: RowView, m: RowMark): boolean =>
+  m === "needs" ? v.ask !== null : m === "activity" ? v.spinner : m === "unread" ? v.unreadDot : m === "audio" ? v.audible : v.badge !== null;
+
+/**
+ * The one mark a row draws at rest (docs/dev/SIMPLE_FIRST.md): a waiting permission, then work under way, then something new
+ * (the dot), then sound, then the app's badge. Null when the view has none of them.
+ */
+export function primaryMark(v: RowView): RowMark | null {
+  return MARKS.find((m) => hasMark(v, m)) ?? null;
+}
+
+/** The words of the marks the view has but does not draw at rest, most important first, for the row's tooltip. */
+export function otherMarks(v: RowView): string[] {
+  const first = primaryMark(v);
+  const words = (m: RowMark) => (m === "needs" ? v.ask ?? "" : m === "activity" ? "Working" : m === "unread" ? "Unread" : m === "audio" ? "Playing audio" : `Badge ${v.badge}`);
+  return MARKS.filter((m) => m !== first && hasMark(v, m)).map(words);
 }
 
 /**

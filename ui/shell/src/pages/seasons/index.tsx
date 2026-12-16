@@ -13,6 +13,7 @@ import {
 import { startOptions } from "../../state/startPage";
 import { activeWorkspaceId, launchable } from "../../state/store";
 import { Body, Page } from "../common/ui";
+import { MoreOptions } from "../settings/SettingsUi";
 import type { PageProps } from "../common/shell";
 import "./seasons.css";
 
@@ -87,11 +88,12 @@ function SeasonEditor({ s, index, count, on }: { s: Season; index: number; count
     updateSeason(s.id, { slots });
   };
   return (
-    <li class="ss-season" data-on={on ? "" : undefined} aria-labelledby={titleId}>
+    <li class="ss-season" data-on={on ? "" : undefined} aria-labelledby={titleId} data-rest-scope="">
       <div class="ss-head">
         <h3 class="ss-name" id={titleId}>{s.name}</h3>
         {on ? <span class="ss-badge">On now</span> : <Button size="sm" onClick={() => void turnOnSeason(s.id, "hand")}>Turn on now</Button>}
-        <span class="ss-head-acts">
+        {/* Order and Delete rest until the season is hovered or focused (frame/quiet.css); they stay in the tab order. */}
+        <span class="ss-head-acts" data-rest="hover">
           <IconButton icon="up" size={14} label={`Move ${s.name} up`} disabled={index === 0} onClick={() => moveSeasonBy(s.id, -1)} />
           <IconButton icon="down" size={14} label={`Move ${s.name} down`} disabled={index === count - 1} onClick={() => moveSeasonBy(s.id, 1)} />
           <IconButton icon="trash" size={14} label={`Delete ${s.name}`} onClick={() => deleteSeason(s.id)} />
@@ -113,31 +115,37 @@ function SeasonEditor({ s, index, count, on }: { s: Season; index: number; count
           options={[{ value: "", label: "Leave it as it is" }, ...starts]} onChange={(v) => updateSeason(s.id, { start: v || null })}
           hint="What Mini opens when it starts, while this season is on. Not changed where your organization sets it." />
       </div>
-      {here && (
-        <div class="ss-row">
-          <Toggle label={`Keep ${s.name}'s own rooms at the top of Rooms`} on={s.pins !== null} onChange={(v) => updateSeason(s.id, { pins: v ? pins : null })} />
-          <div class="ss-row-t">
-            <b>Rooms at the top of the list</b>
-            {s.pins === null ? <span>Off: the Rooms list stays as you arranged it.</span> : rooms.length ? (
-              <ChipGroup label={`Rooms ${s.name} puts at the top`}>
-                {rooms.map((r) => <Chip key={r.id} pressed={pins.includes(r.id)} onClick={() => togglePin(r.id)}>{r.name}</Chip>)}
-              </ChipGroup>
-            ) : <span>No rooms here yet.</span>}
-          </div>
-        </div>
-      )}
-      <div class="ss-row">
-        <Toggle label={`Do Not Disturb while ${s.name} is on`} on={s.quiet} onChange={(v) => updateSeason(s.id, { quiet: v })} />
-        <div class="ss-row-t">
-          <b>Do Not Disturb while it is on</b>
-          <span>Only urgent alerts come through. Mini turns it off again when this season ends, unless you turned it on yourself.</span>
-        </div>
-      </div>
       <fieldset class="ss-sched">
         <legend>Schedule: {scheduleText(s, WORDS.clock)}</legend>
         {s.slots.map((slot, i) => <SlotRow key={i} slot={slot} name={s.name} onChange={(x) => setSlot(i, x)} />)}
         <Button size="sm" kind="ghost" icon="plus" disabled={s.slots.length >= MAX_SLOTS} onClick={() => updateSeason(s.id, { slots: [...s.slots, { days: [1, 2, 3, 4, 5], from: 9 * 60, to: 17 * 60 }] })}>Add a time</Button>
       </fieldset>
+      {/* Rooms at the top and Do Not Disturb wait under one fold, which opens by itself when either is set. "What it brings"
+          below says in words what the season does either way. */}
+      <MoreOptions name={`season-${s.id}`} open={s.pins !== null || s.quiet}>
+        <div class="ss-more">
+          {here && (
+            <div class="ss-row">
+              <Toggle label={`Keep ${s.name}'s own rooms at the top of Rooms`} on={s.pins !== null} onChange={(v) => updateSeason(s.id, { pins: v ? pins : null })} />
+              <div class="ss-row-t">
+                <b>Rooms at the top of the list</b>
+                {s.pins === null ? <span>Off: the Rooms list stays as you arranged it.</span> : rooms.length ? (
+                  <ChipGroup label={`Rooms ${s.name} puts at the top`}>
+                    {rooms.map((r) => <Chip key={r.id} pressed={pins.includes(r.id)} onClick={() => togglePin(r.id)}>{r.name}</Chip>)}
+                  </ChipGroup>
+                ) : <span>No rooms here yet.</span>}
+              </div>
+            </div>
+          )}
+          <div class="ss-row">
+            <Toggle label={`Do Not Disturb while ${s.name} is on`} on={s.quiet} onChange={(v) => updateSeason(s.id, { quiet: v })} />
+            <div class="ss-row-t">
+              <b>Do Not Disturb while it is on</b>
+              <span>Only urgent alerts come through. Mini turns it off again when this season ends, unless you turned it on yourself.</span>
+            </div>
+          </div>
+        </div>
+      </MoreOptions>
       <ul class="ss-brings" aria-label={`What ${s.name} brings`}>{brings(s).map((b) => <li key={b}>{b}</li>)}</ul>
     </li>
   );

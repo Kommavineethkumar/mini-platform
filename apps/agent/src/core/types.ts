@@ -387,9 +387,9 @@ export type WaitFor = { kind: "sign-in" | "mfa" | "captcha" | "other"; appId?: s
 
 export interface ContextAttachment {
   /** `skill` is a `/name` the person invoked; `image` is a base64 image block sent directly to `model/complete`. */
-  kind: "page" | "terminal" | "file" | "text" | "skill" | "image" | "memory" | "bot" | "run" | "doc";
+  kind: "page" | "terminal" | "file" | "text" | "skill" | "image" | "memory" | "bot" | "run" | "doc" | "chat";
   label: string;
-  /** The id of the thing a `memory`, `bot`, `run` or `doc` attachment points at. */
+  /** The id of the thing a `memory`, `bot`, `run`, `doc` or `chat` attachment points at. */
   refId?: string;
   /** Roughly how many tokens it adds to the prompt. */
   tokenEstimate?: number;

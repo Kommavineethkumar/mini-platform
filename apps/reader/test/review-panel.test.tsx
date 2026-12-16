@@ -80,7 +80,7 @@ describe("review panel", () => {
       onLatest:{revision:2, state:"same_page", pages:[2]}, cites:{revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2"},
       reference:{reviewId:"drv_1", revision:1, page:2}, replies:[] };
     const show = () => act(() => render(<ReviewPanel {...base} client={c} draftKv={kv} draftWorkspace="fixture-workspace"
-      active={active({view:{...view, revisions:[{...meta, sha256:hash}, view.revisions[1]!], comments:[note], replyReceipts:1}})} selection={() => ""} />, host));
+      active={active({view:{...view, revisions:[{...meta, sha256:hash}, must(view.revisions[1])], comments:[note], replyReceipts:1}})} selection={() => ""} />, host));
     await show();
     const field = () => must(host.querySelector<HTMLInputElement>('[aria-label="Reply to Rahul"]'));
     await vi.waitFor(() => expect(field().readOnly).toBe(false));
@@ -128,7 +128,7 @@ describe("review panel", () => {
       onLatest:{revision:2, state:"same_page", pages:[2]}, cites:{revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2"},
       reference:{reviewId:"drv_1", revision:1, page:2}, replies:[] });
     await act(() => render(<ReviewPanel {...base} client={c} draftKv={kv} draftWorkspace={workspace}
-      active={active({view:{...view, revisions:[{...meta, sha256:hash}, view.revisions[1]!], comments:[comment("note_1", "Rahul"), comment("note_2", "Saori")], replyReceipts:1}})} selection={() => ""} />, host));
+      active={active({view:{...view, revisions:[{...meta, sha256:hash}, must(view.revisions[1])], comments:[comment("note_1", "Rahul"), comment("note_2", "Saori")], replyReceipts:1}})} selection={() => ""} />, host));
     const thread = (name: string) => {
       const field = must(host.querySelector<HTMLInputElement>(`[aria-label="Reply to ${name}"]`));
       const row = must(field.closest("li"));
@@ -160,7 +160,7 @@ describe("review panel", () => {
       onLatest:{revision:2, state:"same_page", pages:[2]}, cites:{revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2"},
       reference:{reviewId:"drv_1", revision:1, page:2}, replies:[] };
     await act(() => render(<ReviewPanel {...base} client={c} draftKv={kv} draftWorkspace={workspace}
-      active={active({view:{...view, revisions:[{...meta, sha256:hash}, view.revisions[1]!], comments:[note], replyReceipts:1}})} selection={() => ""} />, host));
+      active={active({view:{...view, revisions:[{...meta, sha256:hash}, must(view.revisions[1])], comments:[note], replyReceipts:1}})} selection={() => ""} />, host));
     await vi.waitFor(() => expect(control("Restore saved reply")?.disabled).toBe(false));
     await storage.remove(must(old));
     if (outcome === "replaced") await storage.keep({ ...anchor, body:"Replacement private reply" });
@@ -204,7 +204,7 @@ describe("review panel", () => {
       onLatest:{revision:2, state:"same_page", pages:[2]}, cites:{revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2"},
       reference:{reviewId:"drv_1", revision:1, page:2}, replies:[] };
     await act(async () => render(<ReviewPanel {...base} client={c} draftKv={kv} draftWorkspace="fixture-workspace"
-      active={active({view:{...view, revisions:[{...meta, sha256:hash}, view.revisions[1]!], comments:[note], replyReceipts:1}})} selection={() => ""} />, host));
+      active={active({view:{...view, revisions:[{...meta, sha256:hash}, must(view.revisions[1])], comments:[note], replyReceipts:1}})} selection={() => ""} />, host));
     await vi.waitFor(() => expect(host.textContent).toContain("Reader couldn't check saved reply drafts."));
     const box = must(host.querySelector<HTMLInputElement>('[aria-label="Reply to Rahul"]'));
     await type(box, "New reply in progress");
@@ -410,7 +410,7 @@ describe("review panel", () => {
     const field = () => must(host.querySelector<HTMLInputElement | HTMLTextAreaElement>(kind === "comment" ? "#note-body" : '[name="reply"]'));
     const closeButton = () => must(host.querySelector<HTMLButtonElement>('button[aria-label="Close review"]'));
     const dialog = () => host.querySelector('[role="alertdialog"]');
-    const escape = () => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    const escapeKey = () => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
     await act(() => render(<Fixture />, host));
     await vi.waitFor(() => expect(field().readOnly).toBe(false));
     const body = kind === "comment" ? "Fictional plan draft" : "Fictional reply about dates";
@@ -420,7 +420,7 @@ describe("review panel", () => {
     const ask = async () => {
       const origin = trigger === "button" ? closeButton() : field();
       origin.focus();
-      await act(() => { if (trigger === "button") origin.click(); else origin.dispatchEvent(escape()); });
+      await act(() => { if (trigger === "button") origin.click(); else origin.dispatchEvent(escapeKey()); });
       return origin;
     };
     window.addEventListener("keydown", escapedPastReview);
@@ -431,7 +431,7 @@ describe("review panel", () => {
       expect(dialog()?.textContent).not.toContain(body);
       const keep = must(control("Keep editing"));
       expect(document.activeElement).toBe(keep);
-      if (trigger === "Escape") await act(() => { keep.dispatchEvent(escape()); });
+      if (trigger === "Escape") await act(() => { keep.dispatchEvent(escapeKey()); });
       else await press("Keep editing");
       expect(dialog()).toBeNull();
       expect(field().value).toBe(body);
@@ -809,9 +809,9 @@ describe("review panel", () => {
     await press("Restore saved draft");
     await vi.waitFor(() => expect(must(host.querySelector<HTMLTextAreaElement>("#note-body")).value).toBe(body));
     await submit(must(host.querySelector<HTMLFormElement>(".note-form")));
-    await vi.waitFor(() => expect(host.textContent).not.toContain("Waiting for Portal to confirm the send."));
+    await vi.waitFor(() => expect(host.textContent).not.toContain("Waiting for your organisation to confirm the send."));
     expect(await storage.list()).toMatchObject([{ state: "pending", draft: { body, ref: { page: 2 } } }]);
-    expect(host.textContent).toContain("Portal didn't confirm this exact comment.");
+    expect(host.textContent).toContain("Your organisation didn't confirm this exact comment.");
     expect(host.textContent).toContain("View private copy");
     expect(host.textContent).toContain(body);
     const posts = request.mock.calls.filter(([, method]) => method === "POST");
@@ -853,6 +853,49 @@ describe("review panel", () => {
     expect(write).toHaveBeenCalledTimes(1);
     expect(request.mock.calls.map(([, method]) => method)).toEqual(["GET"]);
   });
+
+  it.each(["final paste", "cleared", "interim composition", "old scope"] as const)(
+    "keeps only the exact live Reader comment at activation: %s", async scenario => {
+      const { c, request } = client();
+      const workspace = "test-workspace";
+      const hash = "a".repeat(64);
+      const device = draftDevice();
+      const keep = vi.spyOn(device, "compareExchange");
+      let scopeCurrent = true;
+      const review = active({ view: { ...view, revisions: [{ ...meta, sha256: hash }, must(view.revisions[1])] } });
+      await act(() => render(<ReviewPanel {...base} client={c} active={review} selection={() => "two percent"}
+        draftKv={device} draftWorkspace={workspace} isDraftScopeCurrent={() => scopeCurrent} />, host));
+      const field = must(host.querySelector<HTMLTextAreaElement>("#note-body"));
+      await type(field, "Earlier private comment");
+      const button = await vi.waitFor(() => {
+        const keep = must(control("Keep draft on device"));
+        expect(keep.disabled).toBe(false);
+        return keep;
+      });
+      const final = scenario === "cleared" ? "" : scenario === "interim composition" ? "途中" : "Final private comment";
+      await act(async () => {
+        if (scenario === "old scope") scopeCurrent = false;
+        if (scenario === "interim composition") field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        field.value = final;
+        // Activation can arrive before Reader has processed the matching input event.
+        button.click();
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+      if (scenario === "final paste") {
+        await vi.waitFor(() => expect(control("Restore saved draft")).toBeDefined());
+        expect(keep).toHaveBeenCalledTimes(1);
+        expect(await reviewDraftStore(device, c.account, workspace).list()).toMatchObject([{ hash, state: "saved", draft: {
+          ref: { reviewId: view.review.id, revision: 1, page: 2, quote: "two percent" },
+          body: final, passage: { quote: "two percent" },
+        } }]);
+        expect(field.value).toBe("");
+      } else {
+        expect(keep).not.toHaveBeenCalled();
+        expect(control("Restore saved draft")).toBeUndefined();
+      }
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps newer comment text when the earlier private draft save finishes", async () => {
     const { c, request } = client();
@@ -1017,7 +1060,7 @@ describe("review panel", () => {
     await act(() => render(null, host));
     await show();
     expect(field().value).toBe("");
-    await press("Check Portal");
+    await press("Check again");
     await vi.waitFor(() => expect(host.textContent).toContain("didn't confirm this exact comment"));
     expect(request.mock.calls.filter(([, , path]) => path.endsWith(id))).toHaveLength(1);
     await type(field(), "Do not post while awaiting confirmation");
@@ -1026,8 +1069,8 @@ describe("review panel", () => {
     expect(posts()).toHaveLength(1);
     await type(field(), "");
     matches = true;
-    await press("Check Portal");
-    await vi.waitFor(() => expect(control("Check Portal")).toBeUndefined());
+    await press("Check again");
+    await vi.waitFor(() => expect(control("Check again")).toBeUndefined());
     expect(request.mock.calls.filter(([, , path]) => path.endsWith(id))).toHaveLength(2);
     expect(posts()).toHaveLength(1);
     const rows = await reviewDraftStore(device, "acct", "fixture").list();
@@ -1068,7 +1111,7 @@ describe("review panel", () => {
       await type(field(peer), "Earlier attempt");
       await submit(must(field(peer).form));
       expect(posts()).toHaveLength(1);
-      expect(control("Check Portal")).toBeUndefined();
+      expect(control("Check again")).toBeUndefined();
       const originalGet = device.get.bind(device);
       let reads = 0;
       let release!: () => void;
@@ -1088,8 +1131,8 @@ describe("review panel", () => {
         await act(async () => { release(); await held; });
         device.get = originalGet;
       }
-      await press("Check Portal");
-      await vi.waitFor(() => expect(control("Check Portal")).toBeUndefined());
+      await press("Check again");
+      await vi.waitFor(() => expect(control("Check again")).toBeUndefined());
       expect(posts()).toHaveLength(1);
       expect(field().value).toBe("Keep my current draft");
       await vi.waitFor(() => expect(control("Add comment")?.disabled).toBe(false));
@@ -1131,10 +1174,10 @@ describe("review panel", () => {
     await type(field, "New public review comment");
     await submit(must(field.form));
     await vi.waitFor(() => expect(cleared).toBe(true));
-    await vi.waitFor(() => expect(host.textContent).toContain("Portal confirmed this comment"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Your organisation confirmed this comment"));
     expect(host.textContent).not.toContain("couldn't clear this device's check");
-    expect(control("Retry local cleanup")).toBeUndefined();
-    expect(control("Check Portal")).toBeUndefined();
+    expect(control("Try clearing this device again")).toBeUndefined();
+    expect(control("Check again")).toBeUndefined();
     expect(readsAfterClear).toBe(0);
     expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
     expect(writes).toHaveBeenCalledTimes(3);
@@ -1175,14 +1218,14 @@ describe("review panel", () => {
     await vi.waitFor(() => expect(field.value).toBe(""));
     await type(field, "Confirmed comment");
     await submit(must(field.form));
-    if (confirmation === "recovered") await press("Check Portal");
-    await vi.waitFor(() => expect(host.textContent).toContain("Portal confirmed this comment"));
+    if (confirmation === "recovered") await press("Check again");
+    await vi.waitFor(() => expect(host.textContent).toContain("Your organisation confirmed this comment"));
     expect(host.textContent).not.toContain("A send was not confirmed");
-    expect(control("Check Portal")).toBeUndefined();
-    await vi.waitFor(() => expect(control("Retry local cleanup")?.disabled).toBe(false));
+    expect(control("Check again")).toBeUndefined();
+    await vi.waitFor(() => expect(control("Try clearing this device again")?.disabled).toBe(false));
     const calls = request.mock.calls.length;
-    await press("Retry local cleanup");
-    await vi.waitFor(() => expect(control("Retry local cleanup")).toBeUndefined());
+    await press("Try clearing this device again");
+    await vi.waitFor(() => expect(control("Try clearing this device again")).toBeUndefined());
     expect(request.mock.calls).toHaveLength(calls);
     expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
     expect(await reviewDraftStore(device, "acct", "fixture").list()).toMatchObject([{ state:"saved", draft:{ body:"Separate kept draft" } }]);
@@ -1340,6 +1383,45 @@ describe("review panel", () => {
     expect(posts()).toHaveLength(1);
   });
 
+  it.each(["final paste", "cleared", "interim composition"] as const)("keeps only the live Reader reply at the exact Keep activation: %s", async action => {
+    const hash = "a".repeat(64);
+    const note: Note = { id:"note_live_keep", revision:1, contentHash:hash, body:"Original comment", author:meta.createdBy, createdAt:1,
+      anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null }, outdated:false,
+      onLatest:{ revision:2, state:"same_page", pages:[2] },
+      cites:{ revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2" },
+      reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
+    const { c, request } = client();
+    const kv = draftDevice();
+    const keep = vi.spyOn(kv, "compareExchange");
+    await act(() => render(<ReviewPanel {...base} client={c} draftKv={kv} draftWorkspace="test-workspace"
+      active={active({ view:{ ...view, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])], comments:[note] } })} selection={() => ""} />, host));
+    const reply = must(host.querySelector<HTMLInputElement>('[name="reply"]'));
+    await vi.waitFor(() => expect(reply.readOnly).toBe(false));
+    await type(reply, "Earlier text");
+    const button = must(control("Keep reply draft"));
+    const latest = action === "final paste" ? "Exactly the final privately kept reply" : action === "cleared" ? "" : "途中";
+    await act(async () => {
+      if (action === "interim composition") reply.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      reply.value = latest;
+      reply.dispatchEvent(new Event("input", { bubbles: true }));
+      button.click();
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    if (action === "final paste") {
+      await vi.waitFor(() => expect(control("Restore saved reply")).toBeDefined());
+      expect(keep).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(keep.mock.calls[0]?.[2])).toContain(latest);
+      expect(reply.value).toBe("");
+      await press("Restore saved reply");
+      await vi.waitFor(() => expect(reply.value).toBe(latest));
+    } else {
+      expect(keep).not.toHaveBeenCalled();
+      expect(control("Restore saved reply")).toBeUndefined();
+      expect(reply.value).toBe(latest);
+    }
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("keeps an unsent reply privately and restores it only to the original review and comment", async () => {
     const hash = "a".repeat(64);
     const note: Note = { id:"note_saved", revision:1, contentHash:hash, body:"Original comment", author:meta.createdBy, createdAt:1,
@@ -1446,6 +1528,51 @@ describe("review panel", () => {
     expect(posts()[0]?.[3]).toMatchObject({ body:"Private reply to keep" });
   });
 
+  it("uses the confirmed local removal when Reader clears a sent reply draft", async () => {
+    const hash = "a".repeat(64);
+    const note: Note = { id:"note_receipt", revision:1, contentHash:hash, body:"Original figures", author:meta.createdBy, createdAt:1,
+      anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null }, outdated:false,
+      onLatest:{ revision:2, state:"same_page", pages:[2] },
+      cites:{ revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2" },
+      reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
+    const reviewed = { ...view, replyReceipts:1 as const, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])], comments:[note] };
+    const device = draftDevice();
+    const get = device.get.bind(device), exchange = device.compareExchange.bind(device);
+    const savedKey = "reader.saved-reply-drafts.v1:acct";
+    let removed = false, extraReads = 0;
+    device.get = async <T,>(key: string, workspace?: string) => {
+      if (key === savedKey && removed) {
+        extraReads++;
+        throw new Error("Fixture cannot reread the already cleared private reply");
+      }
+      return get<T>(key, workspace);
+    };
+    vi.spyOn(device, "compareExchange").mockImplementation(async (...args) => {
+      const result = await exchange(...args);
+      if (args[0] === savedKey && args[2] === undefined && result) removed = true;
+      return result;
+    });
+    const request = vi.fn(async (_account: string, method: string, _path: string, body?: unknown) =>
+      method === "POST" ? { requestId:(body as { requestId:string }).requestId, reply:{ id:"reply-1", cites:note.cites } } : reviewed);
+    const c = new ReviewClient({ request } as unknown as PortalApi, "acct");
+    await act(() => render(<ReviewPanel {...base} client={c} draftKv={device} draftWorkspace="fixture"
+      active={active({ view:reviewed })} selection={() => ""} />, host));
+    const field = must(host.querySelector<HTMLInputElement>('[name="reply"]'));
+    await vi.waitFor(() => expect(field.readOnly).toBe(false));
+    await type(field, "Confirmed private reply");
+    await press("Keep reply draft");
+    await press("Restore saved reply");
+    await vi.waitFor(() => expect(field.value).toBe("Confirmed private reply"));
+    await submit(must(field.form));
+    await vi.waitFor(() => expect(host.textContent).toContain("Your organisation confirmed this reply"));
+    expect(removed).toBe(true);
+    expect(extraReads).toBe(0);
+    expect(control("Retry reply cleanup")).toBeUndefined();
+    expect(control("Restore saved reply")).toBeUndefined();
+    expect(control("Check reply again")).toBeUndefined();
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+  });
+
   it.each(["direct","recovered"])("keeps a confirmed Reader reply separate from local cleanup (%s)", async (confirmation) => {
     const hash = "a".repeat(64);
     const note: Note = { id:"note_receipt", revision:1, contentHash:hash, body:"Original figures", author:meta.createdBy, createdAt:1,
@@ -1484,11 +1611,11 @@ describe("review panel", () => {
     await vi.waitFor(() => expect(field.value).toBe(""));
     await type(field, "Confirmed reply");
     await submit(must(field.form));
-    if (confirmation === "recovered") await press("Check reply in Portal");
+    if (confirmation === "recovered") await press("Check reply again");
     await vi.waitFor(() => expect(control("Retry reply cleanup")?.disabled).toBe(false));
-    expect(host.textContent).toContain("Portal confirmed this reply");
+    expect(host.textContent).toContain("Your organisation confirmed this reply");
     expect(host.textContent).not.toContain("Reply not confirmed");
-    expect(control("Check reply in Portal")).toBeUndefined();
+    expect(control("Check reply again")).toBeUndefined();
     const calls = request.mock.calls.length;
     await press("Retry reply cleanup");
     await vi.waitFor(() => expect(control("Retry reply cleanup")).toBeUndefined());
@@ -1550,11 +1677,11 @@ describe("review panel", () => {
     await submit(must(field().form, "pending reply form"));
     expect(postCount()).toBe(1);
     expect(request.mock.calls.filter(c => c[2].includes("/reply-requests/"))).toHaveLength(0);
-    await press("Check reply in Portal");
+    await press("Check reply again");
     await vi.waitFor(() => expect(host.textContent).toContain("didn't confirm this exact reply"));
     expect(postCount()).toBe(1);
     outcome = "missing";
-    await press("Check reply in Portal");
+    await press("Check reply again");
     await vi.waitFor(() => expect(host.textContent).toContain("no record of this reply yet"));
     expect(postCount()).toBe(1);
     if (replacement) {
@@ -1565,13 +1692,13 @@ describe("review panel", () => {
       await drafts.keep(sameWords);
     }
     outcome = "exact";
-    await press("Check reply in Portal");
-    await vi.waitFor(() => expect(host.textContent).toContain("Portal confirmed this reply"));
+    await press("Check reply again");
+    await vi.waitFor(() => expect(host.textContent).toContain("Your organisation confirmed this reply"));
     await vi.waitFor(() => expect(field().readOnly).toBe(false));
     await close();
     await show();
     await vi.waitFor(() => expect(field().readOnly).toBe(false));
-    expect(control("Check reply in Portal")).toBeUndefined();
+    expect(control("Check reply again")).toBeUndefined();
     if (replacement) {
       await press("Restore saved reply");
       await vi.waitFor(() => expect(field().value).toBe("Private exact reply"));
@@ -1591,7 +1718,7 @@ describe("review panel", () => {
   it("a page without a text layer shows the text fallback in place of a passage", async () => {
     const { c } = client();
     await act(async () => { render(<ReviewPanel {...base} client={c} active={active({ textLayer: false, pages: [{ page: 1, text: "", hasText: false }, { page: 2, text: "", hasText: false }] })} selection={() => ""} />, host); });
-    expect(host.querySelector('[aria-label="Text of page 2"]')?.textContent).toMatch(/no text layer/);
+    expect(host.querySelector('[aria-label="Text of page 2"]')?.textContent).toMatch(/no selectable text/);
   });
 
   it("waits for the text before sharing, then lists exactly what leaves", async () => {
@@ -1687,8 +1814,9 @@ describe("share a review to the selected project", () => {
         form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
       });
       expect(request.mock.calls.filter(c => c[1] === "POST")).toEqual([]);
-      expect(select("share-target").value).toBe("new");
-      expect(select("share-target").textContent).not.toContain("alpha existing review");
+      // Beta's reviews are not known yet, so there is nothing to add to: the choice goes and a new review is the target.
+      expect(host.querySelector("#share-target")).toBeNull();
+      expect(form.querySelector("#share-title")).not.toBeNull();
       expect(host.textContent).toContain("Checking reviews in this project");
       await submit(form);
       expect(request.mock.calls.filter((c) => c[1] === "POST")).toEqual([]);
@@ -1747,7 +1875,7 @@ describe("share a review to the selected project", () => {
       .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     await mount(request as unknown as PortalApi["request"], listProjects);
     const form = must(host.querySelector<HTMLFormElement>("form.share"), "element");
-    await vi.waitFor(() => expect(host.textContent).toContain("Could not load projects from Portal."));
+    await vi.waitFor(() => expect(host.textContent).toContain("Could not load your organisation's projects."));
     expect(host.textContent).not.toContain("No projects available for sharing.");
     const title = must(form.querySelector<HTMLInputElement>("#share-title"), "review title");
     await act(() => {
@@ -1768,7 +1896,14 @@ describe("share a review to the selected project", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it.each([{}, {reviews:[{ id:"bad", title:"Unusable revision", latestRevision:"unknown" }]}])(
+  it.each([
+    {},
+    { reviews: [{ id: "bad", title: "Unusable revision", latestRevision: "unknown" }] },
+    { reviews: [
+      { id: "duplicate", title: "Unusable revision: first review", latestRevision: 2 },
+      { id: "duplicate", title: "Unusable revision: second review", latestRevision: 3 },
+    ] },
+  ])(
     "does not offer PDF sharing from an unreadable review list: %j", async malformed => {
       let checks = 0;
       const request = vi.fn(async (_account:string, method:string, path:string) => {
@@ -1782,7 +1917,8 @@ describe("share a review to the selected project", () => {
       await type(title, "Title kept through retry");
       await vi.waitFor(() => expect(host.textContent).toContain("Could not verify reviews in this project."));
       expect(form.querySelector<HTMLButtonElement>('[type="submit"]')?.disabled).toBe(true);
-      expect(select("share-target").textContent).not.toContain("Unusable revision");
+      expect(host.querySelector("#share-target")).toBeNull();
+      expect(host.textContent).not.toContain("Unusable revision");
       await submit(form);
       expect(request.mock.calls.map(call => call[1])).toEqual(["GET"]);
       const retry = must(control("Retry reviews"));
@@ -1812,7 +1948,7 @@ describe("share a review to the selected project", () => {
       expect(request.mock.calls.map(call => call[1])).toEqual(["GET", "POST"]);
       if (confirmed) expect(base.onChanged).toHaveBeenCalledExactlyOnceWith(receipt);
       else {
-        expect(host.textContent).toContain("Check the selected project in Portal before trying again.");
+        expect(host.textContent).toContain("Check the selected project with your organisation before trying again.");
         expect(base.onChanged).not.toHaveBeenCalled();
         expect(select("share-target").value).toBe(target);
       }
@@ -2041,9 +2177,9 @@ it.skipIf(!pinnedFixture)("P105 real Portal keeps a draft on the reviewed passag
     const secondRequest = must(attempts[1], "second attempt");
     expect((await author.checkComment(f.reviewId, secondRequest)).commentId).toBe(posted[1]);
     expect(posted[1]).not.toBe(posted[0]);
-    await press("Check Portal");
+    await press("Check again");
     await vi.waitFor(() => {
-      expect(host.textContent).toContain("Portal confirmed this comment");
+      expect(host.textContent).toContain("Your organisation confirmed this comment");
       expect(must(host.querySelector("textarea")).readOnly).toBe(false);
     });
     expect(await reviewDraftStore(device, author.account, workspace).list()).toEqual([]);
@@ -2063,9 +2199,9 @@ it.skipIf(!pinnedFixture)("P105 real Portal keeps a draft on the reviewed passag
     await act(async () => render(null, host));
     await restartAuthor();
     await display(first, 2, "two percent");
-    await press("Check Portal");
-    await vi.waitFor(() => expect(host.textContent).toContain("Portal has no record of this send yet"));
-    expect(host.textContent).not.toContain("Portal confirmed this comment");
+    await press("Check again");
+    await vi.waitFor(() => expect(host.textContent).toContain("Your organisation has no record of this send yet"));
+    expect(host.textContent).not.toContain("Your organisation confirmed this comment");
     expect(control("Restore saved draft")).toBeUndefined();
     expect((await reviewDraftStore(device, author.account, workspace).list())[0]?.requestId).toBe(attempts[2]);
     expect(attempts).toHaveLength(3);
@@ -2090,13 +2226,13 @@ it.skipIf(!pinnedFixture)("P105 real Portal keeps a draft on the reviewed passag
     device = failOneLocalCheckClear(device, normalRequest);
     await display(next, 1, "two percent");
     await vi.waitFor(() => expect(host.textContent).toContain("A send was not confirmed"));
-    await press("Check Portal");
-    await vi.waitFor(() => expect(control("Retry local cleanup")?.disabled).toBe(false));
-    expect(host.textContent).toContain("Portal confirmed this comment");
+    await press("Check again");
+    await vi.waitFor(() => expect(control("Try clearing this device again")?.disabled).toBe(false));
+    expect(host.textContent).toContain("Your organisation confirmed this comment");
     expect(host.textContent).not.toContain("A send was not confirmed");
     const callsBeforeLocalRetry = portalCalls;
-    await press("Retry local cleanup");
-    await vi.waitFor(() => expect(control("Retry local cleanup")).toBeUndefined());
+    await press("Try clearing this device again");
+    await vi.waitFor(() => expect(control("Try clearing this device again")).toBeUndefined());
     expect(portalCalls).toBe(callsBeforeLocalRetry);
     expect((await author.checkComment(f.reviewId, normalRequest)).commentId).toBe(normalNote);
     expect(attempts).toHaveLength(4);
@@ -2241,7 +2377,7 @@ it.skipIf(!replyFixture)("P164 real Portal confirms a lost reply on its original
     expect(attempts).toHaveLength(0);
     expect((await thread()).replies).toEqual([]);
     await submit(must(field().form, "reply form"));
-    await vi.waitFor(() => expect(control("Check reply in Portal")?.disabled).toBe(false));
+    await vi.waitFor(() => expect(control("Check reply again")?.disabled).toBe(false));
     const original = await author.revision(f.reviewId, 1);
     const first = await thread();
     expect(first.replies).toMatchObject([{ body, author:{id:f.authorId}, cites:{
@@ -2251,11 +2387,11 @@ it.skipIf(!replyFixture)("P164 real Portal confirms a lost reply on its original
     await restartAuthor();
     await display(teammate, 2);
     await vi.waitFor(() => expect(field().readOnly).toBe(false));
-    expect(control("Check reply in Portal")).toBeUndefined();
+    expect(control("Check reply again")).toBeUndefined();
     await display(author, 2, must(attempts[0], "confirmed reply request ID"));
-    await press("Check reply in Portal");
+    await press("Check reply again");
     await vi.waitFor(() => expect(control("Retry reply cleanup")?.disabled).toBe(false));
-    expect(host.textContent).toContain("Portal confirmed this reply");
+    expect(host.textContent).toContain("Your organisation confirmed this reply");
     expect(host.textContent).not.toContain("Reply not confirmed");
     const callsBeforeLocalRetry = portalCalls;
     await press("Retry reply cleanup");
@@ -2267,7 +2403,7 @@ it.skipIf(!replyFixture)("P164 real Portal confirms a lost reply on its original
     await act(() => render(null, host));
     await display(author, 2);
     await vi.waitFor(() => expect(field().readOnly).toBe(false));
-    expect(control("Check reply in Portal")).toBeUndefined();
+    expect(control("Check reply again")).toBeUndefined();
     expect(control("Restore saved reply")).toBeUndefined();
     expect(attempts).toHaveLength(1);
   } finally {

@@ -108,7 +108,7 @@
   function randTag() {
     var s = '';
     try {
-      var a = new Uint32Array(2);
+      const a = new Uint32Array(2);
       crypto.getRandomValues(a);
       s = a[0].toString(36) + a[1].toString(36);
     } catch (_e) {
@@ -168,12 +168,12 @@
   // ------------------------------------------------------------------------------------ visibility
   var snapStyleCache = null;
   var snapLabelCache = null;
-  var snapActiveEl = undefined;
+  var snapActiveEl;
 
   function styleOf(el) {
     if (snapStyleCache) {
       if (snapStyleCache.has(el)) return snapStyleCache.get(el);
-      var cs = safe(() => win(el).getComputedStyle(el), null);
+      const cs = safe(() => win(el).getComputedStyle(el), null);
       snapStyleCache.set(el, cs);
       return cs;
     }
@@ -223,7 +223,7 @@
   var VALUE_ROLES = { textbox: 1, searchbox: 1, combobox: 1, slider: 1, spinbutton: 1, listbox: 0 };
 
   function inside(el, tags) {
-    for (var p = el.parentElement; p; p = p.parentElement) if (tags.indexOf(tagOf(p)) >= 0) return true;
+    for (let p = el.parentElement; p; p = p.parentElement) if (tags.indexOf(tagOf(p)) >= 0) return true;
     return false;
   }
 
@@ -246,7 +246,7 @@
       case 'hr': return 'separator';
       case 'img': return (attr(el, 'alt') === '' && !attr(el, 'aria-label') && !attr(el, 'aria-labelledby') && !hasAttr(el, 'title')) ? 'presentation' : 'img';
       case 'input': {
-        var ty = lower(attr(el, 'type') || 'text');
+        const ty = lower(attr(el, 'type') || 'text');
         if (ty === 'hidden') return 'none';
         if (hasAttr(el, 'list') && (ty === 'text' || ty === 'search' || ty === 'email' || ty === 'tel' || ty === 'url' || ty === '')) return 'combobox';
         return INPUT_ROLE[ty] || 'textbox';
@@ -281,7 +281,7 @@
     }
   }
   function closestRole(el, role) {
-    for (var p = el.parentElement; p; p = p.parentElement) if (attr(p, 'role') === role) return p;
+    for (let p = el.parentElement; p; p = p.parentElement) if (attr(p, 'role') === role) return p;
     return null;
   }
   function roleOf(el) {
@@ -316,8 +316,8 @@
 
   function labelsForId(root, id) {
     if (!snapLabelCache) {
-      var all = safe(() => root.querySelectorAll('label[for]'), []);
-      var found = [];
+      const all = safe(() => root.querySelectorAll('label[for]'), []);
+      const found = [];
       for (var j = 0; j < all.length; j++) if (attr(all[j], 'for') === id) found.push(all[j]);
       return found;
     }
@@ -2292,7 +2292,7 @@
       if (!doc || typeof MutationObserver !== 'function') return fail('unsupported', 'This document cannot be watched.');
       if (watchState && watchState.event !== event) unwatch();
       if (!watchState) {
-        var mo = new MutationObserver(onMutations);
+        const mo = new MutationObserver(onMutations);
         mo.observe(doc, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: WATCH_ATTRS });
         watchState = { mo: mo, event: event, timer: 0, lease: 0, sent: 0 };
       }

@@ -91,6 +91,9 @@ pub struct Cache {
     /// Notified once a fetch has its response head, so a test can act at that point.
     #[cfg(test)]
     head_received: tokio::sync::Notify,
+    /// The background writes started so far, so a test can wait until a file is on disk.
+    #[cfg(test)]
+    writes: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 /// The app records of the current connection.
@@ -119,6 +122,8 @@ impl Cache {
             file_max: FILE_MAX,
             #[cfg(test)]
             head_received: tokio::sync::Notify::new(),
+            #[cfg(test)]
+            writes: Mutex::default(),
         };
         cache.prune();
         cache
@@ -200,11 +205,17 @@ impl Cache {
         if let Some(entry) = entry.filter(|_| current()) {
             let headers = kept(&fetched.headers);
             let (rel, body, path_owned) = (rel.to_owned(), body.clone(), path.to_owned());
-            tokio::task::spawn_blocking(move || {
+            // The answer does not wait for the disk: a request that arrives before the write lands
+            // fetches the file again, and `write` replaces it whole.
+            let write = tokio::task::spawn_blocking(move || {
                 if let Err(error) = write(&entry, &rel, &headers, &body) {
                     tracing::warn!(%error, path = %path_owned, "could not cache a remote environment's file");
                 }
             });
+            #[cfg(test)]
+            lock(&self.writes).push(write);
+            #[cfg(not(test))]
+            drop(write);
         }
         Some(response(fetched.status, &fetched.headers, body))
     }
@@ -772,14 +783,23 @@ mod tests {
         }
     }
 
-    /// The status and body `cache` answers `path` with.
+    /// The status and body `cache` answers `path` with, once what it had to write is on disk.
     async fn answer(cache: &Cache, path: &str) -> (u16, String) {
         let response = cache.get(path).await.expect("an answer");
         let status = response.status().as_u16();
         let body = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await
             .unwrap();
+        written(cache).await;
         (status, String::from_utf8(body.to_vec()).unwrap())
+    }
+
+    /// Waits until every file `cache` has started to write is on disk.
+    async fn written(cache: &Cache) {
+        let writes = std::mem::take(&mut *lock(&cache.writes));
+        for write in writes {
+            write.await.unwrap();
+        }
     }
 
     /// A cached entry at `dir`: one file of `size` bytes, last used at `used`.
@@ -1158,6 +1178,7 @@ mod tests {
             assert_eq!(app.headers()["cache-control"], "max-age=3600");
             let other = s.cache.get("/assets/other.js").await.unwrap();
             assert_eq!(other.headers()["cache-control"], "max-age=60");
+            written(&s.cache).await;
         }
         assert_eq!(s.fake.requests(), ["/assets/app.js", "/assets/other.js"]);
     }

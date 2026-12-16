@@ -95,3 +95,17 @@ it("highlights the exact original text after a Unicode case expansion", async ()
   expect(row?.textContent).toBe(command);
   expect(row?.querySelector("b")?.textContent).toBe("logs");
 });
+
+it("the footer is one line and the safety note is its title and the field's description", async () => {
+  document.body.append(root);
+  const note = "Review before pressing Enter; input may go to a running program.";
+  await act(() => { render(<HistoryPicker search={() => ["echo fixture"]} ended={false} onPick={() => {}} onClose={() => {}} />, root); });
+  const input = root.querySelector<HTMLInputElement>('input[aria-label="Search command history"]') as HTMLInputElement;
+  const foot = root.querySelector<HTMLElement>(".histfoot") as HTMLElement;
+  expect(input.getAttribute("aria-describedby")).toBe(foot.id);
+  expect(foot.id).toBe("hist-note");
+  expect(foot.title).toBe(note);
+  expect(foot.querySelector(".sr-only")?.textContent?.trim()).toBe(note);
+  const shown = [...foot.childNodes].filter((n) => !(n instanceof HTMLElement && n.classList.contains("sr-only"))).map((n) => n.textContent).join("");
+  expect(shown).toBe("↑↓ move ↵ insert, not run esc close");
+});

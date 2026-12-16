@@ -36,7 +36,10 @@ async function openTab(isPrivate: boolean) {
   await act(async () => { await ensurePage(tab); });
   await act(async () => { pages.value = { ...pages.peek(), [tabId]: { ...pages.peek()[tabId], loading: false, loadStart: 10 } }; });
   vi.mocked(fetchArticle).mockResolvedValueOnce(article());
-  await press(button("Reader mode"));
+  // Reader mode waits behind "More…" in the More menu; the bar only shows "Leave reader mode" while Reader is on.
+  await press(button("More"));
+  await press([...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find((b) => b.textContent?.includes("More…")));
+  await press([...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find((b) => b.textContent?.includes("Reader mode")));
   await vi.waitFor(() => expect(root.textContent).toContain("My grandmother"));
 }
 

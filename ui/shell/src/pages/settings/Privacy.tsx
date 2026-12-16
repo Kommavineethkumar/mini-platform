@@ -1,7 +1,7 @@
 // Settings, Privacy and data (D7, D13): what protects your data and how well, the recovery key, passphrase,
 // lock and auto-lock, backup and restore, who may receive private content, how long things are kept, what is sealed,
 // export and Delete Browsing Data, and today's data receipt (PrivacyReceipt.tsx).
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Pill, ProgressLine, Segmented, textPx, Checkbox } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc, type RetentionClass } from "../../api/client";
 import { clearBrowsingHistory } from "../../state/historyCleared";
@@ -23,7 +23,7 @@ import { JournalSection } from "./PrivacyJournal";
 import { ClipboardSection } from "./PrivacyClipboard";
 import { ReceiptSection } from "./PrivacyReceipt";
 import { TouchSection } from "./PrivacyTouch";
-import { CLEAR_KINDS, CLEAR_NOT_COVERED, CLEAR_RANGES, CLEAR_WHO, type ClearRange, type ClearWho, clearBody, clearQuestion, clearWarning, clearedLine, levelNote, unlockText } from "./privacyModel";
+import { AGENT_STORAGE_NOT_DELETED, CLEAR_AGENT_STORAGE, CLEAR_KINDS, CLEAR_NOT_COVERED, CLEAR_RANGES, CLEAR_WHO, type ClearRange, type ClearWho, agentStorageOffered, clearBody, clearQuestion, clearWarning, clearedLine, levelNote, unlockText } from "./privacyModel";
 
 type Release = "ask" | "allow" | "deny";
 const RELEASE: { key: "cli" | "mcp" | "integration"; title: string; sub: string }[] = [
@@ -79,18 +79,18 @@ function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () =>
       <RecallSection />
       <TapeSection />
       <JournalSection />
-      <BackupSection />
-      <ExportSection />
       {/* Simple first (docs/dev/SIMPLE_FIRST.md): the rows most people never change. Search and links open this on their own
           (focusSetting opens a closed disclosure around the row it finds). */}
       <details class="set-disc">
-        <summary>More privacy options · passphrase, lock screen widgets, who can read private content, clipboard</summary>
+        <summary>More privacy options · passphrase, lock screen widgets, who can read private content, clipboard, backup, export</summary>
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)", marginTop: "var(--sp-3)" }}>
           <PassphraseSection s={s} reload={reload} />
           <WidgetsSection />
           <ReleaseSection />
           <ClipboardSection />
           <SealedSection />
+          <BackupSection />
+          <ExportSection />
         </div>
       </details>
     </>
@@ -107,7 +107,7 @@ function Status({ s }: { s: DataProtectionStatus }) {
       <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>{levelNote(level, s.keystore)}{s.keystore.available ? "" : " The keystore is not available now."}</div>
       {m.running || (m.needed && m.state) ? (
         <div style={{ padding: "0 0 var(--sp-3)" }}>
-          <div style={{ fontSize: "var(--fs-sm)", marginBottom: "var(--sp-1)" }}>{m.running ? "Encrypting existing data (sealing)..." : "Encrypting existing data (sealing) is paused."} {m.state ? `${m.state.sealed} of ${m.state.total} values` : ""}</div>
+          <div style={{ fontSize: "var(--fs-sm)", marginBottom: "var(--sp-1)" }}>{m.running ? "Encrypting existing data (sealing)…" : "Encrypting existing data (sealing) is paused."} {m.state ? `${m.state.sealed} of ${m.state.total} values` : ""}</div>
           <ProgressLine value={m.state?.fraction ?? 0} />
         </div>
       ) : m.needed ? <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>{m.unsealed} older values are not encrypted yet. They are encrypted (sealed) once you have saved your recovery key.</div> : null}
@@ -131,7 +131,9 @@ function RecoverySection({ s, reload }: { s: DataProtectionStatus; reload: () =>
         <div style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>Mini will show the new key once. Save it before you close the window. Re-sealing runs in the background and can take a minute on a large profile.</div>
       </ConfirmDialog>}
       {doc && (
-        <Dialog title="Your new recovery key" sub="Save it now. Mini cannot show it again." width={560} onClose={() => { /* must confirm */ }}
+        // No onClose on purpose: Done (after "I saved my recovery key") is the only way out, so there is no Close button, the
+        // scrim does nothing and Escape is not taken. A Close that did nothing would be a control that lies.
+        <Dialog title="Your new recovery key" sub="Save it now. Mini cannot show it again." width={560}
           footer={<Button kind="primary" disabled={!saved || act.busy} onClick={() => void done()}>Done</Button>}>
           <RecoveryKeyBox doc={doc} />
           <Checkbox checked={saved} onChange={setSaved} label={<b>I saved my recovery key</b>} />
@@ -162,7 +164,7 @@ function PassphraseSection({ s, reload }: { s: DataProtectionStatus; reload: () 
           <Field label="New passphrase" type="password" value={p} onInput={setP} autoFocus />
           <Field label="Repeat passphrase" type="password" value={p2} onInput={setP2} onEnter={() => void save()} error={p2 ? passphraseProblem(p, p2) : undefined} />
           <ErrorNote error={act.error} />
-          <div style={{ display: "flex", gap: "var(--sp-2)" }}><Button kind="primary" disabled={act.busy || !!passphraseProblem(p, p2)} onClick={() => void save()}>{act.busy ? "Working..." : "Save passphrase"}</Button><Button kind="ghost" onClick={() => setOpen(false)}>Cancel</Button></div>
+          <div style={{ display: "flex", gap: "var(--sp-2)" }}><Button kind="primary" disabled={act.busy || !!passphraseProblem(p, p2)} onClick={() => void save()}>{act.busy ? "Working…" : "Save passphrase"}</Button><Button kind="ghost" onClick={() => setOpen(false)}>Cancel</Button></div>
         </div>
       )}
       {!open && <ErrorNote error={act.error} />}
@@ -216,11 +218,11 @@ function RetentionSection() {
         const info = d.classes[c.id];
         return (
           <Setting id={`retention-${c.id}`} title={c.title} help={c.sub} sub={`Now: ${daysLabel(info.days)}.${SOURCE[info.source] ? ` ${SOURCE[info.source]}` : ""}`}
-            control={<Field label={undefined} placeholder="days" width={90} value={shown(c.id)} onInput={(v) => setDraft({ ...draft, [c.id]: v })} error={draft[c.id] !== undefined && parseDays(draft[c.id]!) === undefined ? "0 to 3650" : undefined} />} />
+            control={<Field label={undefined} ariaLabel={`${c.title}, days to keep`} placeholder="days" width={90} value={shown(c.id)} onInput={(v) => setDraft({ ...draft, [c.id]: v })} error={draft[c.id] !== undefined && parseDays(draft[c.id]!) === undefined ? "0 to 3650" : undefined} />} />
         );
       })}
       <ErrorNote error={act.error} />
-      <div style={{ padding: "var(--sp-1) 0 var(--sp-3)" }}><Button kind="primary" disabled={!changed.length || bad || act.busy} onClick={() => void save()}>{act.busy ? "Saving..." : "Save"}</Button></div>
+      <div style={{ padding: "var(--sp-1) 0 var(--sp-3)" }}><Button kind="primary" disabled={!changed.length || bad || act.busy} onClick={() => void save()}>{act.busy ? "Saving…" : "Save"}</Button></div>
     </SettingGroup>
   );
 }
@@ -231,12 +233,18 @@ function RetentionSection() {
  */
 export function ClearHistory() {
   const [open, setOpen] = useState(false);
-  const [done, setDone] = useState<number | undefined>();
+  const [done, setDone] = useState<{ visits: number; sites?: number; storageMissing?: boolean } | undefined>();
   // Half-remembered (labs.recall): how many pages the same clear took out of the layout history, said only while the lab is on.
   const [pages, setPages] = useState(0);
   const recall = labRecall.value;
   const [range, setRange] = useState<ClearRange>("all");
   const [who, setWho] = useState<ClearWho>("everyone");
+  // Agent storage is deleted only when asked for, and the host takes that only for everyone's visits over all time.
+  const [withStorage, setWithStorage] = useState(false);
+  const offerStorage = agentStorageOffered(range, who);
+  const dropStorage = offerStorage && withStorage;
+  // A tick must not outlive the row: narrowing the range hides it, and widening again must not bring back a tick nobody can see.
+  useEffect(() => { if (!offerStorage) setWithStorage(false); }, [offerStorage]);
   const act = useAction();
   return (
     <>
@@ -248,11 +256,15 @@ export function ClearHistory() {
           control={<Segmented label="Time range" items={CLEAR_RANGES.map(({ value, label }) => ({ value, label }))} value={range} onChange={setRange} />} />
       )}
       <Setting id="delete-history-kinds" title="What is deleted" sub={CLEAR_KINDS} help={recall && who === "everyone" ? `${CLEAR_NOT_COVERED} ${BROWSED_CLEAR_NOTE}` : CLEAR_NOT_COVERED} />
+      {offerStorage && (
+        <Setting id="delete-history-agent-storage" title={CLEAR_AGENT_STORAGE.title} sub={CLEAR_AGENT_STORAGE.sub}
+          control={<Checkbox checked={withStorage} onChange={setWithStorage} label={CLEAR_AGENT_STORAGE.label} />} />
+      )}
       <Setting id="delete-history" title="Delete browsing data" sub="Clears your browsing history everywhere Mini keeps it. Passwords and bookmarks are never part of this."
         control={<Button kind="danger" onClick={() => setOpen(true)}>Delete history</Button>} />
-      {done !== undefined && <div role="status" data-cleared="" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{clearedLine(done)}{recall && pages > 0 ? ` ${browsedClearedLine(pages)}` : ""}</div>}
-      {open && <ConfirmDialog title={clearQuestion(range, who)} sub={clearWarning(who)} confirm="Delete history" danger busy={act.busy} error={act.error}
-        onConfirm={async () => { const r = await act.run(() => clearBrowsingHistory(clearBody(range, who, Date.now()))); if (r) { setDone(r.cleared); setPages(r.layoutPages ?? 0); setOpen(false); } }} onClose={() => setOpen(false)} />}
+      {done !== undefined && <div role="status" data-cleared="" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{clearedLine(done.visits, done.sites)}{done.storageMissing ? ` ${AGENT_STORAGE_NOT_DELETED}` : ""}{recall && pages > 0 ? ` ${browsedClearedLine(pages)}` : ""}</div>}
+      {open && <ConfirmDialog title={clearQuestion(range, who, dropStorage)} sub={clearWarning(who, dropStorage)} confirm="Delete history" danger busy={act.busy} error={act.error}
+        onConfirm={async () => { const r = await act.run(() => clearBrowsingHistory(clearBody(range, who, Date.now(), dropStorage))); if (r) { setDone({ visits: r.cleared, sites: r.agentStorage, ...(dropStorage && r.agentStorage === undefined ? { storageMissing: true } : {}) }); setPages(r.layoutPages ?? 0); setOpen(false); } }} onClose={() => setOpen(false)} />}
     </>
   );
 }
@@ -277,7 +289,7 @@ function ExportSection() {
     <SettingGroup id="export">
       <Setting id="export-data" title="Export my data" sub="Saves your chats, memory, terminal text, history and activity as one decrypted file."
         help="The file is not encrypted, so keep it as private as the data in it."
-        control={<Button onClick={async () => { const doc = await act.run(() => api.dpExport()); if (doc) downloadText(`mini-export-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(doc, null, 2), "application/json"); }} disabled={act.busy}>{act.busy ? "Preparing..." : "Export my data"}</Button>} />
+        control={<Button onClick={async () => { const doc = await act.run(() => api.dpExport()); if (doc) downloadText(`mini-export-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(doc, null, 2), "application/json"); }} disabled={act.busy}>{act.busy ? "Preparing…" : "Export my data"}</Button>} />
       <ErrorNote error={act.error} />
     </SettingGroup>
   );

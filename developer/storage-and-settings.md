@@ -42,6 +42,20 @@ Water keeps a number per day under `day:YYYY-MM-DD` (UTC). Notes keeps one recor
 
 A person can uninstall your app and choose to delete its data, or reinstall later; design for the data being gone ("No notes yet") rather than assuming it is there.
 
+### Agent storage in the Browser is not your storage
+
+The Browser also keeps a small notebook per web site for agents: **agent storage**. It is the Browser's own data, kept under the Browser's keys in its own `storage.kv`. Your app cannot read it with `storage.kv`, and you do not use it for your app's data. It exists so an agent (Mini's Agent or one connected from outside) can remember something about a site between tasks, through four Browser actions: `browser.agent_storage.get.v1`, `set.v1`, `remove.v1` and `list.v1`.
+
+If your app calls those actions (with `actions.invoke`, see [Capabilities](capabilities.md)), the rules are the Browser's:
+
+* One notebook per site (scheme, host and port), shared by every agent. A call works through a tab on that site, so it needs an agent tab or one the person agreed to, and it never returns another site's entries. `scope: "page"` narrows an entry to one path.
+* Page scripts cannot see it.
+* A private tab has none: the call is refused, and the Browser shows and counts nothing for one.
+* Keys up to 128 characters, values up to 64 KB of JSON, 512 KB for one site. A write past the room is refused.
+* The person sees it, removes one entry or clears a site in the Browser's **Agent storage** view (page menu, below Inspect Element; toolbar menu; command bar; ⌥⌘K or Ctrl+Alt+K), and can delete all of it in Settings › Privacy and data › Delete browsing data.
+
+What the actions take and return is in `docs/CONTRACT.md` (Browser, "Agent storage"), and how an outside agent meets them is in `docs/EXTERNAL_AGENTS.md`.
+
 ## Where state should live
 
 * **Anything that must survive**: `storage.kv`, written as you go. The shell can discard a hidden frame (see [Visibility and lifecycle](integrating.md#visibility-and-lifecycle)).

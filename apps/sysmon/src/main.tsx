@@ -1,6 +1,6 @@
 import "@mini/kit";
 import { render } from "preact";
-import { mini } from "@mini/sdk";
+import { mini, lifecycleState } from "@mini/sdk";
 import { Live, explainError } from "./live";
 import { refreshMs } from "./core/format";
 import { pondLab } from "./core/pond";
@@ -54,9 +54,13 @@ mini.ready().then(() => {
   mini.on("params", (p) => { const next = addOnFocusFrom(p); if (next) { addOns = next; renderView(); } });
 
   // Hidden views stay quiet: nothing is asked of the host while no one is looking (CONTRACT § 5, lifecycle).
-  mini.on("visibility", (v) => live.setHidden(!v));
-  mini.on("lifecycle", ({ state }) => live.setHidden(state !== "active"));
-  document.addEventListener("visibilitychange", () => live.setHidden(document.visibilityState === "hidden"));
+  // One derived value, not three writers: a parked pane's document still reads "visible" after the window is minimised
+  // and restored, so the document signal alone must never wake it.
+  const sync = () => live.setHidden(!mini.visible || lifecycleState() !== "active");
+  mini.on("visibility", sync);
+  mini.on("lifecycle", sync);
+  document.addEventListener("visibilitychange", sync);
+  sync();
   // What it can touch: the shell's word that the person took Mini's resource use back on the map, or put it back.
   mini.on("access", (change) => live.access(change));
   void live.start();

@@ -173,11 +173,18 @@ const browsing = (o: Partial<Run> = {}) => run([
 ], { tabId: "t1", todo: [{ text: "Read the post", status: "in_progress" }, { text: "Build it", status: "pending" }], ...o });
 
 describe("Porthole in the composer", () => {
-  it("changes nothing while the switch is off", async () => {
-    const { c, state, invoked } = setup({});
+  it("shows no Porthole card while the switch is off; the Browser preview card takes its place", async () => {
+    const { c, state } = setup({});
     await show(c, state(running(browsing())));
     expect(root.querySelector(".ph-card")).toBeNull();
+    expect(root.querySelector(".bpeek")).not.toBeNull();
     expect(root.textContent).toContain("Checklist item");
+  });
+
+  it("asks for no picture and shows no preview while the run is not in a Browser tab", async () => {
+    const { c, state, invoked } = setup({});
+    await show(c, state(running(run([step({ id: "t", action: "terminal.run.v1", status: "running" })]))));
+    expect(root.querySelector(".bpeek")).toBeNull();
     expect(invoked).toEqual([]);
   });
 
@@ -363,5 +370,47 @@ describe("Porthole in the composer", () => {
     expect(root.querySelector(".ph-card")).toBeNull();
     await act(() => { for (const l of listeners) l({ labsPorthole: true }); });
     expect(root.querySelector(".ph-card")).not.toBeNull();
+  });
+});
+
+describe("Browser preview card (BrowserPeek), like Aside's", () => {
+  it("shows the page title, the site and a live picture of the run's own tab", async () => {
+    const { c, state, invoked } = setup({});
+    await show(c, state(running(browsing())));
+    await act(async () => { await Promise.resolve(); });
+    const card = q(".bpeek");
+    expect(q(".bpeek-title b", card).textContent).toBe("LukeW");
+    expect(q(".bpeek-host", card).textContent).toBe("x.com");
+    expect(q(".bpeek-status", card).textContent).toBe("Reading a page");
+    expect(invoked).toEqual([{ action: "browser.screenshot.v1", input: { tabId: "t1", runId: "r1" } }]);
+    expect(q(".bpeek-glass img").getAttribute("src")).toBe(`data:image/png;base64,${PNG}`);
+  });
+
+  it("Show opens the run's tab in Browser beside the chat; Stop stops the run once", async () => {
+    const { c, state, calls } = setup({}, async () => ({ status: "denied" }));
+    const opened: unknown[] = [];
+    c.mini.ui.openView = ((spec: unknown) => { opened.push(spec); }) as never;
+    await show(c, state(running(browsing())));
+    expect(q(".bpeek-wait").textContent).toContain("Opening the page");
+    const buttons = [...root.querySelectorAll(".bpeek-foot button")] as HTMLButtonElement[];
+    await act(async () => { buttons.find((b) => b.textContent === "Show")!.click(); });
+    expect(opened).toEqual([{ app: "dev.mini.browser", view: "main", slot: "pane", params: { tabId: "t1" } }]);
+    await act(async () => { buttons.find((b) => b.textContent === "Stop")!.click(); });
+    expect(calls).toEqual(["stop"]);
+    expect(q(".bpeek-status").textContent).toBe("Stopping…");
+    expect((root.querySelector(".bpeek-foot button:disabled") as HTMLButtonElement | null)?.textContent).toBe("Stopping…");
+  });
+
+  it("× hides the card for this run only, and a sub-run or an ended run gets none", async () => {
+    const { c, state } = setup({});
+    await show(c, state(running(browsing())));
+    await act(async () => { q('.bpeek-head button[aria-label="Hide the preview for this task"]').click(); });
+    expect(root.querySelector(".bpeek")).toBeNull();
+    await show(c, state(running(browsing({ id: "r2" }))));
+    expect(root.querySelector(".bpeek")).not.toBeNull();
+    await show(c, state(running(browsing({ id: "r3", parentRunId: "r2" }))));
+    expect(root.querySelector(".bpeek")).toBeNull();
+    await show(c, state(running(browsing({ id: "r4", status: "done" }))));
+    expect(root.querySelector(".bpeek")).toBeNull();
   });
 });

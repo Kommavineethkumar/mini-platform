@@ -64,7 +64,10 @@ export async function teamTurn(p: AgentPlatform, input: TurnInput, ordinaryTurn:
     const step = teamSteps[team];
     for (const source of sources) {
       if (!liveRun.sources.some((item) => item.url === source.url)) liveRun.sources.push(source);
-      if (step && !step.sources?.some((item) => item.url === source.url)) (step.sources ??= []).push(source);
+      if (step && !step.sources?.some((item) => item.url === source.url)) {
+        step.sources ??= [];
+        step.sources.push(source);
+      }
     }
     emitRun();
   };

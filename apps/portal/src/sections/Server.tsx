@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, confirmDialog, downloadText, LoadingRows, toast, useResource, PageHead } from "../kitx";
 import { importCommand, importSummary, keyLooksRight, verifySteps, type BundleStatus } from "../catalogbundle";
+import { Fold } from "../fold";
 import { useSession, type Session } from "../session";
 import { toPortalError } from "../host";
 import { fmtDate, fmtTime } from "../util";
@@ -387,21 +388,30 @@ const STEP_MARK = { passed: ["check", "Passed"], failed: ["x", "Failed"], not_re
  * the next one. Importing runs on the server with `mini portal import-bundle` (the portal has no upload route for a bundle), so
  * the dialog fills in that command rather than taking the file.
  */
-export function PrivateCatalog({ status, email }: { status: BundleStatus; email: string }) {
+export function PrivateCatalog({ status, email, check }: { status?: BundleStatus; email: string;
+  check?: { loading: boolean; failed: boolean; canImport: boolean; retry(): void };
+}) {
   const [open, setOpen] = useState(false);
-  const last = status.lastImport;
+  const last = status?.lastImport ?? null;
   const summary = importSummary(last);
-  const imported = Object.keys(status.origins ?? {}).length;
+  const imported = Object.keys(status?.origins ?? {}).length;
   return <section aria-label="Private catalog" class="pt-bundle">
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-2)" }}>
       <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)" }}>Private catalog</div>
-      <Button onClick={() => setOpen(true)}>Import signed bundle…</Button>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)" }}>
+        {check && <Button size="sm" disabled={check.loading} onClick={check.retry}>
+          {check.loading ? "Checking bundle status…" : "Check bundle status"}
+        </Button>}
+        {(!check || check.canImport) && <Button onClick={() => setOpen(true)}>Import signed bundle…</Button>}
+      </div>
     </div>
-    <p class="muted" style={{ margin: 0 }}>
+    {check?.loading && <p role="status">Checking the last signed-bundle import…</p>}
+    {check?.failed && <p role="alert">Could not check the last signed-bundle import.</p>}
+    {status && <p class="muted" style={{ margin: 0 }}>
       {imported > 0 ? `${imported} app version${imported === 1 ? "" : "s"} here came from a signed bundle` : "No app here came from a signed bundle yet"}
       {status.highestBundleVersion != null ? ` · newest bundle imported: version ${status.highestBundleVersion}` : ""}.
       {" "}Imported apps work without a network once they are offered to an organisation.
-    </p>
+    </p>}
     {last && summary && <div class="pt-bundle-last">
       <div><Pill kind={summary.ok ? "ok" : "danger"}>{summary.ok ? "Imported" : "Refused"}</Pill> <span class="muted">{fmtTime(last.checkedAt)}</span></div>
       <p style={{ margin: 0 }}>{summary.text}</p>
@@ -467,16 +477,25 @@ function OrganisationDirectory({ account }: { account: string }) {
   </section>;
 }
 
+function PrivateCatalogStatus({ account, email }: { account: string; email: string }) {
+  const bundle = useResource(() => api.checkCatalogBundle(account), []);
+  const checking = useRef(false);
+  const check = async () => {
+    if (checking.current || bundle.loading || api.getAccount() !== account) return;
+    checking.current = true;
+    try { await bundle.reload(); }
+    finally { checking.current = false; }
+  };
+  return <PrivateCatalog status={!bundle.loading && !bundle.error ? bundle.data : undefined} email={email}
+    check={{ loading: bundle.loading, failed: !!bundle.error, canImport: !!bundle.data, retry: () => void check() }} />;
+}
+
 function OperatorServer({ session: s }: { session: Session }) {
   const stats = useResource(() => api.adminStats(), []);
-  const bundle = useResource(() => api.catalogBundle(), []);
   return (
     <Page>
       <PageHead title="Server" sub={`${s.portalHost || "This portal"} · every organisation it holds stays isolated`} />
-      <DiagnosticExport account={s.account} />
       <Health account={s.account} />
-      <VersionBlock />
-      {bundle.data && <PrivateCatalog status={bundle.data} email={s.me.user.email} />}
       <Async res={stats} rows={2}>
         {(d) => {
           const tiles = Object.entries(d).filter(([, v]) => typeof v === "number" || typeof v === "string");
@@ -488,6 +507,11 @@ function OperatorServer({ session: s }: { session: Session }) {
         }}
       </Async>
       <OrganisationDirectory account={s.account} />
+      <Fold id="server-advanced" title="Advanced" sub="Diagnostic report, blocked versions and the private catalog" autoOpen={s.nav.params.open === "advanced"}>
+        <DiagnosticExport account={s.account} />
+        <VersionBlock />
+        <PrivateCatalogStatus account={s.account} email={s.me.user.email} />
+      </Fold>
     </Page>
   );
 }

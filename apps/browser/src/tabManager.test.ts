@@ -4,7 +4,7 @@ import type { Tab, TabsState } from "./core/types";
 import { sections, tabsReducer } from "./core/tabs";
 import {
   BUDGET_SETTLE_MS, FORM_CHECK_MS, FORM_DIRTY_SCRIPT, LIFECYCLE_CHECK_MS, createTabManager, discardable, forPressure, lifeOf, overBudget,
-  pressureLevelOf, type LifeView, type PressureLevel,
+  idleToDiscard, pressureLevelOf, type LifeView, type PressureLevel,
 } from "./tabManager";
 
 const MIN = 60_000;
@@ -94,6 +94,11 @@ describe("forPressure", () => {
   const { view } = makeView([tab("a", 99), tab("b", 10), tab("c", 20), tab("d", 30), tab("e", 40), tab("p", 5, { pinned: true })], "a");
   it("closes the older half of the eligible pages on a warning, pinned ones included", () => {
     expect(forPressure(view(), "warning")).toEqual(["p", "b", "c"]);
+  });
+  it("keeps four recently cycled tabs on warnings but still releases older pages", () => {
+    const { view } = makeView([tab("a", 2 * MIN), tab("b", MIN + 1), tab("c", MIN + 2), tab("d", MIN + 3), tab("old", MIN)], "a");
+    expect(forPressure(view(), "warning", 2 * MIN)).toEqual(["old"]);
+    expect(forPressure(view(), "critical", 2 * MIN)).toEqual(["old", "b", "c", "d"]);
   });
   it("closes every eligible page on critical, pinned ones included", () => {
     expect(forPressure(view(), "critical")).toEqual(["p", "b", "c", "d", "e"]);
@@ -234,6 +239,39 @@ describe("createTabManager", () => {
     m.stop();
   });
 
+  it.each([0, 60])("honors the current idle sleep delay (%i minutes) after a pending form check", async minutes => {
+    let reply!: (dirty: boolean) => void;
+    const opts = { minutes: 30, dirty: vi.fn(() => new Promise<boolean>((resolve) => { reply = resolve; })) };
+    const { m, v, discard } = setup(opts);
+    const run = m.run("idle");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(opts.dirty).toHaveBeenCalledExactlyOnceWith("b");
+    opts.minutes = minutes;
+    reply(false);
+    expect(await run).toEqual([]);
+    expect(discard).not.toHaveBeenCalled();
+    expect(v.state.open.has("b")).toBe(true);
+    m.stop();
+  });
+
+  it("honors a longer idle sleep delay while recording the page's scroll position", async () => {
+    const opts = { minutes: 30, dirty: async () => false };
+    const { m, v, discard } = setup(opts);
+    let recorded!: () => void;
+    discard.mockImplementationOnce(async (id, stillAllowed) => {
+      await new Promise<void>(resolve => { recorded = resolve; });
+      if (stillAllowed()) v.state.open.delete(id);
+    });
+    const run = m.run("idle");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(discard).toHaveBeenCalledExactlyOnceWith("b", expect.any(Function));
+    opts.minutes = 60;
+    recorded();
+    expect(await run).toEqual([]);
+    expect(v.state.open.has("b")).toBe(true);
+    m.stop();
+  });
+
   it("sleeps idle tabs on the periodic check", async () => {
     const { m, discard } = setup({ minutes: 30 });
     await vi.advanceTimersByTimeAsync(LIFECYCLE_CHECK_MS);
@@ -364,4 +402,13 @@ it("protects changed form inputs inside nested open shadow roots after focus lea
     draft.value = "An unsent draft";
     expect(dirty()).toBe(true);
   } finally { outer.remove(); }
+});
+
+describe("idle time while the window is hidden", () => {
+  it("does not count: only the visible part of the wait ages a tab", () => {
+    const { view } = makeView([tab("a", 0), tab("b", 0)], "a");
+    expect(idleToDiscard(view(), 30 * MIN, 20)).toEqual(["b"]);
+    // 25 of the 30 minutes were spent hidden, so the tab has been idle for 5.
+    expect(idleToDiscard(view(), 30 * MIN, 20, (at) => 30 * MIN - at - 25 * MIN)).toEqual([]);
+  });
 });

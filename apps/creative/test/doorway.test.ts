@@ -4,11 +4,17 @@ import { describe, expect, it } from "vitest";
 import { doorwayLab, trackPresence } from "@mini/kit";
 import { sessionPeople } from "../src/rooms";
 
-const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { settings?: { key: string; type: string; default: unknown }[] };
+const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { settings?: { key: string; type: string; title: string; description: string; default: unknown }[] };
 
 describe("Doorway switch", () => {
   it("is a boolean app setting, off by default", () => {
     expect(manifest.settings?.find((s) => s.key === "labsDoorway")).toMatchObject({ type: "boolean", default: false });
+  });
+  it("is named in plain words, and a search for the old name still finds it", () => {
+    const s = manifest.settings?.find((x) => x.key === "labsDoorway");
+    expect(s?.title).toBe("Labs: Show people arriving and leaving");
+    expect(s?.title).not.toContain("Doorway");
+    expect(s?.description).toContain("Doorway");
   });
   it("turns on only for an explicit true", () => {
     expect(doorwayLab({})).toBe(false);

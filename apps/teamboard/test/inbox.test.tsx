@@ -381,6 +381,19 @@ describe("a team workspace", () => {
         expect(row().getAttribute("aria-label")).toContain(unread);
         await visibility();
         expect(read).toHaveBeenCalledTimes(attempts);
+        if (mode === "new teammate message") {
+          const log = need(host.querySelector<HTMLElement>('[role="log"]'));
+          Object.defineProperties(log, { scrollHeight: { value: 1000 }, clientHeight: { value: 200 } });
+          const scroll = (top: number) => act(() => { log.scrollTop = top; log.dispatchEvent(new Event("scroll")); });
+          await scroll(300);
+          const retry = need(btn("Retry read mark"));
+          expect(retry.disabled).toBe(true);
+          await click(retry);
+          expect(read).toHaveBeenCalledTimes(attempts);
+          await scroll(800);
+          expect(retry.disabled).toBe(false);
+          expect(read).toHaveBeenCalledTimes(attempts);
+        }
         read.mockReturnValueOnce(confirmed);
         await act(() => { const retry = need(btn("Retry read mark")); retry.click(); retry.click(); });
         expect(read).toHaveBeenCalledTimes(attempts + 1);
@@ -962,7 +975,7 @@ it.each(["reader scrolled", "reader stayed"] as const)("keeps Inbox paging from 
     expect(frames).toHaveLength(1);
     scrollHeight = 1500;
     if (outcome === "reader scrolled") scroll(300);
-    await act(() => frames[0]!(0));
+    await act(() => need(frames[0])(0));
     expect(log.scrollTop).toBe(outcome === "reader scrolled" ? 300 : 620);
     expect(earlier).toHaveBeenCalledTimes(1);
     expect(fake.read).toEqual(knownRead);
@@ -973,6 +986,59 @@ it.each(["reader scrolled", "reader stayed"] as const)("keeps Inbox paging from 
     spy.mockRestore();
   }
 });
+
+it.each(["keyboard stays in history", "keyboard moves to search", "pointer with focus elsewhere"] as const)(
+  "keeps focus usable when Inbox loads the final earlier page: %s", async outcome => {
+    seedTeam();
+    const cid = "c1";
+    const history = Array.from({ length: 80 }, (_, n) => msg(cid, n + 1, PRIYA, `Teammate message ${n + 1}`));
+    fake.hist[cid] = history;
+    const open = sdk.mini.messages.open;
+    let release!: () => void;
+    const page = new Promise<typeof history>(resolve => { release = () => resolve(history.slice(0, 30)); });
+    const earlier = vi.fn((_since: number, _limit: number | undefined) => page);
+    const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+      const handle = open(id);
+      return { ...handle, history: (since, limit) => {
+        if (id === cid && since !== undefined && (limit ?? 0) > 1) return earlier(since, limit);
+        return handle.history(since, limit);
+      } };
+    });
+    try {
+      await mount(TEAM);
+      await click(need(rows()[0]));
+      const log = need(host.querySelector<HTMLDivElement>('[role="log"]'));
+      const search = need(host.querySelector<HTMLInputElement>('input[type="search"]'));
+      const previousReads = [...fake.read];
+      Object.defineProperties(log, { scrollHeight: { value: 1000 }, clientHeight: { value: 200 } });
+      await act(() => { log.scrollTop = 120; log.dispatchEvent(new Event("scroll")); });
+
+      const button = need(btn("Show earlier messages"));
+      const keyboard = outcome !== "pointer with focus elsewhere";
+      await act(() => {
+        (keyboard ? button : search).focus();
+        button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: keyboard ? 0 : 1 }));
+      });
+      expect(earlier).toHaveBeenCalledExactlyOnceWith(0, 30);
+      expect.soft(document.activeElement === (keyboard ? log : search), "keep focus in the exact thread on keyboard activation only").toBe(true);
+      expect(log.scrollTop).toBe(120);
+
+      if (outcome === "keyboard moves to search") await act(() => search.focus());
+      await act(async () => { release(); await page; });
+      await vi.waitFor(() => expect(log.querySelectorAll(".tb-in-item")).toHaveLength(history.length));
+      expect(log.textContent).toContain("Teammate message 1");
+      expect(btn("Show earlier messages")).toBeUndefined();
+      expect.soft(document.activeElement === (outcome === "keyboard stays in history" ? log : search), "the final page must not lose or steal focus").toBe(true);
+      expect(log.scrollTop).toBe(120);
+      expect(earlier).toHaveBeenCalledTimes(1);
+      expect(fake.read).toEqual(previousReads);
+      expect(fake.sent).toEqual([]);
+    } finally {
+      release();
+      spy.mockRestore();
+    }
+  },
+);
 
 it.each(["live first", "history first"] as const)("keeps the teammate message when earlier history settles in the same turn: %s", async order => {
   seedTeam();
@@ -1259,7 +1325,7 @@ it.each(["body", "subject"] as const)("waits for composed %s text before sending
 
 it("preserves same-head mail previews on failure and refreshes newer heads without showing old excerpts", async () => {
   seedTeam();
-  const first = fake.convs[2]!;
+  const first = need(fake.convs[2]);
   const last = first.last as { seq: number; preview: string };
   const mailboxRow = { ...first, last };
   delete first.last;
@@ -1323,6 +1389,71 @@ it.each([{ cursor: 1, unread: 3 }, { cursor: 3, unread: 1 }])(
       expect(fake.read).toEqual([]);
       expect(fake.sent).toEqual([]);
     } finally { settle(); read.mockRestore(); }
+  },
+);
+
+it.each(["Escape", "header Close", "backdrop", "explicit Cancel", "clean header Close"] as const)(
+  "preserves an unsent New Mail draft on passive dismissal: %s", async gesture => {
+    seedTeam();
+    const send = sdk.mini.messages.mail.send;
+    send.mockReset();
+    try {
+      await mount(TEAM);
+      await click(btn("New"));
+      const dialog = () => host.querySelector<HTMLElement>('[role="dialog"][aria-label="New conversation"]');
+      const editor = need(dialog());
+      await click([...editor.querySelectorAll('[role="tab"]')].find(item => item.textContent?.trim() === "Mail"));
+      const recipient = need(editor.querySelector<HTMLInputElement>("#tb-in-new-to"));
+      const label = need([...editor.querySelectorAll<HTMLLabelElement>("label")].find(el => el.textContent === "Subject"));
+      const subj = need(document.getElementById(label.htmlFor)) as HTMLInputElement;
+      const body = need(editor.querySelector<HTMLTextAreaElement>("textarea"));
+      const subject = "Next week's release review", wording = "  Review these exact release notes.  ";
+      const staleSend = need(btn("Send mail"));
+      if (gesture !== "clean header Close") {
+        await type(recipient, PRIYA);
+        await act(() => { recipient.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+        await type(subj, subject);
+        body.value = wording;
+      }
+      const dismiss = () => {
+        if (gesture === "Escape") document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        else if (gesture === "backdrop") (editor.previousElementSibling as HTMLElement | null)?.click();
+        else if (gesture === "explicit Cancel") need(btn("Cancel")).click();
+        else need(editor.querySelector<HTMLButtonElement>('button[aria-label="Close"]')).click();
+      };
+      await act(() => {
+        if (gesture !== "clean header Close") body.dispatchEvent(new Event("input", { bubbles: true }));
+        dismiss();
+        staleSend.click();
+      });
+      expect(send).not.toHaveBeenCalled();
+      expect(fake.created).toEqual([]);
+      expect(fake.sent).toEqual([]);
+      if (gesture === "explicit Cancel" || gesture === "clean header Close") {
+        expect(dialog()).toBeNull();
+        return;
+      }
+      expect(dialog()).toBe(editor);
+      const review = () => host.querySelector('[role="alertdialog"][aria-label="Discard this mail draft?"]');
+      expect(review()).not.toBeNull();
+      const keep = need(btn("Keep editing")), oldDiscard = need(btn("Discard mail draft"));
+      await act(() => { keep.click(); oldDiscard.click(); });
+
+      expect(review()).toBeNull();
+      expect(dialog()).toBe(editor);
+      expect(subj.value).toBe(subject);
+      expect(body.value).toBe(wording);
+      expect(editor.querySelector(`[title="${PRIYA}"]`)?.textContent).toContain("Priya");
+      expect(send).not.toHaveBeenCalled();
+
+      await act(dismiss);
+      expect(review()).not.toBeNull();
+      await click(btn("Discard mail draft"));
+      expect(dialog()).toBeNull();
+      expect(send).not.toHaveBeenCalled();
+      expect(fake.created).toEqual([]);
+      expect(fake.sent).toEqual([]);
+    } finally { send.mockReset(); }
   },
 );
 
@@ -1467,4 +1598,223 @@ it("does not make an acknowledged Team Board message unread again when an older 
     list.mockRestore();
     hidden.mockRestore();
   }
+});
+
+it.each(["reading earlier messages", "following latest"] as const)(
+  "acknowledges new Team Board Inbox messages only when visible: %s", async (mode) => {
+    seedTeam();
+    await mount(TEAM);
+    const row = () => need(host.querySelector<HTMLButtonElement>('[data-conversation="c1"]'));
+    await click(row());
+    expect(fake.read).toEqual([{ conversation: "c1", seq: 3 }]);
+    const log = need(host.querySelector<HTMLElement>('[role="log"]'));
+    let height = 1000;
+    Object.defineProperties(log, { scrollHeight: { get: () => height }, clientHeight: { value: 200 } });
+    const scroll = (top: number) => act(() => { log.scrollTop = top; log.dispatchEvent(new Event("scroll")); });
+    await scroll(mode === "reading earlier messages" ? 300 : 800);
+    height = 1200;
+    const latest = msg("c1", 4, PRIYA, "New review is ready", 5_000);
+    await act(async () => {
+      for (const callback of fake.host.get("portal.message.created") ?? []) {
+        callback({ account: "acct", orgId: "org1", data: { conversation: "c1", seq: 4, message: latest } });
+      }
+      sdk.emitMsg("c1", latest);
+    });
+    expect(log.textContent).toContain("New review is ready");
+    if (mode === "reading earlier messages") {
+      expect(log.scrollTop).toBe(300);
+      expect(fake.read).toEqual([{ conversation: "c1", seq: 3 }]);
+      expect(row().getAttribute("aria-label")).toContain("1 unread");
+      await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(fake.read).toEqual([{ conversation: "c1", seq: 3 }]);
+      await scroll(1000);
+    }
+    expect(fake.read).toEqual([{ conversation: "c1", seq: 3 }, { conversation: "c1", seq: 4 }]);
+    await vi.waitFor(() => expect(row().getAttribute("data-unread")).toBeNull());
+    await scroll(1000);
+    expect(fake.read).toHaveLength(2);
+    expect(fake.sent).toEqual([]);
+  },
+);
+
+it.each(["newer Search focus", "newer message log focus", "Message focus retained", "focused Send button"] as const)(
+  "keeps keyboard focus predictable when an existing Team Board reply settles: %s", async mode => {
+    seedTeam();
+    let release = () => {};
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const sent = vi.fn();
+    const open = sdk.mini.messages.open;
+    const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+      const handle = open(id);
+      return { ...handle, send: async message => { sent(id, message); await pending; return handle.send(message); } };
+    });
+    try {
+      await mount(TEAM);
+      await click(host.querySelector('[data-conversation="c1"]'));
+      const message = need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+      const original = "The updated review is ready";
+      await type(message, original);
+      if (mode === "focused Send button") {
+        const sendButton = need(btn("Send"));
+        await focus(sendButton);
+        await click(sendButton);
+        expect(document.activeElement).toBe(message);
+      } else {
+        await focus(message);
+        await key(message, "Enter");
+      }
+      expect(sent).toHaveBeenCalledExactlyOnceWith("c1", { body: original });
+      expect(message.value).toBe(original);
+      const intendedFocus = mode === "newer Search focus" ? need(host.querySelector<HTMLInputElement>('input[type="search"]'))
+        : mode === "newer message log focus" ? need(host.querySelector<HTMLElement>('[role="log"]')) : message;
+      await focus(intendedFocus);
+      expect(document.activeElement).toBe(intendedFocus);
+      await act(async () => { release(); await pending; });
+      await vi.waitFor(() => expect(message.value).toBe(""));
+      expect(document.activeElement).toBe(intendedFocus);
+      expect(fake.sent).toEqual([{ conversation: "c1", body: original }]);
+      expect(sent).toHaveBeenCalledTimes(1);
+    } finally {
+      release();
+      spy.mockRestore();
+    }
+  },
+);
+
+it.each(["Channel", "Direct message"] as const)(
+  "ignores an old New Conversation footer after switching away from %s", async from => {
+    seedTeam();
+    await mount(TEAM);
+    await click(btn("New"));
+    await click(tab(from));
+    const to = from === "Channel" ? "Direct message" : "Channel";
+    const footer = (kind: typeof from) => need([...host.querySelectorAll<HTMLButtonElement>('[role="dialog"][aria-label="New conversation"] button')]
+      .find(button => button.textContent?.trim() === (kind === "Channel" ? "Create channel" : "Message")));
+    const prepare = async (kind: typeof from) => {
+      if (kind === "Channel") await type(need(host.querySelector<HTMLInputElement>('input[placeholder="design-reviews"]')), "Release planning");
+      else {
+        const member = need(host.querySelector<HTMLInputElement>("#tb-in-new-dm"));
+        await focus(member);
+        await type(member, "Pri");
+        await key(member, "Enter");
+      }
+    };
+    await prepare(from);
+    const retired = footer(from);
+    const next = need(tab(to));
+    await act(async () => {
+      (next as HTMLElement).click();
+      retired.click();
+    });
+
+    expect(fake.created).toEqual([]);
+    expect(sdk.mini.messages.mail.send).not.toHaveBeenCalled();
+    expect(next.getAttribute("aria-selected")).toBe("true");
+    await prepare(to);
+    await click(footer(to));
+    expect(fake.created).toEqual([to === "Channel"
+      ? { kind: "channel", title: "Release planning", scope: { kind: "workspace", id: "ws1" }, members: [] }
+      : { kind: "dm", members: [PRIYA] }]);
+    expect(fake.sent).toEqual([]);
+    expect(sdk.mini.messages.mail.send).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  { from: "Channel", next: "Direct message", response: "refused", submit: "Create channel" },
+  { from: "Direct message", next: "Channel", response: "confirmed", submit: "Message" },
+] as const)("keeps the submitted $from selected while conversation creation is pending", async mode => {
+  seedTeam();
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const create = sdk.mini.messages.create;
+  const spy = vi.spyOn(sdk.mini.messages, "create").mockImplementation(async draft => {
+    await held;
+    if (mode.response === "refused") throw new Error("Fixture conversation creation refused");
+    return create(draft);
+  });
+  try {
+    await mount(TEAM);
+    await click(btn("New"));
+    await click(tab(mode.from));
+    const first = need(tab(mode.from));
+    const next = need(tab(mode.next)) as HTMLElement;
+    const title = "Website launch";
+    if (mode.from === "Channel") await type(need(host.querySelector<HTMLInputElement>('input[placeholder="design-reviews"]')), title);
+    else {
+      const to = need(host.querySelector<HTMLInputElement>("#tb-in-new-dm"));
+      await focus(to);
+      await type(to, "Pri");
+      await key(to, "Enter");
+    }
+    const submit = need(btn(mode.submit));
+    await act(async () => { submit.click(); next.click(); });
+    expect(spy).toHaveBeenCalledExactlyOnceWith(mode.from === "Channel"
+      ? { kind: "channel", title, scope: { kind: "workspace", id: "ws1" }, members: [] }
+      : { kind: "dm", members: [PRIYA] });
+    expect(first.getAttribute("aria-selected")).toBe("true");
+    expect(next.closest("fieldset")?.disabled).toBe(true);
+    await act(() => next.click());
+    expect(first.getAttribute("aria-selected")).toBe("true");
+    expect(fake.created).toEqual([]);
+
+    await act(async () => { release(); await held; });
+    if (mode.response === "refused") {
+      await vi.waitFor(() => expect(host.textContent).toContain("Fixture conversation creation refused"));
+      expect(next.closest("fieldset")?.disabled).toBe(false);
+      expect(host.querySelector<HTMLInputElement>('input[placeholder="design-reviews"]')?.value).toBe(title);
+      await click(next);
+      expect(next.getAttribute("aria-selected")).toBe("true");
+      expect(fake.created).toEqual([]);
+    } else {
+      await vi.waitFor(() => expect(host.querySelector('[role="dialog"][aria-label="New conversation"]')).toBeNull());
+      expect(fake.created).toEqual([{ kind: "dm", members: [PRIYA] }]);
+    }
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(fake.sent).toEqual([]);
+  } finally {
+    release();
+    spy.mockRestore();
+  }
+});
+
+describe("calm inbox", () => {
+  const primaries = () => [...document.querySelectorAll<HTMLButtonElement>("button.btn.primary")].map((b) => b.textContent?.trim());
+
+  it("an empty inbox has one primary, New conversation, and no kind switch", async () => {
+    fake.identity = { account: "acct", org: "org1", personal: false, self: { id: "usr_me", name: "Vinny Kumar" } };
+    await mount(TEAM);
+    expect(document.body.textContent).toContain("No conversations yet");
+    expect(primaries()).toEqual(["New conversation"]);
+    const header = need(btn("New"));
+    expect(header.classList.contains("primary")).toBe(false);
+    expect(header.getAttribute("title")).toBe("New conversation");
+    expect(tab("Channels")).toBeUndefined();
+    await click(header);
+    expect(host.querySelector('[role="dialog"][aria-label="New conversation"]')).not.toBeNull();
+  });
+
+  it("shows the kind switch only once two kinds of conversation exist", async () => {
+    seedTeam();
+    fake.convs = fake.convs.filter((c) => c.kind === "channel");
+    await mount(TEAM);
+    expect(rowTitles()).toEqual(["# design"]);
+    expect(tab("Channels")).toBeUndefined();
+    render(null, host);
+    seedTeam();
+    await mount(TEAM);
+    expect(tab("Channels")).toBeDefined();
+  });
+
+  it("the thread placeholder points at New instead of repeating it, and an open thread says who the channel is for", async () => {
+    seedTeam();
+    fake.convs = [conv({ id: "c1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, head: 3, lastAt: 3_000 })];
+    await mount(TEAM);
+    const empty = need(host.querySelector(".tb-in-thread-empty"));
+    expect(empty.textContent).toContain("start one with New");
+    expect(empty.querySelector("button")).toBeNull();
+    await click(need(rows()[0]));
+    await vi.waitFor(() => expect(host.querySelector(".tb-in-thread-sub")?.textContent).toContain("Everyone in the workspace"));
+    expect(host.querySelector(".tb-in-thread-sub")?.textContent).not.toContain("· workspace");
+  });
 });

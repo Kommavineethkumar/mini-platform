@@ -74,9 +74,9 @@ export function createEventClient(o: EventClientOpts) {
     if (closed || !queuedEvents.length) { queuedEvents.length = 0; return; }
     const pending = queuedEvents.splice(0, queuedEvents.length);
     batch(() => {
-      for (let i = 0; i < pending.length; i++) {
+      for (const event of pending) {
         if (closed) break;
-        o.onEvent(pending[i]!);
+        o.onEvent(event);
       }
     });
   };

@@ -73,6 +73,8 @@ function Sheet({ capture, busy }: { capture: Capture; busy: { current: boolean }
   const [notice, setNotice] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ result: Saved; place: Place } | null>(null);
   const [undoing, setUndoing] = useState(false);
+  // "More options" holds the rarer choices; it stays open while one of them is in use.
+  const [moreOpen, setMoreOpen] = useState(false);
   // The team workspace or project the person is in, once its room is open and they may write there.
   const [team, setTeam] = useState<{ scope: CollabScope; room: NotesRoom } | null>(null);
   const [inTeam, setInTeam] = useState(false);
@@ -90,7 +92,11 @@ function Sheet({ capture, busy }: { capture: Capture; busy: { current: boolean }
   // Not on opening: a frame may not take the keyboard before the person has acted in it.
   const wasShown = useRef(true);
   useEffect(() => {
-    if (shown && !wasShown.current) rootRef.current?.querySelector<HTMLElement>("input.inp")?.focus();
+    if (shown && !wasShown.current) {
+      // The line field sits in "More options"; while that is closed, the cursor goes to its summary instead.
+      const field = rootRef.current?.querySelector<HTMLElement>("input.inp");
+      (field?.closest("details:not([open])") ? rootRef.current?.querySelector<HTMLElement>(".capture-more > summary") : field)?.focus();
+    }
     wasShown.current = shown;
   }, [shown]);
 
@@ -126,6 +132,10 @@ function Sheet({ capture, busy }: { capture: Capture; busy: { current: boolean }
   const modes = captureModes(capture);
   const preview = previewOf(capture, mode);
   const from = sourceLine(capture);
+  const needsMore = line !== "" || place !== "mine" || existing;
+  const previewBox = preview.text
+    ? <blockquote class="capture-preview">{preview.text}{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</blockquote>
+    : <div class="capture-preview capture-bookmark"><span>{capture.title || hostOf(capture.url)}</span><span class="muted capture-url">{capture.url ?? (capture.doc ? docWhere(capture.doc) : "")}</span></div>;
   const canSave = phase === "form" && (!existing || !!target);
 
   const save = async () => {
@@ -198,30 +208,39 @@ function Sheet({ capture, busy }: { capture: Capture; busy: { current: boolean }
 
       {notice && <div class="capture-notice" role="status">{notice}</div>}
 
-      <fieldset class="capture-group" disabled={saving}>
-        <legend>Save as</legend>
-        {modes.map((m) => { const w = modeWords(capture, m); return <Radio key={m} name="capture-mode" checked={mode === m} onChange={() => setMode(m)} label={w.label} sub={w.sub} />; })}
-        {preview.text
-          ? <blockquote class="capture-preview">{preview.text}{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</blockquote>
-          : <div class="capture-preview capture-bookmark"><span>{capture.title || hostOf(capture.url)}</span><span class="muted capture-url">{capture.url ?? (capture.doc ? docWhere(capture.doc) : "")}</span></div>}
-      </fieldset>
-
-      <Field label="Add a line of your own" value={line} onInput={(v) => setLine(v.slice(0, MAX_LINE))} placeholder="Optional" disabled={saving} />
-
-      {team && (
+      {modes.length > 1 ? (
         <fieldset class="capture-group" disabled={saving}>
-          <legend>Keep it in</legend>
-          <Radio name="capture-place" checked={place === "mine"} onChange={() => { setPlace("mine"); setTarget(null); }} label="Mine" sub="Only you" />
-          <Radio name="capture-place" checked={place === "team"} onChange={() => { setPlace("team"); setTarget(null); }} label={scopeName(team.scope)} sub={team.scope.kind === "project" ? "Everyone in this project" : "Everyone in this workspace"} />
+          <legend>Save as</legend>
+          {modes.map((m) => { const w = modeWords(capture, m); return <Radio key={m} name="capture-mode" checked={mode === m} onChange={() => setMode(m)} label={w.label} sub={w.sub} />; })}
+          {previewBox}
         </fieldset>
+      ) : (
+        // One way to save it: no choice to make, just what will be kept.
+        <div class="capture-group">
+          <p class="capture-one"><span>{modeWords(capture, mode).label}</span> <span class="muted">{modeWords(capture, mode).sub}</span></p>
+          {previewBox}
+        </div>
       )}
 
-      <fieldset class="capture-group" disabled={saving}>
-        <legend>Add to</legend>
-        <Radio name="capture-add" checked={!existing} onChange={() => setExisting(false)} label="New note" />
-        <Radio name="capture-add" checked={existing} onChange={() => setExisting(true)} label="Existing note" sub="Added as a new block at the end" />
-        {existing && <NotePicker key={place} store={store} value={target} onPick={setTarget} disabled={saving} />}
-      </fieldset>
+      <details class="set-disc capture-more" open={moreOpen || needsMore} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
+        <summary>More options</summary>
+        <Field label="Add a line of your own" value={line} onInput={(v) => setLine(v.slice(0, MAX_LINE))} placeholder="Optional" disabled={saving} />
+
+        {team && (
+          <fieldset class="capture-group" disabled={saving}>
+            <legend>Keep it in</legend>
+            <Radio name="capture-place" checked={place === "mine"} onChange={() => { setPlace("mine"); setTarget(null); }} label="Mine" sub="Only you" />
+            <Radio name="capture-place" checked={place === "team"} onChange={() => { setPlace("team"); setTarget(null); }} label={scopeName(team.scope)} sub={team.scope.kind === "project" ? "Everyone in this project" : "Everyone in this workspace"} />
+          </fieldset>
+        )}
+
+        <fieldset class="capture-group" disabled={saving}>
+          <legend>Add to</legend>
+          <Radio name="capture-add" checked={!existing} onChange={() => setExisting(false)} label="New note" />
+          <Radio name="capture-add" checked={existing} onChange={() => setExisting(true)} label="Existing note" sub="Added as a new block at the end" />
+          {existing && <NotePicker key={place} store={store} value={target} onPick={setTarget} disabled={saving} />}
+        </fieldset>
+      </details>
 
       {sourceWords(capture) && <p class="muted capture-sm capture-fine">{sourceWords(capture)}</p>}
       {error && <div class="capture-error" role="alert">{error}</div>}

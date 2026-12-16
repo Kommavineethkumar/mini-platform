@@ -138,6 +138,50 @@ describe("Settings › Browser engine", () => {
     expect(line?.textContent).toBe("Switched to Chromium. Moved 214 cookies; none skipped. Not moved: local storage.");
   });
 
+  describe("changing how Mini browses to or from the CEF way (C7)", () => {
+    const cef = (o: Partial<EngineInfo> = {}): EngineInfo => chromium({ id: "cef", label: "CEF", downloaded: true, ...o });
+    const HOST = "Sign-ins are not carried over yet.";
+
+    it("asks with the open-tabs line and 'Keep as it is', and writes nothing about sign-ins itself", async () => {
+      const props = { from: system(), to: cef(), busy: false, onClose: vi.fn(), onConfirm: vi.fn() };
+      await act(() => { render(h(SwitchDialog, props), root); });
+      const dialog: Element = document.querySelector('[role="dialog"]') as Element;
+      expect(dialog.getAttribute("aria-label")).toBe("Change how Mini browses");
+      expect(dialog.textContent).toContain("Change how Mini browses?");
+      expect([...dialog.querySelectorAll("button")].map((b) => b.textContent)).toEqual(expect.arrayContaining(["Change how Mini browses", "Keep as it is"]));
+      expect(dialog.querySelector('[data-testid="switch-note"]')?.textContent).toBe("Tabs that are already open keep browsing the way they do now.");
+      expect(dialog.querySelectorAll('[data-testid="switch-note"]')).toHaveLength(1);
+      expect(dialog.textContent).not.toMatch(/sign|cookie/i);
+      await click(button("Keep as it is"));
+      expect(props.onClose).toHaveBeenCalled();
+      expect(props.onConfirm).not.toHaveBeenCalled();
+    });
+
+    it("keeps the sign-out warning and Cancel for a change between the other engines", async () => {
+      await act(() => { render(h(SwitchDialog, { from: system(), to: chromium({ downloaded: true }), busy: false, onClose: vi.fn(), onConfirm: vi.fn() }), root); });
+      const dialog: Element = document.querySelector('[role="dialog"]') as Element;
+      expect(dialog.textContent).toContain("Some sites may sign you out");
+      expect(dialog.querySelector('[data-testid="switch-note"]')).toBeNull();
+      expect([...dialog.querySelectorAll("button")].map((b) => b.textContent)).toContain("Cancel");
+    });
+
+    it("shows the host's warnings once in the result note after the change, and not in the toast", async () => {
+      mockApi([system(), cef()]);
+      vi.spyOn(api, "switchEngine").mockResolvedValue({ cookies: { moved: 0, skipped: 0 }, notMoved: [], warnings: [HOST, HOST] });
+      const toast = vi.fn();
+      await act(() => { render(h(Engine, page(toast)), root); });
+      await settle();
+      await click([...root.querySelectorAll('[data-engine="cef"] button')].find((b) => /^Switch/.test(b.textContent ?? "")));
+      await click(button("Change how Mini browses"));
+      await settle();
+      const note = root.querySelector('[data-testid="engine-switch-result"]')?.textContent ?? "";
+      expect(note).toBe(`Switched. No cookies moved; none skipped. ${HOST}`);
+      expect(note.split(HOST)).toHaveLength(2);
+      expect(toast).toHaveBeenCalledTimes(1);
+      expect(toast.mock.calls[0]?.[0]).toBe("Mini now browses the new way. Tabs that are already open keep browsing the way they do now.");
+    });
+  });
+
   it("says the result also when no cookie moved, with the host's skipped count (ENG-03)", async () => {
     mockApi([system(), chromium({ downloaded: true })]);
     vi.spyOn(api, "switchEngine").mockResolvedValue({ cookies: { moved: 0, skipped: 12 }, notMoved: [], warnings: [] });

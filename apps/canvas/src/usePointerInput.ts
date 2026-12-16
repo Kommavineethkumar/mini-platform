@@ -17,6 +17,25 @@ import type { ViewportApi } from "./useViewport";
 /** A teammate sees my cursor move at most this often. */
 export const CURSOR_THROTTLE_MS = 60;
 
+// A resize is absolute in the frame it started in. Colour, text and stacking aren't part of its geometry.
+function resizeGeometry(layout: Layout, id: ShapeId): string | undefined {
+  const shape = layout.doc.get(id);
+  if (!isBox(shape)) return;
+  const parent = layout.tree.parents.get(id) ?? "root";
+  return JSON.stringify([shape.kind, shape.parent.id, parent, shape.x, shape.y, shape.w, shape.h, shape.rot ?? 0, layout.space(parent)]);
+}
+
+// A relative move may merge same-frame edits, but a drop must not reinterpret a gesture in a new frame.
+function dragFrames(layout: Layout, ids: ShapeId[]): string {
+  return JSON.stringify(topLevel(layout.tree, ids).map(id => {
+    const chain: ParentId[] = [];
+    for (let parent = layout.tree.parents.get(id); parent; parent = parent === "root" ? undefined : layout.tree.parents.get(parent)) {
+      chain.push(parent);
+    }
+    return [id, layout.doc.get(id)?.parent.id, chain];
+  }));
+}
+
 export interface PointerHost {
   roomRef: { current: CanvasRoom | null };
   store: { current: Layout };
@@ -43,12 +62,14 @@ export interface PointerHost {
   keepConflictingText?(text: string, reason: "changed" | "removed"): void;
   setComposeFor(id: ShapeId | null): void;
   commit: EditHistoryApi["commit"];
-  commitLabel?(id: ShapeId, text: string): void;
+  commitText?(id: ShapeId, patch: { text: string; h?: number }, extend: boolean): void;
   create(kind: BoxKind, rect: Rect): void;
   moveBy(ids: ShapeId[], dx: number, dy: number, final: boolean): void;
   resizeTo(id: ShapeId, rect: Rect, final: boolean): void;
   connect(e: Extract<Effect, { type: "connect" }>): void;
   connectorChanged?(): void;
+  resizeInterrupted?(): void;
+  dragInterrupted?(): void;
   mind: ReturnType<typeof useMindMap>;
 }
 
@@ -140,10 +161,44 @@ export function usePointerInput(host: PointerHost): PointerApi {
     }
   };
   const connectorStart = useRef<{ room: CanvasRoom | null; id: ShapeId; end: "from" | "to"; parent: ParentId; value: End } | null>(null);
+  const dragStart = useRef<{ room: CanvasRoom | null; frames: string; doc: Layout["doc"] } | null>(null);
+  const resizeStart = useRef<{ room: CanvasRoom | null; geometry: string | undefined } | null>(null);
   const dispatch = (input: Input) => {
     const { mode, store, toolRef, selRef, vpRef, roomRef, snapper, snapKeys, mind, setDraft, setEditing, invalidate } = hostRef.current;
     const before = mode.current;
     const layout = store.current;
+    if (before.kind === "dragging") {
+      const reviewed = dragStart.current;
+      if (!reviewed || reviewed.room !== roomRef.current ||
+          (reviewed.doc !== layout.doc && dragFrames(layout, before.ids) !== reviewed.frames)) {
+        // Do not finish or roll back a drag inside a frame assigned by someone else.
+        dragStart.current = null;
+        mode.current = { kind: "idle" };
+        activePointer.current = null;
+        snapper.end();
+        if (reviewed?.room === roomRef.current) {
+          apply({ type: "live", live: null });
+          hostRef.current.dragInterrupted?.();
+        }
+        invalidate();
+        return;
+      }
+      reviewed.doc = layout.doc;
+    }
+    if (before.kind === "resizing") {
+      const reviewed = resizeStart.current;
+      const geometry = resizeGeometry(layout, before.id);
+      if (!reviewed || reviewed.room !== roomRef.current || !geometry || geometry !== reviewed.geometry) {
+        // Never finish or roll back the old coordinates over a new teammate edit.
+        resizeStart.current = null;
+        mode.current = { kind: "idle" };
+        activePointer.current = null;
+        snapper.end();
+        hostRef.current.resizeInterrupted?.();
+        invalidate();
+        return;
+      }
+    }
     const r = step(before, input, {
       tool: toolRef.current, selection: selRef.current, viewport: vpRef.current, now: performance.now(), readOnly: !roomRef.current || roomRef.current.readOnly,
       rectOf: (id) => layout.turned(id),
@@ -152,6 +207,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
     });
     // A mind map node is dragged with its branch.
     mode.current = r.mode.kind === "dragging" && before.kind !== "dragging" ? { ...r.mode, ids: mind.carried(r.mode.ids) } : r.mode;
+    if (mode.current.kind === "dragging" && before.kind !== "dragging") {
+      dragStart.current = { room: roomRef.current, frames: dragFrames(layout, mode.current.ids), doc: layout.doc };
+    } else if (mode.current.kind !== "dragging") dragStart.current = null;
+    if (before.kind !== "resizing" && r.mode.kind === "resizing") {
+      resizeStart.current = { room: roomRef.current, geometry: resizeGeometry(layout, r.mode.id) };
+    } else if (r.mode.kind !== "resizing") resizeStart.current = null;
     const reviewedEnd = connectorStart.current;
     if (before.kind !== "connecting" && r.mode.kind === "connecting") {
       const { id, end } = r.mode, line = id === null ? undefined : layout.doc.get(id);
@@ -180,13 +241,15 @@ export function usePointerInput(host: PointerHost): PointerApi {
         }
       }
       apply(e);
+      // The SDK applies our own checkpoint optimistically, synchronously. Review that new geometry for the next move.
+      if (e.type === "resize" && resizeStart.current) resizeStart.current.geometry = resizeGeometry(store.current, e.id);
     }
     // A node let go: it hangs from the node it was dropped on, in the same undo step as the move.
     if (before.kind === "dragging" && before.moved && input.type === "up") mind.drop(before.ids, { x: before.from.x + before.dx, y: before.from.y + before.dy });
     invalidate();
   };
   const finishText = (id: ShapeId, text: string) => {
-    const { store, mode, mind, fresh, roomRef, commit, commitLabel, keepConflictingText } = hostRef.current;
+    const { store, mode, mind, fresh, roomRef, commit, commitText, keepConflictingText } = hostRef.current;
     const started = textStart.current;
     if (!started || started.id !== id || started.room !== roomRef.current || mode.current.kind !== "editingText" || mode.current.id !== id) return;
     const s = store.current.doc.get(id);
@@ -207,14 +270,15 @@ export function usePointerInput(host: PointerHost): PointerApi {
       else if (isKnown(s)) {
         const lines = text.split("\n").length;
         // Only a text shape is its text: emptied it goes, and it grows to hold what was typed. Elsewhere text is a label.
+        const saveText = (patch: { text: string; h?: number }, extend = false) => {
+          if (commitText) commitText(id, patch, extend);
+          else commit([{ op: "update", id, patch }], extend);
+        };
         if (s.kind !== "text") {
-          if (text !== (s.text ?? "")) {
-            if (commitLabel) commitLabel(id, text);
-            else commit([{ op: "update", id, patch: { text } }]);
-          }
+          if (text !== (s.text ?? "")) saveText({ text });
         }
         else if (!text.trim()) commit(removeOps(store.current.doc, store.current.tree, [id]), fresh.current === id);
-        else if (text !== s.text) commit([{ op: "update", id, patch: { text, h: Math.max(s.h, Math.ceil(lines * TEXT_SIZE * 1.3) + 8) } }], fresh.current === id);
+        else if (text !== s.text) saveText({ text, h: Math.max(s.h, Math.ceil(lines * TEXT_SIZE * 1.3) + 8) }, fresh.current === id);
       }
     }
     fresh.current = null;

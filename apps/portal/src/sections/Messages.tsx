@@ -94,6 +94,7 @@ export function Messages() {
   const learn = useCallback((more: Names | undefined) => { if (more && Object.keys(more).length) setExtraNames((n) => ({ ...n, ...more })); }, []);
 
   const listRead = useRef(0);
+  const [mailPreviewFailed, setMailPreviewFailed] = useState(false);
   const observedHeads = useMemo(() => new Map<string, number>(), [msgs, me]);
   const confirmedReads = useMemo(() => new Map<string, number>(), [msgs, me, s.account, org]);
   const activeReadScope = useRef<typeof confirmedReads>();
@@ -104,9 +105,10 @@ export function Messages() {
   const load = useCallback(async () => {
     const read = ++listRead.current;
     try {
-      const [list, mail] = await Promise.all([msgs.conversations(), msgs.mail.inbox().catch(() => [] as MailItem[])]);
+      const [list, mail] = await Promise.all([msgs.conversations(), msgs.mail.inbox().catch(() => undefined)]);
       if (read !== listRead.current) return;
-      const last = new Map(mail.map((m) => [m.id, m.last]));
+      const last = new Map((mail ?? []).map(m => [m.id, m.last]));
+      setMailPreviewFailed(!mail && list.some(c => c.kind === "mail" && !(c as MailItem).last));
       setConvs(list.map(c => {
         observedHeads.set(c.id, Math.max(c.head, observedHeads.get(c.id) ?? 0));
         const row = { ...c, last: (c as MailItem).last ?? last.get(c.id) };
@@ -127,7 +129,7 @@ export function Messages() {
   const retryingList = retryingScope === confirmedReads;
   const displayedListRead = listRead.current;
   const retryReadyList = async () => {
-    if (state !== "ready" || !error || activeReadScope.current !== confirmedReads ||
+    if (state !== "ready" || (!error && !mailPreviewFailed) || activeReadScope.current !== confirmedReads ||
         retryScope.current === confirmedReads || displayedListRead !== listRead.current) return;
     retryScope.current = confirmedReads;
     setRetryingScope(confirmedReads);
@@ -290,6 +292,12 @@ export function Messages() {
       {state === "ready" && error && <div class="msg-note"><ErrorNote error={error} />
         <Button size="sm" disabled={retryingList} onClick={() => void retryReadyList()}>{retryingList ? "Checking conversations…" : "Retry conversations"}</Button>
       </div>}
+      {state === "ready" && !error && mailPreviewFailed && <div class="msg-note">
+        <p role="status">Mini couldn’t check some mail previews. You can still open your conversations.</p>
+        <Button size="sm" disabled={retryingList} onClick={() => void retryReadyList()}>
+          {retryingList ? "Checking mail previews…" : "Retry mail previews"}
+        </Button>
+      </div>}
       {state === "ready" && !error && !shown.length && (
         convs.length
           ? <p class="msg-note">Nothing matches. Try another search or show all kinds.</p>
@@ -363,6 +371,8 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
   const handle = useRef<ConversationHandle | null>(null);
   const log = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const scrollVersion = useRef(0);
+  const prependFrame = useRef(0);
   const [attempt, setAttempt] = useState(0);
   const [olderFailed, setOlderFailed] = useState(false);
   const pausedHistory = useRef<ConversationHandle>();
@@ -409,13 +419,20 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
         const page = await h.history(p.since, p.limit);
         if (handle.current !== h) return null;
         const el = log.current, before = el ? el.scrollHeight - el.scrollTop : 0;
+        const anchoredScroll = scrollVersion.current;
+        const frame = ++prependFrame.current;
         const r = mergeOlder(held.current, page, oldestSeq(held.current));
         held.current = r.list;
         setItems((l) => mergeOlder(l, page, oldestSeq(l)).list);
         pausedHistory.current = undefined;
         setOlderFailed(false);
         setMore(r.more);
-        requestAnimationFrame(() => { if (el && handle.current === h) el.scrollTop = el.scrollHeight - before; });
+        requestAnimationFrame(() => {
+          if (el && log.current === el && handle.current === h &&
+              prependFrame.current === frame && scrollVersion.current === anchoredScroll) {
+            el.scrollTop = el.scrollHeight - before;
+          }
+        });
         return r.list;
       } catch {
         if (handle.current === h) {
@@ -488,7 +505,11 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
     const el = log.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [items.length, status]);
-  const onScroll = () => { const el = log.current; if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; };
+  const onScroll = () => {
+    scrollVersion.current++;
+    const el = log.current;
+    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  };
 
   const member = !!conv && canWrite(conv, me);
   const latest = latestSeq(items);

@@ -12,13 +12,27 @@
 
 /* The vision's card, chip and table, scoped to Portal pages so the kit's app-wide .card/.chip/.tbl stay as they are.
    Values with no token of their own are derived from the nearest ones. */
+/* The calm type scale: four sizes for Portal text (small, body, lead, title), scaled with the person's text size. Declared on
+   :root rather than .portal-page so dialogs and menus, which render outside the page, read the same steps. Every font size in
+   this file is one of these, the kit's --fs-sm (the same 12px), or a figure (stat numbers, icons). */
+:root {
+  --pt-fs-sm: calc(12px * var(--text-scale));
+  --pt-fs-body: calc(13.5px * var(--text-scale));
+  --pt-fs-lead: calc(15px * var(--text-scale));
+  --pt-fs-title: calc(17px * var(--text-scale));
+}
 .portal-page {
   --pt-chip-pad-x: calc(var(--sp-25) + var(--sp-05) / 2); /* 11px */
   --pt-btn-radius: 9px; /* between --r-md and --r-lg */
-  --pt-notice-meta-size: 11.5px; /* between --fs-xs and --fs-sm */
-  --pt-notice-name-size: 13.5px; /* between --fs-sm and --fs-body */
+  --pt-notice-meta-size: var(--pt-fs-sm);
+  --pt-notice-name-size: var(--pt-fs-body);
   --pt-btn-weight: 550; /* between --fw-medium and --fw-semibold */
+  /* Nothing on a Portal page is smaller than the small step: the kit's 10.5px and 11px sizes read as 12px here. */
+  --fs-micro: var(--pt-fs-sm);
+  --fs-meta: var(--pt-fs-sm);
 }
+.pt-meta { font-size: var(--pt-fs-sm); color: var(--muted); }
+.pt-lead { font-size: var(--pt-fs-lead); line-height: 1.45; }
 /* Buttons at the vision's size: 34px, a hairline border, 14px of side padding. Small and large keep the kit's sizes. */
 .portal-page .btn:not(.sm):not(.lg) {
   min-height: var(--hit-lg);
@@ -29,7 +43,8 @@
 }
 .portal-page .btn.primary:not(.sm):not(.lg), .portal-page .btn.danger:not(.sm):not(.lg) { border-color: transparent; }
 .portal-page .chip { border-radius: var(--c-chip-r, var(--r-pill)); font-size: var(--fs-sm); padding: 0 var(--pt-chip-pad-x); }
-.portal-page .tbl th { font-family: var(--mono); font-size: var(--fs-micro); height: auto; padding: var(--sp-2) var(--sp-25); }
+/* Table heads speak in sentence case at the small step: not mono, not uppercase, not tracked out. */
+.portal-page .tbl th { font-family: inherit; font-size: var(--pt-fs-sm); font-weight: var(--fw-semibold); text-transform: none; letter-spacing: 0; height: auto; padding: var(--sp-2) var(--sp-25); }
 .portal-page .tbl td { height: auto; padding: var(--sp-2) var(--sp-25); }
 
 .portal-home-columns {
@@ -215,7 +230,7 @@
 .portal-navtabs { flex: none; min-width: 0; padding: var(--sp-2) 26px 0; } /* style-ok: lines the tabs up with the page's 26px side padding */
 .portal-navtabs .mini-tabs { gap: var(--sp-5); }
 .portal-navtabs .mini-tabs > button { font-weight: var(--fw-semibold); }
-.portal-navtabs-count { margin-left: var(--sp-15); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
+.portal-navtabs-count { margin-left: var(--sp-15); }
 @container (max-width: 520px) { .portal-navtabs { padding-left: var(--sp-4); padding-right: var(--sp-4); } }
 /* A section's own tabs (Segmented) under the page tabs: they scroll inside their row when they do not fit. */
 .portal-subtabs { display: flex; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
@@ -234,10 +249,16 @@
 .portal-drill-back:hover { background: var(--hover); }
 .portal-drill-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .portal-drill { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3); }
-.portal-drill-head { margin: 0 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.portal-drill-head { margin: 0 0 var(--sp-1); font-size: var(--pt-fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .portal-drill-list { list-style: none; margin: 0; padding: 0; }
 .portal-drill-trail { display: inline-flex; align-items: center; gap: var(--sp-15); color: var(--muted); }
-.portal-drill-badge { min-width: 18px; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); font-size: var(--fs-meta); text-align: center; }
+.portal-drill-badge { min-width: 18px; text-align: center; }
+/* One count style everywhere in the Portal (the kit's .num pill look): a neutral pill, accent text because every count here
+   is something waiting on you. No solid accent fill. Use .pt-count for new counts. */
+.pt-count, .portal-navtabs-count, .portal-drill-badge {
+  display: inline-block; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--accent);
+  font-size: var(--pt-fs-sm); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; line-height: 1.5;
+}
 
 /* Fields written without the kit's .inp class (most inline form rows) still wear its look instead of the platform's: zero specificity so any section rule or .inp wins. */
 .portal-shell :where(select, textarea, input:not([type]), input[type="text"], input[type="search"], input[type="url"], input[type="password"], input[type="number"], input[type="email"], input[type="datetime-local"]):where(:not(.inp)) {
@@ -385,6 +406,9 @@
   border-radius: var(--c-card-r, var(--r-lg));
   box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
 }
+/* No card inside a card: an inner card is a plain group, set apart from its neighbours by a gap, not a second box. */
+.portal-page .card .card { background: transparent; box-shadow: none; border-radius: 0; padding: 0; }
+.portal-page .card .card + .card { margin-top: var(--sp-3); }
 .portal-stats .num {
   font-family: var(--mono);
   font-feature-settings: var(--mono-features);
@@ -419,11 +443,11 @@
 .portal-chip-x:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
 
 /* Role help under the member filters, and the two-up role cards in the invite dialog. */
-.portal-rolehelp { margin: 0; padding: var(--sp-25) var(--sp-3); display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sp-2) var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); font-size: 12.5px; }
+.portal-rolehelp { margin: 0; padding: var(--sp-25) var(--sp-3); display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sp-2) var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); font-size: var(--pt-fs-sm); }
 .portal-rolehelp dt { font-weight: var(--fw-semibold); color: var(--ink); }
 .portal-rolehelp dd { margin: 0; color: var(--muted); }
 .portal-rolecards { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin-top: var(--sp-1); }
-.portal-rolecards .portal-cardbtn { display: flex; flex-direction: column; gap: var(--sp-05); font-size: 12.5px; }
+.portal-rolecards .portal-cardbtn { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--pt-fs-sm); }
 .portal-rolecards .portal-cardbtn b { font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 /* Narrow: only the chosen role spells out what it can do; the info button under the member filters lists them all. */
 @media (max-width: 520px) { .portal-rolecards .portal-cardbtn[aria-pressed="false"] > .muted { display: none; } .portal-rolecards .portal-cardbtn[aria-pressed="true"] { grid-column: 1 / -1; } }
@@ -465,7 +489,7 @@
 .net-tabs { display: flex; align-items: center; gap: var(--sp-05); flex-wrap: wrap; min-width: 0; }
 .net-tab {
   display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 var(--sp-25); border: 0; border-radius: var(--c-btn-r, var(--r-sm));
-  background: transparent; color: var(--ink); font: inherit; font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-medium); cursor: pointer;
+  background: transparent; color: var(--ink); font: inherit; font-size: var(--pt-fs-sm); font-weight: var(--fw-medium); cursor: pointer;
 }
 .net-tab:hover { background: var(--fill2); box-shadow: var(--c-btn-hov-sh, none); }
 .net-tab[aria-pressed="true"] { background: var(--c-tab-sel-c, var(--fill2)); }
@@ -476,11 +500,11 @@
   background: var(--raised); color: var(--muted); width: 210px; max-width: 100%;
 }
 .net-search:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.net-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: calc(12.5px * var(--text-scale)); padding: 0; }
+.net-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--pt-fs-sm); padding: 0; }
 .net-search input::placeholder { color: var(--muted); }
 .net-tbtn {
   display: inline-flex; align-items: center; gap: var(--sp-15); height: 28px; padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-btn-r, var(--r-md));
-  background: var(--raised); color: var(--ink); font: inherit; font-size: calc(12.5px * var(--text-scale)); cursor: pointer; white-space: nowrap;
+  background: var(--raised); color: var(--ink); font: inherit; font-size: var(--pt-fs-sm); cursor: pointer; white-space: nowrap;
 }
 .net-tbtn:hover { background: var(--fill2); box-shadow: var(--c-btn-hov-sh, none); }
 .net-tbtn[aria-pressed="true"] { border-color: var(--ink); }
@@ -522,14 +546,14 @@
 .net-orb { display: block; width: 36px; height: 36px; border-radius: var(--r-round); flex: none; box-shadow: 0 0 0 2px var(--raised), 0 1px 3px rgba(0,0,0,.12); transition: box-shadow var(--t-swap, 0ms), transform 120ms var(--ease); }
 .net-tile-wrap { position: relative; display: block; width: 36px; height: 36px; flex: none; }
 .net-tier { position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; border-radius: var(--r-round); box-shadow: 0 0 0 2px var(--raised); }
-.net-lv { position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%); padding: 0 var(--sp-15); border-radius: var(--c-badge-r, 99px); background: var(--raised); color: var(--agent-ink, var(--ink)); font-size: 9.5px; font-weight: var(--fw-bold); line-height: 15px; box-shadow: 0 0 0 1px var(--hair2), 0 1px 2px rgba(0,0,0,.08); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.net-lv { position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%); padding: 0 var(--sp-15); border-radius: var(--c-badge-r, 99px); background: var(--raised); color: var(--agent-ink, var(--ink)); font-size: var(--pt-fs-sm); font-weight: var(--fw-bold); line-height: 15px; box-shadow: 0 0 0 1px var(--hair2), 0 1px 2px rgba(0,0,0,.08); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .net-name {
   max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: calc(10.5px * var(--text-scale)); line-height: 1.25; color: var(--muted);
+  font-size: var(--pt-fs-sm); line-height: 1.25; color: var(--muted);
 }
 .net-hub {
   display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); white-space: nowrap;
-  background: var(--ink); color: var(--on-ink); font-size: calc(10.5px * var(--text-scale)); line-height: 1.3; font-weight: var(--fw-medium);
+  background: var(--ink); color: var(--on-ink); font-size: var(--pt-fs-sm); line-height: 1.3; font-weight: var(--fw-medium);
 }
 .net-hub-n { opacity: .65; font-variant-numeric: tabular-nums; }
 .net-node:hover .net-name, .net-node.sel .net-name { color: var(--ink); }
@@ -612,6 +636,16 @@
   .net-legend, .net-zoom, .net-pop { border: 1px solid CanvasText; }
 }
 
+/* A member row's Offboard and Remove show on the row under a mouse pointer or keyboard focus, so a long list reads as
+   people, not buttons. Touch and narrow panes (stacked rows) always show them; the role select never hides. */
+.portal-rowacts { display: inline-flex; gap: var(--sp-1); transition: opacity var(--dur-fast) var(--ease); }
+@media (hover: hover) and (pointer: fine) {
+  :where(.portal-shell tr:not(:hover):not(:focus-within)) .portal-rowacts { opacity: 0; }
+}
+.portal-stacked .portal-rowacts { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .portal-rowacts { transition: none; } }
+:root[data-motion="reduced"] .portal-rowacts { transition: none; }
+
 /* Members and Invited at narrow widths: one stacked cell per row, so the lone column header says nothing (the table keeps its aria-label), and long addresses wrap instead of clipping. */
 .portal-stacked .tbl { table-layout: fixed; width: 100%; }
 .portal-stacked .tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -629,8 +663,8 @@
 
 /* PTL-37: the Approvals queue — chips per kind, the rows under each, and a listing's scan and permissions cards. */
 :root {
-  --pt-facts-small-size: 12.5px; /* between --fs-sm and --fs-body */
-  --pt-facts-hash-size: 11.5px; /* between --fs-meta and --fs-sm */
+  --pt-facts-small-size: var(--pt-fs-sm);
+  --pt-facts-hash-size: var(--pt-fs-sm);
 }
 .pt-queue-head { display: flex; flex-direction: column; gap: var(--sp-2); }
 .pt-card-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); margin: 0; }
@@ -770,6 +804,9 @@
 /* A fold of settings sections (Organisation, Advanced): the same gap between sections as the page gives them. */
 .portal-fold-stack { display: flex; flex-direction: column; gap: var(--sp-6); padding-top: var(--sp-4); }
 
-/* A menu row with a line under its name that says what it opens (Workspaces, Agent tools). The line wraps instead of being cut. */
+/* A menu row with a line under its name that says what it opens (a workspace's More menu). The line wraps instead of being cut. */
 .pt-mi-two { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15) 0; white-space: normal; }
 .pt-mi-desc { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+
+/* ShowMore (fold.tsx): the hidden rest of a long list and its "Show all (N)" link. */
+.portal-showmore { padding-top: var(--sp-2); }

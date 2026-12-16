@@ -42,6 +42,7 @@ tower = { version = "0.5", default-features = false, features = ["util"] }
 futures-util = { workspace = true }
 zip = { workspace = true }
 sha2 = { workspace = true }
+sha1 = { workspace = true }
 hex = { workspace = true }
 base64 = { workspace = true }
 # minisign signs a large file's BLAKE2b-512 digest (algorithm "ED"); already in the lockfile.

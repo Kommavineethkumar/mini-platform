@@ -62,12 +62,13 @@ function confirmsSuggestion(reply: unknown, taskId: string, authorId: string, pr
   // Match Portal's trim, optional date, and first-occurrence ordering for unique evidence links.
   const trim = (value: string) => value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
   const evidence = [...new Set(sent.evidence.map(e => JSON.stringify([e.kind, trim(e.id)])))];
+  const rows = v?.evidence;
   return !!v && v.taskId === taskId && v.createdBy?.id === authorId &&
     typeof v.version === "number" && Number.isSafeInteger(v.version) && v.version > prior &&
     v.status === "suggested" && v.baseVersion === sent.baseVersion && v.owner?.id === trim(sent.ownerId) &&
     v.outcome === trim(sent.outcome) && v.rationale === trim(sent.rationale) && v.reviewDate === (trim(sent.reviewDate ?? "") || null) &&
-    Array.isArray(v.evidence) && evidence.length === v.evidence.length &&
-    evidence.every((link, i) => JSON.stringify([v.evidence![i]?.kind, v.evidence![i]?.id]) === link);
+    Array.isArray(rows) && evidence.length === rows.length &&
+    evidence.every((link, i) => JSON.stringify([rows[i]?.kind, rows[i]?.id]) === link);
 }
 
 /** The record of a task labelled "Decision". */
@@ -237,6 +238,11 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
   const canCheckDraft = !!draftVisit.current && currentDraftVisit(draftVisit.current);
   const draftVisitExpired = !!draftVisit.current && !canCheckDraft;
   const evidenceChoices = tasks.filter((t) => t.id !== task.id);
+  const visibleEvidenceIds = new Set(evidenceChoices.map(t => t.id));
+  const unavailableEvidence = draft?.evidence.filter(e => e.kind === "task" && !visibleEvidenceIds.has(e.id)) ?? [];
+  const removeTaskEvidence = (id: string) => editDraft(d => ({
+    ...d, evidence: d.evidence.filter(e => e.kind !== "task" || e.id !== id),
+  }));
   const toggleEvidence = (id: string) => editDraft(d => ({
     ...d,
     evidence: d.evidence.some((e) => e.kind === "task" && e.id === id) ? d.evidence.filter((e) => !(e.kind === "task" && e.id === id)) : [...d.evidence, { kind: "task", id }],
@@ -291,7 +297,11 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
           <div class="muted">Work reviewed under this decision</div>
           <ul>
             {rec.reviewedWork.map((w) => (
-              <li key={`${w.kind}:${w.id}:${w.version}`}>{w.title} · version {w.version} · {w.stillApplies ? "still applies" : "superseded since"}</li>
+              <li key={`${w.kind}:${w.id}:${w.version}`}>
+                {w.title} · version {w.version} · {unavailable
+                  ? (w.stillApplies ? "Last confirmed: applied" : "Last confirmed: superseded")
+                  : (w.stillApplies ? "still applies" : "superseded since")}
+              </li>
             ))}
           </ul>
         </div>
@@ -340,12 +350,20 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
           <select id="dr-owner" class="inp" disabled={busy} value={draft.ownerId} onChange={(e) => editDraft(d => ({ ...d, ownerId: (e.target as HTMLSelectElement).value }))}>
             {people.map((p) => <option key={p.id} value={p.id}>{p.id === meId ? `${p.name} (you)` : p.name}</option>)}
           </select>
-          <DateField width={200} label="Review by (optional)" value={draft.reviewDate ?? ""} onInput={(v) => editDraft(d => ({ ...d, reviewDate: v || null }))} />
-          {evidenceChoices.length > 0 && (
+          <DateField width={200} label="Review by (optional)" value={draft.reviewDate ?? ""} disabled={busy} onInput={(v) => editDraft(d => ({ ...d, reviewDate: v || null }))} />
+          {(evidenceChoices.length > 0 || unavailableEvidence.length > 0) && (
             <fieldset class="dr-pick" disabled={busy}>
               <legend class="lbl">Evidence from this board</legend>
               {evidenceChoices.map((t) => (
                 <Checkbox key={t.id} checked={draft.evidence.some((e) => e.kind === "task" && e.id === t.id)} onChange={() => toggleEvidence(t.id)} label={t.title} />
+              ))}
+              {unavailableEvidence.map((e, index) => (
+                <div key={e.id}>
+                  <span>A selected task is no longer listed on this board.</span>{" "}
+                  <Button type="button" size="sm" onClick={() => removeTaskEvidence(e.id)}>
+                    Remove unavailable task evidence{unavailableEvidence.length > 1 ? ` ${index + 1}` : ""}
+                  </Button>
+                </div>
               ))}
             </fieldset>
           )}
@@ -369,6 +387,7 @@ export function WorkDecisionsPanel(p: WorkDecisionProps) {
 
 function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
   const [items, setItems] = useState<WorkDecision[] | null>(null);
+  const [recordedReview, setRecordedReview] = useState<{ title: string; version: number; added: boolean }>();
   const [error, setError] = useState<string | null>(null);
   // A failed background load is secondary to the sheet, so it is a quiet status line rather than an alert;
   // only a failed action the person took (recording a review) is announced with ErrorNote.
@@ -403,14 +422,18 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
     // A previously removed decision should not come back as an already chosen option.
     if (pick && !availablePick && selected.current === pick) setPick("");
   }, [pick, availablePick]);
-  if ((items?.length ?? 0) === 0 && !(canEdit && decisions.length > 0) && !error && !loadError) return null;
+  if ((items?.length ?? 0) === 0 && !(canEdit && decisions.length > 0) && !recordedReview && !error && !loadError) return null;
 
   const record = async () => {
     const exact = selected.current;
-    if (!live.current || !canEdit || active.current || !verifiedRead.current || !decisions.some((d) => d.id === exact)) return;
+    if (!live.current || !canEdit || active.current || !verifiedRead.current) return;
+    const decision = decisions.find(d => d.id === exact);
+    if (!decision) return;
+    const title = decision.title;
     active.current = true;
     setBusy(true);
     setError(null);
+    setRecordedReview(undefined);
     try {
       const reply = await api.recordDecisionReview(exact, "task", task.id) as {
         review?: { kind?: unknown; id?: unknown; version?: unknown; added?: unknown };
@@ -421,6 +444,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
         if (receipt?.kind === "task" && receipt.id === task.id && typeof receipt.version === "number" &&
             Number.isSafeInteger(receipt.version) && receipt.version > 0 && typeof receipt.added === "boolean") {
           setPick("");
+          setRecordedReview({ title, version: receipt.version, added: receipt.added });
         } else {
           setError("Team Board could not confirm this review. Your selection is still here. Check the review history before recording it again.");
         }
@@ -437,6 +461,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
   return (
     <section class="dr" aria-label="Decisions this work follows">
       <div class="cap">Decisions</div>
+      {recordedReview && <div class="muted" role="status">Review {recordedReview.added ? "recorded" : "already recorded"} under decision “{recordedReview.title}”, version {recordedReview.version}.</div>}
       {reading && !loadError && !!items?.length && (
         <div class="muted" role="status">Checking review history. Showing the last confirmed reviews.</div>
       )}

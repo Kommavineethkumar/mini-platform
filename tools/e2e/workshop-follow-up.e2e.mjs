@@ -90,7 +90,7 @@ try {
 
   stage = "publish one Canvas Workshop decision and follow-up from the rendered facilitator view";
   await runFixture("canvas", "test/workshop.ui.test.tsx", "recovers one committed Canvas workshop through two sessions on a real Portal", {
-    MINI_P44_PORTAL: base + "/portal/v1", MINI_P44_FACILITATOR: facilitator.token, MINI_P44_REVIEWER: assignee.token,
+    MINI_P44_PORTAL: `${base}/portal/v1`, MINI_P44_FACILITATOR: facilitator.token, MINI_P44_REVIEWER: assignee.token,
     MINI_P44_WORKSPACE: workspace.id, MINI_WORKSHOP_BOARD_PICKUP: "1",
   });
   const board = () => call("GET", `/workspaces/${workspace.id}/board`, facilitator.token);

@@ -165,3 +165,43 @@ describe("ToastStack layout reads", () => {
     });
   });
 });
+
+describe("a running toast action", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("keeps its name and says it is busy, while only the other actions wait", async () => {
+    vi.useFakeTimers();
+    let finish = () => {};
+    const approve = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const deny = vi.fn();
+    show([{ id: 1, text: "Run the build?", actions: [{ label: "Approve", run: approve, kind: "primary" }, { label: "Deny", run: deny }] }]);
+    const button = (name: string) => present([...root.querySelectorAll<HTMLButtonElement>(".mini-toast .ta button")].find((b) => b.textContent?.includes(name)));
+
+    act(() => { button("Approve").click(); });
+    expect(approve).toHaveBeenCalledTimes(1);
+    expect(button("Approve").textContent).toBe("Approve");
+    expect(button("Approve").getAttribute("aria-busy")).toBe("true");
+    // A fast call changes nothing the person sees: the pressed button is not disabled, so it keeps focus.
+    expect(button("Approve").disabled).toBe(false);
+    expect(button("Deny").disabled).toBe(true);
+
+    // A repeat press while it runs is ignored.
+    act(() => { button("Approve").click(); });
+    expect(approve).toHaveBeenCalledTimes(1);
+
+    // A slow call adds the kit's spinner beside the name; the name never turns into "…".
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(button("Approve").querySelector("[aria-hidden='true']")).not.toBeNull();
+    expect(button("Approve").textContent).not.toContain("…");
+
+    await act(async () => { finish(); await Promise.resolve(); });
+    expect(button("Approve").hasAttribute("aria-busy")).toBe(false);
+    expect(button("Approve").disabled).toBe(false);
+    expect(button("Deny").disabled).toBe(false);
+  });
+
+  it("keeps an action the caller disabled disabled", () => {
+    show([{ id: 1, text: "Saved", actions: [{ label: "Undo", run: () => {}, disabled: true }] }]);
+    expect(present(root.querySelector<HTMLButtonElement>(".mini-toast .ta button")).disabled).toBe(true);
+  });
+});

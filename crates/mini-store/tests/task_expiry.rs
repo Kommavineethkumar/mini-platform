@@ -178,3 +178,41 @@ fn live_tasks_have_no_row_cap_and_skip_closed_requests() {
     assert!(live.contains("t0") && live.contains("t1499"));
     assert!(!live.contains("denied") && !live.contains("ended"));
 }
+
+/// Stopping or removing an app expires the capability and credential cards it raised; action and install cards that
+/// name it, Mini's MCP consent, other apps' cards and already-closed cards are left alone.
+#[test]
+fn expiring_an_apps_requests_closes_only_its_pending_capability_and_credential_cards() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(&dir.path().join("mini.db")).unwrap();
+    let card = |kind: RequestKind, app: &str, st: RequestStatus| {
+        let mut r = request(st, None, "t");
+        r.kind = kind;
+        r.app_id = Some(app.into());
+        r.task = None;
+        r
+    };
+    let cap = insert(&s, card(RequestKind::Capability, "dev.a", RequestStatus::Pending));
+    let cred = insert(&s, card(RequestKind::Credential, "dev.a", RequestStatus::Pending));
+    let action = insert(&s, card(RequestKind::Action, "dev.a", RequestStatus::Pending));
+    let install = insert(&s, card(RequestKind::Install, "dev.a", RequestStatus::Pending));
+    let other = insert(&s, card(RequestKind::Capability, "dev.b", RequestStatus::Pending));
+    let denied = insert(&s, card(RequestKind::Capability, "dev.a", RequestStatus::Denied));
+    let mut consent = card(RequestKind::Capability, "dev.a", RequestStatus::Pending);
+    consent.capability = Some("mcp".into());
+    let mcp = insert(&s, consent);
+
+    let mut ids = s.requests_expire_for_app("dev.a").unwrap();
+    ids.sort();
+    let mut want = vec![cap.clone(), cred.clone()];
+    want.sort();
+    assert_eq!(ids, want);
+    assert_eq!(status(&s, &cap), RequestStatus::Expired);
+    assert_eq!(status(&s, &cred), RequestStatus::Expired);
+    assert_eq!(status(&s, &action), RequestStatus::Pending);
+    assert_eq!(status(&s, &install), RequestStatus::Pending);
+    assert_eq!(status(&s, &other), RequestStatus::Pending);
+    assert_eq!(status(&s, &denied), RequestStatus::Denied);
+    assert_eq!(status(&s, &mcp), RequestStatus::Pending);
+    assert!(s.requests_expire_for_app("dev.a").unwrap().is_empty(), "a second sweep finds nothing");
+}

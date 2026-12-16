@@ -26,7 +26,7 @@ export function runOf(input: { runId?: string; runName?: string } | undefined): 
 /** Shared public open action: agent callers always use the guarded, isolated agent path. */
 export async function openAction(input: { url?: unknown }, ctx?: UiHandlerCtx) {
   if (typeof input?.url !== "string" || !isWebUrl(input.url)) throw new MiniApiError("invalid_input", "A valid http or https URL is required.");
-  if (ctx?.actor?.kind === "agent" || Boolean(ctx?.task)) {
+  if (ctx?.actor?.kind === "agent" || ctx?.task) {
     const { navigateAction } = await loadAgentActions();
     const result = await navigateAction({ url: input.url, newTab: true });
     return { opened: true, tabId: result.tabId };
@@ -46,6 +46,7 @@ export const AGENT_ACTION_NAMES = [
   "browser.check_url.v1",
   "browser.snapshot.v1",
   "browser.fill.v1",
+  "browser.fill_form.v1",
   "browser.press.v1",
   "browser.select.v1",
   "browser.hover.v1",
@@ -55,6 +56,11 @@ export const AGENT_ACTION_NAMES = [
   "browser.network.v1",
   "browser.prompt.answer.v1",
   "browser.prompt.dismiss.v1",
+  "browser.agent_storage.get.v1",
+  "browser.agent_storage.set.v1",
+  "browser.agent_storage.remove.v1",
+  "browser.agent_storage.list.v1",
+  "browser.tabs.close.v1",
 ] as const;
 
 let actions: Promise<typeof import("./agentActions")> | undefined;

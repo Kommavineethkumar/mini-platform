@@ -54,6 +54,35 @@ it("keeps earlier Canvas chat reading position and does not mark an unseen teamm
   expect(chat.send).not.toHaveBeenCalled();
 });
 
+// BoardView folds the shell's parked state into readingVisible: a parked pane keeps a visible document.
+it("does not mark Canvas chat read while the reading view is not shown, and marks it once when shown again", async () => {
+  const messages = (n: number): ChatMessage[] => Array.from({ length: n }, (_, i) => ({
+    id: `message-${i + 1}`, seq: i + 1, conversation: "fixture", from: "user:usr_reviewer",
+    body: `Teammate message ${i + 1}`, mentions: [], hops: 0, at: i + 1,
+  }));
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: false,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => false, names: {}, me: "user:usr_me",
+    unread: 0, send: vi.fn(async () => undefined), async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const markRead = vi.fn<(seq: number) => void>();
+  const paint = (n: number, readingVisible: boolean) => render(
+    <ChatPanel chat={{ ...chat, items: messages(n), markRead: () => markRead(n) }} peers={[]} readingVisible={readingVisible} onClose={() => {}} />,
+    root,
+  );
+  document.body.append(root);
+  await act(() => paint(5, true));
+  expect(markRead.mock.calls).toEqual([[5]]);
+
+  await act(() => paint(6, false));
+  expect(root.textContent).toContain("Teammate message 6");
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(markRead.mock.calls, "a message that arrives while the pane is parked stays unread").toEqual([[5]]);
+
+  await act(() => paint(6, true));
+  expect(markRead.mock.calls, "shown again while following the latest message: read once").toEqual([[5], [6]]);
+});
+
 it.each(["typing", "choosing a teammate"])("sends exactly what is in the Canvas composer after %s before repaint", async (edit) => {
   const send = vi.fn(async () => undefined);
   const chat: CanvasChat = {
@@ -83,7 +112,7 @@ it.each(["typing", "choosing a teammate"])("sends exactly what is in the Canvas 
   expect(send).toHaveBeenCalledExactlyOnceWith(expected, undefined);
 });
 
-it("does not restore a saved Canvas chat draft over text entered before repaint", async () => {
+it.each(["typed text", "live field", "first composition", "interim composition"] as const)("does not restore a saved Canvas chat draft over %s before repaint", async entry => {
   const saved = { v: 1 as const, id: "saved-fixture", text: "Earlier private wording", picked: [] };
   const send = vi.fn(async () => undefined);
   const chat: CanvasChat = {
@@ -94,9 +123,10 @@ it("does not restore a saved Canvas chat draft over text entered before repaint"
   };
   const save = vi.fn(async () => {});
   const remove = vi.fn(async () => {});
+  const exchange = vi.fn(async () => true);
   const kv: import("@mini/sdk").Kv = {
     async get<T>(key: string) { return key === "draft" ? saved as T : undefined; },
-    set: save, delete: remove, list: async () => [],
+    set: save, delete: remove, compareExchange: exchange, list: async () => [],
   };
   document.body.append(root);
   await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}}
@@ -111,18 +141,35 @@ it("does not restore a saved Canvas chat draft over text entered before repaint"
   await act(() => type(""));
   const oldRestore = restore();
   expect(oldRestore.disabled).toBe(false);
+  const composing = entry === "first composition" || entry === "interim composition";
+  const interim = entry === "first composition" ? "" : "New private wording";
+  const focus = composing ? input : oldRestore;
+  focus.focus();
+  expect(document.activeElement).toBe(focus);
   await act(() => {
-    type("New private wording");
+    if (composing) input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    if (entry === "typed text") type(interim);
+    else input.value = interim; // A native field update can precede the committed input event.
     oldRestore.click();
   });
-  expect(input.value).toBe("New private wording");
-  expect(restore().disabled).toBe(true);
+  expect(input.value).toBe(interim);
+  expect(document.activeElement).toBe(focus);
+  expect(root.querySelector<HTMLTextAreaElement>('[aria-label="Saved unsent chat draft"]')?.value).toBe(saved.text);
+  if (composing) {
+    await act(() => {
+      input.value = "確定したメッセージ";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: input.value }));
+    });
+    expect(input.value).toBe("確定したメッセージ");
+    expect(restore().disabled).toBe(true);
+  }
   await act(() => type(""));
   await act(() => restore().click());
   expect(input.value).toBe(saved.text);
   expect(send).not.toHaveBeenCalled();
   expect(save).not.toHaveBeenCalled();
   expect(remove).not.toHaveBeenCalled();
+  expect(exchange).not.toHaveBeenCalled();
 });
 
 it.each(["new query before Enter", "stale pointer option"] as const)("keeps Canvas chat private during %s", async action => {
@@ -269,6 +316,54 @@ it.each(["Send button", "Enter key"] as const)("does not deliver an unsent Canva
   await act(() => { submit.click(); submit.click(); });
   expect(send).toHaveBeenCalledExactlyOnceWith(draft.trim(), undefined);
   expect(close).not.toHaveBeenCalled();
+});
+
+it.each(["header", "toolbar", "open discard review"] as const)("protects unfinished Canvas Chat composition during %s close", async via => {
+  const send = vi.fn(async () => undefined), close = vi.fn();
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: {}, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const closeRequest: { current?: (() => void) | undefined } = {};
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={close} closeRequest={closeRequest} />, root));
+  const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]')!;
+  const header = root.querySelector<HTMLButtonElement>('button[aria-label="Close chat"]')!;
+  const action = (title: string) => [...root.querySelectorAll("button")].find(b => b.textContent === title);
+  const ask = () => via === "toolbar" ? closeRequest.current?.() : header.click();
+  if (via === "open discard review") {
+    await act(() => { field.value = "Starting words"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(ask);
+    expect(action("Discard message and close")).toBeTruthy();
+  }
+  const old = action("Discard message and close");
+  await act(() => {
+    field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    // No committed input yet. The open dialog can still be painted in this turn.
+    if (via === "open discard review") old?.click(); else ask();
+  });
+  expect(close, "an active composer is not an empty or unchanged draft").not.toHaveBeenCalled();
+  expect(action("Discard message and close")).toBeUndefined();
+  const exact = via === "open discard review" ? "Starting words 完成した文字" : "  完成した文字  ";
+  await act(() => {
+    field.value = exact;
+    field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "完成した文字" }));
+    ask(); // Do not rely on a trailing Input event before Close reviews the final text.
+  });
+  expect(action("Keep chat open")).toBeTruthy();
+  expect(close).not.toHaveBeenCalled();
+  await act(() => { action("Keep chat open")?.click(); });
+  expect(field.value).toBe(exact);
+  expect(send).not.toHaveBeenCalled();
+  await act(() => {
+    field.value = "";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    ask();
+  });
+  expect(close).toHaveBeenCalledTimes(1); // A genuinely empty composer still closes normally.
+  expect(send).not.toHaveBeenCalled();
 });
 
 it("does not send or close twice from a dismissed Canvas chat", async () => {
@@ -529,6 +624,11 @@ it("does not save unfinished Canvas chat text while the keyboard is composing", 
   const save = [...root.querySelectorAll("button")].find(button => button.textContent === "Save draft on this device");
   if (!input || !save) throw new Error("Missing chat draft controls");
   await vi.waitFor(() => expect(input.disabled).toBe(false));
+  // Send stands alone in the composer row; the draft buttons wait in a folded "Draft options", still in the page.
+  const options = save.closest("details");
+  expect(options?.querySelector("summary")?.textContent).toBe("Draft options");
+  expect(options?.open, "with no saved draft the options stay folded").toBe(false);
+  expect([...(input.closest("form")?.querySelectorAll("button") ?? [])].filter(b => !b.closest("details")).map(b => b.textContent)).toEqual(["Send"]);
   const type = (text: string) => {
     input.value = text;
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -549,6 +649,8 @@ it("does not save unfinished Canvas chat text while the keyboard is composing", 
   expect(write).toHaveBeenCalledExactlyOnceWith("draft", undefined,
     expect.objectContaining({ text: "完成した文字", picked: [] }), "fixture-workspace");
   expect(send).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(options?.open, "a saved draft opens the options").toBe(true));
+  expect([...(options?.querySelectorAll("button") ?? [])].map(b => b.textContent)).toEqual(["Save draft on this device", "Discard saved draft"]);
 });
 
 it.each(["reordered", "removed with remaining suggestions", "removed with no suggestions"] as const)(

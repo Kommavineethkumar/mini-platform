@@ -197,8 +197,9 @@ export function ActivityPage(props: PageProps) {
   return (
     <Page>
       <Body max={1180}>
-        <PageHead icon="chart" title="Activity" sub="Everything people, agents and apps did" right={<Pill>Kept 90 days</Pill>} />
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: "var(--sp-3)" }}>
+        <PageHead icon="chart" title="Activity" sub="Everything people, agents and apps did. Mini keeps 90 days." />
+        {/* The summary shows once there is something to sum: an empty or loading log shows the list's own state alone. */}
+        {all.length > 0 && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: "var(--sp-3)" }}>
           <div class="card" style={{ padding: "var(--sp-4)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}><span>Actions</span><span class="muted" style={{ fontWeight: "var(--fw-regular)", fontSize: "var(--fs-sm)" }}>Last 20 weeks</span></div>
             <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.actions.toLocaleString()} unit="actions" label={busy ? `Busiest weekday: ${busy}` : "No busy weekday yet"} /></div>
@@ -213,18 +214,22 @@ export function ActivityPage(props: PageProps) {
             <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Runs</div>
             <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.runs} label="agent runs in this list" /></div>
           </div>
-        </div>
+        </div>}
 
         <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", flexWrap: "wrap" }}>
           <Field width={240} icon="search" value={q} onInput={setQ} placeholder="Search activity" />
           <Select<ActorFilter> width={170} ariaLabel="Who" value={actor} onChange={setActor} options={whoItems} />
-          <Select width={160} value={app} onChange={setApp} options={appOptions} />
-          <Select width={150} value={range} onChange={setRange} options={[{ value: "today", label: "Today" }, { value: "7d", label: "Last 7 days" }, { value: "30d", label: "Last 30 days" }, { value: "90d", label: "Last 90 days" }]} />
+          <Select width={160} ariaLabel="App" value={app} onChange={setApp} options={appOptions} />
+          <Select width={150} ariaLabel="Time range" value={range} onChange={setRange} options={[{ value: "today", label: "Today" }, { value: "7d", label: "Last 7 days" }, { value: "30d", label: "Last 30 days" }, { value: "90d", label: "Last 90 days" }]} />
           <span style={{ flex: 1 }} />
           {callOn && <Button icon="term" pressed={callsShown} title={`Show each action call's command line (${formatShortcut(SHOW_CALLS_KEY)})`} onClick={() => { toggleCalls(); }}>{callsShown ? "Hide calls" : "Show calls"}</Button>}
-          <Button icon="download" disabled={!rows.length} onClick={doExport}>Export JSON</Button>
+          <Button icon="download" disabled={!rows.length} title="Save the events shown as a JSON file" onClick={doExport}>Export list</Button>
         </div>
 
+        {/* A failed refresh is said above the list, where it is seen, not below the last row. */}
+        {events.error && events.data && (labPremended.value
+          ? <div class="hint" role="status" data-stale="true">Mini could not refresh the activity log, so the newest events may be missing. Nothing was changed, since Mini was only reading. It tries again by itself.</div>
+          : <ErrorNote error={events.error} />)}
         {events.error && !events.data ? <ErrorState error={events.error} cause={events.cause} onRetry={events.reload} title="Mini cannot load activity" safe="Nothing was changed. Mini was only reading the activity log." />
           : events.loading && !events.data ? <Loading rows={6} />
           : <Table<ActivityEvent> rows={rows} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={hasMoreOlder} onEndReached={loadOlder} resetKey={filterKey}
@@ -253,15 +258,12 @@ export function ActivityPage(props: PageProps) {
                   return refused ? <Pill kind="warn">{refused}</Pill> : <Pill kind={r.kind}>{r.text}</Pill>;
                 }} /> },
               ]} />}
-        {events.error && events.data && (labPremended.value
-          ? <div class="hint" role="status" data-stale="true">Mini could not refresh the activity log, so the newest events may be missing. Nothing was changed, since Mini was only reading. It tries again by itself.</div>
-          : <ErrorNote error={events.error} />)}
       </Body>
 
       {selected && (
         <Sheet title={eventSummaryShown(selected)} sub={`${kindLabel(selected.kind)} · ${clock(selected.at)}`} width={440} onClose={() => setSel(undefined)}
           footer={<>
-            <Button onClick={() => props.navigate("settings", { section: "agent", newRule: ruleFromEvent(selected) })}>Make a rule...</Button>
+            <Button onClick={() => props.navigate("settings", { section: "agent", newRule: ruleFromEvent(selected) })}>Make a rule…</Button>
             {selected.task && <Button kind="primary" onClick={() => props.openApp("dev.mini.agent", "main", { run: selected.task })}>Open run</Button>}
           </>}>
           <KV keyWidth={110} rows={[

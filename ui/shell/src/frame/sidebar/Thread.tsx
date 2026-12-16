@@ -34,7 +34,7 @@ import { appName, closedRows, sidebarLayoutEntries as entries, folded, lensFor, 
 import { clockLabel, closedToday, hourSpan, openAtHour, scrubAtPoint, scrubKey, type HourOpen } from "../../state/sidebarHistory";
 import { filterLine, tabMatches } from "../../state/tabFilter";
 import { TABS_SORTS, WEIGHT_WORD, daysSince, keyOf, pileSubtitle, weighLens, weightLevel, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
-import { appById, focusView, focused, layout, resolvedTheme, sidebarSheet, toast } from "../../state/store";
+import { appById, focusView, focused, layout, resolvedTheme, sidebarFocused, sidebarSheet, toast } from "../../state/store";
 import {
   LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
   type AppContext, type Bead, type Lens, type LensGroup, type PaneCell, type PaneMap, type RibbonHour,
@@ -66,7 +66,7 @@ const paneName = (appId: string, viewId: string) => (appId === CORE ? pageTitle(
 
 /** The focused app, which apps are in front and the split. Reads signals: call it while rendering. */
 function viewOf(): View {
-  const f = focused.value;
+  const f = sidebarFocused.value;
   const appId = f && f.appId !== CORE ? f.appId : null;
   const list = entries.value;
   return { appId, ctx: appContext(appId, onScreenApps(layout.value), list), map: paneMap(layout.value, f?.id, list, paneName) };
@@ -101,12 +101,12 @@ function LensControl({ appId }: { appId: string | null }) {
     requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
   };
   return (
-    <div ref={ref} class="th-lens" role="radiogroup" aria-label="Sidebar view" onKeyDown={move}>
+    <div ref={ref} class="th-lens" role="radiogroup" aria-label="Sidebar view" onKeyDown={move} style={{ flex: 1, minWidth: 0 }}>
       {LENSES.map((l) => {
         const on = l.id === cur;
         return (
           // biome-ignore lint/a11y/useSemanticElements: a roving-tabindex radiogroup of styled buttons, per the ARIA radio group pattern
-          <button key={l.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} title={l.hint}
+          <button key={l.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} title={l.hint} data-rest={on ? undefined : "hover"}
             aria-label={on && auto ? `${l.label}, chosen for this app` : undefined} onClick={() => pick(l.id)}>
             <span class="th-lbl">{l.label}</span>
             {on && auto && <i class="th-auto" aria-hidden="true" />}
@@ -157,15 +157,17 @@ function PaneMapView({ map }: { map: PaneMap }) {
 }
 
 /**
- * Goes under the search pill: the focused app (icon, name and up to three of its own quick actions: the top-bar actions it
- * declares, `topbar.actions`), the lens control, and with two or more panes the pane map. Shows nothing app-specific on a core page.
+ * Goes under the search pill: the lens control with, on its right, up to three of the focused app's own quick actions (the top-bar
+ * actions it declares, `topbar.actions`; shown on hover or focus, docs/dev/SIMPLE_FIRST.md), and with two or more panes the pane
+ * map. The app's name is in the top bar, so it is not repeated here. In the Browser's tab sidebar (`compact`) the tab actions take
+ * the lens's place.
  */
 export function ThreadHeader({ compact = false, children }: RenderableProps<{ compact?: boolean }>) {
   const v = viewOf();
   const s = strip.value;
   const acts = v.appId && s && !s.preview && s.appId === v.appId ? [...s.model.visible, ...s.model.more].slice(0, 3) : [];
   const name = v.appId ? appById.value.get(v.appId)?.manifest.name ?? appName(v.appId) : "";
-  const f = focused.value;
+  const f = sidebarFocused.value;
   const toolbar = compact && f ? toolbarStates.value[f.id] : undefined;
   const create = toolbar?.items.find((item) => item.id === "menu:newTab");
   const downloads = toolbar?.items.find((item) => item.id === "downloads");
@@ -174,12 +176,12 @@ export function ThreadHeader({ compact = false, children }: RenderableProps<{ co
     sidebarSheet.value = false;
     void toolbarCall(f.id, "toolbar.item", { id });
   };
-  const corePage = !v.appId && f && f.appId === CORE ? pageTitle(f.viewId) : "";
+  const corePage = compact && !v.appId && f && f.appId === CORE ? pageTitle(f.viewId) : "";
   return (
     <div class="th-head" style={{ "--th-accent": accentVar(v.appId) }}>
-      {/* The row is always there, so the list below never jumps when focus moves to a core page or is still settling:
-          the app (icon, name, quick actions), else the core page's title, else an empty row of the same height. */}
-      {!v.appId && <div class="th-app" aria-hidden={corePage ? undefined : "true"}>{corePage && <span class="nm" data-cut-tip="">{corePage}</span>}</div>}
+      {/* In the tab sidebar the row is always there, so the list below never jumps when focus moves to a core page or is still
+          settling: the app (icon, name, quick actions), else the core page's title, else an empty row of the same height. */}
+      {compact && !v.appId && <div class="th-app" aria-hidden={corePage ? undefined : "true"}>{corePage && <span class="nm" data-cut-tip="">{corePage}</span>}</div>}
       {toolbar && create ? (
         <div class="th-tab-actions" role="toolbar" aria-label="Tab actions">
           <button type="button" class="sb-allapps" disabled={create.disabled} onClick={() => press(create.id)}
@@ -195,7 +197,7 @@ export function ThreadHeader({ compact = false, children }: RenderableProps<{ co
           {downloads && <button type="button" class="sb-ib" aria-label={downloads.title} title={downloads.title} disabled={downloads.disabled}
             data-dot={downloads.dot} onClick={() => press(downloads.id)}><Icon name={downloads.icon} size={15} /></button>}
         </div>
-      ) : v.appId && (
+      ) : compact && v.appId && (
         <div class="th-app">
           <AppIcon src={api.iconUrl(v.appId)} size={16} fallback="box" />
           <span class="nm" data-cut-tip="">{name}</span>
@@ -208,7 +210,18 @@ export function ThreadHeader({ compact = false, children }: RenderableProps<{ co
           ))}
         </div>
       )}
-      {!compact && <LensControl appId={v.appId} />}
+      {!compact && (
+        <div data-rest-scope="" style={{ display: "flex", alignItems: "center", gap: "var(--sp-05)", minWidth: 0 }}>
+          <LensControl appId={v.appId} />
+          {children}
+          {acts.map((a) => (
+            <button key={a.id} type="button" class="sb-ib" data-rest="hover" aria-label={a.title} title={a.shortcut ? shortcutTitle(a.title, a.shortcut) : a.title}
+              disabled={running.value.has(`${v.appId}/${a.id}`)} onClick={() => { if (v.appId) void pressTopbarAction(v.appId, a); }}>
+              <Icon name={a.icon} size={14} />
+            </button>
+          ))}
+        </div>
+      )}
       {v.map.cells.length + Number(!!v.map.dock) > 1 && <PaneMapView map={v.map} />}
     </div>
   );

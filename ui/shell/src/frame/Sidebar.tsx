@@ -1,24 +1,24 @@
 // The core sidebar (S1). Mini draws it; apps only publish entries (`shell.sidebar`, CONTRACT § 3.4).
 // Layouts the person switches between from the sidebar's menu or Settings › General (`sidebar.layout`, per
 // window): Thread (the default: Day, Stacks and Tabs lenses, adapting to the open app and the split panes), Arc-style
-// ("Browser"), Day and Stacks, then Tab Zero and Sites. Around them: the workspace switcher, search, apps, the sidebar
+// ("Browser"), Day and Stacks, then To do (an inbox) and Sites. Around them: the workspace switcher, search, apps, the sidebar
 // panel slot, the run card and the footer. Styles: sidebar.css.
 import { anchorOf, slowUse } from "../state/firstHints";
 import { toggleSidebar } from "./TopBand";
 import { sidebarGlidingOut } from "./sidebarSlide";
 import { batch } from "@preact/signals";
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { UpdateButton } from "./UpdateButton";
 import { SidebarStatus } from "./SidebarStatus";
 import { EnvironmentBadge } from "./EnvironmentMenu";
+import { useMoreFold } from "./menuFold";
 import { wireUpdates } from "../state/updates";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useBump, useExit, useFocusScope, useScrollEdges, useTooltip } from "@mini/kit";
+import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useBump, useExit, useFocusScope, useRovingGrid, useScrollEdges, useTooltip } from "@mini/kit";
 import { api, type ShellApp } from "../api/client";
 import { sidePanelOf } from "../state/layout";
-import { sidePanelRoom } from "../state/agentPanel";
 import {
-  activeLabel, badges, closeRuntimeWindow, contexts, isRuntimeWindow, dragging, focusView, focused, island, islands, layout, openCore,
+  activeLabel, badges, sidebarFocused, closeRuntimeWindow, contexts, isRuntimeWindow, dragging, focusView, focused, island, islands, layout, openCore,
   paletteOpen, phoneMode, SIDEBAR_WIDTH_DEFAULT, setSidebarCollapsed, sidebarHidden, sidebarMode, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
 } from "../state/store";
 import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openLauncher, wireLauncher } from "../state/launcher";
@@ -50,8 +50,10 @@ import { tabDrag } from "../state/tabDrag";
 import { currentPeekEdge } from "../state/sidebarPeek";
 import { keyOf, present, type SbEntry } from "../state/sidebarModel";
 import { currentLanes } from "../state/lanesStore";
+import { askingOf } from "../state/askPulse";
+import { keyFor } from "../state/shortcuts";
 import { RailLanes } from "./sidebar/Lanes";
-import { EntryIcon } from "./sidebar/rows";
+import { EntryIcon, onListKey, tileLabel } from "./sidebar/rows";
 import { sidebarCommand } from "./sidebar/commands";
 import { useAttentionHold } from "./sidebar/attentionHold";
 import { EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
@@ -82,7 +84,11 @@ const TRAFFIC = !!MINI?.desktop && MINI.platform === "macos";
 
 
 // ---------------------------------------------------------------- sidebar menu (layouts)
-function LayoutMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
+/** The detached window's sidebar scope, offered as a row of the sidebar menu: its apps only, or the whole workspace. */
+interface MenuScope { scoped: boolean; toggle: () => void }
+
+// One row names the current layout; the layouts wait behind it and show in place (frame/menuFold.ts), so the menu stays short.
+function LayoutMenu({ x, y, onClose, scope }: { x: number; y: number; onClose: () => void; scope?: MenuScope }) {
   const cur = sidebarLayout.value;
   const labs = LAB_LAYOUTS.filter((l) => (l.lab === "journal" && labJournal.value) || (l.lab === "tape" && labTape.value));
   const pick = (l: SidebarLayout) => () => { onClose(); setSidebarLayout(l, "window"); };
@@ -90,21 +96,42 @@ function LayoutMenu({ x, y, onClose }: { x: number; y: number; onClose: () => vo
   const stage = shellStageMode.value;
   const strip = stage === "launcher-strip";
   const filled = shellSkin.value === "sidebar";
+  const [layouts, showLayouts] = useMoreFold();
+  // A lab layout whose lab is off shows as Classic, as the sidebar draws it.
+  const current = [...LAYOUTS, ...labs].find((l) => l.id === cur) ?? LAYOUTS.find((l) => l.id === "thread")!;
+  // Once shown, the keyboard lands on the current layout (else the first), never on the page: the row that showed them is gone.
+  const mark = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (!layouts) return;
+    const rows: HTMLElement[] = [];
+    for (let e = mark.current?.nextElementSibling; e && e.getAttribute("role") !== "separator"; e = e.nextElementSibling) {
+      if (e instanceof HTMLElement && e.getAttribute("role") === "menuitem") rows.push(e);
+    }
+    (rows.find((e) => e.getAttribute("aria-current") === "true") ?? rows[0])?.focus({ preventScroll: true });
+  }, [layouts]);
   return (
     <Popover x={x} y={y} width={268} onClose={onClose} label="Sidebar">
-      <div class="sb-mh">Sidebar layout</div>
-      {LAYOUTS.map((l) => <MenuItem key={l.id} icon={ICON[l.id]} check={cur === l.id} sub={l.hint} onClick={pick(l.id)}>{l.label}</MenuItem>)}
-      {labs.length > 0 && <div class="sb-mh">Labs</div>}
-      {labs.map((l) => <MenuItem key={l.id} icon={ICON[l.id]} check={cur === l.id} sub={l.hint} onClick={pick(l.id)}>{l.label}</MenuItem>)}
-      <MenuSep />
+      {layouts ? (
+        <>
+          <span ref={mark} hidden />
+          <div class="sb-mh">Sidebar layout</div>
+          {LAYOUTS.map((l) => <MenuItem key={l.id} icon={ICON[l.id]} check={cur === l.id} sub={l.hint} onClick={pick(l.id)}>{l.label}</MenuItem>)}
+          {labs.length > 0 && <div class="sb-mh">Labs</div>}
+          {labs.map((l) => <MenuItem key={l.id} icon={ICON[l.id]} check={cur === l.id} sub={l.hint} onClick={pick(l.id)}>{l.label}</MenuItem>)}
+          <MenuSep />
+        </>
+      ) : <MenuItem icon={ICON[current.id]} onClick={showLayouts}>{`Layout: ${current.label}…`}</MenuItem>}
       <MenuItem icon="layers" onClick={() => { onClose(); openCore("widgets"); }}>Add a widget…</MenuItem>
+      {scope && (
+        <MenuItem icon={scope.scoped ? "window" : "layers"} sub={scope.scoped ? "Choose to show everything" : "Choose to show this window's apps only"} onClick={() => { onClose(); scope.toggle(); }}>
+          {scope.scoped ? "Show: This window's apps" : "Show: Everything"}
+        </MenuItem>
+      )}
       {!strip && !filled && <MenuItem icon="sidebar" onClick={() => { onClose(); setSidebarCollapsed(true); }}>Collapse sidebar</MenuItem>}
-      <MenuSep />
-      <div class="sb-mh">Window</div>
-      <MenuItem icon="sidebar" check={strip} sub={strip ? "Choose again to open the workspace" : "Opening an app attaches the workspace"} onClick={() => { onClose(); if (strip) attachStage(); else enterStrip(); }}>Sidebar only (Launcher strip)</MenuItem>
+      <MenuItem icon="sidebar" check={strip} sub={strip ? "Choose again to open the workspace" : "Opening an app attaches the workspace"} onClick={() => { onClose(); if (strip) attachStage(); else enterStrip(); }}>Sidebar only</MenuItem>
       <MenuItem icon="window" check={filled} sub={filled ? "Choose again to leave" : "The sidebar fills the window"} onClick={() => { onClose(); if (filled) exitSkin(); else enterSkin({ kind: "sidebar" }); }}>Fill window</MenuItem>
-      <MenuSep />
       <MenuItem icon="gear" onClick={() => { onClose(); openCore("settings", "appearance", { row: "sidebar-layout" }); }}>Sidebar settings…</MenuItem>
+      <MenuSep />
       <MenuItem icon="x" onClick={() => { onClose(); if (isRuntimeWindow) closeRuntimeWindow(); else closeMainWindow(); }}>Close window</MenuItem>
     </Popover>
   );
@@ -143,7 +170,8 @@ function SidePanel() {
   );
 }
 
-function AppButton({ a, big, rail }: { a: ShellApp; big?: boolean; rail?: boolean }) {
+/** `tab`: the button's tabIndex in a strip that is one Tab stop (`RovingStrip`); its update corner follows it. */
+function AppButton({ a, big, rail, tab }: { a: ShellApp; big?: boolean; rail?: boolean; tab?: 0 | -1 }) {
   const focusApp = focused.value?.appId;
   const n = badges.value[a.id];
   const badge = useRef<HTMLSpanElement>(null);
@@ -151,13 +179,18 @@ function AppButton({ a, big, rail }: { a: ShellApp; big?: boolean; rail?: boolea
   const btn = useAppButton(a);
   // Apps that grow: a tiny size mark under the button, and the tile's sentence in its tooltip (empty with the lab off).
   const grow = growTiles.value.get(a.id);
+  // The count or the dot drawn on the icon is said in the name, so the marks themselves are not read twice.
+  const counted = !!(big && n);
+  const dot = !counted && attention(a.id);
+  const name = counted ? `${a.manifest.name}, ${n} new` : dot ? `${a.manifest.name}, needs attention` : a.manifest.name;
   return (
-    <span class="app-wrap" data-grow={grow?.size} data-grow-stage={grow?.stage}>
-      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={a.manifest.name} title={grow ? `${a.manifest.name}: ${grow.sentence}` : a.manifest.name} aria-pressed={focusApp === a.id} data-working={islands.value[a.id]?.kind === "working" ? "" : undefined} {...btn.props}>
+    <span class="app-wrap" data-grow={grow?.size} data-grow-stage={grow?.stage} data-grid-cell="">
+      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={name} title={grow ? `${a.manifest.name}: ${grow.sentence}` : a.manifest.name} aria-pressed={focusApp === a.id} data-working={islands.value[a.id]?.kind === "working" ? "" : undefined}
+        tabIndex={tab} data-grid-focus="" {...btn.props}>
         <AppIcon src={api.iconUrl(a.id)} size={big ? 28 : rail ? 24 : 18} fallback={categoryIcon(a)} />
-        {big && n ? <span ref={badge} class="sb-badge num">{n > 99 ? "99+" : n}</span> : attention(a.id) && <span class="dot" role="img" aria-label="Needs attention" />}
+        {counted ? <span ref={badge} class="sb-badge num" aria-hidden="true">{n > 99 ? "99+" : n}</span> : dot && <span class="dot" aria-hidden="true" />}
       </button>
-      <UpdateButton appId={a.id} class="upd-corner" />
+      <UpdateButton appId={a.id} class="upd-corner" tabIndex={tab} />
       {btn.menu}
     </span>
   );
@@ -165,11 +198,11 @@ function AppButton({ a, big, rail }: { a: ShellApp; big?: boolean; rail?: boolea
 
 /** An app first-run setup has picked (state/setupDraft.ts): it sits where the installed app will, with a download mark
  *  in the update badge's corner. It opens nothing: the sidebar is locked while a draft exists. */
-function PendingAppButton({ a, big }: { a: SetupApp; big?: boolean }) {
+function PendingAppButton({ a, big, tab }: { a: SetupApp; big?: boolean; tab?: 0 | -1 }) {
   const busy = a.state === "installing";
   return (
-    <span class="app-wrap sb-pending" data-state={a.state}>
-      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={`${a.name}: ${busy ? "downloading" : "downloads when setup finishes"}`} title={a.name} aria-disabled="true">
+    <span class="app-wrap sb-pending" data-state={a.state} data-grid-cell="">
+      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={`${a.name}: ${busy ? "downloading" : "downloads when setup finishes"}`} title={a.name} aria-disabled="true" tabIndex={tab} data-grid-focus="">
         <AppIcon src={a.icon ?? ""} size={big ? 28 : 18} fallback={a.glyph ?? "box"} />
       </button>
       <span class="upd-btn upd-corner sb-pending-mark" data-state={busy ? "busy" : undefined} aria-hidden="true">
@@ -182,23 +215,47 @@ function PendingAppButton({ a, big }: { a: SetupApp; big?: boolean }) {
 // ---------------------------------------------------------------- the sidebar
 type Menu = { kind: "ctx" | "acct" | "layout"; x: number; y: number } | null;
 
-/** The "All apps" button of the rail and of the apps row: the kit tooltip with its shortcut as keycaps (the OS `title` carries the same words in "native" mode). */
-function AllAppsButton({ label, onClick, children }: { label: string; onClick: () => void; children: ComponentChildren }) {
+/** The "All apps" button of the rail, of the apps row and the last tile of the pinned row: the kit tooltip with its shortcut as keycaps (the OS `title` carries the same words in "native" mode). `tab`: its tabIndex in a `RovingStrip`. */
+function AllAppsButton({ label, onClick, children, cls = "app-btn", tab }: { label: string; onClick: () => void; children: ComponentChildren; cls?: string; tab?: 0 | -1 }) {
   const { anchor, tip } = useTooltip({ label: "All apps", shortcut: "Mod+Shift+A" });
   return (
     <>
-      <button type="button" class="app-btn" aria-label={label} {...anchor} aria-haspopup="dialog" aria-expanded={launcherOpen.value} onClick={onClick}>{children}</button>
+      <button type="button" class={cls} aria-label={label} {...anchor} aria-haspopup="dialog" aria-expanded={launcherOpen.value} onClick={onClick}
+        tabIndex={tab} data-grid-cell="" data-grid-focus="">{children}</button>
       {tip}
     </>
   );
 }
+
+/**
+ * A strip of pins or apps that is one Tab stop: the arrows move between its buttons, also across the rows of a grid that
+ * wraps (kit grid.ts), and Alt or Shift with an arrow stays with the buttons' own keys (reordering a pin). `children` gets
+ * each cell's tabIndex, in the order the cells are drawn. Its layout-edit region is passed as the plain data attributes.
+ */
+function RovingStrip({ count, label, class: cls, children, ...region }: { count: number; label: string; class: string; "data-mini-region"?: string; "data-mini-region-label"?: string; children: (tab: (i: number) => 0 | -1) => ComponentChildren }) {
+  const grid = useRovingGrid(count);
+  return (
+    <div {...grid.props} class={cls} role="toolbar" aria-label={label} {...region}>
+      {children(grid.tabIndex)}
+    </div>
+  );
+}
+
+/** Keeps Tab inside the dimmed sheet while it is up (the kit's trap). The sidebar's own scope answers Escape and gives focus back. */
+function SheetTrap({ root }: { root: RefObject<HTMLElement> }) {
+  useFocusScope(root, { trap: true, autofocus: false, restore: false });
+  return null;
+}
+
+/** The list layouts whose rows the arrows walk (rows.tsx onListKey); the others keep their own keys. */
+const ARROW_LISTS: ReadonlySet<SidebarLayout> = new Set<SidebarLayout>(["browser", "day", "stacks", "zero", "sites"]);
 
 /** The header's "Sidebar layout" menu button. */
 function SidebarMenuButton({ open, onClick }: { open: boolean; onClick: (e: MouseEvent) => void }) {
   const { anchor, tip } = useTooltip({ label: "Sidebar layout" });
   return (
     <>
-      <button type="button" class="sb-ib" aria-haspopup="menu" aria-expanded={open} aria-label="Sidebar menu: layout" {...anchor} onClick={onClick}><Icon name="more" size={18} /></button>
+      <button type="button" class="sb-ib" data-rest="hover" aria-haspopup="menu" aria-expanded={open} aria-label="Sidebar menu: layout" {...anchor} onClick={onClick}><Icon name="more" size={18} /></button>
       {tip}
     </>
   );
@@ -230,7 +287,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const pending = draft?.apps ?? [];
   // An ordered tab list opts an app into a focused sidebar. Respect a manually chosen layout or lens.
   // A published New tab action keeps the controls available while the last tab is being replaced.
-  const view = focused.value;
+  const view = sidebarFocused.value;
   const appId = view?.appId;
   const canFocusTabs = !rail && !locked && !strip && lay === "thread" && appId && (sheet || !horizontalTabApps.value.has(appId)) && lensIsAuto(appId)
     && lensFor(appId) === "tabs" && (entries.value.some((e) => e.appId === appId && e.kind === "tab" && e.order !== undefined)
@@ -259,10 +316,6 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const cancelResize = useRef<() => void>();
   const resizeFrom = useRef(sidebarWidth.peek());
   useLayoutEffect(() => () => cancelResize.current?.(), [rail, sheet]);
-  // The Agent button opens the Agent here, as the sidebar panel, only while this sidebar is drawn in full beside the stage
-  // (flow SHL-07, state/agentPanel.ts); a rail, a sheet, a detached window or first-run setup leaves it to a pane.
-  const panelRoom = !rail && !sheet && !detached && !locked;
-  useLayoutEffect(() => { sidePanelRoom.value = panelRoom; return () => { sidePanelRoom.value = false; }; }, [panelRoom]);
   useExit(root); // the floating sheet fades away when it closes (motion.css: only .sidebar.sheet opts in)
   const previousFocus = useRef(document.activeElement as HTMLElement | null);
   // The list is cut by the widgets below it: the row at a cut edge fades, so the list reads as longer than it shows.
@@ -285,7 +338,11 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
     if (peek && root.current?.contains(document.activeElement) && previousFocus.current?.isConnected) previousFocus.current.focus();
     sidebarSheet.value = false;
   } : undefined, autofocus: !!sheet && !peek, restore: !!sheet && !peek });
-  const at = (e: MouseEvent, dx = 0) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: r.left + dx, y: r.bottom + 4 }; };
+  // The sheet over a dimmed page is modal: Tab stays in it and assistive tech leaves the page behind alone. A peek and the
+  // Overlay host's sheet (both over a clear scrim, the host's kept mounted while it is closed: frame/Frame.tsx) stay non-modal.
+  const [modal, setModal] = useState(false);
+  useLayoutEffect(() => { setModal(!!sheet && !peek && !root.current?.closest(".sb-overlay-host")); }, [sheet, peek]);
+  const at =(e: MouseEvent, dx = 0) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: r.left + dx, y: r.bottom + 4 }; };
   const upAt = (e: MouseEvent, w: number) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)), y: r.top - 6 }; };
   const acctLabel = t?.accounts.find((a) => a.id === t.active?.account)?.orgs.find((o) => o.id === t.active?.org)?.name ?? "Personal";
   const userName = t?.accounts[0]?.user.name ?? t?.accounts[0]?.user.email ?? "You";
@@ -381,15 +438,15 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const railLanes = rail && !!currentLanes.value;
   const show = rowShow.value;
   const railBtn = (e: SbEntry) => (
-    <button key={keyOf(e)} type="button" class={`app-btn${e.selected ? " sel" : ""}`} title={e.title} aria-label={e.title} aria-current={e.selected ? "true" : undefined} onClick={() => openOnStage(() => void sidebarCommand(e, "activate"))} onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
-      <EntryIcon e={e} agentMark={show.agent && !!e.state?.agent} />{show.unread && e.state?.unread && <span class="dot" role="img" aria-label="Unread" />}{show.audio && e.state?.audible && <span class="sb-meta" aria-label="Playing audio"><Icon name="speaker" size={10} /></span>}
+    <button key={keyOf(e)} type="button" class={`app-btn${e.selected ? " sel" : ""}`} title={e.title} aria-label={tileLabel(e, show, { asking: askingOf(e) })} aria-current={e.selected ? "true" : undefined} onClick={() => openOnStage(() => void sidebarCommand(e, "activate"))} onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
+      <EntryIcon e={e} agentMark={show.agent && !!e.state?.agent} />{show.unread && e.state?.unread && <span class="dot" aria-hidden="true" />}{show.audio && e.state?.audible && <span class="sb-meta" aria-hidden="true"><Icon name="speaker" size={10} /></span>}
     </button>
   );
   return (
-    <aside ref={root} data-mini-region="shell.sidebar" data-mini-region-label="Sidebar" onWheel={onWheel} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={() => { swipe.current.touchId = null; }} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest(POPOVER))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest(POPOVER))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} data-edge={peek ? currentPeekEdge() : undefined} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar"
+    <aside ref={root} data-mini-region="shell.sidebar" data-mini-region-label="Sidebar" onWheel={onWheel} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={() => { swipe.current.touchId = null; }} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest(POPOVER))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest(POPOVER))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} data-edge={peek ? currentPeekEdge() : undefined} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar" role={modal ? "dialog" : undefined} aria-modal={modal ? "true" : undefined}
       data-covered={rail && sidebarSheet.value ? "" : undefined}
       data-glass={sheet ? undefined : ""} data-glass-id={sheet ? undefined : "sidebar"} data-glass-depth={sheet ? undefined : "1"} inert={locked || undefined} data-locked={locked ? "" : undefined}>
-      <div class={`drag${TRAFFIC && !fullScreen.value ? " traffic" : ""}`} onMouseDown={windowDrag} data-mini-region="shell.sidebar.header" data-mini-region-label="Workspace header">
+      <div class={`drag${TRAFFIC && !fullScreen.value ? " traffic" : ""}`} onMouseDown={windowDrag} data-mini-region="shell.sidebar.header" data-mini-region-label="Workspace header" data-rest-scope>
         {!rail && (
           <>
             <button type="button" class="ctx-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "ctx"} aria-label={`Workspace: ${workspaceName}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
@@ -397,7 +454,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
             </button>
             <span class="grow window-drag-space" />
             <SidebarMenuButton open={menu?.kind === "layout"} onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })} />
-            {(sidebarMode.value === "full" || sidebarGlidingOut.value) && <IconButton icon="sidebar" size={18} label="Hide sidebar" onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} />}
+            {/* The kit's IconButton takes no data attributes: a box of its own rests it until the header is reached. */}
+            {(sidebarMode.value === "full" || sidebarGlidingOut.value) && <span data-rest="hover" style={{ display: "inline-flex" }}><IconButton icon="sidebar" size={18} label="Hide sidebar" shortcut={keyFor("toggleSidebar") ?? undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} /></span>}
           </>
         )}
       </div>
@@ -406,12 +464,12 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {rail ? (
         <div class="sb-top" data-mini-region="shell.sidebar.top" data-mini-region-label="Search and apps">
           <IconButton icon="search" label="Search, open or ask" onClick={(e) => { paletteOpen.value = true; slowUse("palette", anchorOf(e.currentTarget as Element)); }} />
-          <div class="app-row" role="toolbar" aria-label="Apps">
+          <fieldset class="app-row" aria-label="Apps">
             {rail_.shown.map((a) => <AppButton key={a.id} a={a} rail />)}
             <AllAppsButton label={hiddenLabel(rail_.hidden.length)} onClick={openLauncher}>{allBtn(rail_.hidden.length)}</AllAppsButton>
-          </div>
+          </fieldset>
           <PinnedLayouts rail />
-          <IconButton icon="sidebar" label="Show sidebar" onClick={() => { sidebarSheet.value = true; }} />
+          <IconButton icon="sidebar" label="Show sidebar" shortcut={keyFor("toggleSidebar") ?? undefined} expanded={!!sidebarSheet.value} onClick={() => { sidebarSheet.value = true; }} />
           <IconButton icon="layers" label={`Workspace: ${label.workspace}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any, 40) })} />
         </div>
       ) : tabScope ? (
@@ -425,9 +483,9 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
               <Icon name="search" size={18} />
             </button>}
           </ThreadHeader>
-          {tabPins.length > 0 && <div class="sb-pins" role="toolbar" aria-label="Pinned tabs">
-            {tabPins.map((e) => <PinButton key={keyOf(e)} e={e} />)}
-          </div>}
+          {tabPins.length > 0 && <RovingStrip count={tabPins.length} class="sb-pins" label="Pinned tabs">
+            {(tab) => tabPins.map((e, i) => <PinButton key={keyOf(e)} e={e} tab={tab(i)} />)}
+          </RovingStrip>}
         </div>
       ) : (
         <div class="sb-top" data-mini-region="shell.sidebar.top" data-mini-region-label="Search and apps">
@@ -436,37 +494,35 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
             const sheet = sidebarSheet.peek();
             sidebarSheet.value = false; paletteOpen.value = true;
             if (!sheet) slowUse("palette", anchorOf(e.currentTarget));
-          }} aria-label={shortcutTitle("Search, open or ask", "Mod+K")}>
-            <Icon name="search" size={13} /><span class="t">Search, open or ask</span><span class="kbd">{formatShortcut("Mod+K")}</span>
+          }} aria-label={shortcutTitle("Search, open or ask", "Mod+K")} data-rest-scope>
+            <Icon name="search" size={13} /><span class="t">Search, open or ask</span><span class="kbd" data-rest="hover">{formatShortcut("Mod+K")}</span>
           </button>
           {lay === "day" && <DayHeader />}
           {lay === "thread" && <ThreadHeader />}
-          {(lay === "browser" || lay === "thread") && (favApps.length + pins.length + pending.length > 0) && (
-            <div class="sb-pins" role="toolbar" aria-label="Favourites and apps" data-mini-region="shell.sidebar.pins" data-mini-region-label="Favourites">
-              {pins.map((e) => <PinButton key={`${e.appId}/${e.id}`} e={e} />)}
-              {favApps.map((a) => <AppButton key={a.id} a={a} big />)}
-              {pending.map((a) => <PendingAppButton key={`pending/${a.id}`} a={a} big />)}
-            </div>
-          )}
-          {(lay === "browser" || lay === "thread") && apps_.length > 0 && (
-            <button type="button" class="sb-allapps" aria-haspopup="dialog" aria-expanded={launcherOpen.value} aria-label={hiddenLabel(grid.hidden.length)} onClick={openLauncher}>
-              <Icon name="grid" size={14} /><span class="t">All apps</span>
-              {grid.hidden.length > 0 && <span class="n num" aria-hidden="true">{grid.hidden.length}</span>}
-            </button>
+          {/* One row: the pins, then "All apps" as its last tile (the other pins wait in the launcher's Pinned section). */}
+          {(lay === "browser" || lay === "thread") && (favApps.length + pins.length + pending.length + apps_.length > 0) && (
+            <RovingStrip count={pins.length + favApps.length + pending.length + (apps_.length > 0 ? 1 : 0)} class="sb-pins" label="Favourites and apps" data-mini-region="shell.sidebar.pins" data-mini-region-label="Favourites">
+              {(tab) => <>
+                {pins.map((e, i) => <PinButton key={`${e.appId}/${e.id}`} e={e} tab={tab(i)} />)}
+                {favApps.map((a, i) => <AppButton key={a.id} a={a} big tab={tab(pins.length + i)} />)}
+                {pending.map((a, i) => <PendingAppButton key={`pending/${a.id}`} a={a} big tab={tab(pins.length + favApps.length + i)} />)}
+                {apps_.length > 0 && <AllAppsButton cls="sb-allapps sb-allapps-tile" label={hiddenLabel(grid.hidden.length)} onClick={openLauncher} tab={tab(pins.length + favApps.length + pending.length)}><Icon name="grid" size={16} /></AllAppsButton>}
+              </>}
+            </RovingStrip>
           )}
         </div>
       )}
 
       {!rail && !tabScope && <PinnedLayouts />}
 
-      <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
+      <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} onKeyDown={!rail && ARROW_LISTS.has(lay) ? onListKey : undefined} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
         {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
       </nav>
 
       {tabScope && tabDrag.value ? (
-        <div class="sb-apps" role="toolbar" aria-label="Apps">
-          {row.shown.map((a) => <AppButton key={a.id} a={a} />)}
-        </div>
+        <RovingStrip count={row.shown.length} class="sb-apps" label="Apps">
+          {(tab) => row.shown.map((a, i) => <AppButton key={a.id} a={a} tab={tab(i)} />)}
+        </RovingStrip>
       ) : canFocusTabs && (
         <div class="th-workspace">
           <button type="button" class="sb-allapps" onClick={() => setWorkspaceApp(tabScope)}>
@@ -483,37 +539,38 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {!rail && <RunCard />}
 
       {!rail && lay !== "browser" && lay !== "thread" && apps_.length + pending.length > 0 && (
-        <div class="sb-apps" role="toolbar" aria-label="Apps" data-mini-region="shell.sidebar.apps" data-mini-region-label="Apps">
-          {row.shown.map((a) => <AppButton key={a.id} a={a} />)}
-          {pending.map((a) => <PendingAppButton key={`pending/${a.id}`} a={a} />)}
-          <AllAppsButton label={hiddenLabel(row.hidden.length)} onClick={openLauncher}>{allBtn(row.hidden.length)}</AllAppsButton>
-        </div>
+        <RovingStrip count={row.shown.length + pending.length + 1} class="sb-apps" label="Apps" data-mini-region="shell.sidebar.apps" data-mini-region-label="Apps">
+          {(tab) => <>
+            {row.shown.map((a, i) => <AppButton key={a.id} a={a} tab={tab(i)} />)}
+            {pending.map((a, i) => <PendingAppButton key={`pending/${a.id}`} a={a} tab={tab(row.shown.length + i)} />)}
+            <AllAppsButton label={hiddenLabel(row.hidden.length)} onClick={openLauncher} tab={tab(row.shown.length + pending.length)}>{allBtn(row.hidden.length)}</AllAppsButton>
+          </>}
+        </RovingStrip>
       )}
 
-      {detached && detachedAppIds!.length > 0 && (
-        <button type="button" class="sb-scope" aria-pressed={!scoped} aria-label={scoped ? "Sidebar shows this window's apps only. Show the full workspace" : "Sidebar shows the full workspace. Show this window's apps only"}
-          onClick={() => setDetachedSidebarScope(scoped ? "workspace" : "app")}>
-          <Icon name={scoped ? "window" : "layers"} size={12} /><span class="t">{scoped ? "App only" : "All apps"}</span><span class="alt">{scoped ? "Show all" : "App only"}</span>
-        </button>
-      )}
-      {/* Status chips share one row, so a few of them read as one line of status rather than a stack. */}
-      <div class="sb-chips">
-        <CairnChip rail={rail} />
-        <RehearseChip rail={rail} />
-        <CueSheetChip rail={rail} />
+      {/* What is live sits in one stack above the footer (SidebarStatus folds its lines); a detached window's scope is a row of
+          the sidebar menu. Status chips share one row, so a few of them read as one line of status rather than a stack. */}
+      <div class="sb-status-stack">
+        <div class="sb-chips">
+          <CairnChip rail={rail} />
+          <RehearseChip rail={rail} />
+          <CueSheetChip rail={rail} />
+        </div>
+        {!rail && lay !== "tape" && <TimeRibbon />}
+        <SidebarStatus rail={rail} />
       </div>
-      {!rail && lay !== "tape" && <TimeRibbon />}
-      <SidebarStatus rail={rail} />
+      <div class="sb-foot-sep" aria-hidden="true" />
       <div class="sb-foot" data-mini-region="shell.sidebar.footer" data-mini-region-label="Sidebar footer">
-        <IconButton icon="agent" label="Agent" onClick={() => openOnStage(toAgent)} />
-        <IconButton icon="grid" label="Library" onClick={() => openOnStage(() => openCore("library"))} />
+        {/* The Agent is the top bar's button; it stays here only where there is no top bar (Sidebar only, a detached window).
+            The Library is in the All apps launcher's footer, the command bar and an empty pane. */}
+        {(strip || detached) && <IconButton icon="agent" label="Agent" onClick={() => openOnStage(toAgent)} />}
         <IconButton icon="gear" label="Settings" onClick={() => openOnStage(() => openCore("settings"))} />
         {strip && <IconButton icon="sidebar" label="Open workspace" onClick={attachStage} />}
         {!rail && <span class="grow" />}
-        <button type="button" class="acct-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "acct"} aria-label={`Account and organisation: ${acctLabel}`} onClick={(e) => setMenu({ kind: "acct", ...upAt(e as any, 290) })}>
+        <button type="button" class="acct-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "acct"} aria-label={`Account and organisation: ${acctLabel}`} title={t?.active?.account ? undefined : "You"} onClick={(e) => setMenu({ kind: "acct", ...upAt(e as any, 290) })}>
           <Avatar name={userName} size={20} />
-          {/* The workspace is named at the top: a local one shows the person here, not a second "Personal". */}
-          {!rail && <><span class="t">{t?.active?.account ? acctLabel : userName}</span><Icon name="down" size={11} color="var(--sb-label3)" /></>}
+          {/* The workspace is named at the top: with no organisation the avatar alone stands for the person, never a second "Personal". */}
+          {!rail && t?.active?.account && <><span class="t">{acctLabel}</span><Icon name="down" size={11} color="var(--sb-label3)" /></>}
         </button>
       </div>
 
@@ -532,10 +589,12 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           region here made every polite sentence be read twice. */}
       {menu?.kind === "ctx" && <WorkspaceMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "acct" && <AccountMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
-      {menu?.kind === "layout" && <LayoutMenu x={Math.max(8, menu.x)} y={menu.y} onClose={() => setMenu(null)} />}
+      {menu?.kind === "layout" && <LayoutMenu x={Math.max(8, menu.x)} y={menu.y} onClose={() => setMenu(null)}
+        scope={detached && detachedAppIds!.length > 0 ? { scoped: !!scoped, toggle: () => setDetachedSidebarScope(scoped ? "workspace" : "app") } : undefined} />}
       {entryMenu && !entryMenu.snooze && <EntryMenu m={entryMenu} snooze={lay === "thread" || lay === "day" || lay === "zero"} onClose={() => setEntryMenu(null)} onSnooze={(m) => setEntryMenu(m)} />}
       {entryMenu?.snooze && !entryMenu.pick && <SnoozeMenu e={entryMenu.e} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} onPick={() => setEntryMenu({ ...entryMenu, pick: true })} />}
       {entryMenu?.snooze && entryMenu.pick && <SnoozePicker e={entryMenu.e} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} onBack={() => setEntryMenu({ ...entryMenu, pick: false })} />}
+      {modal && <SheetTrap root={root} />}
     </aside>
   );
 }

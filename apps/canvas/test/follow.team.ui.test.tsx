@@ -26,8 +26,11 @@ import { PresentMode } from "../src/PresentMode";
 import { App } from "../src/App";
 import { liveOf, livePresent, type CanvasRoom } from "../src/collab";
 import type { BoxShape, Shape, ShapeId } from "../src/model";
+import { moreOffers, moreRow } from "./fixtures/boardMenus";
 import { followSlide, type PresentState } from "../src/slides";
 import { fakeCollab, relay, teamScope } from "./teamNet";
+
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected a value"); return v; };
 
 for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
   Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });
@@ -48,7 +51,7 @@ const tick = async (ms = 40) => { await act(async () => { await new Promise((r) 
 const cross = () => tick(180);
 const button = (label: string) => [...el.querySelectorAll("button")].find((x) => x.getAttribute("aria-label") === label || x.textContent?.trim() === label);
 const click = async (label: string) => {
-  const b = button(label);
+  const b = button(label) ?? await moreRow(label, el);
   if (!b) throw new Error(`no button "${label}"`);
   await act(async () => { b.click(); });
   await tick();
@@ -57,7 +60,7 @@ const key = async (k: string) => { await act(async () => { document.body.dispatc
 const notices = () => [...el.querySelectorAll(".canvas-follow-who")].map((n) => n.textContent);
 const view = () => el.querySelector(".canvas-present");
 const following = () => view()?.hasAttribute("data-following") === true;
-const said = () => view()?.querySelector('[role="status"]')?.textContent ?? null;
+const said = () => view()?.querySelector('.sr-only[role="status"]')?.textContent ?? null;
 const title = () => [...(view()?.querySelectorAll(".canvas-present-title") ?? [])].map((n) => n.textContent).join(" | ");
 
 let net: ReturnType<typeof relay>;
@@ -150,7 +153,7 @@ describe("following a presenter", () => {
   it("does not let an already-queued Follow activation replace the user's own show", async () => {
     await mount("member");
     await shows(asha, { slide: F2, index: 1 });
-    const present = button("Present frames as slides"), follow = button("Follow");
+    const present = await moreRow("Present frames as slides", el), follow = button("Follow");
     if (!present || !follow) throw new Error("Missing Present or Follow controls");
     const sent = net.log.length;
     await act(() => {
@@ -270,15 +273,25 @@ describe("following a presenter", () => {
     await mount("member");
     await shows(asha, { slide: F1, index: 0 });
     await click("Follow");
+    const count = () => view()?.querySelector(".canvas-present-count");
+    const writes = net.log.length;
+    expect(count()?.textContent).toBe("1 of 2");
     // The presenter moves to a frame this board does not have yet.
     await shows(asha, { slide: F3, index: 2 });
     expect(title()).toBe("Following Asha | Intro");
-    expect(view()?.querySelector(".canvas-present-empty")?.textContent).toBe("Waiting for the frame Asha is showing to arrive on this board.");
-    expect(said()).toBe("Waiting for the frame Asha is showing to arrive on this board. Still showing Intro.");
+    expect(count(), "a retained frame is not the presenter's numbered slide").toBeNull();
+    const waiting = "Waiting for the frame Asha is showing to arrive on this board. Still showing Intro.";
+    expect(view()?.querySelector(".canvas-present-empty")?.textContent).toBe(waiting);
+    expect(said()).toBe(waiting);
+    expect(button("Stop following")).toBeTruthy();
+    expect(mine(asha)).toBeNull();
+    expect(net.log).toHaveLength(writes);
     await act(async () => { await asha.batch([{ op: "set", id: F3, value: frame("e", 2000, "Next steps"), ifSeq: 0 }]); });
     await cross();
     expect(said()).toBe("Slide 3 of 3: Next steps");
+    expect(count()?.textContent).toBe("3 of 3");
     expect(view()?.querySelector(".canvas-present-empty")).toBeNull();
+    expect(net.log).toHaveLength(writes + 1); // Only the teammate put the frame on the board.
     // Deleted under the follower: they stay on the board, on nothing, until the presenter moves somewhere that is here.
     await act(async () => { await asha.batch([{ op: "del", id: F3 }]); });
     await cross();
@@ -316,6 +329,30 @@ describe("following a presenter", () => {
     await click("Follow");
     expect(said()).toBe("Waiting for the frame Asha is showing to arrive on this board.");
   });
+
+  it.each(["another offer", "board fallback", "outside focus"] as const)(
+    "keeps keyboard focus when an unfollowed teammate stops presenting (%s)", async situation => {
+      await mount("member");
+      await shows(asha, { slide: F1, index: 0 });
+      if (situation === "another offer") await shows(ben, { slide: F2, index: 1 });
+      const row = (name: string) => [...el.querySelectorAll<HTMLElement>(".canvas-follow li")].find(li => li.textContent?.includes(`${name} is presenting`));
+      const follow = row("Asha")?.querySelector<HTMLButtonElement>("button");
+      const canvas = el.querySelector<HTMLCanvasElement>(".stage canvas");
+      if (!follow || !canvas) throw new Error("Missing live offer or board");
+      const outside = document.body.appendChild(document.createElement("button"));
+      const writes = net.log.length;
+      try {
+        follow.focus();
+        expect(document.activeElement).toBe(follow);
+        if (situation === "outside focus") outside.focus();
+        await shows(asha, null);
+        expect(follow.isConnected).toBe(false);
+        expect(document.activeElement).toBe(situation === "another offer" ? row("Ben") : situation === "board fallback" ? canvas : outside);
+        expect(view()).toBeNull();
+        expect(net.log.length).toBe(writes);
+      } finally { outside.remove(); }
+    },
+  );
 
   it("offers two people presenting at once, each on their own line", async () => {
     await mount("member");
@@ -421,7 +458,7 @@ describe("presenting to teammates", () => {
       };
       mocks.collab = switched;
       await act(() => { render(<App />, el); });
-      await vi.waitFor(() => expect(button("Present frames as slides")?.disabled).toBe(false));
+      await vi.waitFor(async () => expect(await moreOffers("Present frames as slides", el)).toBe(true));
       const canvas = el.querySelector("canvas");
       if (!canvas || !oldCanvas) throw new Error("Missing first board");
       await act(() => {
@@ -440,14 +477,14 @@ describe("presenting to teammates", () => {
         current = next;
         for (const fn of listeners) fn(nextScope);
       });
-      await vi.waitFor(() => expect(button("Present frames as slides")?.disabled).toBe(false));
+      await vi.waitFor(async () => expect(await moreOffers("Present frames as slides", el)).toBe(true));
       await cross();
       expect(view(), "the source show must not carry onto the destination board").toBeNull();
       expect(oldPresence).toHaveBeenCalledWith({ live: null });
       expect(oldClose).toHaveBeenCalledOnce();
       // The fixture's transport only removes the old member on close; it doesn't send a goodbye.
       const outgoing = oldPresence.mock.calls.findIndex(([presence]) => presence.live === null);
-      expect(oldPresence.mock.invocationCallOrder[outgoing]).toBeLessThan(oldClose.mock.invocationCallOrder[0]!);
+      expect(oldPresence.mock.invocationCallOrder[outgoing]).toBeLessThan(must(oldClose.mock.invocationCallOrder[0]));
       expect(mine(leo)).toBeNull();
       expect(canvas.getAttribute("aria-label")).not.toContain("selected");
       expect([net.log.length, nextNet.log.length]).toEqual(writes);
@@ -460,6 +497,70 @@ describe("presenting to teammates", () => {
       expect(canvas.getAttribute("aria-label")).not.toContain("selected");
       expect([net.log.length, nextNet.log.length]).toEqual(writes);
     } finally { render(null, el); leo.close(); }
+  });
+
+  it.each(["accepted", "refused"] as const)("holds the current shared slide until skipping it is %s", async outcome => {
+    await mount("member");
+    await click("Present frames as slides");
+    await vi.waitFor(() => expect(mine(asha)).toEqual({ slide: F1, index: 0 }));
+    await click("Slides");
+    const skip = () => el.querySelector<HTMLInputElement>('input[aria-label="Show Intro"]');
+    const before = net.log.length;
+    net.pause();
+    try {
+      await act(() => { skip()?.click(); });
+      await vi.waitFor(() => expect(net.waiting).toBe(1));
+      await cross();
+      expect(mine(asha), "an optimistic skip must not move the teammate's presentation").toEqual({ slide: F1, index: 0 });
+      expect(said()).toBe("Slide 1 of 2: Intro");
+      expect(skip()?.checked).toBe(true);
+      expect(skip()?.disabled).toBe(true);
+      await act(() => { skip()?.click(); });
+      expect(net.waiting).toBe(1);
+      expect(net.log).toHaveLength(before);
+      if (outcome === "refused") net.refuseAfter(0);
+      await act(() => net.resume());
+      await vi.waitFor(() => expect(skip()?.disabled).toBe(false));
+      if (outcome === "accepted") {
+        await vi.waitFor(() => expect(mine(ben)).toEqual({ slide: F2, index: 0 }));
+        expect(said()).toBe("Slide 1 of 1: Plan");
+        expect(net.log).toHaveLength(before + 1);
+        expect(asha.get(F1)?.value).toMatchObject({ skip: true });
+      } else {
+        expect(said()).toBe("Slide 1 of 2: Intro");
+        expect(mine(ben)).toEqual({ slide: F1, index: 0 });
+        expect(net.log).toHaveLength(before);
+        expect(skip()?.checked).toBe(true);
+      }
+    } finally { net.resume(); }
+  });
+
+  it("does not publish a slide advance when the SDK queues a skip without a receipt", async () => {
+    const driver = net.driver;
+    let attempts = 0;
+    vi.spyOn(net, "driver").mockImplementation(ctx => {
+      const connection = driver(ctx);
+      return { ...connection, send: async ops => {
+        if (ctx.scope.self?.id === "usr_me" && ops.some(op => op.op === "set" && op.id === F1 && (op.value as BoxShape).skip)) {
+          attempts++;
+          return { head: asha.get(F1)?.seq ?? 0, applied: [], rejected: [], queued: true };
+        }
+        return connection.send(ops);
+      } };
+    });
+    await mount("member");
+    await click("Present frames as slides");
+    await click("Slides");
+    const input = el.querySelector<HTMLInputElement>('input[aria-label="Show Intro"]');
+    const before = net.log.length;
+    await act(() => input?.click());
+    await cross();
+    expect(attempts).toBe(1);
+    expect(input?.disabled).toBe(true);
+    expect(input?.checked).toBe(true);
+    expect(mine(asha)).toEqual({ slide: F1, index: 0 });
+    expect(said()).toBe("Slide 1 of 2: Intro");
+    expect(net.log).toHaveLength(before);
   });
 
   it("carries the slide in presence while the show runs, and withdraws it at the end", async () => {

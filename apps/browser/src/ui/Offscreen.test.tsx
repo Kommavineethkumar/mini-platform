@@ -95,7 +95,7 @@ it.each(["same-address reload", "workspace change", "current visit"])("keeps an 
   await act(async () => { dispatchMenu(root); });
   await vi.waitFor(() => expect(menu).toHaveBeenCalledOnce());
   await act(async () => render(h(PageContextMenu, { menu: menu.mock.calls[0][0], onClose: close }), root));
-  const ask = [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Ask Agent about Selection")!;
+  const ask = [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Ask the agent about the selection")!;
   if (change === "same-address reload") pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
   if (change === "workspace change") scope.workspace = "fixture/design";
   await act(async () => { ask.click(); });
@@ -118,12 +118,12 @@ it("accepts one direct action per page menu, then accepts an action on a newly o
   const first = menu.mock.calls[0][0];
   const item = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
   await act(async () => render(h(PageContextMenu, { menu: first, onClose: close }), root));
-  await act(async () => { item("Open Link in New Tab").click(); item("Open Link in New Tab").click(); item("Copy Link Address").click(); });
+  await act(async () => { item("Open link in new tab").click(); item("Open link in new tab").click(); item("Copy link address").click(); });
   expect(close).toHaveBeenCalledOnce();
   expect(openTab).toHaveBeenCalledExactlyOnceWith("https://link.example/", { after: "a", parentId: "a", private: false });
   expect(copyText).not.toHaveBeenCalled();
   await act(async () => render(h(PageContextMenu, { menu: { ...first }, onClose: close }), root));
-  await act(async () => item("Copy Link Address").click());
+  await act(async () => item("Copy link address").click());
   expect(close).toHaveBeenCalledTimes(2);
   expect(copyText).toHaveBeenCalledExactlyOnceWith("https://link.example/", expect.any(Function));
 });
@@ -135,9 +135,11 @@ it("a link or image opened from the page menu remembers the tab it came from (Ki
   await act(async () => dispatchMenu(root));
   await vi.waitFor(() => expect(menu).toHaveBeenCalledOnce());
   const item = (text: string) => { const b = [...root.querySelectorAll("button")].find(x => x.textContent?.trim() === text); if (!b) throw new Error(`no menu item ${text}`); return b; };
-  for (const [label, url] of [["Open Link in New Tab", "https://link.example/"], ["Open Link in Split Pane", "https://link.example/"], ["Open Image in New Tab", "https://img.example/a.png"]] as const) {
+  for (const [label, url] of [["Open link in new tab", "https://link.example/"], ["Open link in split pane", "https://link.example/"], ["Open image in new tab", "https://img.example/a.png"]] as const) {
     openTab.mockClear().mockResolvedValue("new");
     await act(async () => render(h(PageContextMenu, { menu: { ...menu.mock.calls[0][0] }, onClose: close }), root));
+    // The split pane row waits behind More… (a fresh menu starts at rest).
+    if (label === "Open link in split pane") await act(async () => item("More…").click());
     await act(async () => item(label).click());
     await vi.waitFor(() => expect(openTab).toHaveBeenCalledOnce());
     expect(openTab.mock.calls[0]).toEqual([url, expect.objectContaining({ after: "a", parentId: "a" })]);
@@ -152,7 +154,8 @@ it("shares the context menu action lock with its Agent and Notes items", async (
   await vi.waitFor(() => expect(menu).toHaveBeenCalledOnce());
   await act(async () => render(h(PageContextMenu, { menu: menu.mock.calls[0][0], onClose: close }), root));
   const item = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
-  await act(async () => { item("Ask Agent about Selection").click(); item("Save Selection to Notes").click(); item("Open Link in New Tab").click(); });
+  await act(async () => item("More…").click());
+  await act(async () => { item("Ask the agent about the selection").click(); item("Save selection to Notes").click(); item("Open link in new tab").click(); });
   expect(send).toHaveBeenCalledTimes(1);
   expect(send.mock.calls[0][0]).toMatchObject({ intent: "ask.agent" });
   expect(openTab).not.toHaveBeenCalled();
@@ -165,9 +168,9 @@ it("accepts one toolbar page action before closing, and one after an explicit re
   const show = (key: string) => act(async () => render(h(PageActions, { key, tabId: "a", selection: "Reviewed selection", onDone: close }), root));
   await show("first-opening");
   await act(async () => {
-    item("Ask Agent about Selection").click();
-    item("Ask Agent about Selection").click();
-    item("Save Selection to Notes").click();
+    item("Ask the agent about the selection").click();
+    item("Ask the agent about the selection").click();
+    item("Save selection to Notes").click();
   });
   expect(close).toHaveBeenCalledOnce();
   expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: {
@@ -175,9 +178,9 @@ it("accepts one toolbar page action before closing, and one after an explicit re
     attachments: [{ kind: "page", title: "A", url: "https://a.example/", text: "Reviewed selection" }],
   } });
   await show("second-opening");
-  await act(async () => item("Save Selection to Notes").click());
+  await act(async () => item("Save selection to Notes").click());
   expect(close).toHaveBeenCalledTimes(2);
-  // "Save Selection to Notes" opens Notes' capture sheet with the reviewed selection; the Browser itself saves nothing.
+  // "Save selection to Notes" opens Notes' capture sheet with the reviewed selection; the Browser itself saves nothing.
   expect(send).toHaveBeenCalledTimes(1);
   expect(openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ app: "dev.mini.notes", view: "capture", params: expect.objectContaining({ capture: expect.objectContaining({ selection: "Reviewed selection" }) }) }));
 });
@@ -185,7 +188,7 @@ it("accepts one toolbar page action before closing, and one after an explicit re
 it.each(["same-address reload", "workspace change", "tab change"])("refuses a stale toolbar menu after %s", async (changed) => {
   const close = vi.fn();
   const show = (key: string) => act(async () => render(h(PageActions, { key, tabId: "a", selection: "Reviewed selection", onDone: close }), root));
-  const ask = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Ask Agent about Selection")!;
+  const ask = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Ask the agent about the selection")!;
   await show("old");
   if (changed === "same-address reload") pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
   if (changed === "workspace change") scope.workspace = "fixture/design";
@@ -200,7 +203,7 @@ it.each(["same-address reload", "workspace change", "tab change"])("refuses a st
   expect(send).toHaveBeenCalledTimes(1);
 });
 
-it.each(["Open Link in New Tab", "Ask Agent about Selection"])("retires %s as soon as the popover requests dismissal", async action => {
+it.each(["Open link in new tab", "Ask the agent about the selection"])("retires %s as soon as the popover requests dismissal", async action => {
   const menu = vi.fn(), close = vi.fn();
   hitTest.mockResolvedValue({ linkUrl: "https://link.example/", selectionText: "Reviewed selection" });
   await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
@@ -222,12 +225,12 @@ it.each(["Open Link in New Tab", "Ask Agent about Selection"])("retires %s as so
   expect(send).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledOnce();
   await act(async () => render(h(PageContextMenu, { menu: { ...first }, onClose: close }), root));
-  await act(async () => item("Copy Link Address").click());
+  await act(async () => item("Copy link address").click());
   expect(copyText).toHaveBeenCalledExactlyOnceWith("https://link.example/", expect.any(Function));
   expect(close).toHaveBeenCalledTimes(2);
 });
 
-it.each(["workspace changes", "source stays current"])("splits a new link tab only if its source is still current (%s)", async (change) => {
+it.each(["workspace changes", "another active tab", "switched away and back", "source stays current"])("splits a new link tab only while its source still owns the pane (%s)", async (change) => {
   const menu = vi.fn();
   hitTest.mockResolvedValue({ linkUrl: "https://link.example/" });
   await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
@@ -236,14 +239,26 @@ it.each(["workspace changes", "source stays current"])("splits a new link tab on
   let opened = (_id: string) => {};
   openTab.mockReturnValueOnce(new Promise<string>(resolve => { opened = resolve; }));
   await act(async () => render(h(PageContextMenu, { menu: menu.mock.calls[0][0], onClose: vi.fn() }), root));
-  const split = [...root.querySelectorAll("button")].find(node => node.textContent?.trim() === "Open Link in Split Pane");
+  await act(async () => [...root.querySelectorAll("button")].find(node => node.textContent?.trim() === "More…")?.click());
+  const split = [...root.querySelectorAll("button")].find(node => node.textContent?.trim() === "Open link in split pane");
   if (!split) throw new Error("Missing split pane action");
   await act(async () => split.click());
   expect(openTab).toHaveBeenCalledExactlyOnceWith("https://link.example/", {
     after: "a", parentId: "a", private: false, activate: false,
   });
   if (change === "workspace changes") scope.workspace = "fixture/new-workspace";
+  if (change === "another active tab" || change === "switched away and back") {
+    await act(() => {
+      tabs.value = { activeId: "b", tabs: [...tabs.peek().tabs, { id: "b", url: "https://other.fixture.invalid/", title: "B" }] };
+      if (change === "switched away and back") tabs.value = { ...tabs.peek(), activeId: "a" };
+    });
+    expect(tabs.peek().tabs.some((row: { id: string }) => row.id === "a")).toBe(true);
+  }
   await act(async () => opened("opened-background-tab"));
-  if (change === "workspace changes") expect(splitTab).not.toHaveBeenCalled();
-  else expect(splitTab).toHaveBeenCalledExactlyOnceWith("opened-background-tab");
+  if (change === "source stays current") expect(splitTab).toHaveBeenCalledExactlyOnceWith("opened-background-tab");
+  else expect(splitTab).not.toHaveBeenCalled();
+  expect(openTab).toHaveBeenCalledOnce();
+  if (change === "another active tab" || change === "switched away and back") {
+    expect(quietToast).toHaveBeenCalledExactlyOnceWith("Link kept in a background tab. It wasn’t opened in a split pane.");
+  }
 });

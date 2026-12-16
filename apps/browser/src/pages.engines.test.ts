@@ -25,7 +25,8 @@ vi.mock("./mini", () => ({
   isDesktopShell: () => desktopShell,
   isVisible: () => true,
   iframeRect: async () => ({ x: 100, y: 50, w: 900, h: 700 }),
-  refreshRect: async () => ({ x: 100, y: 50, w: 900, h: 700 }),
+  refreshRect: vi.fn(async () => ({ x: 100, y: 50, w: 900, h: 700 })),
+  fastSetBounds: (id: string) => id.startsWith("cef_"),
   hostRole: async () => "desktop",
   hostGet: async () => null,
   viewId: () => "main",
@@ -50,6 +51,7 @@ const P = await import("./pages");
 const S = await import("./state");
 const R = await import("./engines/registry");
 const O = await import("./engines/offscreen");
+const L = await import("./live");
 import type { EngineInfo } from "./engines/model";
 
 const sys: EngineInfo = { id: "system", family: "webkit", label: "System", builtIn: true, installed: true, downloaded: true, available: true };
@@ -93,6 +95,27 @@ describe("adapter selection", () => {
     expect(created()[0].engine).toBeUndefined();
     expect(P.pages.value.a).toMatchObject({ adapter: "native" });
     expect(O.surfaceCount()).toBe(0);
+  });
+
+  it("commits the pane offset to the host before each CEF reveal even with cached bounds", async () => {
+    R.engines.value = [sys, { ...chr, id: "cef", kind: "native" }];
+    R.currentEngine.value = "cef";
+    const { refreshRect } = await import("./mini");
+    vi.mocked(refreshRect).mockResolvedValueOnce({ x: 310, y: 50, w: 900, h: 700 });
+    wv.create.mockImplementationOnce(async () => ({ id: "cef_a", loading: false }));
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("cef_a"));
+    expect(created()[0]).not.toHaveProperty("visible");
+    expect(wv.setBounds).toHaveBeenCalledWith("cef_a", { x: 320, y: 90, w: 800, h: 600 });
+    P.visible.value = false;
+    await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("cef_a", { reason: "occluded" }));
+    wv.setBounds.mockClear();
+    wv.show.mockClear();
+    P.visible.value = true;
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("cef_a"));
+    expect(wv.setBounds).toHaveBeenCalledWith("cef_a", { x: 110, y: 90, w: 800, h: 600 });
+    expect(wv.setBounds.mock.invocationCallOrder[0]).toBeLessThan(wv.show.mock.invocationCallOrder[0]!);
+    expect(created()).toHaveLength(1);
   });
 
   it("Built-in: a native view placed at the window rect, engine named", async () => {
@@ -290,6 +313,21 @@ describe("adapter selection", () => {
     await P.closePage("a");
     expect(O.surfaceOf("wv1")).toBeUndefined();
     expect(wv.close).toHaveBeenCalledWith("wv1");
+  });
+
+  it("drops a page's waiting dialog when the engine went away, so no card is left that nobody can answer", async () => {
+    useEngines(chr.id);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(O.surfaceOf("wv1")).toBeDefined());
+    const emit = evHandler;
+    if (!emit) throw new Error("the page never subscribed to webview events");
+    emit({ type: "webview.event", id: "wv1", event: "dialog", requestId: "rq_1", kind: "beforeunload", message: "" });
+    await vi.waitFor(() => expect(L.promptsOf("a")).toHaveLength(1));
+    emit({ type: "webview.event", id: "wv1", event: "loadError", crashed: true, reason: "helper_restarted", promptsDropped: 1, error: "The browser engine restarted to recover. Reloading restores this page." });
+    expect(L.promptsOf("a")).toHaveLength(0);
+    // Told as a crash (the card says "This page crashed" with Reload), not as a page that could not open.
+    expect(P.pages.value.a?.failed).toBe("crashed");
+    expect(P.pages.value.a?.loading).toBe(false);
   });
 });
 

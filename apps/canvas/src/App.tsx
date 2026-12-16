@@ -129,6 +129,7 @@ export function App() {
   const [editing, setEditing] = useState<ShapeId | null>(null);
   const [draft, setDraft] = useState("");
   const [conflictingTexts, setConflictingTexts] = useState<{ room: CanvasRoom; epoch: number; id: number; text: string; reason: "changed" | "removed" | "unconfirmed" }[]>([]);
+  const [inlineTextWrites, setInlineTextWrites] = useState<{ room: CanvasRoom; epoch: number }[]>([]);
   const conflictId = useRef(0);
   const [toast, setToast] = useState<string | null>(null);
   const [said, say] = useState("");
@@ -408,9 +409,40 @@ export function App() {
     const ids = { shape: nextId(), line: nextId() }, ops = quickAddOps(store.current, from, dir, ids);
     if (ops && commit(ops)) setSelection([ids.shape]);
   };
+  type DuplicateFlight = { ids: ShapeId[]; settled: boolean };
+  const duplicateFlights = useRef(new WeakMap<CanvasRoom, Map<string, DuplicateFlight>>());
   const duplicateSelection = () => {
-    const { ops, ids } = duplicateOps(store.current, selRef.current, nextId);
-    if (ops.length && fits(ops.length) && commit(ops)) setSelection(ids);
+    const board = roomRef.current, edit = edits.current, epoch = boardEpoch.current, selected = selRef.current;
+    if (!board || !edit || !selected.length) return;
+    if (board.scope.kind === "personal") {
+      const { ops, ids } = duplicateOps(store.current, selected, nextId);
+      if (ops.length && fits(ops.length) && commit(ops)) setSelection(ids);
+      return;
+    }
+    const key = JSON.stringify([epoch, [...selected].sort()]);
+    const flights = duplicateFlights.current.get(board) ?? new Map<string, DuplicateFlight>();
+    for (const [k, prior] of flights) {
+      if (prior.settled && !prior.ids.some(id => board.get(id)?.pending)) flights.delete(k);
+    }
+    if (flights.has(key)) return;
+    const { ops, ids } = duplicateOps(store.current, selected, nextId);
+    if (!ops.length || !fits(ops.length)) return;
+    const ticket = { ids: ops.map(op => op.id), settled: false };
+    flights.set(key, ticket);
+    duplicateFlights.current.set(board, flights);
+    const settle = () => {
+      // A durable offline queue can outlive the returned write promise.
+      ticket.settled = true;
+      if (!ticket.ids.some(id => board.get(id)?.pending)) flights.delete(key);
+    };
+    void edit.commitConfirmed(ops).then(receipt => {
+      settle();
+      if (receipt === "confirmed" && roomRef.current === board && edits.current === edit && boardEpoch.current === epoch &&
+          selRef.current === selected && mode.current.kind === "idle" && ids.every(id => {
+            const entry = board.get(id);
+            return entry && !entry.pending && entry.seq > 0;
+          })) setSelection(ids);
+    }, settle);
   };
   const removeSelection = () => { const { doc, tree } = store.current; if (commit(removeOps(doc, tree, topLevel(tree, selRef.current)))) setSelection([]); };
   const reorderSelection = (side: "front" | "back") => { const { doc, tree } = store.current; commit(reorder(doc, tree, topLevel(tree, selRef.current), side)); };
@@ -424,9 +456,15 @@ export function App() {
   };
   useTidyKeys(tidy, (t) => !t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t));
 
+  const readableCopyTarget = () => {
+    const board = roomRef.current, epoch = boardEpoch.current;
+    return board && (() => roomRef.current === board && boardEpoch.current === epoch &&
+      (board.status === "live" || board.status === "offline") && board.capabilities.canRead);
+  };
   // Mind maps (mindmap.tsx): its keys, text and drops are handed over below, one line each.
   const mind = useMindMap({
     ready: !!room && rs.status !== "loading", readOnly, get selection() { return selRef.current; }, layout: () => store.current,
+    copyTarget: readableCopyTarget,
     pasteTarget: () => {
       const board = roomRef.current, epoch = boardEpoch.current;
       if (!board) return null;
@@ -449,11 +487,20 @@ export function App() {
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind,
     connectorChanged: () => setToast("Someone moved this connector end. Drag it again from its current position."),
+    resizeInterrupted: () => {
+      gesture.current = false;
+      setToast("This shape changed while resizing. Drag its handle again from its current position.");
+    },
+    dragInterrupted: () => {
+      gesture.current = false;
+      setToast("The shapes or their frames changed while dragging. Drag again from where they are now.");
+    },
     keepConflictingText: (text, reason) => {
       const original = roomRef.current;
       if (original) rememberLabel(original, boardEpoch.current, text, reason);
     },
-    commitLabel: (id, text) => {
+    commitText: (id, patch, extend) => {
+      const { text } = patch;
       const original = roomRef.current, epoch = boardEpoch.current, edit = edits.current;
       if (!original || !edit) return;
       const keep = () => {
@@ -461,8 +508,11 @@ export function App() {
           rememberLabel(original, epoch, text, "unconfirmed");
         }
       };
-      void edit.commitConfirmed([{ op: "update", id, patch: { text } }])
-        .then(result => { if (result !== "confirmed") keep(); }, keep);
+      const attempt = { room: original, epoch };
+      setInlineTextWrites(writes => [...writes, attempt]);
+      void edit.commitConfirmed([{ op: "update", id, patch }], extend)
+        .then(result => { if (result !== "confirmed") keep(); }, keep)
+        .finally(() => setInlineTextWrites(writes => writes.filter(write => write !== attempt)));
     },
   });
   // Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus.
@@ -544,8 +594,7 @@ export function App() {
   const { order, frameNo } = useMemo(() => {
     const nextOrder = drawnOrder(currentDoc, store.current.tree);
     const nextFrames = new Map<ShapeId, number>();
-    for (let i = 0; i < nextOrder.length; i++) {
-      const id = nextOrder[i]!;
+    for (const id of nextOrder) {
       if (currentDoc.get(id)?.kind === "frame") nextFrames.set(id, nextFrames.size + 1);
     }
     return { order: nextOrder, frameNo: nextFrames };
@@ -557,15 +606,11 @@ export function App() {
   // Mermaid in and out (mermaid.tsx): paste, the import dialog and copy. Its commands join the menu on their own.
   const sayDone = (text: string, ok: boolean) => (ok ? tell(text) : setToast(text));
   const diagramBoard = () => { const r = roomRef.current; return r ? JSON.stringify([r.scope.key, r.name]) : null; };
-  const readableCopyTarget = () => {
-    const board = roomRef.current, epoch = boardEpoch.current;
-    return board && (() => roomRef.current === board && boardEpoch.current === epoch &&
-      (board.status === "live" || board.status === "offline") && board.capabilities.canRead);
-  };
   const mermaid = useMermaid({
     ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly, selection, layout: () => store.current, stage: () => stageRef.current,
     boardIdentity: diagramBoard, copyTarget: readableCopyTarget,
     viewport: () => vpRef.current, nextId, commit: (ops) => commit(ops), setSelection,
+    commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null, say: sayDone,
   });
   // Describe a diagram (diagram.tsx, Labs): ask the person's model for a diagram, preview it, insert or refine in place.
@@ -599,9 +644,14 @@ export function App() {
     boardOffline: rs.status === "offline",
     ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly: readOnly || past.open, selection: past.open ? [] : selection, layout: () => store.current, stage: () => stageRef.current,
     viewport: () => vpRef.current, setViewport, setSelection, commit: (ops) => commit(ops), zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, board: copyBoard,
+    commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
+    skipStillPending: id => roomRef.current?.get(id)?.pending === true,
     // Links (navigation.tsx): where this board lives, going to another board, and keeping what is being typed before a link is followed.
     place: () => placeOf(contextNow()), boardOnDevice: (board) => boardOnDevice(collabApi(), board), openBoard: setCopyBoard,
     linkCopyTarget: readableCopyTarget,
+    inlineLinkHold: editing !== null ? "editing"
+      : inlineTextWrites.some(write => write.room === room && write.epoch === boardEpoch.current) ? "saving"
+      : conflictingTexts.some(copy => copy.room === room && copy.epoch === boardEpoch.current) ? "recovery" : null,
     settle: () => { if (editing) finishText(editing, draft); if (past.open) past.close(); },
     frameName, toast: setToast, say, kv, tools: TOOLS, setTool, travel, canUndo: historyLen.undo > 0, canRedo: historyLen.redo > 0,
     removeSelection, duplicateSelection, reorderSelection, zoomBy, fit,
@@ -816,8 +866,9 @@ export function App() {
     const d = nextVersion.draft;
     if (d?.status !== "ready" || !room || roomRef.current !== room || room.status === "closed" || !versionHistoryWritable()) return;
     const { doc, tree } = store.current;
+    const epoch = boardEpoch.current, viewport = vpRef.current, selected = selRef.current;
     const r = await nextVersion.place(d, async () => {
-      const history = versions.room, comments = feedback.room, epoch = boardEpoch.current, scope = room.scope.key;
+      const history = versions.room, comments = feedback.room, scope = room.scope.key;
       let replaced = false;
       const retire = () => { replaced = true; };
       const endHistory = history?.subscribe("replaced", retire), endComments = comments?.subscribe("replaced", retire);
@@ -837,6 +888,7 @@ export function App() {
             // A retained thread can still receive a plain reply after its frame is removed. Links require live frames below.
             const original = comments.get(thread);
             if (!numbered(original) || original?.value.kind !== "thread" || original.value.frame !== d.frame) return "original";
+            if (original.value.resolved) return "resolved";
             return undefined;
           },
           canLinkReply(revision, seq, thread) {
@@ -854,8 +906,10 @@ export function App() {
         });
       } finally { endHistory?.(); endComments?.(); }
     });
-    if (!r || roomRef.current !== room) return;
-    if ("frame" in r && store.current.doc.get(r.frame)?.kind === "frame") showFrame(r.frame);
+    if (!r || roomRef.current !== room || boardEpoch.current !== epoch) return;
+    // A confirmed placement need not take the person away from what they did while its receipts were pending.
+    if ("frame" in r && store.current.doc.get(r.frame)?.kind === "frame" &&
+        vpRef.current === viewport && selRef.current === selected && mode.current.kind === "idle") showFrame(r.frame);
     if (r.problem) setToast(r.problem);
   };
   const nextVersionPanel = (frame: ShapeId) => {
@@ -887,6 +941,14 @@ export function App() {
   };
   const queueScope = room && reviewIdentity(room.scope);
   const queueEpoch = boardEpoch.current, queueComments = feedback.room;
+  const pinnedCommentCurrent = (shape: ShapeId, frame: ShapeId) => {
+    if (!room || !queueComments || roomRef.current !== room || boardEpoch.current !== queueEpoch ||
+        reviewRooms.current.feedback !== queueComments || queueComments.readOnly ||
+        (room.scope.self?.id ?? "me") !== me.id || (queueComments.scope.self?.id ?? "me") !== me.id ||
+        selRef.current.length !== 1 || selRef.current[0] !== shape) return false;
+    const { doc, tree } = store.current;
+    return doc.has(shape) && frameOf(doc, tree, shape) === frame;
+  };
   const reviewQueueCurrent = () => !!queueScope && !!collab && !!room && !!queueComments &&
     roomBoard === null && copyBoard === null && roomRef.current === room && reviewRooms.current.feedback === queueComments &&
     boardEpoch.current === queueEpoch && room.name === CANVAS_ROOM && queueComments.name === FEEDBACK_ROOM &&
@@ -898,9 +960,19 @@ export function App() {
       id: copy.id, text: copy.text, reason: copy.reason,
       dismiss: () => setConflictingTexts(current => current.filter(item => item !== copy)),
     })) : [];
+  const layerEpoch = boardEpoch.current;
+  const selectLayer = (id: ShapeId, additive: boolean) => {
+    if (!room || roomRef.current !== room || boardEpoch.current !== layerEpoch ||
+        !room.capabilities.canRead || (room.status !== "live" && room.status !== "offline")) return;
+    const doc = store.current.doc;
+    if (!doc.has(id)) return;
+    // The replica can remove a selected shape before the surviving Layers row repaints.
+    const selected = selRef.current.filter(shape => doc.has(shape));
+    setSelection(!additive ? [id] : selected.includes(id) ? selected.filter(shape => shape !== id) : [...selected, id]);
+  };
   return (
-    <BoardView incomplete={incomplete} setIncomplete={setIncomplete}
-      confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} textConflicts={textConflicts}
+    <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer}
+      confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{
         annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
       }}

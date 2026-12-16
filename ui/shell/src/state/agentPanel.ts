@@ -1,27 +1,41 @@
-// The Agent as the sidebar panel (flow SHL-07, shell.html#flow=SHL-07): the top band's Agent button, the frame menu's
-// "Open agent panel" and the sidebar's Agent button open the Agent's panel view (the current task's steps, what it may do,
-// a composer to steer it) as the single sidebar panel, beside the layout, when the sidebar shows in full and the panel is
-// free. Otherwise (a rail, hidden or sheet sidebar, a frame pack, a runtime window, another app in the panel, an agent app
-// with no panel view) it opens as a pane, as it always did. Pressed again, it closes wherever it is. The panel's own header
-// keeps "Move to a pane" and Close (frame/ViewActions.tsx). Pure, so the choice is tested without a window.
-import { signal } from "@preact/signals";
-import { columns, sidePanelOf, type ShellLayout } from "./layout";
-
-/** True while this window's sidebar is drawn in full with room for its panel (frame/Sidebar.tsx sets it). */
-export const sidePanelRoom = signal(false);
+// The Agent button (flow SHL-07, shell.html#flow=SHL-07): the top band's Agent button, the frame menu's "Open agent panel"
+// and the sidebar's Agent button open the Agent's panel view (the current task's steps, what it may do, a composer to steer
+// it) as a pane on the right of what is open, the way a browser's side assistant sits beside the page. In front of a
+// Browser page the Browser opens it instead (`browser.askAgent`), with the page attached, so the Agent can read what the
+// person is looking at. Pressed again, it closes wherever it is, the sidebar panel included (its header can still move it
+// there). Pure, so the choice is tested without a window.
+import { columns, sidePanelOf, type ShellLayout, type ViewItem } from "./layout";
 
 export interface AgentLike { id: string; views: readonly { id: string; slots?: readonly string[] }[] }
-export type AgentPanelStep = { kind: "close"; id: string } | { kind: "side"; viewId: string } | { kind: "pane" };
+export interface FocusedLike { id: string; appId: string; viewId: string; slot: string }
+export type AgentPanelStep = { kind: "close"; id: string } | { kind: "page"; itemId: string } | { kind: "pane"; viewId?: string };
 
-/** What the Agent button does now. */
-export function agentPanelStep(l: ShellLayout, agent: AgentLike, room: boolean): AgentPanelStep {
+/** The Agent's companion view: the one that can sit in the sidebar panel or a pane (its "panel"). */
+export function agentPanelView(agent: AgentLike): string | undefined {
+  return agent.views.find((v) => v.slots?.includes("sidebar-panel") && v.slots.includes("pane"))?.id;
+}
+
+/** What the Agent button does now. `browserId`: the Browser app, whose page view attaches the page itself. */
+export function agentPanelStep(l: ShellLayout, agent: AgentLike, focused: FocusedLike | null, browserId: string): AgentPanelStep {
   const side = sidePanelOf(l);
   if (side?.appId === agent.id) return { kind: "close", id: side.id };
   const pane = l.items.find((i) => i.appId === agent.id && i.slot === "pane");
   if (pane) return { kind: "close", id: pane.id };
-  const view = agent.views.find((v) => v.slots?.includes("sidebar-panel"));
-  if (room && view && !side) return { kind: "side", viewId: view.id };
-  return { kind: "pane" };
+  if (focused && focused.slot === "pane" && focused.appId === browserId && focused.viewId === "main") return { kind: "page", itemId: focused.id };
+  const viewId = agentPanelView(agent);
+  return viewId ? { kind: "pane", viewId } : { kind: "pane" };
+}
+
+/**
+ * The view the sidebar follows. The Agent's panel in a pane is a companion: while it has focus the sidebar keeps the
+ * view it sits beside (a Browser keeps its tab list), the way a browser's side assistant leaves the tabs alone.
+ */
+export function sidebarViewOf(l: ShellLayout, focused: ViewItem | null, agentId: string | undefined): ViewItem | null {
+  if (!focused || !agentId || focused.appId !== agentId || focused.slot !== "pane" || focused.viewId === "main") return focused;
+  const cols = columns(l);
+  const at = cols.findIndex((c) => c.id === focused.id);
+  if (at < 0) return focused;
+  return cols[at - 1] ?? cols[at + 1] ?? focused;
 }
 
 /** Whether the Agent is on screen as the band's button reads it: in the sidebar panel or in a column. */

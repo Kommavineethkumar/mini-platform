@@ -18,8 +18,9 @@ const key = (i: Instance) => (i.ref.t === "builtin" ? i.ref.id : i.ref.t === "ap
 const keys = (d: Doc) => d.items.map(key);
 
 describe("layout presets", () => {
-  it("offers Default, Today / Command Center and Minimal", () => {
-    expect(PRESETS.map((p) => p.title)).toEqual(["Default", "Today / Command Center", "Minimal"]);
+  it("offers Default, Today and Minimal, and Today is still found as Command Center", () => {
+    expect(PRESETS.map((p) => p.title)).toEqual(["Default", "Today", "Minimal"]);
+    expect(PRESETS.find((p) => p.id === "today")?.description).toMatch(/^Command Center/);
   });
 
   it("the Today built-in is a real widget an org layout or an import may name", () => {
@@ -34,7 +35,7 @@ describe("layout presets", () => {
     expect(doc.edited).toBe(false);
   });
 
-  it("Today / Command Center leads with the briefing and the bot fleet", () => {
+  it("Today (Command Center) leads with the briefing and the bot fleet", () => {
     const { doc, missing } = presetDoc("today", ALL);
     expect(missing).toEqual([]);
     expect(keys(doc)).toEqual(["today", "needs-you", "dev.mini.agent:bots", "dev.mini.agent:runs", "dev.mini.focus:active", "dev.mini.teamboard:due-soon", "dev.mini.recipes:next-routines", "links"]);
@@ -113,7 +114,7 @@ describe("Store: presets and the Today briefing", () => {
     const s = new Store({ host: host(ALL.slice(0, 2)), kv }); await s.load();
     s.applyPreset("today");
     expect(keys(s.doc.value!)).toEqual(["today", "needs-you", "dev.mini.agent:bots", "dev.mini.agent:runs", "links"]);
-    expect(s.toastText.value).toBe("Switched to Today / Command Center. Left out, because the app is not installed: Focus, Due soon, Next routines.");
+    expect(s.toastText.value).toBe("Switched to Today. Left out, because the app is not installed: Focus, Due soon, Next routines.");
     await s.flush();
     expect(JSON.stringify(kv.data.get("dashboard.v1"))).toContain('"today"');
     s.applyPreset("minimal");

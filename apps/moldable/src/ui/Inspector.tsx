@@ -1,6 +1,6 @@
 // The dock: a breadcrumb and a row of panes. Opening an item in pane N replaces the unpinned panes right of N (see panes.ts).
 import { useEffect, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
-import { Button, IconButton, MenuItem, Popover } from "@mini/kit";
+import { Button, MenuItem, Popover } from "@mini/kit";
 import type { Services } from "../services";
 import { Pane } from "./Pane";
 import { pushPane, type DockState, type PaneState } from "./panes";
@@ -78,7 +78,7 @@ export function Inspector({ dock, setDock, services, rev, layout, onHide }: Prop
   return (
     <aside ref={ref} class="mo-dock" data-region="dock" data-layout={layout} aria-label="Inspector" onKeyDown={onKeyDown}>
       <div class="mo-dock-head">
-        {layout === "full" ? <Button size="sm" icon="left" onClick={onHide}>Back</Button> : <IconButton icon="x" label="Hide inspector" onClick={onHide} />}
+        {layout === "full" && <Button size="sm" icon="left" onClick={onHide}>Back</Button>}
         <Breadcrumb panes={panes} onGo={(id) => pane(id)?.focus()} />
       </div>
       <div class="mo-panes">

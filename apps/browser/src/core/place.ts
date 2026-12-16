@@ -94,7 +94,8 @@ export function settleHomes(s: TabsState): TabsState {
   const src = s.tabs;
   let next: Tab[] | null = null;
   for (let i = 0; i < src.length; i++) {
-    const t = src[i]!;
+    const t = src[i];
+    if (!t) continue;
     const n = settleHome(t);
     if (n !== t) {
       if (!next) next = src.slice();

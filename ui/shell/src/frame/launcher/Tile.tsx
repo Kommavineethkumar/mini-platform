@@ -12,7 +12,7 @@ const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigat
 /** The number key as aria-keyshortcuts writes it: Meta+1 on macOS, Control+1 elsewhere. */
 const keyName = (digit: number) => `${isMac ? "Meta" : "Control"}+${digit}`;
 
-/** The DOM id of an app's tile (the combobox points at the one Return opens). */
+/** The DOM id of an app's tile. */
 export const launcherOptionId = (appId: string) => `lc-opt-${appId.replace(/[^\w.-]/g, "_")}`;
 
 export interface TileProps {
@@ -29,19 +29,21 @@ export interface TileProps {
   gap?: "before" | "after";
   /** The number key that opens this tile, 1 to 9 (flow LIB-17), shown as ⌘1 or Ctrl+1. */
   digit?: number;
+  /** Return in the search field opens this tile: marked, with a ↵ hint, while the field has focus. */
+  isDefault?: boolean;
   onOpen(row: LauncherApp): void;
   onArrange(row: LauncherApp, target: ArrangeTarget): void;
   onToggleArrange(row: LauncherApp, group: LauncherGroupId): void;
   onDragStart(row: LauncherApp, group: LauncherGroupId, e: PointerEvent): void;
 }
 
-export function Tile({ row, group, index, arranging, options, lift, gap, digit, onOpen, onArrange, onToggleArrange, onDragStart }: TileProps) {
+export function Tile({ row, group, index, arranging, options, lift, gap, digit, isDefault, onOpen, onArrange, onToggleArrange, onDragStart }: TileProps) {
   const { app, pinned } = row;
   const name = app.manifest.name;
   const what = app.manifest.description ?? app.manifest.category ?? "";
   return (
     <>
-      <div class="lc-row" data-app={app.id} data-index={index} data-lift={lift ? "" : undefined} data-gap={gap} data-arranging={arranging ? "" : undefined}
+      <div class="lc-row" data-app={app.id} data-index={index} data-lift={lift ? "" : undefined} data-gap={gap} data-arranging={arranging ? "" : undefined} data-default={isDefault ? "" : undefined}
         style={lift ? { transform: `translate(${lift.dx}px, ${lift.dy}px) scale(1.04)` } : undefined}>
         <button type="button" class="lc-open" id={launcherOptionId(app.id)} onClick={() => onOpen(row)} onPointerDown={(e) => onDragStart(row, group, e as unknown as PointerEvent)}
           aria-keyshortcuts={`${digit ? `${keyName(digit)} ` : ""}${group === "pinned" ? "Alt+Enter Alt+Shift+ArrowLeft Alt+Shift+ArrowRight" : "Alt+Enter"}`}
@@ -57,6 +59,7 @@ export function Tile({ row, group, index, arranging, options, lift, gap, digit, 
             {row.required && <Chip size="sm" tone="warn" class="lc-badge">Required</Chip>}
           </span>
         </button>
+        {isDefault && <span class="lc-ret" aria-hidden="true">{formatShortcut("Enter")}</span>}
         {digit && <span class="lc-num" aria-hidden="true">{formatShortcut(`Mod+${digit}`)}</span>}
         <UpdateButton appId={app.id} class="lc-upd" />
         <button type="button" class="lc-arr" aria-expanded={arranging} aria-label={`Choose where to open ${name}`} title="Open as… (Alt+Return)" onClick={() => onToggleArrange(row, group)}>

@@ -21,10 +21,20 @@
 //   shell → desktop  {type:"occlude", on:false}     last overlay closed (after RELEASE_DELAY_MS, so menu → dialog does not flicker)
 //   desktop → shell  __MINI_SHELL__.occlusion({seq, pages:[], done:true})        views are back; drop the pictures
 //   desktop → shell  __MINI_SHELL__.occlusionMove({seq, id, x, y, w, h})          a page moved while hidden
-import { computed, effect, signal } from "@preact/signals";
+//
+// An app's own menu (frame bridge, `postMessage`; AppFrame.tsx calls `occludeApp`, appOverlay.ts checks the boxes):
+//   app → shell  {mini:1, type:"overlay.rects", rects:[{x,y,w,h,r?}], modal?}   the menu's boxes in the app's viewport, before
+//                `occlude on:true` and on every change; no boxes = closed. A hold with boxes counts as liftable
+//   shell → app  {mini:1, type:"overlay.live", on}   whether a page can stay live under the app's menus (false after a refused lift)
+import { batch, computed, effect, signal } from "@preact/signals";
 import { OVERLAY_READY_CAP_MS, setOverlayHold, setOverlayReady } from "@mini/kit";
+import { placeAppRects, type AppOverlay, type FrameBox } from "./appOverlay";
 
 const holders = signal<ReadonlyMap<symbol, string>>(new Map());
+
+/** The boxes an app reported for its own hold, by hold (`occludeApp`). A hold is in here only while its boxes are present. */
+interface AppRegion { overlay: AppOverlay; frame: () => FrameBox | null }
+const appRegions = signal<ReadonlyMap<symbol, AppRegion>>(new Map());
 
 /** True while at least one overlay holds occlusion. */
 export const occluded = computed(() => holders.value.size > 0);
@@ -34,16 +44,16 @@ export const occlusionReasons = computed(() => [...holders.value.values()]);
 
 /** Only overlays with a full click shield can lift on systems without hit-test overrides. */
 const BACKDROP_REASONS = new Set(["menu-backdrop", "dialog-backdrop", "sidebar-sheet", "island", "palette", "address-backdrop"]);
-export const backdropHeld = computed(() => occlusionReasons.value.some((reason) => BACKDROP_REASONS.has(reason)));
+export const backdropHeld = computed(() => [...holders.value].some(([key, reason]) => BACKDROP_REASONS.has(reason) || appRegions.value.get(key)?.overlay.modal === true));
 
 /** Surfaces measured by measureOverlays. Whole-pane overlays still need snapshots. */
 export const LIFTABLE_REASONS: ReadonlySet<string> = new Set([...BACKDROP_REASONS, "menu", "dialog", "sheet", "lasso", "toast", "seam", "tide", "desk-tab"]);
 
 /** True while something holds occlusion and every holder can be drawn above live pages. */
-export const liftable = computed(() => holders.value.size > 0 && [...holders.value.values()].every((r) => LIFTABLE_REASONS.has(r)));
+export const liftable = computed(() => holders.value.size > 0 && [...holders.value].every(([key, r]) => LIFTABLE_REASONS.has(r) || appRegions.value.has(key)));
 
 /** True while something holds occlusion that can only be shown with snapshots (it draws over whole panes). */
-export const unliftableHeld = computed(() => [...holders.value.values()].some((r) => !LIFTABLE_REASONS.has(r)));
+export const unliftableHeld = computed(() => [...holders.value].some(([key, r]) => !LIFTABLE_REASONS.has(r) && !appRegions.value.has(key)));
 
 // ---------------------------------------------------------------- lasting holds (small boxes that stay up)
 
@@ -120,22 +130,69 @@ export function whenOcclusionReady(): Promise<void> {
 
 /** Hold occlusion while an overlay is open; call the returned function once when it closes. */
 export function occlude(reason: string): () => void {
+  return holdOcclusion(reason).release;
+}
+
+function holdOcclusion(reason: string, region?: AppRegion): { key: symbol; release: () => void } {
   // peek(): overlays call this from inside effects; reading `.value` there would subscribe the
   // effect to the holders it writes, a "Cycle detected" loop.
   const key = Symbol(reason);
   // During a menu → dialog handoff the desktop keeps the same hold and sends no second confirmation.
-  if (!desktopHeld.peek() || (lifted.peek() !== null && !LIFTABLE_REASONS.has(reason))) readiness.hold();
+  if (!desktopHeld.peek() || (lifted.peek() !== null && !LIFTABLE_REASONS.has(reason) && !region)) readiness.hold();
   const next = new Map(holders.peek());
   next.set(key, reason);
-  holders.value = next;
+  batch(() => {
+    if (region) setAppRegion(key, region);
+    holders.value = next;
+  });
   let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    const after = new Map(holders.peek());
-    after.delete(key);
-    holders.value = after;
-    if (after.size === 0 && !desktopHeld.peek()) readiness.release();
+  return {
+    key,
+    release: () => {
+      if (released) return;
+      released = true;
+      const after = new Map(holders.peek());
+      after.delete(key);
+      batch(() => {
+        holders.value = after;
+        setAppRegion(key, null);
+      });
+      if (after.size === 0 && !desktopHeld.peek()) readiness.release();
+    },
+  };
+}
+
+function setAppRegion(key: symbol, region: AppRegion | null): void {
+  const had = appRegions.peek().has(key);
+  if (!region && !had) return;
+  const next = new Map(appRegions.peek());
+  if (region) next.set(key, region); else next.delete(key);
+  appRegions.value = next;
+}
+
+/** What an app's hold lets its frame do after `occludeApp`. */
+export interface AppHold {
+  /** The app's boxes changed; null (or no boxes) = its overlay is closed. Ignored after `release`. */
+  set(overlay: AppOverlay | null): void;
+  /** The frame moved or resized: measure it again. */
+  moved(): void;
+  release(): void;
+}
+
+/**
+ * Hold occlusion for an app's own menu or pop-up. While the app has reported boxes the hold counts as liftable, and as a
+ * backdrop when the app said the overlay is modal, so the page stays live under it (macOS 27 lifts only backdrop holds).
+ * The boxes are the app's, clipped to `frame()` (the app's iframe on the shell's screen); the hold is this frame's alone,
+ * so a second app's hold never changes it. Without boxes it is a plain hold: the pages are pictures, as before.
+ */
+export function occludeApp(appId: string, frame: () => FrameBox | null, overlay: AppOverlay | null): AppHold {
+  const live = (o: AppOverlay | null): AppRegion | null => (o && o.rects.length > 0 ? { overlay: o, frame } : null);
+  const { key, release } = holdOcclusion(`app:${appId}`, live(overlay) ?? undefined);
+  let open = true;
+  return {
+    set: (o) => { if (open) setAppRegion(key, live(o)); },
+    moved: () => { if (open && appRegions.peek().has(key)) requestRegionReport?.(); },
+    release: () => { open = false; release(); },
   };
 }
 
@@ -357,6 +414,28 @@ export function moveSnapshot(raw: unknown): boolean {
 
 /** While lifted: report the overlay boxes whenever the DOM, the window size or an animation may have moved them, at
  *  most once a frame and only when they changed. Marks the root so materials over live pages get a stronger tint. */
+/** Set while `installRegionReports` is running: asks for a report on the next frame (an app's frame moved). */
+let requestRegionReport: (() => void) | null = null;
+
+/**
+ * The shell's own boxes plus the boxes of every app hold that has some, placed on the shell's screen (an app's are its own,
+ * clipped to its frame). The shell's come first, so a crowded window never drops one of its menus for an app's boxes.
+ * An open app overlay that is modal also takes every click and the keyboard, like a backdrop.
+ */
+function withAppBoxes(region: OverlayRegion): OverlayRegion {
+  const apps = appRegions.peek();
+  if (apps.size === 0) return region;
+  const rects = [...region.rects];
+  let modal = region.modal, keyboard = region.keyboard;
+  for (const { overlay, frame } of apps.values()) {
+    const box = frame();
+    if (!box) continue;
+    for (const r of placeAppRects(overlay.rects, box)) if (rects.length < MAX_BOXES) rects.push(r);
+    if (overlay.modal) { modal = true; keyboard = true; }
+  }
+  return { rects, modal, keyboard };
+}
+
 function installRegionReports(): void {
   let observer: MutationObserver | null = null;
   let raf = 0;
@@ -365,14 +444,17 @@ function installRegionReports(): void {
   const report = () => {
     raf = 0;
     if (seq === null) return;
-    const region = measureOverlays(document, document.activeElement, schedule);
+    const region = withAppBoxes(measureOverlays(document, document.activeElement, schedule));
     const key = JSON.stringify(region);
     if (key === last) return;
     last = key;
     postDesktop({ type: "overlayRects", seq, ...region });
   };
   const schedule = () => { if (!raf && seq !== null) raf = requestAnimationFrame(report); };
+  requestRegionReport = schedule;
   const events = ["resize", "transitionend", "animationend", "focusin", "focusout"] as const;
+  // An app's boxes came, moved or went: say so on the next frame (while lifted).
+  effect(() => { void appRegions.value; schedule(); });
   effect(() => {
     const next = lifted.value;
     if (next === seq) return;

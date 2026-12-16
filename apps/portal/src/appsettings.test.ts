@@ -7,6 +7,8 @@ import { act } from "preact/test-utils";
 import { AppSettings } from "./sections/AppSettings";
 import { ConfirmHost } from "./kitx";
 import { PortalError } from "./host";
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 
 const ui = vi.hoisted(() => ({ apps:vi.fn(), config:vi.fn(), put:vi.fn(), org:"org_fixture", account:"fixture", workspaces:[] as {id:string; name:string; projects:{id:string; name:string}[]}[] }));
 vi.mock("./portal", async original => ({ ...await original<typeof import("./portal")>(), orgApps:ui.apps, appConfig:ui.config, putAppConfig:ui.put }));
@@ -140,6 +142,42 @@ describe("Portal app settings form", () => {
     expect(ui.put).not.toHaveBeenCalled();
   });
 
+  it("keeps the exact same-turn staged draft until Save or Discard before changing the settings scope", async () => {
+    const appId = "dev.example.app";
+    const schema = [def({ key: "message", title: "Notice", type: "text" })];
+    ui.workspaces = [{ id: "first", name: "First workspace", projects: [] }, { id: "second", name: "Second workspace", projects: [] }];
+    ui.apps.mockResolvedValue([{ appId, name: "Example", version: "1", schema, configured: { org: 0, workspaces: 0, projects: 0 } }]);
+    ui.config.mockImplementation(async (orgId: string, _appId: string, scope: { workspace?: string }) => cfg({
+      appId, orgId, workspaceId: scope.workspace ?? null, level: scope.workspace ? "workspace" : "org", schema,
+      values: { message: scope.workspace ?? "Org default" }, can: { org: true, workspace: true, project: null },
+    }));
+    const edit = (value: string) => { field(3).value = value; field(3).dispatchEvent(new Event("input", { bubbles: true })); };
+    await draw();
+    await vi.waitFor(() => expect(field(3)?.value).toBe("Org default"));
+    await act(() => { edit("Keep this org draft"); button("Workspace").click(); });
+    expect(field(3)?.value, "Changing scope must not discard staged settings").toBe("Keep this org draft");
+    expect(root.textContent).toContain("Save or discard your changes before switching settings scopes.");
+    expect(ui.config.mock.calls).toEqual([["org_fixture", appId, {}]]);
+
+    await act(() => { button("Discard changes").click(); button("Workspace").click(); });
+    await vi.waitFor(() => expect(field(3)?.value).toBe("first"));
+
+    const workspace = root.querySelector<HTMLSelectElement>("select")!;
+    const chooseSecond = () => { workspace.value = "second"; workspace.dispatchEvent(new Event("change", { bubbles: true })); };
+    await act(() => { edit("Keep this workspace draft"); chooseSecond(); });
+    expect(field(3)?.value).toBe("Keep this workspace draft");
+    expect(workspace.value).toBe("first");
+    await act(chooseSecond);
+    expect(workspace.value).toBe("first");
+    expect(ui.config.mock.calls).toHaveLength(2);
+
+    await act(() => button("Discard changes").click());
+    await act(chooseSecond);
+    await vi.waitFor(() => expect(field(3)?.value).toBe("second"));
+    expect(ui.put).not.toHaveBeenCalled();
+    expect(root.textContent).not.toContain("Save or discard your changes before switching settings scopes.");
+  });
+
   it("closes a removed project’s settings without switching to a different project", async () => {
     const appId = "dev.example.app";
     const schema = [def({ key: "message", title: "Notice", type: "text" })];
@@ -235,7 +273,7 @@ describe("Portal app settings form", () => {
   });
 
   it.skipIf(!process.env.MINI_P193_URL)("keeps same-named projects on a disposable Portal separate", async () => {
-    const base = new URL(process.env.MINI_P193_URL!);
+    const base = new URL(must(process.env.MINI_P193_URL, "MINI_P193_URL"));
     expect(base.origin).toBe(`http://127.0.0.1:${base.port}`);
     expect(base.pathname).toBe("/portal/v1");
     const { MINI_P193_ADMIN:admin, MINI_P193_VIEWER:viewer, MINI_P193_ORG:org, MINI_P193_ENG:eng,

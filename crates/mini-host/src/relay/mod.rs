@@ -246,6 +246,8 @@ impl Relay {
         },"capabilities":{
             "cloudflaredAvailable": true,
             "keepAwakeSupported":cfg!(target_os = "macos"),
+            // Named tunnels run inside a process network sandbox that exists only on macOS.
+            "namedSupported":cfg!(target_os = "macos"),
             "dnsProtocols":["auto","udp","tcp","doh","http3"],"tunnelProtocols":["auto","quic","http2"],
             "reason":"Cloudflared is bootstrapped privately when needed. Scoped DNS covers relay edge addresses and quick provisioning; ancillary connector diagnostics may use system DNS. This is not WARP or a system VPN. Quick tunnels do not support SSE."
         }}))

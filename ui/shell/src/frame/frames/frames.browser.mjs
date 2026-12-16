@@ -677,22 +677,33 @@ async function leafFocusRingsFit(page, sel = '.leaf button, .leaf-head button') 
   return bad;
 }
 
-/** Pencil: an app's row opens its context menu from the keyboard (the menu key or Shift+F10), and Escape puts focus back on the row. */
-async function leafRowMenuFromKeyboard(page) {
-  const row = page.locator('.leaf-sec[data-kind="app"] .leaf-hit').first();
-  await row.focus();
+/** Every frame: an app's button opens its context menu from the keyboard (the menu key or Shift+F10), and Escape puts focus back on
+ *  the button. The handler lives in useAppButton (sidebar/appButton.tsx), which every pack's app buttons spread, so this runs on the
+ *  first app button a person can reach (Pencil passes its own row). A frame whose app buttons sit behind a closed shelf or fan at
+ *  rest has none to reach, and that is not a failure here: its own case opens the shelf. */
+async function appRowMenuFromKeyboard(page, sel = 'button[data-app-id]') {
+  const at = await page.evaluate((s) => [...document.querySelectorAll(s)].findIndex((b) => !b.closest('[inert]') && !b.disabled
+    && b.checkVisibility({ opacityProperty: true, visibilityProperty: true })), sel);
+  if (at < 0) return null;
+  await page.locator(sel).nth(at).focus();
   await page.keyboard.press('Shift+F10');
   const menu = await page.waitForSelector(LIVE_MENU, { timeout: 2000 }).then(() => true).catch(() => false);
   if (!menu) return 'Shift+F10 on an app row did not open its menu';
   if (!(await menuTakesFocus(page))) return "an app row's menu did not take focus";
-  const inView = await page.evaluate((sel) => { const b = document.querySelector(sel).getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; }, LIVE_MENU);
+  const inView = await page.evaluate((m) => { const b = document.querySelector(m).getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; }, LIVE_MENU);
   await page.keyboard.press('Escape');
   await menuGone(page);
-  const back = await page.evaluate((sel) => ({ menu: !!document.querySelector(sel), row: document.activeElement?.classList.contains('leaf-hit') ?? false }), LIVE_MENU);
+  const back = await page.evaluate(([m, s, i]) => ({ menu: !!document.querySelector(m), row: document.activeElement === document.querySelectorAll(s)[i] }), [LIVE_MENU, sel, at]);
   if (!inView) return "an app row's menu runs past the window edge";
   if (back.menu) return "Escape did not close an app row's menu";
   if (!back.row) return "focus is not back on the app row after its menu closes";
   return null;
+}
+
+/** The shared form of appRowMenuFromKeyboard, for SHARED. */
+async function appButtonMenuKeys(page) {
+  const e = await appRowMenuFromKeyboard(page);
+  return e ? [e] : [];
 }
 
 CASES.leaf = async (page, width) => {
@@ -815,7 +826,7 @@ CASES.leaf = async (page, width) => {
       return { open: !!n?.hasAttribute('data-open') && !n.hasAttribute('inert'), expanded: b?.getAttribute('aria-expanded') };
     });
     if (!open.open || open.expanded !== 'true') problems.push('the strip button did not open the drawer');
-    { const e = await leafRowMenuFromKeyboard(page); if (e) problems.push(e); }
+    { const e = await appRowMenuFromKeyboard(page, '.leaf-sec[data-kind="app"] .leaf-hit'); if (e) problems.push(e); }
     for (const e of await leafFocusRingsFit(page, '.leaf button')) problems.push(e);
     // ── Pencil ── The open drawer lies over the page and says so with a soft edge shadow to its right, dark in both schemes: the page
     // behind it must not read as a second column, and a shadow drawn in the ink would be a pale glow on the dark ground.
@@ -901,7 +912,7 @@ CASES.leaf = async (page, width) => {
       else if (big.cut > 0) problems.push(`at text size 1.3 the search key's label is cut by ${big.cut}px (the leaf is ${big.width}px wide)`);
       if (!near(big.width, LEAF.width + 36, 1)) problems.push(`at text size 1.3 the leaf is ${big.width}px wide, not ${LEAF.width + 36}`);
     }
-    { const e = await leafRowMenuFromKeyboard(page); if (e) problems.push(e); }
+    { const e = await appRowMenuFromKeyboard(page, '.leaf-sec[data-kind="app"] .leaf-hit'); if (e) problems.push(e); }
     for (const e of await leafFocusRingsFit(page)) problems.push(e);
     if (cover && cover.width > 0) problems.push('the strip button shows at a wide width');
     { const e = await assertLeafEllipsis(page); if (e) problems.push(e); }
@@ -3175,7 +3186,7 @@ async function dragAreaOffMac(page) {
 }
 
 // "zero open views renders" goes last: it reopens the lab with no panes, so anything after it would cost a reload.
-const SHARED = [['a drag area off macOS', dragAreaOffMac], ['the chrome is live', chromeIsLive], ['no horizontal page scroll', noHorizontalScroll], ['targets big enough', targetsBigEnough], ['narrowing keeps the chrome live', narrowingKeepsChromeLive], ['clears the window buttons', clearsWindowButtons], ['zero open views renders', zeroViewsRender]];
+const SHARED = [['a drag area off macOS', dragAreaOffMac], ['the chrome is live', chromeIsLive], ['no horizontal page scroll', noHorizontalScroll], ['targets big enough', targetsBigEnough], ['narrowing keeps the chrome live', narrowingKeepsChromeLive], ['clears the window buttons', clearsWindowButtons], ['zero open views renders', zeroViewsRender], ['app buttons open their menu from the keyboard', appButtonMenuKeys]];
 
 // ------------------------------------------------------------------ running
 

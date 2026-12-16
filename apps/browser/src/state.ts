@@ -6,11 +6,11 @@ import { historyScope, historyTitle, historyUrlKey, historyWindow, recordVisit, 
 import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
-import { emptyTabs, findTab, findTabIndex, restoreTabs, splitPrivate, tabsReducer, tabSummary, type TabAction } from "./core/tabs";
-import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
-import { isInternal, isWebUrl, parseInput, parseUrl } from "./core/url";
+import { emptyTabs, findTab, findTabIndex, restoreTabs, splitPrivate, tabsReducer, tabSummary, groupOpens, topOpens, type TabAction } from "./core/tabs";
+import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type SearchChoice, type Settings, type Tab, type TabsState } from "./core/types";
+import { isInternal, isWebUrl, parseCustomSearch, parseInput, parseUrl, searchName } from "./core/url";
 import { loadIcons } from "./icons";
-import { loadAskedFrom, loadDownloads, loadSitePerms } from "./live";
+import { loadAskedFrom, loadDownloads, loadSitePerms, quietToast } from "./live";
 import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
 import { loadThumbs } from "./thumbs";
 
@@ -25,6 +25,8 @@ export const hostHistory = signal<HistoryEntry[]>([]);
 export const allHistory = computed(() => mergeHistory(history.value, hostHistory.value));
 export const bookmarks = signal<BookmarksState>(emptyBookmarks());
 export const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
+/** The engine every search is built with: the person's own one when they added it, otherwise the chosen built-in. */
+export const searchChoice = computed<SearchChoice>(() => settings.value.customSearch ?? settings.value.searchEngine);
 export const ready = signal(false);
 
 export const activeTab = computed<Tab | null>(() => findTab(tabs.value.tabs, tabs.value.activeId) ?? null);
@@ -34,11 +36,16 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   const s = { ...DEFAULT_SETTINGS };
   if (!raw) return s;
   if (raw.searchEngine === "google" || raw.searchEngine === "bing" || raw.searchEngine === "duckduckgo") s.searchEngine = raw.searchEngine;
+  s.customSearch = parseCustomSearch(raw.customSearchName ?? "", raw.customSearchUrl);
   if (typeof raw.homePage === "string" && raw.homePage.trim()) s.homePage = raw.homePage.trim();
+  if (typeof raw.startWidgets === "boolean") s.startWidgets = raw.startWidgets;
   if (typeof raw.sleepAfterMinutes === "number" && raw.sleepAfterMinutes >= 0) s.sleepAfterMinutes = raw.sleepAfterMinutes;
   if (typeof raw.maxLiveTabs === "number" && Number.isFinite(raw.maxLiveTabs) && raw.maxLiveTabs >= 0) s.maxLiveTabs = Math.floor(raw.maxLiveTabs);
+  if (typeof raw.tidyAfterDays === "number" && Number.isFinite(raw.tidyAfterDays) && raw.tidyAfterDays >= 1) s.tidyAfterDays = Math.min(365, Math.floor(raw.tidyAfterDays));
   if (typeof raw.blockThirdPartyCookies === "boolean") s.blockThirdPartyCookies = raw.blockThirdPartyCookies;
   if (raw.tabStrip === "auto" || raw.tabStrip === "always" || raw.tabStrip === "never") s.tabStrip = raw.tabStrip;
+  if (typeof raw.newTabsOnTop === "boolean") s.newTabsOnTop = raw.newTabsOnTop;
+  if (typeof raw.newTabsInGroup === "boolean") s.newTabsInGroup = raw.newTabsInGroup;
   if (typeof raw.askBeforeEngineSwitch === "boolean") s.askBeforeEngineSwitch = raw.askBeforeEngineSwitch;
   if (raw.pdfLinks === "reader" || raw.pdfLinks === "ask" || raw.pdfLinks === "keep") s.pdfLinks = raw.pdfLinks;
   if (typeof raw.labsHands === "boolean") s.labsHands = raw.labsHands;
@@ -56,6 +63,18 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsDesignPick === "boolean") s.labsDesignPick = raw.labsDesignPick;
   if (typeof raw.labsFrameRefused === "boolean") s.labsFrameRefused = raw.labsFrameRefused;
   return s;
+}
+
+let customSearchWarned = false;
+/** Take saved settings. A custom search address that is refused is said once a session (never echoed), so a typo is never silent. */
+function applySettings(raw: Record<string, unknown> | undefined): void {
+  const s = readSettings(raw);
+  const typed = typeof raw?.customSearchUrl === "string" && raw.customSearchUrl.trim() !== "";
+  if (typed && !s.customSearch && !customSearchWarned) {
+    customSearchWarned = true;
+    quietToast(`Custom search address isn't valid. Using ${searchName(s.searchEngine)}.`);
+  }
+  settings.value = s;
 }
 
 // ---------------------------------------------------------------- tabs persistence
@@ -115,8 +134,7 @@ async function restoreMaybeSharded(raw: unknown, key: string, kind: "shared" | "
         !part.tabs.length || part.tabs.length !== sv.tabs.length)) {
       throw new Error("Couldn’t read the complete saved tab shard.");
     }
-    for (let i = 0; i < part.tabs.length; i++) {
-      const t = part.tabs[i]!;
+    for (const t of part.tabs) {
       if (seen.has(t.id)) {
         if (requireCompleteShards) throw new Error("Saved tab shards overlap.");
         continue;
@@ -131,8 +149,9 @@ async function restoreMaybeSharded(raw: unknown, key: string, kind: "shared" | "
 }
 
 /**
- * The saved tabs (shared and private), checked by restoreTabs. Passive reads tolerate a corrupt or missing shard;
- * a save must not rewrite the root from a partial tab list. Compare-and-swap needs the original root values.
+ * The saved tabs (shared and private), checked by restoreTabs. Cold start can show available shards;
+ * saves and live refreshes need all shards so incomplete storage cannot displace a known session.
+ * Compare-and-swap needs the original root values.
  */
 async function readSavedTabs(withPrivate: boolean, requireCompleteShards = false) {
   // Each compare-and-swap attempt needs a fresh host read, including writes from another pane.
@@ -229,8 +248,7 @@ async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsSta
       if (activeId === null) {
         // Single-pass MRU scan (avoids allocating and sorting a 5,000-element array on save).
         let best: Tab | null = null;
-        for (let i = 0; i < publicTabs.length; i++) {
-          const t = publicTabs[i]!;
+        for (const t of publicTabs) {
           if (!t.snoozedUntil && (!best || t.lastActive > best.lastActive)) best = t;
         }
         activeId = best?.id ?? null;
@@ -308,8 +326,11 @@ const tabSaves = saveBatcher<TabAction, TabsState>({
  * is stored. A dispatch of only cosmetic actions that nobody waits on is stored within `TAB_SAVE_DEBOUNCE_MS`, with
  * whatever else is dispatched meanwhile; awaiting it (or `.then`) stores it at once.
  */
-export function dispatch(...actions: TabAction[]): Promise<TabsState> {
+export function dispatch(...given: TabAction[]): Promise<TabsState> {
   const local = tabs.peek();
+  const { newTabsInGroup, newTabsOnTop } = settings.peek();
+  // The group wins: an open placed in the current group names a place, so "at the top" leaves it alone.
+  const actions = topOpens(groupOpens(given, newTabsInGroup, local), newTabsOnTop);
   if (!pendingTabs.length) settledTabs = local;
   pendingTabs.push(actions);
   // Queue before publishing: a signal effect can synchronously dispatch another action (it joins this batch).
@@ -323,10 +344,16 @@ export function flushTabs(): Promise<void> {
   return tabSaves.flush();
 }
 
-/** Re-read tabs written by other views (sidebar, other panes). Keeps this view's active tab. */
+/** Read one public tab's persisted state without replacing the live session or reading private tabs. */
+export async function readSavedPublicTab(id: string): Promise<Tab | undefined> {
+  const { shared } = await readSavedTabs(false, true);
+  return findTab(shared.tabs, id);
+}
+
+/** Re-read tabs written by other views. A failed read leaves the open session intact for retry. */
 export async function refreshTabs() {
   await enqueue(async () => {
-    const { shared, priv } = await readSavedTabs(true);
+    const { shared, priv } = await readSavedTabs(true, true);
     publishTabs(combineTabs(shared, priv, pendingTabs.length ? settledTabs : tabs.peek()));
   });
 }
@@ -614,9 +641,11 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
     for (let i = 0; i < gone.length; i += 8) {
       const chunk = gone.slice(i, i + 8);
       const results = await Promise.all(chunk.map(async (g) => {
+        const id = g.id;
+        if (!id) return null;
         try {
-          await mini.request("DELETE", `/api/v1/history?id=${encodeURIComponent(g.id!)}`);
-          return g.id!;
+          await mini.request("DELETE", `/api/v1/history?id=${encodeURIComponent(id)}`);
+          return id;
         } catch {
           return null;
         }
@@ -765,14 +794,14 @@ let settingsWired = false;
 /** Safe to run again after a failed attempt: the settings listener is added once and tabs are only read, never rewritten. */
 export async function boot(opts: { wipePrivate: boolean }) {
   const init = await miniReady();
-  settings.value = readSettings(init.settings);
+  applySettings(init.settings);
   if (standalone) {
     const stored = await mini.kv.get<Partial<Settings>>(KV.settings);
-    if (stored) settings.value = readSettings({ ...stored });
+    if (stored) applySettings({ ...stored });
   }
   if (!settingsWired) {
     settingsWired = true;
-    mini.on("settings", (s: Record<string, unknown>) => { settings.value = readSettings(s); });
+    mini.on("settings", (s: Record<string, unknown>) => { applySettings(s); });
     mini.on("storage.changed", (event) => {
       if (event.appId === mini.app?.id && event.workspace === mini.context?.workspace && event.key === KV.bookmarks) {
         void loadBookmarks().catch(() => {});
@@ -797,7 +826,7 @@ export async function boot(opts: { wipePrivate: boolean }) {
 // ---------------------------------------------------------------- snooze
 
 let snoozedSeen = new Map<string, number>();
-const snoozedNow = () => new Map(tabs.value.tabs.filter((t) => t.snoozedUntil).map((t) => [t.id, t.snoozedUntil!] as const));
+const snoozedNow = () => new Map(tabs.value.tabs.flatMap((t) => (t.snoozedUntil ? [[t.id, t.snoozedUntil] as const] : [])));
 
 /**
  * Bring back tabs whose time has come (this view's own check; the headless worker does the same on a schedule so tabs

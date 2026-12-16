@@ -104,9 +104,13 @@ export function PhoneTerminal({ ctl, loadTerm = loadXterm }: { ctl: RemoteCtl; l
     <section class="phone-terminal" aria-label="Terminal on your computer">
       <h2 class="m-h">Terminal</h2>
       <div class="m-row">
-        <select aria-label="Terminal to see" value={target} disabled={busy} onChange={(e) => setChosen((e.currentTarget as HTMLSelectElement).value)}>
-          {sessions.map((s) => <option key={s.id} value={s.id}>{s.title || s.id}</option>)}
-        </select>
+        {sessions.length > 1 ? (
+          <select aria-label="Terminal to see" value={target} disabled={busy} onChange={(e) => setChosen((e.currentTarget as HTMLSelectElement).value)}>
+            {sessions.map((s, i) => <option key={s.id} value={s.id}>{s.title || `Terminal ${i + 1}`}</option>)}
+          </select>
+        ) : (
+          <span class="muted">{sessions[0]?.title || "Terminal 1"}</span>
+        )}
         {busy ? (
           <button type="button" class="btn" onClick={() => { view.current?.close(); }}>Close</button>
         ) : (

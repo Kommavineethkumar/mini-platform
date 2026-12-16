@@ -2,6 +2,7 @@
 // replaces them with each message, clears them on null, and leaves out any name or value that is not on its list.
 import { describe, expect, it } from "vitest";
 import { PACK_TOKENS_MAX, createMini, parsePackFrame, parsePackLayout, parsePackTokens } from "../src/index";
+import { BUILTIN_PACKS, PACK_OWN_MAX, packTokens } from "../../../ui/shell/src/state/themePack";
 import { fakeRoot, makeFetch, makeShell } from "./harness";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -21,6 +22,23 @@ describe("parsePackTokens", () => {
   it("takes colours for the kit's surfaces and text, px lengths for its radii, and a pack's own x- colours", () => {
     expect(parsePackTokens({ ground: "#07080C", ink: " rgb(225,229, 238) ", "r-md": "8px", "r-2xl": "22.5px", "x-lamp": "#7cc8ff", "x-glow": "#7cc8ff40" }))
       .toEqual({ ground: "#07080c", ink: "rgb(225, 229, 238)", "r-md": "8px", "r-2xl": "22.5px", "x-lamp": "#7cc8ff", "x-glow": "#7cc8ff40" });
+  });
+
+  it("takes the popover, pill, sheet, selection, hover, press, fill, focus and hairline tokens, and the material channels", () => {
+    const sent = { pop: "#ffffff", pill: "#f4f4f4", sheet: "#fafafa", sel: "#7cc8ff26", "sel-strong": "#7cc8ff40", "sel-strong-line": "#7cc8ff80", hover: "#ffffff0f", press: "#ffffff1f", fill: "#ffffff14", fill2: "#ffffff1f", "focus-line": "#7cc8ff99", hair: "#ffffff29", hair2: "#ffffff24", hair3: "#ffffff36", "mat-rgb": "30 32 40" };
+    expect(parsePackTokens(sent)).toEqual(sent);
+  });
+
+  it("takes mat-rgb only as three 0-255 channels", () => {
+    for (const bad of ["256 0 0", "1 2", "1,2,3", "1 2 3 4", "#102030", "1 2 3;x", "0001 2 3"]) expect(parsePackTokens({ "mat-rgb": bad })).toEqual({});
+  });
+
+  it("keeps every token the shell sends for a pack, in light and dark, even with as many own colours as a pack may have", () => {
+    const own = Object.fromEntries(Array.from({ length: PACK_OWN_MAX }, (_, i) => [`x-own${i}`, "#7cc8ff"]));
+    for (const pack of BUILTIN_PACKS) for (const mode of ["light", "dark"] as const) for (const contrastMore of [false, true]) for (const full of [false, true]) {
+      const sent = packTokens(full ? { ...pack, [mode]: { ...pack[mode], x: own } } : pack, mode, { liquid: false, contrastMore });
+      expect(Object.keys(parsePackTokens(sent) ?? {}).sort(), `${pack.id} ${mode} ${contrastMore} ${full}`).toEqual(Object.keys(sent).sort());
+    }
   });
 
   it("leaves out a name it does not know and a value of the wrong kind", () => {

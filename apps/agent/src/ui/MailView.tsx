@@ -111,13 +111,15 @@ function DeletedMailRow({ c, deleted, onDone, onNote }: {
 
 /** Start, ignore or delete one mail that waits for the owner. */
 function WaitingActions({ c, botId, r, onDeleted }: { c: Controller; botId: string; r: BotMailRecord; onDeleted: (d: Deleted) => void }) {
-  const [busy, setBusy] = useState(false);
+  type Decision = "start" | "ignore" | "delete";
+  const [pending, setPending] = useState<Decision>();
+  const busy = pending !== undefined;
   const acting = useRef(false);
   const [note, setNote] = useState("");
-  const act = async (what: "start" | "ignore" | "delete") => {
+  const act = async (what: Decision) => {
     if (acting.current) return;
     acting.current = true;
-    setBusy(true);
+    setPending(what);
     setNote("");
     try {
       if (what === "ignore") await c.declineMail(botId, r.id);
@@ -131,15 +133,16 @@ function WaitingActions({ c, botId, r, onDeleted }: { c: Controller; botId: stri
       }
     } catch (e) {
       setNote(e instanceof Error ? e.message : String(e));
-    } finally { acting.current = false; setBusy(false); }
+    } finally { acting.current = false; setPending(undefined); }
   };
   const what = r.subject ? `“${r.subject}”` : `the mail from ${r.from}`;
+  const progress = pending === "start" ? "Starting…" : pending === "ignore" ? "Ignoring…" : pending === "delete" ? "Deleting…" : "";
   return (
     <span class="ag-mail-acts">
-      <Button size="sm" kind="primary" disabled={busy} onClick={() => void act("start")}>{busy ? "Starting…" : "Start it"}</Button>
-      <Button size="sm" disabled={busy} onClick={() => void act("ignore")}>Ignore</Button>
-      <Button size="sm" kind="ghost" icon="trash" label={`Delete ${what}`} disabled={busy} onClick={() => void act("delete")}>Delete</Button>
-      {note && <span class="muted" role="status">{note}</span>}
+      <Button size="sm" kind="primary" disabled={busy} onClick={() => void act("start")}>{pending === "start" ? progress : "Start it"}</Button>
+      <Button size="sm" disabled={busy} onClick={() => void act("ignore")}>{pending === "ignore" ? progress : "Ignore"}</Button>
+      <Button size="sm" kind="ghost" icon="trash" label={`${pending === "delete" ? "Deleting" : "Delete"} ${what}`} disabled={busy} onClick={() => void act("delete")}>{pending === "delete" ? progress : "Delete"}</Button>
+      <span class={note ? "muted" : "visually-hidden"} role="status">{progress || note}</span>
     </span>
   );
 }
@@ -154,16 +157,23 @@ const TAB_EMPTY: Record<MailTab, string> = { inbox: "No mail yet.", answers: "No
 
 /** The Mail page: each bot's mail, newest first, under the Inbox, Answers or Held tab. */
 export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewBot?: () => void }) {
-  useEffect(() => { void c.loadMail().catch(() => undefined); }, [s.convs.filter((x) => x.bot).length]);
+  const botIds = new Set(s.convs.filter((bot) => bot.bot).map((bot) => bot.id));
+  const rosterKey = JSON.stringify([...botIds].sort());
+  useEffect(() => { void c.loadMail().catch(() => undefined); }, [c, rosterKey]);
   const [tab, setTab] = useState<MailTab>("inbox");
   const [deleted, setDeleted] = useState<Deleted[]>([]);
-  const [undoNote, setUndoNote] = useState("");
+  const [undoNote, setUndoNote] = useState<{ botId: string; text: string }>();
   const mail = s.mail;
-  if (!mail || (mail.loading && !mail.bots.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
-  if (!mail.bots.length) return <div class="ag-scroll"><Empty icon="mail" title="No bots yet" sub="This is where each bot's mail shows. In a team workspace a bot gets a mail address people and other bots can write to." action={onNewBot && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onNewBot}>New bot</Button>} /></div>;
-  const complete = mail.bots.every((b) => b.records !== undefined);
+  if (!mail) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
+  if (!botIds.size) return <div class="ag-scroll"><Empty icon="mail" title="No bots yet" sub="This is where each bot's mail shows. In a team workspace a bot gets a mail address people and other bots can write to." action={onNewBot && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onNewBot}>New bot</Button>} /></div>;
+  // A held roster read can still return after the view switches to a bot with the same name.
+  const bots = mail.bots.filter((bot) => botIds.has(bot.id));
+  const missingBots = bots.length < botIds.size;
+  const complete = !missingBots && bots.every((bot) => bot.records !== undefined);
+  const visibleDeleted = deleted.filter((entry) => botIds.has(entry.botId));
+  const visibleNote = undoNote && botIds.has(undoNote.botId) ? undoNote.text : undefined;
   const items = MAIL_TABS.map((t) => {
-    const count = complete ? mail.bots.reduce((n, b) => n + (b.records?.filter((r) => mailTabsOf(r).includes(t.value)).length ?? 0), 0) : undefined;
+    const count = complete ? bots.reduce((n, b) => n + (b.records?.filter((r) => mailTabsOf(r).includes(t.value)).length ?? 0), 0) : undefined;
     return { value: t.value, label: <>{t.label}<span class="ag-mail-count num" aria-hidden="true">{count ?? "?"}</span><span class="visually-hidden">, {count ?? "count unavailable"}</span></> };
   });
   return (
@@ -174,17 +184,18 @@ export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
           <Button size="sm" icon="refresh" disabled={mail.loading} onClick={() => void c.checkMail().catch(() => undefined)}>{mail.loading ? "Checking…" : "Check now"}</Button>
         </div>
         <div class="ag-mail-tabs"><Tabs label="Bot mail" items={items} value={tab} onChange={setTab} /></div>
-        {(deleted.length > 0 || undoNote) && (
+        {(visibleDeleted.length > 0 || visibleNote) && (
           <div class="ag-mail-undo" role="status">
-            {deleted.map((d) => (
-              <DeletedMailRow key={`${d.botId}:${d.id}`} c={c} deleted={d} onNote={setUndoNote}
+            {visibleDeleted.map((d) => (
+              <DeletedMailRow key={`${d.botId}:${d.id}`} c={c} deleted={d} onNote={(text) => setUndoNote(text ? { botId: d.botId, text } : undefined)}
                 onDone={() => setDeleted((rows) => rows.filter((row) => row !== d))} />
             ))}
-            {undoNote && <span class="muted">{undoNote}</span>}
+            {visibleNote && <span class="muted">{visibleNote}</span>}
           </div>
         )}
         <div role="tabpanel" aria-label={MAIL_TABS.find((t) => t.value === tab)?.label} data-tab={tab}>
-          {mail.bots.map((b) => {
+          {missingBots && <p class="muted" role="status">{mail.loading ? "Checking mail for the current bots…" : "Mail is not yet available for every current bot."}</p>}
+          {bots.map((b) => {
             const waiting = b.records?.filter((r) => r.state === "waiting").length ?? 0;
             const records = b.records?.filter((r) => mailTabsOf(r).includes(tab));
             return (

@@ -731,6 +731,23 @@ pub fn enabled_count(state: &HostState) -> usize {
     load_all(state, "e").map(|all| all.iter().filter(|(_, e)| e.enabled).count()).unwrap_or(0)
 }
 
+/// Remove every schedule of `app_id`, in every workspace, when its data is deleted (uninstall with "delete data"), so a
+/// removed app no longer counts as a routine and a reinstall does not revive its old schedules. Returns how many went.
+pub fn forget_app(state: &HostState, app_id: &str) -> MiniResult<usize> {
+    let keys: Vec<String> = load_all(state, &format!("e{SEP}{app_id}{SEP}"))?
+        .into_iter()
+        .filter(|(_, e)| e.app_id == app_id)
+        .map(|(k, _)| k)
+        .collect();
+    if keys.is_empty() {
+        return Ok(0);
+    }
+    let removed = state.store.kv_delete_many(NAMESPACE, &keys)?;
+    reindex(state)?;
+    crate::background::announce_changed(state, "schedule");
+    Ok(removed)
+}
+
 // ---------------------------------------------------------------- ops
 
 fn str_arg<'a>(args: &'a Value, k: &str) -> Option<&'a str> {

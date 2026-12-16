@@ -81,7 +81,7 @@ export function connectBody(f: ConnectForm) {
 
 /** Label of the main button for a connect form. */
 export const connectLabel = (mode: ConnectForm["mode"], busy = false): string =>
-  busy ? "Connecting..." : mode === "invite" ? "Join and register" : mode === "create" ? "Create account" : mode === "recover" ? "Reset password and sign in" : "Sign in";
+  busy ? "Connecting…" : mode === "invite" ? "Join and register" : mode === "create" ? "Create account" : mode === "recover" ? "Reset password and sign in" : "Sign in";
 
 /** Toast shown after connecting. */
 export const connectDoneText = (mode: ConnectForm["mode"]): string => (mode === "invite" ? "You joined the organisation" : mode === "create" ? "Account created" : "Signed in");

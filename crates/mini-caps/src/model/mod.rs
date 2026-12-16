@@ -42,7 +42,6 @@ use crate::util::*;
 use mini_contract::*;
 use serde_json::{json, Value};
 use std::io::Read;
-use std::sync::OnceLock;
 use std::collections::BTreeMap;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -484,14 +483,15 @@ fn build_config(proxy_from_env: bool) -> ureq::config::Config {
     if proxy_from_env { b } else { b.proxy(None) }.build()
 }
 
-fn pooled_agent_slot(local: bool) -> &'static std::sync::RwLock<ureq::Agent> {
-    static PROXIED_POOL: OnceLock<std::sync::RwLock<ureq::Agent>> = OnceLock::new();
-    static DIRECT_POOL: OnceLock<std::sync::RwLock<ureq::Agent>> = OnceLock::new();
-    if local {
-        DIRECT_POOL.get_or_init(|| std::sync::RwLock::new(build_config(false).new_agent()))
-    } else {
-        PROXIED_POOL.get_or_init(|| std::sync::RwLock::new(build_config(true).new_agent()))
-    }
+/// Idle agents kept per pool: a few calls at once each find a warm TCP+TLS socket.
+const IDLE_AGENTS: usize = 8;
+
+/// The agents no call is using, most recently used last: those that reach local hosts directly
+/// (`local`), or those that go through the environment's proxy.
+fn idle_agents(local: bool) -> std::sync::MutexGuard<'static, Vec<ureq::Agent>> {
+    static PROXIED: std::sync::Mutex<Vec<ureq::Agent>> = std::sync::Mutex::new(Vec::new());
+    static DIRECT: std::sync::Mutex<Vec<ureq::Agent>> = std::sync::Mutex::new(Vec::new());
+    if local { &DIRECT } else { &PROXIED }.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn is_local_url(url: &str) -> bool {
@@ -504,28 +504,27 @@ fn is_local_url(url: &str) -> bool {
 }
 
 /// Closes an in-flight provider call's connection when dropped BEFORE normal completion.
-/// When a call finishes normally, [`Hangup::complete`] marks it done so the warm TCP+TLS socket stays
-/// in the shared `ureq::Agent` pool for the next turn. If the caller cancels or drops mid-flight while
-/// the blocking socket read is silent, `Drop` replaces the shared pool slot with a fresh agent and calls
-/// `shutdown()` on the cancelled agent to unblock that read immediately.
+/// Each call borrows an agent of its own: when it finishes normally, [`Hangup::complete`] marks it done
+/// and `Drop` puts the agent back, so its warm TCP+TLS socket serves the next turn. If the caller cancels
+/// or drops mid-flight while the blocking socket read is silent, `Drop` calls `shutdown()` on the agent
+/// to unblock that read immediately. No two calls in flight share an agent, so giving up on one call
+/// never ends another.
 struct Hangup {
     agent: ureq::Agent,
     local: bool,
-    done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    done: std::sync::atomic::AtomicBool,
 }
 
 impl Hangup {
-    /// The pooled agent to make the call with and the cancellation guard to keep on the caller's side.
+    /// An idle agent (or a new one) to make the call with and the cancellation guard to keep on the caller's side.
     fn for_call(url: &str) -> (ureq::Agent, Self) {
         let local = is_local_url(url);
-        let agent = pooled_agent_slot(local)
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let idle = idle_agents(local).pop();
+        let agent = idle.unwrap_or_else(|| build_config(!local).new_agent());
         let guard = Self {
             agent: agent.clone(),
             local,
-            done: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            done: std::sync::atomic::AtomicBool::new(false),
         };
         (agent, guard)
     }
@@ -537,15 +536,16 @@ impl Hangup {
 
 impl Drop for Hangup {
     fn drop(&mut self) {
-        if self.done.load(std::sync::atomic::Ordering::Acquire) {
+        if !self.done.load(std::sync::atomic::Ordering::Acquire) {
+            // Caller cancelled mid-flight: shut this call's agent down to abort the blocked socket
+            // read. It is not put back, so no later call meets a shut-down agent.
+            self.agent.clone().shutdown();
             return;
         }
-        // Caller cancelled mid-flight: rotate the shared pool slot first so new calls never see a
-        // shutting-down agent, then shut down the cancelled agent to abort the blocked socket read.
-        if let Ok(mut slot) = pooled_agent_slot(self.local).write() {
-            *slot = build_config(!self.local).new_agent();
+        let mut idle = idle_agents(self.local);
+        if idle.len() < IDLE_AGENTS {
+            idle.push(self.agent.clone());
         }
-        self.agent.clone().shutdown();
     }
 }
 

@@ -46,6 +46,8 @@
 .mo-result, .mo-debugger { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .mo-done { display: flex; align-items: center; gap: var(--sp-15); color: var(--ok-ink); }
 .mo-error { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); }
+.mo-debug-head { display: flex; align-items: center; gap: var(--sp-2); }
+.mo-debug-head .mo-error { flex: 1; min-width: 0; }
 .mo-printed, .mo-text { margin: 0; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .mo-value { all: unset; font: 12px var(--mono); color: var(--link); min-height: 28px; display: flex; align-items: center; cursor: default; }
 .mo-value:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -69,8 +71,16 @@
 .mo-pane:focus-visible { outline-offset: -2px; }
 .mo-pane-head { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2) 0 var(--sp-3); }
 .mo-pane-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mo-tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: var(--sp-05); padding: var(--sp-1) var(--sp-2); overflow-x: auto; background: inherit; border-bottom: 1px solid var(--hair); }
-.mo-pane:focus-within .mo-tabs { background: var(--raised); }
+.mo-pane-type { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
+.mo-pane-pinned { display: inline-flex; align-items: center; color: var(--muted); }
+/* The pane's More waits for a pointer or focus on the pane; always there on touch and in forced colours. Opacity, not
+   display/visibility, so it stays in the tab order. */
+.mo-pane-more { display: inline-flex; opacity: 0; }
+.mo-pane:hover .mo-pane-more, .mo-pane:focus-within .mo-pane-more, .mo-pane-more:has([aria-expanded="true"]) { opacity: 1; }
+@media (hover: none), (forced-colors: active) { .mo-pane-more { opacity: 1; } }
+.mo-tabbar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-1) var(--sp-2); background: inherit; border-bottom: 1px solid var(--hair); }
+.mo-pane:focus-within .mo-tabbar { background: var(--raised); }
+.mo-tabs { display: flex; gap: var(--sp-05); min-width: 0; overflow-x: auto; }
 .mo-tabs [role="tab"] { min-height: 28px; padding: 0 var(--sp-25); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); white-space: nowrap; }
 .mo-tabs [role="tab"]:hover { background: var(--hover); }
 .mo-tabs [role="tab"][aria-selected="true"] { background: var(--c-tab-sel-c, var(--sel)); color: var(--ink); font-weight: var(--fw-semibold); }

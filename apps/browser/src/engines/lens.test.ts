@@ -72,7 +72,7 @@ describe("lenses offered", () => {
   it("shows a pack that is not downloaded honestly, with its size, and never as ready", () => {
     const [, c] = lensOptions([builtIn, notDownloaded], "system");
     expect(c.state).toBe("download");
-    expect(c.note).toBe("Not downloaded yet (197 MB). Get it in Engine options.");
+    expect(c.note).toBe("Not downloaded yet (197 MB). Get it in How Mini browses.");
   });
   it("marks a pack that is downloading or cannot start", () => {
     expect(lensOptions([builtIn, { ...chromium, download: { phase: "downloading" } }], "system")[1].state).toBe("busy");

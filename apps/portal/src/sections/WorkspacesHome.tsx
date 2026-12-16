@@ -81,7 +81,9 @@ function mineWorkspaceLabels(rows: readonly WorkspaceRow[]): Map<string, string>
     if (group.length < 2) continue;
     const slugs = group.map(ws => ws.slug?.trim() ?? "");
     if (slugs.some(slug => !slug || ids.has(slug)) || new Set(slugs.map(slug => slug.toLowerCase())).size !== group.length) continue;
-    group.forEach((ws, index) => labels.set(ws.id, `${ws.name} (${slugs[index]})`));
+    group.forEach((ws, index) => {
+      labels.set(ws.id, `${ws.name} (${slugs[index]})`);
+    });
   }
   return labels;
 }
@@ -333,6 +335,7 @@ function MemberWorkspaces() {
   const directoryFailure = res.error && (res.error.status === 0 || res.error.status === 408 ||
     res.error.status === 429 || res.error.status >= 500) &&
     !["unauthenticated", "forbidden", "not_found"].includes(res.error.code);
+  const membershipKnown = !res.loading && !res.error;
   const pendingWithoutDirectory = directoryFailure && res.data === undefined
     ? options.filter(o => o.requested && o.requestId?.trim())
     : [];
@@ -349,14 +352,16 @@ function MemberWorkspaces() {
           </li>)}
         </ul>
       </Section>}
-      <Async res={res} isEmpty={(d) => d.length === 0 && askable.length === 0 && !asks.loading && !asks.error}
+      <Async res={res} isEmpty={(d) => membershipKnown && d.length === 0 && askable.length === 0 && !asks.loading && !asks.error}
         empty={<EmptyState icon="layers" title="No workspaces yet" sub="You are not in a workspace yet. An admin can add you to one." />}>
         {(items) => {
           const { mine, available } = splitWorkspaces(items);
           return (
             <>
               <Section title="Mine">
-                {mine.length ? rows(mine, "Workspaces you are in", mineWorkspaceLabels(mine)) : <Banner tone="info">You are not a member of any workspace yet. Ask a workspace admin to add you.</Banner>}
+                {mine.length ? rows(mine, "Workspaces you are in", mineWorkspaceLabels(mine))
+                  : membershipKnown ? <Banner tone="info">You are not a member of any workspace yet. Ask a workspace admin to add you.</Banner>
+                  : <p role="status">{res.loading ? "Checking which workspaces you belong to…" : "Could not confirm which workspaces you belong to."}</p>}
               </Section>
               {(available.length > 0 || askable.length > 0) && <Section title="Available">
                 {available.length > 0 && rows(available, "Workspaces you can see but are not in")}

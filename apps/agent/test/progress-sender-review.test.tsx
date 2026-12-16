@@ -60,6 +60,36 @@ it("requires a recipient review for a replacement progress snapshot before sendi
   }
 });
 
+it.each(["receipt", "ended"] as const)("names the exact pending progress check: %s", async kind => {
+  const root = document.createElement("div");
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  const receipt = vi.fn(async () => { await held; return "saved-exact-receipt"; });
+  const terminal = vi.fn(async () => { await held; return "expired"; });
+  const send = vi.fn(), confirmed = vi.fn();
+  const c = { canPreviewTaskGraphProgress: () => true, mini: { on: () => () => {} },
+    hasPendingAgentProgressSend: async () => true, checkAgentProgressSend: receipt,
+    checkAgentProgressTerminal: terminal, sendAgentProgress: send } as unknown as Controller;
+  const find = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
+  const button = kind === "receipt" ? "Check sent progress" : "Check if progress share ended";
+  const status = kind === "receipt" ? "Checking the saved progress receipt…" : "Checking whether the progress share ended…";
+  try {
+    await act(() => render(<GraphProgressSenderReview c={c} onReceipt={confirmed} />, root));
+    await vi.waitFor(() => expect(find(button)?.disabled).toBe(false));
+    await act(() => { find(button)?.click(); find(button)?.click(); });
+    expect(root.textContent).toContain(status);
+    expect(find("Check sent progress")?.disabled).toBe(true);
+    expect(find("Check if progress share ended")?.disabled).toBe(true);
+    expect(receipt).toHaveBeenCalledTimes(kind === "receipt" ? 1 : 0);
+    expect(terminal).toHaveBeenCalledTimes(kind === "ended" ? 1 : 0);
+    expect(send).not.toHaveBeenCalled();
+    await act(async () => { finish(); await held; });
+    expect(root.textContent).not.toContain(status);
+    if (kind === "receipt") expect(confirmed).toHaveBeenCalledExactlyOnceWith("saved-exact-receipt");
+    else expect(root.textContent).toContain("Portal confirmed the progress share was expired");
+  } finally { finish(); await act(() => render(null, root)); }
+});
+
 it.each(["initial read", "after checking a receipt", "before changing project"] as const)(
   "can retry an unavailable progress send status %s without sending", async scenario => {
     const root = document.createElement("div");
@@ -186,7 +216,7 @@ function lostReservation(scenario: "own marker" | "other marker" | "changed scop
     set: async () => { throw Error("Unexpected ordinary write"); }, compareExchange: swap };
   const cap = vi.fn(async (name: string, op: string, input: { share: { toUserId: string; status: string; observedAt: number } }) => {
     expect([name, op]).toEqual(["portal.api", "shareAgentProgress"]);
-    return { checkpoint: { ...input.share, id: "agp_" + "a".repeat(32), projectId: reservationScope.project, expiresAt: Date.now() + 60_000 } };
+    return { checkpoint: { ...input.share, id: `agp_${"a".repeat(32)}`, projectId: reservationScope.project, expiresAt: Date.now() + 60_000 } };
   });
   const mini = { cap, context: reservationScope, on: () => () => {} };
   const journal = (active = () => true) => progressSendJournal(mini as unknown as Parameters<typeof progressSendJournal>[0], store,
@@ -208,7 +238,7 @@ it("releases an exact pre-dispatch reservation after the local reply is lost and
   const click = async (label: string) => {
     const el = await vi.waitFor(() => {
       const found = button(label);
-      if (!found || found.disabled) throw Error("Missing or disabled: " + label);
+      if (!found || found.disabled) throw Error(`Missing or disabled: ${label}`);
       return found;
     });
     await act(() => el.click());

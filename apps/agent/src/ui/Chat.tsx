@@ -8,6 +8,7 @@ import { MAIN_BRANCH_ID } from "../core/branch";
 import { folderRivals } from "../core/folder-collision";
 import { UNSAVED_MOVE_NOTE } from "../core/worktree";
 import type { ChatFilter, Controller, UiState } from "./controller";
+import { pageStarters, type PageStarter } from "./composerAdd";
 import { foreignRunWords } from "./uiState";
 import { useChatZoom } from "./Zoom";
 import { botActivity } from "./bot";
@@ -28,11 +29,11 @@ import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
 import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail } from "./TurnRail";
 import { pinChat, useThreadPlace } from "./chatPlace";
-import { CheckpointPicker, CheckpointsControl } from "./Checkpoints";
+import { CheckpointPicker } from "./Checkpoints";
 import { ReplayButton, ReplayUndoToast } from "./Replay";
 import { ReplayBranchPeek } from "./ReplayBranchPeek";
 import { replayLocked } from "./replayModel";
-import { ReplayControl, ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
+import { ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { Rewind } from "./RunReceipt";
 import { AgentsStrip } from "./agents/AgentsStrip";
@@ -223,31 +224,48 @@ function useCompactBar(el: { current: HTMLElement | null }): boolean {
   return compact;
 }
 
-/** One entry of the header's More menu: what a button of the wide bar does, under the same name. */
-export interface BarItem { icon: string; label: string; onPick: () => void; on?: boolean; disabled?: boolean; sep?: boolean }
+/** One entry of the header's More menu, under the name its button had. `extra`: kept behind the menu's own "More…" row. */
+export interface BarItem { icon: string; label: string; onPick: () => void; on?: boolean; disabled?: boolean; sep?: boolean; extra?: boolean }
 
 const MORE_WIDTH = 240;
 
-/** The header's More button at a narrow width: the bar's other buttons as a menu (the kit's Popover), each under its own name. */
-export function HeaderMore({ items, color }: { items: readonly BarItem[]; color?: string | undefined }) {
+/**
+ * The header's More button, at every width: the daily pages and tools as a menu (the kit's Popover), each under its own
+ * name, and the rarer ones behind a "More…" row that shows them in place. `attention`: a quiet dot on the button, and its
+ * tooltip says why.
+ */
+export function HeaderMore({ items, color, attention }: { items: readonly BarItem[]; color?: string | undefined; attention?: string | undefined }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [more, setMore] = useState(false);
+  const daily = items.filter((it) => !it.extra);
+  const extra = items.filter((it) => it.extra);
+  // "More…" swaps itself for the rows it was hiding, so focus moves to the first of them rather than being lost.
+  useEffect(() => {
+    if (!more || !at) return;
+    const rows = document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]');
+    rows[daily.length]?.focus();
+  }, [more]);
   if (!items.length) return null;
+  const close = () => { setAt(null); setMore(false); };
+  const row = (it: BarItem) => [
+    it.sep ? <MenuSep key={`sep-${it.label}`} /> : null,
+    <MenuItem key={it.label} icon={it.icon} check={it.on} disabled={it.disabled} onClick={() => { close(); it.onPick(); }}>{it.label}</MenuItem>,
+  ];
   return (
-    <>
-      <IconButton icon="more" label="More" haspopup="menu" expanded={!!at} color={color}
+    <span class="ag-more-wrap">
+      <IconButton icon="more" label="More" title={attention ? `More (${attention})` : undefined} haspopup="menu" expanded={!!at} color={color}
         onClick={(e) => {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          setAt(at ? null : { x: r.right - MORE_WIDTH, y: r.bottom + 4 });
+          if (at) close(); else setAt({ x: r.right - MORE_WIDTH, y: r.bottom + 4 });
         }} />
+      {attention && <span class="ag-attn-dot ag-more-dot" data-attn="" aria-hidden="true" />}
       {at && (
-        <Popover x={at.x} y={at.y} width={MORE_WIDTH} label="More" onClose={() => setAt(null)}>
-          {items.map((it) => [
-            it.sep ? <MenuSep key={`sep-${it.label}`} /> : null,
-            <MenuItem key={it.label} icon={it.icon} check={it.on} disabled={it.disabled} onClick={() => { setAt(null); it.onPick(); }}>{it.label}</MenuItem>,
-          ])}
+        <Popover x={at.x} y={at.y} width={MORE_WIDTH} label="More" onClose={close}>
+          {daily.map(row)}
+          {extra.length > 0 && (more ? extra.map(row) : <MenuItem key="more…" icon="more" onClick={() => setMore(true)}>More…</MenuItem>)}
         </Popover>
       )}
-    </>
+    </span>
   );
 }
 
@@ -335,7 +353,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
   const choices = s.contexts ?? [];
   return createPortal(
     <>
-      <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 34 }} />
+      <div aria-hidden="true" onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 34 }} />
       <div ref={ref} role="menu" aria-label={`Actions for ${cv.title}`} class="rowmenu">
         {kind === "menu" && (
           <>
@@ -624,7 +642,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
             </>}
           </div>
         ) : missingProject ? (
-          <div class="muted" role="status" style={{ fontSize: 12.5, padding: "var(--sp-15) var(--sp-35)" }}>No chats from the selected project are in this list.</div>
+          <div class="muted" role="status" style={{ fontSize: 12.5 /* style-ok: no exact token for 12.5px */, padding: "var(--sp-15) var(--sp-35)" }}>No chats from the selected project are in this list.</div>
         ) : composing ? null : query ? (
           search?.failed ? (
             <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-1)", padding: "var(--sp-15) var(--sp-35)" }}>
@@ -668,19 +686,39 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   );
 }
 
-/** The prompts offered under the hero card, for what the installed apps let the agent do. One ending in a space is for the person to finish. */
-function heroStarters(s: UiState): HeroStarter[] {
+/**
+ * The prompts offered under the hero card, for what the installed apps let the agent do. One ending in a space is for the
+ * person to finish. Starters for the page being viewed (`page`) come first and take the place of the general "Sum up this
+ * web page".
+ */
+function heroStarters(s: UiState, page: readonly PageStarter[] = []): HeroStarter[] {
   const ids = [...new Set(s.actions.map((a) => a.id.replace(/\.v\d+$/, "")))];
   const has = (re: RegExp) => ids.some((id) => re.test(id));
-  const out: HeroStarter[] = [];
+  const out: HeroStarter[] = [...page];
   if (has(/^notes\.(list|search)$/)) out.push({ slug: "summarize-notes", label: "Sum up my notes", prompt: "Summarize what's in my notes" });
   if (has(/^notes\.create$/)) out.push({ slug: "quick-note", label: "Make a note", prompt: "Make a note: " });
-  if (has(/^browser\./)) out.push({ slug: "summarize-page", label: "Sum up this web page", prompt: "Summarize the page I'm viewing in Browser" });
+  if (has(/^browser\./) && !page.length) out.push({ slug: "summarize-page", label: "Sum up this web page", prompt: "Summarize the page I'm viewing in Browser" });
   if (has(/^terminal\./)) out.push({ slug: "explain-error", label: "Explain the last error", prompt: "Explain the last terminal error and suggest a fix" });
   if (has(/(^|\.)tasks?\./)) out.push({ slug: "triage-tasks", label: "Sort my tasks", prompt: "Review open tasks and suggest priorities" });
   out.push({ slug: "workspace-brief", label: "What's going on here?", prompt: "Give me a brief of this workspace and open apps" });
   out.push({ slug: "draft-plan", label: "Make a plan", prompt: "Draft a step-by-step plan for " });
   return out;
+}
+
+/**
+ * Starters for the page the person is viewing, asked for each time the hero card shows: the same read-only tab list the "@"
+ * menu uses, with nothing read from any page. They appear late when the list is slow; a failed or empty list leaves none.
+ */
+function usePageStarters(c: Controller, show: boolean): PageStarter[] {
+  const [found, setFound] = useState<PageStarter[]>([]);
+  useEffect(() => {
+    // Hidden: forget the last page, so a later hero never shows a page that has since changed.
+    if (!show || typeof c.openTabs !== "function") { setFound((f) => (f.length ? [] : f)); return; }
+    let stale = false;
+    c.openTabs().then((tabs) => { if (!stale) setFound(pageStarters(tabs)); }, () => { if (!stale) setFound([]); });
+    return () => { stale = true; };
+  }, [c, show]);
+  return show ? found : [];
 }
 
 /** What the hero card of a new chat says under the agent's name: how many apps it can work through. */
@@ -819,9 +857,10 @@ export function Chat({ c }: { c: Controller }) {
   const earlierAnchor = useRef<{ h: number; top: number } | null>(null);
   const loadEarlier = useCallback(() => {
     if (!s.conv) return;
+    const convId = s.conv.id;
     const el = scroll.current;
     if (el) earlierAnchor.current = { h: el.scrollHeight, top: el.scrollTop };
-    setEarlier((prev) => ({ id: s.conv!.id, n: (prev.id === s.conv!.id ? prev.n : 0) + THREAD_WINDOW }));
+    setEarlier((prev) => ({ id: convId, n: (prev.id === convId ? prev.n : 0) + THREAD_WINDOW }));
   }, [s.conv, scroll]);
   useLayoutEffect(() => {
     const a = earlierAnchor.current;
@@ -854,6 +893,7 @@ export function Chat({ c }: { c: Controller }) {
   // A new chat is the hero: the full backdrop with the composer card in the middle of it. A thread keeps the forest as a
   // frame around the conversation, its text on smoked-glass cushions (`.ag-art-thread` in agent.css).
   const hero = page === "chat" && s.ready && !conv && !noModels;
+  const heroPage = usePageStarters(c, hero);
   const title = page === "tasks" ? "Tasks" : page === "mail" ? "Mail" : conv?.title || "New chat";
   useEffect(() => {
     // The shell's top band shows this next to the app's name, for every view and not only a chat that was just opened.
@@ -904,26 +944,28 @@ export function Chat({ c }: { c: Controller }) {
   });
   const laterIdx = scrubbing?.laterFrom && conv ? conv.items.findIndex((x) => x.id === scrubbing.laterFrom) : -1;
   const later = (i: number) => replayLaterProps(laterIdx >= 0 && i >= laterIdx);
-  // A narrow column (a phone, a third-width pane): the header keeps the list toggle, the run's state, Stop, Following, More
-  // and New chat on one row, and the other buttons go under More, each under its own name. It never wraps over the thread.
+  // The header keeps the list toggle, the run's state, Stop, Following, the palette, the Inspector, More and New chat on one
+  // row at every width; the pages and the other tools are rows of More, each under its own name, the rarer ones behind
+  // its "More…". A narrow column (a phone, a third-width pane) only crops the title and squares Stop: it never wraps.
   const mainRef = useRef<HTMLElement>(null);
   const compact = useCompactBar(mainRef);
   const togglePage = (p: "tasks" | "playbooks" | "bots" | "mail" | "work") => setPage(page === p ? "chat" : p);
-  const moreItems: BarItem[] = compact ? [
+  // The chat list has its own Tasks button (with the count); while it is closed, Tasks is a row of More, and More carries the count.
+  const runningChats = Object.values(s.sessions).filter((x) => x.running).length;
+  const moreAttention = !listOpen && runningChats > 1 ? `${runningChats} tasks running` : undefined;
+  const moreItems: BarItem[] = [
     ...(!listOpen ? [{ icon: "list", label: "Tasks", on: page === "tasks", onPick: () => togglePage("tasks") }] : []),
     { icon: "book", label: "Playbooks", on: page === "playbooks", onPick: () => togglePage("playbooks") },
     { icon: "agent", label: "Bots", on: page === "bots", onPick: () => togglePage("bots") },
-    { icon: "mail", label: "Bot mail", on: page === "mail", onPick: () => togglePage("mail") },
-    { icon: "kanban", label: "Bot work", on: page === "work", onPick: () => togglePage("work") },
-    ...(v2 ? [{ icon: "search", label: "Command palette", sep: true, on: !!s.paletteOpen, onPick: () => c.togglePalette() }] : []),
-    ...(page === "chat" && conv ? [{ icon: "beside", label: "Side question", on: asideOpen, onPick: () => { setLookOpen(false); setAsideOpen((v) => !v); } }] : []),
-    { icon: "gear", label: "Appearance", on: lookOpen, onPick: () => setLookOpen((v) => !v) },
-    ...(page === "chat" && conv && checkpoints ? [{ icon: "flag", label: s.checkpointsOpen ? "Hide checkpoints" : "Checkpoints: rewind to a turn, or add a checkpoint", on: !!s.checkpointsOpen, onPick: () => c.toggleCheckpoints() }] : []),
-    ...(replay !== undefined && page === "chat" && conv ? [{ icon: "history", label: "Replay", on: !!scrubbing, disabled: replay, onPick: () => setScrub(scrubbing ? null : { convId: conv.id }) }] : []),
-    ...(currentRun ? [{ icon: "history", label: "Open run inspector", onPick: () => openRun(c, currentRun.id) }] : []),
-    ...(v2 ? [{ icon: "info", label: "Inspector", on: !!s.inspectorOpen, onPick: () => c.toggleInspector() }] : []),
     { icon: "note", label: "Memory", on: s.memory.open, onPick: () => void c.openMemory() },
-  ] : [];
+    ...(page === "chat" && conv ? [{ icon: "beside", label: "Side question", on: asideOpen, onPick: () => { setLookOpen(false); setAsideOpen((v) => !v); } }] : []),
+    ...(replay !== undefined && page === "chat" && conv ? [{ icon: "history", label: "Replay", on: !!scrubbing, disabled: replay, onPick: () => setScrub(scrubbing ? null : { convId: conv.id }) }] : []),
+    { icon: "mail", label: "Bot mail", on: page === "mail", extra: true, onPick: () => togglePage("mail") },
+    { icon: "kanban", label: "Bot work", on: page === "work", extra: true, onPick: () => togglePage("work") },
+    ...(page === "chat" && conv && checkpoints ? [{ icon: "flag", label: "Checkpoints", on: !!s.checkpointsOpen, extra: true, onPick: () => c.toggleCheckpoints() }] : []),
+    ...(currentRun ? [{ icon: "history", label: "Open run inspector", extra: true, onPick: () => openRun(c, currentRun.id) }] : []),
+    { icon: "gear", label: "Appearance", on: lookOpen, extra: true, onPick: () => setLookOpen((v) => !v) },
+  ];
 
   return (
     <div class={`ag-shell ag-workspace${drawer ? " list-drawer" : ""}`}>
@@ -970,13 +1012,6 @@ export function Chat({ c }: { c: Controller }) {
               <span class="ag-follow-word">{s.followRemote !== false ? "Following" : "Follow"}</span>
             </Button>
           )}
-          {!compact && <>
-            {!listOpen && <IconButton icon="list" label="Tasks" active={page === "tasks"} pressed={page === "tasks"} color={onArt} onClick={() => setPage(page === "tasks" ? "chat" : "tasks")} />}
-            <IconButton icon="book" label="Playbooks" active={page === "playbooks"} pressed={page === "playbooks"} color={onArt} onClick={() => setPage(page === "playbooks" ? "chat" : "playbooks")} />
-            <IconButton icon="agent" label="Bots" active={page === "bots"} pressed={page === "bots"} color={onArt} onClick={() => setPage(page === "bots" ? "chat" : "bots")} />
-            <IconButton icon="mail" label="Bot mail" active={page === "mail"} pressed={page === "mail"} color={onArt} onClick={() => setPage(page === "mail" ? "chat" : "mail")} />
-            <IconButton icon="kanban" label="Bot work" active={page === "work"} pressed={page === "work"} color={onArt} onClick={() => setPage(page === "work" ? "chat" : "work")} />
-          </>}
           {/* Narrow, Stop is a square button like the rest (its name is still "Stop"), so the bar holds one row. */}
           {page === "chat" && s.session.running && (compact
             ? <IconButton icon="stop" label="Stop" color={onArt} onClick={() => c.stop()} />
@@ -989,17 +1024,9 @@ export function Chat({ c }: { c: Controller }) {
                 {s.foreignStop === foreign.runId ? "Stopping…" : "Stop"}
               </Button>
             ))}
-          {!compact && <>
-            {v2 && <IconButton icon="search" label="Command palette" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
-            {page === "chat" && conv && <IconButton icon="beside" label="Side question" haspopup="dialog" expanded={asideOpen} color={onArt} onClick={() => { setLookOpen(false); setAsideOpen((v) => !v); }} />}
-            <IconButton icon="gear" label="Appearance" haspopup="dialog" expanded={lookOpen} color={onArt} onClick={() => setLookOpen((v) => !v)} />
-            {page === "chat" && conv && checkpoints && <CheckpointsControl open={!!s.checkpointsOpen} color={onArt} onToggle={() => c.toggleCheckpoints()} />}
-            {replay !== undefined && page === "chat" && conv && <ReplayControl open={!!scrubbing} locked={replay} onToggle={() => setScrub(scrubbing ? null : { convId: conv.id })} />}
-            {currentRun && <IconButton icon="history" label="Open run inspector" onClick={() => openRun(c, currentRun.id)} />}
-            {v2 && <IconButton icon="info" label="Inspector" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
-            <IconButton icon="note" label="Memory" color={onArt} onClick={() => void c.openMemory()} active={s.memory.open} pressed={s.memory.open} />
-          </>}
-          {compact && <HeaderMore items={moreItems} color={onArt} />}
+          {v2 && <IconButton icon="search" label="Command palette" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
+          {v2 && <IconButton icon="info" label="Inspector" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
+          <HeaderMore items={moreItems} color={onArt} attention={moreAttention} />
           {!hero && <IconButton icon="edit" label="New chat" onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>
         {page === "tasks" ? <LazyTasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <LazyPlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <LazyMailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <LazyWorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
@@ -1075,7 +1102,7 @@ export function Chat({ c }: { c: Controller }) {
         {s.customsLab && page === "chat" && !conv && s.customsArrival && <CustomsArrivalLine arrival={s.customsArrival} />}
         {page === "chat" && conv && c.mini.git && <FolderCollisionNote conv={conv} s={s} onWorktree={() => setWorktreeOpen(true)} onMove={() => void c.moveToWorktree()} />}
         {page === "chat" && conv && <AgentsStrip c={c} s={s} run={carryingRun} />}
-        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
+        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s, heroPage), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
         {(replay !== undefined || checkpoints) && page === "chat" && <ReplayUndoToast c={c} s={s} lab={replay !== undefined} />}

@@ -179,8 +179,11 @@ export function setMode(l: ShellLayout, mode: Mode): Change {
   return { layout: packSlots(base, slots, mode), id: null, closed: drop };
 }
 
-/** Move a view to another slot / column. Whatever is in the target is swapped into the source's place. */
-export function moveView(l: ShellLayout, id: string, to: MoveTarget): ShellLayout {
+/**
+ * Move a view to another slot / column. Whatever is in the target is swapped into the source's place.
+ * When `holds` is given and the displaced view cannot be shown in the source's slot, nothing moves.
+ */
+export function moveView(l: ShellLayout, id: string, to: MoveTarget, holds?: (item: ViewItem, slot: ItemSlot) => boolean): ShellLayout {
   const src = findItem(l, id);
   if (!src) return l;
   const cols = columns(l);
@@ -201,6 +204,7 @@ export function moveView(l: ShellLayout, id: string, to: MoveTarget): ShellLayou
     const next = [...slots];
     next[j] = moved;
     if (occupant) {
+      if (holds && !holds(occupant, src.slot)) return l;
       // src takes occupant's column; occupant takes src's old slot.
       const back: ViewItem = stripCol({ ...occupant, slot: src.slot, size: src.slot === "dock" ? src.size ?? DEFAULT_DOCK : undefined });
       const base = { ...l, items: l.items.map((i) => (i === src ? back : i)).filter((i) => i !== occupant) };
@@ -213,6 +217,7 @@ export function moveView(l: ShellLayout, id: string, to: MoveTarget): ShellLayou
   // Target is dock or sidebar panel.
   if (src.slot === to.slot) return l;
   const occupant = l.items.find((i) => i.slot === to.slot);
+  if (occupant && holds && !holds(occupant, src.slot)) return l;
   const moved: ViewItem = stripCol({ ...src, slot: to.slot, size: to.slot === "dock" ? (occupant?.size ?? DEFAULT_DOCK) : undefined });
   if (!occupant) return { ...l, items: l.items.map((i) => (i === src ? moved : i)) };
   const back: ViewItem = { ...occupant, ...(src.slot === "pane" && src.col !== undefined ? { col: src.col } : {}), slot: src.slot, size: src.slot === "dock" ? src.size ?? DEFAULT_DOCK : undefined };
@@ -282,21 +287,36 @@ export function shownColumn(slots: readonly (ViewItem | null)[], focusId: string
  * least MIN_PANE); the last takes what is left, so the fraction lands in one pane and every edge, seam and grip sits on a
  * whole pixel (fr tracks put them on fractions, which blur at 1x). Null before the stage is measured or for one column.
  */
-export function pixelTracks(colW: readonly number[], stageW: number, min = MIN_PANE, gap = PANE_GAP): string | null {
+export function pixelTracks(colW: readonly number[], stageW: number, min = MIN_PANE, gap = PANE_GAP, sideW: number | null = null): string | null {
   const n = colW.length;
   if (n < 2 || stageW <= 0) return null;
   const avail = Math.floor(stageW) - (n - 1) * gap;
-  const sum = colW.reduce((a, b) => a + b, 0) || n;
+  const side = sideW === null ? 0 : sideColumnWidth(sideW, avail, n, min);
+  // With a side column (the Agent panel on the plane) the others share what it leaves; it keeps its own width.
+  const flex = side ? n - 1 : n;
+  const share = avail - side;
+  const sum = colW.slice(0, flex).reduce((a, b) => a + b, 0) || flex;
   const out: string[] = [];
   let used = 0;
-  for (let i = 0; i < n - 1; i++) {
-    const room = avail - used - (n - 1 - i) * min; // what this column may take and still leave the rest their minimum
-    const px = Math.max(Math.min(min, room), Math.min(room, Math.round((colW[i]! / sum) * avail)));
+  for (let i = 0; i < flex - 1; i++) {
+    const room = share - used - (flex - 1 - i) * min; // what this column may take and still leave the rest their minimum
+    const px = Math.max(Math.min(min, room), Math.min(room, Math.round((colW[i]! / sum) * share)));
     used += px;
     out.push(`${px}px`);
   }
-  out.push(`minmax(${Math.max(0, Math.min(min, avail - used))}px, 1fr)`);
+  out.push(`minmax(${Math.max(0, Math.min(min, share - used))}px, 1fr)`);
+  if (side) out.push(`${side}px`);
   return out.join(` ${gap}px `);
+}
+
+/**
+ * The Agent panel as the rightmost column on the plane is a side column, like the sidebar on the left: a narrow width of its
+ * own (`SIDE_COLUMN_W` until the person drags the grip, which stores pixels), never a share of the stage that grows with the
+ * window. It keeps at least MIN_PANE and leaves every other column its minimum.
+ */
+export const SIDE_COLUMN_W = 360;
+export function sideColumnWidth(width: number, avail: number, n: number, min = MIN_PANE): number {
+  return Math.max(min, Math.min(Math.round(width), avail - (n - 1) * min));
 }
 
 export function maxPanesFor(width: number): Mode {
@@ -428,7 +448,7 @@ const withColumns = (l: ShellLayout, cols: ViewItem[], mode: Mode = l.mode): She
  * Reorder: put `id` at column `index`, shifting the others. From the dock or the sidebar panel it becomes a column
  * when one is free (fewer columns than `maxCols`), else it swaps with the nearest column.
  */
-export function insertView(l: ShellLayout, id: string, index: number, maxCols: Mode): ShellLayout {
+export function insertView(l: ShellLayout, id: string, index: number, maxCols: Mode, holds?: (item: ViewItem, slot: ItemSlot) => boolean): ShellLayout {
   const src = findItem(l, id);
   if (!src || !Number.isFinite(index)) return l;
   const cols = columns(l);
@@ -440,7 +460,7 @@ export function insertView(l: ShellLayout, id: string, index: number, maxCols: M
     order.splice(at, 0, src);
     return withColumns(l, order);
   }
-  if (cols.length >= Math.min(3, maxCols)) return moveView(l, id, { slot: "pane", index: Math.max(0, Math.min(cols.length - 1, index)) });
+  if (cols.length >= Math.min(3, maxCols)) return moveView(l, id, { slot: "pane", index: Math.max(0, Math.min(cols.length - 1, index)) }, holds);
   const set = cols.some((c) => typeof c.size === "number" && c.size > 0);
   const moved: ViewItem = stripCol({ ...src, slot: "pane", size: set ? average(weights(cols)) : undefined });
   const order = [...cols];

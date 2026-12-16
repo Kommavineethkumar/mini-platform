@@ -140,16 +140,16 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
   const unconfirmed = useRef(new WeakSet<NonNullable<UiState["contextReview"]>>());
   const [, repaint] = useState(0);
   const [sending, setSending] = useState<UiState["contextReview"]>();
-  const retrying = useRef<UiState["contextReview"]>();
+  const refreshing = useRef<UiState["contextReview"]>();
   const [checking, setChecking] = useState<UiState["contextReview"]>();
   if (!r) return null;
-  const retry = async () => {
-    if (retrying.current === r) return;
-    retrying.current = r;
+  const refresh = async () => {
+    if (refreshing.current === r) return;
+    refreshing.current = r;
     setChecking(r);
     try { await c.refreshReview(r); }
     finally {
-      if (retrying.current === r) { retrying.current = undefined; setChecking(undefined); }
+      if (refreshing.current === r) { refreshing.current = undefined; setChecking(undefined); }
     }
   };
   const launching = sending === r;
@@ -198,22 +198,45 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
           </ul>
         </div>
       )}
-      {checking === r && <p role="status">Checking saved context…</p>}
+      {checking === r && <p role="status">{r.savedCheckFailed ? "Checking saved context…" : "Rebuilding this context review…"}</p>}
       {launching && <p role="status">Sending this reviewed run…</p>}
       {uncertain && <p role="alert">Mini could not confirm whether this run started. Please check the chat before trying again.</p>}
       <footer style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)", flexWrap: "wrap" }}>
         <Button size="sm" kind="primary" disabled={!!r.error || stale || launching || uncertain} title={stale ? "Things changed since the review. Review again first." : undefined} onClick={() => void launch()}>Launch</Button>
         {r.savedCheckFailed
-          ? <Button size="sm" disabled={checking === r} onClick={() => void retry()}>Retry saved context check</Button>
-          : stale && <Button size="sm" disabled={launching || uncertain} onClick={() => void c.refreshReview(r)}>Review again</Button>}
-        <Button size="sm" kind="ghost" onClick={() => void c.discardReview(r)}>Cancel review</Button>
+          ? <Button size="sm" disabled={checking === r} onClick={() => void refresh()}>Retry saved context check</Button>
+          : stale && <Button size="sm" disabled={checking === r || launching || uncertain} onClick={() => void refresh()}>Review again</Button>}
+        <Button size="sm" kind="ghost" disabled={launching} title={launching ? "Wait for Mini to confirm whether the run started." : undefined}
+          onClick={() => { if (pending.current !== r) void c.discardReview(r); }}>Cancel review</Button>
       </footer>
     </section>
   );
 }
 
+type BlockedReviewProps = { c: Controller; run: Parameters<Controller["reviewRunAgain"]>[0] };
+
+function BlockedReviewAgain({ c, run }: BlockedReviewProps) {
+  const checking = useRef(false);
+  const [pending, setPending] = useState(false);
+  async function review() {
+    if (checking.current) return;
+    checking.current = true;
+    setPending(true);
+    try {
+      await c.reviewRunAgain(run);
+    } finally {
+      checking.current = false;
+      setPending(false);
+    }
+  }
+  return <>
+    <Button size="sm" disabled={pending} onClick={() => void review()}>Review again</Button>
+    {pending && <p>Rebuilding this context review…</p>}
+  </>;
+}
+
 /** What a reviewed run actually received, from its consumed record. */
-export function ConsumedContextView({ c, run, consumed }: { c: Controller; run: Parameters<Controller["reviewRunAgain"]>[0]; consumed?: ConsumedContext }) {
+export function ConsumedContextView({ c, run, consumed }: BlockedReviewProps & { consumed?: ConsumedContext }) {
   if (!consumed) return <p class="muted">This run was not reviewed, so no record of its context was kept.</p>;
   const blocked = consumed.blocked;
   const sent = blocked ? undefined : sentTokens(consumed);
@@ -226,7 +249,7 @@ export function ConsumedContextView({ c, run, consumed }: { c: Controller; run: 
           <ul style={{ margin: "var(--sp-1) 0", paddingLeft: 18 }}>
             {blocked.problems.map((p) => <li key={p.id}>{p.label ?? p.id}: {PROBLEM_LABEL[p.reason]}</li>)}
           </ul>
-          <Button size="sm" onClick={() => void c.reviewRunAgain(run)}>Review again</Button>
+          <BlockedReviewAgain key={JSON.stringify([run.conversationId, run.id])} c={c} run={run} />
         </div>
       ) : <>
         <h4 style={{ margin: "var(--sp-15) 0 var(--sp-05)" }}>Sent ({consumed.sent.length}){consumed.sent.length > 0 && sent !== undefined ? <span class="muted" title={TOKEN_NOTE}> · {tokenText(sent)}</span> : null}</h4>

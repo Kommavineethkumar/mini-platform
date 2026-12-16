@@ -7,7 +7,7 @@ import { signal } from "@preact/signals";
 import type { Tab } from "../core/types";
 import type { LensView } from "../lens";
 
-vi.mock("../state", () => ({ tabs: signal({ tabs: [], groups: [] }), history: signal([]), bookmarks: signal({ items: [], folders: [] }), settings: signal({ searchEngine: "web" }) }));
+vi.mock("../state", () => ({ tabs: signal({ tabs: [], groups: [] }), history: signal([]), bookmarks: signal({ items: [], folders: [] }), settings: signal({ searchEngine: "web" }), searchChoice: signal("web") }));
 vi.mock("../tabActions", () => ({ useOcclusion: vi.fn() }));
 vi.mock("./common", () => ({ SiteTile: () => null }));
 vi.mock("./AskMarks", () => ({ TaskMarks: () => null }));

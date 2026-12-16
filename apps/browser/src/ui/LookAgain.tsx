@@ -136,12 +136,16 @@ function problemText(m: PageMarks): string {
     : m.total === 1 ? "That change isn’t on the page any more." : "These changes aren’t on the page any more.";
 }
 
+function ownsMarksFocus(tabId: string, from: Element | null) {
+  const active = document.activeElement;
+  return tabs.peek().activeId === tabId && (active === from || (active === document.body && !from?.isConnected));
+}
+
 /** Mark the changes, then put focus on the controls (or back on the button when nothing could be marked). */
 function startMarks(tabId: string, where: "panel" | "chip") {
   const from = document.activeElement;
   setTimeout(() => {
-    const active = document.activeElement;
-    if (tabs.peek().activeId !== tabId || (active !== from && (active !== document.body || from?.isConnected))) return;
+    if (!ownsMarksFocus(tabId, from)) return;
     const next = document.querySelector<HTMLElement>(`${where === "panel" ? ".la-panel" : ".la-chip-wrap"} .la-steps button[aria-label="Next change"]`);
     (next ?? showOf(where))?.focus();
   }, 0);
@@ -155,8 +159,12 @@ function startMarks(tabId: string, where: "panel" | "chip") {
 
 /** Take the marks off, and put focus somewhere that is still there. */
 function endMarks(tabId: string, where: "panel" | "chip") {
+  const from = document.activeElement;
   void clearMarks(tabId);
-  setTimeout(() => (where === "panel" ? (showOf("panel") ?? document.querySelector<HTMLElement>(".la-panel")) : chipOf())?.focus(), 0);
+  setTimeout(() => {
+    if (!ownsMarksFocus(tabId, from)) return;
+    (where === "panel" ? (showOf("panel") ?? document.querySelector<HTMLElement>(".la-panel")) : chipOf())?.focus();
+  }, 0);
 }
 
 /** The removed paragraph that is the current stop (core/lookAgainGaps.ts), if one is. */
@@ -421,7 +429,17 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   const more = note.entries.length - shown.length;
   const ids = changeIds(note.entries);
   const unseen = note.seen ? 0 : note.unseen ?? note.entries.length;
-  const allSeen = () => { acknowledgeChanges(tab.id); setTimeout(() => ref.current?.focus(), 0); };
+  const allSeen = () => {
+    const state = tabs.peek();
+    if (state.activeId !== tab.id || changePanel.peek() !== tab.id) return;
+    const currentTab = state.tabs.find(t => t.id === tab.id);
+    if (!currentTab || currentTab.private || currentTab.agent || (currentTab.profile ?? "") !== (note.profile ?? "")) return;
+    const latest = noteFor(currentTab);
+    // A newer diff can arrive before Preact replaces the button. Seen-row updates preserve the same entries.
+    if (!latest || latest.seen || latest.at !== note.at || latest.url !== note.url || latest.entries !== note.entries) return;
+    acknowledgeChanges(tab.id);
+    setTimeout(() => ref.current?.focus(), 0);
+  };
   return (
     <section ref={ref} class="la-panel" role="region" aria-label={`Changes since ${sinceWord(note.since, t)}`} tabIndex={-1} data-mini-region="look-again" data-mini-region-label="Changes since you last looked"
       onScroll={lookOnScroll}

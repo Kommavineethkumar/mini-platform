@@ -3,15 +3,16 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { NameDialog } from "./sections/dialogs";
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
 const root = document.createElement("div");
 document.body.append(root);
 afterEach(() => render(null, root));
 
-const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+const button = (label: string) => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label), `button ${label}`);
 async function mount(onSubmit: (value: { name:string; slug:string }) => Promise<boolean>, onClose = vi.fn()) {
   await act(() => render(h(NameDialog, { title:"New workspace", confirmLabel:"Create workspace", onSubmit, onClose }), root));
-  const name = root.querySelector<HTMLInputElement>("input")!;
+  const name = must(root.querySelector<HTMLInputElement>("input"), "name input");
   await act(() => { name.value = "Design team"; name.dispatchEvent(new Event("input", { bubbles:true })); });
   return { name, onClose };
 }
@@ -34,6 +35,30 @@ it("keeps the exact workspace name pending and dispatches only once", async () =
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+it.each(["Cancel", "Escape"] as const)("retires a workspace name review immediately on %s", async action => {
+  const submit = vi.fn(async () => true);
+  const { name, onClose } = await mount(submit);
+  name.focus();
+  const create = button("Create workspace");
+  await act(() => {
+    if (action === "Cancel") button("Cancel").click();
+    else name.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true }));
+    create.click();
+    name.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true }));
+  });
+  expect(submit, "Canceled name dialog must ignore the old Create controls").not.toHaveBeenCalled();
+  expect(onClose).toHaveBeenCalledTimes(1);
+  await act(() => render(null, root));
+  const fresh = await mount(submit);
+  await act(() => {
+    fresh.name.value = "Research team";
+    fresh.name.dispatchEvent(new Event("input", { bubbles:true }));
+    button("Create workspace").click();
+  });
+  expect(submit).toHaveBeenCalledExactlyOnceWith({ name: "Research team", slug: "research-team" });
+  await vi.waitFor(() => expect(fresh.onClose).toHaveBeenCalledTimes(1));
+});
+
 it("keeps the reviewed name when the submit result is unconfirmed", async () => {
   const submit = vi.fn(async () => { throw new Error("Missing reply"); });
   const { name, onClose } = await mount(submit);
@@ -46,7 +71,7 @@ it("keeps the reviewed name when the submit result is unconfirmed", async () => 
 });
 
 it.skipIf(!process.env.MINI_P196_URL)("creates one workspace on the disposable Portal", async () => {
-  const base = new URL(process.env.MINI_P196_URL!);
+  const base = new URL(must(process.env.MINI_P196_URL, "MINI_P196_URL"));
   expect(base.origin).toBe(`http://127.0.0.1:${base.port}`);
   expect(base.pathname).toBe("/portal/v1");
   const { MINI_P196_ADMIN:admin, MINI_P196_ORG:org } = process.env;
@@ -87,7 +112,7 @@ it("uses the latest workspace name and short name before repaint", async () => {
 it.each(["name", "slug"] as const)("waits for the finished workspace %s before creating it", async field => {
   const submit = vi.fn(async () => false);
   const { name } = await mount(submit);
-  const slug = root.querySelectorAll<HTMLInputElement>("input")[1]!;
+  const slug = must(root.querySelectorAll<HTMLInputElement>("input")[1], "slug input");
   const input = field === "name" ? name : slug;
   const save = button("Create workspace");
   await act(() => {

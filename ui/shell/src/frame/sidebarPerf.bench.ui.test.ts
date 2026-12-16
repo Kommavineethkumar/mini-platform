@@ -24,6 +24,8 @@ import { bottomRadius, bottomRadiusFromCss, predictPageBounds, sameRect, toWindo
 import { mountedFrames, parked } from "../state/frames";
 import type { ViewItem } from "../state/layout";
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
+
 const makeApp = (id: string, name: string): ShellApp => ({
   id,
   version: "1.0.0",
@@ -156,7 +158,7 @@ describe("sidebar toggle & collapse performance benchmark", () => {
     const setPropSpy = vi.spyOn(document.documentElement.style, "setProperty");
     setPropSpy.mockClear();
 
-    const topband = root.querySelector<HTMLElement>(".topband")!;
+    const topband = must(root.querySelector<HTMLElement>(".topband"));
     const free = topband.querySelector<HTMLElement>(".grow");
     const right = topband.querySelector<HTMLElement>(".tb-right");
     expect(topband).toBeTruthy();
@@ -201,8 +203,8 @@ describe("sidebar toggle & collapse performance benchmark", () => {
     // Ensure frames are mounted
     expect(mountedFrames.value.size).toBeGreaterThanOrEqual(2);
 
-    const layerEl = root.querySelector<HTMLElement>(".frame-layer")!;
-    const mainEl = root.querySelector<HTMLElement>(".main")!;
+    const layerEl = must(root.querySelector<HTMLElement>(".frame-layer"));
+    const mainEl = must(root.querySelector<HTMLElement>(".main"));
     const slotEls = [...root.querySelectorAll<HTMLElement>(".fl-slot")];
     layerEl.getBoundingClientRect = () => new DOMRect(0, 0, 1440, 900);
 
@@ -216,8 +218,8 @@ describe("sidebar toggle & collapse performance benchmark", () => {
 
     // Warm up 1 placement so caches populate
     mainEl.getBoundingClientRect = () => { rectReads++; return new DOMRect(252, 48, 1185, 849); };
-    slotEls[0]!.getBoundingClientRect = () => { rectReads++; return new DOMRect(252, 78, 592, 819); };
-    slotEls[1]!.getBoundingClientRect = () => { rectReads++; return new DOMRect(845, 78, 592, 819); };
+    must(slotEls[0]).getBoundingClientRect = () => { rectReads++; return new DOMRect(252, 78, 592, 819); };
+    must(slotEls[1]).getBoundingClientRect = () => { rectReads++; return new DOMRect(845, 78, 592, 819); };
     syncFrameLayerNow();
 
     rectReads = 0;
@@ -229,8 +231,8 @@ describe("sidebar toggle & collapse performance benchmark", () => {
       const stageW = 1437 - left;
       const halfW = stageW / 2;
       mainEl.getBoundingClientRect = () => { rectReads++; return new DOMRect(left, 48, stageW, 849); };
-      slotEls[0]!.getBoundingClientRect = () => { rectReads++; return new DOMRect(left, 78, halfW - 1, 819); };
-      slotEls[1]!.getBoundingClientRect = () => { rectReads++; return new DOMRect(left + halfW, 78, halfW, 819); };
+      must(slotEls[0]).getBoundingClientRect = () => { rectReads++; return new DOMRect(left, 78, halfW - 1, 819); };
+      must(slotEls[1]).getBoundingClientRect = () => { rectReads++; return new DOMRect(left + halfW, 78, halfW, 819); };
       syncFrameLayerNow();
     }
     const dtMs = performance.now() - t0;

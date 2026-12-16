@@ -48,7 +48,8 @@ describe("a blocked version in the Library detail", () => {
   });
 
   it("tells someone with the app installed that their copy keeps working", async () => {
-    await open(entry({ installed: true }), [{ version: "1.2.0", blockedAt: 5 }]);
+    // An installed entry names its own version; a saved listing's version is not the installed one.
+    await open(entry({ installed: true, installedVersion: "1.2.0" }), [{ version: "1.2.0", blockedAt: 5 }]);
     expect(document.body.querySelector("[role=status]")?.textContent).toContain("Your copy keeps working");
   });
 

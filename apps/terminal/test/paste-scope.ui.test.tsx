@@ -94,6 +94,13 @@ afterEach(async () => {
 const dialog = () => document.querySelector('[role="dialog"]');
 const pasteButton = () => [...(dialog()?.querySelectorAll("button") ?? [])].find(el => el.textContent === "Paste");
 const tab = () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find(t => t.textContent?.includes("Second terminal"));
+/** Opens the bar's ⋯ More menu and returns its row whose text starts with `start`. */
+const moreRow = (start: string) => {
+  act(() => root.querySelector<HTMLButtonElement>('button[aria-label="More"]')!.click());
+  const found = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent?.trim().startsWith(start));
+  if (!found) throw new Error(`Missing ${start} in More`);
+  return found;
+};
 
 it("steps through the latest query and options even before Find repaints", async () => {
   document.body.append(root);
@@ -199,7 +206,7 @@ it.each([false, true])("keeps a split out of the newer selection (original pane 
   document.body.append(root);
   await act(async () => { render(<App />, root); });
   await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
-  const split = root.querySelector<HTMLButtonElement>('button[aria-label^="Split right"]')!;
+  const split = moreRow("Split right");
   await act(() => split.click());
   expect(fixture.spawn).toHaveBeenCalledTimes(1);
   await act(() => tab()!.click());
@@ -324,13 +331,9 @@ it("never inserts a snippet into the next terminal after switching panes", async
   document.body.append(root);
   await act(() => render(<App />, root));
   await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
-  const opener = () => {
-    const found = root.querySelector<HTMLButtonElement>('button[aria-label^="Snippets ("]');
-    if (!found) throw new Error("Missing snippets control");
-    return found;
-  };
+  const opener = async () => { const row = moreRow("Snippets…"); await act(() => row.click()); };
   const snippet = () => root.querySelector<HTMLElement>('[aria-label="Snippets"] [role="option"]');
-  await act(() => opener().click());
+  await opener();
   await vi.waitFor(() => expect(snippet()).not.toBeNull());
   const old = snippet(), second = tab();
   if (!old || !second) throw new Error("Missing snippet or second Terminal tab");
@@ -339,7 +342,7 @@ it("never inserts a snippet into the next terminal after switching panes", async
   expect(fixture.type).not.toHaveBeenCalled();
   expect(snippet()).toBeNull();
 
-  await act(() => opener().click());
+  await opener();
   await vi.waitFor(() => expect(snippet()).not.toBeNull());
   await act(() => snippet()?.click());
   expect(fixture.insert).toHaveBeenCalledExactlyOnceWith("two", "fixture text");
@@ -351,13 +354,9 @@ it("leaves both terminals untouched when an old history result fires on tab swit
   await act(() => render(<App />, root));
   await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
   fixture.panes.get("one")?.onCommand?.("fixture history line", "one");
-  const opener = () => {
-    const found = root.querySelector<HTMLButtonElement>('button[aria-label^="Command history"]');
-    if (!found) throw new Error("Missing command history control");
-    return found;
-  };
+  const opener = async () => { const row = moreRow("Command history…"); await act(() => row.click()); };
   const item = () => root.querySelector<HTMLElement>('[aria-label="Command history"] [role="option"]');
-  await act(() => opener().click());
+  await opener();
   await vi.waitFor(() => expect(item()).not.toBeNull());
   const old = item(), second = tab();
   if (!old || !second) throw new Error("Missing history item or second Terminal tab");
@@ -365,7 +364,7 @@ it("leaves both terminals untouched when an old history result fires on tab swit
   expect(fixture.insert).not.toHaveBeenCalled();
   expect(fixture.type).not.toHaveBeenCalled();
   expect(item()).toBeNull();
-  await act(() => opener().click());
+  await opener();
   await vi.waitFor(() => expect(item()).not.toBeNull());
   await act(() => item()?.click());
   expect(fixture.insert).toHaveBeenCalledExactlyOnceWith("two", "fixture history line");

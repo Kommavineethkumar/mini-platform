@@ -231,6 +231,80 @@ describe("context review panel (Prompt 35)", () => {
     expect(c.launchReview).not.toHaveBeenCalled();
   });
 
+  it("does not offer to cancel the same review while its Launch is being checked", async () => {
+    const c = controller();
+    const r = review({ text: "Reviewed request" });
+    let finish!: (result: boolean) => void;
+    const held = new Promise<boolean>(resolve => { finish = resolve; });
+    c.launchReview.mockReturnValueOnce(held);
+    await act(() => render(<ContextReviewPanel c={c as never} s={{ contextReview: r } as UiState} />, root));
+    const control = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+    try {
+      const cancel = control("Cancel review");
+      await act(() => { control("Launch").click(); cancel.click(); });
+      expect(c.launchReview).toHaveBeenCalledExactlyOnceWith(undefined, r);
+      expect(c.discardReview).not.toHaveBeenCalled();
+      expect(cancel.disabled).toBe(true);
+      expect(root.textContent).toContain("Sending this reviewed run…");
+      await act(async () => { finish(false); await held; });
+      expect(cancel.disabled).toBe(false);
+      await act(() => { cancel.click(); });
+      expect(c.discardReview).toHaveBeenCalledExactlyOnceWith(r);
+    } finally { finish(false); }
+  });
+
+  it("announces an exact stale context rebuild without blocking edits or carrying it into another review", async () => {
+    const c = controller();
+    const stale = (text: string) => {
+      const draft = review({ text });
+      const changed = draft.preview.items[0];
+      return { ...draft, recheck: { clean: false, scopeChanged: false, destinationChanged: false, items: [
+        { item: changed, state: "changed" as const, removed: false },
+      ] } };
+    };
+    const original = stale("First reviewed message");
+    const replacement = stale("Replacement message");
+    let finishFirst!: () => void;
+    let finishReplacement!: () => void;
+    const first = new Promise<void>(resolve => { finishFirst = resolve; });
+    const second = new Promise<void>(resolve => { finishReplacement = resolve; });
+    c.refreshReview.mockReturnValueOnce(first).mockReturnValueOnce(second);
+    const show = (r: ContextReviewState) => act(() => render(<ContextReviewPanel c={c as never}
+      s={{ contextReview: r } as UiState} />, root));
+    const control = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+    const pending = () => [...root.querySelectorAll('[role="status"]')].some(el => el.textContent === "Rebuilding this context review…");
+    try {
+      await show(original);
+      const rebuild = control("Review again");
+      await act(() => { rebuild.click(); rebuild.click(); });
+      expect(pending()).toBe(true);
+      expect(rebuild.disabled).toBe(true);
+      expect(c.refreshReview.mock.calls).toEqual([[original]]);
+      expect(control("Launch").disabled).toBe(true);
+      expect(control("Cancel review").disabled).toBe(false);
+      expect(control("Remove").disabled).toBe(false);
+      await act(() => control("Remove").click());
+      expect(c.toggleReviewItem).toHaveBeenCalledExactlyOnceWith(original.preview.items[0].id, original);
+
+      await show(replacement);
+      expect(pending()).toBe(false);
+      expect(control("Review again").disabled).toBe(false);
+      await act(() => control("Review again").click());
+      expect(c.refreshReview.mock.calls).toEqual([[original], [replacement]]);
+      await act(async () => { finishFirst(); await first; });
+      expect(pending()).toBe(true);
+      expect(control("Review again").disabled).toBe(true);
+      await act(async () => { finishReplacement(); await second; });
+      expect(pending()).toBe(false);
+      expect(control("Launch").disabled).toBe(true);
+      await act(() => control("Cancel review").click());
+      expect(c.discardReview).toHaveBeenCalledExactlyOnceWith(replacement);
+      expect(c.launchReview).not.toHaveBeenCalled();
+    } finally {
+      finishFirst(); finishReplacement();
+    }
+  });
+
   it("a reopened draft that changed is marked, cannot launch, and offers a fresh review", async () => {
     const c = controller();
     const r = review();
@@ -282,6 +356,42 @@ describe("what this run received (Prompt 35)", () => {
     expect(c.reviewRunAgain).not.toHaveBeenCalled();
     await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Review again")!.click(); });
     expect(c.reviewRunAgain).toHaveBeenCalledExactlyOnceWith(run);
+  });
+  it("keeps one historical re-review pending, allows a fresh attempt and does not carry pending to a different run", async () => {
+    const c = controller();
+    const first = { id: "r1", conversationId: "c1" } as Run;
+    const next = { id: "r2", conversationId: "c1" } as Run;
+    const blocked: ConsumedContext = { ...consumed, sent: [], blocked: { problems: [{ id: "a", reason: "changed" }] } };
+    let finishFirst!: () => void;
+    let finishSecond!: () => void;
+    c.reviewRunAgain
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { finishFirst = resolve; }))
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { finishSecond = resolve; }));
+    const view = (run: Run) => render(<ConsumedContextView c={c as never} run={run} consumed={blocked} />, root);
+    const button = () => root.querySelector("button")!;
+    await act(() => view(first));
+    await act(() => { button().click(); button().click(); });
+    await act(() => view({ ...first }));
+    expect(c.reviewRunAgain).toHaveBeenCalledExactlyOnceWith(first);
+    expect(root.querySelector("[role='status']")?.textContent).toContain("Rebuilding this context review");
+    expect(button().disabled).toBe(true);
+    await act(() => button().click());
+    expect(c.reviewRunAgain).toHaveBeenCalledExactlyOnceWith(first);
+
+    await act(async () => { finishFirst(); });
+    expect(root.textContent).not.toContain("Rebuilding this context review");
+    expect(button().disabled).toBe(false);
+    await act(() => button().click());
+    expect(c.reviewRunAgain).toHaveBeenCalledTimes(2);
+    expect(button().disabled).toBe(true);
+
+    await act(() => view(next));
+    expect(root.textContent).not.toContain("Rebuilding this context review");
+    expect(button().disabled).toBe(false);
+    await act(async () => { finishSecond(); });
+    await act(() => button().click());
+    expect(c.reviewRunAgain).toHaveBeenLastCalledWith(next);
+    expect(c.reviewRunAgain).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -497,6 +607,28 @@ describe("controller review steps (Prompt 35)", () => {
     await reviews.toggleItem(h, item.id, original);
     expect(h.state.contextReview?.removed).toEqual([item.id]);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves the saved review if a cancel arrives while the same launch is unresolved", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv);
+    await reviews.openReview(h, "Review this exact pending launch");
+    const original = need(h.state.contextReview, "original review");
+    let finish!: (accepted: boolean) => void;
+    const held = new Promise<boolean>(resolve => { finish = resolve; });
+    const send = vi.spyOn(h, "sendReviewed").mockReturnValue(held);
+    const swap = vi.spyOn(p.store, "compareExchange");
+    const launch = reviews.launchReview(h, undefined, original);
+    try {
+      expect(send).toHaveBeenCalledTimes(1);
+      await reviews.discardReview(h, original);
+      expect(h.state.contextReview).toBe(original);
+      expect(swap).not.toHaveBeenCalled();
+      expect(sent).toEqual([]);
+    } finally { finish(false); await launch; }
+    await reviews.discardReview(h, original);
+    expect(h.state.contextReview).toBeUndefined();
+    expect(swap).toHaveBeenCalledTimes(1);
   });
 
   it("does not delete a newer review saved by another view while Launch is pending", async () => {

@@ -241,6 +241,13 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
   const submittedReview = useRef<Received>();
   const viewIsCurrent = useRef<() => boolean>(() => false);
   const [attempt, setAttempt] = useState(0);
+  const page = useRef<HTMLElement>(null);
+  const retryPreview = (from: EventTarget | null) => {
+    if (!actionable() || !state.error) return;
+    if (from instanceof HTMLButtonElement && from.ownerDocument.activeElement === from) page.current?.focus({ preventScroll: true });
+    setState({});
+    setAttempt(n => n + 1);
+  };
   useLayoutEffect(() => {
     let live = true;
     const originalScope = scopeKey(mini);
@@ -409,15 +416,15 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
     : startPhase === "unconfirmed" || preparation?.state === "unconfirmed" ? "The outcome of this start is unconfirmed."
     : closedAttempt ? "Nothing starts automatically." : "Nothing is running.";
   return (
-    <main style={{ padding: "var(--sp-5)", display: "flex", flexDirection: "column", gap: "var(--sp-35)", overflowY: "auto" }}>
+    <main ref={page} tabIndex={-1} aria-label="Accepted handoff" style={{ padding: "var(--sp-5)", display: "flex", flexDirection: "column", gap: "var(--sp-35)", overflowY: "auto" }}>
       {!p && instruction && viewIsCurrent.current() && (
         <div>
           <p>Portal has not confirmed the preparation. You can copy your instruction while checking again.</p>
           <textarea class="inp" rows={3} aria-label="Your instruction (preparation unconfirmed)" readOnly value={instruction} />
         </div>
       )}
-      {state.error ? <><Empty icon="agent" title="Handoff preview unavailable" sub={state.error} /><Button onClick={() => setAttempt((n) => n + 1)}>Check again</Button></>
-        : !p ? <Spinner size={18} /> : (
+      {state.error ? <><Empty icon="agent" title="Handoff preview unavailable" sub={state.error} /><Button onClick={e => retryPreview(e.currentTarget)}>Check again</Button></>
+        : !p ? <p class="muted" role="status"><Spinner size={18} /> Checking the accepted handoff…</p> : (
           <Section title={p.task} sub="Accepted handoff · Nothing runs automatically" gap={10}>
             <p><span role="status">{stepStatus}</span> This view does not copy the original chat, approvals or local work.</p>
             {!resultCheck && closedAttempt && <p role="status">Previous attempt closed without a saved result. Mini cannot tell whether its model ran.</p>}
@@ -433,7 +440,8 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
             {resultCheck ? (
               <div>
                 <p>Reload the handoff to review the current step separately.</p>
-                {state.reloadUnavailable && <p role="alert">Mini could not confirm the current handoff step.</p>}
+                {working ? <p role="status">Checking Portal for the current handoff step…</p>
+                  : state.reloadUnavailable && <p role="alert">Mini could not confirm the current handoff step.</p>}
                 <Button disabled={working} onClick={() => void reloadHandoff()}>{working ? "Reloading handoff…" : "Reload handoff"}</Button>
               </div>
             ) : preparation ? (

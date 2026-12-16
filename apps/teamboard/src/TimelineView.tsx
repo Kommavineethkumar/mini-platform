@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { EmptyPanel, Icon, Pill, Segmented } from "@mini/kit";
 import { dueInfo } from "./core";
 import type { Column, Milestone, Task } from "./core";
@@ -41,6 +41,7 @@ function useNarrow(force: boolean | undefined): boolean {
  */
 export function TimelineView(p: {
   tasks: Task[]; milestones: Milestone[]; columns: Column[]; today: string; selected: string | null; doneColumn?: string; filtered?: boolean; total?: number;
+  milestonesUnavailable?: boolean;
   onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void;
   /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
   alsoOn?: (taskId: string) => string;
@@ -69,7 +70,7 @@ export function TimelineView(p: {
           items={[{ value: "milestone", label: "Milestone" }, { value: "status", label: "Status" }]} />}
         <span class="grow" />
         {!narrow && !nothing && tl.todayOffset < 0 && <span class="muted">Today is outside the displayed dates.</span>}
-        <span class="muted num tl-sum">{scheduled} scheduled · {tl.unscheduled.length} unscheduled</span>
+        <span class="muted num tl-sum">{scheduled} scheduled{tl.unscheduled.length ? ` · ${tl.unscheduled.length} unscheduled` : ""}</span>
       </div>
 
       {(nothing || noMatches) && <EmptyPanel size="compact" icon={null} title={noMatches ? "No tasks match the filters." : "No tasks yet."} />}
@@ -78,7 +79,7 @@ export function TimelineView(p: {
 
       {!nothing && narrow && (
         <div class="tl-agenda" role="list" aria-label="Schedule, in date order">
-          {agenda.length === 0 && !noMatches && <EmptyPanel size="compact" icon={null} title="Nothing is scheduled yet." />}
+          {agenda.length === 0 && !noMatches && !p.milestonesUnavailable && <EmptyPanel size="compact" icon={null} title="Nothing is scheduled yet." />}
           {agenda.map((s) => (
             <section key={s.key} class={`tl-day ${s.tone}`} role="listitem" aria-label={s.label}>
               <h3 class="tl-day-h">{s.label}</h3>
@@ -101,7 +102,7 @@ export function TimelineView(p: {
               const also = alsoOn(t.id);
               return (
                 <li key={t.id}>
-                  <button type="button" class={`tl-chip${p.selected === t.id ? " sel" : ""}${t.column === doneColumn ? " done" : ""}`} data-unscheduled={t.id} onClick={() => p.onOpen(t)}
+                  <button type="button" class={`tl-chip${p.selected === t.id ? " sel" : ""}${t.column === doneColumn ? " done" : ""}`} data-task={t.id} data-unscheduled={t.id} onClick={() => p.onOpen(t)}
                     title={also ? `${t.title}. ${also}` : undefined} aria-label={also ? `${t.title}. ${also}` : undefined}>
                     {also && <Icon name="link" size={11} />}<span class="ell">{t.title}</span>
                   </button>
@@ -121,7 +122,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
   onRescheduleSuperseded?: () => void;
 }) {
   // The pointer and task that began a drag own it until release or cancellation.
-  type Drag = { id: string; due: string; pointerId: number; x: number; dayPx: number; days: number; moved: boolean };
+  type Drag = { id: string; owner: HTMLElement; due: string; pointerId: number; x: number; dayPx: number; days: number; moved: boolean };
   const [drag, setDrag] = useState<Drag | null>(null);
   const liveDrag = useRef<Drag | null>(null);
   const releasedDrag = useRef<Drag | null>(null);
@@ -132,20 +133,21 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
   const down = (e: PointerEvent, t: Task) => {
     const due = t.due;
     if (liveDrag.current || !onReschedule || !due || !isDay(due) || e.button !== 0) return;
-    const track = (e.currentTarget as HTMLElement).parentElement;
+    const owner = e.currentTarget as HTMLElement;
+    const track = owner.parentElement;
     const dayPx = track ? track.getBoundingClientRect().width / Math.max(1, tl.days) : 0;
     releasedDrag.current = null;
-    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-    updateDrag({ id: t.id, due, pointerId: e.pointerId, x: e.clientX, dayPx, days: 0, moved: false });
+    owner.setPointerCapture?.(e.pointerId);
+    updateDrag({ id: t.id, owner, due, pointerId: e.pointerId, x: e.clientX, dayPx, days: 0, moved: false });
   };
   const move = (e: PointerEvent, t: Task) => {
     const held = liveDrag.current;
-    if (!held || held.pointerId !== e.pointerId || held.id !== t.id) return;
+    if (!held || held.owner !== e.currentTarget || held.pointerId !== e.pointerId || held.id !== t.id) return;
     updateDrag({ ...held, days: dragDays(e.clientX - held.x, held.dayPx), moved: held.moved || Math.abs(e.clientX - held.x) > 3 });
   };
   const finish = (e: PointerEvent, t: Task, commit: boolean) => {
     const held = liveDrag.current;
-    if (!held || held.pointerId !== e.pointerId || held.id !== t.id) return;
+    if (!held || held.owner !== e.currentTarget || held.pointerId !== e.pointerId || held.id !== t.id) return;
     if (!commit) { updateDrag(null); return; }
     const dx = e.clientX - held.x;
     const release = { ...held, days: dragDays(dx, held.dayPx), moved: held.moved || Math.abs(dx) > 3 };
@@ -165,6 +167,11 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
   };
   // The schedule scrolls sideways; the edge that hides more days fades (CSS), as the board's columns do.
   const scrollRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // A refreshed board can detach the captured pill (for example, by making it Unscheduled).
+    const held = liveDrag.current;
+    if (held && !scrollRef.current?.contains(held.owner)) updateDrag(null);
+  }, [tl]);
   const cue = () => {
     const el = scrollRef.current;
     if (!el) return;
@@ -259,7 +266,7 @@ function Marker({ milestone, offset, onOpen, bare }: { milestone: Milestone; off
 function AgendaTask({ task, also = "", done, today, selected, onOpen }: { task: Task; also?: string; done: boolean; today: string; selected: boolean; onOpen: (t: Task) => void }) {
   const due = dueInfo(task.due, today);
   return (
-    <button type="button" class={`tl-ag${selected ? " sel" : ""}${done ? " done" : ""}`} data-agenda-task={task.id} onClick={() => onOpen(task)}>
+    <button type="button" class={`tl-ag${selected ? " sel" : ""}${done ? " done" : ""}`} data-task={task.id} data-agenda-task={task.id} onClick={() => onOpen(task)}>
       <span class="tl-ag-t">{task.title}</span>
       {also && <span class="t-also tl-also"><Icon name="link" size={11} /> {also}</span>}
       <span class="tl-ag-m">

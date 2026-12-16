@@ -55,9 +55,16 @@ export const promptSkills = (skills: SkillInfo[]) => usable(skills).slice(0, MAX
 
 const oneLine = (s: string, n: number) => s.replace(/[<>`]/g, "").replace(/\s+/g, " ").trim().slice(0, n);
 
-/** Where a skill comes from, in words. A team skill names its portal scope: the org, or one workspace or project of it. */
+/** The source the host gives the skills this Agent app ships itself. */
+const OWN_SKILLS_SOURCE = "app:dev.mini.agent";
+
+/**
+ * Where a skill comes from, in words. The Agent's own skills are "Mini's starter skills", never its app id. A team skill
+ * names its portal scope: the org, or one workspace or project of it.
+ */
 export function sourceLabel(source: string, scope?: SkillScope): string {
   if (source === "profile") return "your skills folder";
+  if (source === OWN_SKILLS_SOURCE) return "Mini's starter skills";
   if (source.startsWith("app:")) return `the app ${source.slice(4)}`;
   if (source.startsWith("team:")) {
     const org = source.slice(5);
@@ -90,6 +97,21 @@ export function parseSlash(text: string, skills: SkillInfo[]): Slash {
   if (skill) return { kind: "skill", skill, rest: rest.trim() };
   // looks like a command word but nothing by that name: only a lone word is treated as a mistyped command
   return /^\S+$/.test(text.trim()) ? { kind: "unknown", name } : { kind: "none" };
+}
+
+/** Words the composer or Controller.send handles before it looks for a skill: its `/schedule`, `/resume`, `/goal` and `/compact`
+ *  intercepts. When send() grows another one, add it here. (Prompt templates are checked separately, see `skillByPlainName`.) */
+const HANDLED_BEFORE_SKILLS = new Set<string>([...BUILTIN_COMMANDS, "schedule"]);
+
+/**
+ * The skill a message names and nothing else: the whole text is `triage`, not `/triage` or `triage the inbox`.
+ * Only for a "Run skill" chip the person presses; it never runs anything. Nothing here when the `/name` form would not
+ * reach the skill, because the chip sends that form.
+ */
+export function skillByPlainName(text: string, skills: SkillInfo[], templates: readonly PromptTemplate[] = []): SkillInfo | undefined {
+  const name = text.trim().toLowerCase();
+  if (!SKILL_NAME.test(name) || HANDLED_BEFORE_SKILLS.has(name) || findTemplate(name, templates)) return undefined;
+  return usable(skills).find((s) => s.name === name);
 }
 
 /** Composer suggestions for `/par`: built-in commands and skills whose name starts with what was typed. */

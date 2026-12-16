@@ -199,6 +199,10 @@ export function splitDelta(d: Delta, entryBytes: number): Delta[] {
 /** A moment on the timeline. */
 export interface MomentInfo { id: MomentId; at: number; by: readonly string[]; note?: MomentNote }
 
+/** A retained chain base can be reconstructed without still being available for human review. */
+export const visibleMomentDoc = (timeline: Timeline, id: MomentId): Doc | null =>
+  timeline.moments.some(moment => moment.id === id) ? timeline.docAt(id) : null;
+
 export interface Timeline {
   /** Oldest first. Only moments whose whole chain is there. */
   moments: readonly MomentInfo[];

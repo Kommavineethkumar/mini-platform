@@ -7,9 +7,15 @@ import { act } from "preact/test-utils";
 import type { CondenseRequest, CondenseResult } from "@mini/types";
 import type { Article } from "../core/reader";
 import { settings } from "../state";
-import { modelMissing, openRewrite, resetRewritesForTest, rewriteFor, setAsk } from "../rewrite";
+import { askAgain, closeRewrite, modelMissing, openRewrite, resetRewritesForTest, rewriteFor, runRewrite, setAsk } from "../rewrite";
+import { makeRewrite } from "../core/rewrite";
 import { RewriteView } from "./Rewrite";
 import { DEFAULT_READER } from "./Reader";
+
+vi.mock("../core/rewrite", async original => {
+  const core = await original<typeof import("../core/rewrite")>();
+  return { ...core, makeRewrite: vi.fn(core.makeRewrite) };
+});
 
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
 
@@ -38,6 +44,56 @@ const rewriteNow = async () => {
 
 beforeEach(() => { settings.value = { ...settings.value, labsRewrite: true }; resetRewritesForTest(); root = document.createElement("div"); document.body.append(root); openRewrite("t1", article, false); });
 afterEach(() => { render(null, root); root.remove(); resetRewritesForTest(); settings.value = { ...settings.value, labsRewrite: false }; });
+
+it("returns to the exact local Rewrite settings when preparing a result fails, then retries only on request", async () => {
+  const fixture = vi.mocked(makeRewrite);
+  fixture.mockClear();
+  fixture.mockRejectedValueOnce(new Error("Fixture internal preparation details"));
+  const c = condenser("unused");
+  const ask = { mode: "goal", goal: "spaghetti", local: true } as const;
+  setAsk("t1", ask);
+  await show(c);
+  await act(async () => {
+    // Observe the controller promise even on baseline, so this red tests the stuck UI, not an unhandled rejection.
+    await runRewrite("t1", article.blocks, c, false).catch(() => {});
+  });
+  expect(root.querySelector(".rw-wait")).toBeNull();
+  expect(root.querySelector('[role="alert"]')?.textContent).toBe("Couldn’t finish this rewrite. Your settings are still here. Try again.");
+  expect(root.textContent).not.toContain("Fixture internal preparation details");
+  expect(root.querySelector<HTMLInputElement>('input[placeholder="What do you want from this page?"]')?.value).toBe(ask.goal);
+  expect(rewriteFor("t1", article)?.ask).toEqual(ask);
+  expect(fixture).toHaveBeenCalledOnce();
+  expect(c.text).not.toHaveBeenCalled();
+  await rewriteNow();
+  expect(fixture).toHaveBeenCalledTimes(2);
+  expect(c.text).not.toHaveBeenCalled();
+  expect(root.querySelector(".rw-by")?.textContent).toBe("On this device");
+  expect(root.querySelector('[role="alert"]')).toBeNull();
+});
+
+it.each(["newer settings", "closed"] as const)("ignores an exceptional local Rewrite result after %s", async (change) => {
+  let refuse!: (reason: Error) => void;
+  const pending = new Promise<Awaited<ReturnType<typeof makeRewrite>>>((_, reject) => { refuse = reject; });
+  vi.mocked(makeRewrite).mockClear().mockReturnValueOnce(pending);
+  const oldAsk = { mode: "shorter", local: true } as const;
+  setAsk("t1", oldAsk);
+  await show(null);
+  const run = runRewrite("t1", article.blocks, null, false).catch(() => {});
+  try {
+    await vi.waitFor(() => expect(makeRewrite).toHaveBeenCalledOnce());
+    const newAsk = { mode: "plainer", local: true } as const;
+    await act(() => {
+      if (change === "closed") closeRewrite("t1");
+      else { askAgain("t1"); setAsk("t1", newAsk); }
+    });
+    await act(async () => { refuse(new Error("Fixture superseded")); await run; });
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    const current = rewriteFor("t1", article);
+    if (change === "closed") expect(current).toBeUndefined();
+    else expect(current).toMatchObject({ ask: newAsk, status: "asking" });
+    expect(makeRewrite).toHaveBeenCalledOnce();
+  } finally { refuse(new Error("Fixture cleanup")); await run; }
+});
 
 it("asks first, then shows the model's rewrite with a source mark on every sentence, and sets apart what it can't ground", async () => {
   const c = condenser("Heat the oven to 160 °C. This recipe won a prize in Rome. Boil the spaghetti for 9 minutes and toss it with the tomatoes.");
@@ -191,6 +247,35 @@ it("waits for a composing goal to finish before starting a rewrite", async () =>
   });
   await vi.waitFor(() => expect(c.text).toHaveBeenCalledOnce());
   expect(c.text.mock.calls[0][0].keep).toEqual([matching]);
+});
+
+it("keeps each tab’s finished rewrite goal independent of an unfinished composition", async () => {
+  const second = { ...article, url: "https://rewrite-fixture.invalid/rails", title: "Rail notes",
+    blocks: [{ t: "p" as const, text: "The next ferry leaves from the east platform." }] };
+  openRewrite("t2", second, false);
+  setAsk("t2", { mode: "goal", goal: "ferry", local: true });
+  setAsk("t1", { mode: "goal", goal: "pasta water", local: true });
+  await show(null);
+  const goal = () => must(root.querySelector<HTMLInputElement>(".rw-ask input[type=text]"));
+  const first = goal();
+  await act(() => {
+    first.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    first.value = "oven";
+    first.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+  });
+  expect(must(byText("button", "Rewrite")).hasAttribute("disabled")).toBe(true);
+
+  await act(() => { render(h(RewriteView, { tabId: "t2", article: second, prefs: DEFAULT_READER, condenser: null, isPrivate: false }), root); });
+  expect(goal().value).toBe("ferry");
+  expect(must(byText("button", "Rewrite")).hasAttribute("disabled")).toBe(false);
+  await rewriteNow();
+  expect(root.querySelector(".rw-out")?.textContent).toContain("The next ferry leaves from the east platform.");
+  expect(rewriteFor("t1", article)?.status).toBe("asking");
+
+  await show(null);
+  expect(goal().value).toBe("pasta water");
+  expect(goal()).not.toBe(first);
+  expect(must(byText("button", "Rewrite")).hasAttribute("disabled")).toBe(false);
 });
 
 it("offers only rewrites on this device once the model didn't answer, and says why", async () => {

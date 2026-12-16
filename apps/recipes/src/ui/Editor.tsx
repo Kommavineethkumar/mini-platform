@@ -8,6 +8,15 @@ import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
 
 const ICONS = ["wand", "note", "globe", "term", "code", "reader", "bookmark", "kanban", "mail", "cal", "chart", "zap", "star", "search"];
+/** The plain name each icon choice reads out, instead of its kit id. */
+const ICON_NAMES: Record<string, string> = {
+  wand: "Magic wand", note: "Note", globe: "Globe", term: "Terminal", code: "Code", reader: "Reader", bookmark: "Bookmark",
+  kanban: "Board", mail: "Mail", cal: "Calendar", chart: "Chart", zap: "Lightning", star: "Star", search: "Search",
+};
+/** What an action does, in words, for its checkbox. */
+const SIDE_EFFECT_WORDS: Record<ActionInfo["sideEffect"], string> = { none: "Reads only", local: "Changes things", external: "Sends data out", destructive: "Deletes" };
+// A save error about a field kept under "More options" (step JSON or action, an input's name or options) opens it.
+const HIDDEN_FIELD_ERROR = /\b(steps?|inputs?|actions?)\b|not an action id/i;
 const BLANK: Recipe = { id: "", title: "", description: "", icon: "wand", category: "other", inputs: [], prompt: "", steps: [], apps: [], actions: [], mode: "ask" };
 
 /** A Bot trigger step as it is edited: the Bot (by id; the title is only shown), the event, and which inputs go in the payload. */
@@ -43,8 +52,13 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   const [picked, setPicked] = useState<string[]>(base.actions);
   // Simple first: a new recipe is a title, a line and what the agent should do. Inputs, steps, actions,
   // category and icon wait under "More options", open from the start when this recipe already uses them.
-  const [moreOpen] = useState(() => base.inputs.length > 0 || base.steps.length > 0 || base.actions.length > 0);
-  const [error, setError] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(() => base.inputs.length > 0 || base.steps.length > 0 || base.actions.length > 0
+    || base.category !== BLANK.category || base.icon !== BLANK.icon);
+  const [error, paintError] = useState<string | null>(null);
+  const setError = (message: string | null) => {
+    paintError(message);
+    if (message && HIDDEN_FIELD_ERROR.test(message)) setMoreOpen(true);
+  };
   const [confirmDelete, setConfirmDelete] = useState<symbol>();
   const review = useRef<symbol>();
   const pending = useRef(false);
@@ -82,6 +96,12 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
     return [...m.entries()];
   }, [actions]);
   const patterns = picked.filter((p) => p.endsWith(".*") || !actions.some((a) => a.id === p) && p !== own.id);
+  const actionTitle = (id: string) => (id === own.id ? own.title : actions.find((a) => a.id === id)?.title) ?? id;
+  const patternLabel = (p: string) => {
+    if (!p.endsWith(".*")) return p;
+    const prefix = p.slice(0, -2);
+    return `All ${actions.find((a) => a.id.startsWith(`${prefix}.`))?.appName ?? appInfo(`dev.mini.${prefix}`).name} actions`;
+  };
 
   const build = (): Recipe => {
     const apps = new Set<string>();
@@ -165,7 +185,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
         <Segmented<Mode> label="Mode" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
         <div class="hint">{MODE_INFO[mode].sub}</div>
       </div>
-      <details class="rc-more" open={moreOpen || undefined}>
+      <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>More options · inputs, steps, actions it may use, category and icon</summary>
         <div class="rc-more-body">
         <div class="rc-two">
@@ -173,7 +193,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
           <div>
             <div class="lbl">Icon</div>
             <div style={{ display: "flex", gap: "var(--sp-05)", flexWrap: "wrap" }} role="radiogroup" aria-label="Icon">
-              {ICONS.map((n) => <IconButton key={n} icon={n} label={`Icon ${n}`} active={icon === n} onClick={() => setIcon(n)} />)}
+              {ICONS.map((n) => <IconButton key={n} icon={n} label={ICON_NAMES[n] ?? n} active={icon === n} onClick={() => setIcon(n)} />)}
             </div>
           </div>
         </div>
@@ -201,10 +221,10 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
             {byApp.map(([app, list]) => (
               <div key={app} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
                 <div class="rc-sub" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name={appInfo(app).icon} size={12} />{list[0]?.appName ?? appInfo(app).name}</div>
-                {list.map((a) => <Checkbox key={a.id} checked={allowed(picked, a.id)} label={a.title} sub={`${a.id} · ${a.sideEffect}`} onChange={(v) => setPicked((c) => setAllowedAction(c, a.id, v, [...actions.map((x) => x.id), own.id, ...steps.map((x) => x.action)]))} />)}
+                {list.map((a) => <div key={a.id} title={a.id}><Checkbox checked={allowed(picked, a.id)} label={a.title} sub={SIDE_EFFECT_WORDS[a.sideEffect] ?? a.sideEffect} onChange={(v) => setPicked((c) => setAllowedAction(c, a.id, v, [...actions.map((x) => x.id), own.id, ...steps.map((x) => x.action)]))} /></div>)}
               </div>
             ))}
-            {patterns.map((p) => <Checkbox key={p} checked label={p} sub="Pattern or an app that is not installed" onChange={() => setPicked((c) => c.filter((x) => x !== p))} />)}
+            {patterns.map((p) => <div key={p} title={p}><Checkbox checked label={patternLabel(p)} sub={actions.some((a) => allowed([p], a.id)) ? undefined : "Not installed"} onChange={() => setPicked((c) => c.filter((x) => x !== p))} /></div>)}
           </div>
         </div>
 
@@ -225,7 +245,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
           ) : (
             <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
               <div class="rc-step-row">
-                <Select label={`Step ${n + 1}`} value={s.action} onChange={(v) => setStep(n, { action: v })} options={[...new Set([...stepActions, s.action])].filter(Boolean).map((a) => ({ value: a, label: a }))} />
+                <Select label={`Step ${n + 1}`} value={s.action} onChange={(v) => setStep(n, { action: v })} options={[...new Set([...stepActions, s.action])].filter(Boolean).map((a) => ({ value: a, label: actionTitle(a) }))} />
                 <div style={{ paddingTop: "var(--sp-5)" }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter(row => row !== s))} /></div>
               </div>
               <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />

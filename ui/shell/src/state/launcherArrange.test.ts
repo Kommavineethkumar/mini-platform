@@ -12,12 +12,12 @@ describe("arrange options", () => {
     const o = arrangeOptions(agent, ctx());
     expect(o.map((x) => x.id)).toEqual([...ARRANGE_TARGETS]);
     expect(o.map((x) => x.shortcut)).toEqual(["1", "2", "3", "4"]);
-    expect(o.map((x) => x.label)).toEqual(["Attach Right", "Split", "Dock Bottom", "Separate Window"]);
+    expect(o.map((x) => x.label)).toEqual(["Open beside", "Split", "Open below", "New window"]);
     expect(o.every((x) => x.enabled && !x.reason)).toBe(true);
   });
   it("attach replaces the focused pane when the window is full", () => {
     expect(by({ paneCount: 3, maxPanes: 3 })["attach-right"]).toMatchObject({ label: "Replace focused", enabled: true });
-    expect(by({ paneCount: 2, maxPanes: 3 })["attach-right"]!.label).toBe("Attach Right");
+    expect(by({ paneCount: 2, maxPanes: 3 })["attach-right"]!.label).toBe("Open beside");
   });
   it("split needs room for two panes", () => {
     expect(by({ maxPanes: 1 }).split).toMatchObject({ enabled: false, reason: "This window is too narrow for two panes." });

@@ -5,7 +5,9 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PLANE_MESSAGE, PLANE_READY, planeEligible, planeIsSolid, trackPlane } from "./agentPlane";
+import { PLANE_DRAG, PLANE_MENU, PLANE_MESSAGE, PLANE_READY, type PlaneHead, planeEligible, planeIsSolid, trackPlane } from "./agentPlane";
+
+const head = (over: Partial<PlaneHead> = {}): PlaneHead => ({ onMenu: () => {}, onDrag: () => {}, ...over });
 
 const agent = { appId: "dev.mini.agent", viewId: "panel", slot: "pane" };
 const root = document.documentElement;
@@ -95,12 +97,12 @@ describe("trackPlane", () => {
     expect(pane.hasAttribute("data-plane")).toBe(true);
     expect(host.hasAttribute("data-plane")).toBe(true);
     expect(root.style.getPropertyValue("--card-right")).toBe("412px");
-    expect(post).toHaveBeenCalledWith({ type: PLANE_MESSAGE, on: true }, "https://app.example");
+    expect(post).toHaveBeenCalledWith({ type: PLANE_MESSAGE, on: true, merged: false }, "*");
     stop();
     expect(pane.hasAttribute("data-plane")).toBe(false);
     expect(host.hasAttribute("data-plane")).toBe(false);
     expect(root.style.getPropertyValue("--card-right")).toBe("");
-    expect(post).toHaveBeenLastCalledWith({ type: PLANE_MESSAGE, on: false }, "https://app.example");
+    expect(post).toHaveBeenLastCalledWith({ type: PLANE_MESSAGE, on: false, merged: false }, "*");
   });
   it("stays solid (no marks, no variable) when the plane is not translucent", () => {
     root.className = "";
@@ -108,7 +110,7 @@ describe("trackPlane", () => {
     const stop = trackPlane(pane, 12, "f1");
     expect(pane.hasAttribute("data-plane")).toBe(false);
     expect(root.style.getPropertyValue("--card-right")).toBe("");
-    expect(post).toHaveBeenCalledWith({ type: PLANE_MESSAGE, on: false }, "https://app.example");
+    expect(post).toHaveBeenCalledWith({ type: PLANE_MESSAGE, on: false, merged: false }, "*");
     stop();
   });
   it("answers the frame's ready message with the current state, only from that frame", () => {
@@ -118,22 +120,89 @@ describe("trackPlane", () => {
     window.dispatchEvent(new MessageEvent("message", { data: { type: PLANE_READY }, source: window }));
     expect(post).not.toHaveBeenCalled();
     window.dispatchEvent(new MessageEvent("message", { data: { type: PLANE_READY }, source: iframe.contentWindow as unknown as MessageEventSource }));
-    expect(post).toHaveBeenCalledWith({ type: PLANE_MESSAGE, on: true }, "https://app.example");
+    expect(post).toHaveBeenCalledWith({ type: PLANE_MESSAGE, on: true, merged: false }, "*");
     stop();
   });
-  it("uses any origin when the frame's address has none", () => {
-    const { pane, iframe, post } = setup();
-    iframe.src = "mini-app://agent/panel";
+  it("with the merged head, tells the frame it carries the only header, and gives it back on stop", () => {
+    const { pane, post } = setup();
+    const stop = trackPlane(pane, 12, "f1", head());
+    expect(post).toHaveBeenCalledWith({ type: PLANE_MESSAGE, on: true, merged: true }, "*");
+    stop();
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenLastCalledWith({ type: PLANE_MESSAGE, on: false, merged: false }, "*");
+  });
+  it("gives the header back on stop even when the plane was solid", () => {
+    root.className = "";
+    const { pane, post } = setup();
+    const stop = trackPlane(pane, 12, "f1", head());
+    expect(post).toHaveBeenLastCalledWith({ type: PLANE_MESSAGE, on: false, merged: true }, "*");
+    stop();
+    expect(post).toHaveBeenLastCalledWith({ type: PLANE_MESSAGE, on: false, merged: false }, "*");
+  });
+  it("opens View options at the frame's More button, in shell coordinates, only from that frame", () => {
+    const { pane, iframe } = setup();
+    vi.spyOn(iframe, "getBoundingClientRect").mockReturnValue({ left: 900, top: 50 } as DOMRect);
+    const onMenu = vi.fn();
+    const stop = trackPlane(pane, 12, "f1", head({ onMenu }));
+    window.dispatchEvent(new MessageEvent("message", { data: { type: PLANE_MENU, x: 300, y: 30 }, source: window }));
+    window.dispatchEvent(new MessageEvent("message", { data: { type: PLANE_MENU, x: "300", y: 30 }, source: iframe.contentWindow as unknown as MessageEventSource }));
+    expect(onMenu).not.toHaveBeenCalled();
+    window.dispatchEvent(new MessageEvent("message", { data: { type: PLANE_MENU, x: 300, y: 30 }, source: iframe.contentWindow as unknown as MessageEventSource }));
+    expect(onMenu).toHaveBeenCalledWith(1200, 80);
+    stop();
+  });
+  it("relays the merged row's drag in shell coordinates: the start from the frame's rect, later points by screen movement", () => {
+    const { pane, iframe } = setup();
+    const rect = vi.spyOn(iframe, "getBoundingClientRect").mockReturnValue({ left: 900, top: 50 } as DOMRect);
+    const onDrag = vi.fn();
+    const stop = trackPlane(pane, 12, "f1", head({ onDrag }));
+    const from = iframe.contentWindow as unknown as MessageEventSource;
+    const send = (data: object, source: MessageEventSource = from) => window.dispatchEvent(new MessageEvent("message", { data: { type: PLANE_DRAG, ...data }, source }));
+    send({ phase: "move", sx: 10, sy: 10 });
+    expect(onDrag).not.toHaveBeenCalled();
+    send({ phase: "start", x: 40, y: 12, sx: 1000, sy: 500 }, window);
+    send({ phase: "start", x: 40, y: 12, sx: 1000, sy: 500 }, from);
+    expect(onDrag).toHaveBeenLastCalledWith("start", 940, 62);
+    // The frame moves with the lifted pane: its rect no longer counts once the drag has started.
+    rect.mockReturnValue({ left: 700, top: 90 } as DOMRect);
+    send({ phase: "move", sx: 880, sy: 530 });
+    expect(onDrag).toHaveBeenLastCalledWith("move", 820, 92);
+    send({ phase: "bogus", sx: 0, sy: 0 });
+    send({ phase: "move", sx: "1", sy: 0 });
+    expect(onDrag).toHaveBeenCalledTimes(2);
+    send({ phase: "end", sx: 800, sy: 520 });
+    expect(onDrag).toHaveBeenLastCalledWith("end", 740, 82);
+    send({ phase: "move", sx: 1, sy: 1 });
+    expect(onDrag).toHaveBeenCalledTimes(3);
+    stop();
+  });
+  it("ignores drags when not merged, and cancels one still held when it stops", () => {
+    const { pane, iframe } = setup();
+    vi.spyOn(iframe, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0 } as DOMRect);
+    const from = iframe.contentWindow as unknown as MessageEventSource;
+    const plain = trackPlane(pane, 12, "f1");
+    window.dispatchEvent(new MessageEvent("message", { data: { type: PLANE_DRAG, phase: "start", x: 1, y: 1, sx: 1, sy: 1 }, source: from }));
+    plain();
+    const onDrag = vi.fn();
+    const stop = trackPlane(pane, 12, "f1", head({ onDrag }));
+    window.dispatchEvent(new MessageEvent("message", { data: { type: PLANE_DRAG, phase: "start", x: 5, y: 6, sx: 100, sy: 100 }, source: from }));
+    stop();
+    expect(onDrag).toHaveBeenLastCalledWith("cancel", 5, 6);
+    expect(onDrag).toHaveBeenCalledTimes(2);
+  });
+  it("posts with any origin: the sandboxed frame's document has an opaque one, whatever its address", () => {
+    const { pane, post } = setup();
     const stop = trackPlane(pane, 12, "f1");
-    expect(post).toHaveBeenCalledWith({ type: PLANE_MESSAGE, on: true }, "*");
+    expect(post.mock.calls.every(([, origin]) => origin === "*")).toBe(true);
     stop();
   });
 });
 
 describe("the plane's CSS", () => {
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles.css"), "utf8");
-  it("draws the plane pane clear and square, with the header and body clear too", () => {
-    expect(css).toMatch(/\.pane\[data-plane\] \{ background: transparent; box-shadow: none; border-radius: 0; \}/);
+  it("gives the plane pane the page colour and rounded corner of the view beside it, with the body and frame host clear", () => {
+    expect(css).toMatch(/\.pane\[data-plane\] \{ background: var\(--ground\); box-shadow: none; border-radius: var\(--pane-r\); \}/);
+    expect(css).toMatch(/\.fl-host\[data-plane\], \.fl-host\[data-plane\] > iframe \{ background: transparent; \}/);
     expect(css).toMatch(/\.pane\[data-plane\] > \.pbody \{ background: transparent; \}/);
   });
   it("keeps the card's rounded corner on the neighbour and quiets the grip, only while the pane is clear", () => {

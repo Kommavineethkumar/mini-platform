@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // First-run hints (flow ONB-22) on the real controls: the top bar's sidebar button and layout buttons, a frame's split
-// button, and Settings › General › Don't show tips.
+// button, and Settings › General › Show tips.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../frame/AppFrame";
 import { h, render } from "preact";
@@ -109,14 +109,19 @@ describe("a frame's own buttons", () => {
 });
 
 describe("Settings › General", () => {
-  it("Don't show tips is one switch that turns every hint off", async () => {
+  it("Show tips is one switch, on by default, and turning it off turns every hint off", async () => {
     await act(async () => { render(h(General as never, { navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() } as never), root); });
     await settle();
-    const tipsSwitch = () => need(root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Don\'t show tips"]'));
+    // Worded positively: on means tips show. The stored value is still `tipsOff`, so the switch reads it inverted.
+    const tipsSwitch = () => need(root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Show tips"]'));
+    expect(root.querySelector('[aria-label="Don\'t show tips"]')).toBeNull();
     const sw = tipsSwitch();
-    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(sw.getAttribute("aria-checked")).toBe("true");
     await act(async () => { sw.click(); });
     expect(tipsOff.value).toBe(true);
+    expect(tipsSwitch().getAttribute("aria-checked")).toBe("false");
+    await act(async () => { tipsSwitch().click(); });
+    expect(tipsOff.value).toBe(false);
     expect(tipsSwitch().getAttribute("aria-checked")).toBe("true");
   });
 });

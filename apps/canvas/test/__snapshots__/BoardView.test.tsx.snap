@@ -13,25 +13,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 <span title="Rectangle (R)">Rectangle</span>
 </button>
 <button type="button" role="tab" aria-selected="false" tabindex="-1">
-<span title="Ellipse (O)">Ellipse</span>
-</button>
-<button type="button" role="tab" aria-selected="false" tabindex="-1">
 <span title="Text (T)">Text</span>
-</button>
-<button type="button" role="tab" aria-selected="false" tabindex="-1">
-<span title="Frame (F)">Frame</span>
-</button>
-<button type="button" role="tab" aria-selected="false" tabindex="-1">
-<span title="Diamond (D)">Diamond</span>
-</button>
-<button type="button" role="tab" aria-selected="false" tabindex="-1">
-<span title="Pill (P)">Pill</span>
-</button>
-<button type="button" role="tab" aria-selected="false" tabindex="-1">
-<span title="Hexagon (H)">Hexagon</span>
-</button>
-<button type="button" role="tab" aria-selected="false" tabindex="-1">
-<span title="Cylinder (Y)">Cylinder</span>
 </button>
 <button type="button" role="tab" aria-selected="false" tabindex="-1">
 <span title="Sticky note (S)">Sticky note</span>
@@ -40,7 +22,13 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 <span title="Connector (L)">Connector</span>
 </button>
 </div>
-<span class="group">
+<button type="button" class="ib mini-ib" aria-label="Pick a shape" title="Pick a shape (R, O, D, P, H, Y, F)" aria-expanded="false" aria-haspopup="menu">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
+<path d="m6 9 6 6 6-6">
+</path>
+</svg>
+</button>
+<span class="group sel-group">
 <button type="button" class="ib mini-ib" aria-label="Delete" title="Delete">
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
 <path d="M10 11v6">
@@ -55,56 +43,30 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </path>
 </svg>
 </button>
-<button type="button" class="ib mini-ib" aria-label="Bring to front" title="Bring to front">
+<button type="button" class="ib mini-ib" aria-label="Arrange" title="Arrange the selected shapes" aria-expanded="false" aria-haspopup="menu">
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="m18 15-6-6-6 6">
+<path d="M12 2v20">
+</path>
+<path d="m15 19-3 3-3-3">
+</path>
+<path d="m19 9 3 3-3 3">
+</path>
+<path d="M2 12h20">
+</path>
+<path d="m5 9-3 3 3 3">
+</path>
+<path d="m9 5 3-3 3 3">
 </path>
 </svg>
 </button>
-<button type="button" class="ib mini-ib" aria-label="Send to back" title="Send to back">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="m6 9 6 6 6-6">
-</path>
-</svg>
-</button>
-<button type="button" class="btn ghost sm" disabled="">Undo</button>
-<button type="button" class="btn ghost sm" disabled="">Redo</button>
 </span>
 <span class="group">
-<button type="button" class="ib mini-ib" aria-label="Zoom out" title="Zoom out">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="M5 12h14">
-</path>
-</svg>
-</button>
+<button type="button" class="btn ghost sm" disabled="">Undo</button>
+</span>
+<span class="group">
 <button type="button" class="btn ghost sm" aria-label="Zoom to fit, now 100%">
 <span class="num">100%</span>
 </button>
-<button type="button" class="ib mini-ib" aria-label="Zoom in" title="Zoom in">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="M5 12h14">
-</path>
-<path d="M12 5v14">
-</path>
-</svg>
-</button>
-<button type="button" class="ib mini-ib" aria-label="Layers" title="Layers" aria-pressed="true">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z">
-</path>
-<path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12">
-</path>
-<path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17">
-</path>
-</svg>
-</button>
-<button type="button" class="btn ghost sm" aria-label="New mind map">
-<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.14" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="M5 12h14">
-</path>
-<path d="M12 5v14">
-</path>
-</svg>Mind map</button>
 <button type="button" class="ib mini-ib" aria-label="Export" title="Export as PNG or SVG" aria-expanded="false" aria-haspopup="menu">
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
 <path d="M12 15V3">
@@ -115,15 +77,6 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </path>
 </svg>
 </button>
-</span>
-<span class="group">
-<button type="button" class="btn ghost sm" aria-label="Comment on frame: select one frame first" disabled="">
-<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.14" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="M21 9a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2z">
-</path>
-<path d="M15 3v5a1 1 0 0 0 1 1h5">
-</path>
-</svg>Comment</button>
 <button type="button" class="btn ghost sm" aria-label="Comments" aria-pressed="false">
 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.14" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
 <path d="M12 17v5">
@@ -132,35 +85,8 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </path>
 </svg>Comments</button>
 </span>
-<span class="group">
-<button type="button" class="ib mini-ib" aria-label="Command menu" title="Command menu (Ctrl+J)" aria-expanded="false" aria-haspopup="dialog">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="m21 21-4.34-4.34">
-</path>
-<circle cx="11" cy="11" r="8">
-</circle>
-</svg>
-</button>
-<button type="button" class="ib mini-ib" aria-label="Present frames as slides" title="Present frames as slides" disabled="">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z">
-</path>
-</svg>
-</button>
-</span>
-<button type="button" class="ib mini-ib" aria-label="Board history" title="Board history" aria-expanded="false" aria-haspopup="dialog">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8">
-</path>
-<path d="M3 3v5h5">
-</path>
-<path d="M12 7v5l4 2">
-</path>
-</svg>
-</button>
 <span class="grow">
 </span>
-<span style="display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-meta); line-height: 1; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); box-shadow: inset 0 0 0 var(--bw) var(--hair); white-space: nowrap; font-weight: var(--fw-semibold); flex-grow: 0; flex-shrink: 0; flex-basis: auto;">On this device</span>
 <button type="button" class="collab-pill" data-state="personal" data-compact="true" aria-haspopup="dialog" aria-expanded="false" aria-label="Personal workspace My space, only you can see it" title="Personal">
 <span class="collab-pill-icon">
 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.14" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
@@ -172,6 +98,16 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </span>
 <span class="collab-pill-label">Personal</span>
 </button>
+<button type="button" class="ib mini-ib" aria-label="More" title="More" aria-expanded="false" aria-haspopup="menu">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
+<circle cx="12" cy="12" r="1">
+</circle>
+<circle cx="19" cy="12" r="1">
+</circle>
+<circle cx="5" cy="12" r="1">
+</circle>
+</svg>
+</button>
 </header>
 <div class="main">
 <div class="stage" data-mini-region="off">
@@ -179,6 +115,18 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </canvas>
 <div class="fb-pins">
 </div>
+</div>
+<div class="layers-pane">
+<div class="layers-head">
+<span>Layers</span>
+<button type="button" class="ib mini-ib" aria-label="Close layers" title="Close layers">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
+<path d="M18 6 6 18">
+</path>
+<path d="m6 6 12 12">
+</path>
+</svg>
+</button>
 </div>
 <ul class="layers" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
 <li style="padding-left: 8px;">
@@ -188,6 +136,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 <button type="button" data-layer-id="*" aria-pressed="true">Rectangle</button>
 </li>
 </ul>
+</div>
 </div>
 <div class="sr-only" role="status" aria-live="polite">
 </div>
@@ -207,25 +156,7 @@ exports[`the board view > draws an empty board as it always has 1`] = `
 <span title="Rectangle (R)">Rectangle</span>
 </button>
 <button type="button" role="tab" aria-selected="false" tabindex="-1">
-<span title="Ellipse (O)">Ellipse</span>
-</button>
-<button type="button" role="tab" aria-selected="false" tabindex="-1">
 <span title="Text (T)">Text</span>
-</button>
-<button type="button" role="tab" aria-selected="false" tabindex="-1">
-<span title="Frame (F)">Frame</span>
-</button>
-<button type="button" role="tab" aria-selected="false" tabindex="-1">
-<span title="Diamond (D)">Diamond</span>
-</button>
-<button type="button" role="tab" aria-selected="false" tabindex="-1">
-<span title="Pill (P)">Pill</span>
-</button>
-<button type="button" role="tab" aria-selected="false" tabindex="-1">
-<span title="Hexagon (H)">Hexagon</span>
-</button>
-<button type="button" role="tab" aria-selected="false" tabindex="-1">
-<span title="Cylinder (Y)">Cylinder</span>
 </button>
 <button type="button" role="tab" aria-selected="false" tabindex="-1">
 <span title="Sticky note (S)">Sticky note</span>
@@ -234,71 +165,19 @@ exports[`the board view > draws an empty board as it always has 1`] = `
 <span title="Connector (L)">Connector</span>
 </button>
 </div>
-<span class="group">
-<button type="button" class="ib mini-ib" aria-label="Delete" title="Delete" disabled="">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="M10 11v6">
-</path>
-<path d="M14 11v6">
-</path>
-<path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6">
-</path>
-<path d="M3 6h18">
-</path>
-<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2">
-</path>
-</svg>
-</button>
-<button type="button" class="ib mini-ib" aria-label="Bring to front" title="Bring to front" disabled="">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="m18 15-6-6-6 6">
-</path>
-</svg>
-</button>
-<button type="button" class="ib mini-ib" aria-label="Send to back" title="Send to back" disabled="">
+<button type="button" class="ib mini-ib" aria-label="Pick a shape" title="Pick a shape (R, O, D, P, H, Y, F)" aria-expanded="false" aria-haspopup="menu">
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
 <path d="m6 9 6 6 6-6">
 </path>
 </svg>
 </button>
+<span class="group">
 <button type="button" class="btn ghost sm" disabled="">Undo</button>
-<button type="button" class="btn ghost sm" disabled="">Redo</button>
 </span>
 <span class="group">
-<button type="button" class="ib mini-ib" aria-label="Zoom out" title="Zoom out">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="M5 12h14">
-</path>
-</svg>
-</button>
 <button type="button" class="btn ghost sm" aria-label="Zoom to fit, now 100%">
 <span class="num">100%</span>
 </button>
-<button type="button" class="ib mini-ib" aria-label="Zoom in" title="Zoom in">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="M5 12h14">
-</path>
-<path d="M12 5v14">
-</path>
-</svg>
-</button>
-<button type="button" class="ib mini-ib" aria-label="Layers" title="Layers" aria-pressed="false">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z">
-</path>
-<path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12">
-</path>
-<path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17">
-</path>
-</svg>
-</button>
-<button type="button" class="btn ghost sm" aria-label="New mind map">
-<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.14" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="M5 12h14">
-</path>
-<path d="M12 5v14">
-</path>
-</svg>Mind map</button>
 <button type="button" class="ib mini-ib" aria-label="Export" title="Export as PNG or SVG" aria-expanded="false" aria-haspopup="menu">
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
 <path d="M12 15V3">
@@ -309,8 +188,6 @@ exports[`the board view > draws an empty board as it always has 1`] = `
 </path>
 </svg>
 </button>
-</span>
-<span class="group">
 <button type="button" class="btn ghost sm" aria-label="Comments" aria-pressed="false">
 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.14" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
 <path d="M12 17v5">
@@ -319,35 +196,8 @@ exports[`the board view > draws an empty board as it always has 1`] = `
 </path>
 </svg>Comments</button>
 </span>
-<span class="group">
-<button type="button" class="ib mini-ib" aria-label="Command menu" title="Command menu (Ctrl+J)" aria-expanded="false" aria-haspopup="dialog">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="m21 21-4.34-4.34">
-</path>
-<circle cx="11" cy="11" r="8">
-</circle>
-</svg>
-</button>
-<button type="button" class="ib mini-ib" aria-label="Present frames as slides" title="Present frames as slides" disabled="">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z">
-</path>
-</svg>
-</button>
-</span>
-<button type="button" class="ib mini-ib" aria-label="Board history" title="Board history" aria-expanded="false" aria-haspopup="dialog">
-<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
-<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8">
-</path>
-<path d="M3 3v5h5">
-</path>
-<path d="M12 7v5l4 2">
-</path>
-</svg>
-</button>
 <span class="grow">
 </span>
-<span style="display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-meta); line-height: 1; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); box-shadow: inset 0 0 0 var(--bw) var(--hair); white-space: nowrap; font-weight: var(--fw-semibold); flex-grow: 0; flex-shrink: 0; flex-basis: auto;">On this device</span>
 <button type="button" class="collab-pill" data-state="personal" data-compact="true" aria-haspopup="dialog" aria-expanded="false" aria-label="Personal workspace My space, only you can see it" title="Personal">
 <span class="collab-pill-icon">
 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.14" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
@@ -358,6 +208,16 @@ exports[`the board view > draws an empty board as it always has 1`] = `
 </svg>
 </span>
 <span class="collab-pill-label">Personal</span>
+</button>
+<button type="button" class="ib mini-ib" aria-label="More" title="More" aria-expanded="false" aria-haspopup="menu">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
+<circle cx="12" cy="12" r="1">
+</circle>
+<circle cx="19" cy="12" r="1">
+</circle>
+<circle cx="5" cy="12" r="1">
+</circle>
+</svg>
 </button>
 </header>
 <div class="main">

@@ -12,7 +12,7 @@ import {
   useCollabRoom,
 } from "@mini/kit";
 import type { CollabRoom } from "@mini/sdk";
-import { notificationWords, type OrgNotification } from "@mini/types";
+import { notificationWords, type ExternalReview, type OrgNotification } from "@mini/types";
 import { isAssignedPlanNotice, notifications, openAssignedPlanNotice, readNotification, refreshExternalReview, type AssignedPlanNotice } from "../portal";
 import { externalReviewWords } from "../externalReview";
 import { useLive, useSession, type Session } from "../session";
@@ -82,13 +82,16 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
     marking.current.add(id);
     setReading(new Set(marking.current));
     void (async () => {
+      let confirmed = false;
       try {
         await readNotification(s.account, org, id);
+        confirmed = true;
         for (const copy of also) await readNotification(s.account, org, copy);
-        if (active.current) await rows.reload();
       } catch {
-        if (active.current) setReadError(failure);
+        if (active.current) setReadError(confirmed ? "Could not confirm that every copy of this notice was marked as read." : failure);
       } finally {
+        // A failed duplicate must not make the already confirmed primary look unread until the next open.
+        if (confirmed && active.current) await rows.reload();
         marking.current.delete(id);
         if (active.current) setReading(new Set(marking.current));
       }
@@ -159,7 +162,8 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
           <b>{words.who}</b> {words.action} <b>{item.title}</b>
           {(item.kind === "task" || item.kind === "message") && <p>{item.body}</p>}
           {it.due && <DueLine due={it.due} />}
-          {item.externalReview && <ExternalReviewLine key={item.externalReview.id} review={item.externalReview} onRefreshed={refresh} />}
+          {item.externalReview && <ExternalReviewLine key={JSON.stringify([item.id, ...reviewIdentity(item.externalReview)])}
+            account={s.account} review={item.externalReview} onRefreshed={refresh} />}
           {isAssignedPlanNotice(item) && <AssignedPlanPreview
             key={JSON.stringify([s.account, s.me.user.id, org, item.id, item.taskId, item.workspaceId, item.projectId])}
             account={s.account} person={s.me.user.id} org={org} row={item} />}
@@ -211,7 +215,7 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
         </ul>
       )}
       {list.length > NEEDS_LIMIT && (
-        <div><Button size="sm" kind="ghost" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show ${list.length - NEEDS_LIMIT} more`}</Button></div>
+        <div><Button size="sm" kind="ghost" expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all (${list.length})`}</Button></div>
       )}
     </Section>
     </div>
@@ -264,22 +268,49 @@ function AssignedPlanPreview({ account, person, org, row }: {
   </section>;
 }
 
+const reviewIdentity = (row: ExternalReview) => [
+  row.id, row.taskId, row.projectId, row.source?.id, row.source?.provider, row.source?.scope, row.item?.kind, row.item?.number,
+];
+const reviewCheckedAt = (row: ExternalReview) => Math.max(row.lastSyncedAt, row.lastCheckAt ?? 0);
+const rowSupersedes = (row: ExternalReview, receipt: ExternalReview) =>
+  row.state === "disconnected" || reviewCheckedAt(row) >= reviewCheckedAt(receipt) || row.item.updatedAt > receipt.item.updatedAt;
+
+function savedMirror(before: ExternalReview, link: ExternalReview | undefined): ExternalReview | undefined {
+  if (!link || JSON.stringify(reviewIdentity(link)) !== JSON.stringify(reviewIdentity(before)) ||
+      !["current", "stale", "no_access", "disconnected"].includes(link.state) ||
+      typeof link.item?.state !== "string" || !link.item.state.trim() ||
+      !Number.isSafeInteger(link.item.updatedAt) || link.item.updatedAt < before.item.updatedAt ||
+      !Number.isSafeInteger(link.lastSyncedAt) ||
+      (link.lastCheckAt !== null && !Number.isSafeInteger(link.lastCheckAt)) || rowSupersedes(before, link)) return;
+  // Only project the saved status. Links, ownership, and any other mirror fields still come from the inbox row.
+  return { ...before, state: link.state, lastSyncedAt: link.lastSyncedAt, lastCheckAt: link.lastCheckAt,
+    item: { ...before.item, state: link.item.state, updatedAt: link.item.updatedAt } };
+}
+
 /** The linked external item on an inbox row: open it at the source, see whether Mini is current, and what is whose. */
-function ExternalReviewLine({ review, onRefreshed }: { review: NonNullable<OrgNotification["externalReview"]>; onRefreshed: () => void }) {
-  const w = externalReviewWords(review, Date.now());
+function ExternalReviewLine({ account, review, onRefreshed }: { account: string; review: ExternalReview; onRefreshed: () => void }) {
+  const [receipt, setReceipt] = useState<ExternalReview>();
+  const saved = receipt && !rowSupersedes(review, receipt) ? receipt : undefined;
+  useLayoutEffect(() => { if (receipt && !saved) setReceipt(undefined); }, [receipt, saved]);
+  const shown = saved ?? review;
+  const w = externalReviewWords(shown, Date.now());
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const active = useRef(true);
   const checking = useRef(false);
   useLayoutEffect(() => () => { active.current = false; }, []);
   const check = async () => {
-    if (!active.current || checking.current || review.state === "disconnected") return;
+    if (!active.current || checking.current || shown.state === "disconnected") return;
     checking.current = true;
     setBusy(true);
     setFailed(false);
     try {
-      await refreshExternalReview(review.id);
-      if (active.current) onRefreshed();
+      const result = await refreshExternalReview(account, review.id);
+      if (active.current) {
+        const next = savedMirror(review, result?.link);
+        if (next) setReceipt(previous => previous && rowSupersedes(previous, next) ? previous : next);
+        onRefreshed();
+      }
     } catch {
       if (active.current) setFailed(true);
     } finally {
@@ -295,8 +326,9 @@ function ExternalReviewLine({ review, onRefreshed }: { review: NonNullable<OrgNo
         {w.href ? <a href={w.href} target="_blank" rel="noopener noreferrer">{w.open} ↗</a> : <span>{w.open}</span>}
       </div>
       <div style={{ color }} role="status">
-        {w.status}{" "}
-        {review.state !== "disconnected" && (
+        {saved && <span>Portal saved this review status.{" "}</span>}
+        {saved && saved.state === "current" ? "Showing the saved check, not live provider status." : w.status}{" "}
+        {shown.state !== "disconnected" && (
           <Button size="sm" disabled={busy} onClick={() => void check()}>
             Check now
           </Button>

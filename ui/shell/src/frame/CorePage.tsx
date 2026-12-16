@@ -1,17 +1,38 @@
 // Hosts a core page (src/pages, owned by shell-pages). Pages are isolated by an error boundary.
 import { Component } from "preact";
-import { Button, Empty } from "@mini/kit";
+import { Button, Empty, ErrorCard } from "@mini/kit";
 import { navigate } from "../state/store";
 import { resolvePage, type PageProps } from "../state/pages";
+
+/** Where a person goes when a page cannot be shown: Library, the shell's own start page. */
+const HOME = "library";
+
+/** The quiet second way out under a failed page: back to Library (left out on Library itself, where it would do nothing). */
+function GoHome({ from }: { from: string }) {
+  if (from === HOME) return null;
+  return <Button size="sm" kind="ghost" icon="grid" onClick={() => navigate(HOME)}>Go to Library</Button>;
+}
 
 class Boundary extends Component<{ id: string; children: any }, { error: string | null }> {
   state = { error: null as string | null };
   componentDidCatch(e: unknown) { console.error(`[mini] page "${this.props.id}" crashed`, e); this.setState({ error: e instanceof Error ? e.message : String(e) }); }
   render() {
     if (this.state.error === null) return this.props.children;
+    const home = this.props.id !== HOME;
+    // The kit's three-part card: announced (role=alert), focus on Try again, the raw message only behind Details.
     return (
-      <div style={{ padding: "var(--sp-6)" }}>
-        <Empty icon="warn" title="This page ran into a problem" sub={this.state.error} action={<Button size="sm" onClick={() => this.setState({ error: null })}>Try again</Button>} />
+      <div style={{ padding: "var(--sp-6)", display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "var(--sp-3)" }}>
+        <ErrorCard
+          title="This page ran into a problem"
+          level={1}
+          happened="Something in this page stopped working."
+          safe="Your data and other pages are not affected."
+          todo={home ? "Try again, or go to Library." : "Try again."}
+          action={{ label: "Try again", icon: "refresh", onClick: () => this.setState({ error: null }) }}
+          details={this.state.error || undefined}
+          focusAction
+        />
+        <GoHome from={this.props.id} />
       </div>
     );
   }
@@ -22,9 +43,12 @@ export function CorePage({ pageId, params }: { pageId: string; params?: unknown 
   const sub = typeof p.sub === "string" ? p.sub : "";
   const { def } = resolvePage(pageId);
   if (!def?.component) {
+    // The id stays out of the words; it is kept as the screen's tooltip for anyone reporting it.
     return (
-      <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <Empty icon="doc" title="This page is not available yet" sub={`The "${pageId}" page has not been installed in this build of Mini.`} />
+      <div title={`Page: ${pageId}`} style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <Empty icon="doc" title="This page is not available yet"
+          sub={pageId === HOME ? "This version of Mini does not include it. Update Mini to get it." : "This version of Mini does not include it. Update Mini, or go back to Library."}
+          action={<GoHome from={pageId} />} />
       </div>
     );
   }

@@ -18,20 +18,30 @@
    The cut leaves a pixel round it for a frame that rings the arrow with a hairline. */
 .flk-arrow { position: absolute; top: -5px; left: var(--sp-4); width: 10px; height: 10px; background: inherit; transform: rotate(45deg);
   clip-path: polygon(-1px -1px, calc(100% + 1px) -1px, -1px calc(100% + 1px)); }
-.flk-app { margin-bottom: var(--sp-05); overflow: hidden; font-size: var(--fs-micro); font-weight: var(--fw-semibold); letter-spacing: .02em;
-  text-overflow: ellipsis; white-space: nowrap; opacity: .8; }
+/* Hierarchy on the accent comes from size and weight, never opacity: faded white on the accent falls under 4.5:1. */
+.flk-app { margin-bottom: var(--sp-05); overflow: hidden; font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .02em;
+  text-overflow: ellipsis; white-space: nowrap; }
 .flk-top { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .flk-title { flex: 1; min-width: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .flk-badge { flex: none; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, currentColor 22%, transparent);
   font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.6; white-space: nowrap; }
-.flk-body { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; opacity: .92; }
+.flk-body { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; }
 .flk-foot { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-25); }
 .flk-grow { flex: 1; }
-.flk-count { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; opacity: .85; }
+.flk-count { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .flk-act { display: inline-flex; border-radius: var(--r-pill); }
 .flk-act:has(> .flk-btn:focus-visible) { outline: 2px solid currentColor; outline-offset: 2px; }
-.flk-btn { padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--on-accent); color: var(--accent); font: inherit; font-weight: var(--fw-semibold); cursor: default; }
+.flk-btn { padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--on-accent); color: var(--accent); font: inherit; font-weight: var(--fw-semibold); cursor: default;
+  min-height: var(--hit-sm); display: inline-flex; align-items: center; transition: filter var(--dur-fast) var(--ease), transform var(--t-press) var(--e-press); }
+.flk-btn:hover { filter: brightness(.96); }
+.flk-btn:active { filter: brightness(.92); transform: scale(var(--press-scale)); }
 .flk-btn:focus-visible { outline: none; }
+/* A series' close button wears the card's own ink (the kit's grey would fade on the accent), with a wash of it on hover and press,
+   and its focus ring is drawn in that ink too. It sits in the title row without making the row taller. */
+.flk .ib.mini-ib { margin-block: calc(-1 * var(--sp-1)); margin-inline-end: calc(-1 * var(--sp-15)); color: inherit; }
+.flk .ib.mini-ib:hover:not(:disabled) { background-color: color-mix(in srgb, currentColor 14%, transparent); color: inherit; }
+.flk .ib.mini-ib:active:not(:disabled) { background-color: color-mix(in srgb, currentColor 22%, transparent); }
+.flk .ib.mini-ib:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 
 /* ───────────── the frames' voices ───────────── */
 
@@ -43,7 +53,7 @@
 :root:is([data-frame="lamp"], [data-frame="wall"], [data-frame="dial"], [data-frame="tint"], [data-frame="sheet"], [data-frame="island"]) .flk-btn {
   background: var(--accent-fill); color: var(--on-accent); }
 :root:is([data-frame="leaf"], [data-frame="lamp"], [data-frame="wall"], [data-frame="dial"], [data-frame="tint"], [data-frame="sheet"], [data-frame="island"], [data-frame="ruler"]) .flk-app {
-  color: var(--muted); opacity: 1; }
+  color: var(--muted); }
 
 /* Leaf (Pencil): a slip of paper on the notebook. The red margin line runs down its left like the page's, the title is underlined
    with the leaf's own pencil wave, and the button is a pencilled word, not a box. */
@@ -87,18 +97,26 @@
    large and the button the field turned inside out. With no pair it is the accent. */
 :root[data-frame="poster"] :where(.flk) { border-radius: 0; box-shadow: none; background: var(--c, var(--accent)); color: var(--k, var(--on-accent));
   padding: var(--sp-3) var(--sp-4); font-family: var(--po-font, inherit); }
-:root[data-frame="poster"] .flk-app { font-size: var(--fs-sm); font-weight: var(--fw-bold); letter-spacing: .06em; text-transform: uppercase; opacity: 1; }
+:root[data-frame="poster"] .flk-app { font-size: var(--fs-sm); font-weight: var(--fw-bold); letter-spacing: .06em; text-transform: uppercase; }
 :root[data-frame="poster"] .flk-title { font-size: var(--fs-head); font-weight: var(--fw-bold); letter-spacing: -.02em; line-height: 1.1; }
 :root[data-frame="poster"] .flk-badge { border-radius: 0; }
 :root[data-frame="poster"] .flk-btn { border-radius: 0; background: var(--k, var(--on-accent)); color: var(--c, var(--accent)); }
 :root[data-frame="poster"] .flk-act { border-radius: 0; }
 
 /* Island (Pearl): the island's own glass and edge, ink on it, and colour only where something is alive: the badge and the button.
-   It floats free like the island, so it has no arrow. With the frame's glass off it is raised with a hairline, as the island is. */
+   It floats free like the island, so it has no arrow. With the frame's glass off, Reduce transparency or Increase contrast (Mini's
+   Appearance, or asked for by the system) it is raised with a hairline, as the island is (island.css). */
 :root[data-frame="island"] :where(.flk) { border-radius: var(--r-3xl); color: var(--ink);
   background: var(--is-glass, color-mix(in srgb, var(--raised) 72%, transparent)); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
   box-shadow: var(--is-edge, var(--pop-shadow)); }
-:root[data-frame="island"][data-fo-glass="false"] :where(.flk) { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair), var(--pop-shadow); }
+:root[data-frame="island"]:is([data-fo-glass="false"], [data-transparency="reduced"], [data-contrast="more"]) :where(.flk) { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair), var(--pop-shadow); }
+/* Mini's "Off" (html[data-transparency="full"]) cancels the system's Reduce transparency only; the :where() guard adds no specificity. */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-frame="island"] :where(.flk):where(:not(:root[data-transparency="full"] *)) { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair), var(--pop-shadow); }
+}
+@media (prefers-contrast: more) {
+  :root[data-frame="island"] :where(.flk) { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair), var(--pop-shadow); }
+}
 :root[data-frame="island"] .flk-arrow { display: none; }
 :root[data-frame="island"] .flk-badge { background: var(--accent-fill); color: var(--on-accent); }
 
@@ -116,8 +134,9 @@
 :root[data-frame="sheet"] :where(.flk) { border-radius: var(--frame-key-radius, var(--r-2xl)); box-shadow: var(--mt-rim, 0 0 0 1px var(--hair)), var(--mt-lift, var(--pop-shadow)); }
 
 /* ───────────── motion and forced colours ───────────── */
-@media (prefers-reduced-motion: reduce) { .flk, .flk::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .flk, .flk::before { animation: none; } :root:not([data-motion="full"]) .flk-btn { transition: none; } }
 :root[data-motion="reduced"] .flk, :root[data-motion="reduced"] .flk::before { animation: none; }
+:root[data-motion="reduced"] .flk-btn { transition: none; }
 @media (forced-colors: active) {
   :root .flk { border: 1px solid CanvasText; background: Canvas; color: CanvasText; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .flk-arrow, .flk::before, :root[data-frame="leaf"] .flk-title::after { display: none; }

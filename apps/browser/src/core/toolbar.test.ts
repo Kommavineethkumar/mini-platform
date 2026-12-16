@@ -1,7 +1,7 @@
 // What the Browser hands the shell's top band (core/toolbar.ts) and what Return in the address field does (core/omnibox.ts).
 import { describe, expect, it } from "vitest";
 import { parseToolbarState } from "@mini/types/toolbar";
-import { enterPick, resolveCommit } from "./omnibox";
+import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
 import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LENS_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
@@ -13,7 +13,7 @@ function must<T>(x: T | null | undefined): T {
 }
 
 const base: ToolbarInput = {
-  url: "https://github.com/mini/pull/18", title: "PR 18", isPrivate: false, agentHeld: false, agentDriving: false, web: true, loading: false, engineName: "Built-in", tabCount: 4,
+  url: "https://github.com/mini/pull/18", title: "PR 18", isPrivate: false, agentHeld: false, agentDriving: false, web: true, agentStorage: true, loading: false, engineName: "Built-in", tabCount: 4,
   bookmarked: false, reader: "off", zoom: 1, downloadsBusy: 0, downloadsUnseen: 0, closedCount: 2, inspectable: true, standalone: false, canShare: true, walkthroughOn: false, canSnooze: true,
   snoozed: [], hasPrivateTabs: false, hosted: false, hostedTabs: false,
 };
@@ -86,7 +86,7 @@ describe("toolbarState", () => {
     expect(toolbarState({ ...base, lens: { ...lens, site: true } }).lens?.site).toBe(true);
     // Loading does not hide it: the engine is known before the page is.
     expect(toolbarState({ ...base, lens, loading: true }).lens).toBeDefined();
-    // The band's press is the Engine options item, which the Browser answers with the lens while the switch is on.
+    // The band's press is the How Mini browses item, which the Browser answers with the lens while the switch is on.
     expect(toolbarItems(base).some((i) => i.id === LENS_ITEM)).toBe(true);
   });
   it("no lens with the switch off (nothing passed) or on a built-in page", () => {
@@ -200,7 +200,7 @@ describe("toolbarMenu", () => {
   it("carries Kept About This Page beside the page's actions, as the Browser's own menu does, on a web page only", () => {
     const m = toolbarMenu(base);
     const at = m.findIndex((x) => x.id === KEPT_ABOUT_ITEM);
-    expect(m[at]?.label).toBe("Kept About This Page");
+    expect(m[at]?.label).toBe("Notes about this page");
     expect(m[at - 1]?.id).toBe("page:recipe");
     expect(m[at + 1]?.id).toBe("page:askSelection");
     expect(ids({ ...base, web: false })).not.toContain(KEPT_ABOUT_ITEM);
@@ -209,7 +209,7 @@ describe("toolbarMenu", () => {
     expect(ids(base)).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: false })).not.toContain("menu:designPick");
     const on = toolbarMenu({ ...base, designPick: true });
-    expect(on.find((m) => m.id === "menu:designPick")).toEqual({ id: "menu:designPick", label: "Point out part of page to the Agent…", icon: "send" });
+    expect(on.find((m) => m.id === "menu:designPick")).toEqual({ id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "send" });
     expect(on.findIndex((m) => m.id === "menu:designPick")).toBe(on.findIndex((m) => m.id === "menu:popElement") + 1);
     expect(ids({ ...base, designPick: true, web: false })).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: true, standalone: true })).not.toContain("menu:designPick");
@@ -219,6 +219,24 @@ describe("toolbarMenu", () => {
     const m = toolbarMenu({ ...base, snoozed: [{ id: "t9", title: "Later page", until: "tomorrow 9:00" }], hasPrivateTabs: true });
     expect(m.find((x) => x.id === "unsnooze:t9")).toMatchObject({ label: "Later page", sub: "tomorrow 9:00" });
     expect(m.find((x) => x.id === "menu:closePrivate")?.danger).toBe(true);
+  });
+  it("offers Agent storage directly below Inspect, in plain words, on a web page that is not a private tab", () => {
+    const m = toolbarMenu(base);
+    const at = m.findIndex((x) => x.id === "menu:agentStorage");
+    expect(m[at]).toEqual({ id: "menu:agentStorage", label: "Agent storage", icon: "agent" });
+    expect(m[at - 1]?.id).toBe("menu:inspectPick");
+    // Without Inspect (an engine that has no inspector) it still sits where Inspect would, after the page's own entries.
+    const noInspect = toolbarMenu({ ...base, inspectable: false });
+    expect(noInspect.some((x) => x.id === "menu:agentStorage")).toBe(true);
+    expect(noInspect.some((x) => x.id === "menu:inspect")).toBe(false);
+    // Whether there is a site to show is decided once, by the Browser (agentSiteOf), and passed in as agentStorage.
+    expect(ids({ ...base, agentStorage: false })).not.toContain("menu:agentStorage");
+    expect(ids({ ...base, agentStorage: undefined })).not.toContain("menu:agentStorage");
+  });
+  it("stays inside what the shell accepts, with every optional entry on", () => {
+    const full = toolbarMenu({ ...base, designPick: true, lassoRegion: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
+    expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
+    expect(full.some((x) => x.id === "menu:agentStorage")).toBe(true);
   });
   it("entries have unique ids", () => {
     const m = ids({ ...base, snoozed: [{ id: "t9", title: "x", until: "y" }], hasPrivateTabs: true });
@@ -255,6 +273,14 @@ describe("suggestionRows", () => {
     ];
     expect(suggestionRows("ledger", rows, undefined, rows[1]).map((r) => r.enter)).toEqual([undefined, true]);
     expect(suggestionRows("tide", rows, undefined, rows[0]).map((r) => r.enter)).toEqual([true, undefined]);
+  });
+
+  it("the band's search row carries the saved engine's name", () => {
+    const text = "zzz unlikely words";
+    const rows = addressSuggestions(text, null, { tabs: [], history: [], bookmarks: [], engine: "google" });
+    const out = suggestionRows(text, rows);
+    expect(out[out.length - 1]).toMatchObject({ kind: "search", label: "Search Google" });
+    expect(must(out[out.length - 1]).url.startsWith("https://www.google.com/search?q=")).toBe(true);
   });
 });
 

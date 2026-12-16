@@ -111,11 +111,11 @@ function DiskNow({ label, id, readNow, scope }: { label: string; id: string; rea
   }, [scope]);
   const { disk, busy, error } = result?.scope === scope ? result : {};
   const [openResult, setOpenResult] = useState<DiskRead>();
-  const diffOpen = !!disk && openResult === disk;
+  const diffOpen = !busy && !!disk && openResult === disk;
   const read = async () => {
     if (active.current !== scope || flight.current === scope) return;
     flight.current = scope;
-    showResult({ scope, busy: true });
+    showResult(previous => ({ scope, busy: true, disk: previous?.scope === scope ? previous.disk : undefined }));
     try {
       const next = await readNow();
       if (active.current === scope) showResult({ scope, disk: next });
@@ -133,14 +133,14 @@ function DiskNow({ label, id, readNow, scope }: { label: string; id: string; rea
           title="Read this file from disk now and compare it with how the runs left it. Nothing is written.">
           {busy ? "Reading…" : disk ? "Read it again" : "Read the file now"}
         </Button>
-        {differs && disk!.diff && (
+        {!busy && differs && disk!.diff && (
           <Button size="sm" kind="ghost" expanded={diffOpen} describedBy={`${id}-l`} onClick={() => setOpenResult(diffOpen ? undefined : disk)}>
             {diffOpen ? "Hide the difference on disk" : "Show the difference on disk"}
           </Button>
         )}
       </div>
       <div role="status" style={differs ? { color: "var(--warn-ink)" } : undefined}>
-        {disk ? `${shownMasked(disk.summary)} Read at ${clock(disk.at)}.` : ""}
+        {disk ? `${busy ? "Last confirmed comparison: " : ""}${shownMasked(disk.summary)} Read at ${clock(disk.at)}.` : ""}
       </div>
       {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
       {diffOpen && disk?.diff && (

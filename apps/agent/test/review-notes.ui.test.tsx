@@ -9,6 +9,11 @@ import type { LineComment } from "../src/ui/changes";
 import { ReviewNotes } from "../src/ui/ReviewNotesList";
 import { addNote, editNote, markSent, reviewNoteQueues, snapshotOf, type ReviewNote } from "../src/ui/reviewNotes";
 
+const must = <T,>(value: T | null | undefined, what = "element"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 const comment = (over: Partial<LineComment> = {}): LineComment => ({ repo: "/fixture-repo", path: "src/a.ts", side: "new", line: 2, excerpt: "const a = 1;", patchHash: "h1", text: "Check this", ...over });
 const queue = (...comments: Partial<LineComment>[]): ReviewNote[] =>
   comments.reduce<ReviewNote[]>((notes, over, i) => addNote(notes, comment(over), "unstaged", 100 + i, `n${i + 1}`), []);
@@ -40,14 +45,14 @@ describe("the review notes list", () => {
 
   it("focuses the exact comment editor and returns to its edit button on Cancel", async () => {
     const h = await show(queue({}, { line: 8, text: "Second comment" }));
-    const edit = byLabel("Edit comment on src/a.ts line 8")!;
+    const edit = must(byLabel("Edit comment on src/a.ts line 8"));
     edit.focus();
     await click(edit);
     const field = byLabel("Edit comment");
     expect(document.activeElement).toBe(field);
     await type("Edit comment", "Unsaved change");
     expect(document.activeElement).toBe(field);
-    const cancel = byText("Cancel")!;
+    const cancel = must(byText("Cancel"));
     cancel.focus();
     await click(cancel);
     expect(document.activeElement).toBe(edit);
@@ -59,10 +64,10 @@ describe("the review notes list", () => {
     await show(queue({}));
     const outside = document.body.appendChild(document.createElement("button"));
     try {
-      const edit = byLabel("Edit comment on src/a.ts line 2")!;
+      const edit = must(byLabel("Edit comment on src/a.ts line 2"));
       await act(() => { edit.focus(); edit.click(); outside.focus(); });
       expect(document.activeElement).toBe(outside);
-      const cancel = byText("Cancel")!;
+      const cancel = must(byText("Cancel"));
       await act(() => { cancel.focus(); cancel.click(); outside.focus(); });
       expect(document.activeElement).toBe(outside);
     } finally { outside.remove(); }
@@ -74,7 +79,7 @@ describe("the review notes list", () => {
     await click(byLabel("Edit comment on src/a.ts line 2"));
     const editor = byLabel("Edit comment") as HTMLTextAreaElement;
     await type("Edit comment", "Unaccepted fixture wording");
-    const save = byText("Save")!;
+    const save = must(byText("Save"));
     save.focus();
     await click(save);
     expect(document.activeElement).toBe(save);
@@ -218,6 +223,39 @@ describe("the review notes list", () => {
     expect(h.onRemove).toHaveBeenCalledWith("n1");
   });
 
+  it.each(["typing", "composition"] as const)("does not delete the exact comment with a local edit during %s", async mode => {
+    const h = await show(queue({}, { line: 8, text: "Unrelated saved comment" }));
+    await click(byLabel("Edit comment on src/a.ts line 2"));
+    const editor = byLabel("Edit comment") as HTMLTextAreaElement;
+    const deleting = byLabel("Delete comment on src/a.ts line 2") as HTMLButtonElement;
+    const other = byLabel("Delete comment on src/a.ts line 8") as HTMLButtonElement;
+    const draft = mode === "typing" ? "Keep my exact unsent wording" : editor.value;
+    expect(deleting.disabled).toBe(false);
+    await act(() => {
+      if (mode === "typing") {
+        editor.value = draft;
+        editor.dispatchEvent(new Event("input", { bubbles: true }));
+      } else editor.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      deleting.click();
+    });
+    expect(h.onRemove).not.toHaveBeenCalled();
+    expect(deleting.disabled).toBe(true);
+    expect(byLabel("Edit comment")).toBe(editor);
+    expect(editor.value).toBe(draft);
+    expect(other.disabled).toBe(false);
+    await click(other);
+    expect(h.onRemove.mock.calls).toEqual([["n2"]]);
+    if (mode === "composition") {
+      await act(() => { editor.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+    }
+    await click(byText("Cancel"));
+    expect(deleting.disabled).toBe(false);
+    await click(deleting);
+    expect(h.onRemove.mock.calls).toEqual([["n2"], ["n1"]]);
+    expect(h.onEdit).not.toHaveBeenCalled();
+    expect(h.onSend).not.toHaveBeenCalled();
+  });
+
   it("turns sending off while busy, saying why during a run, and leaves editing and deleting on", async () => {
     await show(queue({}, { path: "b.ts" }), { sendDisabled: true, running: true });
     expect((byText("Send 2 comments to agent") as HTMLButtonElement).disabled).toBe(true);
@@ -277,11 +315,11 @@ describe("sending the queue from the Changes pane", () => {
     const noteId = isPending ? "n2" : "n1";
     const ownClear = isPending ? "Cancel comments" : "Clear sent";
     const otherClear = isPending ? "Clear sent" : "Cancel comments";
-    await click(byLabel("Edit comment on src/a.ts line " + line));
+    await click(byLabel(`Edit comment on src/a.ts line ${line}`));
     const input = byLabel("Edit comment") as HTMLTextAreaElement;
     const original = input.value;
     const words = editing === "typing" ? "Keep this exact private draft" : original;
-    const oldClear = byText(ownClear)!;
+    const oldClear = must(byText(ownClear));
     expect(oldClear.disabled).toBe(false);
     await act(() => {
       if (editing === "composing") {
@@ -366,12 +404,12 @@ describe("sending the queue from the Changes pane", () => {
     await open(p);
     const outside = document.body.appendChild(document.createElement("button"));
     try {
-      const edit = byLabel("Edit comment on src/a.ts line 8")!;
+      const edit = must(byLabel("Edit comment on src/a.ts line 8"));
       edit.focus();
       await click(edit);
       expect(document.activeElement).toBe(byLabel("Edit comment"));
       await type("Edit comment", "Revised second fixture note");
-      const save = byText("Save")!;
+      const save = must(byText("Save"));
       expect(save.disabled).toBe(false);
       await act(() => {
         save.focus();
@@ -393,7 +431,7 @@ describe("sending the queue from the Changes pane", () => {
     await open(p);
     await click(byLabel("Edit comment on src/a.ts line 2"));
     await type("Edit comment", "My unsaved wording");
-    const save = byText("Save")!;
+    const save = must(byText("Save"));
     expect(save.disabled).toBe(false);
     const change = () => reviewNoteQueues.update(key, all => editNote(all, "n1", "Newer saved wording", 900));
     if (when === "before repaint") await act(() => { change(); save.click(); });
@@ -407,7 +445,7 @@ describe("sending the queue from the Changes pane", () => {
     expect(p.pinContext).not.toHaveBeenCalled();
 
     const editor = byLabel("Edit comment") as HTMLTextAreaElement;
-    const keep = byText("Keep my draft")!;
+    const keep = must(byText("Keep my draft"));
     const outside = document.body.appendChild(document.createElement("button"));
     try {
       const focusOwner = when === "before repaint" ? keep : outside;

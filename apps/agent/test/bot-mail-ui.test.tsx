@@ -12,8 +12,14 @@ import { BotStudioModal } from "../src/ui/BotStudio";
 import { useCtl } from "../src/ui/common";
 import { Controller } from "../src/ui/controller";
 import { MailView } from "../src/ui/MailView";
+import type { UiState } from "../src/ui/uiState";
 import { createMailPort } from "../src/platform/mail";
 import { action, done, text, tool } from "./fake";
+
+const need = <T,>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
 
 const TEAM = { kind: "workspace", key: "w:a/o1/test", account: "a", orgId: "o1", workspaceId: "test", label: { workspace: "Test" }, role: "member", capabilities: {}, self: { id: "u1", name: "Una" } };
 const PERSONAL = { kind: "personal", key: "p:test", workspaceId: "test", label: { workspace: "Test" }, role: "owner", capabilities: {} };
@@ -86,7 +92,7 @@ beforeEach(() => { root = document.createElement("div"); document.body.append(ro
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
-  controllers.splice(0).forEach((c) => c.dispose());
+  controllers.splice(0).forEach((c) => { c.dispose(); });
 });
 
 async function setup(o: Parameters<typeof stub>[0] = {}) {
@@ -162,6 +168,49 @@ describe("a bot's address in Bot Studio", () => {
   });
 });
 
+it("refreshes the current mail roster by identity and hides late rows for replaced bots", async () => {
+  const loadMail = vi.fn(async () => {});
+  const checkMail = vi.fn(), approveMail = vi.fn(), declineMail = vi.fn(), deleteMail = vi.fn(), restoreMail = vi.fn();
+  const c = { loadMail, checkMail, approveMail, declineMail, deleteMail, restoreMail } as unknown as Controller;
+  const bot = (id: string) => ({ id, title: "Same display name", bot: true });
+  const row = (id: string, subject: string) => ({ id, title: "Same display name", unread: 1, records: [{
+    id: `mail:${id}`, conversation: `mailbox:${id}`, seq: 1, from: "user:colleague", subject,
+    hops: 0, at: 1, state: "waiting", handledAt: 1,
+  }] });
+  const a = bot("bot-a"), b = bot("bot-b"), peer = bot("unchanged-bot");
+  const old = row(a.id, "Earlier roster mail"), current = row(b.id, "Replacement roster mail"), stable = row(peer.id, "Unchanged mail");
+  const show = (convs: ReturnType<typeof bot>[], bots: ReturnType<typeof row>[]) => act(() => {
+    const s = { convs, mail: { bots, loading: false }, runs: {}, sessions: {} } as unknown as UiState;
+    render(<MailView c={c} s={s} />, root);
+  });
+  const heldTotal = () => [...root.querySelectorAll('[role="tab"]')].find(e => e.textContent?.startsWith("Held"))?.textContent;
+  await show([a], [old]);
+  expect(root.textContent).toContain("Earlier roster mail");
+  expect(loadMail).toHaveBeenCalledTimes(1);
+
+  await show([b], [old]);
+  expect(root.textContent).not.toContain("Earlier roster mail");
+  expect(heldTotal()).toContain("count unavailable");
+  expect(root.textContent).not.toContain("No bots yet");
+  expect(loadMail).toHaveBeenCalledTimes(2);
+  await show([b], [row(a.id, "Late earlier response")]);
+  expect(root.textContent).not.toContain("Late earlier response");
+  expect(heldTotal()).toContain("count unavailable");
+  expect(loadMail).toHaveBeenCalledTimes(2);
+
+  await show([b], [old, current]);
+  expect(root.textContent).toContain("Replacement roster mail");
+  expect(root.textContent).not.toContain("Earlier roster mail");
+  expect(heldTotal()).toContain(", 1");
+  expect(loadMail).toHaveBeenCalledTimes(2);
+
+  await show([b, peer], [current, stable]);
+  await show([peer, b], [stable, current]);
+  expect(heldTotal()).toContain(", 2");
+  expect(loadMail).toHaveBeenCalledTimes(3);
+  for (const action of [checkMail, approveMail, declineMail, deleteMail, restoreMail]) expect(action).not.toHaveBeenCalled();
+});
+
 describe("saved mail reads", () => {
   const journal = (id: string) => `bot-mail:${id}`;
   const section = (name: string) => root.querySelector(`section[aria-label="${name}: mail"]`);
@@ -171,11 +220,53 @@ describe("saved mail reads", () => {
     id: `mail:${bot}`, conversation: `mailbox:${bot}`, seq: 1, from: "user:colleague", subject, hops: 0, at: 1, state: "waiting", handledAt: 1,
   }] satisfies BotMailRecord[]);
 
+  it.each(["Ignore", "Delete"] as const)("names the exact held-mail %s while only that row waits", async choice => {
+    const { messages, log } = fakeMessages();
+    const { c, id, data, model } = await setup({ messages });
+    await act(async () => { await c.createBot("Builder", "Builds"); });
+    const sibling = c.state.conv!.id;
+    seed(data, id, "Review the brief");
+    seed(data, sibling, "Check the build");
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const start = vi.spyOn(c, "approveMail").mockResolvedValue("ran");
+    const ignore = vi.spyOn(c, "declineMail").mockImplementation(async () => { await held; return true; });
+    const remove = vi.spyOn(c, "deleteMail").mockImplementation(async () => { await held; return false; });
+    const button = (bot: string, label: string) => [...(section(bot)?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === label);
+    try {
+      await act(async () => { render(<Mail c={c} />, root); await c.loadMail(); });
+      await act(() => heldTab()?.click());
+      await vi.waitFor(() => expect(button("Scout", choice)?.disabled).toBe(false));
+      await act(() => {
+        const requested = button("Scout", choice);
+        requested?.click();
+        requested?.click();
+        button("Scout", "Start it")?.click();
+        button("Scout", choice === "Delete" ? "Ignore" : "Delete")?.click();
+      });
+      const action = choice === "Delete" ? "Deleting…" : "Ignoring…";
+      const active = section("Scout")?.querySelector(".ag-mail-acts");
+      expect(active?.textContent).not.toContain("Starting…");
+      expect(active?.querySelector('[role="status"]')?.textContent).toBe(action);
+      expect(button("Scout", action)?.disabled).toBe(true);
+      expect(button("Scout", "Start it")?.disabled).toBe(true);
+      expect(button("Builder", "Start it")?.disabled).toBe(false);
+      expect(choice === "Delete" ? remove : ignore).toHaveBeenCalledExactlyOnceWith(id, `mail:${id}`);
+      expect(choice === "Delete" ? ignore : remove).not.toHaveBeenCalled();
+      expect(start).not.toHaveBeenCalled();
+      await act(async () => { release(); await held; });
+      expect(button("Scout", choice)?.disabled).toBe(false);
+      expect(active?.textContent).not.toContain(action);
+      expect(model).toEqual([]);
+      expect(log.replies).toEqual([]);
+    } finally { release(); }
+  });
+
   it("identifies a saved-mail outage as unknown without hiding a healthy sibling's Held mail", async () => {
     const { messages, log } = fakeMessages();
     const { c, id, data, mini, model } = await setup({ messages });
     await act(async () => { await c.createBot("Builder", "Builds"); });
-    const sibling = c.state.conv!.id;
+    const sibling = need(c.state.conv, "open conversation").id;
     seed(data, id, "Review the brief");
     seed(data, sibling, "Check the build");
     const original = structuredClone(data.get(journal(id)));
@@ -214,7 +305,7 @@ describe("saved mail reads", () => {
     const { messages, log } = fakeMessages();
     const { c, id, data, mini, model } = await setup({ messages });
     await act(async () => { await c.createBot("Builder", "Builds"); });
-    const sibling = c.state.conv!.id;
+    const sibling = need(c.state.conv, "open conversation").id;
     seed(data, id, "Held review draft");
     seed(data, sibling, "Keep the other inbox visible");
     const original = structuredClone(data.get(journal(id)));
@@ -272,7 +363,7 @@ describe("saved mail reads", () => {
     const { messages, log } = fakeMessages();
     const { c, id, data, model } = await setup({ messages });
     await act(async () => { await c.createBot("Builder", "Builds"); });
-    const sibling = c.state.conv!.id;
+    const sibling = need(c.state.conv, "open conversation").id;
     seed(data, id, "First fixture");
     seed(data, sibling, "Second fixture");
     const button = (verb: string, subject: string) => {

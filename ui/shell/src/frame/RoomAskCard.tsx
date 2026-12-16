@@ -25,7 +25,7 @@ export function RoomAskCardMount() {
           </div>
         : <div class="room-ask-card" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", fontSize: "var(--fs-body)" }}>
             <div>The Agent wants to take this question to {card.roomName}. Mini will switch this window to that room and put it in the Agent's message box there. Nothing is sent until you send it.</div>
-            <div data-testid="room-ask-question" aria-label="The question" style={{ background: "var(--wash)", boxShadow: "inset 0 0 0 1px var(--hair)", borderRadius: "var(--r-md)", padding: "var(--sp-2) var(--sp-3)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 200, overflow: "auto" }}>{card.text}</div>
+            <blockquote data-testid="room-ask-question" aria-label="The question" style={{ margin: 0, background: "var(--wash)", boxShadow: "inset 0 0 0 var(--bw) var(--hair)", borderRadius: "var(--r-md)", padding: "var(--sp-2) var(--sp-3)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 200, overflow: "auto" }}>{card.text}</blockquote>
             <div class="muted">Only these words go. What the Agent read here stays here.</div>
           </div>}
     </Dialog>

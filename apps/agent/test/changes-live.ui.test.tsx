@@ -8,6 +8,11 @@ import { DiffView } from "../src/ui/DiffView";
 import type { Controller, UiState } from "../src/ui/controller";
 import type { Run, Step } from "../src/core/types";
 
+function must<T>(v: T | null | undefined, what = "value"): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
+
 const repo = "/fixture-repo";
 const step = (id: string, status: Step["status"], kind: Step["kind"] = "tool"): Step => ({ id, kind, title: id, status, startedAt: 1 });
 const run = (...steps: Step[]) => ({ id: "r1", steps } as unknown as Run);
@@ -47,6 +52,54 @@ it("reads git again soon after a tool call finishes in the run going, once for a
     await new Promise((r) => setTimeout(r, 450));
     expect(calls.n).toBe(first + 1);
   } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("retries the exact repository read once and replaces its settled error while checking", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let fail = () => {};
+  let settle = () => {};
+  const result = await changes({ n: 0 })();
+  const heldFailure = new Promise<never>((_, reject) => { fail = () => reject(new Error("Still unavailable")); });
+  const heldSuccess = new Promise<typeof result>(resolve => { settle = () => resolve(result); });
+  const caughtFailure = heldFailure.catch(() => {});
+  const gitChanges = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => result)
+    .mockRejectedValueOnce(new Error("Repository unavailable"))
+    .mockReturnValueOnce(heldFailure)
+    .mockReturnValueOnce(heldSuccess);
+  const gitStage = vi.fn(), gitDiscard = vi.fn(), gitCommit = vi.fn();
+  const c = Object.assign(controller(gitChanges), { gitStage, gitDiscard, gitCommit });
+  const header = () => root.querySelector<HTMLButtonElement>('[aria-label="Refresh changes"]')!;
+  const inline = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry changes");
+  try {
+    await act(async () => render(<ChangesPane c={c} s={state(false, run())} />, root));
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain("Repository unavailable"));
+    const first = header();
+    await act(() => { first.click(); first.click(); });
+    expect(gitChanges).toHaveBeenCalledTimes(2);
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("Reading the repository");
+    expect(root.querySelector(".ag-change")).toBeNull();
+    await act(async () => { fail(); await caughtFailure; });
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain("Still unavailable"));
+
+    const retry = inline();
+    expect(retry).toBeDefined();
+    await act(() => { retry?.click(); header().click(); });
+    expect(gitChanges.mock.calls).toEqual(Array.from({ length: 3 }, () => ["unstaged", { repo, base: undefined }]));
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("Reading the repository");
+    await act(async () => { settle(); await heldSuccess; });
+    await vi.waitFor(() => expect(root.querySelector(".ag-change")?.textContent).toContain("a.txt"));
+    expect(inline()).toBeUndefined();
+    expect(gitStage).not.toHaveBeenCalled();
+    expect(gitDiscard).not.toHaveBeenCalled();
+    expect(gitCommit).not.toHaveBeenCalled();
+  } finally {
+    fail();
+    settle();
     await act(() => render(null, root));
     root.remove();
   }
@@ -140,7 +193,7 @@ const mountDiffComment = () => {
       ));
     },
     pick(side: "old" | "new") {
-      root.querySelector<HTMLButtonElement>('[aria-label="Comment on ' + side + ' line 1"]')!.click();
+      must(root.querySelector<HTMLButtonElement>(`[aria-label="Comment on ${side} line 1"]`), "comment button").click();
     },
     field: () => root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Line comment"]'),
     notice: () => root.querySelector("form [role=status]")?.textContent,
@@ -160,7 +213,7 @@ it.each([
   try {
     await fixture.show();
     await act(() => fixture.pick("new"));
-    const input = fixture.field()!;
+    const input = must(fixture.field(), "comment field");
     await act(() => {
       if (words) {
         input.value = words;
@@ -175,7 +228,7 @@ it.each([
     expect(fixture.notice()).toBe("Finish or cancel this line comment before choosing a line.");
     expect(fixture.onComment).not.toHaveBeenCalled();
 
-    const cancel = [...input.form!.querySelectorAll("button")].find(b => b.textContent === "Cancel")!;
+    const cancel = must([...must(input.form, "comment form").querySelectorAll("button")].find(b => b.textContent === "Cancel"), "cancel button");
     await act(() => cancel.click());
     expect(fixture.field()).toBeNull();
     await act(() => fixture.pick("old"));
@@ -197,7 +250,7 @@ it.each([
   try {
     await fixture.show();
     await act(() => fixture.pick("new"));
-    const input = fixture.field()!;
+    const input = must(fixture.field(), "comment field");
     await act(() => {
       input.value = "Only the original diff";
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -232,7 +285,7 @@ it("reopens a failed file patch without caching its rejection or showing it over
   try {
     await act(async () => render(<ChangesPane c={c} s={state(false, run())} />, root));
     await vi.waitFor(() => expect(root.querySelector('button.ag-change-name[title="a.txt"]')).not.toBeNull());
-    const row = root.querySelector<HTMLButtonElement>('button.ag-change-name[title="a.txt"]')!;
+    const row = must(root.querySelector<HTMLButtonElement>('button.ag-change-name[title="a.txt"]'), "row");
     await act(async () => row.click());
     await vi.waitFor(() => expect(root.textContent).toContain("Temporary diff failure"));
     await act(async () => row.click());
@@ -262,27 +315,26 @@ it.each([true, false])("retries only the failed file patch once and keeps keyboa
   try {
     await act(async () => render(<ChangesPane c={c} s={state(false, run())} />, root));
     await vi.waitFor(() => expect(root.querySelector('button.ag-change-name[title="a.txt"]')).not.toBeNull());
-    const row = (file: string) => root.querySelector<HTMLButtonElement>(`button.ag-change-name[title="${file}"]`)!;
+    const row = (file: string) => must(root.querySelector<HTMLButtonElement>(`button.ag-change-name[title="${file}"]`), `row ${file}`);
     await act(async () => row("a.txt").click());
     await vi.waitFor(() => expect(root.textContent).toContain("Temporary diff failure"));
     await act(async () => row("b.txt").click());
     await vi.waitFor(() => expect(root.textContent).toContain("No text diff."));
-    const a = row("a.txt").closest("li")!;
-    const b = row("b.txt").closest("li")!;
-    const retry = [...a.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Retry diff");
-    expect(retry === undefined).toBe(false);
-    const before = focusRetry ? retry! : row("b.txt");
+    const a = must(row("a.txt").closest("li"), "a row item");
+    const b = must(row("b.txt").closest("li"), "b row item");
+    const retry = must([...a.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Retry diff"), "retry button");
+    const before = focusRetry ? retry : row("b.txt");
     const after = focusRetry ? row("a.txt") : row("b.txt");
     before.focus();
     expect(document.activeElement).toBe(before);
-    await act(async () => { retry!.click(); retry!.click(); });
+    await act(async () => { retry.click(); retry.click(); });
     expect(gitPatch.mock.calls).toEqual([
       ["unstaged", "a.txt", { repo, base: undefined }],
       ["unstaged", "b.txt", { repo, base: undefined }],
       ["unstaged", "a.txt", { repo, base: undefined }],
     ]);
     expect(a.textContent).toContain("Loading patch…");
-    expect(retry!.isConnected).toBe(false);
+    expect(retry.isConnected).toBe(false);
     expect(document.activeElement).toBe(after);
     await act(async () => completeRetry());
     await vi.waitFor(() => expect(a.textContent).toContain("No text diff."));

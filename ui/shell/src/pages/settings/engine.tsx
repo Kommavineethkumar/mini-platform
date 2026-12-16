@@ -13,7 +13,7 @@ import { useCoreSettings } from "./core";
 import { engineBus, switchWatcher } from "./engineLive";
 import {
   ASK_KEY, BROWSER_APP, SYSTEM, applyProgress, currentEngineId, engineStatus, engineTitle, featureRows, platformOf, previewNote, progressFraction, progressText, ramNote, shortName,
-  sizeText, staleAdvice, stalePill, stalenessOf, startProblem, switchCopy, switchResultLine, switchWarnings, type EngineStatus, type ProgressMap,
+  sizeText, staleAdvice, stalePill, stalenessOf, startProblem, switchCopy, switchOutcome, switchToast, type EngineStatus, type ProgressMap,
 } from "./engineLogic";
 import { EMPTY_SITE_RULES, browserRulesIo, loadSiteRules, removeSiteRule, siteRuleRows, siteRuleText, type SiteRules, type SiteRulesIo } from "./engineSites";
 import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
@@ -40,7 +40,11 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
     if (ev.type === "engine.progress") {
       setProgress((p) => applyProgress(p, ev));
       if (ev.phase === "ready" || ev.phase === "error" || ev.phase === "cancelled") void list.reload();
-    } else { void list.reload(); void cs.reload(); }
+      return;
+    }
+    // A removed download stops any download of it still running here, so its progress row goes too.
+    if (ev.type === "engines.changed" && ev.id) { const id = ev.id; setProgress((p) => applyProgress(p, { id, phase: "cancelled" })); }
+    void list.reload(); void cs.reload();
   }), []);
   useEffect(() => { void switchWatcher.resume(); }, []);
 
@@ -73,9 +77,8 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
     const r = await sw.run(() => api.switchEngine(to.id, true));
     if (!r) return;
     setConfirm(undefined);
-    setResult(switchResultLine(r, to));
-    props.toast(`Default engine is now ${shortName(to)}. Open tabs keep their engine.`);
-    for (const w of switchWarnings(r)) props.toast(w);
+    setResult(switchOutcome(r, to, true, now)); // the host's warnings stay on the page with the result, each once
+    props.toast(switchToast(now, to));
     switchWatcher.cancel();
     await Promise.all([list.reload(), cs.reload()]);
   };
@@ -90,7 +93,7 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
   const useBuiltIn = async () => {
     const r = await act.run(() => api.switchEngine(SYSTEM, false));
     if (!r) return;
-    setResult(switchResultLine(r, engines.find((e) => e.id === SYSTEM) ?? { builtIn: true, family: "webkit", label: "Built-in" }, false));
+    setResult(switchOutcome(r, engines.find((e) => e.id === SYSTEM) ?? { builtIn: true, family: "webkit", label: "Built-in" }, false, now));
     props.toast("Using Built-in");
     switchWatcher.cancel();
     await Promise.all([list.reload(), cs.reload()]);
@@ -285,8 +288,8 @@ export function SwitchDialog({ from, to, busy, error, onClose, onConfirm }: { fr
   const c = switchCopy(from, to);
   const stale = stalenessOf(to);
   return (
-    <Dialog title={c.title} sub={c.lead} width={500} onClose={onClose} label="Switch engine"
-      footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button kind="primary" onClick={onConfirm} disabled={busy}>{busy ? "Switching..." : c.confirm}</Button></>}>
+    <Dialog title={c.title} sub={c.lead} width={500} onClose={onClose} label={c.label}
+      footer={<><Button onClick={onClose} disabled={busy}>{c.keep}</Button><Button kind="primary" onClick={onConfirm} disabled={busy}>{busy ? "Switching…" : c.confirm}</Button></>}>
       <div>
         <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Comes with you</div>
         <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-15) var(--sp-3)", fontSize: "var(--fs-body)" }}>
@@ -300,7 +303,8 @@ export function SwitchDialog({ from, to, busy, error, onClose, onConfirm }: { fr
         </ul>
       </div>
       {stale && <Banner tone="warn" role="note" attrs={{ "data-testid": "switch-stale" }}>{stale.text} {staleAdvice(stale, shortName(to), false)}</Banner>}
-      <Banner tone="warn" role="note">{c.warning}</Banner>
+      {c.warning && <Banner tone="warn" role="note">{c.warning}</Banner>}
+      {c.notes.map((t) => <Banner key={t} tone="info" role="note" attrs={{ "data-testid": "switch-note" }}>{t}</Banner>)}
       <ErrorNote error={error} />
     </Dialog>
   );

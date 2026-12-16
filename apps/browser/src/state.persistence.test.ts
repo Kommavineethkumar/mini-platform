@@ -480,14 +480,17 @@ describe("history and bookmark writes", () => {
     } finally { process.off("unhandledRejection", unhandled); stop(); }
   });
 
-  it("reads non-array stored history and malformed bookmarks as empty", async () => {
+  it("reads non-array stored history as empty and refuses to read malformed bookmarks as empty", async () => {
+    const malformed = { folders: "x", items: [{ nope: 1 }] };
     storage.set(KV.history, { not: "an array" });
-    storage.set(KV.bookmarks, { folders: "x", items: [{ nope: 1 }] });
+    storage.set(KV.bookmarks, malformed);
     const view = await frame("a");
     await view.loadHistory();
-    await view.loadBookmarks();
+    // An unreadable list must not look empty, or the next change would overwrite what is saved.
+    await expect(view.loadBookmarks()).rejects.toThrow("Couldn’t read the complete saved bookmarks list.");
     expect(view.history.value).toEqual([]);
     expect(view.bookmarks.value).toEqual({ folders: [], items: [] });
+    expect(storage.get(KV.bookmarks)).toEqual(malformed);
     view.noteVisit(tab, "https://a.example/", "A");
     await view.flushHistory();
     expect(stored_urls()).toEqual(["https://a.example/"]);
@@ -498,5 +501,42 @@ describe("history and bookmark writes", () => {
     failGet = true;
     await expect(view.mutateBookmarks((s) => s)).rejects.toThrow("storage unavailable");
     expect(setCalls).not.toContain(KV.bookmarks);
+  });
+});
+
+describe("custom search engine setting", () => {
+  const kagi = "https://kagi.com/search?q=%s";
+
+  it("reads a valid name and address as the custom engine", async () => {
+    const s = await frame("a");
+    expect(s.readSettings({ searchEngine: "google", customSearchName: "Kagi", customSearchUrl: kagi })).toMatchObject({ searchEngine: "google", customSearch: { name: "Kagi", template: kagi } });
+  });
+
+  it("names the engine after its site when the name is empty", async () => {
+    const s = await frame("a");
+    expect(s.readSettings({ customSearchName: "", customSearchUrl: "https://www.ecosia.org/search?q=%s" }).customSearch).toEqual({ name: "ecosia.org", template: "https://www.ecosia.org/search?q=%s" });
+  });
+
+  it("ignores a bad address and keeps the saved built-in engine", async () => {
+    const s = await frame("a");
+    const read = s.readSettings({ searchEngine: "bing", customSearchName: "Mine", customSearchUrl: "http://kagi.com/search?q=%s" });
+    expect(read.customSearch).toBeNull();
+    expect(read.searchEngine).toBe("bing");
+    expect(s.readSettings({ searchEngine: "bing" }).customSearch).toBeNull();
+  });
+
+  it("says once a session, without the address, that a saved custom address is refused", async () => {
+    const s = await frame("a");
+    const live = await import("./live");
+    await s.boot({ wipePrivate: false });
+    const send = (payload: Record<string, unknown>) => listeners.get("a:settings")?.(payload);
+    send({ searchEngine: "google", customSearchUrl: "" });
+    expect(live.toasts.value).toEqual([]);
+    send({ searchEngine: "google", customSearchUrl: "javascript:alert(%s)" });
+    expect(live.toasts.value.map((t) => t.text)).toEqual(["Custom search address isn't valid. Using Google."]);
+    send({ searchEngine: "google", customSearchUrl: "ftp://x.example/%s" });
+    expect(live.toasts.value).toHaveLength(1);
+    send({ searchEngine: "google", customSearchUrl: kagi });
+    expect(s.searchChoice.value).toEqual({ name: "kagi.com", template: kagi });
   });
 });

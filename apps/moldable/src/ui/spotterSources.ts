@@ -7,6 +7,7 @@ import type { Services, Workspace } from "../services";
 import { listFiles } from "../workspace";
 import { indexedSymbols } from "./codeIndex";
 import type { NavRequest } from "./nav";
+import { statusWord } from "./StatusPill";
 
 const FILE_TTL = 60_000;
 let files: { ws: Workspace; at: number; found: ReturnType<typeof listFiles> } | undefined;
@@ -30,7 +31,7 @@ export function useCandidates(s: Services): Candidate[] {
   useEffect(() => {
     let live = true;
     const put = (group: Group, items: Candidate[]) => { if (live) setParts((p) => ({ ...p, [group]: items })); };
-    put("Examples", s.session.examples.list().map((e) => ({ id: `example:${e.name}`, group: "Examples", title: e.name, detail: e.status, payload: e })));
+    put("Examples", s.session.examples.list().map((e) => ({ id: `example:${e.name}`, group: "Examples", title: e.name, detail: statusWord(e.status), payload: e })));
     put("Views", s.session.views.list().map((d) => ({ id: `view:${d.id}`, group: "Views", title: d.title, detail: d.origin === "tool" ? "Your view" : "Built-in view", payload: d })));
     put("Symbols", indexedSymbols().map(({ path, sym }) => ({ id: `symbol:${path}:${sym.line}:${sym.name}`, group: "Symbols", title: sym.name, detail: `${sym.kind} in ${path}:${sym.line}`, payload: { path, ...sym } })));
     void listPages(s.store).then((pages) => put("Pages", pages.map((pg) => ({ id: `page:${pg.id}`, group: "Pages", title: pg.title, detail: firstText(pg), payload: pg }))), () => undefined);

@@ -1,6 +1,6 @@
 // Small bits of live UI state that pages.ts feeds and the views draw: downloads, page prompts, quiet toasts.
 import { signal } from "@preact/signals";
-import { MAX_DOWNLOADS, applyDownload, canOpenInReader, downloadOpenData, retainDownloads, storable, type Download, type DownloadEvent } from "./core/downloads";
+import { MAX_DOWNLOADS, applyDownload, canOpenInReader, canRetry, downloadOpenData, retainDownloads, storable, type Download, type DownloadEvent } from "./core/downloads";
 import { addPrompt, dropExpired, dropForTab, dropPrompt, forgetOne, remember, remembered, type Prompt, type SitePerms, type Waiting } from "./core/prompts";
 import { grantPermit, hasPermit, permitKey, type Permits } from "./core/agentPrompts";
 import { noteForAgent } from "./agentNotes";
@@ -8,6 +8,7 @@ import { KV } from "./core/types";
 import { readAskFrom, type AskFrom } from "./core/askAnchor";
 import { mini } from "./mini";
 import { wv } from "./webview";
+import { blockFor } from "./orgPolicy";
 
 // ---------------------------------------------------------------- downloads
 
@@ -58,9 +59,9 @@ const rid = () => `d_${Date.now().toString(36)}${Math.random().toString(36).slic
 /** Told of every change a live download event makes to this view's list (not of the saved list being read back). Downloads land uses it. */
 export const downloadChanges = new Set<(before: Download[], after: Download[]) => void>();
 
-export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?: string; wvId?: string; now?: number; blocked?: boolean }) {
+export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?: string; wvId?: string; now?: number; blocked?: boolean; pageUrl?: string }) {
   const before = downloads.value;
-  const next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId, wvId: ctx.wvId, blocked: ctx.blocked });
+  const next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId, wvId: ctx.wvId, blocked: ctx.blocked, pageUrl: ctx.pageUrl });
   downloads.value = next;
   for (const fn of downloadChanges) { try { fn(before, next); } catch { /* a listener never breaks the list */ } }
   const previousRows = new Set(before);
@@ -186,6 +187,45 @@ export async function openDownloadInReader(d: Download): Promise<void> {
     }
   } catch (e) { quietToast((e as Error).message); }
   finally { openingDownloads.value = openingDownloads.value.filter(id => id !== d.id); }
+}
+
+/** Pending row -> webview. Distinct retries cannot both tell the same page to navigate. */
+export const retryingDownloads = signal<ReadonlyMap<string, string>>(new Map());
+export const retryPendingInView = (wvId: string): boolean => [...retryingDownloads.peek().values()].includes(wvId);
+
+/**
+ * Try again for a failed row: send the same address to the page that started it, as a click on a link in that page would. The
+ * tab's own address, title and history are not touched. The failed row goes only once the engine has taken the request; the new
+ * download arrives as an ordinary event with its own row. "skipped" = nothing was sent. The organization's address rules are asked
+ * first, as navigate() does, so a blocked or plain-http address is never requested. `beforeSend` runs right before the engine is
+ * told, for the caller to say the Browser (not the page) is sending the page on (Look again's sign-in watch, pages.ts `pageLeftBy`).
+ */
+export async function retryDownload(
+  d: Download,
+  tab: { id: string; url: string; private: boolean; agent: boolean } | undefined,
+  page: { wvId?: string; loading?: boolean } | undefined,
+  beforeSend?: () => void,
+): Promise<"started" | "refused" | "skipped"> {
+  const current = downloads.value.find(row => row.id === d.id);
+  const wvId = page?.wvId;
+  if (!current || !wvId || !canRetry(current, tab, page) || current.url !== d.url || current.startedAt !== d.startedAt ||
+      blockFor(current.url, { agent: false }) || retryingDownloads.peek().has(d.id) || retryPendingInView(wvId)) return "skipped";
+  retryingDownloads.value = new Map(retryingDownloads.peek()).set(d.id, wvId);
+  try {
+    beforeSend?.();
+    await wv.navigate(wvId, current.url);
+    // The row may have changed or gone while the engine answered: only the failed row that was retried is removed.
+    if (downloads.peek().some(row => row.id === d.id && row.state === "failed" && row.url === current.url)) dismissDownload(d.id);
+    return "started";
+  } catch {
+    // Never the address or the engine's words: both can carry what the page put there.
+    quietToast("Couldn’t start that download again.");
+    return "refused";
+  } finally {
+    const next = new Map(retryingDownloads.peek());
+    next.delete(d.id);
+    retryingDownloads.value = next;
+  }
 }
 
 // Some older records have no URL. They still need an identifiable row and a real transfer state.

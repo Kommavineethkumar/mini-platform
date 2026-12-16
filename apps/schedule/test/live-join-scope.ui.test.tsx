@@ -29,6 +29,11 @@ import { App } from "../src/App";
 import { CREATIVE_APP } from "../src/live";
 import { dayKey, PRIVATE_ROOM } from "../src/model";
 
+const need = <T,>(v: T | null | undefined, what: string): T => {
+  if (v == null) throw new Error(`Missing ${what}`);
+  return v;
+};
+
 function joinButton(root: Element): HTMLButtonElement {
   const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Join in Mini");
   if (!found) throw new Error("expected the Join in Mini button");
@@ -99,6 +104,7 @@ it("shows Opening in Mini only for the Schedule occurrence actually being opened
     get(id: string) { return this.entries.find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
   }));
   const root = document.body.appendChild(document.createElement("div"));
+  // Agenda shows one join per event: the Up next band stays out of Agenda.
   const joins = (title: string) => [...root.querySelectorAll(".next .card, .agenda .row")].flatMap(row => {
     const label = row.querySelector(".t, .row-title")?.textContent;
     const button = row.querySelector<HTMLButtonElement>("button.join");
@@ -108,23 +114,25 @@ it("shows Opening in Mini only for the Schedule occurrence actually being opened
     await act(() => render(<App />, root));
     const agenda = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Agenda");
     await vi.waitFor(() => expect(agenda()).toBeTruthy());
-    await act(() => { agenda()!.click(); });
-    await vi.waitFor(() => expect(joins(first.value.title)).toHaveLength(2));
-    expect(joins(second.value.title)).toHaveLength(2);
+    await act(() => { need(agenda(), "Agenda button").click(); });
+    await vi.waitFor(() => expect(joins(first.value.title)).toHaveLength(1));
+    expect(joins(second.value.title)).toHaveLength(1);
+    expect(root.querySelector(".next")).toBeNull();
+    expect(root.querySelector("button.join.primary, a.join.primary")).toBeNull();
 
-    await act(() => { joins(first.value.title)[1]!.click(); });
+    await act(() => { need(joins(first.value.title)[0], "join button").click(); });
     expect(fx.request).toHaveBeenCalledTimes(1);
-    expect(joins(first.value.title).map(b => b.textContent?.trim())).toEqual(["Opening in Mini…", "Opening in Mini…"]);
-    expect(joins(second.value.title).map(b => b.textContent?.trim())).toEqual(["Join in Mini", "Join in Mini"]);
+    expect(joins(first.value.title).map(b => b.textContent?.trim())).toEqual(["Opening in Mini…"]);
+    expect(joins(second.value.title).map(b => b.textContent?.trim())).toEqual(["Join in Mini"]);
     expect([...joins(first.value.title), ...joins(second.value.title)].every(b => b.disabled)).toBe(true);
-    await act(() => { joins(second.value.title)[0]!.click(); });
+    await act(() => { need(joins(second.value.title)[0], "join button").click(); });
     expect(fx.request).toHaveBeenCalledTimes(1);
     expect(fx.openView).not.toHaveBeenCalled();
 
     await act(async () => { finish(found); await held; });
-    await vi.waitFor(() => expect(joins(second.value.title)[0]!.disabled).toBe(false));
+    await vi.waitFor(() => expect(need(joins(second.value.title)[0], "join button").disabled).toBe(false));
     expect(fx.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ params: expect.objectContaining({ session: first.id }) }));
-    await act(async () => { joins(second.value.title)[0]!.click(); });
+    await act(async () => { need(joins(second.value.title)[0], "join button").click(); });
     expect(fx.openView).toHaveBeenNthCalledWith(2, expect.objectContaining({ params: expect.objectContaining({ session: second.id }) }));
     expect(write).not.toHaveBeenCalled();
   } finally {
@@ -293,7 +301,8 @@ it.each([
       await act(() => agenda()?.click());
     }
     await vi.waitFor(() => expect(joinLink()?.href).toBe(oldHref));
-    const old = joinLink()!;
+    expect(root.querySelector("button.join.primary, a.join.primary")).toBeNull();
+    const old = need(joinLink(), "join link");
     if (change === "switched workspace") fx.workspace = "team:next";
     else original = change === "skipped occurrence"
       ? { ...event, seq: 2, value: { ...event.value, skipped: [dayKey(event.value.start)] } }
@@ -308,7 +317,7 @@ it.each([
       await act(() => render(<App />, root));
     }
     await vi.waitFor(() => expect(joinLink()?.href).toBe(nextHref));
-    expect(await wouldFollow(joinLink()!)).toBe(true);
+    expect(await wouldFollow(need(joinLink(), "join link"))).toBe(true);
     expect(fx.openView).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
   } finally {

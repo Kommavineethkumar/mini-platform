@@ -100,6 +100,34 @@ it("retries unreadable saved downloads without calling the list empty", async ()
   expect(live.downloads.value).toMatchObject([{ id: saved.id }]);
 });
 
+it.each(["failed", "succeeded", "moved"] as const)("keeps keyboard place while saved Downloads Retry is %s", async result => {
+  let finish!: (value: unknown) => void, fail!: (error: Error) => void;
+  const held = new Promise<unknown>((resolve, reject) => { finish = resolve; fail = reject; });
+  const read = vi.spyOn(mini.kv, "get").mockRejectedValueOnce(new Error("Fixture initial read refused")).mockReturnValueOnce(held);
+  const done: Download = { id: "saved", url: "", name: "Confirmed fixture", state: "completed", startedAt: 1 };
+  const outside = document.body.appendChild(document.createElement("input"));
+  try {
+    await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Saved downloads couldn’t be loaded"));
+    const retry = buttonWithText("Retry downloads");
+    const heading = must(document.querySelector('.dl-head h2'));
+    retry.focus();
+    await act(() => { retry.click(); retry.click(); });
+    expect(document.body.textContent).toContain("Loading downloads…");
+    expect(document.activeElement).toBe(heading);
+
+    if (result === "moved") outside.focus();
+    await act(async () => {
+      if (result === "succeeded") finish([done]);
+      else fail(new Error("Fixture retry refused"));
+      await held.catch(() => undefined);
+    });
+    expect(read.mock.calls.filter(([key]) => key === "browser.downloads")).toHaveLength(2);
+    if (result === "succeeded") expect(document.body.textContent).toContain("Confirmed fixture");
+    expect(document.activeElement).toBe(result === "succeeded" ? heading : result === "moved" ? outside : buttonWithText("Retry downloads"));
+  } finally { finish([]); outside.remove(); }
+});
+
 it.each(["opening", "retrying"] as const)("announces saved Downloads loading with a visible running transfer while %s", async (phase) => {
   const running: Download = { id: "warm-transfer", name: "Current transfer fixture", url: "", state: "started", startedAt: Date.now() };
   const saved: Download = { id: "saved-transfer", name: "Recovered download fixture", url: "", state: "completed", startedAt: 1 };
@@ -227,7 +255,7 @@ it.each(["next", "previous", "heading", "deliberate move"] as const)("keeps keyb
     expect(trigger.isConnected).toBe(false);
     const focus = document.activeElement;
     if (destination === "heading") {
-      expect(focus?.matches(".dl-head span")).toBe(true);
+      expect(focus?.matches(".dl-head h2")).toBe(true);
       expect(focus?.textContent).toBe("Downloads");
     } else {
       expect(focus).toBe(destination === "deliberate move" ? outside : neighbour);
@@ -290,7 +318,7 @@ it.each(["heading", "deliberate move", "unfocused Clear", "Clear still present",
     await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
     await vi.waitFor(() => expect(live.downloads.peek()).toContainEqual(finished));
     const trigger = buttonWithText("Clear");
-    const heading = must(document.querySelector<HTMLElement>('.dl-head [role="heading"]'));
+    const heading = must(document.querySelector<HTMLElement>('.dl-head h2'));
     const outside = root.appendChild(document.createElement("button"));
     const nextControl = buttonWithText("Cancel");
     const priorIntents = vi.mocked(mini.intents.send).mock.calls.length;
@@ -437,8 +465,8 @@ it.each(["surviving row", "newer focus", "moved then left", "last row"] as const
   if (where !== "last row") live.noteDownload({ downloadId: "other", state: "started", suggestedFilename: "other.pdf" }, ctx);
   await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
   const trigger = must(document.querySelector<HTMLButtonElement>('[aria-label="Cancel and remove target.pdf from the list"]'));
-  const neighbour = document.querySelector('[role="group"][aria-label="other.pdf"]');
-  const heading = must(document.querySelector('.dl-head [role="heading"]'));
+  const neighbour = document.querySelector('fieldset.dl-row[aria-label="other.pdf"]');
+  const heading = must(document.querySelector('.dl-head h2'));
   const outside = document.body.appendChild(document.createElement("input"));
   try {
     trigger.focus();
@@ -703,7 +731,7 @@ it("toggles tab-strip audio, persists state, and exposes mute through the shared
   await act(async () => { await handleSidebarCommand("sidebar.action", { id: "tab", action: "mute" }); });
   expect(state.tabs.value.tabs[0].muted).toBe(true);
   await act(async () => { document.body.querySelector('[role="tab"]')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })); });
-  expect(document.body.textContent).toContain("Unmute Tab");
+  expect(document.body.textContent).toContain("Unmute tab");
 });
 
 it("calls the host audio and download operations with their exact contracts", async () => {

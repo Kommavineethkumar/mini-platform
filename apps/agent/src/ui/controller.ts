@@ -41,8 +41,10 @@ import { tellTakeBack, toldSteps, type TellTakeBack } from "../core/replay-tell"
 import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
 import { playbookRunOptions } from "../core/playbook-run";
+import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview } from "../core/resilience";
 import type { PreparedPlaybookRun } from "../core/playbooks";
-import { MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
+import { MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
+import { fileMatchesFrom, fileNameOf, fileSearchQuery, fileSearchSource, openTabsFrom, pdfAttachText, pdfSource, tabReadError, tabText, type FileMatch, type OpenTab } from "./composerAdd";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
 import { claimCrossing } from "../core/customs-arrival";
 import { CABLE_SOURCE, cableText } from "../core/cable";
@@ -66,10 +68,11 @@ import { boardPane, CANVAS_APP, CONTINUE_TEXT, hasChoice, runLive, type BoardCho
 import { nightCrewOn } from "../core/nightcrew";
 import { asSkills, parseSlash, skillAttachment, skillContext, usable as usableSkills } from "../core/skills";
 import { matchesRunSkillRead } from "../core/skillUse";
-import { DRAFT_MAX_TOKENS, MAX_PROMPTS, checkDraft, draftRequest, parseDraft, saveRefusal, skillName, templateDraft, type SkillDraft } from "../core/skillDraft";
+import { DRAFT_MAX_TOKENS, MAX_PROMPTS, checkDraft, draftRequest, parseDraft, readSentence, saveRefusal, sentenceRequest, skillName, templateDraft, type SkillDraft } from "../core/skillDraft";
 import { setHintState, toolActions, type HintState, type HintStore, type SkillOffer } from "../core/skillHints";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
+import { BRING_SUB_DEPTH, BRING_SUB_RUNS, BRING_WORDS, bringChat, subRunIds } from "../core/chatBring";
 import { parseGoalCommand } from "../core/templates";
 import { stableStringify } from "../core/stall";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
@@ -92,6 +95,7 @@ import type { BotActions, RecoverBotOptions } from "./controllerBots";
 import { scheduleSuggestion } from "./bot";
 import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
+import { OFFICE_ATTACH, officeLabel, officeReadError, readOfficeFile } from "./officeText";
 import { botOwned, settledToast } from "./attention";
 import { sendReviewToEditor, toastOpenRun } from "./common";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, foreignRunProgressed, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
@@ -466,6 +470,8 @@ export class Controller {
   private inflight: Promise<boolean> | undefined;
   private syncAgain = false;
   private shellVisible = true;
+  /** Can the person see this view? False while the shell has parked the pane, even though the document stays visible. */
+  isViewVisible(): boolean { return viewVisible(this.shellVisible); }
   /** Chats whose run the person stopped themselves: that stop needs no toast. */
   private userStopped = new Set<string>();
   private liveOffs: (() => void)[] = [];
@@ -651,6 +657,8 @@ export class Controller {
       void this.publishQueued();
     });
     mini.on("models.changed", () => { void this.loadModels(); });
+    // Optional: older SDK builds and test doubles have no onResync.
+    mini.onResync?.(() => { void this.loadModels(); });
     let wakeLater = readSettings(mini.settings).labsWakeLater;
     let defaultModel = readSettings(mini.settings).model;
     let stainWas = stainOn(mini.settings);
@@ -1073,9 +1081,10 @@ export class Controller {
   async load(opts: { conversationId?: string; openLast?: boolean } = {}) {
     // A chat the person opened or started while this loads (`navSeq` moved) is kept: the last one is not restored over it.
     const nav = this.navSeq;
-    let [, convs] = await Promise.all([
-      this.refreshInterrupted(),
-      this.store.listConversations().catch(() => undefined),
+    let [convs] = await Promise.all([
+      // Listed only after interrupted runs are marked: a list read before that still shows them as running, and
+      // `refreshInterrupted` rightly will not replace a list this load is about to set.
+      this.refreshInterrupted().then(() => this.store.listConversations().catch(() => undefined)),
       this.loadModels(),
       this.loadActions(),
       this.loadSkills(),
@@ -1364,6 +1373,58 @@ export class Controller {
   }
 
   /**
+   * Draft a skill from one sentence the person typed (the `/skill` command): the same card as the repeat offer, opened straight
+   * at "drafting". Resolves `true` once the card is open (the draft is still being made); `false`, with the reason in
+   * `state.error`, when nothing was started: an empty or password-like sentence, no chat open, a host that will not take skills,
+   * or a card the person is already working in. A repeat offer that has not been answered is replaced and counts as dismissed.
+   * One capped model call or the template, exactly as for the repeat offer; nothing is saved until Save, and no hint is kept.
+   */
+  async draftSkillFromSentence(text: string): Promise<boolean> {
+    const read = readSentence(text);
+    if (!read.ok) { this.set({ error: read.message }); return false; }
+    const convId = this.state.conv?.id;
+    if (!convId) { this.set({ error: "Open a chat first, then try again." }); return false; }
+    const busy = () => {
+      const phase = this.state.skillOffer?.phase;
+      return phase === "drafting" || phase === "preview" || phase === "saving";
+    };
+    if (busy()) { this.set({ error: "Finish or close the skill that is open first." }); return false; }
+    let can = false;
+    try { can = (await this.platform.canSaveSkills?.()) === true; } catch { can = false; }
+    if (this.disposed) return false;
+    if (!can) { this.set({ error: "Skills cannot be saved here." }); return false; }
+    // Awaited above: the person may have opened a card or left the chat meanwhile.
+    if (this.state.conv?.id !== convId) { this.set({ error: "Open a chat first, then try again." }); return false; }
+    if (busy()) { this.set({ error: "Finish or close the skill that is open first." }); return false; }
+    const replaced = this.state.skillOffer;
+    const seq = ++this.skillOfferSeq;
+    const abort = new AbortController();
+    this.skillOfferAbort?.abort();
+    this.skillOfferAbort = abort;
+    // What the draft is made with is read now, before anything else is awaited.
+    const o = this.runOptions(convId);
+    const key = o.model ? modelKey({ provider: o.provider, id: o.model }) : undefined;
+    const info = key ? this.state.models.find((m) => modelKey(m) === key) : undefined;
+    const context = this.composerSkillContext(this.state.conv);
+    const { sentence } = read;
+    this.set({ skillOffer: { convId, hintId: "", title: sentence, count: 0, runIds: [], phase: "drafting" } });
+    void this.finishSentenceDraft(seq, sentence, abort, { provider: o.provider, info, context }, replaced?.hintId);
+    return true;
+  }
+
+  /** The rest of `draftSkillFromSentence`, after it has answered: make the draft and show it, unless the card was closed meanwhile. */
+  private async finishSentenceDraft(seq: number, sentence: string, abort: AbortController, using: { provider?: string; info?: ModelInfo; context: RunContext }, replacedHint?: string): Promise<void> {
+    if (replacedHint) await this.markHint(replacedHint, "dismissed");
+    const taken = ((await this.currentSkillsFor(using.context)) ?? this.state.skills).map((s) => s.name);
+    const draft = await this.askForDraft(sentenceRequest(sentence, taken), abort, using, taken, () => templateDraft([sentence], sentence, taken));
+    if (seq !== this.skillOfferSeq || this.disposed) return;
+    const offer = this.state.skillOffer;
+    if (!offer) return;
+    this.skillOfferAbort = undefined;
+    this.set({ skillOffer: { ...offer, phase: "preview", draft } });
+  }
+
+  /**
    * What the person will review. A model sees only the prompts the person typed (read back from the runs behind the offer, or the
    * offer's title when they are gone), the action ids of the latest run and the names of the skills already there, in one call
    * capped at `DRAFT_MAX_TOKENS`. With an external harness, no model, or a call that fails or answers nothing usable, the
@@ -1375,10 +1436,19 @@ export class Controller {
     if (!prompts.length) prompts.push(offer.title);
     const taken = ((await this.currentSkillsFor(using.context)) ?? this.state.skills).map((s) => s.name);
     const template = () => templateDraft(prompts, offer.title, taken);
+    return this.askForDraft(draftRequest(prompts, runs[0] ? toolActions(runs[0].steps) : [], taken), abort, using, taken, template);
+  }
+
+  /**
+   * The one draft call, shared by the repeat offer and the one-sentence draft: one streamed `complete` capped at
+   * `DRAFT_MAX_TOKENS`, given up after `SKILL_DRAFT_MS`. The reply is parsed and made safe by `checkDraft`; the template is
+   * used for an external harness (it would start a whole agent turn and ignore the cap), no model, an error, a timeout, a
+   * reply that is too long or one that is not usable.
+   */
+  private async askForDraft(request: { system: string; user: string }, abort: AbortController, using: { provider?: string; info?: ModelInfo }, taken: string[], template: () => SkillDraft): Promise<SkillDraft> {
     const { info } = using;
-    // An external harness would start a whole agent turn and ignore the cap.
     if (!info || info.providerKind === "local_agent") return template();
-    const { system, user } = draftRequest(prompts, runs[0] ? toolActions(runs[0].steps) : [], taken);
+    const { system, user } = request;
     const req: CompleteRequest = { ...(using.provider ? { provider: using.provider } : {}), model: info.id, system, messages: [{ role: "user", content: user }], maxTokens: DRAFT_MAX_TOKENS, thinking: "off", stream: true };
     const timer = setTimeout(() => abort.abort(), SKILL_DRAFT_MS);
     let text = "";
@@ -1420,6 +1490,8 @@ export class Controller {
 
   /** Remember what the person did with an offer. Advisory: a failure here changes nothing they see. */
   private async markHint(hintId: string, state: HintState, skill?: string): Promise<void> {
+    // A skill drafted from a sentence has no counted task behind it, so there is no hint to update.
+    if (!hintId) return;
     await updateKv<HintStore>(this.platform.store, K.skillHints, (cur) => setHintState(cur, hintId, state, skill)).catch(() => undefined);
   }
 
@@ -1452,11 +1524,52 @@ export class Controller {
     return out;
   }
 
-  private attachmentRead?: object;
+  /**
+   * The person's open tabs the composer's "@" list can offer: one read-only call to the Browser's tab list, with nothing read
+   * from any page. Empty when the list or the page read is not installed, and when the call fails or waits for a decision;
+   * it never shows an error, because the list is only an offer.
+   */
+  async openTabs(): Promise<OpenTab[]> {
+    if (!this.attachSources().some((x) => x.kind === "page")) return [];
+    const list = this.state.actions.filter((a) => /^browser\.tabs\.list\.v\d+$/.test(a.id) && a.sideEffect === "none").sort((a, b) => b.id.localeCompare(a.id))[0];
+    if (!list) return [];
+    try {
+      const res = await this.mini.invoke(list.id, {});
+      return res.status === "ok" ? openTabsFrom(res.output) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Workspace files whose name matches what the person typed, for the "Attach files…" list: one read-only call to the Files
+   * search, names only, with no file text read (a one-byte budget) and blocked paths dropped by the Files action and again
+   * here. Undefined when no search ran or none answered: too few characters, a typed path, no search installed, or a call that
+   * threw, is waiting for a decision, was denied or answered junk. A call can still be logged or ask first if the person's rules
+   * say so, so the caller stops searching on undefined. It never shows an error and never logs the query.
+   */
+  async searchFiles(q: string): Promise<FileMatch[] | undefined> {
+    const query = fileSearchQuery(q);
+    const action = fileSearchSource(this.state.actions);
+    if (!query || !action) return undefined;
+    try {
+      const res = await this.mini.invoke(action, { query, byteBudget: 1 });
+      const out = res.status === "ok" && typeof res.output === "object" && res.output ? (res.output as { results?: unknown }) : undefined;
+      return out && Array.isArray(out.results) ? fileMatchesFrom(out, query) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Reads in flight. One drop can start two (pictures and Office files), so each one keeps its own say. */
+  private readonly attachmentReads = new Set<object>();
+  /** What the reads that ran together have said so far; the composer shows all of it, not just the last. */
+  private attachmentErrors: string[] = [];
 
   private retireAttachmentRead() {
-    if (!this.attachmentRead) return;
-    this.attachmentRead = undefined;
+    if (!this.attachmentReads.size) return;
+    this.attachmentReads.clear();
+    this.attachmentErrors = [];
     this.set({ attaching: undefined });
   }
 
@@ -1467,25 +1580,60 @@ export class Controller {
     const read = {};
     const current = () => !this.disposed && this.navSeq === nav && this.openId() === id &&
       this.state.newChatKey === slot && this.goalWorkspaceScope() === scope;
-    this.attachmentRead = read;
-    this.set({ attaching: kind, error: undefined });
+    const alone = !this.attachmentReads.size;
+    if (alone) this.attachmentErrors = [];
+    this.attachmentReads.add(read);
+    this.set({ attaching: kind, ...(alone ? { error: undefined } : {}) });
     return {
       current,
       finish: (error?: string) => {
-        if (this.disposed || this.attachmentRead !== read) return;
-        this.attachmentRead = undefined;
-        this.set({ attaching: undefined, ...(error && current() ? { error } : {}) });
+        if (this.disposed || !this.attachmentReads.delete(read)) return;
+        if (error && current() && !this.attachmentErrors.includes(error)) this.attachmentErrors.push(error);
+        const said = this.attachmentErrors.length ? { error: this.attachmentErrors.join(" ") } : {};
+        // The spinner stays until the last read of the drop is done.
+        this.set(this.attachmentReads.size ? said : { attaching: undefined, ...said });
+        if (!this.attachmentReads.size) this.attachmentErrors = [];
       },
     };
   }
 
-  async attach(src: AttachSource, path?: string) {
+  /**
+   * Reads one context source into the message. `tab` is an open tab picked from the "@" list: that tab's page is read by its
+   * id, as a page like "This page" (so it is wrapped as untrusted and cut the same), and the Browser's own approval for a
+   * person's tab applies. Its failures are told in plain words, never the Browser's message.
+   */
+  async attach(src: AttachSource, path?: string, tab?: { id: string; title: string }) {
+    const pages = this.state.attachments.filter((a) => a.kind === "page");
+    if (tab && pages.length >= MAX_ATTACHMENTS && !pages.some((a) => a.refId === tab.id)) {
+      this.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} pages.` });
+      return;
+    }
+    // A typed .pdf path is read by the Reader, which has the words; the Files action answers a PDF with a hint and no text.
+    const pdfPath = src.needsPath && path && /\.pdf$/i.test(path.trim()) ? path.trim() : undefined;
+    const pdf = pdfPath ? pdfSource(this.state.actions) : undefined;
+    if (pdfPath && !pdf) {
+      this.set({ error: "Install the Reader app to read PDFs." });
+      return;
+    }
     const read = this.startAttachmentRead(src.kind);
     let error: string | undefined;
     try {
-      const res = await this.mini.invoke(src.action, src.needsPath ? { path } : {});
+      // The margin leaves room for the page headings and the closing note: the Reader counts only the page text.
+      const res = await this.mini.invoke(pdf ?? src.action, pdf ? { path: pdfPath, maxChars: ATTACH_MAX_CHARS - 4_000 } : src.needsPath ? { path } : tab ? { tabId: tab.id } : {});
       if (!read.current()) return;
+      if (res.status !== "ok" && tab) {
+        error = tabReadError(res.status, res.status === "denied" ? res.error.code : undefined);
+        return;
+      }
       if (res.status !== "ok") throw new Error(res.status === "denied" ? res.error.message : "Waiting for approval to read it.");
+      if (pdfPath) {
+        // Already within the cap, with a closing line saying where it stops: nothing is cut again below.
+        const body = pdfAttachText(res.output, ATTACH_MAX_CHARS);
+        if (!body) throw new Error("that PDF has no text to read");
+        const name = fileNameOf(pdfPath) || "PDF";
+        this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "file" && x.label === name)), { kind: "file", label: name, text: body, untrusted: true }] });
+        return;
+      }
       if (src.kind === "image") {
         // A screenshot goes through the same checks and shrinking as a picture the person pastes.
         const shot = imageFromOutput(res.output);
@@ -1498,19 +1646,47 @@ export class Controller {
       }
       const out = res.output as Record<string, unknown> | string;
       const text = typeof out === "string" ? out : String(out?.text ?? out?.content ?? out?.output ?? JSON.stringify(out, null, 1));
-      const label =
-        src.kind === "page" && typeof out === "object" && (out?.title || out?.url)
+      // A page that is not the tab the person picked is never attached in its place.
+      if (tab && typeof out === "object" && typeof out?.tabId === "string" && out.tabId !== tab.id) throw new Error("the page came from another tab");
+      const label = tab
+        ? tabText(typeof out === "object" ? out?.title : undefined, 40) || tabText(tab.title, 40) || "Tab"
+        : src.kind === "page" && typeof out === "object" && (out?.title || out?.url)
           ? String(out.title ?? out.url).slice(0, 40)
           : src.kind === "file" && path
-            ? path.split("/").pop() || path
+            ? fileNameOf(path) || path
             : src.label;
-      const a: ContextAttachment = { kind: src.kind, label, text: text.slice(0, ATTACH_MAX_CHARS) };
+      // A tab's chip names the tab (`refId`) and carries no address, so a page that moved on is still the one picked.
+      const a: ContextAttachment = { kind: src.kind, label, text: text.slice(0, ATTACH_MAX_CHARS), ...(tab ? { refId: tab.id } : {}) };
       if (text.length > ATTACH_MAX_CHARS) this.cutAttachments.set(a, text.length);
-      this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === a.kind && x.label === a.label)), a] });
+      this.set({ attachments: [...this.state.attachments.filter((x) => (tab ? !(x.kind === "page" && x.refId === tab.id) : !(x.kind === a.kind && x.label === a.label))), a] });
     } catch (e) {
-      error = `Could not attach ${src.label.toLowerCase()}: ${errMessage(e)}`;
+      error = tab ? tabReadError("failed") : `Could not attach ${src.label.toLowerCase()}: ${errMessage(e)}`;
     } finally {
       read.finish(error);
+    }
+  }
+
+  /**
+   * Attaches each tab of a tab group picked from the "@" list, as `attach` does one tab. Only as many as the page cap
+   * leaves room for are read, in the group's order, and the message says how many were left out.
+   */
+  async attachTabGroup(src: AttachSource | undefined, tabs: readonly { id: string; title: string }[]) {
+    if (!src || !tabs.length) return;
+    // Counted as `attach` counts: every page chip, with a tab or without.
+    const pages = this.state.attachments.filter((a) => a.kind === "page");
+    const held = new Set(pages.map((a) => a.refId));
+    const fresh = tabs.filter((t) => !held.has(t.id));
+    const room = Math.max(0, MAX_ATTACHMENTS - pages.length);
+    if (!fresh.length) return;
+    if (!room) {
+      this.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} pages.` });
+      return;
+    }
+    const picked = fresh.slice(0, room);
+    await Promise.all(picked.map((t) => this.attach(src, undefined, t)));
+    if (picked.length < fresh.length && !this.disposed) {
+      const cut = `Attached ${picked.length} of ${fresh.length} tabs: a message can carry up to ${MAX_ATTACHMENTS} pages.`;
+      this.set({ error: this.state.error ? `${this.state.error} ${cut}` : cut });
     }
   }
 
@@ -1547,6 +1723,48 @@ export class Controller {
           added++;
         } catch (e) {
           errors.push(`${imageLabel(f, label)}: ${errMessage(e)}`);
+        }
+      }
+    } finally {
+      read.finish(errors.length ? [...new Set(errors)].join(" ") : undefined);
+    }
+    return added;
+  }
+
+  /**
+   * Word, Excel and PowerPoint files the person dropped or picked: the words are read here, in the window, and each file
+   * is added as a chip of untrusted text. What cannot be read (empty, too big, protected, damaged, too many) is said in
+   * the composer by file name; the rest are still attached.
+   */
+  async attachDocumentFiles(files: readonly File[]): Promise<number> {
+    const errors: string[] = [];
+    let added = 0;
+    const read = this.startAttachmentRead("file");
+    try {
+      for (const f of files) {
+        if (!read.current()) break;
+        // Another drop or pick may be reading at the same time, so the cap is checked before the read and again before the chip is added.
+        const full = (label: string) => {
+          const held = this.state.attachments.filter((a) => a.kind === "file");
+          return held.length >= MAX_ATTACHMENTS && !held.some((a) => a.label === label);
+        };
+        if (full(officeLabel(f.name))) {
+          errors.push(OFFICE_ATTACH.tooMany);
+          break;
+        }
+        try {
+          const doc = await readOfficeFile(f, ATTACH_MAX_CHARS);
+          if (!read.current()) break;
+          if (full(doc.label)) {
+            errors.push(OFFICE_ATTACH.tooMany);
+            break;
+          }
+          const a: ContextAttachment = { kind: "file", label: doc.label, text: doc.text, untrusted: true };
+          if (doc.cutFrom) this.cutAttachments.set(a, doc.cutFrom);
+          this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "file" && x.label === doc.label)), a] });
+          added++;
+        } catch (e) {
+          errors.push(`${officeLabel(f.name)}: ${officeReadError(e)}`);
         }
       }
     } finally {
@@ -2722,7 +2940,8 @@ export class Controller {
     if (!convId) return Promise.resolve(this.newChatDraft);
     const review = this.reviewedDrafts.get(this.chatRecs.get(convId) ?? "");
     if (review) return Promise.resolve(review.text ?? "");
-    if (this.pendingDrafts.has(convId)) return Promise.resolve(this.pendingDrafts.get(convId)!);
+    const pending = this.pendingDrafts.get(convId);
+    if (pending !== undefined) return Promise.resolve(pending);
     const read = this.store.getDraft(convId);
     return requireReadable ? read : read.catch(() => "");
   }
@@ -2954,7 +3173,7 @@ export class Controller {
    *  `unresponsive`, the person's choice made under that warning. */
   async restoreRecovered(id: string, opts: Resolve = {}) {
     const kept = this.state.recovered.find((r) => r.id === id);
-    if (!kept) return this.claimRefused("gone");
+    if (!kept) return this.restoreUnlisted(id, opts);
     if (kept.fromConv) return this.restoreToChat(id, kept.fromConv, opts);
     if (this.openId()) this.enterNewChat(false);
     if (!this.newChatEmpty()) {
@@ -2962,6 +3181,26 @@ export class Controller {
       return;
     }
     await this.restoreKept(id, false, opts);
+  }
+
+  /** A Restore for a message this view does not list (its button is stale, or another view is moving it): the chat on
+   *  screen stays. The store says why it is not ours to take ("busy" mid-move, "gone" once restored elsewhere); a copy
+   *  it hands over after all goes straight back, so nothing is lost and nothing is moved into the wrong chat. */
+  private async restoreUnlisted(id: string, opts: Resolve) {
+    let got: Awaited<ReturnType<UnsentStore["claim"]>>;
+    try {
+      got = await this.unsent.claim(id, opts);
+    } catch (e) {
+      this.set({ error: `Could not restore the kept message: ${errMessage(e)}` });
+      return;
+    }
+    if ("rec" in got) {
+      const { rec } = got;
+      this.unsent.release(rec.id, { kind: rec.kind, text: rec.text, attachments: rec.attachments, reviewedModelRoute: rec.reviewedModelRoute, ...(rec.fromConv ? { fromConv: rec.fromConv } : {}), ...(rec.lostImages ? { lostImages: rec.lostImages } : {}) });
+      this.claimRefused("gone");
+      return;
+    }
+    this.claimRefused(got.error);
   }
 
   /**
@@ -3230,7 +3469,7 @@ export class Controller {
    * it goes out, that saved draft is cleared here, even if its composer is gone by then, unless it was edited after
    * this call.
    */
-  async send(text: string, opts: SendOptions = {}): Promise<boolean | void> {
+  async send(text: string, opts: SendOptions = {}): Promise<boolean | undefined> {
     const t = text.trim();
     if (!t) return;
     // Stain (labs): wait for the paste's marks, but keep the send tied to the chat and draft at the press.
@@ -3366,7 +3605,7 @@ export class Controller {
     return this.state.model === key && this.pickedModel === key && this.modelRouteAvailable(key);
   }
 
-  private async deliver(text: string, t: string, opts: SendOptions, sess: AgentSession, conv: Conversation | undefined, draftRev: number | undefined, fenced: Fence | undefined, sendMode: UiState["interactionMode"], reviewedModel?: string, recovery?: { id: string; route: string }): Promise<boolean | void> {
+  private async deliver(text: string, t: string, opts: SendOptions, sess: AgentSession, conv: Conversation | undefined, draftRev: number | undefined, fenced: Fence | undefined, sendMode: UiState["interactionMode"], reviewedModel?: string, recovery?: { id: string; route: string }): Promise<boolean | undefined> {
     const convId = conv?.id;
     const own = opts.attachments;
     let attachments = own ?? this.state.attachments;
@@ -3633,8 +3872,8 @@ export class Controller {
     return undefined;
   }
 
-  /** A run stopped at its step limit: carry on in the same chat. */
-  async continueAfterMaxSteps(runId: string): Promise<boolean> {
+  /** A run that stopped (at its step limit or because the person pressed Stop): carry on in the same chat, keeping what it finished. */
+  async continueRun(runId: string): Promise<boolean> {
     const run = this.state.runs[runId] ?? (await this.loadRun(runId));
     if (!run) return false;
     if (this.state.conv?.id !== run.conversationId) await this.open(run.conversationId);
@@ -3646,16 +3885,26 @@ export class Controller {
   /**
    * Send a run's message again. When the run is the chat's last turn, the failed or stopped attempt is taken out first
    * (the thread and the model's history go back to before it), so the thread stays clean; otherwise it is asked again
-   * at the end of the chat.
+   * at the end of the chat. `withoutAttachments` sends only the last turn's text again, for a provider that turned an
+   * image or file down; an earlier turn is refused.
    */
-  async retryRun(runId: string): Promise<boolean> {
+  async retryRun(runId: string, opts: { withoutAttachments?: boolean } = {}): Promise<boolean> {
     const run = this.state.runs[runId] ?? (await this.loadRun(runId));
     if (!run?.prompt) return false;
+    if (attachmentRetryNeedsReview(run)) {
+      this.set({ error: ATTACHMENT_RETRY_REVIEW });
+      return false;
+    }
     if (this.state.conv?.id !== run.conversationId) await this.open(run.conversationId);
     const conv = this.state.conv;
     const at = conv?.items.findIndex((i) => i.kind === "run" && i.runId === runId) ?? -1;
     const user = at > 0 ? conv!.items[at - 1] : undefined;
-    if (conv && user?.kind === "user" && at === conv.items.length - 1) return this.editAndResend(user.id, user.text);
+    if (conv && user?.kind === "user" && at === conv.items.length - 1) {
+      const sent = await this.editAndResend(user.id, user.text, opts);
+      if (sent && opts.withoutAttachments) this.set({ info: "Sent again without the attachments." });
+      return sent;
+    }
+    if (opts.withoutAttachments) { this.set({ error: "Only the latest turn can be retried without attachments." }); return false; }
     const why = this.turnBlocked(run.conversationId);
     if (why) { this.set({ error: why }); return false; }
     // An earlier turn is asked again at the end, with what it carried.
@@ -3669,7 +3918,7 @@ export class Controller {
    * model's history after it are taken out), then the new text is sent with what the message carried (its images and
    * the page, file or terminal text). Nothing is taken out when the cut cannot be found safely.
    */
-  async editAndResend(itemId: string, newText: string): Promise<boolean> {
+  async editAndResend(itemId: string, newText: string, opts: { withoutAttachments?: boolean } = {}): Promise<boolean> {
     const conv = this.state.conv;
     const text = newText.trim();
     if (!conv || !text) return false;
@@ -3700,7 +3949,7 @@ export class Controller {
       this.set({ error: "This prompt template did not produce a message." });
       return false;
     }
-    let attachments = first.rewind.attachments;
+    let attachments = opts.withoutAttachments ? [] : first.rewind.attachments;
     if (template) {
       if (template.template.mode) options.mode = stricterMode(options.mode, template.template.mode);
       if (template.template.model && !(conv.bot && conv.botModel)) {
@@ -7262,10 +7511,11 @@ export class Controller {
       }
     };
     try {
-      return await peekStepFiles({ get }, conv, p.branchId, stepId, p.runs, this.state.runs, { cache });
+      const files = await peekStepFiles({ get }, conv, p.branchId, stepId, p.runs, this.state.runs, { cache });
+      return files && failed.size ? { ...files, retryable: true } : files;
     } finally {
       // A rejected read is unavailable for this look, not a confirmed missing copy.
-      // Keep in-flight reads coalesced, but let the next explicit opening try again.
+      // Keep in-flight reads coalesced, but let an explicit retry or reopening try again.
       for (const [key, entry] of failed) if (cache.get(key) === entry) cache.delete(key);
     }
   }
@@ -7696,6 +7946,36 @@ export class Controller {
     const label = item.text.length > 40 ? `${item.text.slice(0, 39)}…` : item.text;
     const text = item.detail ? `${item.text}\n${item.detail}` : item.text;
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "memory" && a.refId === itemId)), { kind: "memory", label, refId: itemId, text }] });
+  }
+
+  /**
+   * Bring an earlier chat into the next message: one `chat` chip holding its newest words (`bringChat`). The chat is read fresh
+   * from storage with its runs and the sub-agent runs under them, and a chat that may not be shared (a bot, mail or task chat,
+   * the open chat, a Room, a private tab, Incognito) or cannot be checked throws a plain sentence and leaves the chips alone.
+   * Untrusted, like any page: the model reads it as data.
+   */
+  async attachChat(chatId: string): Promise<void> {
+    const conv = await this.store.getConversation(chatId);
+    if (!conv) throw new Error(BRING_WORDS.gone);
+    const runs = await this.store.getRuns((conv.items ?? []).flatMap((i) => (i.kind === "run" ? [i.runId] : [])));
+    const children = new Map<string, Run>();
+    let level: Run[] = [...runs.values()];
+    for (let depth = 0; depth < BRING_SUB_DEPTH && level.length && children.size <= BRING_SUB_RUNS; depth++) {
+      const want = [...new Set(level.flatMap((r) => subRunIds(r)))].filter((id) => !children.has(id)).slice(0, BRING_SUB_RUNS + 1 - children.size);
+      const found = await this.store.getRuns(want);
+      level = [];
+      for (const [id, r] of found) {
+        children.set(id, r);
+        level.push(r);
+      }
+    }
+    // The open chat can change while the reads above wait, so it is read only now.
+    if (this.disposed) return;
+    const brought = bringChat(conv, runs, { currentId: this.state.conv?.id, max: ATTACH_MAX_CHARS, children });
+    if (!brought.ok) throw new Error(brought.message);
+    const chip: ContextAttachment = { kind: "chat", label: brought.label, refId: chatId, text: brought.text, untrusted: true };
+    if (brought.cut) this.cutAttachments.set(chip, brought.length);
+    this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chatId)), chip] });
   }
 
   /** Hand the next message to a bot: an `@bot` chip, which `send` turns into the message's target. One bot at a time. */
@@ -8490,11 +8770,11 @@ export class Controller {
     } catch (e) { if (shown()) this.set({ error: `Could not clear unsent message: ${errMessage(e)}` }); }
   }
 
-  removeQueued(id: string): Promise<BotCancelState | void> {
+  removeQueued(id: string): Promise<BotCancelState | undefined> {
     const conv = this.state.conv;
     if (conv?.bot) return this.cancelBotQueued(conv.id, id);
     this.session.remove(id);
-    return Promise.resolve();
+    return Promise.resolve(undefined);
   }
 
   /**
@@ -8695,7 +8975,7 @@ export class Controller {
   async resumeInterrupted(runId: string): Promise<void | "unconfirmed"> {
     try {
       const run = await this.store.getRun(runId);
-      if (!run || run.status !== "interrupted") throw new Error("This run is not interrupted.");
+      if (run?.status !== "interrupted") throw new Error("This run is not interrupted.");
       let session = this.sessionMap.get(run.conversationId);
       if (!session) this.sessionMap.set(run.conversationId, (session = this.makeSession(run.conversationId)));
       await session.resumeInterrupted(runId);

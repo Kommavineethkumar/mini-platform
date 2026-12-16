@@ -32,7 +32,9 @@ function fixture() {
     const abort = new AbortController();
     cleanup.push(() => abort.abort());
     // Exercise the normal Controller-provided callback directly, with no run or stream.
-    const result = c["platform"].askBudget!(question, abort.signal);
+    const { askBudget } = (c as unknown as { platform: { askBudget?: (q: BudgetQuestion, signal?: AbortSignal) => Promise<"continue" | "stop"> } }).platform;
+    if (!askBudget) throw new Error("The controller gave the platform no budget callback");
+    const result = askBudget(question, abort.signal);
     const settled = vi.fn<(answer: "continue" | "stop") => void>();
     void result.then(settled);
     return { abort, result, settled };

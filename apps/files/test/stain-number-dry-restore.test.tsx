@@ -12,6 +12,7 @@ import { comparisonShown } from "../src/comparisonShown";
 import { contentHash, unifiedDiff, type Checkpoint } from "../src/core";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
+import { moreAction } from "./menus";
 
 type Handler = (req: { action: string; input: Record<string, string | number | boolean> }) => { label?: string; end: () => void } | null;
 const apiMocks = vi.hoisted(() => ({
@@ -119,8 +120,9 @@ it("draws the bar's restore dry run in Files' pane masked, and the restore still
   apiMocks.restore.mockImplementation(async (id: string, review: unknown) => worker["files.checkpoint.restore.v1"]({ id, review: review as never }, wctx));
 
   await act(async () => { render(<App />, host); });
-  await vi.waitFor(() => expect(host.querySelector('[aria-label="Open checkpoints"]')).not.toBeNull());
-  await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')?.click(); });
+  await vi.waitFor(() => expect(host.querySelector('[aria-label="More"]')).not.toBeNull());
+  const openCheckpoints = await moreAction(host, "Open checkpoints");
+  await act(async () => { openCheckpoints?.click(); });
   const card = await vi.waitFor(() => must([...host.querySelectorAll<HTMLButtonElement>(".checkpoint-main")].find((b) => b.textContent?.includes("Before write")), "the Before write checkpoint"));
   await act(async () => { card.click(); });
   const sheet = () => host.querySelector('[aria-label="Checkpoint difference"] pre')?.textContent ?? "";

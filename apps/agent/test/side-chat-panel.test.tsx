@@ -6,6 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SideAnswer } from "../src/core/side-chat";
 import { SideChat } from "../src/ui/SideChat";
 
+const must = <T,>(value: T | null | undefined, what = "element"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
@@ -17,7 +22,7 @@ const type = async (text: string) => {
 };
 
 const mountTranscriptSideQuestion = async () => {
-  const askAside = vi.fn(async (): Promise<SideAnswer> => ({ ok: true, text: "Unused fixture answer" }));
+  const askAside = vi.fn(async (_question: string, _options?: { signal?: AbortSignal }): Promise<SideAnswer> => ({ ok: true, text: "Unused fixture answer" }));
   const closed = vi.fn(), threadPointer = vi.fn();
   function Panel() {
     const [open, setOpen] = useState(true);
@@ -34,10 +39,10 @@ const mountTranscriptSideQuestion = async () => {
   }
   await act(() => render(<Panel />, root));
   return {
-    box: root.querySelector("textarea")!, askAside, closed, threadPointer,
+    box: must(root.querySelector("textarea")), askAside, closed, threadPointer,
     pointer(target: string) {
       const event = new Event("pointerdown", { bubbles: true, cancelable: true });
-      root.querySelector('[data-test="' + target + '"]')!.dispatchEvent(event);
+      must(root.querySelector(`[data-test="${target}"]`)).dispatchEvent(event);
       return event;
     },
   };
@@ -89,6 +94,37 @@ describe("the side chat panel", () => {
     expect(askAside).not.toHaveBeenCalled();
   });
 
+  it("keeps an unsent follow-up while checking the owning transcript during a pending answer", async () => {
+    const { box, askAside, closed, threadPointer, pointer } = await mountTranscriptSideQuestion();
+    let finish!: (answer: SideAnswer) => void;
+    const held = new Promise<SideAnswer>(resolve => { finish = resolve; });
+    askAside.mockReturnValueOnce(held);
+    try {
+      await type("First question");
+      const first = askAside.mock.calls[0];
+      expect(first?.[0]).toBe("First question");
+      const signal = first?.[1]?.signal;
+      expect(signal?.aborted).toBe(false);
+      const draft = "  My follow-up about that exact reply  ";
+      await act(() => {
+        box.value = draft;
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        expect(pointer("current-transcript").defaultPrevented).toBe(false);
+      });
+      expect(closed).not.toHaveBeenCalled();
+      expect(root.querySelector("textarea")).toBe(box);
+      expect(box.value).toBe(draft);
+      expect(threadPointer).toHaveBeenCalledTimes(1);
+      expect(signal?.aborted).toBe(false);
+      await act(async () => { finish({ ok: true, text: "First saved fixture answer" }); await held; });
+      expect(root.querySelector(".ag-aside-a")?.textContent).toContain("First saved fixture answer");
+      expect(box.value).toBe(draft);
+      expect(askAside).toHaveBeenCalledTimes(1);
+    } finally {
+      finish({ ok: true, text: "Finished fixture" });
+    }
+  });
+
   it("shows the question and its answer as it arrives, and clears the box", async () => {
     const asked: string[] = [];
     let finish!: (a: SideAnswer) => void;
@@ -111,8 +147,8 @@ describe("the side chat panel", () => {
     const pending = new Promise<SideAnswer>(resolve => { finish = resolve; });
     const askAside = vi.fn((_q: string) => pending);
     await act(() => { render(<SideChat c={{ askAside }} onClose={() => {}} />, root); });
-    const box = root.querySelector("textarea")!;
-    const submit = () => box.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const box = must(root.querySelector("textarea"));
+    const submit = () => must(box.form).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     const input = (value: string) => {
       box.value = value;
       box.dispatchEvent(new Event("input", { bubbles: true }));
@@ -141,14 +177,14 @@ describe("the side chat panel", () => {
   it("does not send partly composed side question text", async () => {
     const askAside = vi.fn(async (_q: string): Promise<SideAnswer> => ({ ok: true, text: "Fixture answer" }));
     await act(() => { render(<SideChat c={{ askAside }} onClose={() => {}} />, root); });
-    const box = root.querySelector("textarea")!;
+    const box = must(root.querySelector("textarea"));
     const input = (value: string) => {
       box.value = value;
       box.dispatchEvent(new Event("input", { bubbles: true }));
     };
     await act(() => input("Earlier question"));
     await act(async () => {
-      const ask = root.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      const ask = must(root.querySelector<HTMLButtonElement>('button[type="submit"]'));
       box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
       input("どこ");
       box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true }));
@@ -171,6 +207,42 @@ describe("the side chat panel", () => {
     expect((root.querySelector('[role="alert"]') as HTMLElement).textContent).toBe("No key");
   });
 
+  it.each([false, true])("restores only the exact stopped or failed question into an empty draft (%s)", async stopped => {
+    let finish!: (answer: SideAnswer) => void;
+    const pending = new Promise<SideAnswer>(resolve => { finish = resolve; });
+    const askAside = vi.fn((_q: string) => pending);
+    await act(() => render(<SideChat c={{ askAside }} onClose={() => {}} />, root));
+    const original = "Which draft should I review?\nInclude the deciding detail.";
+    await type(original);
+    const box = root.querySelector("textarea")!;
+    const input = (value: string) => {
+      box.value = value;
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(() => input("Newer unfinished follow-up"));
+    await act(async () => { finish(stopped ? { ok: false, stopped: true } : { ok: false, error: "Fixture unavailable" }); });
+    const recover = [...root.querySelectorAll("button")].find(b => b.textContent === "Edit question in draft");
+    expect(recover).toBeDefined();
+    expect(recover?.disabled).toBe(true);
+    expect(box.value).toBe("Newer unfinished follow-up");
+
+    await act(() => input(""));
+    expect(recover?.disabled).toBe(false);
+    await act(() => { input("Latest follow-up before repaint"); recover?.click(); });
+    expect(box.value).toBe("Latest follow-up before repaint");
+
+    await act(() => input(""));
+    await act(() => { box.dispatchEvent(new Event("compositionstart", { bubbles: true })); recover?.click(); });
+    expect(box.value).toBe("");
+    expect(recover?.disabled).toBe(true);
+    await act(() => { box.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+    await act(() => { recover?.click(); recover?.click(); });
+    expect(box.value).toBe(original);
+    expect(document.activeElement).toBe(box);
+    expect(askAside).toHaveBeenCalledExactlyOnceWith(original, expect.anything());
+    expect(root.querySelectorAll(".ag-aside-q")).toHaveLength(1);
+  });
+
   it.each(["composition event", "legacy key code", "composing flag"] as const)(
     "keeps the Side Question draft when Escape belongs to the %s",
     async (signal) => {
@@ -178,13 +250,13 @@ describe("the side chat panel", () => {
       const closed = vi.fn(), bubbled = vi.fn();
       function Panel() {
         const [open, setOpen] = useState(true);
-        return <div onKeyDown={bubbled}>
+        return <div ref={(el: HTMLDivElement | null) => el?.addEventListener("keydown", bubbled)}>
           {open && <SideChat c={{ askAside }} onClose={() => { closed(); setOpen(false); }} />}
         </div>;
       }
       await act(() => render(<Panel />, root));
-      const box = root.querySelector("textarea")!;
-      const escape = (options: KeyboardEventInit = {}, legacy = false) => {
+      const box = must(root.querySelector("textarea"));
+      const pressEscape = (options: KeyboardEventInit = {}, legacy = false) => {
         const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...options });
         if (legacy) Object.defineProperty(event, "keyCode", { value: 229 });
         box.dispatchEvent(event);
@@ -197,7 +269,7 @@ describe("the side chat panel", () => {
         if (signal === "composition event") box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
       });
       let imeEscape: KeyboardEvent | undefined;
-      await act(() => { imeEscape = escape({ isComposing: signal === "composing flag" }, signal === "legacy key code"); });
+      await act(() => { imeEscape = pressEscape({ isComposing: signal === "composing flag" }, signal === "legacy key code"); });
       expect(closed).not.toHaveBeenCalled();
       expect(root.querySelector("textarea")).toBe(box);
       expect(document.activeElement).toBe(box);
@@ -208,10 +280,10 @@ describe("the side chat panel", () => {
 
       await act(() => {
         if (signal === "composition event") box.dispatchEvent(new Event("compositionend", { bubbles: true }));
-        escape({ repeat: true });
+        pressEscape({ repeat: true });
       });
       expect(closed).not.toHaveBeenCalled();
-      await act(() => { escape(); });
+      await act(() => { pressEscape(); });
       expect(closed).toHaveBeenCalledTimes(1);
       expect(root.querySelector("textarea")).toBeNull();
       expect(askAside).not.toHaveBeenCalled();

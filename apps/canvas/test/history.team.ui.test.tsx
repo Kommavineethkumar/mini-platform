@@ -24,16 +24,19 @@ vi.mock("@mini/sdk", async (actual) => {
     },
   };
 });
-import { COLLAB_LIMITS } from "@mini/types";
+import { COLLAB_LIMITS, collabScopeKey } from "@mini/types";
 import type { CollabRoom, MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
-import { FEEDBACK_ROOM, newThread } from "../src/feedback";
+import { FEEDBACK_ROOM, newThread, resolution, type Note } from "../src/feedback";
 import { VERSIONS_ROOM } from "../src/nextVersion";
 import { HISTORY_LIMITS, HISTORY_ROOM, readTimeline, type Moment, type Timeline } from "../src/history";
-import { WATCH_MS } from "../src/useBoardHistory";
-import type { ShapeId } from "../src/model";
+import { recordNow, WATCH_MS } from "../src/useBoardHistory";
+import type { BoxShape, ShapeId } from "../src/model";
+import { reach } from "./fixtures/boardMenus";
 import { fakeCollab, relay, teamScope } from "./teamNet";
+
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected a value"); return v; };
 
 
 for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
@@ -60,6 +63,8 @@ function person(scope: CollabScope) {
   document.body.append(el);
   let room: CanvasRoom | undefined;
   let historyRoom: CollabRoom<Moment, never> | undefined;
+  let bound = fakeCollab(scope, net);
+  const scopeListeners = new Set<(scope: CollabScope) => void>();
   const canvas = () => { const c = el.querySelector("canvas"); if (!c) throw new Error("no canvas"); return c; };
   /** The view starts at world (-40, -40), zoom 1, and the canvas sits at the page origin: client = world + 40. */
   const pointer = async (type: string, wx: number, wy: number) => {
@@ -71,18 +76,41 @@ function person(scope: CollabScope) {
   const me = {
     /** Opens their Canvas, keeping hold of the board's room as their Canvas has it. */
     async open() {
-      const c = fakeCollab(scope, net);
-      const open = c.collab.room;
-      const collab: MiniCollab = { ...c.collab, room: (async (name: string, opts?: never) => { const r = await open(name, opts); if (name === "canvas") room = r as unknown as CanvasRoom; if (name === HISTORY_ROOM) historyRoom = r as unknown as CollabRoom<Moment, never>; return r; }) as MiniCollab["room"] };
+      const collab: MiniCollab = {
+        ...bound.collab,
+        scope: () => bound.collab.scope(),
+        onScope(fn) { scopeListeners.add(fn); return () => { scopeListeners.delete(fn); }; },
+        room: (async (name: string, opts?: never) => {
+          const r = await bound.collab.room(name, opts);
+          if (name === "canvas") room = r as unknown as CanvasRoom;
+          if (name === HISTORY_ROOM) historyRoom = r as unknown as CollabRoom<Moment, never>;
+          return r;
+        }) as MiniCollab["room"],
+      };
       mocks.collab = collab;
       await act(async () => { render(<App />, el); });
       await tick(40);
     },
+    async switchTo(next: CollabScope, relayNet: ReturnType<typeof relay>) {
+      await act(() => { bound = fakeCollab(next, relayNet); for (const listener of scopeListeners) listener(next); });
+      await vi.waitFor(() => expect(historyRoom?.scope.key).toBe(next.key));
+    },
     close() { render(null, el); el.remove(); },
     button,
+    pinTransform(frame: string) {
+      return [...el.querySelectorAll<HTMLButtonElement>(".fb-pin")].find(pin => pin.dataset.frame === frame)?.style.transform;
+    },
+    async selectLayer(id: string) {
+      const row = () => [...el.querySelectorAll<HTMLButtonElement>("button[data-layer-id]")].find(button => button.dataset.layerId === id);
+      if (!row()) await me.click("Layers");
+      const target = row();
+      if (!target) throw new Error("missing layer");
+      await act(() => target.click());
+      await tick();
+    },
     onReplaced(fn: () => void) { if (!room) throw new Error("no room is open"); return room.subscribe("replaced", fn); },
     onHistoryReplaced(fn: () => void) { if (!historyRoom) throw new Error("no Canvas history room is open"); return historyRoom.subscribe("replaced", fn); },
-    async pickHistoryShape(x: number, y: number) {
+    async pickHistoryShape(x: number, y: number, disabled = false) {
       const history = el.querySelector('section[aria-label="Board history"] canvas');
       if (!history) throw new Error("no history canvas");
       const at = { clientX: x + 40, clientY: y + 40, button: 0, bubbles: true };
@@ -90,7 +118,7 @@ function person(scope: CollabScope) {
         history.dispatchEvent(new MouseEvent("pointerdown", at));
         history.dispatchEvent(new MouseEvent("pointerup", at));
       });
-      await vi.waitFor(() => expect(button("Copy 1 to board")?.disabled).toBe(false));
+      await vi.waitFor(() => expect(button("Copy 1 to board")?.disabled).toBe(disabled));
     },
     /** The ids on the board as this person's Canvas has it. */
     ids: () => { if (!room) throw new Error("no room is open"); return room.entries().map((e) => e.id as ShapeId).sort(); },
@@ -120,7 +148,7 @@ function person(scope: CollabScope) {
       await tick();
     },
     async click(label: string) {
-      const b = button(label);
+      const b = button(label) ?? await reach(label, el);
       if (!b) throw new Error(`no button "${label}"`);
       await act(async () => { b.click(); });
       await tick();
@@ -156,6 +184,75 @@ afterEach(() => {
   for (const p of people.splice(0)) p.close();
   mocks.collab = undefined; mocks.settings = {}; mocks.call = undefined;
   vi.useRealTimers();
+});
+
+it("records an emptied destination board after queued watches from the previous board finish", async () => {
+  const firstScope = teamScope("member", ME);
+  if (firstScope.kind !== "workspace") throw new Error("expected a team workspace");
+  const ids = { account: firstScope.account, orgId: firstScope.orgId, workspaceId: "ws_history_destination" };
+  const nextScope = { ...firstScope, ...ids, key: collabScopeKey("workspace", ids) };
+  const nextNet = relay(), origin = fakeCollab(firstScope, net), destination = fakeCollab(nextScope, nextNet);
+  const other = { id: "usr_zz", name: "Teammate" };
+  const sender = await fakeCollab({ ...firstScope, self: other }, net).collab.room<BoxShape, never>("canvas");
+  const nextPeer = fakeCollab({ ...nextScope, self: other }, nextNet).collab;
+  const nextBoard = await nextPeer.room<BoxShape, never>("canvas");
+  const nextPast = await nextPeer.room<Moment, never>(HISTORY_ROOM);
+  const A = "example:1" as ShapeId, B = "example:2" as ShapeId;
+  const box: BoxShape = { kind: "rect", parent: { id: "root", pos: "a" }, x: 10, y: 10, w: 80, h: 50, rot: 0, fill: "accent", stroke: "accent" };
+  const sourcePast = net.room(HISTORY_ROOM);
+  const el = document.body.appendChild(document.createElement("div"));
+  const readNext = () => readTimeline(nextPast.entries());
+  let current = origin, openedHistory: CollabRoom<unknown, unknown> | undefined;
+  const watchers = new Set<(scope: CollabScope) => void>();
+  const switching: MiniCollab = {
+    ...origin.collab,
+    scope: () => current.collab.scope(),
+    room: (async (name, opts) => {
+      const r = await current.collab.room(name, opts);
+      if (name === HISTORY_ROOM) openedHistory = r;
+      return r;
+    }) as MiniCollab["room"],
+    onScope(fn) { watchers.add(fn); return () => { watchers.delete(fn); }; },
+  };
+  try {
+    await nextBoard.update(B, box, { ifSeq: 0 });
+    expect(await recordNow(nextPast, new Map([[B, box]]), { by: [other.name], client: "seed", limits: L, now: () => Date.now() - L.gapMs * 2 })).toBe("recorded");
+    await nextBoard.remove(B);
+    expect(readNext().moments).toHaveLength(1);
+    mocks.collab = switching;
+    await act(() => { render(<App />, el); });
+    await tick(60);
+    await vi.waitFor(() => expect(openedHistory?.scope.key).toBe(firstScope.key));
+
+    sourcePast.pause();
+    await act(async () => { await sender.update(A, box, { ifSeq: 0 }); });
+    await pass(L.quietMs + WATCH_MS);
+    expect(sourcePast.waiting).toBe(1); // First watch already issued a write to A, whose receipt is held.
+    await act(async () => { await sender.update(A, { ...box, w: 120 }); });
+    await pass(L.gapMs + L.quietMs + WATCH_MS); // Clear the gap from the optimistic first moment before the later watch queues.
+    expect(sourcePast.waiting).toBe(1);
+
+    await act(() => { current = destination; for (const fn of watchers) fn(nextScope); });
+    await vi.waitFor(() => expect(openedHistory?.scope.key).toBe(nextScope.key));
+    await tick(60);
+    expect(readNext().moments).toHaveLength(1);
+    sourcePast.resume();
+    await tick(100);
+    await pass(L.quietMs + 2 * WATCH_MS);
+
+    const then = readNext();
+    expect(then.moments, "the destination’s empty-board change must still be recorded").toHaveLength(2);
+    expect(then.docAt(must(then.moments[1]).id)?.size).toBe(0);
+    expect(then.docAt(must(then.moments[0]).id)?.get(B)).toEqual(box);
+    expect(sourcePast.log).toHaveLength(1);
+  } finally {
+    sourcePast.resume();
+    await act(() => { render(null, el); });
+    el.remove();
+    sender.close();
+    nextBoard.close();
+    nextPast.close();
+  }
 });
 
 describe("recording with two editors on the board", () => {
@@ -250,7 +347,7 @@ it.each(["queued", "confirmed"] as const)("waits for Canvas History Copy to reac
     await asha.click("Board history");
     await asha.pickHistoryShape(70, 60);
     intercept = true;
-    const copy = asha.button("Copy 1 to board")!;
+    const copy = must(asha.button("Copy 1 to board"));
     await act(() => { copy.click(); copy.click(); });
     await vi.waitFor(() => expect(requests).toBe(1));
     expect(mine.ids()).toEqual(original);
@@ -306,7 +403,7 @@ it.each(["closed", "replaced", "already copied"] as const)("does not write a sec
   const before = asha.ids();
   await asha.click("Board history");
   await asha.pickHistoryShape(70, 60);
-  const copy = asha.button("Copy 1 to board")!;
+  const copy = must(asha.button("Copy 1 to board"));
   const logBefore = net.log.length;
 
   if (situation === "replaced") {
@@ -344,11 +441,11 @@ it("requires picking the shapes again when the shared history replica replaces t
   await asha.draw([10, 20], [130, 100]);
   await pass(L.quietMs + 2 * WATCH_MS);
   expect(shapesAt(0)).toBe(1);
-  const original = mine.ids(), id = original[0]!;
+  const original = mine.ids(), id = must(original[0]);
   const [row] = stored();
   if (!row) throw new Error("Expected a history snapshot");
   const [moment, old] = row, value = old.value as Moment;
-  const shape = value.set[id]!;
+  const shape = must(value.set[id]);
   await asha.click("Board history");
   await asha.pickHistoryShape(70, 60);
   expect(asha.button("Copy 1 to board")?.disabled).toBe(false);
@@ -379,8 +476,8 @@ it("requires picking the shapes again when the shared history replica replaces t
   await asha.click("Copy 1 to board");
   await vi.waitFor(() => expect(mine.ids()).toHaveLength(2));
   const added = mine.ids().find(shapeId => shapeId !== id);
-  expect(net.entries.get(added!)?.value).toMatchObject({ w: 150 });
-  expect([net.log.length, history.log.length]).toEqual([before[0]! + 1, before[1]]);
+  expect(net.entries.get(must(added))?.value).toMatchObject({ w: 150 });
+  expect([net.log.length, history.log.length]).toEqual([must(before[0]) + 1, before[1]]);
 });
 describe("restoring with two editors on the board", () => {
   it("does not overwrite a teammate edit made while the before-restore moment is being recorded", async () => {
@@ -563,6 +660,61 @@ describe("restoring with two editors on the board", () => {
     expect(shapesAt(1)).toBe(2);
   });
 
+  it.each(["retired", "same snapshot"] as const)("checks the exact confirmed history target after holding its backup (%s)", async outcome => {
+    const history = net.room(HISTORY_ROOM), open = history.driver;
+    let saved = false;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(history, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      return { ...driver, send: async ops => {
+        const response = await driver.send(ops);
+        if (ctx.scope.self?.id === ASHA.id && ops.some(op =>
+          op.op === "set" && (op.value as { note?: string }).note === "before-restore")) {
+          saved = response.applied.length > 0;
+          await held;
+        }
+        return response;
+      } };
+    });
+    const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
+    const peer = await fakeCollab(teamScope("member", ME), net).collab.room<Moment, never>(HISTORY_ROOM);
+    try {
+      await asha.draw([10, 20], [130, 100]);
+      await pass(L.quietMs + 2 * WATCH_MS);
+      const id = timeline().moments[0]!.id;
+      expect(shapesAt(0)).toBe(1);
+      await asha.draw([300, 20], [420, 100]);
+      const original = mine.ids(), writes = net.log.length;
+      expect(original).toHaveLength(2);
+
+      await asha.click("Board history");
+      await asha.scrub(0);
+      await asha.click("Restore this moment");
+      await asha.click("Restore");
+      await vi.waitFor(() => expect(saved).toBe(true));
+      const target = peer.get(id)!;
+      const next = outcome === "retired" ? { ...target.value, hidden: Date.now() } : { ...target.value, by: ["Teammate"] };
+      await act(async () => { await peer.update(id, next, { ifSeq: target.seq }); });
+      expect((peer.get(id)?.seq ?? 0)).toBeGreaterThan(target.seq);
+      expect(timeline().moments.some(moment => moment.id === id)).toBe(outcome === "same snapshot");
+      const backup = timeline().moments.find(moment => moment.note === "before-restore");
+      expect(backup && timeline().docAt(backup.id)?.size).toBe(2);
+      if (outcome === "retired") await vi.waitFor(() => expect(document.body.textContent).toContain("selected moment is no longer"));
+      await act(() => release());
+      if (outcome === "retired") {
+        await tick(120);
+        expect(mine.ids(), "a retired history target must not overwrite the board").toEqual(original);
+        expect(net.log).toHaveLength(writes);
+        expect(document.body.textContent).toContain("Nothing was restored: the reviewed moment changed or is no longer available.");
+        expect(document.body.textContent).not.toContain("Board restored. Undo takes it back.");
+      } else {
+        await vi.waitFor(() => expect(mine.ids()).toHaveLength(1));
+        expect(document.body.textContent).toContain("Board restored. Undo takes it back.");
+      }
+    } finally { release(); peer.close(); }
+  });
+
   it("does not restore the shared board when its recovery snapshot was only queued", async () => {
     const history = net.room(HISTORY_ROOM);
     const open = history.driver;
@@ -651,6 +803,78 @@ describe("restoring with two editors on the board", () => {
     } finally { release(); }
   });
 
+  it.each(["confirmed", "queued", "another board"] as const)("does not offer a competing History write after reopening during a dispatched restore (%s)", async outcome => {
+    const open = net.driver;
+    let release!: () => void, requests = 0;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(net, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      return { ...driver, send: async ops => {
+        if (ctx.room === "canvas" && ctx.scope.self?.id === ASHA.id && ops.some(op => op.op === "del")) {
+          requests++;
+          await gate;
+          if (outcome === "queued") return { head: net.log.at(-1)?.seq ?? 0, applied: [], rejected: [], queued: true };
+        }
+        return driver.send(ops);
+      } };
+    });
+    const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
+    await asha.draw([10, 20], [130, 100]);
+    await pass(L.quietMs + 2 * WATCH_MS);
+    expect(shapesAt(0)).toBe(1);
+    await asha.draw([300, 20], [420, 100]);
+    const original = mine.ids();
+    const history = () => document.querySelector('section[aria-label="Board history"]');
+    const restore = () => asha.button("Restore this moment");
+    let nextBoard, nextPast;
+    try {
+      await asha.click("Board history");
+      await asha.scrub(0);
+      await asha.click("Restore this moment");
+      await asha.click("Restore");
+      await vi.waitFor(() => expect(requests).toBe(1));
+      await asha.click("Close history");
+      expect(history()).toBeNull();
+      if (outcome === "another board") {
+        const firstScope = teamScope("member", ASHA);
+        if (firstScope.kind !== "workspace") throw new Error("expected a workspace");
+        const ids = { account: firstScope.account, orgId: firstScope.orgId, workspaceId: "ws_history_unblocked" };
+        const next = { ...firstScope, ...ids, key: collabScopeKey("workspace", ids) };
+        const nextNet = relay(), peer = fakeCollab({ ...next, self: ME }, nextNet);
+        const box: BoxShape = { kind: "rect", parent: { id: "root", pos: "a" }, x: 10, y: 20, w: 120, h: 80, rot: 0, fill: "accent", stroke: "accent" };
+        const id = "next:1" as ShapeId;
+        nextBoard = await peer.collab.room<BoxShape, never>("canvas");
+        nextPast = await peer.collab.room<Moment, never>(HISTORY_ROOM);
+        await nextBoard.update(id, { ...box, w: 200 });
+        expect(await recordNow(nextPast, new Map([[id, box]]), { by: [ME.name], client: "seed", limits: L })).toBe("recorded");
+        await asha.switchTo(next, nextNet);
+      }
+      await asha.click("Board history");
+      await asha.scrub(outcome === "another board" ? 0 : 1);
+      const reopened = history();
+      expect(reopened).not.toBeNull();
+      const same = outcome !== "another board";
+      expect(restore()?.disabled, "only another view of the exact same board must keep the previous restore gate").toBe(same);
+      await asha.pickHistoryShape(70, 60, same);
+      expect(reopened?.textContent?.includes("Waiting for the board to confirm the restore")).toBe(same);
+      expect(asha.button("Close history")?.disabled).toBe(false);
+      expect(mine.ids()).toEqual(original);
+      await act(() => release());
+      if (outcome === "queued") {
+        await vi.waitFor(() => expect(reopened?.textContent).toContain("Mini could not confirm the whole restore"));
+        expect(restore()?.disabled).toBe(true);
+        expect(asha.button("Copy 1 to board")?.disabled).toBe(true);
+      } else {
+        await vi.waitFor(() => expect(mine.ids()).toEqual(original.slice(0, 1)));
+        await vi.waitFor(() => expect(restore()?.disabled).toBe(false));
+        expect(asha.button("Copy 1 to board")?.disabled).toBe(false);
+      }
+      expect(history()).toBe(reopened);
+      expect(document.body.textContent).not.toContain("Board restored. Undo takes it back.");
+      expect(requests).toBe(1);
+    } finally { release(); nextBoard?.close(); nextPast?.close(); }
+  });
+
   it("reaches the other person as one change, and the restorer's undo takes it back for both", async () => {
     const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
     await asha.draw([10, 20], [130, 100]);
@@ -708,7 +932,7 @@ it.each(["pending", "ready"] as const)("retires a %s Next Version draft when Can
     await a.selectAll();
     await a.click("Inspect");
     await vi.waitFor(() => expect(a.button("Draft next version")?.disabled).toBe(false));
-    const oldStart = a.button("Draft next version")!;
+    const oldStart = must(a.button("Draft next version"));
     await a.click("Draft next version");
     expect(call).toHaveBeenCalledTimes(1);
     if (status === "ready") {
@@ -801,6 +1025,80 @@ it("can discard a private unplaced draft for a removed frame without writing to 
   } finally { comments.close(); board.close(); }
 });
 
+it.each(["quiet", "selection", "viewport"] as const)("keeps placement receipts exact and preserves a newer view (%s)", async change => {
+  mocks.settings = { labsReviewRound: true };
+  const call = vi.fn(async (action: string) => {
+    if (action !== "agent.ask.v1") throw new Error("Unexpected fixture action: " + action);
+    return { text: JSON.stringify({ summary: "Made two revisions", shapes: [{ kind: "text", x: 20, y: 20, w: 100, h: 20, text: "Hello" }],
+      answers: [{ comment: "c1", done: true, note: "Added Hello" }, { comment: "c2", done: true, note: "Made spacing clearer" }] }) };
+  });
+  mocks.call = call;
+  const peer = fakeCollab(teamScope("member", ME), net).collab;
+  const board = await peer.room<BoxShape, never>("canvas"), comments = await peer.room<Note, never>(FEEDBACK_ROOM);
+  const frame = "seed:1" as ShapeId, other = "seed:2" as ShapeId, closed = "t:aaaaaaaaaaaa", open = "t:bbbbbbbbbbbb";
+  const versions = net.room(VERSIONS_ROOM);
+  try {
+    await board.update(frame, { kind: "frame", parent: { id: "root", pos: "V" }, x: 10, y: 20, w: 300, h: 250,
+      rot: 0, fill: "neutral", stroke: "none", text: "Sign up" }, { ifSeq: 0 });
+    await board.update(other, { kind: "frame", parent: { id: "root", pos: "a" }, x: 10, y: 420, w: 300, h: 165,
+      rot: 0, fill: "neutral", stroke: "none", text: "Another review" }, { ifSeq: 0 });
+    await comments.update(closed, newThread(frame, ME, "Add a greeting", Date.now()), { ifSeq: 0 });
+    await comments.update(open, newThread(frame, ME, "Review the spacing", Date.now() + 1), { ifSeq: 0 });
+    const asha = await join(teamScope("member", ASHA)), mine = await join(teamScope("member", ME));
+    await asha.selectLayer(frame);
+    await asha.click("Inspect");
+    await vi.waitFor(() => expect(asha.button("Draft next version")?.disabled).toBe(false));
+    await asha.click("Draft next version");
+    await vi.waitFor(() => expect(asha.button("Place beside Sign up")?.disabled).toBe(false));
+
+    versions.pause();
+    await asha.click("Place beside Sign up");
+    await vi.waitFor(() => expect(versions.waiting).toBe(1));
+    const placed = mine.ids();
+    expect(placed).toHaveLength(4);
+    const target = placed.find(id => id !== frame && id !== other && board.get(id)?.value.kind === "frame");
+    expect(target).toBeTruthy();
+    const ashaSelection = () => board.presence().find(p => p.id === ASHA.id)?.selection;
+    const beforeTransform = asha.pinTransform(frame);
+    expect(beforeTransform).toBeTruthy();
+    if (change === "selection") await asha.selectLayer(other);
+    if (change === "viewport") {
+      await asha.click("Zoom out");
+      await vi.waitFor(() => expect(asha.pinTransform(frame)).not.toBe(beforeTransform));
+    }
+    const latestTransform = asha.pinTransform(frame);
+    const selected = change === "selection" ? other : frame;
+    await vi.waitFor(() => expect(ashaSelection()).toEqual([selected]));
+    const original = comments.get(closed);
+    if (!original || original.value.kind !== "thread") throw new Error("Missing reviewed thread");
+    const resolved = { ...original.value, ...resolution(ME, Date.now()) };
+    await act(async () => { await comments.update(closed, resolved, { ifSeq: original.seq }); });
+    const confirmed = comments.get(closed);
+    expect(confirmed?.value).toEqual(resolved);
+    expect(comments.entries()).toHaveLength(2);
+    await act(() => versions.resume());
+    await vi.waitFor(() => expect(comments.entries().some(row => row.value.kind === "reply" && row.value.thread === open)).toBe(true));
+    const replies = comments.entries().filter(row => row.value.kind === "reply");
+    expect(replies.map(row => row.value), "a closed original must not receive a new automated completion reply").toMatchObject([
+      { kind: "reply", thread: open, text: "Done in “Sign up · v2”: Made spacing clearer" },
+    ]);
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.seq).toBeGreaterThan(0);
+    expect(comments.get(closed)).toEqual(confirmed);
+    expect(mine.ids()).toEqual(placed);
+    expect(versions.log).toHaveLength(1);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain("The version is on this board.");
+    expect(document.body.textContent).toContain("Skipped 1 comment receipt because the original thread was already resolved.");
+    if (change === "quiet") await vi.waitFor(() => expect(ashaSelection()).toEqual([target]));
+    else {
+      await tick();
+      expect(ashaSelection()).toEqual([selected]);
+      expect(asha.pinTransform(frame)).toBe(latestTransform);
+    }
+  } finally { versions.resume(); comments.close(); board.close(); }
+});
+
 it.each(["complete", "partial", "record refused", "source removed", "target removed"] as const)("shares an exact review binding only after confirmed Canvas placement and version history (%s)", async (outcome) => {
   mocks.settings = { labsReviewRound: true };
   mocks.call = async action => {
@@ -857,7 +1155,7 @@ it.each(["complete", "partial", "record refused", "source removed", "target remo
           const target = additions.find(id => (net.entries.get(id)?.value as { kind?: string })?.kind === "frame");
           expect(target).toBeDefined();
           const children = additions.filter(id => id !== target);
-          await act(async () => { await board.batch([...children, target!].map(id => ({ op: "del", id }))); });
+          await act(async () => { await board.batch([...children, must(target)].map(id => ({ op: "del", id }))); });
           await vi.waitFor(() => expect(asha.ids()).toEqual([frame]));
           logAfterPeerDeletion = net.log.length;
         }
@@ -883,7 +1181,7 @@ it.each(["complete", "partial", "record refused", "source removed", "target remo
     expect(reply?.value).toMatchObject({ thread: "t:aaaaaaaaaaaa", text: "Done in “Sign up · v2”: Added Hello" });
     if (outcome === "complete") {
       const record = [...versions.entries.entries()][0];
-      const target = (record?.[1]?.value as { frame: ShapeId }).frame;
+      const target = (must(record?.[1]?.value) as { frame: ShapeId }).frame;
       expect(record?.[1]?.seq).toBeGreaterThan(0);
       expect(mine.ids()).toContain(target);
       expect(reply?.value).toHaveProperty("reviewRevision", { version: record?.[0], source: frame, target });
@@ -904,7 +1202,7 @@ it("rejoins after a teammate restores and recovers an exact shape from the new b
   await recipient.draw([300, 200], [420, 300]);
   const lateId = author.ids().find(id => !originalIds.includes(id));
   expect(lateId).toBeDefined();
-  const late = net.entries.get(lateId!)?.value;
+  const late = net.entries.get(must(lateId))?.value;
   expect(late).toMatchObject({ x: 300, y: 200, w: 120, h: 100 });
   expect(timeline().moments).toHaveLength(1);
   await act(() => recipient.close());
@@ -916,14 +1214,14 @@ it("rejoins after a teammate restores and recovers an exact shape from the new b
   const history = timeline();
   const backup = history.moments.find(moment => moment.note === "before-restore");
   expect(backup).toBeDefined();
-  expect(history.docAt(backup!.id)?.get(lateId!)).toEqual(late);
+  expect(history.docAt(must(backup).id)?.get(must(lateId))).toEqual(late);
 
   const writes = [net.log.length, net.room(HISTORY_ROOM).log.length];
   const seen = author.heard();
   const returned = await join(teamScope("member", ME));
   expect(returned.ids()).toEqual(originalIds);
   await returned.click("Board history");
-  await returned.scrub(history.moments.indexOf(backup!));
+  await returned.scrub(history.moments.indexOf(must(backup)));
   await returned.pickHistoryShape(350, 250);
   expect([net.log.length, net.room(HISTORY_ROOM).log.length]).toEqual(writes);
   expect(seen).toEqual([]);
@@ -933,7 +1231,7 @@ it("rejoins after a teammate restores and recovers an exact shape from the new b
   const copiedId = author.ids().find(id => !originalIds.includes(id));
   expect(copiedId).toBeDefined();
   expect(copiedId).not.toBe(lateId);
-  expect(net.entries.get(copiedId!)?.value).toMatchObject({ x: 300, y: 200, w: 120, h: 100 });
+  expect(net.entries.get(must(copiedId))?.value).toMatchObject({ x: 300, y: 200, w: 120, h: 100 });
   expect(returned.ids()).toEqual(author.ids());
   expect(seen).toEqual([1]);
   expect([net.log.length, net.room(HISTORY_ROOM).log.length]).toEqual([writes[0] + 1, writes[1]]);

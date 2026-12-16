@@ -261,7 +261,11 @@ function run(name, body) {
     const choose = (opener, pop, item) => page.evaluate(async ([o, p, i]) => {
       if (!document.querySelector(p)) document.querySelector(o).click();
       let it;
-      for (let k = 0; k < 120 && !(it = [...document.querySelectorAll(`${p} [role^="menuitem"]`)].find((e) => e.textContent.trim() === i)); k++) await window.__v.frame();
+      for (let k = 0; k < 120 && !(it = [...document.querySelectorAll(`${p} [role^="menuitem"]`)].find((e) => e.textContent.trim() === i)); k++) {
+        // The zoom menu keeps its fixed sizes behind "Other sizes…".
+        [...document.querySelectorAll(`${p} [role="menuitem"]`)].find((e) => e.textContent.trim() === 'Other sizes…')?.click();
+        await window.__v.frame();
+      }
       if (!it) throw new Error(`no "${i}" in ${p}`);
       it.click();
     }, [opener, pop, item]);
@@ -269,12 +273,23 @@ function run(name, body) {
       await choose('button[aria-label^="Zoom "]', '.pop.zoom', item);
       await until('the zoom menu to close', () => !document.querySelector('.pop.zoom'));
     };
-    /** Rotate from the View popover, then close it. */
-    const rotateMenu = async (item) => {
-      await choose('button[aria-label="View"]', '.pop.view-menu', item);
-      await page.evaluate(() => document.querySelector('button[aria-label="View"]').click());
-      await until('the View popover to close', () => !document.querySelector('.pop.view-menu'));
+    /** Open the Appearance popover (unless open), click one of its controls (a radio by its text, or a button or switch by
+     *  its label, folded ones included), then close it with its bar button as a person would. */
+    const appearance = async (item) => {
+      await page.evaluate(async (i) => {
+        if (!document.querySelector('.appearance')) document.querySelector('button[aria-label="Appearance"]').click();
+        const find = () => [...document.querySelectorAll('.appearance [role="radio"]')].find((e) => e.textContent.trim() === i)
+          ?? document.querySelector(`.appearance button[aria-label="${i}"]`);
+        let it = find();
+        for (let k = 0; k < 120 && !it; k++) { await window.__v.frame(); it = find(); }
+        if (!it) throw new Error(`no "${i}" in the Appearance popover`);
+        it.click();
+      }, item);
+      await page.evaluate(() => document.querySelector('button[aria-label="Appearance"]').click());
+      await until(`the Appearance popover to close after "${item}"`, () => !document.querySelector('.appearance'));
     };
+    /** Rotate from the Appearance popover, then close it. */
+    const rotateMenu = (item) => appearance(item);
     /** Page n laid out for a fit mode and zoom (expected from the pane, `size` in points) and showing its current picture. */
     const fitted = (what, n, fit, zoom, size = LETTER) => until(what, ([k, f, z, c, s]) =>
       Math.abs(window.__v.width(k) - window.__v.expect(f, z, c, s) * s.w) < 0.05 && window.__v.sharp(k) && window.__v.allSharp(), [n, fit, zoom, K, size]);
@@ -315,11 +330,8 @@ function run(name, body) {
     /** The gesture has settled: no preview, and page n redrawn at a width other than `w`. */
     const settledFrom = (n, w) => until(`the gesture to settle and page ${n} to be redrawn at its new size`, ([k, old]) =>
       window.__v.transformed().length === 0 && window.__v.sharp(k) && Math.abs(window.__v.width(k) - old) > 1, [n, w]);
-    /** Pick an item of the bar's View menu, which closes it. */
-    const viewMenu = async (item) => {
-      await choose('button[aria-label="View"]', '.pop.view-menu', item);
-      await until(`the View menu to close after "${item}"`, () => !document.querySelector('.pop.view-menu'));
-    };
+    /** Pick a page-view setting (Scroll, Side by side, Hand tool) in the Appearance popover, then close it. */
+    const viewMenu = (item) => appearance(item);
     /** Wait for the app to report page n (the shell subtitle it sets on each change), then check reader.info agrees. */
     const reports = async (what, n) => {
       const shown = () => page.evaluate(() => Number(/Page (\d+)/.exec(window.__title?.at(-1)?.[1] ?? '')?.[1]));
@@ -345,7 +357,12 @@ function run(name, body) {
       await page.waitForSelector('article.reflow', { state: 'detached', timeout: 10000 });
     };
 
-    await body({ page, shot, LIVE_PAGES, liveWindow, openDoc, goto, readerInfo, frames, scrollTop, topPage, rectOf, inkOf, mounted, pictures, topOf, K, LETTER, until, widthOf, zoomMenu, rotateMenu, fitted, DEEP, readingButton, turned, afterTurn, centreOf, settledFrom, percent, readingTop, allDrawn, srcConst, viewMenu, reports, edgeOf, leadPage, pinPageView, TURN_REST_MS, swipeRest, middle, row });
+    /** Open the start screen's More options (unless open), where the path field and the shortcuts button live. */
+    const startOptions = async () => {
+      if (!(await page.locator('.empty-state details.more-opts[open]').count())) await page.click('.empty-state details.more-opts > summary');
+    };
+
+    await body({ page, shot, startOptions, LIVE_PAGES, liveWindow, openDoc, goto, readerInfo, frames, scrollTop, topPage, rectOf, inkOf, mounted, pictures, topOf, K, LETTER, until, widthOf, zoomMenu, rotateMenu, fitted, DEEP, readingButton, turned, afterTurn, centreOf, settledFrom, percent, readingTop, allDrawn, srcConst, viewMenu, reports, edgeOf, leadPage, pinPageView, TURN_REST_MS, swipeRest, middle, row });
     assert.deepEqual(errors, [], 'no console or page errors');
     console.log(`${name}: passed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     await browser.close();

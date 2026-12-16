@@ -29,6 +29,41 @@ it("shows only the recipient preview and hides it immediately when the project c
   expect(root.textContent).toContain("active project changed");
   expect(request.mock.calls).toHaveLength(1);
 });
+it.each([true, false])("keeps handoff Retry focus local only when it was focused (%s)", async ownsFocus => {
+  let finish!: (value: typeof receipt) => void;
+  const held = new Promise<typeof receipt>(resolve => { finish = resolve; });
+  const request = vi.fn().mockRejectedValueOnce(new Error("Saved preview read unavailable")).mockReturnValueOnce(held);
+  const catalog = vi.fn();
+  const mini = { context, on: () => () => {}, portal: { request }, model: { catalog } };
+  const outside = document.body.appendChild(document.createElement("button"));
+  document.body.append(root);
+  try {
+    await act(() => render(<HandoffPreview mini={mini as never} params={id} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Saved preview read unavailable"));
+    const retry = need([...root.querySelectorAll("button")].find(el => el.textContent === "Check again"), "retry");
+    const main = need(root.querySelector("main"), "handoff region");
+    await act(() => {
+      (ownsFocus ? retry : outside).focus();
+      retry.click();
+      retry.click();
+    });
+    expect(document.activeElement).toBe(ownsFocus ? main : outside);
+    expect(main.querySelector('[role="status"]')?.textContent ?? "").toContain("Checking the accepted handoff…");
+    expect(request.mock.calls).toEqual(Array.from({ length: 2 }, () => ["recipient", "GET", "/orgs/org/handoffs/accepted/continuation"]));
+    outside.focus();
+    await act(async () => { finish(receipt); await held; });
+    await vi.waitFor(() => expect(root.textContent).toContain("Read the release checklist"));
+    expect(root.textContent).not.toContain("Checking the accepted handoff…");
+    expect(document.activeElement).toBe(outside);
+    expect(catalog).not.toHaveBeenCalled();
+  } finally {
+    finish(receipt);
+    await act(() => render(null, root));
+    root.remove();
+    outside.remove();
+  }
+});
+
 it("will not ask Portal for a handoff from another account or accept a different receipt", async () => {
   const request = vi.fn(async () => ({ preview: { ...receipt.preview, handoffId: "another" } }));
   const mini = { context, portal: { request: request as never } };
@@ -239,12 +274,12 @@ it.each(["start", "finish"] as const)("does not claim a handoff step never start
   const handoff = "/orgs/org/handoffs/accepted/continuation";
   const request = vi.fn(async (_account: string, method: string, path: string, body?: { dispatchId: string }) => {
     if (path === handoff && method === "GET") return { ...receipt, preparation: admitted ? { ...preparation, state: "unconfirmed" } : preparation };
-    if (path === handoff + "/start" && method === "POST" && body) {
+    if (path === `${handoff}/start` && method === "POST" && body) {
       admitted = true;
       if (missing === "start") { await gate; throw Error("Fixture start reply lost"); }
       return { dispatch: { successorId: preparation.successorId, dispatchId: body.dispatchId, instruction: preparation.instruction } };
     }
-    if (path === handoff + "/finish" && method === "POST" && missing === "finish") {
+    if (path === `${handoff}/finish` && method === "POST" && missing === "finish") {
       await gate; throw Error("Fixture finish reply lost");
     }
     throw Error("Unexpected fixture request");
@@ -267,7 +302,7 @@ it.each(["start", "finish"] as const)("does not claim a handoff step never start
     const picker = await vi.waitFor(() => need(root.querySelector("select"), "model picker"));
     await act(() => { picker.value = "0"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
     await click("Start text-only step");
-    await vi.waitFor(() => expect(request.mock.calls.some(([, , path]) => path === handoff + "/" + missing)).toBe(true));
+    await vi.waitFor(() => expect(request.mock.calls.some(([, , path]) => path === `${handoff}/${missing}`)).toBe(true));
     expect(root.textContent).toContain("Waiting for the start or result to be confirmed.");
     expect(root.textContent).not.toMatch(/Nothing is running|Nothing has started/);
     await act(async () => { release(); await gate; });
@@ -826,6 +861,46 @@ describe("checking the selected handoff result", () => {
     readOnlyOutcome();
     expect(button("Reload handoff")).toBeDefined();
     expect(request.mock.calls).toEqual(calls("accepted", "accepted", "accepted"));
+    expect(catalog).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it.each(["success", "failure"] as const)("separates a held retry from the previous current-step reload failure (%s)", async outcome => {
+    const { request, catalog, complete, show } = fixture();
+    let release = () => {};
+    const held = new Promise<typeof replacement>((resolve, reject) => {
+      release = () => outcome === "success" ? resolve(replacement) : reject(new Error("Offline again"));
+    });
+    const settled = held.catch(() => {});
+    request.mockResolvedValueOnce(initial).mockResolvedValueOnce(replacement)
+      .mockRejectedValueOnce(new Error("Offline")).mockReturnValueOnce(held);
+    await show();
+    await text("Portal has one start receipt");
+    await click("Check for saved result");
+    await text("Portal confirmed the selected attempt closed without a saved result.");
+    await click("Reload handoff");
+    const failure = "Mini could not confirm the current handoff step.";
+    await text(failure);
+    try {
+      await act(() => { const retry = need(button("Reload handoff"), "retry the current step"); retry.click(); retry.click(); });
+      expect(request.mock.calls).toEqual(calls("accepted", "accepted", "accepted", "accepted"));
+      expect(root.textContent).not.toContain(failure);
+      expect([...root.querySelectorAll('[role="status"]')].map(node => node.textContent)).toContain("Checking Portal for the current handoff step…");
+      expect(root.textContent).toContain("Portal confirmed the selected attempt closed without a saved result.");
+      expect(root.textContent).not.toContain(stepB.output);
+      readOnlyOutcome();
+    } finally { await act(async () => { release(); await settled; }); }
+    expect(root.textContent).not.toContain("Checking Portal for the current handoff step");
+    if (outcome === "success") {
+      await text(stepB.output);
+      expect(root.textContent).not.toContain(failure);
+    } else {
+      await text(failure);
+      expect(root.textContent).not.toContain(stepB.output);
+      expect(button("Reload handoff")).toBeDefined();
+      readOnlyOutcome();
+    }
+    expect(request.mock.calls).toEqual(calls("accepted", "accepted", "accepted", "accepted"));
     expect(catalog).not.toHaveBeenCalled();
     expect(complete).not.toHaveBeenCalled();
   });

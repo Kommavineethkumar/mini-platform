@@ -4,7 +4,7 @@
 // this" applies it with one undo step. Only structure is on the tape, never what was in the panes, and the dialog says so.
 // The dialog wears the Share layout dialog's look (frame/shareLayout.css); the diagram is deskTape.css.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, RewindScrubber, useOverlayHold } from "@mini/kit";
+import { Icon, RewindScrubber, useFocusScope, useOverlayHold } from "@mini/kit";
 import "./shareLayout.css";
 import "./layoutPicker.css";
 import "./deskTape.css";
@@ -115,7 +115,9 @@ function RewindDesk() {
   const [sel, setSel] = useState(() => rewindStart(steps));
   const pick = steps.some((s) => s.id === sel) ? sel : rewindStart(steps);
   const m = pick === NOW_STEP ? current : tape.moments.find((x) => x.id === pick) ?? null;
-  useEffect(() => { box.current?.querySelector<HTMLElement>('[role="slider"], .sl-ft .primary')?.focus(); }, []);
+  // A modal dialog: focus comes in on the scrubber (else Done), Tab stays inside, Escape closes without reaching anything under it,
+  // and focus goes back to what had it before.
+  useFocusScope(box, { trap: true, onEscape: close, first: '[role="slider"], .sl-ft .primary' });
   // Where the scrubber stands, for the command bar's "Fork from here" (frame/forkCommands.ts).
   useEffect(() => { rewindPick.value = pick === NOW_STEP || !m ? null : pick; }, [pick, m]);
   useEffect(() => () => { rewindPick.value = null; }, []);
@@ -123,8 +125,7 @@ function RewindDesk() {
   const put = (id: string) => { if (restoreMoment(id)) close(); };
   return (
     <div ref={backdrop} class="sl-modal" data-mle-ui="">
-      <div ref={box} class="sl-dialog dt-dialog" role="dialog" aria-modal="true" aria-labelledby="dt-t" aria-describedby="dt-sub"
-        onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } }}>
+      <div ref={box} class="sl-dialog dt-dialog" role="dialog" aria-modal="true" aria-labelledby="dt-t" aria-describedby="dt-sub">
         <h2 id="dt-t">Rewind the desk</h2>
         <div id="dt-sub" class="sl-sub">Scrub back through how the desk was arranged today, then put it back. {TAPE_ON} {TAPE_OFF} Putting it back rearranges the panes; it is not a time machine for documents, so pages are not reloaded.</div>
         <div class="dt-stage">

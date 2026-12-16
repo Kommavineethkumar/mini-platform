@@ -154,6 +154,60 @@ it("keeps the supervisor’s recorded decision while the blocked-job list still 
   }
 });
 
+it.each([true, false])("shows only the exact current blocked-job acknowledgement (%s)", async matching => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const pending = raw();
+  let listed = pending;
+  request.mockReset().mockImplementation(async (_account, method) => {
+    if (method === "GET") return { decisions: [listed] };
+    return { decision: { ...pending, workOrderId: matching ? pending.workOrderId : "other-order",
+      escalation: { ...pending.escalation, state: "acknowledged", acknowledgedBy: who("u_priya", "Priya"), acknowledgedAt: DEADLINE + 5 } } };
+  });
+  const organization = { id: "org", name: "Fixture", role: "admin" as const, workspaces: [] };
+  const noop = async () => {};
+  const session: Session = {
+    account: "fixture", org: organization, me: { user: { id: "u_priya", name: "Priya", email: "fixture@example.test" }, orgs: [organization] },
+    role: "admin", isAdmin: true, seesAdmin: true, isOperator: false, portalHost: "fixture.invalid",
+    people: [], nameOf: () => "Priya", badges: { approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 },
+    nav: { section: "home", params: {} }, go: () => {}, switchOrg: () => {},
+    reloadMe: noop, reloadOrg: noop, reloadPeople: noop, refreshBadges: noop, liveOn: false, liveAt: 0,
+  };
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  try {
+    await act(() => render(h(SessionProvider, { session }, h(BlockedEscalation, { org: "org" })), root));
+    await vi.waitFor(() => expect(button("Acknowledge")?.disabled).toBe(false));
+    const oldButton = button("Acknowledge");
+    await act(() => oldButton?.click());
+    await vi.waitFor(() => expect(request.mock.calls.filter(([, method]) => method === "GET")).toHaveLength(2));
+    if (!matching) {
+      await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm this exact acknowledgement."));
+      expect(root.textContent).toContain("Not acknowledged yet.");
+      expect(button("Acknowledge")).toBeTruthy();
+      return;
+    }
+    expect(root.textContent, "Keep the exact acknowledgement through the lagging list").toContain("Acknowledged by Priya. This is not a decision.");
+    expect(button("Acknowledge")).toBeUndefined();
+    expect(button("Approve")).toBeUndefined();
+    expect(button("Reject")).toBeUndefined();
+    await act(() => oldButton?.click());
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toEqual([
+      ["fixture", "POST", "/blocked-decisions/d1/acknowledge", {}],
+    ]);
+    listed = raw({ escalation: { ...pending.escalation, at: DEADLINE + 20, routeCount: 2, routedTo: who("u_fiona", "Fiona"), role: "fallback" } });
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tasks"] } })); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Routed to Fiona"));
+    expect(root.textContent).not.toContain("Acknowledged by Priya");
+    listed = pending;
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tasks"] } })); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Routed to Priya"));
+    expect(root.textContent).not.toContain("Acknowledged by Priya");
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+  } finally {
+    await act(() => render(null, root));
+    root.remove(); request.mockReset();
+  }
+});
+
 it("loads the displayed account and drops earlier blocked-job rows on account or work-order switch", async () => {
   const root = document.createElement("div");
   document.body.append(root);

@@ -103,9 +103,9 @@ describe("Save to Notes from an answer", () => {
     const chat = { id: "c", title: "T" };
     const limit = "✨".repeat(SAVE_SELECTION_MAX);
     expect(must(saveToNotesView(chat, limit, limit)).params.capture.selection).toBe(limit);
-    expect(saveToNotesView(chat, limit + "x", limit + "x")).toBeUndefined();
+    expect(saveToNotesView(chat, `${limit}x`, `${limit}x`)).toBeUndefined();
     const whole = "w".repeat(SAVE_TEXT_MAX);
-    expect(must(saveToNotesView(chat, whole + "x")).params.capture).toEqual({
+    expect(must(saveToNotesView(chat, `${whole}x`)).params.capture).toEqual({
       title: "T", text: whole, textCut: true, app: "Agent", prefer: "page",
     });
   });

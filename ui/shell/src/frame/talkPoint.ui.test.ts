@@ -3,7 +3,12 @@
 // Voice; on, the layer is up only while Voice listens, holds occlusion, shows its hint, drops numbered pins on a click, draws a loop into a
 // region whose picture comes from the frame under it ("Captured", or a quiet "No picture"), tells Voice the marks each time, takes the last
 // mark back on Esc, and goes, with its marks, when Voice stops listening.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { contrastRatio } from "@mini/kit";
+import { readCssTree } from "../../../kit/src/kitMotion.scan";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { TalkMarksMessage } from "@mini/types/talkPoint";
@@ -343,5 +348,57 @@ describe("teardown", () => {
     thinking();
     expect(layer()).toBeNull();
     expect(talkMarks.value).toEqual([]);
+  });
+});
+
+describe("the pin numbers and tags in CSS", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const css = readFileSync(join(here, "talkPoint.css"), "utf8");
+  const rule = (sel: string) => new RegExp(`(?:^|\\})\\s*${sel.replace(/[.]/g, "\\.")}\\s*\\{([^}]*)\\}`, "m").exec(css)?.[1] ?? "";
+
+  it("sit on the kit's red-with-text pair, not white on --danger", () => {
+    for (const sel of [".tp-n", ".tp-tag"]) {
+      expect(rule(sel)).toMatch(/background:\s*var\(--badge-red\)/);
+      expect(rule(sel)).toMatch(/color:\s*var\(--on-badge\)/);
+    }
+  });
+
+  it("the pair holds 4.5:1 wherever the kit defines it, light and dark", () => {
+    const tokens = readFileSync(join(here, "../../../kit/src/tokens.css"), "utf8");
+    const pairs = tokens.split(/[{}]/).flatMap((block) => {
+      const bg = /--badge-red:\s*(#[0-9a-f]{3,8})\b/i.exec(block)?.[1], fg = /--on-badge:\s*(#[0-9a-f]{3,8})\b/i.exec(block)?.[1];
+      return bg && fg ? [{ bg, fg }] : [];
+    });
+    expect(pairs.length).toBeGreaterThanOrEqual(2);
+    for (const { bg, fg } of pairs) expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("shell focus rings in CSS", () => {
+  // `outline: var(--focus-ring)` is a colour alone: the shorthand resets the style to none, and the rule beats the kit's global
+  // `:focus-visible` ring, so keyboard focus vanishes. Every outline that reads the token also names a style (and a width).
+  const files = readCssTree(join(dirname(fileURLToPath(import.meta.url)), ".."));
+  const colourOnly = (records: { f: string; text: string }[]) => records.flatMap(({ f, text }) =>
+    [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((m) => (m[2] ?? "").split(";").flatMap((decl) => {
+      const at = decl.indexOf(":");
+      if (at < 0 || decl.slice(0, at).trim() !== "outline") return [];
+      const value = decl.slice(at + 1).replace(/!important/, "").trim();
+      return /^var\(\s*--focus-ring\b[^)]*\)$/.test(value) ? [`${f}: ${(m[1] ?? "").replace(/\s+/g, " ").trim()}`] : [];
+    })));
+
+  it("reads the shell's CSS", () => {
+    expect(files.some((x) => x.f.endsWith("recallClue.css"))).toBe(true);
+  });
+
+  it("no outline is only var(--focus-ring)", () => {
+    expect(colourOnly(files)).toEqual([]);
+  });
+
+  it("flags the colour-only shorthand and passes a full ring", () => {
+    const one = (text: string) => colourOnly([{ f: "x.css", text }]);
+    expect(one(".a:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }")).toEqual(["x.css: .a:focus-visible"]);
+    expect(one(".a:focus-visible { outline: var(--focus-ring) !important }")).toEqual(["x.css: .a:focus-visible"]);
+    expect(one(".a:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); }")).toEqual([]);
+    expect(one(".a:focus-visible { outline-color: var(--focus-ring); }")).toEqual([]);
   });
 });

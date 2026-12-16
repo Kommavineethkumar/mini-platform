@@ -6,6 +6,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { clearPortalGetCache, setAccount } from "./portal";
 import { WorkOrderHistory } from "./sections/WorkOrderHistory";
 
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
@@ -19,7 +21,7 @@ const fx = vi.hoisted(() => {
     if (method !== "GET" || !route || body !== undefined || init?.cache !== "no-store") {
       throw new Error("Unexpected evidence retention request");
     }
-    return request(decodeURIComponent(route[1]!), method, route[2]!, body);
+    return request(decodeURIComponent(must(route[1], "route id")), method, must(route[2], "route path"), body);
   }) };
 });
 vi.mock("@mini/sdk", async orig => ({ ...(await orig<object>()), mini:{
@@ -104,7 +106,7 @@ it("refreshes the exact evidence read count without opening any evidence", async
   await click("Refresh evidence retention");
   await vi.waitFor(() => expect(status()).toContain("2 recorded reads"));
   expect(fx.fresh.mock.calls).toEqual(Array.from({length:4}, () =>
-    ["GET", "/api/v1/portal/first" + endpoint, undefined, {cache:"no-store"}]));
+    ["GET", `/api/v1/portal/first${endpoint}`, undefined, {cache:"no-store"}]));
   expect(fx.request.mock.calls.filter(([, , path]) => path !== endpoint).map(([, , path]) => path))
     .toEqual(["/workspaces/eng/work-orders", "/work-orders/order/timeline"]);
 });

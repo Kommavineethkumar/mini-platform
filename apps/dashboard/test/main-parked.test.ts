@@ -4,6 +4,7 @@
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
+  watchStart: vi.fn((..._args: unknown[]) => () => {}),
   listeners: new Map<string, (data: unknown) => void>(),
   store: null as null | {
     calls: { load: number; declsForced: number; declsResume: number; inbox: number; owe: number };
@@ -17,6 +18,7 @@ vi.mock("../src/ui/App", () => ({ App: () => null }));
 vi.mock("../src/ui/Redacted", () => ({ wireAudience: () => {} }));
 vi.mock("../src/ui/Suggested", () => ({ watchSuggestions: () => {}, wireSuggestions: () => {} }));
 vi.mock("../src/host", () => ({ createHost: () => ({}) }));
+vi.mock("../src/startPublisher", () => ({ watchStart: (...a: unknown[]) => h.watchStart(...a) })); // the Browser's note is not what this file is about; only that it is wired
 vi.mock("../src/client", () => ({ explain: String, parseWidgets: () => [] }));
 vi.mock("../src/bridge", () => ({ createBridge: () => ({ onLibrary: () => {}, onDashWrite: () => () => {}, send: () => {} }), watchPortal: () => () => {} }));
 vi.mock("@mini/sdk", () => ({ mini: {
@@ -108,4 +110,12 @@ it("hidden for another reason too (the window): the owed work waits for both", (
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
   document.dispatchEvent(new Event("visibilitychange"));
   expect(store().calls).toEqual({ load: 0, declsForced: 0, declsResume: 1, inbox: 1, owe: 1 });
+});
+
+it("keeps the Browser's note: watchStart is wired once, with the store and the current workspace", () => {
+  expect(h.watchStart).toHaveBeenCalledTimes(1);
+  const [source, kv, opts] = h.watchStart.mock.calls[0] as [unknown, unknown, { workspace: () => string }];
+  expect(source).toBe(store());
+  expect(kv).toBeDefined();
+  expect(opts.workspace()).toBe("ws-a");
 });

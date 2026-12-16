@@ -6,7 +6,7 @@
 // Kin (labs.kin, ROOMS-SPEC 3.8): the record also keeps the tab's own id and the ids of the tab or row it was opened from, so a
 // pulled thread in the sidebar can bring back a relative that was closed (`takeClosed`, "Reopen") with the same id: the tabs
 // opened from it, and the room that remembers it, find it on the thread again. Ids only.
-import { isTabHome } from "./tabs";
+import { isTabHome, tabName } from "./tabs";
 import type { Tab } from "./types";
 import { isOpenedBy, type OpenedBy } from "./kinOpened";
 
@@ -14,10 +14,14 @@ export const CLOSED_CAP = 20;
 
 export interface ClosedTab {
   url: string; title: string;
+  /** The optional custom tab label, separate from the actual page title. */
+  name?: string;
   group?: { id: string; name: string; color: string } | null;
   pinned?: boolean;
   /** Explicit local mute choice, not an engine confirmation. Unmuted and older records omit it. */
   muted?: true;
+  /** Explicit per-tab choice only; the registry still resolves availability and defaults. */
+  engine?: string;
   home?: Tab["home"];
   scroll?: { x: number; y: number };
   /** The project profile the tab was in (`project-<key>`): it comes back there, never in another profile. */
@@ -33,9 +37,11 @@ export interface ClosedTab {
 }
 
 interface Closing {
-  url: string; title: string; private: boolean; agent: boolean; pinned: boolean; group?: string | null; profile?: string; openedAt?: number;
-  muted?: boolean; home?: Tab["home"]; id?: string; parentId?: string | null; openedBy?: OpenedBy;
+  url: string; title: string; name?: string; private: boolean; agent: boolean; pinned: boolean; group?: string | null; profile?: string; openedAt?: number;
+  muted?: boolean; engine?: Tab["engine"]; home?: Tab["home"]; id?: string; parentId?: string | null; openedBy?: OpenedBy;
 }
+
+const isEngineChoice = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(v);
 
 const validOpened = (t: unknown, closedAt: number): t is number => typeof t === "number" && Number.isFinite(t) && t > 0 && t <= closedAt;
 
@@ -47,11 +53,14 @@ export function closedEntry(t: Closing, groups: readonly { id: string; name: str
   if (t.private || t.agent) return null;
   if (!t.url || t.url === "about:blank" || t.url === "mini://newtab") return null;
   const g = t.group ? groups.find((x) => x.id === t.group) : undefined;
+  const name = tabName(t.name);
   return {
     url: t.url, title: t.title.slice(0, 200), closedAt: now,
+    ...(name ? { name } : {}),
     ...(g ? { group: { id: g.id, name: g.name, color: g.color } } : {}),
     ...(t.pinned ? { pinned: true, ...(isTabHome(t.home) ? { home: t.home } : {}) } : {}),
     ...(t.muted === true ? { muted: true } : {}),
+    ...(isEngineChoice(t.engine) ? { engine: t.engine } : {}),
     ...(t.profile ? { profile: t.profile } : {}),
     ...(validOpened(t.openedAt, now) ? { openedAt: t.openedAt } : {}),
     ...(scroll && (scroll.x || scroll.y) ? { scroll: { x: Math.round(scroll.x), y: Math.round(scroll.y) } } : {}),
@@ -66,6 +75,23 @@ export function pushClosed(list: readonly ClosedTab[], e: ClosedTab): ClosedTab[
   const previous = list[0];
   const rest = previous?.url === e.url && previous.profile === e.profile && previous.tabId === e.tabId ? list.slice(1) : list;
   return [e, ...rest].slice(0, CLOSED_CAP);
+}
+
+/**
+ * Several closes in one step, `entries` oldest first, so the last one is the newest record and comes back in front. Each goes
+ * through `pushClosed`, so the cap and the same-tab rule are the same ones. A batch is no new record shape: it is plain records
+ * plus `ids`, the sidebar ids that name exactly the ones that stayed, so `takeClosedById(list, ids)` is one Undo for all of them.
+ * `kept` are the entries now in the ring (newest first), `dropped` the ones that did not stay, and `evicted` the older records
+ * of `list` that this pushed out. Close only the tabs whose entries are in `kept`, and say so when `evicted` is not empty.
+ */
+export function pushClosedBatch(list: readonly ClosedTab[], entries: readonly ClosedTab[]): { list: ClosedTab[]; ids: string[]; kept: ClosedTab[]; dropped: ClosedTab[]; evicted: ClosedTab[] } {
+  let next: ClosedTab[] = list.slice();
+  for (const e of entries) next = pushClosed(next, e);
+  const batch = new Set(entries), stays = new Set(next);
+  const all = closedIds(next);
+  const kept: ClosedTab[] = [], ids: string[] = [];
+  next.forEach((e, i) => { if (batch.has(e)) { kept.push(e); ids.push(all[i] ?? ""); } });
+  return { list: next, ids, kept, dropped: entries.filter((e) => !stays.has(e)), evicted: list.filter((e) => !stays.has(e)) };
 }
 
 export function popClosed(list: readonly ClosedTab[]): { entry: ClosedTab | null; rest: ClosedTab[] } {
@@ -108,8 +134,10 @@ export function readClosed(raw: unknown): ClosedTab[] {
     if (!r || typeof r.url !== "string" || !/^(https?:|mini:)/i.test(r.url)) continue;
     const g = r.group && typeof r.group.id === "string" && typeof r.group.name === "string" ? { id: r.group.id, name: r.group.name.slice(0, 60), color: typeof r.group.color === "string" ? r.group.color : "#2f6fe4" } : undefined;
     const sc = r.scroll && Number.isFinite(r.scroll.x) && Number.isFinite(r.scroll.y) ? { x: r.scroll.x, y: r.scroll.y } : undefined;
-    out.push({ url: r.url, title: typeof r.title === "string" ? r.title : "", closedAt: Number(r.closedAt) || 0, ...(g ? { group: g } : {}), ...(r.pinned ? { pinned: true, ...(isTabHome(r.home) ? { home: r.home } : {}) } : {}), ...(sc ? { scroll: sc } : {}), ...(typeof r.profile === "string" && /^project-[a-z0-9-]{1,32}$/.test(r.profile) ? { profile: r.profile } : {}), ...(validOpened(r.openedAt, Number(r.closedAt) || 0) ? { openedAt: r.openedAt } : {}),
+    const name = tabName(r.name);
+    out.push({ url: r.url, ...(name ? { name } : {}), title: typeof r.title === "string" ? r.title : "", closedAt: Number(r.closedAt) || 0, ...(g ? { group: g } : {}), ...(r.pinned ? { pinned: true, ...(isTabHome(r.home) ? { home: r.home } : {}) } : {}), ...(sc ? { scroll: sc } : {}), ...(typeof r.profile === "string" && /^project-[a-z0-9-]{1,32}$/.test(r.profile) ? { profile: r.profile } : {}), ...(validOpened(r.openedAt, Number(r.closedAt) || 0) ? { openedAt: r.openedAt } : {}),
       ...(r.muted === true ? { muted: true } : {}),
+      ...(isEngineChoice(r.engine) ? { engine: r.engine } : {}),
       ...(isTabId(r.tabId) ? { tabId: r.tabId } : {}), ...(isTabId(r.parentId) && r.parentId !== r.tabId ? { parentId: r.parentId } : {}),
       ...(isOpenedBy(r.openedBy) ? { openedBy: { appId: r.openedBy.appId, id: r.openedBy.id } } : {}) });
   }
@@ -150,6 +178,26 @@ export function closedToday(list: readonly ClosedTab[], now: number): { id: stri
   const ids = closedIds(list);
   const from = dayStart(now);
   return list.map((tab, i) => ({ id: ids[i] ?? "", tab })).filter((x) => x.id && x.tab.closedAt >= from && x.tab.closedAt <= now);
+}
+
+/** A group whose tabs were closed: its saved id, name and colour (from the newest closed tab) and the sidebar ids of those tabs. */
+export interface ClosedGroup { id: string; name: string; color: string; ids: string[] }
+
+/**
+ * The groups with two or more closed tabs among these rows (as `closedToday` gives them, newest first), the group whose tab
+ * closed last first, each with its tabs' ids in ring order. A pinned record is left out (reopening never puts a pinned tab back in
+ * a group), and so is a group whose id is not a plain tab id, so `reopenGroup:<id>` always fits an action id.
+ */
+export function closedGroups(rows: readonly { id: string; tab: ClosedTab }[]): ClosedGroup[] {
+  const found = new Map<string, ClosedGroup>();
+  for (const { id, tab } of rows) {
+    const g = tab.group;
+    if (!id || !g || tab.pinned || !isTabId(g.id)) continue;
+    const have = found.get(g.id);
+    if (have) have.ids.push(id);
+    else found.set(g.id, { id: g.id, name: g.name, color: g.color, ids: [id] });
+  }
+  return [...found.values()].filter((g) => g.ids.length >= 2);
 }
 
 /**

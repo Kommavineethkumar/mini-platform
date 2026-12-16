@@ -38,7 +38,11 @@ function host(over: Partial<HostApi> = {}): HostApi {
   };
 }
 const kv = { async get() { return null; }, async set() {} };
+// Local-time dates, so the card reads the same in every time zone.
+const at = (h: number, m = 0) => new Date(2026, 0, 5, h, m).getTime();
 const data = (): BriefingInput => ({
+  now: at(9),
+  meetings: { installed: true, privacy: "private", data: { kind: "list", items: [{ id: "m1", title: "Standup with Dana", time: at(10, 30), open: { app: "dev.mini.schedule", view: "main" }, action: { action: "schedule.join", input: { id: "m1" }, label: "Join" } as never }] } },
   requests: { ok: true, requests: [{ id: "q1", kind: "action", summary: "Send the report", risk: "high", createdAt: 1 }] },
   runs: [{ id: "run1", title: "Draft plan", status: "waiting" }],
   bots: { installed: true, privacy: "private", data: { kind: "list", items: [{ id: "b", title: "Inbox triage", badge: "Circuit open", tint: "danger", open: { app: "dev.mini.agent", view: "main", params: { conversationId: "b" } } }], footer: { text: "0 active · 1 needs attention" } } },
@@ -109,17 +113,29 @@ describe("Dashboard Ask the Agent", () => {
 });
 
 describe("Today card", () => {
-  it("draws six labelled lines with a status badge each", async () => {
+  it("draws seven labelled lines with a status badge each", async () => {
     const s = new Store({ host: host(), kv }); await s.load();
     draw(s);
-    expect([...root.querySelectorAll(".td-i .li-t")].map((e) => e.textContent)).toEqual(["Requests", "Agent runs", "Bot fleet", "Focus", "Due soon", "Next routines"]);
+    expect([...root.querySelectorAll(".td-i .li-t")].map((e) => e.textContent)).toEqual(["Meetings", "Requests", "Agent runs", "Bot fleet", "Focus", "Due soon", "Next routines"]);
     expect(root.querySelector('[role="status"]')?.textContent).toBe("3 things need you");
     expect(row("Requests").textContent).toContain("1 waiting");
+    expect(row("Meetings").textContent).toContain("Next: Standup with Dana, 10:30");
     expect(row("Focus").getAttribute("data-state")).toBe("missing");
     expect(row("Focus").textContent).toContain("Focus is not installed");
     expect(row("Next routines").textContent).toContain("Recipes is turned off.");
     expect(row("Next routines").textContent).toContain("Unavailable");
     expect(root.textContent).toContain("Inbox triage");
+    s.dispose();
+  });
+
+  it("keeps a quiet line quiet: no Clear badge, and none on an idle line", async () => {
+    const s = new Store({ host: host(), kv }); await s.load();
+    draw(s, { ...data(), requests: { ok: true, requests: [] } });
+    const badges = (label: string) => row(label).querySelector(".td-row")?.childElementCount;
+    expect(row("Requests").textContent).not.toContain("Clear");
+    expect(badges("Requests")).toBe(1);
+    for (const li of root.querySelectorAll('.td-i[data-state="idle"]')) expect(li.querySelector(".td-row")?.childElementCount).toBe(1);
+    expect(badges("Meetings")).toBe(2); // a line with news keeps its badge
     s.dispose();
   });
 
@@ -135,6 +151,11 @@ describe("Today card", () => {
     expect(h.openView).toHaveBeenLastCalledWith({ app: "core", view: "library" });
     await act(() => { button(/^Bot fleet:/)!.click(); });
     expect(h.openView).toHaveBeenLastCalledWith({ app: "dev.mini.agent", view: "main" });
+    await act(() => { button(/^Meetings:/)?.click(); });
+    expect(h.openView).toHaveBeenLastCalledWith({ app: "dev.mini.schedule", view: "main" });
+    await act(() => { button(/^Standup with Dana/)?.click(); });
+    expect(h.openView).toHaveBeenLastCalledWith({ app: "dev.mini.schedule", view: "main" });
+    expect([...root.querySelectorAll("button")].some((b) => /join/i.test(`${b.textContent} ${b.getAttribute("aria-label")}`))).toBe(false);
     s.dispose();
   });
 
@@ -143,8 +164,10 @@ describe("Today card", () => {
     aud = { presenting: true };
     draw(s);
     const text = root.textContent ?? "";
-    for (const secret of ["Secret launch", "Inbox triage", "Send the report", "Draft plan"]) expect(text).not.toContain(secret);
+    for (const secret of ["Secret launch", "Inbox triage", "Send the report", "Draft plan", "Standup with Dana", "10:30"]) expect(text).not.toContain(secret);
     expect(row("Due soon").getAttribute("data-state")).toBe("hidden");
+    expect(row("Meetings").getAttribute("data-state")).toBe("hidden");
+    expect(row("Meetings").textContent).toContain("Hidden while someone else may be looking");
     expect(row("Bot fleet").textContent).toContain("Hidden");
     expect(row("Requests").textContent).toContain("1 waiting");
     s.dispose();
@@ -154,9 +177,9 @@ describe("Today card", () => {
     const s = new Store({ host: host(), kv }); await s.load();
     render(<StoreCtx.Provider value={s}><BuiltinView inst={{ id: "t", ref: { t: "builtin", id: "today" }, size: "xl" }} id="today" state={{ status: "loading" }} /></StoreCtx.Provider>, root);
     expect(root.textContent).toBe("");
-    draw(s, { requests: { ok: true, requests: [] }, runs: null, bots: { installed: false }, focus: { installed: false }, due: { installed: false }, recipes: { installed: false } });
+    draw(s, { requests: { ok: true, requests: [] }, runs: null, bots: { installed: false }, focus: { installed: false }, due: { installed: false }, recipes: { installed: false }, meetings: { installed: false } });
     expect(root.querySelector('[role="status"]')?.textContent).toBe("You're all caught up");
-    expect(root.querySelectorAll('.td-i[data-state="missing"]').length).toBe(5);
+    expect(root.querySelectorAll('.td-i[data-state="missing"]').length).toBe(6);
     expect(root.querySelector('[role="alert"]')).toBeNull();
     s.dispose();
   });
@@ -164,18 +187,23 @@ describe("Today card", () => {
 
 describe("Layouts dialog", () => {
   const text = (re: RegExp) => [...document.querySelectorAll("button")].find((b) => re.test(b.getAttribute("aria-label") ?? "") || re.test(b.textContent?.trim() ?? "")) as HTMLButtonElement | undefined;
+  const press = (re: RegExp) => { const b = text(re); if (!b) throw new Error(`no button ${re}`); b.click(); };
   it("switches to a preset and adds the briefing cards from edit mode", async () => {
     const s = new Store({ host: host(), kv }); await s.load();
     render(<App store={s} />, root);
     expect(text(/^Layouts$/)).toBeUndefined();
     await act(() => { text(/^Edit$/)!.click(); });
-    await act(() => { text(/^Layouts$/)!.click(); });
-    await vi.waitFor(() => { expect(document.body.textContent).toContain("Today / Command Center"); });
-    expect(document.body.textContent).toContain("Today / Command Center");
+    // Layouts lives in the Editing bar's More menu.
+    expect(text(/^Layouts/)).toBeUndefined();
+    await act(() => press(/^More$/));
+    await act(() => press(/^Layouts…$/));
+    await vi.waitFor(() => { expect(document.body.textContent).toContain("Command Center: the Today briefing"); });
+    expect(text(/^Use the Today layout$/)).toBeTruthy();
     await act(() => { text(/^Use the Minimal layout$/)!.click(); });
     expect(modal.value).toBeNull();
     expect(s.doc.value!.items.map((i) => (i.ref as { id: string }).id)).toEqual(["greeting", "needs-you", "clock"]);
-    await act(() => { text(/^Layouts$/)!.click(); });
+    await act(() => press(/^More$/));
+    await act(() => press(/^Layouts…$/));
     await act(() => { text(/^Add Today and Bot fleet$/)!.click(); });
     expect((s.doc.value!.items[0].ref as { id: string }).id).toBe("today");
     expect(s.toastText.value).toContain("Added Today.");

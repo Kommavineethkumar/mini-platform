@@ -1,7 +1,8 @@
 // The "Today" briefing: what is waiting, running and coming up, read from Requests and the other apps' own widgets.
-// Pure: the store gathers the sources (`BriefingInput`), this file turns them into six lines a person can scan.
+// Pure: the store gathers the sources (`BriefingInput`), this file turns them into seven lines a person can scan.
 // An app that is not installed, is hidden for the audience, or failed to answer becomes a quiet line, never an error card.
 import type { RequestsResult } from "../client";
+import { clip } from "./format";
 import type { OpenTarget, Tint, WidgetData, WidgetItem } from "./types";
 
 /** One other app's widget, as far as the store could read it. */
@@ -25,10 +26,12 @@ export interface BriefingInput {
   runs: BriefingRun[] | null;
   /** The Agent is installed but its runs could not be read. */
   runsError?: string;
-  bots: AppSource; focus: AppSource; due: AppSource; recipes: AppSource;
+  bots: AppSource; focus: AppSource; due: AppSource; recipes: AppSource; meetings: AppSource;
+  /** The store's clock when the sources were read; defaults to Date.now(). */
+  now?: number;
 }
 
-export type SectionId = "requests" | "runs" | "bots" | "focus" | "due" | "recipes";
+export type SectionId = "meetings" | "requests" | "runs" | "bots" | "focus" | "due" | "recipes";
 export type SectionState = "attention" | "ok" | "idle" | "missing" | "hidden" | "error";
 
 export interface BriefItem { id: string; title: string; badge?: string; tint?: Tint; open?: OpenTarget }
@@ -46,13 +49,15 @@ export const AGENT_APP = "dev.mini.agent";
 export const FOCUS_APP = "dev.mini.focus";
 export const TEAMBOARD_APP = "dev.mini.teamboard";
 export const RECIPES_APP = "dev.mini.recipes";
+export const SCHEDULE_APP = "dev.mini.schedule";
 
 /** The app widgets the briefing reads, and the input each is asked with. */
-export const BRIEFING_SOURCES: Record<"bots" | "focus" | "due" | "recipes", { app: string; widget: string; input?: Record<string, unknown> }> = {
+export const BRIEFING_SOURCES: Record<"bots" | "focus" | "due" | "recipes" | "meetings", { app: string; widget: string; input?: Record<string, unknown> }> = {
   bots: { app: AGENT_APP, widget: "bots", input: { limit: 20 } },
   focus: { app: FOCUS_APP, widget: "active" },
   due: { app: TEAMBOARD_APP, widget: "due-soon", input: { days: 7, limit: 20 } },
   recipes: { app: RECIPES_APP, widget: "next-routines", input: { limit: 5 } },
+  meetings: { app: SCHEDULE_APP, widget: "next" },
 };
 
 const MAX_ITEMS = 3;
@@ -141,11 +146,37 @@ function recipesLine(s: AppSource): BriefSection {
   return line(base, failed ? "attention" : "ok", failed ? `${headline} · ${plural(failed, "routine")} failed last time` : headline, failed ? `${failed} failed` : `${all.length} scheduled`, failed, brief(all));
 }
 
-/** The briefing, always the same six lines in the same order, so the card never jumps around. */
+const hhmm = (t: number) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+
+/** Schedule's widget refreshes about every minute; data older than this (a stale or paused host) is no longer safe to read as Now or Next. */
+const MEETINGS_MAX_AGE_MS = 10 * 60 * 1000;
+
+/**
+ * Schedule's widget only sends events that have not ended when it was built, so a row that has started is running, even if it began on an
+ * earlier day. That holds only while the data is fresh: old data is not read against today's clock.
+ */
+function meetingsLine(s: AppSource, now: number): BriefSection {
+  const base: Base = { id: "meetings", label: "Meetings", icon: "cal", open: { app: SCHEDULE_APP, view: "main" } };
+  const off = unavailable(base, "Schedule", s); if (off) return off;
+  const built = s.data?.updatedAt;
+  if (typeof built === "number" && Number.isFinite(built) && now - built > MEETINGS_MAX_AGE_MS) return line(base, "idle", "Schedule has not refreshed lately", "Idle");
+  const today = new Date(now).toDateString();
+  const kept = listOf(s.data)
+    .flatMap((i) => (typeof i.time === "number" && Number.isFinite(i.time) ? [{ item: i, time: i.time }] : []))
+    .sort((a, b) => a.time - b.time)
+    .filter((e) => e.time <= now || new Date(e.time).toDateString() === today);
+  if (!kept.length) return line(base, "idle", "No meetings today", "None");
+  const first = kept[0];
+  const headline = first.time <= now ? `Now: ${clip(first.item.title, 60)}` : `Next: ${clip(first.item.title, 60)}, ${hhmm(first.time)}`;
+  return line(base, "ok", headline, "Today", 0, brief(kept.map((e) => ({ ...e.item, badge: hhmm(e.time) }))));
+}
+
+/** The briefing, always the same seven lines in the same order, so the card never jumps around. */
 export function buildBriefing(input: Partial<BriefingInput> | null | undefined): Briefing {
   const none: AppSource = { installed: false };
   const i = input ?? {};
   const sections = [
+    meetingsLine(i.meetings ?? none, i.now ?? Date.now()),
     requestsLine(i.requests ?? null),
     runsLine(Array.isArray(i.runs) ? i.runs : null, i.runsError),
     botsLine(i.bots ?? none), focusLine(i.focus ?? none), dueLine(i.due ?? none), recipesLine(i.recipes ?? none),

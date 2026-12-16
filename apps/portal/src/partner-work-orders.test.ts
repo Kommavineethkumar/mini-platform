@@ -118,6 +118,46 @@ it("P69 previews, recovers exactly one private save, isolates accounts, reopens 
   expect(request.mock.calls.every(([a]) => a === "author" || a === "neighbor")).toBe(true);
 });
 
+it("uses the exact current partner terms for the private draft preview and save", async () => {
+  const previewBodies: Wire[] = [], savedBodies: Wire[] = [];
+  const review = (proposal: Wire) => ({ reviewDigest: "e".repeat(64), blockers: [],
+    candidate: { ...proposal, recipient: { address: proposal.recipient, portal: "fixture.test" } } });
+  request.mockImplementation(async (_account, method, path: string, body: Wire) => {
+    if (method === "GET" && path.endsWith("/drafts")) return { drafts: [], next: null };
+    if (method === "GET" && path.endsWith("/proposals")) return { proposals: [], next: null };
+    if (method === "POST" && path.endsWith("/preview")) {
+      previewBodies.push(body); return review(body);
+    }
+    if (method === "POST" && path.endsWith("/drafts")) {
+      const proposal = body.proposal as Wire;
+      savedBodies.push(proposal);
+      return { ...review(proposal), state: "privateDraft", requestId: body.requestId, savedAt: 1 };
+    }
+    throw new Error(`Unexpected fixture request ${method} ${path}`);
+  });
+  await show("exact-draft-author");
+  await vi.waitFor(() => expect(button("Preview proposal")).toBeTruthy());
+  await fill("Partner address", recipient);
+  await fill("Objective", "First objective");
+  await fill("Acceptance condition", "Initial acceptance");
+  await click("Preview proposal");
+  const staleSave = need(button("Save privately"), "first private save control");
+  const objective = need(root.querySelector<HTMLTextAreaElement>("textarea"), "objective");
+  const writeObjective = (value: string) => {
+    objective.value = value;
+    objective.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(async () => { writeObjective("Updated objective"); staleSave.click(); });
+  expect(savedBodies, "An edited partner draft must retire the old reviewed save immediately").toHaveLength(0);
+  expect(button("Save privately")).toBeUndefined();
+  const oldPreview = need(button("Preview proposal"), "proposal preview control");
+  await act(async () => { writeObjective("Final objective"); oldPreview.click(); });
+  expect(previewBodies.map(body => body.objective), "Preview must read the latest partner objective").toEqual(["First objective", "Final objective"]);
+  await click("Save privately");
+  expect(savedBodies).toEqual([{ recipient, objective: "Final objective", acceptanceCondition: "Initial acceptance" }]);
+  expect(shown()).toContain("Saved privately. Nothing has been sent.");
+});
+
 it("does not open a saved partner draft under a different recipient", async () => {
   const id = "fixture-draft";
   let consistent = false;
@@ -803,6 +843,53 @@ it("P125 drops a late decision after changing the signed-in author", async () =>
   expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-decision")).map(([account]) => account)).toEqual(["author"]);
 });
 
+it("explicitly rechecks a confirmed empty revised result picker without choosing or sending a share", async () => {
+  const id = "fixture-revised", previous = "a".repeat(64), agreement = { revision: 1, digest: "b".repeat(64) };
+  const result = `/orgs/${org}/partner-work-orders/proposals/${id}/result`;
+  const replacement = `${result}-replacement/${previous}`;
+  const original = "original-share";
+  let reads = 0;
+  const option = (id: string, author = "author", to = recipient) =>
+    ({ id, title: "Fixture packet", createdBy: { id: author }, recipient: to, state: "live", createdAt: 1 });
+  request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (path.endsWith("/drafts")) return { drafts: [], next: null };
+    if (path.endsWith("/proposals")) return { proposals: [{ ...historyRow, requestId: id, accepted: true }], next: null };
+    if (path === result) return { requestId: id, result: { agreement, resultDigest: previous, shareId: original,
+      available: false, artifact: null, attachedAt: 2, accepted: false, workStarted: false } };
+    if (path === `${result}-decision`) return { requestId: id, binding: { agreement, resultDigest: previous }, decision: null,
+      changeRequest: { agreement, resultDigest: previous, requestedAt: 3, note: "Fixture feedback", workStarted: false } };
+    if (path === replacement) return { requestId: id, previousResultDigest: previous, replacement: null };
+    if (path.endsWith("/partner-shares")) {
+      reads++;
+      if (reads === 1) return { shares: [] };
+      if (reads === 2) throw { status: 503, code: "unavailable", message: "Could not check live shares for this revised result." };
+      return { shares: [option(original), option("new-share"), option("other-author", "other"), option("wrong-recipient", "author", "user:other@fixture.test")] };
+    }
+    throw new Error("Unexpected fixture read");
+  });
+  const empty = "No other live shares you created for this partner are available.";
+  await show();
+  await click("Review result attachment");
+  await click("Check result decision");
+  await click("Prepare or check a revised result");
+  await vi.waitFor(() => expect(shown()).toContain(empty));
+  const openAgain = button("Check revised result again");
+  expect(openAgain, "An empty revised picker must offer a deliberate fresh check").toBeDefined();
+  await act(() => { openAgain?.click(); openAgain?.click(); });
+  await vi.waitFor(() => expect(shown()).toContain("Could not check live shares for this revised result."));
+  expect(shown()).not.toContain(empty);
+  expect(root.querySelector("select")).toBeNull();
+  await click("Check revised result again");
+  const select = await vi.waitFor(() => need(root.querySelector("select"), "revised share selector"));
+  expect([...select.options].map(option => option.value)).toEqual(["", "new-share"]);
+  expect(select.value).toBe("");
+  expect(button("Preview revised result")?.disabled).toBe(true);
+  expect(request.mock.calls.filter(([, , path]) => path === replacement || path.endsWith("/partner-shares")).map(([, , path]) => path))
+    .toEqual(Array.from({ length: 3 }, () => [replacement, `/orgs/${org}/partner-shares`]).flat());
+  expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+});
+
 it("P126 sender saves the exact reviewed revision privately and checks without another submission", async () => {
   const base = process.env.MINI_P69_BASE;
   const id = process.env.MINI_P126_SENDER_REQUEST ?? "original-request";
@@ -1194,6 +1281,79 @@ it("dismisses a team's private partner draft discard review when changing organi
   expect(request.mock.calls.filter(([, method]) => method === "DELETE")).toEqual([
     ["author", "DELETE", `/orgs/next-org/partner-work-orders/drafts/${id}`, undefined],
   ]);
+});
+
+it.each(["empty", "unavailable", "already attached", "closed"] as const)("can recheck an empty or unavailable attachment roster without contacting the partner (%s)", async mode => {
+  const id = `attachment-list-${mode.replace(" ", "-")}`;
+  const resultPath = `/orgs/${org}/partner-work-orders/proposals/${id}/result`;
+  const sharesPath = `/orgs/${org}/partner-shares`;
+  const freshPath = `/api/v1/portal/author${resultPath}`;
+  const share = { id: "exact-share", snapshotId: "fixture-snapshot", title: "Same result title", recipient,
+    createdBy: { id: "author" }, createdAt: 1, state: "live" };
+  const roster = { shares: [
+    { ...share, id: "different-recipient", recipient: "user:someone-else@fixture.test" },
+    { ...share, id: "revoked", state: "revoked" },
+    { ...share, id: "different-author", createdBy: { id: "another-author" } },
+    share,
+  ] };
+  const saved = { requestId: id, result: { agreement:{ revision:2, digest:"a".repeat(64) },
+    resultDigest:"b".repeat(64), shareId:"exact-share", attachedAt:20, available:true, accepted:false, workStarted:false,
+    artifact:{ title:"Current agreed artifact", kind:"note", recipient, expiresAt:9_000_000_000_000 } } };
+  let sharesReads = 0;
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  request.mockImplementation(async (account, method, url) => {
+    expect([account, method]).toEqual(["author", "GET"]);
+    if (url.endsWith("/drafts")) return { drafts:[], next:null };
+    if (url.endsWith("/proposals")) return { proposals:[{ ...historyRow, requestId:id, accepted:true }], next:null };
+    if (url === resultPath) return { requestId:id, result:null };
+    if (url === sharesPath) {
+      if (++sharesReads > 1) return roster;
+      if (mode === "unavailable") throw { status:404, code:"not_found", message:"Fixture share list route unavailable" };
+      return { shares:[] };
+    }
+    throw new Error("Unexpected attachment roster request");
+  });
+  freshRequest.mockImplementation(async (...args) => {
+    expect(args).toEqual(["GET", freshPath, undefined, { cache:"no-store" }]);
+    await held;
+    return mode === "already attached" ? saved : { requestId:id, result:null };
+  });
+  try {
+    await show();
+    await click("Review result attachment");
+    const copy = mode === "unavailable" ? "Could not check live shares for this partner." : "No live shares you created for this partner are available.";
+    await vi.waitFor(() => expect(shown(), "An empty or unavailable partner roster can be checked in place").toContain(copy));
+    if (mode === "unavailable") expect(shown()).not.toContain("No live shares you created");
+    const retry = button("Check available shares");
+    expect(retry, "An empty or unavailable partner roster can be checked in place").toBeDefined();
+    if (mode === "closed") {
+      await act(() => { need(button("Close result attachment"), "close").click(); retry?.click(); });
+      expect(freshRequest).not.toHaveBeenCalled();
+      expect(sharesReads).toBe(1);
+      return;
+    }
+    await act(() => { retry?.click(); retry?.click(); });
+    expect(freshRequest).toHaveBeenCalledTimes(1);
+    expect(sharesReads).toBe(1);
+    expect(shown()).toContain("Checking result");
+    expect(shown()).not.toContain(copy);
+    await act(async () => { finish(); await held; });
+    if (mode === "already attached") {
+      await vi.waitFor(() => expect(shown()).toContain("Current agreed artifact"));
+      expect(sharesReads).toBe(1);
+      expect(button("Preview result attachment")).toBeUndefined();
+    } else {
+      await vi.waitFor(() => expect(button("Preview result attachment")?.disabled).toBe(true));
+      const select = need(root.querySelector<HTMLSelectElement>('select'), "existing share choices");
+      expect([...select.options].map(o => o.value)).toEqual(["", "exact-share"]);
+      expect(select.value).toBe("");
+      expect(sharesReads).toBe(2);
+    }
+    await act(() => retry?.click());
+    expect(freshRequest).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+  } finally { finish(); }
 });
 
 it("retries the exact partner attachment lookup after an unusable cached reply", async () => {

@@ -8,7 +8,7 @@ import { memo } from "preact/compat";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { liveSession, mini, type LiveSession } from "@mini/sdk";
 import {
-  AutoChunkSentinel, Banner, Button, Chip, CollabStatusPill, DoorwayStack, doorwayLab, EmptyPanel, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
+  AutoChunkSentinel, Banner, Button, CollabStatusPill, DoorwayStack, doorwayLab, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, Popover, PresenceStack, Spinner,
   useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
 } from "@mini/kit";
 import {
@@ -18,7 +18,15 @@ import {
 import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
 
 type Order = "written" | "votes";
-const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "In order" }, { value: "votes", label: "Most votes" }];
+const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "Oldest first" }, { value: "votes", label: "Most votes first" }];
+
+/** Where a ⋯ menu opens: under its button, right edges lined up. */
+const MENU_WIDTH = 220;
+type MenuAt = { x: number; y: number };
+const menuAt = (e: MouseEvent): MenuAt => {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  return { x: r.right - MENU_WIDTH, y: r.bottom + 4 };
+};
 
 interface Notice { text: string; tone: "ok" | "error" }
 
@@ -37,6 +45,8 @@ interface CardProps { view: CardView; laneOptions: LaneOption[]; lane: Lane; rea
 
 const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act }: CardProps) {
   const [draft, setDraft] = useState<string | null>(null);
+  // Kept here, not in the session, so opening one card's menu re-renders only that card.
+  const [menu, setMenu] = useState<MenuAt | null>(null);
   const { card } = view;
   const short = oneLine(card.text, 40);
   const save = () => {
@@ -45,9 +55,11 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     setDraft(null);
   };
   const votes = view.votes === 1 ? "1 vote" : `${view.votes} votes`;
+  // Each row closes the menu first, then acts.
+  const pick = (run: () => void) => () => { setMenu(null); run(); };
 
   return (
-    <li class={`card${onScreen ? " on" : ""}`} onPointerDown={() => act.look(view.id)} onFocusIn={() => act.look(view.id)}>
+    <li class={`card${onScreen ? " on" : ""}${menu ? " menu-open" : ""}`} onPointerDown={() => act.look(view.id)} onFocusIn={() => act.look(view.id)}>
       {draft === null ? (
         <p class="card-text">{card.text}</p>
       ) : (
@@ -59,7 +71,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       )}
       <div class="card-foot">
         <span class="by">{card.by.name}</span>
-        {onScreen && <Pill kind="agent" icon="eye">On screen</Pill>}
+        {onScreen && <span class="on-screen"><Icon name="eye" size={12} />On screen</span>}
         <span class="grow" />
         <button
           type="button" class="vote" aria-pressed={view.mine} disabled={readonly}
@@ -69,17 +81,24 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         >
           <Icon name="up" size={12} /><span>{view.votes}</span>
         </button>
+        {!readonly && draft === null && (
+          <span class="card-more">
+            <IconButton icon="more" label={`More for ${short}`} haspopup="menu" expanded={menu !== null} onClick={(e) => setMenu(menu ? null : menuAt(e))} />
+          </span>
+        )}
       </div>
-      {!readonly && draft === null && (
-        <div class="card-tools">
-          <Select ariaLabel={`Move ${short} to`} value={lane.id} options={laneOptions} onChange={(v) => act.move(view, v)} />
-          <span class="grow" />
+      {menu && (
+        <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Card options" onClose={() => setMenu(null)}>
           {canShow && (
-            <IconButton icon={onScreen ? "eyeoff" : "eye"} pressed={onScreen} label={onScreen ? `Take ${short} off screen` : `Show ${short} to everyone`} onClick={() => act.show(onScreen ? null : view.id)} />
+            <MenuItem icon={onScreen ? "eyeoff" : "eye"} onClick={pick(() => act.show(onScreen ? null : view.id))}>{onScreen ? "Take off screen" : "Show to everyone"}</MenuItem>
           )}
-          <IconButton icon="edit" label={`Edit ${short}`} onClick={() => setDraft(card.text)} />
-          <IconButton icon="trash" label={`Delete ${short}`} onClick={() => act.remove(view)} />
-        </div>
+          <MenuItem icon="edit" onClick={pick(() => setDraft(card.text))}>Edit</MenuItem>
+          {laneOptions.filter((o) => o.value !== lane.id).map((o) => (
+            <MenuItem key={o.value} icon="move" onClick={pick(() => act.move(view, o.value))}>{`Move to ${o.label}`}</MenuItem>
+          ))}
+          <MenuSep />
+          <MenuItem icon="trash" danger onClick={pick(() => act.remove(view))}>Delete</MenuItem>
+        </Popover>
       )}
     </li>
   );
@@ -100,8 +119,9 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   };
   return (
     <section class="lane" aria-label={lane.title}>
-      <h2>{lane.title}<span class="count">{cards.length}</span></h2>
-      {cards.length === 0 ? <EmptyPanel size="compact" fill icon={null} title="Nothing here yet." /> : (
+      <h2>{lane.title}{cards.length > 0 && <span class="count">{cards.length}</span>}</h2>
+      {/* An empty lane you can write to says nothing: its add field is the way in, kept at the foot where it stays. */}
+      {cards.length === 0 ? (readonly ? <p class="lane-empty muted">Nothing here yet.</p> : <span class="grow" />) : (
         <ul>
           {visibleCards.map((c) => <CardItem key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act} />)}
           {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
@@ -110,7 +130,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
       {!readonly && (
         <form class="lane-add" onSubmit={(e) => { e.preventDefault(); add(); }}>
           <Field ariaLabel={lane.add} placeholder={lane.add} value={text} onInput={(v) => setText(v.slice(0, LIMITS.text))} />
-          <IconButton icon="plus" label={lane.add} disabled={text.trim() === ""} onClick={add} />
+          {text.trim() !== "" && <IconButton icon="plus" label={lane.add} onClick={add} />}
         </form>
       )}
     </section>
@@ -160,14 +180,13 @@ function LiveHeader({ live, onPeople, onStart }: { live: LiveSession; onPeople: 
   return (
     <>
       <LiveBar session={live} kindLabels={KIND_LABEL} showEnded onPeople={onPeople} />
-      {snap.phase !== "live" && (
+      {/* After the end, someone who cannot start again already reads that in the bar's ended row. */}
+      {snap.phase !== "live" && (snap.phase === "idle" || snap.canStart) && (
         <section class="start" aria-label="Start the session">
           <div>
             <strong>{snap.phase === "ended" ? "This session has ended." : "This session has not started."}</strong>
             <span class="muted">
-              {snap.canStart
-                ? "Start it to give everyone here a countdown, raised hands, reactions and a card on screen. The board works either way."
-                : "Someone who can host has to start it. You can read the board meanwhile."}
+              {snap.canStart ? "Starting adds a countdown, raised hands, reactions and a card on screen." : "Someone who can host has to start it."}
             </span>
           </div>
           {snap.canStart && <Button kind="primary" icon="play" onClick={onStart}>{snap.phase === "ended" ? "Start again" : "Start session"}</Button>}
@@ -178,12 +197,12 @@ function LiveHeader({ live, onPeople, onStart }: { live: LiveSession; onPeople: 
 }
 
 /** For the away summary, read what is still fresh on return and apply the same person-level projection as the visible stack. */
-function SessionDoorway({ room, peers }: { room: Room<Item>; peers: CollabPeerLike[] }) {
+function SessionDoorway({ room, peers, onOverflow }: { room: Room<Item>; peers: CollabPeerLike[]; onOverflow: () => void }) {
   const returnSource = useMemo(() => ({
     freshPresence: () => sessionPeople(room.freshPresence?.() ?? room.presence()),
   }), [room]);
   const door = useDoorway(peers, { returnSource });
-  return <DoorwayStack door={door} />;
+  return <DoorwayStack door={door} onOverflow={onOverflow} />;
 }
 
 export function Session({ opening, onBack }: { opening: Opening; onBack: () => void }) {
@@ -192,7 +211,9 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   const peers = useMemo(() => sessionPeople(rs.peers), [rs.peers]);
   const [live, setLive] = useState<LiveSession | null>(null);
   const [order, setOrder] = useState<Order>("written");
-  const [people, setPeople] = useState(true);
+  // The person's own choice; until they make one, people show while the session runs or someone else is here.
+  const [people, setPeople] = useState<boolean | null>(null);
+  const [menu, setMenu] = useState<MenuAt | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   // Doorway (Labs): Creative's own `labsDoorway` setting, followed live; off, people come and go as before.
   const [doorway, setDoorway] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -217,6 +238,11 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   const board = useMemo(() => boardOf(rs.entries, kind, me.id, order === "votes"), [rs.entries, kind, me.id, order]);
   const cards = useMemo(() => new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, c] as const))), [board]);
   const shown = spot === null ? undefined : cards.get(spot);
+  const showPeople = people ?? (running || peers.length > 0);
+  // The order only matters once a vote could change it; copying needs a card; the people list needs the live layer.
+  const sortable = board.votes > 0 || order === "votes";
+  const copyable = board.cards > 0;
+  const hasMenu = sortable || copyable || live !== null;
 
   const failed = useCallback((what: string) => (e: unknown) => setNotice({ text: `${what}: ${explain(e)}`, tone: "error" }), []);
   const host = useCallback((p: Promise<{ ok: true } | { ok: false; reason: string }> | undefined) => {
@@ -282,18 +308,28 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         <div class="heading">
           <h1>{opening.title}</h1>
-          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span> · {board.cards === 1 ? "1 card" : `${board.cards} cards`}</p>
+          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && ` · ${board.cards === 1 ? "1 card" : `${board.cards} cards`}`}</p>
         </div>
         <span class="grow" />
-        {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} /> : <PresenceStack peers={peers} />)}
+        {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={() => setPeople(true)} /> : <PresenceStack peers={peers} onOverflow={() => setPeople(true)} />)}
         {room && <CollabStatusPill scope={room.scope} peers={peers} status={rs.status} compact />}
-        <Segmented label="Order of cards" items={ORDERS} value={order} onChange={setOrder} />
-        <Button size="sm" icon="copy" onClick={() => void copy()} disabled={!room || board.cards === 0}>Copy summary</Button>
-        <IconButton icon="users" label={people ? "Hide people" : "Show people"} pressed={people} onClick={() => setPeople(!people)} />
+        {room && hasMenu && <IconButton icon="more" label="More" haspopup="menu" expanded={menu !== null} onClick={(e) => setMenu(menu ? null : menuAt(e))} />}
       </header>
+      {menu && (
+        <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Session options" onClose={() => setMenu(null)}>
+          {sortable && ORDERS.map((o) => (
+            <MenuItem key={o.value} check={order === o.value} onClick={() => { setMenu(null); setOrder(o.value); }}>{o.label}</MenuItem>
+          ))}
+          {sortable && (copyable || live) && <MenuSep />}
+          {copyable && <MenuItem icon="copy" onClick={() => { setMenu(null); void copy(); }}>Copy summary</MenuItem>}
+          {live && (
+            <MenuItem icon="users" onClick={() => { setMenu(null); setPeople(!showPeople); }}>{showPeople ? "Hide people" : "Show people"}</MenuItem>
+          )}
+        </Popover>
+      )}
 
-      {error && <ErrorNote error={error} />}
-      {notice && (
+      {/* One message at a time: a room that failed to open says so before anything else. */}
+      {error ? <ErrorNote error={error} /> : notice && (
         <Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner>
       )}
       {!room && !error && <p class="hint"><Spinner /> Opening the session…</p>}
@@ -303,9 +339,8 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
           <LiveHeader live={live} onPeople={() => setPeople(true)} onStart={start} />
           {shown && (
             <section class="stage" aria-label="On screen for everyone" aria-live="polite">
-              <Chip icon="eye">On screen</Chip>
               <p class="stage-text">{shown.card.text}</p>
-              <span class="muted">{laneOf(shown.card, kind).title} · {shown.card.by.name}</span>
+              <span class="muted stage-meta"><Icon name="eye" size={12} />On screen · {laneOf(shown.card, kind).title} · {shown.card.by.name}</span>
               {canShow && <Button size="sm" onClick={() => act.show(null)}>Take off screen</Button>}
             </section>
           )}
@@ -313,13 +348,13 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
       )}
 
       {room && (
-        <div class={`work${people ? " with-people" : ""}`}>
+        <div class={`work${showPeople && live ? " with-people" : ""}`}>
           <div class="lanes">
             {board.lanes.map((l) => (
               <LaneColumn key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add} />
             ))}
           </div>
-          {people && live && (
+          {showPeople && live && (
             <aside class="people" aria-label="People">
               <h2>People</h2>
               <LivePeople session={live} focusLabel={focusLabel} doorway={doorway} />

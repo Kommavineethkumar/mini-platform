@@ -48,6 +48,10 @@ let root: HTMLDivElement;
 let disk: Record<string, string>;
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); expect(el).toBeTruthy(); await act(async () => { el?.click(); }); await flush(); };
+/** The Pin row in the path bar's More menu: "Pin this file", or "Unpin this file" with a check once pinned. */
+const pinRow = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => /^(Pin|Unpin) this file$/.test(b.querySelector(".t")?.textContent ?? "")) ?? null;
+/** Pin or unpin the open file from the path bar's More menu. */
+const pinViaMore = async () => { await click('button[aria-label="More"]'); const row = pinRow(); expect(row).toBeTruthy(); await act(async () => { row?.click(); }); await flush(); };
 const view = () => must(EditorView.findFromDOM(must(root.querySelector<HTMLElement>(".cm-editor"))));
 const kept = () => kvHost.data.get(`ws-a|${placesKey("ws-a")}`) as { pins: { path: string; spot?: { line: number } }[] } | undefined;
 const command = async (cmd: string, args: { id: string; action?: string }) => {
@@ -79,7 +83,7 @@ async function pinAtSum(to?: number) {
   await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy()); // the editor chunk loads with the first file
   const pos = CODE.indexOf("sum += n");
   await act(async () => { view().dispatch({ selection: { anchor: pos, head: to ?? pos } }); });
-  await click('button[aria-label="Pin this file"]');
+  await pinViaMore();
 }
 /** Go elsewhere in the file, then press Back to where you were. */
 async function goBack() {
@@ -138,8 +142,8 @@ it("lights nothing with Gravity off, when the spot moved, or when it was only wh
   expect(litLines()).toEqual([]);
   // A pin kept with the caret never put anywhere is the top of the view, not a place pointed at.
   await act(async () => { view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: CODE }, selection: { anchor: 0 } }); view().contentDOM.blur(); });
-  await click('button[aria-label="Pin this file"]'); // unpin
-  await click('button[aria-label="Pin this file"]'); // pin again, nothing pointed at
+  await pinViaMore(); // unpin
+  await pinViaMore(); // pin again, nothing pointed at
   expect(kept()?.pins[0]?.spot).toMatchObject({ view: true });
   expect(await goBack()).toEqual({ done: true, found: "exact" });
   expect(litLines()).toEqual([]);

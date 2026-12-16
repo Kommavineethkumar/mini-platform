@@ -6,7 +6,9 @@ import { act } from "preact/test-utils";
 
 import type { ProjectChoice } from "../portalShare";
 
-const context: { account?: string } = {};
+const context: { account?: string; workspace?: string } = {};
+const contextHandlers = new Set<() => void>();
+const notifyContext = () => { for (const handler of [...contextHandlers]) handler(); };
 const projectChoices = vi.fn(async (): Promise<ProjectChoice[]> => []);
 const ensureProfile = vi.fn(async (p: { id: string; name: string }) => ({ key: "prj-new", projectId: p.id, name: p.name, createdAt: 1 }));
 const clearProfile = vi.fn(async (_key: string, _opts: { remove: boolean }) => ({ closed: 0, engines: [] as string[] }));
@@ -16,7 +18,10 @@ const chooseNewTabIdentity = vi.fn(async (_choice: unknown): Promise<{ others: n
 vi.mock("../profiles", () => ({ chooseNewTabIdentity, clearProfile, ensureProfile, openIn }));
 vi.mock("../live", () => ({ quietToast: vi.fn() }));
 vi.mock("../tabActions", () => ({ useOcclusion: () => {} }));
-vi.mock("../mini", () => ({ standalone: false, mini: { context, portal: { request: vi.fn() } } }));
+vi.mock("../mini", () => ({ standalone: false, mini: { context, portal: { request: vi.fn() }, on: (name: string, callback: () => void) => {
+  if (name === "context") contextHandlers.add(callback);
+  return () => { contextHandlers.delete(callback); };
+} } }));
 vi.mock("../portalShare", () => ({ projectChoices }));
 const PS = await import("../profileState");
 const { quietToast } = await import("../live");
@@ -27,7 +32,7 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   PS.profiles.value = [{ key: "prj-acme", projectId: "prj_acme", name: "Acme launch", createdAt: 1 }, { key: "prj-beta", projectId: "prj_beta", name: "Beta", createdAt: 2 }];
   PS.newTabIdentity.value = { kind: "personal" };
-  ensureProfile.mockClear(); openIn.mockClear(); clearProfile.mockClear(); projectChoices.mockReset(); delete context.account;
+  ensureProfile.mockClear(); openIn.mockClear(); clearProfile.mockClear(); projectChoices.mockReset(); delete context.account; delete context.workspace;
 });
 afterEach(() => { render(null, root); root.remove(); });
 const show = async (v: any) => { await act(async () => render(v, root)); };
@@ -122,6 +127,26 @@ describe("picking the profile for new tabs with the keyboard", () => {
     await key(list, "Enter");
     expect(chose).not.toHaveBeenCalled();
     expect(list.hasAttribute("aria-activedescendant")).toBe(false);
+    await key(list, "End");
+    await key(list, "Enter");
+    expect(chose).toHaveBeenCalledExactlyOnceWith({ kind: "project", key: "prj-beta" });
+  });
+
+  it.each(["click", "Enter", "2"] as const)("does not choose a removed rendered profile via %s before repaint", async (method) => {
+    const chose = vi.fn();
+    await show(h(ProfilePicker, { onChose: chose }));
+    const list = listbox();
+    await key(list, "ArrowDown");
+    const old = root.querySelector<HTMLElement>("#id-opt-1");
+    expect(old?.textContent).toContain("Acme launch");
+    expect(list.getAttribute("aria-activedescendant")).toBe("id-opt-1");
+    await act(() => {
+      PS.profiles.value = PS.profiles.value.filter(p => p.key !== "prj-acme");
+      if (method === "click") old?.click();
+      else list.dispatchEvent(new KeyboardEvent("keydown", { key: method, bubbles: true }));
+    });
+    expect(chose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(list);
     await key(list, "End");
     await key(list, "Enter");
     expect(chose).toHaveBeenCalledExactlyOnceWith({ kind: "project", key: "prj-beta" });
@@ -277,6 +302,44 @@ describe("a project link with no profile here", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["before a choice", "during setup and back"] as const)("retires a project link review when its workspace changes %s", async (when) => {
+    context.workspace = "workspace-first";
+    const onClose = vi.fn();
+    const ask = { projectId: "prj_new", reason: "no_profile" as const };
+    const url = "https://project-link.fixture.invalid/document";
+    const view = () => h(LinkAskDialog, { ask, url, onClose });
+    const button = (label: RegExp) => [...root.querySelectorAll("button")].find(b => label.test(b.textContent ?? "")) as HTMLButtonElement;
+    let finish!: (profile: Awaited<ReturnType<typeof ensureProfile>>) => void;
+    const held = new Promise<Awaited<ReturnType<typeof ensureProfile>>>(resolve => { finish = resolve; });
+    const fixture = { key: "prj-new", projectId: "prj_new", name: "New", createdAt: 1 };
+    await show(view());
+    const make = button(/^Make a profile/), personal = button(/^Open in Personal$/);
+    try {
+      if (when !== "before a choice") {
+        ensureProfile.mockReturnValueOnce(held);
+        await act(() => { make.click(); });
+        expect(ensureProfile).toHaveBeenCalledOnce();
+      }
+      await act(() => {
+        context.workspace = "workspace-second"; notifyContext();
+        if (when === "during setup and back") { context.workspace = "workspace-first"; notifyContext(); }
+        personal.click(); make.click();
+      });
+      await act(async () => { finish(fixture); await held; });
+      expect(openIn).not.toHaveBeenCalled();
+      expect(ensureProfile).toHaveBeenCalledTimes(when === "before a choice" ? 0 : 1);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(root.querySelector('[role="alert"]')?.textContent).toBe("The workspace changed. Reopen the link to review where it should open.");
+      expect(button(/^Open in Personal$/)).toBeUndefined();
+      await act(() => { button(/^Close$/).click(); });
+      expect(onClose).toHaveBeenCalledOnce();
+      await show(null);
+      await show(view());
+      await act(() => { button(/^Open in Personal$/).click(); });
+      expect(openIn).toHaveBeenCalledExactlyOnceWith(url, { kind: "personal" });
+    } finally { finish(fixture); }
+  });
+
   it("where profiles cannot be kept apart it offers Personal, said plainly, and no profile", async () => {
     await show(h(LinkAskDialog, { ask: { projectId: "prj_new", reason: "unsupported" }, url: "https://site.test/", onClose: () => {} }));
     expect(root.textContent).toMatch(/cannot keep a project's sign-ins apart/);
@@ -397,6 +460,31 @@ describe("adding a project profile", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it.each(["failure", "success", "moved"] as const)("preserves keyboard place during project list Retry (%s)", async outcome => {
+    context.account = "first";
+    let finish!: (choices: ProjectChoice[]) => void, fail!: (error: Error) => void;
+    const pending = new Promise<ProjectChoice[]>((resolve, reject) => { finish = resolve; fail = reject; });
+    projectChoices.mockRejectedValueOnce(new Error("Projects unavailable")).mockReturnValueOnce(pending);
+    const retry = () => [...root.querySelectorAll("button")].find(el => el.textContent === "Retry loading projects")!;
+    await show(h(AddProfileDialog, { onClose: vi.fn() }));
+    const first = retry();
+    const close = [...root.querySelectorAll("button")].find(el => el.textContent === "Close")!;
+    try {
+      first.focus();
+      await act(() => { first.click(); first.click(); });
+      expect(projectChoices).toHaveBeenCalledTimes(2);
+      expect(document.activeElement?.textContent).toBe("Loading your projects…");
+      if (outcome === "moved") close.focus();
+      await act(async () => {
+        if (outcome === "success") finish([choice("one", "Available now")]);
+        else fail(new Error("Still unavailable"));
+        await pending.catch(() => undefined);
+      });
+      expect(document.activeElement).toBe(outcome === "moved" ? close : outcome === "success" ? root.querySelector('[aria-label="Available projects"]') : retry());
+      expect(ensureProfile).not.toHaveBeenCalled();
+    } finally { finish([]); }
+  });
+
   it("recovers a failed project list in the same review without adding a profile", async () => {
     context.account = "first";
     projectChoices.mockRejectedValueOnce(new Error("Projects unavailable"));
@@ -471,4 +559,12 @@ describe("adding a project profile", () => {
     await act(() => add.click());
     expect(ensureProfile).not.toHaveBeenCalled();
   });
+});
+
+it("puts a separator right before the destructive Clear row in the profile popover", async () => {
+  PS.newTabIdentity.value = { kind: "project", key: "prj-acme" };
+  await show(h(IdentityPanel, { tab: undefined, x: 0, y: 0, onClose: vi.fn(), onAdd: vi.fn(), onClear: vi.fn() }));
+  const clear = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent?.includes("Clear this project profile"));
+  expect(clear).toBeTruthy();
+  expect(clear?.previousElementSibling?.getAttribute("role")).toBe("separator");
 });

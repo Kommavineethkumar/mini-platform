@@ -27,6 +27,11 @@ function ReportView({ run, reply, c }: ReportProps) {
   const alive = useRef(true);
   useLayoutEffect(() => () => { alive.current = false; }, []);
   const text = reportText(reply, sources);
+  const payload = useRef({ c, conversationId: run.conversationId, text });
+  if (payload.current.c !== c || payload.current.conversationId !== run.conversationId || payload.current.text !== text) {
+    payload.current = { c, conversationId: run.conversationId, text };
+  }
+  const displayed = payload.current;
   const shown = open ? sources : sources.slice(0, 5);
   // The sheet keeps the whole report, or the part of the answer the person selected before pressing; the chat is cited.
   const save = (e: MouseEvent) => {
@@ -36,9 +41,9 @@ function ReportView({ run, reply, c }: ReportProps) {
     if (problem) toastError(c, problem);
   };
   const copy = async () => {
-    if (!alive.current) return;
+    if (!alive.current || payload.current !== displayed) return;
     const attempt = ++reportCopy;
-    const current = () => alive.current && attempt === reportCopy;
+    const current = () => alive.current && payload.current === displayed && attempt === reportCopy;
     const ok = await copyText(text, current).catch(() => false);
     if (!current()) return;
     if (ok) {

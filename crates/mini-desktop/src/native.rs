@@ -845,6 +845,9 @@ pub struct Native {
     // What every new window's shell needs.
     dev_tools: bool,
     vibrant: bool,
+    /// The ground the main window's shell painted last (at the last start, then each theme or pack change): a shell
+    /// built later (a pop-out, or one rebuilt for another environment) starts from it, not the engine's default.
+    ground: Option<crate::window_state::Ground>,
     make_ipc: MakeIpc,
     /// The page each window shows now: every shell message is judged by the page that sent it (see [`crate::ipc::admit`]).
     bridges: crate::ipc::Bridges,
@@ -874,7 +877,7 @@ pub struct MainView<'a> {
 
 /// What building one shell webview needs besides the window.
 struct ShellSpec {
-    /// The shell's ground at the last start: the web view and the window's appearance start from it (main window only).
+    /// The main shell's latest ground ([`Native`]'s `ground`): the web view and the window's appearance start from it.
     ground: Option<crate::window_state::Ground>,
     window_id: String,
     /// The environment the shell shows: `None` for the running host. A remote one gets its own data store.
@@ -954,8 +957,23 @@ pub fn downloads_dir() -> Option<PathBuf> {
     Some(dir)
 }
 
+/// Where a download is saved: inside the downloads folder, under a name no entry there has yet, so a second
+/// "report.pdf" becomes "report (1).pdf" instead of failing (WebKit never replaces a file). The name the engine
+/// suggests was made unique against its own guess of the folder, which need not be this one, so it is checked again.
+pub fn download_path(downloads: &Path, wanted: &Path) -> PathBuf {
+    let path = confine_download(downloads, wanted);
+    // `symlink_metadata`, not `exists`: a dangling link is taken too, so nothing is written through it.
+    let taken = |p: &Path| p.symlink_metadata().is_ok();
+    if !taken(&path) {
+        return path;
+    }
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    (1u32..).map(|n| downloads.join(format!("{stem} ({n}){ext}"))).find(|p| !taken(p)).unwrap_or(path)
+}
+
 /// Keep a download inside the downloads folder, whatever name the page suggested.
-pub fn confine_download(downloads: &Path, wanted: &Path) -> PathBuf {
+fn confine_download(downloads: &Path, wanted: &Path) -> PathBuf {
     if wanted.parent() == Some(downloads) && wanted.file_name().is_some() {
         return wanted.to_path_buf();
     }
@@ -1086,6 +1104,7 @@ impl Native {
             pop_workspace: POP_WORKSPACE.to_string(),
             dev_tools,
             vibrant,
+            ground,
             make_ipc,
             bridges,
             environments,
@@ -1456,7 +1475,7 @@ impl Native {
         let runtime_id = crate::ipc::new_runtime_id();
         let sender = self.bridges.issue(&id, binding.env);
         let spec = ShellSpec {
-            ground: None,
+            ground: self.ground,
             window_id: id.clone(),
             env: binding.env,
             url: crate::ipc::pop_url(&binding.url, req),
@@ -2006,7 +2025,7 @@ impl Native {
         // The new page speaks for the window only once installed: until then the old one keeps its own bridge.
         let sender = self.bridges.issue(win, binding.env);
         let spec = ShellSpec {
-            ground: None,
+            ground: self.ground,
             window_id: win.to_owned(),
             env: binding.env,
             url,
@@ -2174,6 +2193,23 @@ impl Native {
     /// The saver that writes this app's window-state files (the event loop saves the main window's through it too).
     pub fn saver(&self) -> &crate::window_state::Saver {
         &self.saver
+    }
+
+    /// The app is quitting: ask the shell in every window to tell its running views they are being discarded, so they
+    /// save (`window.__MINI_SHELL__.quitPrep`, ui/shell/src/state/frames.ts `quitPrep`). Fire and forget: the answer
+    /// would come back on this (main) thread, which the quit keeps busy, so the caller waits a bounded time instead.
+    /// The script is handed to each web view at once, and the views save over HTTP to the host, which runs off this
+    /// thread. Returns how many windows were asked.
+    pub fn quit_prep(&self) -> usize {
+        const SCRIPT: &str = "window.__MINI_SHELL__&&typeof window.__MINI_SHELL__.quitPrep==='function'&&window.__MINI_SHELL__.quitPrep()";
+        let mut asked = 0;
+        for w in self.windows.values() {
+            match w.main.evaluate_script(SCRIPT) {
+                Ok(()) => asked += 1,
+                Err(e) => tracing::debug!("quit: shell quit-prep script failed: {e}"),
+            }
+        }
+        asked
     }
 
     /// The app is quitting: take every window off screen at once (main, pop-outs, inspectors, palette, menu bar,
@@ -2513,8 +2549,11 @@ enum PopOpenPlan {
     NotFound,
 }
 
-fn resolve_pop_open<'a>(pops: impl IntoIterator<Item = (&'a str, &'a str, &'a str, Option<&'a Value>, &'a [WindowInfo])>, req: &WindowRequest) -> PopOpenPlan {
-    let list: Vec<(&str, &str, &str, Option<&Value>, &[WindowInfo])> = pops.into_iter().collect();
+/// One open pop window as `resolve_pop_open` sees it: `(window id, app id, view id, params, views)`.
+type PopEntry<'a> = (&'a str, &'a str, &'a str, Option<&'a Value>, &'a [WindowInfo]);
+
+fn resolve_pop_open<'a>(pops: impl IntoIterator<Item = PopEntry<'a>>, req: &WindowRequest) -> PopOpenPlan {
+    let list: Vec<PopEntry<'_>> = pops.into_iter().collect();
     if let Some(inst) = req.instance.as_deref() {
         let win_id = inst.strip_prefix("pop_").unwrap_or(inst);
         if list.iter().any(|(id, app_id, view_id, _, views)| *id == win_id && ((*app_id == req.app_id && *view_id == req.view_id) || views.iter().any(|v| v.app_id == req.app_id && v.view_id == req.view_id))) {
@@ -2633,6 +2672,28 @@ mod tests {
         let builds = include_str!("native/shell.rs").matches(".with_on_web_content_process_terminate_handler(move || gone_note(NativeNote::ShellGone").count();
         assert_eq!(builds, 1, "the shell builder");
         assert!(include_str!("native/overlays.rs").contains("if let Err(error) = w.main.reload() {"), "ShellGone must load the shell again");
+    }
+
+    #[test]
+    fn every_shell_web_view_follows_the_theme_ground() {
+        // A pop-out or a shell rebuilt for another environment starts from the latest ground, not the engine's default.
+        let native = include_str!("native.rs");
+        assert_eq!(native.matches(concat!("ground: ", "None")).count(), 0, "a shell built from native.rs without a ground");
+        assert_eq!(native.matches(concat!("ground: ", "self.ground,")).count(), 2, "the pop-out and the environment rebuild");
+        // The shell's Ground message reaches the live web view and is kept for those later shells.
+        let app = include_str!("app.rs");
+        let arm = &app[app.find("ShellIpc::Window(WindowOp::Ground { rgb, dark }) => {").expect("the Ground arm")..];
+        assert!(arm[..arm.find("ShellIpc::Window(WindowOp::Backdrop").expect("the next arm")].contains("native.set_ground(&win, ground)"));
+        let appearance = include_str!("native/appearance.rs");
+        assert!(appearance.contains("self.ground = Some(ground);") && appearance.contains(".set_background_color((r, g, b, 255))"));
+    }
+
+    #[test]
+    fn every_native_page_reports_its_process_ending() {
+        // A page whose web content process ends must say so, or it stays a blank rectangle with no way to reload.
+        let pages = include_str!("native/pages.rs");
+        assert_eq!(pages.matches(".with_on_web_content_process_terminate_handler(").count(), 1, "the page builder");
+        assert!(pages.contains(r#"em.emit("loadError", json!({ "crashed": true"#), "the ending must reach the Browser as loadError");
     }
 
     #[test]
@@ -3055,6 +3116,22 @@ mod tests {
         assert_eq!(confine_download(dl, Path::new("/home/me/Downloads/sub/x.zip")), PathBuf::from("/home/me/Downloads/x.zip"));
         assert_eq!(confine_download(dl, Path::new("/")), PathBuf::from("/home/me/Downloads/download"));
         assert_eq!(confine_download(dl, Path::new("..")), PathBuf::from("/home/me/Downloads/download"));
+
+        // A name already in the folder is never reused, so a second save never replaces (or fails on) the first.
+        let dir = tempfile::tempdir().unwrap();
+        let dl = dir.path();
+        assert_eq!(download_path(dl, &dl.join("a.pdf")), dl.join("a.pdf"));
+        std::fs::write(dl.join("a.pdf"), b"first").unwrap();
+        assert_eq!(download_path(dl, &dl.join("a.pdf")), dl.join("a (1).pdf"));
+        std::fs::write(dl.join("a (1).pdf"), b"second").unwrap();
+        assert_eq!(download_path(dl, Path::new("/etc/a.pdf")), dl.join("a (2).pdf"));
+        std::fs::write(dl.join("notes"), b"").unwrap();
+        assert_eq!(download_path(dl, &dl.join("notes")), dl.join("notes (1)"));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dl.join("nowhere"), dl.join("link.txt")).unwrap();
+            assert_eq!(download_path(dl, &dl.join("link.txt")), dl.join("link (1).txt"));
+        }
     }
 
     #[test]

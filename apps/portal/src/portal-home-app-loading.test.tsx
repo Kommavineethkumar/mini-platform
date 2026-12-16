@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Home } from "./sections/Home";
 
-const fx = vi.hoisted(() => ({ apps: vi.fn(), go: vi.fn(), request: vi.fn(), catalog: vi.fn(async () => [] as unknown[]), workspaces: [] as { id: string; name: string; role: string; projects: never[] }[], wanted: undefined as string | undefined }));
+const fx = vi.hoisted(() => ({ apps: vi.fn(), tasks: vi.fn(async () => [] as unknown[]), skills: vi.fn(async () => [] as unknown[]), go: vi.fn(), request: vi.fn(), catalog: vi.fn(async () => [] as unknown[]), workspaces: [] as { id: string; name: string; role: string; projects: never[] }[], wanted: undefined as string | undefined }));
 vi.mock("./session", () => ({ useSession: () => ({
   account: "fixture-account", role: "member", isOperator: false,
   me: { user: { id: "member", name: "Ari" } },
@@ -13,8 +13,8 @@ vi.mock("./session", () => ({ useSession: () => ({
 }) }));
 vi.mock("./host", async original => ({ ...await original<typeof import("./host")>(), mini: { portal: { request: fx.request } } }));
 vi.mock("./portal", async original => ({
-  effectiveTemplate: fx.apps, effectivePolicy: async () => ({}), skills: async () => [],
-  orgTasks: async () => [], snapshots: async () => [], people: async () => [], catalog: fx.catalog,
+  effectiveTemplate: fx.apps, effectivePolicy: async () => ({}), skills: fx.skills,
+  orgTasks: fx.tasks, snapshots: async () => [], people: async () => [], catalog: fx.catalog,
   withFreshPortalReads: (await original<typeof import("./portal")>()).withFreshPortalReads,
 }));
 vi.mock("./sections/CollaborationInbox", () => ({
@@ -34,7 +34,7 @@ const paint = () => act(() => render(h(Home, {}), root));
 const homeApp = (id: string, name: string) => ({ packageId: id, name, required: true });
 const button = (name: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
 beforeEach(() => { fx.workspaces = [studio]; fx.wanted = undefined; });
-afterEach(() => { render(null, root); fx.apps.mockReset(); fx.go.mockReset(); fx.catalog.mockClear(); });
+afterEach(() => { render(null, root); fx.apps.mockReset(); fx.go.mockReset(); fx.catalog.mockClear(); fx.skills.mockReset().mockResolvedValue([]); fx.tasks.mockReset().mockResolvedValue([]); });
 const section = () => [...root.querySelectorAll("section")].find(el => el.querySelector("h3")?.textContent === "Apps for your workspace");
 
 it.each([false, true])("distinguishes a held workspace-app check from a confirmed result (populated: %s)", async populated => {
@@ -113,7 +113,8 @@ it.each([{ apps: null }, { items: [{}] }])("offers existing Retry for an unconfi
     const retry = await vi.waitFor(() => {
       const button = [...(section()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Try again");
       expect(button).toBeDefined();
-      return button!;
+      if (!button) throw new Error("Missing Try again button");
+      return button;
     });
     expect(section()?.textContent).toContain("Portal did not confirm the workspace app list.");
     expect(section()?.textContent).not.toContain("No apps are set");
@@ -162,7 +163,8 @@ it.each([false, true])("keeps the member catalog visible while a deliberate retr
     const retry = await vi.waitFor(() => {
       const button = [...(catalog()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Try again");
       expect(button).toBeDefined();
-      return button!;
+      if (!button) throw new Error("Missing Try again button");
+      return button;
     });
     expect(catalog()?.textContent).toContain("Fixture catalog unavailable");
     await act(() => { retry.click(); retry.click(); });
@@ -173,4 +175,57 @@ it.each([false, true])("keeps the member catalog visible while a deliberate retr
     else await vi.waitFor(() => expect(catalog()).toBeUndefined());
     expect(fx.go).not.toHaveBeenCalled();
   } finally { finish([]); }
+});
+
+it.each([false, true])("shows the team-skills retry until the confirmed list returns (populated: %s)", async populated => {
+  let finish!: (rows: unknown[]) => void;
+  const held = new Promise<unknown[]>(resolve => { finish = resolve; });
+  fx.apps.mockResolvedValue([]);
+  fx.skills.mockRejectedValueOnce(new Error("Fixture skills unavailable")).mockReturnValueOnce(held);
+  const section = () => [...root.querySelectorAll("section")].find(el => el.querySelector("h3")?.textContent === "Team skills");
+  const retry = () => [...(section()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Retry team skills");
+  try {
+    await paint();
+    await vi.waitFor(() => expect(retry()).toBeDefined());
+    const action = retry()!;
+    await act(() => { action.click(); action.click(); });
+    expect(section()?.querySelector('[role="status"]')?.textContent, "Team skills must show that a deliberate retry is running")
+      .toBe("Checking team skills…");
+    expect(retry()).toBe(action);
+    expect(action.disabled).toBe(true);
+    expect(fx.skills.mock.calls).toEqual([["fixture-org"], ["fixture-org"]]);
+    await act(() => finish(populated ? [{ name: "Meeting recap", version: 1, publishedAt: 1 }] : []));
+    if (populated) await vi.waitFor(() => expect(section()?.textContent).toContain("Meeting recap"));
+    else await vi.waitFor(() => expect(section()).toBeUndefined());
+    expect(retry()).toBeUndefined();
+    expect(fx.go).not.toHaveBeenCalled();
+  } finally { finish([]); }
+});
+
+it("does not say the member has no assignments while refreshing an old empty result", async () => {
+  let fail!: (reason: unknown) => void;
+  const held = new Promise<never>((_, reject) => { fail = reject; });
+  fx.apps.mockResolvedValue([]);
+  fx.tasks.mockResolvedValueOnce([]).mockReturnValueOnce(held).mockResolvedValueOnce([]);
+  const work = () => [...root.querySelectorAll("section")].find(el => el.querySelector("h3")?.textContent === "Your work");
+  try {
+    await paint();
+    await vi.waitFor(() => expect(work()?.textContent).toContain("Nothing is assigned to you"));
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tasks"] } })); });
+    await vi.waitFor(() => expect(fx.tasks).toHaveBeenCalledTimes(2));
+    expect(work()?.textContent, "A pending assignment check must not show confirmed zero").not.toContain("Nothing is assigned to you");
+    expect(work()?.textContent).not.toContain("0 open");
+    expect(work()?.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+    await act(() => fail(new Error("Fixture could not confirm assignments")));
+    await vi.waitFor(() => expect(work()?.textContent).toContain("Fixture could not confirm assignments"));
+    expect(work()?.textContent).not.toContain("Nothing is assigned to you");
+    expect(work()?.textContent).not.toContain("0 open");
+    const retry = [...(work()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Try again");
+    expect(retry).toBeDefined();
+    await act(() => retry?.click());
+    await vi.waitFor(() => expect(work()?.textContent).toContain("Nothing is assigned to you"));
+    expect(work()?.textContent).toContain("0 open");
+    expect(fx.tasks.mock.calls).toEqual(Array.from({ length: 3 }, () => ["fixture-org", { assignee: "me" }]));
+    expect(fx.go).not.toHaveBeenCalled();
+  } finally { fail(new Error("Finished fixture")); }
 });

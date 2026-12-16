@@ -47,13 +47,13 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
     return s;
   };
   /** The document an action is about: the one named by `path` (opened first if need be) or the open one. */
-  async function target(path: unknown, page?: number): Promise<DocState> {
+  async function target(path: unknown): Promise<DocState> {
     if (typeof path === "string" && path.trim()) {
       const wanted = requirePdfPath(path);
       if (session.state.path !== wanted || session.state.status === "error" || session.state.status === "idle") {
         // The folder taken back: nothing is asked of it, and the agent hears why in plain words, not the host's refusal.
         if (session.folderTaken?.()) throw new Error(agentHeld());
-        const opening = session.openPath(wanted, page);
+        const opening = session.openPath(wanted, undefined);
         // openPath starts its new generation synchronously before reading bytes.
         const generation = session.state.generation;
         await opening;
@@ -118,8 +118,8 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
 
   return {
     async "reader.open.v1"(input: { path?: string; page?: number }) {
-      // Omitted page resumes the saved place; an explicit page is checked once the new PDF's page count is known.
-      const s = await target(input?.path, input?.page === undefined ? undefined : 1);
+      // Resume first. An unvalidated page must not replace the saved place during open.
+      const s = await target(input?.path);
       requireDocument(s.generation);
       if (input?.page !== undefined) session.goto(pageIn(input.page, s.pages));
       const model = await modelIn(s);

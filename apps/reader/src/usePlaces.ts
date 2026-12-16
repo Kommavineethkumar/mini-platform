@@ -3,8 +3,8 @@
 // More menu's Pin and "Remember this spot", or a row's menu in Mini's sidebar). Going back moves the view, and the page
 // view's zoom, and nothing else: the document, its comments and its reviews are never touched. No action reads or writes
 // the spot, and nothing of it goes into the entry.
-// More places in one PDF: once its first spot is kept, "Keep another place in this PDF" (the row's menu, or More › Keep another
-// place here) keeps up to three more, each its own "Back to Spec, page 12"; forgetting one, and unpinning, answer with what
+// More places in one PDF: once its first spot is kept, "Keep another place in this PDF" (the row's menu, or More › More… ›
+// the same words) keeps up to three more, each its own "Back to Spec, page 12"; forgetting one, and unpinning, answer with what
 // Mini's Undo can bring back (place.ts `forgetMorePlace`, `withoutPin`).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
@@ -228,7 +228,14 @@ export function usePlaces(d: PlacesDeps) {
     if (!currentPins().has(path)) throw new Error("Pin this PDF first: a pin is a place.");
     const spot = spotHere(path);
     if (!spot) throw new Error("Couldn't keep a spot in this PDF. Try again.");
-    await changePlaces((p) => (p.pins.some((x) => x.path === path) ? withPin(p, pdf, spot) : p));
+    const workspace = workspaceNow();
+    await changePlaces((places) => {
+      if (places.pins.some((pin) => pin.path === path)) return withPin(places, pdf, spot);
+      // The last confirmed menu can outlive a peer pane's Unpin. Use the fresh read, not a no-op write.
+      const read = pinReadNow.current;
+      if (read.workspace === workspace && read.state === "ready") setPinRead({ ...read, pins: infoOf(places) });
+      return refuse("This PDF is no longer pinned. Pin it again to remember a spot.");
+    });
     deps.current.tell(`Mini will bring you back to page ${spot.page} of ${pdf.title}`);
   };
   const rememberSpot = async () => {
@@ -321,8 +328,8 @@ export function usePlaces(d: PlacesDeps) {
   };
 
   /**
-   * Keep another place where the person is in the open pinned PDF `path` (the row's "Keep another place in this PDF", or More ›
-   * Keep another place here). Refused, with why, when the PDF is not open or pinned, has no first spot, already keeps four
+   * Keep another place where the person is in the open pinned PDF `path` (the row's "Keep another place in this PDF", or More › More… ›
+   * the same words). Refused, with why, when the PDF is not open or pinned, has no first spot, already keeps four
    * places, or already keeps one here.
    */
   const keepMore = async (path: string): Promise<string> => {

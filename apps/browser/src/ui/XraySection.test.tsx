@@ -38,6 +38,14 @@ vi.mock("../xrayCuts", async () => {
     liftEverywhere: (site: string, isPrivate: boolean) => { cutState.onOther.push(["lift", site, [], false, isPrivate]); return () => { cutState.onOther.push(["unlift", site, [], true, isPrivate]); }; },
   };
 });
+// What the panel reads of agent storage: which site it asked about (never answered for a site it was not given), and what came back.
+const agentState = vi.hoisted(() => ({ store: null as import("../agentStorage").AgentSiteStore | null, failed: false, asked: [] as (string | undefined)[] }));
+vi.mock("./useAgentStorage", () => ({
+  useAgentStorage: (origin: string | undefined) => {
+    agentState.asked.push(origin);
+    return { store: origin ? agentState.store : null, failed: origin ? agentState.failed : false, reload: async () => {} };
+  },
+}));
 const copied = vi.hoisted(() => ({ texts: [] as string[], ok: true }));
 vi.mock("../clipboard", () => ({ copyText: async (t: string) => { copied.texts.push(t); return copied.ok; } }));
 const saved = vi.hoisted(() => ({ files: [] as [string, string][], ok: true }));
@@ -50,7 +58,7 @@ const mocked = (await import("../xrayCuts")) as unknown as { cuts: { value: unkn
 
 let root: HTMLElement;
 const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-const show = async () => { await act(async () => { render(h(XraySection, { wvId: "wv_1" }), root); }); await settle(); };
+const show = async () => { await act(async () => { render(h(XraySection, { wvId: "wv_1", storageTab: null }), root); }); await settle(); };
 const rows = () => [...root.querySelectorAll(".xray-list li")].map((li) => li.textContent);
 const o = (origin: string, count: number, kinds = ["script"]) => ({ origin, count, failed: 0, kinds });
 /** The element, or a failure that says it wasn't there. */
@@ -122,7 +130,7 @@ describe("X-ray in site information", () => {
   it("keeps the outlines on in this tab after the panel closes, on a press, until unticked", async () => {
     origins.mockResolvedValue({ top: "https://news.test", origins: [o("https://cdn.example", 3)], other: 0, since: 1, complete: true });
     xrayKept.value = new Set();
-    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1" }), root); }); await settle();
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1", storageTab: null }), root); }); await settle();
     const box = () => found(root.querySelector<HTMLInputElement>(".xray-keep input[type=checkbox]"));
     const btn = () => found([...root.querySelectorAll("button")].find((b) => b.textContent === "Show on the page"));
     expect(root.textContent).toContain("Keep on in this tab");
@@ -136,7 +144,7 @@ describe("X-ray in site information", () => {
     await act(async () => { render(null, root); });
     expect(overlay, "closing the panel leaves kept outlines").not.toHaveBeenCalled();
     // Opened again: the box and the button say so, and unticking takes the outlines away.
-    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1" }), root); }); await settle();
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1", storageTab: null }), root); }); await settle();
     expect(box().checked).toBe(true);
     expect(btn().getAttribute("aria-pressed")).toBe("true");
     await act(async () => { box().click(); }); await settle();
@@ -147,7 +155,7 @@ describe("X-ray in site information", () => {
   it("stops keeping when Show on the page is pressed off, and keeps nothing when the page can't draw", async () => {
     origins.mockResolvedValue({ top: "https://news.test", origins: [o("https://cdn.example", 3)], other: 0, since: 1, complete: true });
     xrayKept.value = new Set(["t1"]);
-    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1" }), root); }); await settle();
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1", storageTab: null }), root); }); await settle();
     await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Show on the page")).click(); }); await settle();
     expect(overlay).toHaveBeenLastCalledWith("wv_1", { xray: false });
     expect(xrayKept.value.has("t1")).toBe(false);
@@ -158,7 +166,7 @@ describe("X-ray in site information", () => {
   });
   it("offers no keep-on box in an Agent tab", async () => {
     origins.mockResolvedValue({ top: "https://news.test", origins: [o("https://cdn.example", 3)], other: 0, since: 1, complete: true });
-    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1", agentTab: true }), root); }); await settle();
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1", agentTab: true, storageTab: null }), root); }); await settle();
     expect(root.textContent).toContain("Show on the page");
     expect(root.querySelector(".xray-keep")).toBeNull();
   });
@@ -660,7 +668,7 @@ describe("X-ray Watch in site information", () => {
 
   it("keeps what a watch saw when site information closes, shows it again for the same page, and drops it on a new load", async () => {
     origins.mockResolvedValue(read(5, [o("https://ads.test", 3)]));
-    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1" }), root); });
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1", storageTab: null }), root); });
     await settle();
     await act(async () => { found(watchBtn()).click(); });
     origins.mockResolvedValue(read(5, [o("https://ads.test", 4), o("https://chat.test", 1)]));
@@ -671,14 +679,14 @@ describe("X-ray Watch in site information", () => {
     const calls = origins.mock.calls.length;
     await tick(10_000);
     expect(origins.mock.calls.length, "nothing reads after it closes").toBe(calls);
-    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1" }), root); });
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1", storageTab: null }), root); });
     await settle();
     expect(found(root.querySelector(".xray-watched")).textContent).toBe("Watched for 4 seconds: 1 new site and 2 more requests.");
     expect(found(watchBtn()).getAttribute("aria-pressed"), "kept, not watching").toBe("false");
     expect([...root.querySelectorAll(".xray-list .xray-new")].map((el) => el.textContent)).toEqual(["new 0:02"]);
     await act(async () => { render(null, root); });
     origins.mockResolvedValue(read(9, [o("https://ads.test", 1)]));
-    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1" }), root); });
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1", storageTab: null }), root); });
     await settle();
     expect(root.querySelector(".xray-watched"), "a new page load drops it").toBeNull();
     expect(watchKept.value).toEqual({});
@@ -800,7 +808,7 @@ describe("X-ray Watch in site information", () => {
 
 describe("X-ray, what your cut changed", () => {
   const KB = 1024;
-  const open = async (props: Record<string, unknown>) => { await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1", address: "https://news.test/a#top", ...props }), root); }); await settle(); };
+  const open = async (props: Record<string, unknown>) => { await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1", address: "https://news.test/a#top", storageTab: null, ...props }), root); }); await settle(); };
   const reopen = async (props: Record<string, unknown> = {}) => { await act(async () => { render(null, root); }); await open(props); };
   const first = () => {
     origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 50, complete: true, origins: [o("https://securepubads.g.doubleclick.net", 1)] });
@@ -854,7 +862,7 @@ describe("X-ray, what your cut changed", () => {
 
 describe("X-ray, following a reload while site information stays open", () => {
   const KB = 1024;
-  const props = (extra: Record<string, unknown> = {}) => ({ wvId: "wv_1", tabId: "t1", address: "https://news.test/a", ...extra });
+  const props = (extra: Record<string, unknown> = {}) => ({ wvId: "wv_1", tabId: "t1", address: "https://news.test/a", storageTab: null, ...extra });
   const at = async (extra: Record<string, unknown> = {}) => { await act(async () => { render(h(XraySection, props(extra)), root); }); await settle(); };
   const button = (label: string) => found([...root.querySelectorAll("button")].find((b) => b.textContent === label));
   const refresh = () => root.querySelector(".xray-refresh")?.textContent ?? null;
@@ -945,5 +953,87 @@ describe("X-ray, following a reload while site information stays open", () => {
     await at({ loading: false });
     expect(origins).toHaveBeenCalledTimes(calls);
     expect(refresh()).toBeNull();
+  });
+});
+
+describe("X-ray: agent storage in Kept on this device", () => {
+  const saved = { site: { token: { value: "s3cret-value", at: 1 } }, pages: { "/cart": { note: { value: [1, 2, 3], at: 2 } } } };
+  const web = { url: "https://shop.example/cart?item=1" };
+  const showTab = async (storageTab: { url: string; private?: boolean } | null = null) => {
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", storageTab }), root); });
+    await settle();
+  };
+  const line = () => root.querySelector(".xray-agent-storage")?.textContent ?? null;
+  const copy = async () => {
+    copied.texts.length = 0; copied.ok = true;
+    await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Copy report")).click(); });
+    await settle();
+    return copied.texts[0] ?? "";
+  };
+  beforeEach(() => {
+    agentState.store = saved; agentState.failed = false; agentState.asked.length = 0;
+    origins.mockResolvedValue({ top: "https://shop.example", other: 0, since: 1, complete: true, origins: [o("https://ads.test", 2)] });
+  });
+
+  it("is its own line under the engine's figures, counts the whole site's entries, and is in the copied report", async () => {
+    await showTab(web);
+    expect(line()).toMatch(/^Agent storage: [\d.]+ (bytes?|kB) \(2 entries\)$/);
+    expect(root.querySelector(".xray-stored")?.textContent).toContain("Kept on this device");
+    expect(agentState.asked).toContain("https://shop.example");
+    expect(await copy()).toContain(`Kept on this device\n${line()}\n`);
+  });
+
+  it("shows only sizes and counts, never a key or a value", async () => {
+    await showTab(web);
+    for (const secret of ["token", "s3cret-value", "note", "[1,2,3]"]) expect(root.querySelector(".xray-stored")?.textContent).not.toContain(secret);
+    const report = await copy();
+    for (const secret of ["token", "s3cret-value", "note", "/cart"]) expect(report).not.toContain(secret);
+  });
+
+  it("is never read, shown or copied for a private tab", async () => {
+    await showTab({ ...web, private: true });
+    expect(line()).toBeNull();
+    expect(root.textContent).not.toContain("Agent storage");
+    expect(agentState.asked.filter((origin) => origin !== undefined)).toEqual([]);
+    expect(await copy()).not.toContain("Agent storage");
+  });
+
+  it("is never read, shown or copied for a page that is not on the web, or with no tab given", async () => {
+    for (const tab of [{ url: "about:blank" }, { url: "mini://home" }, undefined]) {
+      agentState.asked.length = 0;
+      await showTab(tab);
+      expect(line()).toBeNull();
+      expect(agentState.asked.filter((origin) => origin !== undefined)).toEqual([]);
+      expect(await copy()).not.toContain("Agent storage");
+    }
+  });
+
+  it("says nothing when nothing is saved, so the empty case still reads 'Nothing Mini can see'", async () => {
+    agentState.store = { site: {}, pages: {} };
+    await showTab(web);
+    expect(line()).toBeNull();
+    expect(root.querySelector(".xray-stored")?.textContent).toContain("Nothing Mini can see");
+  });
+
+  it("is still said where the engine cannot show its own figures", async () => {
+    stored.mockReset().mockRejectedValue({ code: "unsupported", message: "no" });
+    await showTab(web);
+    expect(root.querySelector(".xray-stored")?.textContent).toContain("This page's engine can't show this.");
+    expect(line()).toMatch(/^Agent storage: /);
+    expect(root.querySelector(".xray-stored")?.textContent).not.toContain("Nothing Mini can see");
+  });
+
+  it("is said while the engine's read is still pending, as the copied report says it", async () => {
+    stored.mockReset().mockReturnValue(new Promise(() => {}));
+    await showTab(web);
+    expect(line()).toMatch(/^Agent storage: /);
+    expect(root.querySelector(".xray-stored")?.textContent).not.toContain("Read from this device just now");
+    expect(root.querySelector(".xray-stored")?.textContent).not.toContain("Nothing Mini can see");
+  });
+
+  it("says plainly when it could not be read", async () => {
+    agentState.store = null; agentState.failed = true;
+    await showTab(web);
+    expect(line()).toBe("Couldn't read what agents saved for this site.");
   });
 });

@@ -40,7 +40,7 @@ body {
 }
 .masthead p {
   margin: 0;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--text-scale));
   color: var(--muted);
 }
 
@@ -54,7 +54,7 @@ body {
 }
 .intent {
   margin: 0;
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--text-scale));
   font-weight: var(--fw-medium);
   letter-spacing: -0.01em;
   text-align: center;
@@ -112,7 +112,7 @@ body {
 .time {
   margin: 0;
   font-family: var(--mono);
-  font-size: 48px;
+  font-size: calc(48px * var(--text-scale));
   font-weight: var(--fw-regular);
   letter-spacing: -0.03em;
   line-height: 1;
@@ -122,7 +122,7 @@ body {
 .dial-caption {
   margin: 0;
   max-width: 140px;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--text-scale));
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -182,6 +182,8 @@ body {
   cursor: pointer;
 }
 .duration:hover { color: var(--ink); }
+/* "More durations" sits in the row as one more segment. */
+.durations .mini-ib { height: 26px; width: 26px; }
 .duration[aria-pressed="true"] {
   background: var(--c-thumb-c, var(--raised));
   color: var(--ink);
@@ -220,7 +222,7 @@ body {
   border-radius: var(--c-btn-r, var(--r-md));
   cursor: pointer;
   font: inherit;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--text-scale));
   font-weight: var(--fw-medium);
   color: var(--ink);
   background: var(--fill2);
@@ -246,9 +248,12 @@ body {
 }
 .hint {
   margin: 0;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--text-scale));
   color: var(--faint);
 }
+/* The Space hint shows only while the timer card itself has focus, the only time Space works. `visibility` keeps its room, so the card does not jump. */
+.stage-card.timer .hint { visibility: hidden; }
+.stage-card.timer:focus .hint, .stage-card.timer:focus-visible .hint { visibility: visible; }
 .hint kbd {
   padding: 1px 5px;
   border-radius: var(--c-badge-r, var(--r-xs));
@@ -290,13 +295,13 @@ body {
   flex: 1 1 120px;
   display: grid;
   gap: var(--sp-1);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--text-scale));
   color: var(--muted);
 }
 .custom-row label.mins { flex: 0 1 76px; }
 .custom-row input {
   font: inherit;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--text-scale));
   color: var(--ink);
   width: 100%;
   height: 32px;
@@ -306,7 +311,7 @@ body {
   background: var(--raised);
   box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
 }
-.done { margin: 0; color: var(--ok-ink); font-size: 12.5px; }
+.done { margin: 0; color: var(--ok-ink); font-size: calc(12.5px * var(--text-scale)); }
 
 /* Quiet inline stats */
 .stats {
@@ -324,7 +329,6 @@ body {
   color: var(--ink2);
   font-variant-numeric: tabular-nums;
 }
-.sep { color: var(--faint); }
 
 .recent {
   display: grid;
@@ -355,11 +359,24 @@ body {
   margin: 0;
   padding: var(--sp-2) var(--sp-3);
   border-radius: var(--r-md);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--text-scale));
   color: var(--danger-ink);
   background: var(--danger-wash);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger-ink) 25%, transparent);
 }
+
+/* A preset problem, under the preset fields: the same look as .error. */
+.custom-error {
+  margin: var(--sp-2) 0 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-md);
+  font-size: calc(12.5px * var(--text-scale)); /* style-ok: the same size as .error above */
+  text-align: left;
+  color: var(--danger-ink);
+  background: var(--danger-wash);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger-ink) 25%, transparent);
+}
+.custom-error + .sec-btn { margin-top: var(--sp-2); }
 
 .stage-card:focus-visible, .cta:focus-visible, .sec-btn:focus-visible, .duration:focus-visible, summary:focus-visible, .custom-row input:focus-visible {
   outline: 2px solid var(--focus-ring);
@@ -409,3 +426,4 @@ body {
 @media not ((forced-colors: active) or (prefers-contrast: more)) {
   :where(:root[data-look]:not([data-contrast="more"])) .sec-btn:hover { background: var(--sel-strong); }
 }
+.boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }

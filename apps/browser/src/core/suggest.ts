@@ -1,13 +1,13 @@
 // Omnibox suggestions: open tabs, bookmarks, history, search. One ranked list.
-import type { Bookmark, HistoryEntry, SearchEngine, Tab } from "./types";
-import { displayUrl, hostOf, parseInput, parseUrl, searchUrl, urlKey } from "./url";
+import type { Bookmark, HistoryEntry, SearchChoice, Tab } from "./types";
+import { displayUrl, hostOf, parseInput, parseUrl, searchName, searchUrl, unicodeHost, urlKey } from "./url";
 
 export type SuggestKind = "tab" | "bookmark" | "history" | "url" | "search" | "ask";
 export interface Suggestion {
   kind: SuggestKind;
   title: string;
   url: string;
-  /** Right-aligned label: "Open tab", "History", "Bookmark", "Search the web", "Go", "Ask Mini" */
+  /** Right-aligned label: "Open tab", "History", "Bookmark", "Search Google" (the engine's name), "Go", "Ask Mini" */
   label: string;
   /** Secondary text after the title (host, folder, time) */
   sub?: string;
@@ -20,7 +20,7 @@ export interface SuggestInput {
   tabs: Tab[];
   history: HistoryEntry[];
   bookmarks: Bookmark[];
-  engine: SearchEngine;
+  engine: SearchChoice;
   now?: number;
   /** current tab id: excluded from "switch to tab" rows */
   currentTab?: string | null;
@@ -28,7 +28,7 @@ export interface SuggestInput {
   limit?: number;
 }
 
-const KIND_BASE: Record<string, number> = { tab: 70, bookmark: 60, history: 40 };
+const KIND_BASE: { tab: number; bookmark: number; history: number } = { tab: 70, bookmark: 60, history: 40 };
 
 function tokens(q: string) { return q.toLowerCase().split(/\s+/).filter(Boolean); }
 
@@ -46,8 +46,9 @@ function isWordSep(code: number): boolean {
 /** `matchScore` on a query split once and a page parsed once: `t` is the lowercased title, `host` the lowercased host. */
 function scoreOf(toks: string[], joined: string, t: string, key: string, host: string, hay?: string): number {
   const n = toks.length;
-  if (n === 1) {
-    const tok = toks[0]!;
+  const [firstTok] = toks;
+  if (n === 1 && firstTok !== undefined) {
+    const tok = firstTok;
     if (hay !== undefined && hay.indexOf(tok) < 0) return -1;
     const inTitle = t.indexOf(tok);
     const inUrl = key.indexOf(tok);
@@ -67,12 +68,13 @@ function scoreOf(toks: string[], joined: string, t: string, key: string, host: s
   // Reject non-matching pages from last token first (most recently typed / most selective) before scoring host or boundaries.
   if (hay !== undefined) {
     for (let i = n - 1; i >= 0; i--) {
-      if (hay.indexOf(toks[i]!) < 0) return -1;
+      const tok = toks[i];
+      if (tok !== undefined && hay.indexOf(tok) < 0) return -1;
     }
   } else {
     for (let i = n - 1; i >= 0; i--) {
-      const tok = toks[i]!;
-      if (t.indexOf(tok) < 0 && key.indexOf(tok) < 0) return -1;
+      const tok = toks[i];
+      if (tok !== undefined && t.indexOf(tok) < 0 && key.indexOf(tok) < 0) return -1;
     }
   }
   let score = 0;
@@ -294,14 +296,14 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
     const meta = ownerMetaOf(t);
     const sc = scoreOf(toks, joined, meta.lowTitle, a.matchKey, a.lowHost, meta.hay);
     if (sc < 0) continue;
-    put(a.key, { kind: "tab", title: t.title || displayUrl(t.url), url: t.url, label: t.id === inp.currentTab ? "This tab" : "Open tab", sub: a.host, score: KIND_BASE.tab! + sc - (t.id === inp.currentTab ? 20 : 0), tabId: t.id });
+    put(a.key, { kind: "tab", title: t.title || displayUrl(t.url), url: t.url, label: t.id === inp.currentTab ? "This tab" : "Open tab", sub: unicodeHost(a.host), score: KIND_BASE.tab + sc - (t.id === inp.currentTab ? 20 : 0), tabId: t.id });
   }
   for (const b of inp.bookmarks) {
     const a = addrOf(b.url, b);
     const meta = ownerMetaOf(b);
     const sc = scoreOf(toks, joined, meta.lowTitle, a.matchKey, a.lowHost, meta.hay);
     if (sc < 0) continue;
-    put(a.key, { kind: "bookmark", title: b.title, url: b.url, label: "Bookmark", sub: a.host, score: KIND_BASE.bookmark! + sc });
+    put(a.key, { kind: "bookmark", title: b.title, url: b.url, label: "Bookmark", sub: unicodeHost(a.host), score: KIND_BASE.bookmark + sc });
   }
 
   // History already has one page per key. Merge overlaps in place to preserve tie order,
@@ -317,9 +319,9 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
     const sc = scoreOf(toks, joined, t, a.matchKey, a.lowHost, hay);
     if (sc < 0) continue;
     if (a.key === typedKey) known = true;
-    const points = KIND_BASE.history! + sc + rel(h, now) + (n >= 6 ? 8 : Math.min(8, Math.log2(n + 1) * 3));
+    const points = KIND_BASE.history + sc + rel(h, now) + (n >= 6 ? 8 : Math.min(8, Math.log2(n + 1) * 3));
     if (points < floor) continue;
-    const row: Suggestion = { kind: "history", title: h.title || displayUrl(h.url), url: h.url, label: "History", sub: a.host, score: points };
+    const row: Suggestion = { kind: "history", title: h.title || displayUrl(h.url), url: h.url, label: "History", sub: unicodeHost(a.host), score: points };
     if (byKey.has(a.key)) put(a.key, row);
     else history.push(row);
     if (limit > 0 && history.length === 2 * limit) {
@@ -339,7 +341,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   }
   if (parsed.kind === "search" || parsed.kind === "url") {
     const query = parsed.kind === "search" ? parsed.query : q;
-    extra.push({ kind: "search", title: query, url: searchUrl(query, inp.engine), label: "Search the web", score: -1 });
+    extra.push({ kind: "search", title: query, url: searchUrl(query, inp.engine), label: `Search ${searchName(inp.engine)}`, score: -1 });
   }
   const go = extra.filter((e) => e.kind === "url");
   // A known page whose address starts with what was typed beats "Go to <typed>"; otherwise Go comes first.

@@ -35,7 +35,11 @@ const tasks = (title: string) => [{
   scope: { workspace: { name: "Fixture workspace" } },
 }] as MyTask[];
 const listText = () => root.querySelector(".mine-title")?.textContent;
-const refresh = () => act(() => root.querySelector<HTMLButtonElement>('[aria-label="Refresh my tasks"]')!.click());
+const must = <T,>(value: T | null | undefined, what = "value"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+const refresh = () => act(() => must(root.querySelector<HTMLButtonElement>('[aria-label="Refresh my tasks"]'), "refresh button").click());
 
 it("keeps the newest assigned-task refresh on screen and in the sidebar", async () => {
   let release!: (rows: MyTask[]) => void;
@@ -90,7 +94,7 @@ it.each([false,true])("labels previously loaded tasks as last confirmed on an un
   expect(root.textContent).toContain(message);
   expect(listText()).toBe("Last confirmed task");
   expect(fixture.sidebar).toHaveBeenCalledTimes(1);
-  const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Try again")!;
+  const retry = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Try again"), "retry button");
   await act(() => { retry.click(); });
   await vi.waitFor(() => expect(listText()).toBe("Current task"));
   expect(root.textContent).not.toContain("Showing your last confirmed tasks.");
@@ -213,7 +217,7 @@ it.each(["unavailable", "reassigned", "moved"] as const)(
     await renderPanel("acct");
     const row = (project: string) => [...root.querySelectorAll<HTMLButtonElement>("button.mine")].find(b => b.textContent?.includes(project));
     await vi.waitFor(() => expect(row("Original project")).toBeDefined());
-    const earlier = row("Original project")!;
+    const earlier = must(row("Original project"), "original project row");
     let attempted = false;
     if (outcome === "unavailable") {
       await refresh();
@@ -240,5 +244,58 @@ it.each(["unavailable", "reassigned", "moved"] as const)(
       view: "main", params: { task: fresh.id }, context: { account: "acct", org: "fixture-org", workspace: "acct/release", project: fresh.projectId },
     });
     expect(fixture.read).toHaveBeenCalledTimes(outcome === "unavailable" ? 3 : 2);
+  },
+);
+
+it.each(["empty", "completed only", "cached open task"] as const)(
+  "does not claim a stale zero while checking for current assignments: %s", async previous => {
+    const first = previous === "empty" ? [] : tasks("Previous assignment").map(task => ({ ...task, done: previous === "completed only" }));
+    let finish = (_rows: MyTask[]) => {};
+    let older = (_rows: MyTask[]) => {};
+    const currentRead = new Promise<MyTask[]>(resolve => { finish = resolve; });
+    const olderRead = new Promise<MyTask[]>(resolve => { older = resolve; });
+    fixture.read.mockResolvedValueOnce(first);
+    if (previous === "empty") fixture.read.mockReturnValueOnce(olderRead);
+    fixture.read.mockReturnValueOnce(currentRead);
+    await renderPanel("a");
+    await vi.waitFor(() => expect(fixture.sidebar).toHaveBeenCalledExactlyOnceWith(first, expect.anything()));
+
+    const badge = () => root.querySelector(".panel-head .mini-badge");
+    if (previous === "cached open task") {
+      expect(listText()).toBe("Previous assignment");
+      expect(badge()?.textContent).toBe("1");
+    } else {
+      expect(root.textContent).toContain(previous === "empty" ? "Nothing assigned to you" : "No open tasks assigned to you");
+      expect(badge()).toBeNull(); // no "0" readout when nothing is open
+    }
+    if (previous === "empty") await act(() => { window.dispatchEvent(new Event("focus")); });
+    await refresh();
+
+    const checking = () => expect(root.querySelector('[role="status"]')?.textContent).toBe("Checking for assigned tasks…");
+    if (previous === "cached open task") {
+      expect(listText()).toBe("Previous assignment");
+      expect(badge()?.textContent).toBe("1");
+    } else {
+      checking();
+      expect(root.textContent).not.toContain("Nothing assigned to you");
+      expect(root.textContent).not.toContain("No open tasks assigned to you");
+      expect(badge()).toBeNull();
+    }
+    if (previous === "empty") {
+      await act(async () => { older([]); await olderRead; });
+      checking();
+    }
+    expect(fixture.sidebar).toHaveBeenCalledTimes(1);
+
+    const latest = previous === "completed only" ? [] : tasks("New teammate assignment");
+    await act(async () => { finish(latest); await currentRead; });
+    expect(root.textContent).not.toContain("Checking for assigned tasks…");
+    if (previous === "completed only") {
+      expect(root.textContent).toContain("Nothing assigned to you");
+      expect(badge()).toBeNull(); // no "0" readout when nothing is open
+    } else expect(listText()).toBe("New teammate assignment");
+    expect(fixture.read).toHaveBeenCalledTimes(previous === "empty" ? 3 : 2);
+    expect(fixture.sidebar.mock.calls.map(([rows]) => rows)).toEqual([first, latest]);
+    expect(fixture.openView).not.toHaveBeenCalled();
   },
 );

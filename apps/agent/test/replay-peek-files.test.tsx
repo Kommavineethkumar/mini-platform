@@ -254,6 +254,43 @@ describe("Replay's look: a set-aside step's files, in the Agent", () => {
     expect(c.state.conv?.checkpoints?.map((x) => x.id)).toEqual(["cp_r2", "cp_r3"]);
   });
 
+  it("distinguishes an unconfirmed step from a confirmed empty saved file list", async () => {
+    const { c, mini, invoked } = await setup();
+    const original = JSON.stringify(c.state.conv);
+    const write = vi.spyOn(mini.kv, "set");
+    const load = c.replayPeekFiles.bind(c);
+    let finish!: () => void;
+    const read = vi.spyOn(c, "replayPeekFiles")
+      .mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(undefined); }))
+      .mockImplementationOnce(async (...args) => ({ ...must(await load(...args)), files: [], hidden: 0 }));
+    await act(async () => { await c.openReplayPeek(MAIN_BRANCH_ID, "r2"); });
+    await settleUntil(() => !!peekEl());
+    const look = must(peekEl(), "look");
+    const step = must([...look.querySelectorAll("li.ag-replay-peek-step")].find(row => row.textContent?.startsWith("Edit a.ts")), "step");
+    const box = () => must(step.querySelector(".ag-replay-peek-filebox"), "files");
+    await press(button("See its files", step));
+    expect(box().textContent).toContain("Reading the kept copies");
+    await act(async () => { finish(); });
+    expect(box().textContent).toContain("Mini could not confirm saved files for this step.");
+    expect(box().textContent).not.toContain(PEEK_FILE_WORDS.none);
+    expect(box().querySelector(".ag-replay-peek-filelist")).toBeNull();
+    expect(read).toHaveBeenCalledTimes(1);
+
+    await press(button("Hide its files", step));
+    await press(button("See its files", step));
+    await settleUntil(() => box().textContent?.includes(PEEK_FILE_WORDS.none) ?? false);
+    expect(box().textContent).toContain(PEEK_FILE_WORDS.none);
+    expect(box().textContent).not.toContain("Mini could not confirm");
+    await press(button("Hide its files", step));
+    await press(button("See its files", step));
+    await settleUntil(() => !!box().querySelector(".ag-replay-peek-filelist"));
+    expect(box().textContent).toContain("src/a.ts");
+    expect(read.mock.calls.map(([id]) => id)).toEqual(Array(3).fill(read.mock.calls[0]?.[0]));
+    expect(write).not.toHaveBeenCalled();
+    expect(invoked).toEqual([]);
+    expect(JSON.stringify(c.state.conv)).toBe(original);
+  });
+
   it("shows unavailable on-screen text without substituting a split diff in See its files", async () => {
     const { c, mini, invoked } = await setup({ labsReplay: true }, rewoundThenUnreadable());
     await act(async () => { await c.openReplayPeek(MAIN_BRANCH_ID, "r2"); });
@@ -270,6 +307,7 @@ describe("Replay's look: a set-aside step's files, in the Agent", () => {
     expect(box.textContent).toContain("The saved text from the thread on screen is unavailable.");
     expect(box.textContent).not.toContain(PEEK_FILE_WORDS.split);
     expect(button("Show the difference from the thread on screen", box)).toBeUndefined();
+    expect(button("Retry kept copies", box)).toBeUndefined();
     await press(button("Show the file as it was", box));
     const text = must(box.querySelector<HTMLTextAreaElement>("textarea"));
     expect([text.value, text.readOnly]).toEqual(["b\n", true]);
@@ -281,6 +319,48 @@ describe("Replay's look: a set-aside step's files, in the Agent", () => {
     expect(cap.mock.calls.filter(([namespace, op]) => namespace === "actions.invoke" || op === "compareExchange")).toEqual([]);
     expect(invoked).toEqual([]);
     expect(JSON.stringify(c.state.conv)).toBe(original);
+  });
+
+  it("retries an unavailable kept file without closing the selected Replay step", async () => {
+    const { c, mini, invoked } = await setup({ labsReplay: true }, rewoundThenUnreadable());
+    await act(async () => { await c.openReplayPeek(MAIN_BRANCH_ID, "r2"); });
+    await settleUntil(() => !!peekEl());
+    const look = must(peekEl(), "look");
+    const original = JSON.stringify(c.state.conv);
+    const get = mini.kv.get.bind(mini.kv);
+    let finish!: (text: string) => void;
+    const held = new Promise<string>(resolve => { finish = resolve; });
+    let attempts = 0;
+    const read = vi.spyOn(mini.kv, "get").mockImplementation(async key => {
+      if (key !== "snap:screen-copy") return get(key);
+      if (++attempts === 1) throw new Error("first exact copy read unavailable");
+      return held;
+    });
+    const write = vi.spyOn(mini.kv, "set");
+    const reads = () => read.mock.calls.filter(([key]) => key === "snap:screen-copy");
+    try {
+      await press(button("See its files", look));
+      await settleUntil(() => !!look.querySelector(".ag-replay-peek-file"));
+      expect(look.textContent).toContain("The saved text from the thread on screen is unavailable.");
+      const box = must(look.querySelector<HTMLElement>(".ag-replay-peek-filebox"), "files");
+      const retry = button("Retry kept copies", box);
+      expect(retry).toBeDefined();
+      await act(() => { retry?.focus(); retry?.click(); retry?.click(); });
+      expect(box.getAttribute("aria-busy")).toBe("true");
+      expect(document.activeElement).toBe(box);
+      await settleUntil(() => reads().length === 2);
+      expect(reads()).toHaveLength(2);
+      await act(async () => { finish("recovered on-screen text\n"); await held; });
+      await settleUntil(() => !!button("Show the difference from the thread on screen", look));
+      expect(box.getAttribute("aria-busy")).toBe("false");
+      expect(look.querySelector(".ag-replay-peek-filebox")).toBe(box);
+      expect(button("Retry kept copies", box)).toBeUndefined();
+      expect(reads()).toHaveLength(2);
+      expect(c.state.replayPeek).toBeDefined();
+      expect(JSON.stringify(c.state.conv)).toBe(original);
+      expect(write).not.toHaveBeenCalled();
+      expect(invoked).toEqual([]);
+    } finally { finish("fixture finished"); }
   });
 
   it("rereads only a failed saved copy when the same step is reopened", async () => {

@@ -39,7 +39,6 @@ const MAX_COPY: usize = 64;
 const MAX_COPY_BYTES: u64 = 1024 * 1024;
 /// Longest `share` / `copy` path, in bytes.
 const MAX_SEED_PATH: usize = 512;
-const PASS_ENV: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_CTYPE", "TMPDIR", "SHELL"];
 
 pub struct GitCap;
 
@@ -328,13 +327,14 @@ fn run_git_input(dir: &Path, args: &[String], input: Option<Vec<u8>>) -> MiniRes
     run_git_timeout(dir, args, input, TIMEOUT)
 }
 
-/// The session variables git is allowed to see (PASS_ENV, plus a LC_ALL carried over as LC_CTYPE) and the
+/// The session variables git is allowed to see (the shared PASS_ENV, plus a LC_ALL carried over as LC_CTYPE) and the
 /// settings Mini pins. Git's messages are matched by callers (for example the dirty-checkout refusal on a
 /// merge), so they must be in English whatever language the session runs in: LC_MESSAGES=C with LANGUAGE
 /// empty does that. LC_ALL is never passed on, since it would beat LC_MESSAGES; the character-type locale
 /// the user chose stays, so hooks, credential helpers and ssh that git starts still see their UTF-8 locale.
 fn git_env(cmd: &mut Command, session: impl Fn(&str) -> Option<std::ffi::OsString>) {
-    for k in PASS_ENV {
+    // Git never needs a terminal type, and LC_ALL is carried over as LC_CTYPE below.
+    for k in crate::util::PASS_ENV.iter().filter(|k| !matches!(**k, "TERM" | "LC_ALL")) {
         if let Some(v) = session(k) { cmd.env(k, v); }
     }
     if session("LC_CTYPE").is_none() {

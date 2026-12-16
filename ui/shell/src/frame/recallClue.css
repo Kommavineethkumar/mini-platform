@@ -11,7 +11,7 @@
 .rcl-chip { border: 0; border-radius: var(--r-pill); background: var(--fill); color: var(--ink); font: inherit; font-size: var(--fs-sm); padding: var(--sp-05) var(--sp-25); min-height: var(--hit-sm); cursor: default; }
 .rcl-chip:hover { background: var(--hover); }
 .rcl-chip[aria-pressed="true"] { background: var(--sel-strong); color: var(--ink); box-shadow: inset 0 0 0 1px var(--sel-strong-line); font-weight: var(--fw-medium); }
-.rcl-chip:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+.rcl-chip:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
 .rcl-count { font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-4) var(--sp-1); }
 /* The clues give way before the results do: in a short window the form scrolls and what fits stays in view. */
 .rcl-list { flex: 1 0 auto; min-height: calc(var(--hit-sm) * 3); max-height: 100%; overflow-y: auto; padding: var(--sp-1) var(--sp-15) var(--sp-15); outline: none; }
@@ -42,11 +42,11 @@
 .rcl-pane { flex: 1 1 0; min-width: 0; border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--ink2); font: inherit; font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-25); min-height: var(--hit-sm); cursor: default; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--hair); }
 .rcl-pane:hover { background: var(--hover); }
 .rcl-pane[aria-pressed="true"] { background: var(--sel-strong); color: var(--ink); box-shadow: inset 0 0 0 1px var(--sel-strong-line); font-weight: var(--fw-medium); }
-.rcl-pane:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+.rcl-pane:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
 .rcl-pick-acts { display: flex; gap: var(--sp-15); align-items: center; }
 /* How sure (round ten): a picked chip that is only a maybe has a dashed edge; the How sure row names each level. */
 .rcl-chip[aria-pressed="true"][data-level="maybe"] { box-shadow: inset 0 0 0 1px var(--sel-strong-line); background: var(--fill); outline: 1px dashed var(--sel-strong-line); outline-offset: -1px; }
-.rcl-chip[aria-pressed="true"][data-level="maybe"]:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+.rcl-chip[aria-pressed="true"][data-level="maybe"]:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
 .rcl-chip[data-level] { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .rcl-level { font-size: var(--fs-meta); color: var(--muted); font-weight: var(--fw-medium); }
 .rcl-chip[data-level="sure"] .rcl-level { color: var(--ink); }
@@ -62,11 +62,12 @@
 .rsk-cell { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--ink2); font: inherit; font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-15); min-height: calc(var(--hit-sm) * 2); cursor: default; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--hair); }
 .rsk-dock .rsk-cell { min-height: var(--hit-sm); flex-direction: row; }
 .rsk-cell:hover { background: var(--hover); }
-.rsk-cell:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+.rsk-cell:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
 .rsk-cell small { font-size: var(--fs-meta); }
 .rsk-cell[data-thing="true"] { background: var(--sel-strong); color: var(--ink); box-shadow: inset 0 0 0 1px var(--sel-strong-line); }
 .rsk-cell[data-level] { color: var(--ink); background: var(--fill); }
 .rsk-cell[data-level="maybe"] { outline: 1px dashed var(--sel-strong-line); outline-offset: -1px; }
+.rsk-cell[data-level="maybe"]:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
 .rsk-cell[data-level="sure"] { box-shadow: inset 0 0 0 1px var(--sel-strong-line); }
 .rsk-cell[data-level="sure"] .rcl-level { color: var(--ink); }
 .rsk-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

@@ -81,7 +81,7 @@ const need = <T,>(value: T | null | undefined, what: string): T => {
   if (value == null) throw new Error(`missing ${what}`);
   return value;
 };
-const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+const input = () => must(root.querySelector<HTMLTextAreaElement>("#ag-input"), "the message box");
 const options = (label: string) => [...root.querySelectorAll(`[role="listbox"][aria-label="${label}"] [role="option"]`)].map((o) => o.querySelector(".l")!.textContent!.trim());
 
 const user = (id: string, text: string): ConvItem => ({ kind: "user", id, text, at: 1 });
@@ -161,7 +161,8 @@ describe("2 · Parallel sub-agents and the checklist", () => {
       { id: "k3", subRunId: "sub3", task: "Look up C", status: "running", lastAction: "Reading c.ts", startedAt: Date.now() },
     ] });
     await act(() => render(<StepRow step={step} c={c} />, root));
-    expect(root.querySelector(".fan-card")!.getAttribute("aria-label")).toBe("Parallel sub-agents: 1 working · 1 done · 1 failed");
+    // No parent run is linked here, so the running child is not confirmed as working.
+    expect(root.querySelector(".fan-card")!.getAttribute("aria-label")).toBe("Parallel sub-agents: 1 done · 1 failed · 1 unconfirmed");
     const kids = [...root.querySelectorAll<HTMLElement>(".fan-child")];
     expect(kids.map((k) => k.getAttribute("data-status"))).toEqual(["done", "error", "running"]);
     expect(kids[0]!.getAttribute("aria-label")).toBe("Researcher: Look up A");
@@ -1132,7 +1133,7 @@ it("keeps the latest match selected when an older jump finishes late", async () 
 it.each(["keep", "move"] as const)("keeps the intended DOM focus after an Agent output jump (%s)", async (focus) => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
   const line = "Reviewed line: the sample passed.";
-  const output = "x\n".repeat(10_000) + line + "\n";
+  const output = `${"x\n".repeat(10_000)}${line}\n`;
   const ref = "out:fixture:focus-jump";
   let release!: (value: string) => void;
   const pending = new Promise<string>(resolve => { release = resolve; });
@@ -1400,7 +1401,7 @@ it("ignores an old saved-output match after the search text changes before repai
   expect(store.set).not.toHaveBeenCalled();
 });
 
-it("moves Agent comparison to a remaining branch when the selected fork disappears", async () => {
+it("keeps the selected Agent comparison and says so when its fork disappears, until a remaining branch is chosen", async () => {
   const { BranchCompare } = await import("../src/ui/BranchCompare");
   const { c } = await setup();
   const conv = chat();
@@ -1420,9 +1421,15 @@ it("moves Agent comparison to a remaining branch when the selected fork disappea
   await showChoices([former, remaining]);
   expect(compare).toHaveBeenCalledExactlyOnceWith(former.key);
   await showChoices([remaining]);
-  await vi.waitFor(() => expect(root.textContent).toContain("Content from the remaining branch"));
+  // The exact selected key is kept: no silent fall back to the remaining branch.
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain("The selected branch or fork is no longer available to compare.");
   await act(async () => { finish(initial); await held; });
   expect(root.textContent).not.toContain("Content from the former fork");
-  expect(root.textContent).toContain("Content from the remaining branch");
+  expect(root.textContent).not.toContain("Content from the remaining branch");
+  expect(compare.mock.calls).toEqual([[former.key]]);
+  const select = root.querySelector<HTMLSelectElement>('select[aria-label="Compare with"]');
+  if (!select) throw new Error("No way to choose the remaining branch");
+  await act(() => { select.value = remaining.key; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Content from the remaining branch"));
   expect(compare.mock.calls).toEqual([[former.key], [remaining.key]]);
 });

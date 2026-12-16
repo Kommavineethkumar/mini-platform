@@ -16,6 +16,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
 
 let root: HTMLDivElement;
 let disk: Record<string, { text: string; mtime: number }>;
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("expected value is missing"); return x; };
 const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); expect(el).toBeTruthy(); await act(async () => { el!.click(); }); await flush(); };
 const emit = (event: string, data: unknown) => act(async () => { listeners.get(event)?.(data); });
@@ -146,9 +147,9 @@ it("lists a folder one at a time and shows the newest listing", async () => {
 });
 
 it("keeps focused files visible when an expanded folder refresh fails", async () => {
-  const child = root.querySelector<HTMLButtonElement>('.trow[title="d1/x.txt"]')!;
+  const child = must(root.querySelector<HTMLButtonElement>('.trow[title="d1/x.txt"]'));
   await act(() => child.focus());
-  const previous = mocks.list.getMockImplementation()!;
+  const previous = must(mocks.list.getMockImplementation());
   let reads = 0;
   mocks.list.mockImplementation(async (path: string) => {
     if (path.endsWith("/d1") && ++reads === 1) throw Object.assign(new Error("Synthetic folder read failed"), { code:"timeout" });
@@ -160,7 +161,7 @@ it("keeps focused files visible when an expanded folder refresh fails", async ()
   expect(document.activeElement).toBe(child);
   expect(root.textContent).toContain("Showing last loaded files.");
   const before = mocks.list.mock.calls.length;
-  const retry = root.querySelector<HTMLButtonElement>('[aria-label="Retry reading d1"]')!;
+  const retry = must(root.querySelector<HTMLButtonElement>('[aria-label="Retry reading d1"]'));
   await act(async () => { retry.click(); retry.click(); });
   await vi.waitFor(() => expect(root.textContent).not.toContain("Synthetic folder read failed"));
   expect(mocks.list.mock.calls.slice(before).map(([path]) => String(path).split("/").pop())).toEqual(["d1"]);
@@ -169,7 +170,7 @@ it("keeps focused files visible when an expanded folder refresh fails", async ()
 });
 
 it.each(["capability_not_granted", "forbidden", "not_found", undefined])("clears old folder rows on a non-transient read failure: %s", async code => {
-  const previous = mocks.list.getMockImplementation()!;
+  const previous = must(mocks.list.getMockImplementation());
   mocks.list.mockImplementation(async (path: string) => {
     if (path.endsWith("/d1")) throw Object.assign(new Error("Could not read the folder"), { code });
     return previous(path);
@@ -203,7 +204,7 @@ it("keeps the draft and disk contents when saving after an external edit", async
   disk["a.txt"] = { text:"newer disk version", mtime:2 };
   await comeBack();
   await vi.waitFor(() => expect(root.querySelector('.ed-ext[data-tone="warn"]')?.textContent).toContain("changed on disk"));
-  const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")!;
+  const save = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"));
   await act(async () => save.click());
   await flush();
   expect(mocks.write).not.toHaveBeenCalled();
@@ -221,7 +222,7 @@ it("creates a copy without replacing the disk version or losing newer typing", a
   const btn = (label:string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
   await vi.waitFor(() => expect(btn("Save a copy")).toBeTruthy());
   await act(() => btn("Save a copy").click());
-  const name = root.querySelector<HTMLInputElement>('input[placeholder="notes.md or src/snippet.ts"]')!;
+  const name = must(root.querySelector<HTMLInputElement>('input[placeholder="notes.md or src/snippet.ts"]'));
   const fill = (value:string) => act(() => { name.value = value; name.dispatchEvent(new Event("input", { bubbles:true })); });
   mocks.cap.mockRejectedValueOnce(new Error("File already exists."));
   await fill("a.txt");
@@ -254,7 +255,7 @@ it("dismisses a pending file copy when the workspace switches", async () => {
   const btn = (label:string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
   await vi.waitFor(() => expect(btn("Save a copy")).toBeTruthy());
   await act(() => btn("Save a copy").click());
-  const name = root.querySelector<HTMLInputElement>('input[placeholder="notes.md or src/snippet.ts"]')!;
+  const name = must(root.querySelector<HTMLInputElement>('input[placeholder="notes.md or src/snippet.ts"]'));
   await act(() => { name.value = "copy.txt"; name.dispatchEvent(new Event("input", { bubbles:true })); });
   const created = deferred<unknown>();
   mocks.cap.mockImplementationOnce(() => created.promise);
@@ -273,7 +274,7 @@ it("checks disk contents immediately before saving even when no change was annou
   act(() => { view().dispatch({ changes:{ from:1, insert:" local draft" } }); });
   await flush();
   disk["a.txt"] = { text:"x", mtime:1 }; // changed contents, same size and timestamp, no visibility or watch event
-  const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")!;
+  const save = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"));
   await act(async () => save.click());
   await flush();
   expect(mocks.write).not.toHaveBeenCalled();
@@ -331,13 +332,13 @@ it("ignores a late disk comparison after switching away and returning to the sam
 it("retries Quick Open when the workspace could not be indexed", async () => {
   mocks.list.mockRejectedValueOnce(new Error("Synthetic workspace listing unavailable"));
   await click('[aria-label^="Quick open"]');
-  const input = root.querySelector<HTMLInputElement>('input[aria-label="Go to file"]')!;
+  const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Go to file"]'));
   await act(() => { input.value = "current"; input.dispatchEvent(new Event("input", { bubbles:true })); });
   await vi.waitFor(() => expect(root.textContent).toContain("Could not index workspace files"));
   expect(root.textContent).not.toContain("No file matches");
   expect(mocks.list).toHaveBeenCalledTimes(1);
   mocks.list.mockResolvedValueOnce([{ name:"current.txt", kind:"file" }]);
-  const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry file index")!;
+  const retry = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry file index"));
   await act(async () => { retry.click(); retry.click(); });
   await vi.waitFor(() => expect(root.querySelector('[role="listbox"] [role="option"]')?.textContent).toBe("current.txt"));
   expect(input.value).toBe("current");

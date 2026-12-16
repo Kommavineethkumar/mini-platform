@@ -1,4 +1,4 @@
-import { Button } from "@mini/kit";
+import { Button, Disclosure } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 
@@ -24,9 +24,9 @@ const sources = [
   { kind: "browser", op: "readPacketCheck", copy: {
     idle: "",
     loading: "Checking saved Browser status…",
-    pending: "A saved Browser packet needs a send check.",
-    clear: "No saved Browser packet needs a send check here.",
-    unknown: "No status yet for saved Browser packets in this project.",
+    pending: "A saved Browser item needs a check before it is sent.",
+    clear: "No saved Browser item needs a check here.",
+    unknown: "No status yet for saved Browser items in this project.",
     unavailable: "Saved Browser status is unavailable in this project.",
     timeout: "Browser status check timed out.",
     unsupported: "This version of Mini can’t show saved Browser status here.",
@@ -34,7 +34,7 @@ const sources = [
   { kind: "agent", op: "readAgentCheck", copy: {
     idle: "",
     loading: "Checking Agent plan status…",
-    pending: "An Agent plan needs a send check.",
+    pending: "An Agent plan needs a check before it is sent.",
     clear: "Agent status isn’t known here. Open Agent checks for older sends.",
     unknown: "Agent status isn’t known here. Open Agent checks for older sends.",
     unavailable: "Agent plan status is unavailable in this project.",
@@ -55,7 +55,7 @@ const sources = [
 type Source = typeof sources[number]["kind"];
 type Status = keyof (typeof sources)[number]["copy"] | "preparation";
 
-function CheckStatuses({ nav, ownerScope }: { nav: Navigation; ownerScope: string }) {
+function CheckStatuses({ nav, ownerScope, onPending }: { nav: Navigation; ownerScope: string; onPending?: (n: number) => void }) {
   const [active, setActive] = useState(false);
   const [status, setStatus] = useState<Record<Source, Status>>({ agent: "idle", browser: "idle", playbooks: "idle" });
   const [refresh, setRefresh] = useState(0);
@@ -95,12 +95,16 @@ function CheckStatuses({ nav, ownerScope }: { nav: Navigation; ownerScope: strin
     }
     return () => { live = false; clearTimeout(deadline); };
   }, [active, nav, ownerScope, refresh]);
+  // How many kinds wait on a check: the folded row opens itself and says so.
+  const waiting = sources.filter(({ kind }) => status[kind] === "pending" || status[kind] === "preparation").length;
+  useEffect(() => { onPending?.(waiting); }, [waiting]);
+  useEffect(() => () => onPending?.(0), []);
 
   return <div>
     {sources.map(({ kind, copy }) => {
       const value = status[kind];
       return <p key={kind} class="muted" role="status">{value === "preparation"
-        ? "A saved Browser packet preparation needs a check." : copy[value]}</p>;
+        ? "A saved Browser item preparation needs a check." : copy[value]}</p>;
     })}
     <Button size="sm" disabled={!active || sources.some(({ kind }) => status[kind] === "loading")}
       onClick={() => {
@@ -117,6 +121,10 @@ export function SendChecks({ nav = mini }: { nav?: Navigation }) {
   const [contextEpoch, setContextEpoch] = useState(0);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState<string>();
+  const [waiting, setWaiting] = useState(0);
+  // The person's own fold or unfold; null follows the state (open while a check waits or a message shows).
+  const [unfolded, setUnfolded] = useState<boolean | null>(null);
+  useEffect(() => { setUnfolded(null); }, [waiting, message]);
   const request = useRef(0);
   const active = useRef<number>();
   useEffect(() => {
@@ -161,12 +169,16 @@ export function SendChecks({ nav = mini }: { nav?: Navigation }) {
     }
   };
   if (!ownerScope || ownerScope !== scope(nav)) return null;
-  return <section class="setup-wrap" aria-label="Needs a check">
-    <h2>Needs a check</h2>
-    <p class="muted">Open a private check in its app. Nothing is sent or run from Dashboard.</p>
-    {inProject && <CheckStatuses key={`${ownerScope}:${contextEpoch}`} nav={nav} ownerScope={ownerScope} />}
-    <div class="row-c">{destinations.filter(target => available(target.id)).map(target =>
-      <Button key={target.id} size="sm" disabled={!!busy} onClick={() => void open(target)}>Open {target.id === "invites" ? "invitation" : target.name} checks</Button>)}</div>
-    {message && <p role="status">{message}</p>}
+  // Folded at rest, below the grid. It opens itself while a check waits or a message needs reading; the body stays mounted,
+  // so the status reads go on while it is folded.
+  return <section class="setup-wrap send-checks" aria-label="Needs a check">
+    <Disclosure title={waiting ? `Checks before sending · ${waiting} waiting` : "Checks before sending"}
+      open={unfolded ?? (waiting > 0 || !!message)} onToggle={setUnfolded}>
+      <p class="muted">Open a private check in its app. Nothing is sent or run from Dashboard.</p>
+      {inProject && <CheckStatuses key={`${ownerScope}:${contextEpoch}`} nav={nav} ownerScope={ownerScope} onPending={setWaiting} />}
+      <div class="row-c">{destinations.filter(target => available(target.id)).map(target =>
+        <Button key={target.id} size="sm" disabled={!!busy} onClick={() => void open(target)}>Open {target.id === "invites" ? "invitation" : target.name} checks</Button>)}</div>
+      {message && <p role="status">{message}</p>}
+    </Disclosure>
   </section>;
 }

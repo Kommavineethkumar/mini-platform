@@ -12,6 +12,11 @@ import { BotHistory } from "../src/ui/bots/History";
 import type { Controller } from "../src/ui/controller";
 import { studioHarness } from "./studioHarness";
 
+const need = <T,>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 const h = studioHarness();
 
 const profile = () => h.panel("overview");
@@ -127,8 +132,7 @@ describe("the Profile tab's history", () => {
     await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
     broken = K.botHistory(scout);
     await h.open(c, scout);
-    const retry = h.button("Retry", history())!;
-    expect(retry).toBeTruthy();
+    const retry = need(h.button("Retry", history()), "Retry button");
     const load = c.loadBotHistory.bind(c);
     let release = () => {};
     const held = new Promise<void>(resolve => { release = resolve; });
@@ -232,6 +236,31 @@ describe("restoring a version", () => {
   });
 });
 
+it.each([true, false])("keeps focus on the reviewed History row only when Restore owned it (%s)", async ownsFocus => {
+  const { c, data, scout } = await h.setup();
+  await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
+  await h.open(c, scout);
+  const row = rows()[1];
+  const open = h.button("Open", row)!;
+  await h.click(open);
+  const restore = h.button("Restore this version", row)!;
+  const outside = document.body.appendChild(document.createElement("button"));
+  const write = c.restoreBotVersion.bind(c);
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  const attempted = vi.spyOn(c, "restoreBotVersion").mockImplementation(async (...args) => { await held; await write(...args); });
+  try {
+    await act(() => { (ownsFocus ? restore : outside).focus(); restore.click(); restore.click(); });
+    expect(attempted).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(ownsFocus ? open : outside);
+    if (ownsFocus) outside.focus();
+    await act(async () => { finish(); await held; });
+    await vi.waitFor(() => expect(kept(data, scout)).toHaveLength(3));
+    expect(document.activeElement).toBe(outside);
+    expect(h.stored(data, scout)?.botRole).toBe("Researcher");
+  } finally { finish(); outside.remove(); }
+});
+
 it("restores a bot version once when the same control receives rapid clicks", async () => {
   const { c, data, scout } = await h.setup();
   await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
@@ -243,7 +272,7 @@ it("restores a bot version once when the same control receives rapid clicks", as
     await pending;
     await restore(...args);
   });
-  const button = restoreIn(rows()[1])!;
+  const button = need(restoreIn(rows()[1]), "Restore button");
   try {
     await act(() => { button.click(); button.click(); });
     expect(spy).toHaveBeenCalledTimes(1);

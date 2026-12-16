@@ -51,7 +51,7 @@ function MakeBackup({ onClose, onDone }: { onClose: () => void; onDone: (msg: st
   };
   return (
     <Dialog title="Make a backup" sub="The file is encrypted. Only the passphrase or recovery key you use here opens it." width={520} onClose={onClose}
-      footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={act.busy || !!problem} onClick={() => void go()}>{act.busy ? "Working..." : "Make backup"}</Button></>}>
+      footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={act.busy || !!problem} onClick={() => void go()}>{act.busy ? "Working…" : "Make backup"}</Button></>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
         <Segmented<SecretKind> label="Seal the backup with" value={kind} onChange={setKind} items={[{ value: "passphrase", label: "A passphrase" }, { value: "recovery", label: "My recovery key" }]} />
         {kind === "passphrase" ? (
@@ -91,7 +91,7 @@ function RestoreBackup({ onClose, onDone }: { onClose: () => void; onDone: (msg:
   };
   return (
     <Dialog title="Restore from a backup" sub={`Adds the backup's data to this computer. Nothing here is overwritten or deleted.`} width={520} onClose={onClose}
-      footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={act.busy || !info || !secret.trim()} onClick={() => void go()}>{act.busy ? "Working..." : "Restore"}</Button></>}>
+      footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={act.busy || !info || !secret.trim()} onClick={() => void go()}>{act.busy ? "Working…" : "Restore"}</Button></>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
         <div>
           <label class="lbl" for="mini-restore-file">Backup file ({BACKUP_EXT})</label>

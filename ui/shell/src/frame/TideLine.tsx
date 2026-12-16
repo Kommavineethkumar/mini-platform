@@ -45,6 +45,7 @@ import { openOnStage } from "../state/stageMode";
 import { focusFrontView } from "./focusReturn";
 import { LIFTABLE_REASONS, desktopHeld, lifted, liftsAtRest, occlude, occluded, snapshots, unliftableHeld, whenOcclusionReady } from "../state/occlusion";
 import { overlapsAny, seamHoldWanted, type Box } from "../state/seamsOcclusion";
+import { visibleInterval } from "../state/visibleInterval";
 import "./tideLine.css";
 import { noticeSourceMark } from "./tideSource";
 
@@ -235,8 +236,8 @@ function usePlacement(root: { current: HTMLDivElement | null }, open: boolean, n
     };
     check();
     window.addEventListener("resize", check);
-    const t = setInterval(check, 1500);
-    return () => { window.removeEventListener("resize", check); clearInterval(t); };
+    const stop = visibleInterval(check, 1500);
+    return () => { window.removeEventListener("resize", check); stop(); };
   }, [open, n]);
   return { x, overPage: over.count || (open && over.tray) };
 }

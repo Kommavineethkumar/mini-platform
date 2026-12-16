@@ -6,7 +6,7 @@ import { MiniApiError } from "@mini/sdk";
 import { boardApi, type PortalClient } from "../src/portal";
 import { personalApi } from "../src/personal";
 import { TaskSheet } from "../src/TaskSheet";
-import type { Comment, Milestone, Task } from "../src/core";
+import type { Comment, FieldDef, Milestone, Task } from "../src/core";
 const portal = vi.hoisted(() => ({ request: vi.fn() }));
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
@@ -236,7 +236,7 @@ it.skipIf(!process.env.MINI_TASK_SHEET_PORTAL)("keeps one exact shared edit pend
     const target = new URL(base.href.replace(/\/$/, "") + path);
     expect(target.origin).toBe(base.origin);
     const res = await fetch(target, {
-      method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(3000),
     });
     const value = await res.json();
@@ -348,6 +348,46 @@ it("does not save an earlier assignee when a teammate is selected immediately be
     title: nextTitle, assignee: "user:fixture-member", base: expect.objectContaining({ id: task.id }),
   }));
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it.each([true, false])("shows the current saved assignee in a read-only shared Task Sheet (reassigned: %s)", async reassigned => {
+  const baseApi = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
+  const base = await baseApi.board();
+  const first = { id: "member-one", name: "First teammate", email: "first@fixture.test", role: "member" };
+  const second = { id: "member-two", name: "Second teammate", email: "second@fixture.test", role: "member" };
+  const task: Task = { ...must(base.tasks[0]), assignee: "user:member-one", assigneeLabel: first.name };
+  const latest: Task = { ...task, assignee: reassigned ? "user:member-two" : null,
+    assigneeLabel: reassigned ? second.name : null, updatedAt: task.updatedAt + 1 };
+  const data = { ...base, board: { ...base.board, personal: false }, can: { ...base.can, write: false },
+    tasks: [task], people: [first, second] };
+  const updateTask = vi.fn(baseApi.updateTask), addComment = vi.fn(baseApi.addComment);
+  const comments = vi.fn(async () => []);
+  const api = { ...baseApi, updateTask, addComment, comments };
+  const onClose = vi.fn();
+  const show = (row: Task) => act(() => render(<TaskSheet task={row} data={{ ...data, tasks: [row] }} api={api}
+    today="2026-12-12" meId="me" agents={[]} onClose={onClose} onSaved={() => {}}
+    onCommented={() => {}} onDeleted={() => {}} />, root));
+  const picker = () => must(root.querySelector<HTMLButtonElement>('button[aria-label^="Assignee:"]'));
+  document.body.append(root);
+
+  await show(task);
+  const selected = picker();
+  expect(selected.getAttribute("aria-label")).toBe("Assignee: First teammate");
+  expect(selected.disabled).toBe(true);
+  const readCount = comments.mock.calls.length, portalCalls = portal.request.mock.calls.length;
+
+  await show(latest);
+  expect(picker()).toBe(selected);
+  expect(selected.getAttribute("aria-label")).toBe(reassigned ? "Assignee: Second teammate" : "Assignee: Unassigned");
+  expect(selected.disabled).toBe(true);
+  await act(() => selected.click());
+  expect(root.querySelector('[role="listbox"]')).toBeNull();
+  expect(button("Save")).toBeUndefined();
+  expect(updateTask).not.toHaveBeenCalled();
+  expect(addComment).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(comments).toHaveBeenCalledTimes(readCount);
+  expect(portal.request).toHaveBeenCalledTimes(portalCalls);
 });
 
 it.each([
@@ -476,6 +516,48 @@ it.each([
   await vi.waitFor(() => expect(saved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ approvalStatus: status, updatedAt: 41 })));
 });
 
+it.each(["new decision", "new revision with the same decision", "late acknowledgement"] as const)(
+  "does not keep an old approval receipt on the current Task Sheet: %s", async outcome => {
+    const baseApi = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
+    const base = await baseApi.board();
+    const pending: Task = {...must(base.tasks[0]), approvalStatus: "pending", risk: "high", updatedAt: 40};
+    const approved: Task = {...pending, approvalStatus: "approved", approvedBy: "Reviewer", updatedAt: 41};
+    const latest: Task = {...approved, updatedAt: 42,
+      approvalStatus: outcome === "new revision with the same decision" ? "approved" : "rejected"};
+    const onSaved = vi.fn();
+    let finish!: (value: Task) => void;
+    const reply = new Promise<Task>(resolve => { finish = resolve; });
+    const approveTask = vi.fn(() => reply);
+    const comments = vi.fn(async () => []);
+    const api = {...baseApi, comments, approveTask};
+    const show = (current: Task) => act(() => render(<TaskSheet task={current} data={{...base, tasks: [current], board: {...base.board, personal: false}}}
+      api={api} today="2026-12-12" meId="me" agents={[]} canApprove onClose={() => {}} onSaved={onSaved}
+      onCommented={() => {}} onDeleted={() => {}} />, root));
+    const panel = () => must(root.querySelector(".approval"));
+    const oldReceipt = "Approved. An agent may run this task now.";
+    document.body.append(root);
+    await show(pending);
+    const reads = comments.mock.calls.length;
+    await act(() => must(button("Approve for Agent")).click());
+
+    if (outcome === "late acknowledgement") await show(latest);
+    await act(async () => { finish(approved); await reply; });
+    if (outcome !== "late acknowledgement") {
+      // Publish the exact received version into the still-open sheet before the teammate's update.
+      await show(approved);
+      expect(panel().textContent).toContain(oldReceipt);
+      await show(latest);
+    }
+
+    expect(panel().textContent).toContain(outcome === "new revision with the same decision"
+      ? "Approved for an agent run by Reviewer." : "An approver declined an agent run.");
+    expect(panel().textContent).not.toContain(oldReceipt);
+    expect(approveTask).toHaveBeenCalledExactlyOnceWith(pending.id, pending.updatedAt);
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith(approved);
+    expect(comments).toHaveBeenCalledTimes(reads);
+  },
+);
+
 it("retries loading assignable team bots without discarding task edits or assigning anything", async () => {
   const baseApi = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
   const base = await baseApi.board();
@@ -594,7 +676,7 @@ it.each(["empty", "another task", "different decision"])("does not claim task ap
   expect(approveTask).toHaveBeenCalledExactlyOnceWith(task.id, 40);
 });
 
-async function sharedTitleFixture(writable = true, milestones: Milestone[] = []) {
+async function sharedTitleFixture(writable = true, milestones: Milestone[] = [], fields?: FieldDef[]) {
   const seed = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
   const board = await seed.board();
   const first: Task = { ...must(board.tasks[0]), title: "Original task title", notes: "Original notes",
@@ -611,9 +693,12 @@ async function sharedTitleFixture(writable = true, milestones: Milestone[] = [])
     if (patch.notes !== undefined && patch.base?.notes !== current.notes && patch.notes !== current.notes) {
       throw new Error("A teammate changed notes. Review the latest task before saving.");
     }
-    const { title, notes, due, labels, milestoneId } = patch;
-    current = { ...current, title: title ?? current.title, notes: notes ?? current.notes, due: due === undefined ? current.due : due,
-      labels: labels ?? current.labels, ...(milestoneId !== undefined ? { milestoneId } : {}) };
+    if (patch.column !== undefined && patch.base?.column !== current.column && patch.column !== current.column) {
+      throw new Error("A teammate changed column. Review the latest task before saving.");
+    }
+    const { title, notes, column, due, labels, milestoneId } = patch;
+    current = { ...current, title: title ?? current.title, notes: notes ?? current.notes, column: column ?? current.column,
+      due: due === undefined ? current.due : due, labels: labels ?? current.labels, ...(milestoneId !== undefined ? { milestoneId } : {}) };
     return current;
   });
   const api = {
@@ -626,7 +711,7 @@ async function sharedTitleFixture(writable = true, milestones: Milestone[] = [])
   const show = (next: Task = current) => {
     current = next;
     const data = { ...board, board: { ...board.board, personal: false, workspaceId: first.workspaceId,
-      projectId: first.projectId }, can: { ...board.can, write: writable }, tasks: [current] };
+      projectId: first.projectId, ...(fields ? { fields } : {}) }, can: { ...board.can, write: writable }, tasks: [current] };
     return act(() => render(<TaskSheet task={current} data={data} api={api} today="2026-12-13" meId="me" agents={[]} milestones={milestones}
       onClose={closed} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root));
   };
@@ -912,12 +997,51 @@ it.each(["Save", "Close"] as const)(
   },
 );
 
+it.each(["Save", "Close"] as const)(
+  "keeps the exact shared task custom-field edit made just before %s", async action => {
+    const fx = await sharedTitleFixture(true, [], [
+      { id: "review-detail", name: "Review detail", type: "text" },
+      { id: "release-code", name: "Release code", type: "text" },
+    ]);
+    const first: Task = { ...fx.first, fields: { "review-detail": "Original review", "release-code": "R17" } };
+    await fx.show(first);
+    const field = must(root.querySelector<HTMLInputElement>("#ts-f-review-detail"));
+    expect(field.value).toBe("Original review");
+    const nextTitle = "Review teammate release notes";
+    if (action === "Save") await act(() => editTaskText(fx.title(), nextTitle));
+    const previous = must(button(action));
+    expect(previous.disabled).toBe(false);
+
+    const nextDetail = "Verify the rollout checklist";
+    await act(async () => { editTaskText(field, nextDetail); previous.click(); });
+    expect(fx.updateTask).not.toHaveBeenCalled();
+    expect(fx.closed).not.toHaveBeenCalled();
+    expect(field.value).toBe(nextDetail);
+
+    if (action === "Close") {
+      expect(root.textContent).toContain("Discard your changes?");
+      await act(() => must(button("Keep editing")).click());
+      expect(field.value).toBe(nextDetail);
+    }
+
+    const saved: Task = { ...first, title: action === "Save" ? nextTitle : first.title,
+      fields: { ...first.fields, "review-detail": nextDetail } };
+    fx.updateTask.mockResolvedValueOnce(saved);
+    await act(async () => { const commit = must(button("Save")); commit.click(); commit.click(); });
+    expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, {
+      base: first, fields: { "review-detail": nextDetail }, ...(action === "Save" ? { title: nextTitle } : {}),
+    });
+    expect(fx.saved).toHaveBeenCalledExactlyOnceWith(saved);
+    expect(fx.closed).toHaveBeenCalledOnce();
+  },
+);
+
 it.each(["stale title", "same title on another task", "exact", "Portal-trimmed"] as const)(
   "keeps or closes the ordinary shared title draft after a %s receipt", async receipt => {
     const fx = await sharedTitleFixture();
     const wanted = "Review teammate release notes";
     // Portal's trim accepts NEXT LINE at a boundary even though JavaScript trim leaves it.
-    const raw = receipt === "Portal-trimmed" ? "\u0085" + wanted : wanted;
+    const raw = receipt === "Portal-trimmed" ? `\u0085${wanted}` : wanted;
     const returned = { ...fx.first, title: receipt === "stale title" ? fx.first.title : wanted,
       id: receipt === "same title on another task" ? "same-title-neighbour" : fx.first.id,
       notes: "A teammate updated the release checklist", updatedAt: 11 };
@@ -1023,3 +1147,196 @@ it("waits for the labels input method before staging a Decision label", async ()
   await act(async () => must(button("Save")).click());
   expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, { labels: ["Docs", "設計", "Decision"], base: first });
 });
+
+it("waits for composed Notes before inserting a decision template", async () => {
+  const fx = await sharedTitleFixture();
+  const first = { ...fx.first, labels: ["Docs", "Decision"] };
+  await fx.show(first);
+  const notes = fx.notes();
+  const insert = must(button("Insert decision template"));
+  const calls = portal.request.mock.calls.length;
+  expect(insert.disabled).toBe(false);
+  await act(() => {
+    notes.focus();
+    notes.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    editTaskText(notes, "せっけい");
+    insert.click();
+  });
+  expect.soft(notes.value).toBe("せっけい");
+  expect.soft(insert.disabled).toBe(true);
+  expect(fx.updateTask).not.toHaveBeenCalled();
+  expect(portal.request).toHaveBeenCalledTimes(calls);
+
+  const finished = "設計レビュー";
+  await act(() => {
+    notes.value = finished;
+    notes.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  expect(notes.value).toBe(finished);
+  expect(insert.disabled).toBe(false);
+  await act(() => { insert.click(); insert.click(); });
+  expect(notes.value.startsWith(`${finished}\n\n## Context`)).toBe(true);
+  expect(notes.value.match(/^## Context$/gm)).toHaveLength(1);
+  expect(notes.value.match(/^## Review date$/gm)).toHaveLength(1);
+  expect(fx.updateTask).not.toHaveBeenCalled();
+  expect(portal.request).toHaveBeenCalledTimes(calls);
+
+  const reviewedNotes = notes.value;
+  await act(async () => must(button("Save")).click());
+  expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, { notes: reviewedNotes, base: first });
+  expect(fx.current().notes).toBe(reviewedNotes);
+});
+
+it.each([
+  { receipt: "stale", wanted: "Keep the new release checklist", confirmed: false },
+  { receipt: "different task", wanted: "Keep the new release checklist", confirmed: false },
+  { receipt: "different board", wanted: "Keep the new release checklist", confirmed: false },
+  { receipt: "stale after clearing", wanted: "", confirmed: false },
+  { receipt: "cleared", wanted: "", confirmed: true },
+  { receipt: "Portal-trimmed", wanted: "  Preserve this indentation\n\t\u0085", confirmed: true },
+])("keeps or closes the ordinary shared Notes draft after a $receipt receipt", async ({ receipt, wanted, confirmed }) => {
+  const fx = await sharedTitleFixture();
+  const returned: Task = {
+    ...fx.first,
+    id: receipt === "different task" ? "same-title-neighbour" : fx.first.id,
+    boardId: receipt === "different board" ? "other-board" : fx.first.boardId,
+    notes: receipt.startsWith("stale") ? fx.first.notes : receipt === "Portal-trimmed" ? "  Preserve this indentation" : wanted,
+    updatedAt: 11,
+  };
+  fx.updateTask.mockResolvedValueOnce(returned);
+  await fx.show();
+  const field = fx.notes();
+  await act(() => editTaskText(field, wanted));
+  await act(async () => { const save = must(button("Save")); save.click(); save.click(); });
+  expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(fx.first.id, { notes: wanted, base: fx.first });
+  if (confirmed) {
+    expect(fx.saved).toHaveBeenCalledExactlyOnceWith(returned);
+    expect(fx.closed).toHaveBeenCalledOnce();
+  } else {
+    expect(fx.closed).not.toHaveBeenCalled();
+    expect(fx.saved).not.toHaveBeenCalled();
+    expect(field.value).toBe(wanted);
+    expect(root.textContent).toContain("Team Board could not confirm these notes.");
+    expect(must(button("Save")).disabled).toBe(false);
+  }
+});
+
+it("follows the confirmed teammate Status in a writable Task Sheet without saving a move", async () => {
+  const fx = await sharedTitleFixture();
+  const opened = { ...fx.first, column: "todo" };
+  await fx.show(opened);
+  const status = must(root.querySelector<HTMLSelectElement>("#ts-col"));
+  expect(status.value).toBe("todo");
+  await act(() => editTaskText(fx.notes(), "Keep my release checklist"));
+  await fx.show({ ...opened, column: "doing", updatedAt: 11 });
+  expect(root.querySelector("#ts-col")).toBe(status);
+  expect(status.value).toBe("doing");
+  expect(fx.notes().value).toBe("Keep my release checklist");
+  expect(fx.updateTask).not.toHaveBeenCalled();
+
+  await act(async () => must(button("Save")).click());
+  expect(fx.updateTask).toHaveBeenCalledTimes(1);
+  const patch = must(fx.updateTask.mock.calls[0])[1];
+  expect(patch.notes).toBe("Keep my release checklist");
+  expect(patch).not.toHaveProperty("column");
+  expect(fx.current().column).toBe("doing");
+  expect(fx.closed).toHaveBeenCalledOnce();
+});
+
+it.each(["unchanged after viewing", "moved again by a teammate"] as const)(
+  "saves a writable Task Sheet Status draft against the last confirmed status: %s", async mode => {
+    const fx = await sharedTitleFixture();
+    const opened = { ...fx.first, column: "todo" };
+    await fx.show(opened);
+    const status = must(root.querySelector<HTMLSelectElement>("#ts-col"));
+    await fx.show({ ...opened, column: "doing", updatedAt: 11 });
+    await act(() => {
+      status.value = "done";
+      status.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    if (mode === "moved again by a teammate") await fx.show({ ...opened, column: "todo", updatedAt: 12 });
+    expect(status.value).toBe("done");
+    expect(fx.updateTask).not.toHaveBeenCalled();
+
+    await act(async () => must(button("Save")).click());
+    expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(opened.id, expect.objectContaining({
+      column: "done", base: expect.objectContaining({ column: "doing" }),
+    }));
+    if (mode === "moved again by a teammate") {
+      expect(fx.current().column).toBe("todo");
+      expect(fx.saved).not.toHaveBeenCalled();
+      expect(fx.closed).not.toHaveBeenCalled();
+      expect(status.value).toBe("done");
+      expect(root.textContent).toContain("A teammate changed column.");
+    } else {
+      expect(fx.current().column).toBe("done");
+      expect(fx.saved).toHaveBeenCalledExactlyOnceWith(fx.current());
+      expect(fx.closed).toHaveBeenCalledOnce();
+    }
+  },
+);
+
+it.each(["known merge", "only teammate", "unseen teammate", "unexpected merge"] as const)(
+  "requires the exact known shared Notes merge before closing: %s", async receipt => {
+    const fx = await sharedTitleFixture();
+    const first = { ...fx.first, notes: "Draft the agenda\nKeep the meeting short\nCheck the checklist" };
+    const myDraft = "Publish the agenda\nKeep the meeting short\nCheck the checklist";
+    const peerDraft = "Draft the agenda\nKeep the meeting short\nSign off the checklist";
+    const combined = "Publish the agenda\nKeep the meeting short\nSign off the checklist";
+    const peerEdit = { ...first, notes: peerDraft, updatedAt: 11 };
+    const returned = { ...peerEdit, updatedAt: 12,
+      notes: receipt === "only teammate" ? peerDraft : receipt === "unexpected merge" ? combined + "\nAnother change" : combined };
+    await fx.show(first);
+    const field = fx.notes();
+    await act(() => editTaskText(field, myDraft));
+    if (receipt !== "unseen teammate") await fx.show(peerEdit);
+    expect(fx.notes()).toBe(field);
+    expect(field.value).toBe(myDraft);
+    expect(fx.updateTask).not.toHaveBeenCalled();
+
+    fx.updateTask.mockResolvedValueOnce(returned);
+    await act(async () => must(button("Save")).click());
+    expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, { notes: myDraft, base: first });
+    if (receipt === "known merge") {
+      expect(fx.saved).toHaveBeenCalledExactlyOnceWith(returned);
+      expect(fx.closed).toHaveBeenCalledOnce();
+    } else {
+      expect(fx.saved).not.toHaveBeenCalled();
+      expect(fx.closed).not.toHaveBeenCalled();
+      expect(field.value).toBe(myDraft);
+      expect(root.textContent).toContain("Team Board could not confirm these notes.");
+    }
+  },
+);
+
+it.each(["old status", "different task", "different board", "exact status"] as const)(
+  "keeps the shared Task Sheet Status choice until the exact move is confirmed: %s", async outcome => {
+    const fx = await sharedTitleFixture();
+    const opened = { ...fx.first, column: "todo" };
+    const returned: Task = {
+      ...opened, id: outcome === "different task" ? "same-title-other-card" : opened.id,
+      boardId: outcome === "different board" ? "other-board" : opened.boardId,
+      column: outcome === "old status" ? "todo" : "doing", updatedAt: 11,
+    };
+    fx.updateTask.mockResolvedValueOnce(returned);
+    await fx.show(opened);
+    const status = must(root.querySelector<HTMLSelectElement>("#ts-col"));
+    await act(() => {
+      status.value = "doing";
+      status.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => { const save = must(button("Save")); save.click(); save.click(); });
+    expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(opened.id, expect.objectContaining({ column: "doing", base: opened }));
+
+    if (outcome === "exact status") {
+      expect(fx.saved).toHaveBeenCalledExactlyOnceWith(returned);
+      expect(fx.closed).toHaveBeenCalledOnce();
+    } else {
+      expect(fx.saved).not.toHaveBeenCalled();
+      expect(fx.closed).not.toHaveBeenCalled();
+      expect(status.value).toBe("doing");
+      expect(root.textContent).toContain("Team Board could not confirm this status change.");
+      expect(must(button("Save")).disabled).toBe(false);
+    }
+  },
+);

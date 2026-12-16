@@ -28,9 +28,6 @@
     "apps/agent/src/ui/MemorySheet.tsx": {
       "fontSize": 3
     },
-    "apps/agent/src/ui/Panel.tsx": {
-      "fontSize": 2
-    },
     "apps/agent/src/ui/PlanReviewCards.tsx": {
       "spacing": 5
     },
@@ -46,11 +43,11 @@
       "fontSize": 1
     },
     "apps/agent/src/ui/agent.css": {
-      "color": 35,
-      "fontSize": 51,
+      "color": 32,
+      "fontSize": 50,
       "radius": 8,
-      "spacing": 74,
-      "shadow": 28,
+      "spacing": 66,
+      "shadow": 25,
       "zIndex": 16,
       "duration": 10
     },
@@ -68,8 +65,7 @@
       "spacing": 3
     },
     "apps/agent/src/ui/parts.tsx": {
-      "fontSize": 1,
-      "spacing": 3
+      "spacing": 2
     },
     "apps/browser-chromium/src/runtime.css": {
       "fontSize": 4,
@@ -123,7 +119,7 @@
       "fontSize": 1
     },
     "apps/browser/src/ui/styles.css": {
-      "color": 11,
+      "color": 10,
       "fontSize": 13,
       "radius": 4,
       "spacing": 23,
@@ -262,7 +258,6 @@
     },
     "apps/portal/src/portal.css": {
       "color": 2,
-      "fontSize": 8,
       "radius": 4,
       "spacing": 18,
       "shadow": 10,
@@ -298,7 +293,7 @@
       "spacing": 1
     },
     "apps/portal/src/sections/Devices.tsx": {
-      "fontSize": 5,
+      "fontSize": 3,
       "spacing": 1
     },
     "apps/portal/src/sections/DocumentReviews.tsx": {
@@ -350,9 +345,9 @@
     },
     "apps/portal/src/sections/Overview.tsx": {
       "color": 5,
-      "fontSize": 2,
+      "fontSize": 1,
       "radius": 1,
-      "spacing": 4
+      "spacing": 3
     },
     "apps/portal/src/sections/PartnerReview.tsx": {
       "fontSize": 1,
@@ -386,7 +381,7 @@
       "spacing": 1
     },
     "apps/portal/src/sections/Server.tsx": {
-      "fontSize": 2
+      "fontSize": 1
     },
     "apps/portal/src/sections/Shared.tsx": {
       "fontSize": 4,
@@ -556,12 +551,7 @@
       "spacing": 4
     },
     "ui/shell/src/frame/LockScreen.tsx": {
-      "spacing": 1,
       "zIndex": 1
-    },
-    "ui/shell/src/frame/Overlays.tsx": {
-      "spacing": 1,
-      "shadow": 1
     },
     "ui/shell/src/frame/Palette.tsx": {
       "spacing": 1
@@ -580,7 +570,6 @@
     },
     "ui/shell/src/frame/browserBand.css": {
       "fontSize": 1,
-      "radius": 1,
       "spacing": 2,
       "shadow": 2,
       "zIndex": 1,
@@ -637,7 +626,7 @@
     },
     "ui/shell/src/frame/frames/sheet/sheet.css": {
       "color": 38,
-      "fontSize": 8,
+      "fontSize": 7,
       "radius": 6,
       "spacing": 5,
       "shadow": 3,
@@ -664,8 +653,6 @@
       "duration": 1
     },
     "ui/shell/src/frame/inbox.css": {
-      "fontSize": 5,
-      "spacing": 1,
       "shadow": 1
     },
     "ui/shell/src/frame/intents.css": {
@@ -693,7 +680,7 @@
     },
     "ui/shell/src/frame/layoutEdit/layoutEdit.css": {
       "color": 19,
-      "fontSize": 21,
+      "fontSize": 20,
       "radius": 18,
       "spacing": 22,
       "shadow": 12,
@@ -713,7 +700,7 @@
     },
     "ui/shell/src/frame/magnet.css": {
       "fontSize": 3,
-      "radius": 4,
+      "radius": 3,
       "spacing": 5,
       "shadow": 9,
       "zIndex": 11,
@@ -764,11 +751,11 @@
       "color": 9
     },
     "ui/shell/src/frame/sidebar/inbox-sites.css": {
-      "fontSize": 2,
+      "fontSize": 1,
       "spacing": 4
     },
     "ui/shell/src/frame/sidebar/thread.css": {
-      "fontSize": 8,
+      "fontSize": 7,
       "radius": 1,
       "spacing": 8,
       "shadow": 6,
@@ -783,27 +770,23 @@
       "zIndex": 1
     },
     "ui/shell/src/frame/topbarActions.css": {
-      "fontSize": 2,
-      "spacing": 4
+      "fontSize": 1,
+      "spacing": 3
     },
     "ui/shell/src/frame/voice/geometry.ts": {
       "spacing": 1
     },
     "ui/shell/src/frame/voice/voice.css": {
-      "color": 1,
       "spacing": 2,
       "zIndex": 5
     },
     "ui/shell/src/frame/widgetView.css": {
-      "fontSize": 7,
+      "fontSize": 6,
       "radius": 6,
       "spacing": 6,
       "shadow": 2
     },
     "ui/shell/src/pages/LayoutLab.tsx": {
-      "spacing": 1
-    },
-    "ui/shell/src/pages/common/ui.tsx": {
       "spacing": 1
     },
     "ui/shell/src/pages/island/NotchIsland.tsx": {
@@ -822,7 +805,7 @@
       "spacing": 4
     },
     "ui/shell/src/pages/library/InstallFlow.tsx": {
-      "spacing": 3
+      "spacing": 2
     },
     "ui/shell/src/pages/library/library.css": {
       "duration": 1
@@ -845,7 +828,6 @@
       "spacing": 2
     },
     "ui/shell/src/pages/onboarding/onboarding.css": {
-      "fontSize": 6,
       "radius": 1,
       "spacing": 5,
       "shadow": 4,
@@ -858,12 +840,8 @@
     "ui/shell/src/pages/relay/PairQr.tsx": {
       "color": 2
     },
-    "ui/shell/src/pages/relay/index.tsx": {
-      "duration": 1
-    },
     "ui/shell/src/pages/requests/index.tsx": {
-      "spacing": 3,
-      "shadow": 1
+      "spacing": 1
     },
     "ui/shell/src/pages/settings/Accounts.tsx": {
       "spacing": 2
@@ -882,9 +860,6 @@
     },
     "ui/shell/src/pages/settings/Privacy.tsx": {
       "spacing": 2
-    },
-    "ui/shell/src/pages/settings/SettingsUi.tsx": {
-      "shadow": 2
     },
     "ui/shell/src/pages/settings/ThemePacks.tsx": {
       "spacing": 1
@@ -918,7 +893,7 @@
     },
     "ui/shell/src/sidebar.css": {
       "color": 7,
-      "fontSize": 36,
+      "fontSize": 35,
       "radius": 7,
       "spacing": 29,
       "shadow": 10,
@@ -936,8 +911,8 @@
     },
     "ui/shell/src/styles.css": {
       "color": 41,
-      "fontSize": 12,
-      "radius": 3,
+      "fontSize": 11,
+      "radius": 2,
       "spacing": 18,
       "shadow": 10,
       "zIndex": 16,

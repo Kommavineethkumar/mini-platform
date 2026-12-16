@@ -550,3 +550,19 @@ describe("where a notice came from, and urgency", () => {
     expect(tidePane({ app: "dev.mini.pdf" }, l, "w1", "PDF")).toEqual({ why: "PDF is not open in this workspace." });
   });
 });
+
+describe("the placement check", () => {
+  it("is not run while the window is hidden, and catches up when it is shown", () => {
+    away();
+    timeOut("Missed while elsewhere");
+    drawLine();
+    const measure = vi.spyOn(Element.prototype, "getBoundingClientRect");
+    visibility = "hidden"; document.dispatchEvent(new Event("visibilitychange"));
+    measure.mockClear();
+    wait(4500);
+    expect(measure).not.toHaveBeenCalled();
+    visibility = "visible"; document.dispatchEvent(new Event("visibilitychange"));
+    wait(1500);
+    expect(measure).toHaveBeenCalled();
+  });
+});

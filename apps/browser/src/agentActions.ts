@@ -11,11 +11,13 @@ import { surfaceOf } from "./engines/offscreen";
 import { wv } from "./webview";
 import { fitScreenshot, type Shot } from "./screenshotFit";
 import { evalIn, navigate, settled, webviewIdOf, ensurePage, waitLoaded } from "./pages";
-import { activeTab, dispatch, tabs, uid } from "./state";
+import { dispatch, tabs, uid } from "./state";
 import { AUTOMATION_ACTIONS, clickByRef, consoleAction, networkAction } from "./automation";
 import { agentTabs, assertNotBlocked, assertNotStopped, ensureLive, mustBeDriving, noteTab, pickTab } from "./agentGuard";
 import { PROMPT_ACTIONS, withPrompts } from "./agentPrompts";
 import { takeNotes } from "./agentNotes";
+import { STORAGE_ACTIONS } from "./agentStorage";
+import { CLOSE_ACTIONS } from "./agentCloseAction";
 import { assertAllowed } from "./orgPolicy";
 import { runOf } from "./agent";
 import { foundByOn, runWithChat, sameRun } from "./core/kinFound";
@@ -36,12 +38,11 @@ export async function navigateAction(input: { url?: string; newTab?: boolean; ta
   }
   if (!tab) {
     const id = uid("t");
-    const act = activeTab.value;
-    // Show the new agent tab unless the person is in a private tab.
+    // The new agent tab opens in the background: the person's current tab stays in front (the agent works out of view).
     // A follow-up agent tab nests under the agent tab it grew from.
     const parent = [...agentTabs()].sort((a, b) => b.lastActive - a.lastActive)[0]?.id;
     const incognito = input.incognito === true;
-    await dispatch({ type: "open", id, url, agent: true, private: incognito, activate: !act?.private, now: Date.now(), parentId: parent ?? null, ...(runOf(input) ? { run: runWithChat(runOf(input), found, incognito) } : {}) });
+    await dispatch({ type: "open", id, url, agent: true, private: incognito, activate: false, now: Date.now(), parentId: parent ?? null, ...(runOf(input) ? { run: runWithChat(runOf(input), found, incognito) } : {}) });
     void mini.cap("notify", "toast", { text: `The agent opened ${hostOf(url)} in its own ${incognito ? "private " : ""}tab` }).catch(() => {});
     tab = tabs.value.tabs.find((t) => t.id === id);
     if (!tab) throw new MiniApiError("internal", "The new tab did not open.");
@@ -267,6 +268,8 @@ const ACTIONS: Record<string, ActionHandler> = {
   "browser.screenshot.v1": screenshotAction,
   "browser.check_url.v1": checkUrlAction,
   ...AUTOMATION_ACTIONS,
+  ...STORAGE_ACTIONS,
+  ...CLOSE_ACTIONS,
 };
 
 /** Every agent action runs inside `withPrompts`: it answers `blocked_by_dialog` at once, returns `dialogOpened` when the action opened a dialog, and lists the tab's pending prompts. */

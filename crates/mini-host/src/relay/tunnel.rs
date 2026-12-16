@@ -25,6 +25,12 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(90);
 /// The supervisor sleeps until an exit, a phase change, a stop, a retry or the connect deadline wakes it; this only
 /// bounds how stale it can get if a wake were ever lost (on Windows, which has no exit watcher, it is the poll).
 const SUPERVISE_BACKSTOP: Duration = Duration::from_secs(if cfg!(unix) { 5 } else { 1 });
+/// How long the connector must stay connected before its restart budget refills; shortened so tests can cross it.
+const STABLE_AFTER: Duration = if cfg!(test) {
+    Duration::from_millis(300)
+} else {
+    Duration::from_secs(60)
+};
 
 #[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -327,9 +333,10 @@ impl Drop for TunnelManager {
     }
 }
 
-/// The supervisor: restarts an exited connector (up to 3 times, backing off), fails one that never connects, and
-/// kills the child once the phase is stopped or failed. It sleeps until woken; it never holds the child or state
-/// lock while it waits or while it spawns.
+/// The supervisor: restarts an exited connector (up to 3 times in a row, backing off), fails one that never connects
+/// or keeps exiting without a stable connection, and kills the child once the phase is stopped or failed. A
+/// connection that stays up for [`STABLE_AFTER`] refills the restart budget. It sleeps until woken; it never holds the
+/// child or state lock while it waits or while it spawns.
 fn supervise(
     child: std::sync::Weak<Mutex<Child>>,
     state: std::sync::Weak<Mutex<State>>,
@@ -339,6 +346,7 @@ fn supervise(
     let mut started = Instant::now();
     let mut restarts = 0u32;
     let mut retry_at: Option<Instant> = None;
+    let mut running_since: Option<Instant> = None;
     // `None`: look again at once (a decision above changed what to do next).
     let mut sleep = Some(SUPERVISE_BACKSTOP);
     loop {
@@ -365,6 +373,16 @@ fn supervise(
                 }
                 sleep = Some(SUPERVISE_BACKSTOP);
                 continue;
+            }
+            // A connection that held for STABLE_AFTER earns the whole budget back, before any exit is counted.
+            if state.view.phase == TunnelPhase::Running {
+                let since = *running_since.get_or_insert_with(Instant::now);
+                if since.elapsed() >= STABLE_AFTER {
+                    restarts = 0;
+                    retry_at = None;
+                }
+            } else {
+                running_since = None;
             }
             match child.try_wait() {
                 Ok(Some(status)) => {
@@ -405,6 +423,10 @@ fn supervise(
             }
             if state.view.phase == TunnelPhase::Starting {
                 next = next.min((started + CONNECT_TIMEOUT).saturating_duration_since(now));
+            }
+            // Refill on time, so a later drop to Reconnecting and exit still finds the full budget.
+            if let (Some(since), true) = (running_since, restarts > 0) {
+                next = next.min((since + STABLE_AFTER).saturating_duration_since(now));
             }
             sleep =
                 (!respawn && !matches!(state.view.phase, TunnelPhase::Failed) && !next.is_zero())

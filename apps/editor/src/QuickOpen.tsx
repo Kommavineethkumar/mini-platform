@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
-import { EmptyPanel, Icon, Kbd } from "@mini/kit";
+import { EmptyPanel, Icon, Kbd, formatShortcut } from "@mini/kit";
 import { rankFiles } from "./fuzzy";
 import { basename, dirname } from "./paths";
 
@@ -87,7 +87,8 @@ export function QuickOpen({ files, open, truncated, loading, error, onRetry, hel
           {held && !results.length && q.trim() && <EmptyPanel size="inline" icon={null} title={`No open file matches “${q}”.`} />}
           {!held && truncated && <EmptyPanel size="inline" icon={null} title={`Only the first ${files.length.toLocaleString()} files are indexed.`} />}
         </div>
-        <div class="qo-foot"><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> open <Kbd>esc</Kbd> close · <Kbd>⌘G</Kbd> go to line · <Kbd>⌘F</Kbd> find</div>
+        {/* The two editor keys wait in the tooltip so the footer stays at three hints; Go to line is also in the path bar's More menu. */}
+        <div class="qo-foot" title={`${formatShortcut("Mod+G")} go to line · ${formatShortcut("Mod+F")} find in this file`}><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> open <Kbd>esc</Kbd> close</div>
       </div>
     </>
   );

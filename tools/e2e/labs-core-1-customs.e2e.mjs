@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost } from "./lib.mjs";
+import { check, done, snap, startRealHost, openLabsMore } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const packages = resolve(arg("--packages-dir", "packages/.local"));
@@ -107,6 +107,7 @@ try {
   const openLabs = async () => {
     await page.getByRole("button", { name: "Settings", exact: true }).first().click();
     await page.getByText("Labs", { exact: true }).first().click();
+    await openLabsMore(page);
     await page.waitForSelector('[data-setting="lab-customs"] [role=switch]:not([disabled])');
   };
   const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role=switch]`);
@@ -118,6 +119,7 @@ try {
   };
   const sidebarLayout = async (name) => {
     await page.getByRole("button", { name: /Sidebar menu: layout/ }).click();
+    await page.locator("button.mi", { hasText: /^Layout: / }).click();
     await page.locator("button.mi", { hasText: name }).first().click();
     await settle(900);
   };
@@ -213,7 +215,12 @@ try {
     return null;
   };
   await check("Customs on: the Beta run's page says it read only Beta room and what stayed in Alpha room, as counts", async () => {
-    await (await agentFrame()).getByRole("button", { name: "Open run inspector" }).first().click();
+    // Open run inspector is a row of the header's More menu (in the full view, behind its own "More…" row).
+    const agent = await agentFrame();
+    await agent.getByRole("button", { name: "More", exact: true }).first().click();
+    const inspector = agent.getByRole("menuitem", { name: "Open run inspector", exact: true });
+    if (!(await inspector.count())) await agent.getByRole("menuitem", { name: "More…", exact: true }).click();
+    await inspector.click();
     const f = await carriesFrame();
     assert.ok(f, "the run page shows It carries");
     const text = ((await f.locator('section[aria-label="It carries"]').textContent()) ?? "").replace(/\s+/g, " ");

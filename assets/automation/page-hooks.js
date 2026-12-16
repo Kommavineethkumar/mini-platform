@@ -53,7 +53,7 @@
   // WebKit exposes its native handler in subframes where wry omits the window.ipc wrapper.
   var pressIPC = ipc || window.webkit?.messageHandlers?.ipc;
   if (pressIPC && typeof pressIPC.postMessage === 'function') {
-    var postPress = pressIPC.postMessage.bind(pressIPC);
+    const postPress = pressIPC.postMessage.bind(pressIPC);
     window.addEventListener(window.PointerEvent ? 'pointerdown' : 'mousedown', (e) => {
       if (e.isTrusted) postPress(JSONstringify({ n: NONCE, b: [{ k: 'p', ts: now() }] }));
     }, { capture: true, passive: true });

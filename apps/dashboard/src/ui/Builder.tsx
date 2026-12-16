@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, EmptyPanel, Field, Icon, LinkButton, Segmented, Select, TextArea } from "@mini/kit";
+import { AppIcon, Button, Disclosure, EmptyPanel, Field, Icon, LinkButton, Segmented, Select, TextArea } from "@mini/kit";
 import { KIND_DEFAULT_SIZE } from "../core/builtins";
 import { buildWidgetRequest } from "../core/prompt";
 import { applyMap, arrayPaths, getPath, listPaths, suggestMap, type PathInfo } from "../core/mapping";
@@ -22,7 +22,7 @@ function PathField({ label, value, onChange, paths, hint, placeholder }: { label
   const [open, setOpen] = useState(false);
   return (
     <div class="pf">
-      <Field label={label} value={value ?? ""} mono onInput={onChange} placeholder={placeholder ?? "$.path.to.value"} hint={hint}
+      <Field label={label} value={value ?? ""} mono onInput={onChange} placeholder={placeholder ?? "Pick a field"} hint={hint}
         trailing={paths.length ? <button type="button" class="btn sm ghost" aria-expanded={open} onClick={() => setOpen(!open)}>Pick<Icon name={open ? "up" : "down"} size={11} /></button> : undefined} />
       {open && (
         <ul class="pp" role="listbox" aria-label={`Paths for ${label}`}>
@@ -37,6 +37,8 @@ const OBJ_PATHS = (sample: unknown) => listPaths(sample, { max: 60 });
 
 export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; instanceId: string }; seedAction?: string }) {
   const store = useStore();
+  /** An action's app by name; the action id stays in the row's tooltip. */
+  const appNameOf = (appId: string) => store.decls.value.find((d) => d.appId === appId)?.appName ?? appId.split(".").pop() ?? appId;
   const [actions, setActions] = useState<ActionDef[] | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -144,7 +146,7 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
                 <div class="bd-ask-b">
                   <TextArea label="What should it show?" rows={3} value={desc} onInput={setDesc} placeholder="e.g. my pinned notes, newest first, with when they changed" />
                   <p class="muted">The Agent gets the list of read-only actions below and finishes by adding the widget to this dashboard (it asks you first, as it does for any change). Prefer to do it yourself? Use the steps here.</p>
-                  <div class="row-r"><Button kind="primary" icon="send" disabled={asking} onClick={sendAsk}>Ask the agent</Button></div>
+                  <div class="row-r"><Button icon="send" disabled={asking} onClick={sendAsk}>Ask the agent</Button></div>
                   {asked && <p role="status" class="bd-asked">{asked}</p>}
                 </div>
               )}
@@ -159,9 +161,9 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
               {actions === null && !loadErr && <li class="muted pad">Loading actions…</li>}
               {actions && shown.length === 0 && <li class="muted pad">No read-only action matches. Only actions that change nothing can feed a widget.</li>}
               {shown.map((a) => (
-                <li><button type="button" role="option" aria-selected={sel?.id === a.id} onClick={() => pick(a)}>
+                <li><button type="button" role="option" aria-selected={sel?.id === a.id} title={a.id} onClick={() => pick(a)}>
                   <AppIcon src={store.host.appIconUrl(a.appId)} size={14} />
-                  <span class="a-tx"><span class="a-t">{a.title}</span><span class="a-d mono">{a.id}</span></span>
+                  <span class="a-tx"><span class="a-t">{a.title}</span><span class="a-d">{appNameOf(a.appId)}</span></span>
                 </button></li>
               ))}
             </ul>
@@ -175,7 +177,7 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
               <div class="row-r"><Button icon="play" disabled={run === "running" || Object.keys(built.errors).length > 0} onClick={runIt}>{run === "running" ? "Running…" : sample === undefined ? "Run and see the output" : "Run again"}</Button></div>
               {runErr && <p class="bad-t" role="alert">{runErr}</p>}
               {sample !== undefined && (
-                <details class="raw" open><summary>Raw output</summary><pre class="mono" tabIndex={0}>{JSON.stringify(sample, null, 2).slice(0, 8000)}</pre></details>
+                <details class="raw"><summary>Raw output</summary><pre class="mono" tabIndex={0}>{JSON.stringify(sample, null, 2).slice(0, 8000)}</pre></details>
               )}
             </section>
           )}
@@ -188,8 +190,10 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
                 {template === "metric" && <>
                   <PathField label="Number" value={map.value} onChange={(v) => set("value", v)} paths={root} hint="A number, or a list (its length is shown)" />
                   <PathField label="Unit" value={map.unit} onChange={(v) => set("unit", v)} paths={root} placeholder="notes" />
-                  <PathField label="Caption" value={map.caption} onChange={(v) => set("caption", v)} paths={root} placeholder="pinned, or {{$.done}} done" />
-                  <PathField label="Change (optional)" value={map.delta} onChange={(v) => set("delta", v)} paths={root} />
+                  <Disclosure title="More fields" defaultOpen={!!(map.caption || map.delta)}>
+                    <PathField label="Caption" value={map.caption} onChange={(v) => set("caption", v)} paths={root} placeholder="pinned, or {{$.done}} done" />
+                    <PathField label="Change (optional)" value={map.delta} onChange={(v) => set("delta", v)} paths={root} />
+                  </Disclosure>
                 </>}
                 {template === "progress" && <>
                   <PathField label="Done" value={map.value} onChange={(v) => set("value", v)} paths={root} />
@@ -199,11 +203,14 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
                 {(template === "list" || template === "timeline") && <>
                   <PathField label="Items (a list)" value={map.items} onChange={(v) => set("items", v)} paths={arrays} hint="Which list in the output to show" />
                   <PathField label="Title" value={map.item?.title} onChange={(v) => setItem("title", v)} paths={arrFirst} hint="Relative to one item" />
-                  <PathField label="Subtitle" value={map.item?.subtitle} onChange={(v) => setItem("subtitle", v)} paths={arrFirst} />
-                  <PathField label="Time" value={map.item?.time} onChange={(v) => setItem("time", v)} paths={arrFirst} hint="A date or a Unix time" />
-                  <PathField label="Badge" value={map.item?.badge} onChange={(v) => setItem("badge", v)} paths={arrFirst} />
-                  <PathField label="Click opens app" value={map.item?.openApp} onChange={(v) => setItem("openApp", v)} paths={[]} placeholder={sel.appId} hint="An app id, or leave empty" />
-                  <PathField label="…and its view" value={map.item?.openView} onChange={(v) => setItem("openView", v)} paths={[]} placeholder="main" />
+                  {template === "timeline" && <PathField label="Time" value={map.item?.time} onChange={(v) => setItem("time", v)} paths={arrFirst} hint="A date or a Unix time" />}
+                  <Disclosure title="More fields" defaultOpen={!!(map.item?.subtitle || map.item?.badge || map.item?.openApp || map.item?.openView || (template === "list" && map.item?.time))}>
+                    <PathField label="Subtitle" value={map.item?.subtitle} onChange={(v) => setItem("subtitle", v)} paths={arrFirst} />
+                    {template === "list" && <PathField label="Time" value={map.item?.time} onChange={(v) => setItem("time", v)} paths={arrFirst} hint="A date or a Unix time" />}
+                    <PathField label="Badge" value={map.item?.badge} onChange={(v) => setItem("badge", v)} paths={arrFirst} />
+                    <PathField label="Opens app (optional)" value={map.item?.openApp} onChange={(v) => setItem("openApp", v)} paths={[]} placeholder={sel.appId} hint="Leave empty to stay on the dashboard" />
+                    <PathField label="…and its view" value={map.item?.openView} onChange={(v) => setItem("openView", v)} paths={[]} placeholder="main" />
+                  </Disclosure>
                 </>}
                 {template === "table" && <>
                   <PathField label="Rows (a list)" value={map.rows} onChange={(v) => set("rows", v)} paths={arrays} />
@@ -224,7 +231,9 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
                   <PathField label="Points (a list)" value={map.series?.path} onChange={(v) => setSeries("path", v)} paths={arrays} />
                   <PathField label="Horizontal (x)" value={map.series?.x} onChange={(v) => setSeries("x", v)} paths={arrFirst} hint="A label or a time" />
                   <PathField label="Vertical (y)" value={map.series?.y} onChange={(v) => setSeries("y", v)} paths={arrFirst} hint="A number" />
-                  <PathField label="Series name" value={map.series?.name} onChange={(v) => setSeries("name", v)} paths={root} placeholder="Notes" />
+                  <Disclosure title="More fields" defaultOpen={!!map.series?.name}>
+                    <PathField label="Series name" value={map.series?.name} onChange={(v) => setSeries("name", v)} paths={root} placeholder="Notes" />
+                  </Disclosure>
                 </>}
                 {template === "markdown" && <PathField label="Text" value={map.markdown} onChange={(v) => set("markdown", v)} paths={root} hint="Markdown is shown safely: no HTML" />}
               </div>

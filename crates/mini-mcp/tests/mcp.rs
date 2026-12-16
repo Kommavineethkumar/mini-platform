@@ -706,3 +706,123 @@ async fn compact_keeps_direct_tool_names_callable_and_the_list_stable() {
     let (_, names) = s.tool_names_if_changed(&agent(), None).await.unwrap();
     assert_eq!(names.unwrap().len(), 5);
 }
+
+// ---------------------------------------------------------------- cancelling a call
+
+/// `notes.stuck.v1` never answers, like a call held for a person who never decides. Its invoke future records
+/// being dropped, which is what lets the host withdraw the approval card it raised.
+#[derive(Default)]
+struct StuckGateway {
+    started: tokio::sync::Notify,
+    dropped: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+struct CountDrop(Arc<std::sync::atomic::AtomicUsize>);
+
+impl Drop for CountDrop {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl ActionGateway for StuckGateway {
+    fn list_actions(&self, _actor: Actor) -> BoxFuture<'static, MiniResult<Vec<ActionInfo>>> {
+        Box::pin(async { Ok(vec![info("notes.stuck.v1", "dev.mini.notes", "destructive", json!({"type": "object"}))]) })
+    }
+    fn invoke(&self, _actor: Actor, _request: InvokeRequest) -> BoxFuture<'static, MiniResult<InvokeResponse>> {
+        self.started.notify_one();
+        let guard = CountDrop(self.dropped.clone());
+        Box::pin(async move {
+            let _guard = guard;
+            std::future::pending().await
+        })
+    }
+    fn list_apps(&self, _actor: Actor) -> BoxFuture<'static, MiniResult<Value>> {
+        Box::pin(async { Ok(json!([])) })
+    }
+    fn activity(&self, _actor: Actor, _limit: usize) -> BoxFuture<'static, MiniResult<Vec<ActivityEvent>>> {
+        Box::pin(async { Ok(vec![]) })
+    }
+}
+
+fn stuck_call(id: Value) -> String {
+    json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": "notes__stuck__v1", "arguments": {}}}).to_string()
+}
+
+fn cancel(id: Value) -> String {
+    json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": id, "reason": "user stopped"}}).to_string()
+}
+
+#[tokio::test]
+async fn cancelled_call_ends_without_a_response_and_drops_the_invoke() {
+    let gw = Arc::new(StuckGateway::default());
+    let s = Arc::new(McpServer::new(gw.clone()));
+    let started = gw.started.notified();
+    let call = tokio::spawn({
+        let s = s.clone();
+        async move { s.handle_text(&agent(), Some("mcp_s1"), &stuck_call(json!(7))).await }
+    });
+    started.await;
+    assert_eq!(s.in_flight(), 1);
+
+    // Not this call: an unknown id, the same id as a string, another session, another agent.
+    let other = Actor::External { agent_id: "ag_2".into(), name: "Other".into() };
+    assert_eq!(s.handle_text(&agent(), Some("mcp_s1"), &cancel(json!(8))).await, None);
+    assert_eq!(s.handle_text(&agent(), Some("mcp_s1"), &cancel(json!("7"))).await, None);
+    assert_eq!(s.handle_text(&agent(), Some("mcp_s2"), &cancel(json!(7))).await, None);
+    assert_eq!(s.handle_text(&agent(), None, &cancel(json!(7))).await, None);
+    assert_eq!(s.handle_text(&other, Some("mcp_s1"), &cancel(json!(7))).await, None);
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    assert!(!call.is_finished(), "a cancel for someone else's call must not stop it");
+    assert_eq!(s.in_flight(), 1);
+    assert_eq!(gw.dropped.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    // The caller's own cancel stops it: no response, the invoke is dropped, nothing stays registered.
+    assert_eq!(s.handle_text(&agent(), Some("mcp_s1"), &cancel(json!(7))).await, None);
+    let out = tokio::time::timeout(std::time::Duration::from_secs(5), call).await.expect("the cancelled call ends").unwrap();
+    assert_eq!(out, None, "a cancelled request gets no response");
+    assert_eq!(s.in_flight(), 0);
+    assert_eq!(gw.dropped.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+    // Cancelling it again, or a finished call, is a no-op.
+    assert_eq!(s.handle_text(&agent(), Some("mcp_s1"), &cancel(json!(7))).await, None);
+    let (_, plain) = server();
+    let r = rpc(&plain, "ping", json!({})).await;
+    assert_eq!(r["result"], json!({}));
+    assert_eq!(plain.in_flight(), 0);
+}
+
+/// Over stdio each line is handled concurrently, so a cancel arriving while a call waits reaches it, and the next
+/// request on the same connection is still answered.
+#[tokio::test]
+async fn stdio_cancel_reaches_the_call_in_flight() {
+    let gw = Arc::new(StuckGateway::default());
+    let s = Arc::new(McpServer::new(gw.clone()));
+    let (mut w, server_in) = tokio::io::duplex(64 * 1024);
+    let (server_out, client_out) = tokio::io::duplex(64 * 1024);
+    let task = tokio::spawn(mini_mcp::serve_io(s.clone(), agent(), server_in, server_out, None));
+
+    let started = gw.started.notified();
+    w.write_all(format!("{}\n", stuck_call(json!(7))).as_bytes()).await.unwrap();
+    started.await;
+    assert_eq!(s.in_flight(), 1);
+    w.write_all(format!("{}\n", cancel(json!(7))).as_bytes()).await.unwrap();
+    w.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"ping\"}\n").await.unwrap();
+
+    // The only line back is the ping's answer: the cancelled call sends none.
+    let mut r = BufReader::new(client_out).lines();
+    let v: Value = serde_json::from_str(&r.next_line().await.unwrap().unwrap()).unwrap();
+    assert_eq!(v["id"], 8, "{v}");
+    for _ in 0..100 {
+        if gw.dropped.load(std::sync::atomic::Ordering::SeqCst) == 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(gw.dropped.load(std::sync::atomic::Ordering::SeqCst), 1, "the cancelled invoke is dropped");
+    assert_eq!(s.in_flight(), 0);
+
+    drop(w); // EOF ends the loop
+    tokio::time::timeout(std::time::Duration::from_secs(5), task).await.expect("the loop ends").unwrap().unwrap();
+    assert!(r.next_line().await.unwrap().is_none(), "no late response for the cancelled call");
+}

@@ -3,8 +3,8 @@ import { computed } from "@preact/signals";
 import type { ActionInfo } from "@mini/types";
 import { api, type ShellApp } from "../api/client";
 import type { ViewItem } from "./layout";
-import { appById, closeView, focused, openCore, paletteOpen, paletteSeed, tearOff, failToast, toast } from "./store";
-import { openLauncher } from "./launcher";
+import { appById, closeView, focused, paletteOpen, paletteSeed, tearOff, failToast, toast } from "./store";
+import { launcherOpen } from "./launcher";
 import { syncNativeAppMenu, type NativeAppMenuItem } from "./desktopBridge";
 import { notifyView } from "../frame/appCommand";
 
@@ -27,6 +27,7 @@ const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { id: "browser.newTab", label: "New Tab", shortcut: "t" },
   { id: "browser.newPrivateTab", label: "New Private Tab", shortcut: "Shift+n" },
   { id: "browser.reopenClosedTab", label: "Reopen Closed Tab", shortcut: "Shift+t" },
+  { id: "browser.pinTab", label: "Pin or Unpin Tab", shortcut: "Shift+p" },
   { separator: true },
   { id: "browser.focusAddress", label: "Open Location…", shortcut: "l" },
   { id: "browser.find", label: "Find in Page…", shortcut: "f" },
@@ -47,6 +48,7 @@ const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { separator: true },
   { id: "browser.inspect", label: "Developer Tools", shortcut: "Shift+i" },
   { id: "browser.inspectPick", label: "Inspect Element", shortcut: "Shift+c" },
+  { id: "browser.agentStorage", label: "Agent storage", shortcut: "Alt+k" },
 ];
 
 export function buildNativeAppMenu(
@@ -54,17 +56,9 @@ export function buildNativeAppMenu(
   app: ShellApp | undefined,
   actions: readonly ActionInfo[],
 ): { title: string; items: NativeAppMenuItem[] } {
-  if (!f || f.appId === "core" || !app) {
-    return {
-      title: "Mini",
-      items: [
-        { id: "shell.openPalette", label: "Command Palette…", shortcut: "k" },
-        { id: "shell.openLauncher", label: "All Apps…" },
-        { separator: true },
-        { id: "shell.openSettings", label: "Settings…", shortcut: "," },
-      ],
-    };
-  }
+  // With no app focused there is no app menu: an empty list hides it (macos.rs `update_app_menu`). Command Palette… and
+  // All Apps… already sit in File and Settings… in the Mini menu, so a second "Mini" menu would only repeat ⌘K and ⌘,.
+  if (!f || f.appId === "core" || !app) return { title: "Mini", items: [] };
   const items: NativeAppMenuItem[] = f.appId === "dev.mini.browser" ? [...BROWSER_MENU_ITEMS] : [];
   const viewItems = [
     { id: "view.detach", label: "Move to New Window" },
@@ -75,7 +69,8 @@ export function buildNativeAppMenu(
   const room = MAX_MENU_ITEMS - items.length - viewItems.length - separators;
   const appActions = actions.filter((a) => a.appId === f.appId).slice(0, Math.max(0, Math.min(MAX_APP_ACTIONS, room)));
   if (items.length && appActions.length) items.push({ separator: true });
-  for (const a of appActions) items.push({ id: `action:${a.id}`, label: a.title });
+  // An action that needs input opens the palette to ask for it, so its item ends in an ellipsis; the id stays bare.
+  for (const a of appActions) items.push({ id: `action:${a.id}`, label: requiresInput(a) ? `${a.title}…` : a.title });
   if (items.length) items.push({ separator: true });
   items.push(...viewItems);
   return { title: app.manifest.name || "App", items };
@@ -96,9 +91,6 @@ function requiresInput(a: ActionInfo): boolean {
 }
 
 export async function runNativeAppMenuCommand(commandId: string, actions: readonly ActionInfo[]) {
-  if (commandId === "shell.openPalette") { paletteOpen.value = true; return; }
-  if (commandId === "shell.openLauncher") { openLauncher(); return; }
-  if (commandId === "shell.openSettings") { openCore("settings"); return; }
   const f = focused.value;
   if (commandId === "view.detach") { if (f) tearOff([f.id]); return; }
   if (commandId === "view.reload") {
@@ -109,6 +101,8 @@ export async function runNativeAppMenuCommand(commandId: string, actions: readon
     return;
   }
   if (commandId === "view.close") { if (f) closeView(f.id); return; }
+  // ⇧⌘P is also the palette's Pin key: while the palette or launcher is open it belongs to them, as in the frame's own key handler.
+  if (commandId === "browser.pinTab" && (paletteOpen.value || launcherOpen.value)) return;
   if (commandId.startsWith("browser.")) {
     if (f?.appId === "dev.mini.browser") await notifyView(f.id, commandId);
     return;

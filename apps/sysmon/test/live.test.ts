@@ -1,7 +1,30 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from "vitest";
 import { explainError, Live } from "../src/live";
 import { fakeDeps, settle } from "./fixtures";
 import { snapshot } from "./fixtures";
+
+// The entry point's wiring needs a fake shell: listeners the test fires by hand, and the frame state they report.
+const shell = vi.hoisted(() => {
+  const listeners = new Map<string, Array<(v: unknown) => void>>();
+  const state = { visible: true, lifecycle: "active" };
+  const calls: string[] = [];
+  return { listeners, state, calls, fire: (e: string, v?: unknown) => { for (const cb of listeners.get(e) ?? []) cb(v); } };
+});
+vi.mock("@mini/kit", () => ({}));
+vi.mock("../src/styles.css", () => ({}));
+vi.mock("../src/pointParts", () => ({ watchPointParts: () => {} }));
+vi.mock("../src/ui/App", () => ({ App: () => null, modeFor: () => "diagnostics" }));
+vi.mock("@mini/sdk", () => ({
+  lifecycleState: () => shell.state.lifecycle,
+  mini: {
+    ready: () => Promise.resolve(),
+    cap: async (_c: string, op: string) => { shell.calls.push(op); return op === "history" ? { intervalMs: 2000, capacity: 150, samples: [] } : snapshot(); },
+    on: (e: string, cb: (v: unknown) => void) => { shell.listeners.set(e, [...(shell.listeners.get(e) ?? []), cb]); return () => {}; },
+    get visible() { return shell.state.visible; },
+    settings: { refresh: "2s" }, view: { id: "main", slot: "main", params: {} }, app: { version: "0" }, ui: {},
+  },
+}));
 
 const snaps = (n = 5) => Array.from({ length: n }, (_, i) => snapshot({ t: 1_700_000_000_000 + i * 2000 }));
 const rateLimited = (ms: number) => Object.assign(new Error("slow down"), { code: "conflict", detail: { reason: "rate_limited", retryAfterMs: ms } });
@@ -134,5 +157,31 @@ describe("explainError", () => {
     expect(explainError({ code: "unsupported_role" })).toMatch(/cannot report/);
     expect(explainError({ message: "boom" })).toBe("boom");
     expect(explainError(undefined)).toMatch(/will try again/);
+  });
+});
+
+describe("the entry point's visibility", () => {
+  it("stays quiet in a parked pane when the document says visible, and resumes only when the shell says so", async () => {
+    document.body.innerHTML = '<div id="app"></div>';
+    await import("../src/main");
+    await settle();
+    const snapshots = () => shell.calls.filter((c) => c === "snapshot").length;
+    expect(snapshots()).toBe(1);
+    shell.state.visible = false;
+    shell.fire("visibility", false);
+    // Minimise and restore: the document flips to visible but the shell parked the pane and sends nothing.
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle();
+    expect(snapshots()).toBe(1);
+    shell.state.visible = true;
+    shell.state.lifecycle = "hidden";
+    shell.fire("lifecycle", { state: "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle();
+    expect(snapshots()).toBe(1);
+    shell.state.lifecycle = "active";
+    shell.fire("lifecycle", { state: "active" });
+    await settle();
+    expect(snapshots()).toBe(2);
   });
 });

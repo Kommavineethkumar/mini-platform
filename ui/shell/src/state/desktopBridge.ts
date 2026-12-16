@@ -177,6 +177,40 @@ export function receiveSystemApps(raw: unknown): boolean {
   return true;
 }
 
+/** Longest name a toast line shows, so an odd name cannot fill the toast. */
+const TOAST_NAME_MAX = 60;
+
+/** A name from the desktop, trimmed and cut to fit a toast line; "" when there is none. */
+function toastName(raw: unknown): string {
+  // Count characters, not UTF-16 units, so the cut never splits an emoji in a name.
+  const given = Array.from(typeof raw === "string" ? raw.trim() : "");
+  return given.length > TOAST_NAME_MAX ? `${given.slice(0, TOAST_NAME_MAX - 1).join("")}…` : given.join("");
+}
+
+/**
+ * The desktop could not open an OS application picked in the palette: `{name}`. Says so in plain words through `say`
+ * (the shell's toast; passed in so this bridge does not depend on the store). Never shows a path.
+ */
+export function receiveSystemAppFailed(raw: unknown, say: (text: string) => void): boolean {
+  if (!isObj(raw)) return false;
+  const name = toastName(raw.name);
+  say(name ? `Mini could not open ${name}.` : "Mini could not open that app.");
+  return true;
+}
+
+/**
+ * A file an app saved from its frame finished downloading, or did not: `{state: "completed" | "failed", filename?}`.
+ * Says where it went, or that it was not saved, through `say`. Shows the file's name, never its path.
+ */
+export function receiveDownload(raw: unknown, say: (text: string) => void): boolean {
+  if (!isObj(raw)) return false;
+  const name = toastName(raw.filename);
+  if (raw.state === "completed") say(name ? `Saved ${name} to Downloads.` : "Saved to Downloads.");
+  else if (raw.state === "failed") say(name ? `Could not save ${name}.` : "Could not save the file.");
+  else return false;
+  return true;
+}
+
 export function receiveMenubarShown(raw: unknown): boolean {
   if (!isObj(raw)) return false;
   const shown = raw.shown !== false;
@@ -239,6 +273,9 @@ export const requestPaletteReady = () => postDesktop({ type: "palette.ready" });
 export const closeFloatingPalette = () => postDesktop({ type: "palette.close" });
 export const dispatchPalettePayload = (payload: Record<string, unknown>) =>
   postDesktop({ type: "palette.dispatch", payload });
+/** Whether a palette.dispatch carrying this payload stays under the host's 8 KB message cap (counted in bytes, with margin for the envelope); the host drops a bigger one. */
+export const paletteFits = (payload: Record<string, unknown>) =>
+  new TextEncoder().encode(JSON.stringify({ type: "palette.dispatch", payload })).length <= 7000;
 export const tileActiveWindow = (op: TileOp) => postDesktop({ type: "window.tile", op });
 export const launchSystemApp = (path: string) => postDesktop({ type: "system.launchApp", path });
 export const clearClipboardHistory = () => {
@@ -255,3 +292,24 @@ export const sendMenubarAction = (op: string, params?: Record<string, unknown>) 
   postDesktop({ type: "menubar.action", op, ...(params ? { params } : {}) });
 export const syncNativeAppMenu = (title: string, items: NativeAppMenuItem[]) =>
   postDesktop({ type: "menu.app", title, items });
+
+// ---------------------------------------------------------------- quit
+
+/**
+ * Mini is quitting (mini-desktop evaluates `window.__MINI_SHELL__.quitPrep()` before it hides and closes the windows):
+ * every running frame is told it is being discarded so it saves. The frame lifecycle is already loaded in a window that
+ * has frames, so the import resolves at once; a window without frames has nothing to tell.
+ */
+export function receiveQuitPrep(): boolean {
+  void import("./frames").then((m) => m.quitPrep(), () => {});
+  return true;
+}
+
+if (typeof window !== "undefined") {
+  const w = window as Window & { __MINI_SHELL__?: Record<string, unknown> };
+  const hook = () => { w.__MINI_SHELL__ = Object.assign(w.__MINI_SHELL__ ?? {}, { quitPrep: receiveQuitPrep }); };
+  hook();
+  // main.tsx replaces `__MINI_SHELL__` after the imports ran (as environments.ts notes): add ours again once it did.
+  queueMicrotask(hook);
+  setTimeout(hook, 0);
+}

@@ -12,6 +12,7 @@ import { agentInbox, denyRequest, dismissFinished, openAgent, requestedInboxTab,
 import { connectToTeam, inboxError, inboxItems, inboxLoading, inboxOpen, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, teammatesOnline, wireInbox } from "../state/inbox";
 import { contexts, reviewRequestId } from "../state/store";
 import { focusOrigin, returnFocus } from "./focusReturn";
+import { BAND_ICON } from "./PaneCount";
 import "./inbox.css";
 
 const STACK_MAX = 4;
@@ -32,14 +33,18 @@ export function PresenceStack() {
 /** How many inbox buttons are on screen; with none, FrameInbox shows the panel by itself. */
 const buttons = signal(0);
 
-export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = 15, stroke, children }: { class?: string; size?: number; /** A frame whose own icons draw heavier passes its stroke so the bell matches them. */ stroke?: number; children?: ComponentChildren }) {
+export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = BAND_ICON, stroke, quiet, children }: { class?: string; size?: number; /** A frame whose own icons draw heavier passes its stroke so the bell matches them. */ stroke?: number;
+  /** The top bar's calm form (SIMPLE_FIRST): with nothing unread the bell rests hidden until hover or focus, and the count is a
+   *  quiet number beside it, or a red dot when an agent asks for the person. Frames keep their own badge. */
+  quiet?: boolean; children?: ComponentChildren }) {
   const btn = useRef<HTMLButtonElement>(null);
   useEffect(() => { buttons.value += 1; return () => { buttons.value -= 1; }; }, []);
   const opener = useRef<HTMLElement | null>(null);
   const [at, setAt] = useState({ x: 0, y: 0, up: false });
   const open = inboxOpen.value;
   // The bell also counts what an agent is waiting on, so that need reaches the entry point and not only the open panel.
-  const unread = inboxUnread.value + needsCount(agentInbox.value);
+  const asks = needsCount(agentInbox.value);
+  const unread = inboxUnread.value + asks;
   const badge = badgeText(unread);
   const mark = useRef<HTMLSpanElement>(null);
   useBump(mark, badge); // a count that changes pops once (kit bump.ts)
@@ -59,11 +64,14 @@ export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = 15, stro
 
   return (
     <>
-      <button ref={btn} type="button" class={`${cls} tb-inbox`} aria-label={inboxLabel(unread)} aria-haspopup="dialog" aria-expanded={open} title="Inbox" onClick={() => (open ? close() : (inboxOpen.value = true))}>
+      <button ref={btn} type="button" class={`${cls} tb-inbox`} data-rest={quiet && unread === 0 && !open ? "hover" : undefined} aria-label={inboxLabel(unread)} aria-haspopup="dialog" aria-expanded={open} title="Inbox" onClick={() => (open ? close() : (inboxOpen.value = true))}>
         <Icon name="bell" size={size} {...(stroke ? { stroke } : {})} />
         {children}
-        {badge && <span ref={mark} class="tb-inbox-badge" aria-hidden="true">{badge}</span>}
+        {badge && !quiet && <span ref={mark} class="tb-inbox-badge" aria-hidden="true">{badge}</span>}
       </button>
+      {badge && quiet && (asks > 0
+        ? <span ref={mark} class="quiet-dot" data-tone="needs" aria-hidden="true" />
+        : <span ref={mark} class="quiet-n" aria-hidden="true">{badge}</span>)}
       {open && <Popover x={at.x} y={at.y} up={at.up} width={380} label="Inbox" modal onClose={close}><InboxPanel onClose={close} /></Popover>}
     </>
   );
@@ -252,5 +260,5 @@ function LoneInbox() {
 /** The one mount point in the top bar. */
 export function TopbarInbox() {
   useEffect(() => { wireInbox(); wireAgentAttention(); }, []);
-  return <span class="tb-inbox-wrap nodrag"><PresenceStack /><InboxButton /></span>;
+  return <span class="tb-inbox-wrap nodrag" data-rest-scope=""><PresenceStack /><InboxButton quiet /></span>;
 }

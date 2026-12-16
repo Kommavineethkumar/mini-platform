@@ -124,6 +124,35 @@ describe("a kept page", () => {
     } finally { read.mockRestore(); }
   });
 
+  it.each([false, true])("hands a successful focused Retry to the recovered summary unless focus moved (%s)", async (movesFocus) => {
+    const snapshot = L.snapshots();
+    const saved = await snapshot.read(URL1);
+    let recover!: (value: typeof saved) => void;
+    const held = new Promise<typeof saved>(resolve => { recover = resolve; });
+    const read = vi.spyOn(snapshot, "read").mockRejectedValueOnce(new Error("Fixture unavailable")).mockReturnValueOnce(held);
+    const forget = vi.spyOn(snapshot, "forgetPage");
+    const other = document.body.appendChild(document.createElement("button"));
+    try {
+      await show();
+      const retry = button("Retry kept text check");
+      if (!retry) throw new Error("Missing local retry");
+      retry.focus();
+      await act(() => { retry.click(); });
+      expect(document.activeElement).toBe(retry);
+      if (movesFocus) other.focus();
+      await act(async () => { recover(saved); await held; });
+      await settle();
+
+      const summary = root.querySelector<HTMLElement>(".la-page-t");
+      expect(summary?.textContent).toContain("Mini kept this page's text on this device");
+      expect(document.activeElement).toBe(movesFocus ? other : summary);
+      expect(summary?.tabIndex).toBe(-1);
+      expect(button("Retry kept text check")).toBeUndefined();
+      expect(read.mock.calls).toEqual([[URL1, undefined], [URL1, undefined]]);
+      expect(forget).not.toHaveBeenCalled();
+    } finally { recover(saved); read.mockRestore(); forget.mockRestore(); other.remove(); }
+  });
+
   it("focuses the safe Cancel choice when the focused page opener is replaced", async () => {
     const forget = vi.spyOn(L.snapshots(), "forgetPage");
     try {

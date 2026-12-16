@@ -7,6 +7,12 @@ export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"
 export type ImageType = (typeof IMAGE_TYPES)[number];
 /** For `<input type="file" accept>`. */
 export const IMAGE_ACCEPT = IMAGE_TYPES.join(",");
+/** A phone photo may be HEIC. It is never kept as one: it is turned into a JPEG on the way in, so `IMAGE_TYPES` stays as it is. */
+const HEIC_TYPES = ["image/heic", "image/heif"] as const;
+/** For the file picker: the stills plus HEIC (by type, and by extension for systems that give no type). */
+export const PICKER_ACCEPT = `${IMAGE_ACCEPT},image/heic,image/heif,.heic,.heif`;
+/** The most a HEIC photo may weigh before it is turned into a JPEG: a phone photo is often over 4 MB before it is shrunk. */
+export const MAX_HEIC_BYTES = 25 * 1024 * 1024;
 /** The most one image may weigh once it is ready to send (decoded bytes). */
 export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 /** Longer sides are scaled down to this. Models scale bigger images down themselves, so no detail they would see is lost. */
@@ -36,6 +42,13 @@ export function isImageType(t: unknown): t is ImageType {
 }
 
 export const normType = (t: string): string => (t.toLowerCase() === "image/jpg" ? "image/jpeg" : t.toLowerCase());
+
+/** A HEIC or HEIF photo, by its type or (when the system gives no type) by its name. */
+export function isHeic(f: { type?: string; name?: string } | null | undefined): boolean {
+  const t = (f?.type ?? "").toLowerCase();
+  if (t) return (HEIC_TYPES as readonly string[]).includes(t);
+  return /\.(heic|heif)$/i.test(f?.name ?? "");
+}
 
 /** Decoded size of a base64 payload. */
 export function base64Bytes(b64: string): number {
@@ -98,10 +111,10 @@ export function uniqueLabel(base: string, taken: readonly { kind: string; label:
 export function imageFiles(src: { files?: ArrayLike<File> | null; items?: ArrayLike<DataTransferItem> | null } | null | undefined): File[] {
   if (!src) return [];
   const out: File[] = [];
-  for (const f of Array.from(src.files ?? [])) if (f && isImageType(normType(f.type))) out.push(f);
+  for (const f of Array.from(src.files ?? [])) if (f && (isImageType(normType(f.type)) || isHeic(f))) out.push(f);
   if (!out.length) {
     for (const it of Array.from(src.items ?? [])) {
-      if (it?.kind !== "file" || !isImageType(normType(it.type))) continue;
+      if (it?.kind !== "file" || !(isImageType(normType(it.type)) || isHeic({ type: it.type }))) continue;
       const f = it.getAsFile();
       if (f) out.push(f);
     }
@@ -131,7 +144,9 @@ export function toBase64(bytes: Uint8Array): string {
 
 /** Plain-words reasons an image is not attached. */
 export const IMAGE_ERRORS = {
-  type: "Only PNG, JPEG, WebP and GIF images can be attached.",
+  type: "Only PNG, JPEG, HEIC, WebP and GIF images can be attached.",
+  heic: "This HEIC photo can't be opened on this computer. Save a copy as a JPEG or PNG, then try again.",
+  heicTooBig: "This photo is larger than 25 MB. Save a smaller copy, then try again.",
   tooBig: "This image is larger than 4 MB, even after making it smaller. Crop it or save it smaller, then try again.",
   gifTooBig: "GIFs over 4 MB can't be sent. Use a smaller GIF or a still screenshot.",
   unreadable: "This image could not be read.",

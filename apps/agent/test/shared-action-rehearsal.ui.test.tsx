@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { SharedActionRehearsal } from "../src/ui/SharedActionRehearsal";
 import type { SharedPlaybookSelection } from "../src/ui/controllerPlaybooks";
-import { fixtureRehearsal, type FixtureRehearsal, type FixturePending } from "../src/ui/playbookFixtureRehearsal";
+import { fixtureCheckId, fixtureRehearsal, type FixtureRehearsal, type FixturePending } from "../src/ui/playbookFixtureRehearsal";
 import { schemaHash, type PlaybookRevision } from "../src/core/playbooks";
 import { MemoryKv } from "../src/core/store";
 import { previewServiceFixtureAction } from "../src/core/shared-action-fixture";
@@ -174,6 +174,68 @@ it("keeps the exact rehearsal check when Keep comes before a stale confirmation"
     await act(() => render(null, root));
     root.remove();
   }
+});
+
+it.each(["still missing", "saved receipt"] as const)("retires the prior dismissal review when rechecking the same rehearsal (%s)", async outcome => {
+  let fail = () => {};
+  const held = new Promise<never>((_, reject) => { fail = () => reject(new Error("Fixture receipt unavailable")); });
+  const settled = held.catch(() => {});
+  const check = vi.fn<FixtureRehearsal["check"]>()
+    .mockResolvedValueOnce(undefined)
+    .mockReturnValueOnce(held)
+    .mockResolvedValueOnce(outcome === "still missing" ? undefined : { runId: "confirmed-fixture-run", value: "confirmed", revision: 1 });
+  const preview = vi.fn<FixtureRehearsal["preview"]>(), run = vi.fn<FixtureRehearsal["run"]>(), dismiss = vi.fn<FixtureRehearsal["dismiss"]>();
+  const api: FixtureRehearsal = { preview, run, check, dismiss, contract: policy.contract,
+    pending: async () => ({ v: 1, requestId: "fixture-request", binding: "a".repeat(64) }) };
+  const actions = { fixtureRehearsal: () => api };
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const click = async (label: string) => {
+    const target = button(label);
+    expect(target).toBeDefined();
+    await act(async () => { target?.click(); });
+  };
+  const staleReviewGone = () => {
+    expect(root.textContent).not.toContain("No result is recorded yet.");
+    expect(button("Confirm local dismissal")).toBeUndefined();
+    expect(button("Dismiss local check")).toBeUndefined();
+  };
+  try {
+    await act(() => render(<SharedActionRehearsal actions={actions} shared={shared} revision={revision} />, root));
+    await vi.waitFor(() => expect(button("Check rehearsal result")?.disabled).toBe(false));
+    await click("Check rehearsal result");
+    await click("Dismiss local check");
+    const old = button("Confirm local dismissal");
+    expect(old?.disabled).toBe(false);
+    await act(() => {
+      const status = button("Check rehearsal result");
+      status?.click();
+      status?.click();
+      old?.click();
+    });
+    expect(check).toHaveBeenCalledTimes(2);
+    staleReviewGone();
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("Checking the rehearsal result");
+    await act(async () => { fail(); await settled; });
+    expect(root.textContent).toContain("Fixture receipt unavailable");
+    staleReviewGone();
+    expect(button("Check rehearsal result")?.disabled).toBe(false);
+
+    await click("Check rehearsal result");
+    expect(button("Confirm local dismissal")).toBeUndefined();
+    if (outcome === "still missing") {
+      expect(root.textContent).toContain("No result is recorded yet.");
+      expect(button("Dismiss local check")?.disabled).toBe(false);
+    } else {
+      expect(root.textContent).toContain("rehearsal confirmed-fixture-run");
+      expect(button("Dismiss local check")).toBeUndefined();
+      expect(button("Check rehearsal result")).toBeUndefined();
+    }
+    expect(check.mock.calls).toEqual(Array.from({ length: 3 }, () => [fixtureCheckId("fixture-request")]));
+    expect(preview).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+    expect(dismiss).not.toHaveBeenCalled();
+  } finally { fail(); await act(() => render(null, root)); root.remove(); }
 });
 
 it("requires a read-only status retry when both the rehearsal reply and saved check are unavailable", async () => {

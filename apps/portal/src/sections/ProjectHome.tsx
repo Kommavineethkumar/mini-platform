@@ -94,17 +94,22 @@ function AcrossProjects({ account, org, project, projectName }: { account: strin
     };
   }, [account, org, project]);
   const retrying = useRef(false);
+  const [checking, setChecking] = useState(false);
   const retry = async () => {
     if (!current() || retrying.current || links.loading) return;
     retrying.current = true;
-    try { await links.reload(); } finally { retrying.current = false; }
+    setChecking(true);
+    try { await links.reload(); }
+    finally { retrying.current = false; if (current()) setChecking(false); }
   };
   const data = !links.error && current() ? links.data : undefined;
   const rows = useMemo(() => projectLinks(project, data?.data ?? []), [project, data]);
-  if (!rows.length && !data?.incomplete && !data?.bounded && !links.error) return null;
+  const checkingLinkedWork = current() && checking;
+  if (!rows.length && !data?.incomplete && !data?.bounded && !links.error && !checkingLinkedWork) return null;
   return <Section title="Across projects" sub={rows.length > LINK_LIMIT ? `${LINK_LIMIT} of ${rows.length}` : undefined}>
-    {(data?.incomplete || links.error) && <Note icon="warn">Some linked work could not be checked.{" "}
-      <Button size="sm" disabled={links.loading} onClick={() => void retry()}>Retry linked work</Button>
+    {(data?.incomplete || links.error || checkingLinkedWork) && <Note icon="warn">
+      {checkingLinkedWork ? <span role="status">Checking linked work…</span> : "Some linked work could not be checked."}{" "}
+      <Button size="sm" disabled={links.loading || checkingLinkedWork} onClick={() => void retry()}>Retry linked work</Button>
     </Note>}
     {data?.bounded && <p class="muted">This view checks at most the first {MAX_PORTFOLIOS_READ} portfolios.</p>}
     {rows.length > 0 && <ul class="portal-list" aria-label={`Work in other projects linked to ${projectName}`}>

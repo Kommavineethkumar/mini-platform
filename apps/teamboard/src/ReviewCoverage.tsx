@@ -288,6 +288,10 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
     try {
       const current = await readExact();
       if (!open.current || !current) return;
+      // An accepted offer cannot become an undecided or declined offer again.
+      if (offer?.status === "accepted" && (offer.offeredBy === meId || offer.offeredTo === meId) &&
+          (current.status === "offered" || current.status === "declined"))
+        throw new Error("A newer acceptance was already confirmed.");
       decisionGeneration.current++;
       setOffer(current);
       setCheckNeeded(false);
@@ -316,9 +320,9 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
       {note && <p class="muted" role="status">{note}</p>}
       {uncertainSend && <>
         <p>Check the review offer saved on this device without sending it again.</p>
-        <Button size="sm" disabled={busy} onClick={() => checkSend()}>Check sent offer</Button>
+        <Button size="sm" disabled={busy} onClick={() => checkSend()}>Check offer again</Button>
         {missingCheck && receiptStore &&
-          <Button size="sm" disabled={busy} onClick={() => checkSend(true)}>Dismiss local check</Button>}
+          <Button size="sm" disabled={busy} onClick={() => checkSend(true)}>Forget on this device</Button>}
       </>}
     </section>;
   }
@@ -338,14 +342,17 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
       {receiptProblem}
       {receiptStore === null && canOffer && <p>Mini cannot save review offer checks for this task here.</p>}
       {declined && <p role="status">{declined} declined this review offer.</p>}
+      {offer?.status === "expired" && offer.offeredBy === meId && <p role="status">This review offer expired.</p>}
+      {offer?.status === "withdrawn" && (offer.offeredBy === meId || (canOffer && candidates.length > 0)) &&
+        <p role="status">The review offer was withdrawn.</p>}
       {activeOffer ? <>
         <p role="status">{awaiting ? `Waiting for ${named?.name ?? "the teammate"} to accept this review.`
           : `${named?.name ?? "The teammate"} accepted coverage for this review.`}</p>
-        {(awaiting || checkNeeded) && <Button size="sm" disabled={busy} onClick={check}>Check review offer</Button>}
+        {(awaiting || checkNeeded || activeOffer.offeredBy === meId) &&
+          <Button size="sm" disabled={busy} onClick={check}>Check offer</Button>}
         {!checkNeeded && (activeOffer.offeredBy === meId || manage) &&
           <Button size="sm" disabled={busy || !writable} onClick={withdraw}>Withdraw offer</Button>}
       </> : canOffer && candidates.length > 0 && <>
-          {offer?.status === "withdrawn" && <p role="status">The review offer was withdrawn.</p>}
           <label>Cover this review
             <select class="inp" value={recipientId} disabled={busy || !canSend} onChange={e => {
               if (!open.current || pending.current) return;
@@ -371,13 +378,16 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
       : offer.status === "accepted" ? "You accepted this review. The task is still in Review."
       : offer.status === "declined" ? "You declined this review."
       : offer.status === "completed" ? "This review has been completed."
+      : offer.status === "withdrawn" ? "This review offer was withdrawn."
+      : offer.status === "expired" ? "This review offer expired."
       : "This offer is no longer active."}</p>
+    {offer.status === "accepted" && <Button size="sm" disabled={busy} onClick={check}>Check offer</Button>}
     {preview && !checkNeeded && offer.status === "offered" && <>
       {savedPreview}
       <p>Accepting assigns you this review. It does not mark the task done.</p>
     </>}
     {offer.status === "offered" && (checkNeeded
-      ? <Button size="sm" disabled={busy} onClick={check}>Check review offer</Button>
+      ? <Button size="sm" disabled={busy} onClick={check}>Check offer</Button>
       : <>
           {preview ? <Button size="sm" kind="primary" disabled={busy || !writable} onClick={() => decide("accept")}>Accept review</Button>
             : <Button size="sm" disabled={busy || !writable} onClick={reviewOffer}>Open review offer</Button>}

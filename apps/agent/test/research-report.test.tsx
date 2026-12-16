@@ -124,7 +124,7 @@ describe("the cited report under the answer", () => {
 
   it("keeps an oversized report selection in Agent until a shorter passage is chosen", async () => {
     const { c, mini, views } = await setup();
-    const long = "a".repeat(SAVE_SELECTION_MAX) + " tail";
+    const long = `${"a".repeat(SAVE_SELECTION_MAX)} tail`;
     const result = run({ segments: [{ type: "text", text: long }] });
     await act(() => render(<div data-item="report"><RunBody run={result} c={c} /></div>, root));
     const text = must(must(root.querySelector(".msg-agent p")).firstChild);
@@ -199,6 +199,55 @@ describe("the cited report under the answer", () => {
       expect(mini.ui.toast).toHaveBeenCalledTimes(when === "a newer copy" ? 1 : 0);
       expect(mini.ui.toastError).not.toHaveBeenCalled();
     } finally {
+      if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
+      else Reflect.deleteProperty(navigator, "clipboard");
+      if (commandDescriptor) Object.defineProperty(document, "execCommand", commandDescriptor);
+      else Reflect.deleteProperty(document, "execCommand");
+    }
+  });
+
+  it.each(["reply", "sources", "changed back", "unchanged"] as const)("binds the report clipboard fallback to the displayed payload (%s)", async update => {
+    const { c, mini } = await setup();
+    const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const commandDescriptor = Object.getOwnPropertyDescriptor(document, "execCommand");
+    let clipboard = "Previous clipboard";
+    let reject = () => {};
+    const held = new Promise<void>((_resolve, fail) => { reject = () => fail(new Error("Clipboard temporarily unavailable")); });
+    const settled = held.catch(() => {});
+    const writeText = vi.fn<(value: string) => Promise<void>>()
+      .mockReturnValueOnce(held).mockImplementation(async value => { clipboard = value; });
+    const fallback = vi.fn(() => {
+      clipboard = document.querySelector<HTMLTextAreaElement>("textarea[readonly]")?.value ?? clipboard;
+      return true;
+    });
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    Object.defineProperty(document, "execCommand", { value: fallback, configurable: true });
+    const old = run({ id: "same", sources: [{ url: "https://old.example/summary", title: "Old source" }] });
+    const next = { ...old, sources: update === "sources"
+      ? [{ url: "https://new.example/summary", title: "Current source" }]
+      : old.sources.map(source => ({ ...source })) };
+    const first = "Original answer.";
+    const changed = update === "reply" || update === "changed back" ? "Replacement answer." : first;
+    const button = () => must([...root.querySelectorAll<HTMLButtonElement>(".research-report button")].find(b => b.textContent === "Copy report"));
+    try {
+      await act(() => render(<ResearchReport run={old} reply={first} c={c} />, root));
+      const original = button();
+      await act(() => original.click());
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(reportText(first, citedSources(old.sources)));
+      await act(() => render(<ResearchReport run={next} reply={changed} c={c} />, root));
+      if (update === "changed back") await act(() => render(<ResearchReport run={old} reply={first} c={c} />, root));
+      expect(button()).toBe(original); // same report view; no unmount escape
+      await act(async () => { reject(); await settled; });
+      const unchanged = update === "unchanged";
+      expect(fallback).toHaveBeenCalledTimes(unchanged ? 1 : 0);
+      expect(mini.ui.toast).toHaveBeenCalledTimes(unchanged ? 1 : 0);
+      expect(mini.ui.toastError).not.toHaveBeenCalled();
+      expect(clipboard).toBe(unchanged ? reportText(first, citedSources(old.sources)) : "Previous clipboard");
+      await act(async () => button().click());
+      expect(clipboard).toBe(reportText(update === "changed back" ? first : changed, citedSources(next.sources)));
+      await vi.waitFor(() => expect(mini.ui.toast).toHaveBeenCalledTimes(unchanged ? 2 : 1));
+    } finally {
+      reject();
       if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
       else Reflect.deleteProperty(navigator, "clipboard");
       if (commandDescriptor) Object.defineProperty(document, "execCommand", commandDescriptor);

@@ -1,7 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, Icon, IconButton, useAutoChunk } from "@mini/kit";
-import { canOpenInReader, inProgress, statusLine, type Download } from "../core/downloads";
-import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, reviewedDownload } from "../live";
+import { canOpenInReader, canRetry, inProgress, statusLine, type Download } from "../core/downloads";
+import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, retryDownload, retryingDownloads, retryPendingInView, reviewedDownload } from "../live";
+import { control, pages } from "../pages";
+import { pageLeftBy } from "../lookAgainPageSignIn";
+import { blockFor } from "../orgPolicy";
+import { tabs } from "../state";
 import { copyAndToast } from "../tabActions";
 import { Popup } from "./common";
 import { downloadsLandOn, openShelf } from "../landing";
@@ -15,6 +19,8 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   const finished = list.filter(d => d.state !== "started");
   const cancelling = cancellingDownloads.value;
   const opening = openingDownloads.value;
+  const retrying = retryingDownloads.value;
+  const retryingViews = new Set(retrying.values());
   const live = useRef(true);
   const reading = useRef(false);
   const cancelFocus = useRef<{ id: string; row: Element; trigger: HTMLButtonElement }>();
@@ -43,7 +49,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
       restore.row.focus({ preventScroll: true });
     }
   }, [list]);
-  const heading = useRef<HTMLSpanElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const dismissFocus = useRef<{ trigger: HTMLButtonElement; neighbours: HTMLElement[]; awaitsCancel?: boolean }>();
   useLayoutEffect(() => {
     const restore = dismissFocus.current;
@@ -55,9 +61,30 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     (restore.neighbours.find(row => row.isConnected) ?? heading.current)?.focus();
   }, [list]);
   const [history, setHistory] = useState<"loading" | "ready" | "unavailable">("loading");
-  const readHistory = async () => {
+  const historyError = useRef<HTMLDivElement>(null);
+  const retryFocus = useRef<{ from: HTMLElement; atHeading?: boolean }>();
+  const retryButton = () => historyError.current?.querySelector("button");
+  useLayoutEffect(() => {
+    const handoff = retryFocus.current;
+    if (!handoff || !live.current) return;
+    const active = document.activeElement;
+    if (handoff.atHeading ? active !== heading.current : active !== handoff.from && active !== document.body) {
+      retryFocus.current = undefined;
+      return;
+    }
+    if (history === "loading") {
+      // Retry's button disappears, but the closeable popup and its heading are still here.
+      heading.current?.focus({ preventScroll: true });
+      handoff.atHeading = true;
+      return;
+    }
+    retryFocus.current = undefined;
+    (history === "unavailable" ? retryButton() : heading.current)?.focus({ preventScroll: true });
+  }, [history]);
+  const readHistory = async (from?: HTMLElement | null) => {
     if (!live.current || reading.current) return;
     reading.current = true;
+    retryFocus.current = from && document.activeElement === from ? { from } : undefined;
     setHistory("loading");
     const ok = await loadDownloads();
     reading.current = false;
@@ -107,6 +134,35 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
       }
     });
   };
+  const retryFrom = (d: Download, event: MouseEvent) => {
+    if (!live.current) return;
+    const tabId = d.tabId;
+    const tab = tabs.peek().tabs.find(t => t.id === tabId);
+    const page = tabId ? pages.peek()[tabId] : undefined;
+    if (page?.wvId && retryPendingInView(page.wvId)) return;
+    const trigger = event.currentTarget;
+    let restore: typeof dismissFocus.current;
+    if (trigger instanceof HTMLButtonElement && trigger === document.activeElement) {
+      const row = trigger.closest(".dl-row");
+      const neighbours = [row?.nextElementSibling, row?.previousElementSibling]
+        .filter((el): el is HTMLElement => el instanceof HTMLElement && el.matches(".dl-row"));
+      // `awaitsCancel` is reused: the layout effect then waits while this row is still here, as the new download's row arrives beside it.
+      restore = dismissFocus.current = { trigger, neighbours, awaitsCancel: true };
+    }
+    // The Browser sends the page on, not the page itself: said right before the engine is told, as pages.ts does for its own moves.
+    void retryDownload(d, tab, page, tabId ? () => pageLeftBy(tabId, "browser") : undefined).then(result => {
+      if (result !== "started" && restore && dismissFocus.current === restore) dismissFocus.current = undefined;
+      // A refused retry can leave a stale loading flag. Never stop a different visit in the reused webview.
+      if (result !== "refused" || !tabId || !tab || !page?.wvId) return;
+      const currentTab = tabs.peek().tabs.find(t => t.id === tabId);
+      const currentPage = pages.peek()[tabId];
+      if (currentTab?.url === tab.url && currentTab.openedAt === tab.openedAt && currentTab.profile === tab.profile &&
+          currentTab.private === tab.private && currentTab.agent === tab.agent && currentPage?.wvId === page.wvId &&
+          currentPage.loading && currentPage.loadStart === page.loadStart && currentPage.loadCompletion === page.loadCompletion) {
+        void control(tabId, "stop").catch(() => {});
+      }
+    });
+  };
   const clearFrom = (event: MouseEvent) => {
     if (!live.current) return;
     const trigger = event.currentTarget;
@@ -122,22 +178,26 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   return (
     <Popup label="Downloads" x={x} y={y} width={340} onClose={close}>
       <div class="dl-head">
-        <span ref={heading} tabIndex={-1} role="heading" aria-level={2} style={{ fontWeight: 650, flex: 1 }}>Downloads</span>
+        <h2 ref={heading} tabIndex={-1}
+          onBlur={() => { if (retryFocus.current?.atHeading) retryFocus.current = undefined; }}>Downloads</h2>
         {downloadsLandOn.value && <Button size="sm" kind="ghost" icon="box" onClick={() => actOnList(() => { close(); void openShelf(); })}>Shelf</Button>}
         {finished.length > 0 && <Button size="sm" kind="ghost" onClick={clearFrom}>Clear</Button>}
       </div>
       {history === "loading" && <EmptyPanel size={list.length ? "inline" : "compact"} kind="loading"
         title={list.length ? "Loading saved downloads…" : "Loading downloads…"} />}
-      {history === "unavailable" && <EmptyPanel size="compact" kind="error" title="Saved downloads couldn’t be loaded"
-        action={{ label: "Retry downloads", icon: "refresh", onClick: () => void readHistory() }} />}
+      {history === "unavailable" && <div ref={historyError}>
+        <EmptyPanel size="compact" kind="error" title="Saved downloads couldn’t be loaded"
+          action={{ label: "Retry downloads", icon: "refresh", onClick: () => void readHistory(retryButton()) }} />
+      </div>}
       {history === "ready" && list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}
       {visible.map((d) => {
         // Labs, Ask from where it asked, round sixty (core/askDownload.ts): where this download came from, while the row is listed.
         const percent = d.totalBytes && d.totalBytes > 0 && d.receivedBytes !== undefined && Number.isFinite(d.receivedBytes)
           ? Math.max(0, Math.min(100, Math.floor(100 * d.receivedBytes / d.totalBytes))) : undefined;
         const origin = d.private ? undefined : downloadOriginOf(d.id);
+        const retryable = d.state === "failed" && canRetry(d, tabs.value.tabs.find(t => t.id === d.tabId), d.tabId ? pages.value[d.tabId] : undefined) && !blockFor(d.url);
         return (
-        <div class="dl-row" key={d.id} tabIndex={-1} role="group" aria-label={d.name}
+        <fieldset class="dl-row" key={d.id} tabIndex={-1} aria-label={d.name}
           onFocusCapture={(e) => {
             const trigger = e.target;
             if (d.state === "started" && trigger instanceof HTMLButtonElement && trigger.classList.contains("dl-cancel")) {
@@ -155,18 +215,22 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
             <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{statusLine(d, now)}{d.private ? " · Private" : ""}</div>
             {origin && <div class="dl-sub dl-from" data-download-from="">{downloadOriginLine(origin)}</div>}
             {canOpenInReader(d) && <Button size="sm" kind="ghost" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
+            {retryable && <Button size="sm" kind="ghost" disabled={retrying.has(d.id) || (!!d.wvId && retryingViews.has(d.wvId))} onClick={(e) => retryFrom(d, e)}>{retrying.has(d.id) ? "Trying again…" : "Try again"}</Button>}
             {d.state === "started" && <div class="dl-bar" role="progressbar" aria-label={d.name} aria-valuenow={percent}>
               <span style={percent === undefined ? undefined : { width: `${percent}%` }} />
             </div>}
           </div>
+          {d.state === "started" && <Button size="sm" kind="ghost" class="dl-cancel" disabled={cancelling.includes(d.id)} onClick={(e) => cancelFrom(d.id, e)}>{cancelling.includes(d.id) ? "Cancelling…" : "Cancel"}</Button>}
+          {/* Copy and Remove rest hidden and show on hover or keyboard focus (styles.css .row-acts). */}
+          <span class="row-acts">
           {d.path && d.state === "completed" && <IconButton icon="copy" label={`Copy the location of ${d.name}`} size={14} onClick={() => {
             if (!live.current) return;
             const path = reviewedDownload(d)?.path;
             if (path) void copyAndToast(path, "Location copied", "Couldn't copy the location", () => live.current && reviewedDownload(d)?.path === path);
           }} />}
-          {d.state === "started" && <Button size="sm" kind="ghost" class="dl-cancel" disabled={cancelling.includes(d.id)} onClick={(e) => cancelFrom(d.id, e)}>{cancelling.includes(d.id) ? "Cancelling…" : "Cancel"}</Button>}
           <IconButton icon="x" disabled={cancelling.includes(d.id)} label={`${d.state === "started" ? "Cancel and remove" : "Remove"} ${d.name} from the list`} size={13} onClick={(e) => removeFrom(d, e)} />
-        </div>
+          </span>
+        </fieldset>
         );
       })}
       {chunk.hasMore && <div ref={chunk.sentinelRef} aria-hidden="true" data-auto-chunk-sentinel="" style={{ height: 1, width: "100%", pointerEvents: "none" }} />}

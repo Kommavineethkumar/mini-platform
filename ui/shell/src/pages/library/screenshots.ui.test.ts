@@ -4,6 +4,8 @@ import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { Screenshots } from "./Screenshots";
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
+
 it("closes a removed screenshot after the listing refreshes without reopening it", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const shots = [
@@ -55,7 +57,7 @@ it("keeps Library thumbnails as named buttons inside the screenshot list", async
     expect(buttons.map(button => button.getAttribute("aria-label"))).toEqual(["Enlarge: List view", "Enlarge: Editor view"]);
     expect(buttons.map(button => button.tabIndex)).toEqual([0, 0]);
 
-    const editor = buttons[1]!;
+    const editor = must(buttons[1]);
     editor.focus();
     await act(() => editor.click());
     const dialog = root.querySelector('[role="dialog"]');
@@ -84,11 +86,11 @@ it.each([false, true])("explains that the current screenshot could not load with
   });
   try {
     await act(() => render(h(Screenshots, { shots: more ? [first, second] : [first] }), root));
-    const opener = root.querySelector<HTMLButtonElement>('[aria-label="Enlarge: List view"]')!;
+    const opener = must(root.querySelector<HTMLButtonElement>('[aria-label="Enlarge: List view"]'));
     opener.focus();
     await act(() => opener.click());
-    const dialog = root.querySelector('[role="dialog"]')!;
-    const close = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
+    const dialog = must(root.querySelector('[role="dialog"]'));
+    const close = must(dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]'));
     const broken = image();
     if (!broken) throw new Error("The selected screenshot never opened");
     expect(broken.getAttribute("src")).toBe(first.url);

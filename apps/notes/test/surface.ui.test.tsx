@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// One surface in Notes (labs `surface`): with the lab off Notes shows nothing new; on, "Put on a canvas" asks the shell to place
-// this note on a canvas as the same object; a linked note says where else it lives, opens it there, follows the canvas's edits,
+// One surface in Notes (labs `surface`): with the lab off Notes shows nothing new; on, "Put on a canvas" (More → "Also on…")
+// asks the shell to place this note on a canvas as the same object; a linked note says where else it lives, opens it there, follows the canvas's edits,
 // sends its own back once saved, can become a separate copy, and Delete says the sticky stays.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
@@ -45,6 +45,17 @@ const state = async (s: SurfaceState) => { await act(async () => { await need(ha
 const button = (re: RegExp) => [...host.querySelectorAll("button")].find((b) => re.test(b.textContent ?? "") || re.test(b.getAttribute("aria-label") ?? ""));
 const sent = (type: string) => posted.filter((p) => p.type === type).map((p) => p.payload);
 const textarea = () => host.querySelector('textarea[aria-label="Note text"]') as HTMLTextAreaElement;
+/** The note toolbar's More menu, and the "Also on" menu its "Also on…" row opens (both portalled: looked up in `document`). */
+const more = () => host.querySelector<HTMLButtonElement>('.editor .bar [aria-label="More"]');
+const menuRows = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(`[role="menu"][aria-label="${label}"] [role="menuitem"]`)];
+const rowName = (b: Element) => b.querySelector(".t")?.firstChild?.textContent;
+const openMore = async () => { await act(async () => { need(more(), "More").click(); }); await tick(); };
+const moreRow = (name: string) => menuRows("More").find((b) => rowName(b) === name);
+const openAlsoOn = async () => { await openMore(); await act(async () => { need(moreRow("Also on…"), "Also on…").click(); }); await tick(); };
+/** A row of the "Also on" menu, opening it from More first if it is not open. */
+const alsoOn = async (name: string) => { if (!menuRows("Also on").length) await openAlsoOn(); return menuRows("Also on").find((b) => rowName(b) === name); };
+const closeMenus = async () => { await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); await tick(); };
+const deleteNote = async () => { await openMore(); await act(async () => { need(moreRow("Delete note"), "Delete note").click(); }); };
 
 /** The open note as the shell sees it on a canvas: object rev `rev`, Notes' place last saw `seenRev`. */
 const linked = (text: string, rev = 1, seenRev = rev): SurfaceState => ({
@@ -73,7 +84,7 @@ describe("One surface in Notes", () => {
 
   it("'Put on a canvas' asks the shell to place this note, the same note, on a canvas", async () => {
     await state({ on: true, objects: [] });
-    await act(async () => { need(button(/Put on a canvas/), "Put on a canvas").click(); });
+    { const put = need(await alsoOn("Put on a canvas"), "Put on a canvas"); await act(async () => { put.click(); }); }
     await tick();
     expect(sent("surface.put")).toEqual([{ place: { scope: "local:ws_1", item: "n_1", where: "Notes", params: { noteId: "n_1" } }, text: PLAN.text, to: "dev.mini.canvas" }]);
   });
@@ -87,7 +98,7 @@ describe("One surface in Notes", () => {
       textarea().value = edited;
       textarea().dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(() => { need(button(/Put on a canvas/), "Put on a canvas").click(); });
+    { const put = need(await alsoOn("Put on a canvas"), "Put on a canvas"); await act(() => { put.click(); }); }
     expect(apiMocks.update).toHaveBeenCalledWith(PLAN.id, { text: edited }, "local:ws_1");
     await state({ on: false, objects: [] });
     if (reenabled) await state({ on: true, objects: [] });
@@ -96,7 +107,7 @@ describe("One surface in Notes", () => {
     expect(sent("surface.put")).toEqual([]);
     expect(textarea().value).toBe(edited);
     await state({ on: true, objects: [] });
-    await act(async () => { need(button(/Put on a canvas/), "Put on a canvas").click(); });
+    { const put = need(await alsoOn("Put on a canvas"), "Put on a canvas"); await act(async () => { put.click(); }); }
     await tick();
     expect(sent("surface.put")).toEqual([{ place: { scope: "local:ws_1", item: PLAN.id, where: "Notes", params: { noteId: PLAN.id } }, text: edited, to: "dev.mini.canvas" }]);
   });
@@ -114,14 +125,14 @@ describe("One surface in Notes", () => {
       textarea().value = edited;
       textarea().dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(() => { need(button(/Put on a canvas/), "Put on a canvas").click(); });
+    { const put = need(await alsoOn("Put on a canvas"), "Put on a canvas"); await act(() => { put.click(); }); }
     expect(apiMocks.update).toHaveBeenCalledWith(PLAN.id, { text: edited }, "local:ws_1");
     const other = [...host.querySelectorAll<HTMLButtonElement>("button.item")].find(row => row.textContent?.includes(next.title));
     await act(() => need(other, "second note").click());
     await act(async () => { finish({ ...PLAN, text: edited }); });
     await vi.waitFor(() => expect(textarea().value).toBe(next.text));
     expect(sent("surface.put")).toEqual([]);
-    await act(async () => { need(button(/Put on a canvas/), "Put on a canvas").click(); });
+    { const put = need(await alsoOn("Put on a canvas"), "Put on a canvas"); await act(async () => { put.click(); }); }
     await tick();
     expect(sent("surface.put")).toEqual([{ place: { scope: "local:ws_1", item: next.id, where: "Notes", params: { noteId: next.id } }, text: next.text, to: "dev.mini.canvas" }]);
   });
@@ -131,7 +142,7 @@ describe("One surface in Notes", () => {
     expect(host.querySelector(".surface-also")?.textContent).toBe("Also on: Launch canvas");
     await act(async () => { need(button(/Open on Launch canvas/), "Open on Launch canvas").click(); });
     expect(sent("surface.open")).toEqual([{ id: "obj_abcd1", app: "dev.mini.canvas" }]);
-    expect(button(/Put on a canvas/)).toBeUndefined();
+    expect(await alsoOn("Put on a canvas")).toBeUndefined();
   });
 
   it("follows an edit made on the canvas, through the same save as typing, and says it has seen it", async () => {
@@ -167,7 +178,11 @@ describe("One surface in Notes", () => {
 
   it("'Make a separate copy' breaks the link and leaves both texts as they are", async () => {
     await state(linked(PLAN.text));
-    await act(async () => { need(button(/Make a separate copy/), "Make a separate copy").click(); });
+    expect(button(/Make a separate copy/)).toBeUndefined();
+    await alsoOn("Make a separate copy");
+    const rows = [...document.querySelectorAll('[role="menu"][aria-label="Also on"] [role="menuitem"], [role="menu"][aria-label="Also on"] [role="separator"]')];
+    expect(rows.map((r) => r.getAttribute("role") === "separator" ? "-" : rowName(r))).toEqual(["Open on Launch canvas", "Put on a board", "-", "Make a separate copy"]);
+    { const copy = need(await alsoOn("Make a separate copy"), "Make a separate copy"); await act(async () => { copy.click(); }); }
     await tick();
     expect(sent("surface.unlink")).toEqual([{ id: "obj_abcd1", why: "copy" }]);
     expect(apiMocks.update).not.toHaveBeenCalled();
@@ -177,7 +192,7 @@ describe("One surface in Notes", () => {
 
   it("Delete says the sticky stays, deletes only this note, and lets the canvas go its own way", async () => {
     await state(linked(PLAN.text));
-    await act(async () => { need(button(/^Delete note$/), "Delete note").click(); });
+    await deleteNote();
     expect(host.querySelector(".surface-delete")?.textContent).toBe("It stays on Launch canvas, which no longer follows this note.");
     await act(async () => { need([...host.querySelectorAll("button")].find((b) => b.textContent === "Delete"), "Delete").click(); });
     await tick();
@@ -206,40 +221,48 @@ describe("One surface in Notes", () => {
 
   it("'Put on a board' asks the shell to place this note, the same note, on the Team board", async () => {
     await state({ on: true, objects: [] });
-    expect(button(/Put on a canvas/)).toBeDefined();
-    await act(async () => { need(button(/Put on a board/), "Put on a board").click(); });
+    // a note that lives nowhere else shows no strip: the places are in More → "Also on…"
+    expect(host.querySelector(".surface-strip")).toBeNull();
+    expect(button(/Put on a canvas/)).toBeUndefined();
+    expect(await alsoOn("Put on a canvas")).toBeDefined();
+    { const put = need(await alsoOn("Put on a board"), "Put on a board"); await act(async () => { put.click(); }); }
     await tick();
     expect(sent("surface.put")).toEqual([{ place: { scope: "local:ws_1", item: "n_1", where: "Notes", params: { noteId: "n_1" } }, text: PLAN.text, to: "dev.mini.teamboard" }]);
   });
 
   it("a note on a canvas can also go on a board; on both, it says so, opens either, and offers neither again", async () => {
     await state(linked(PLAN.text));
-    expect(button(/Put on a board/)).toBeDefined();
+    expect(await alsoOn("Put on a board")).toBeDefined();
+    await closeMenus();
     const both: SurfaceState = { on: true, objects: [{ ...need(linked(PLAN.text).objects[0], "object"), elsewhere: [
       { app: "dev.mini.canvas", appName: "Canvas", where: "Launch canvas" }, { app: "dev.mini.teamboard", appName: "Team board", where: "Personal board" },
     ] }] };
     await state(both);
     expect(host.querySelector(".surface-also")?.textContent).toBe("Also on: Launch canvas, Personal board");
-    expect(button(/Put on a board/)).toBeUndefined();
-    expect(button(/Put on a canvas/)).toBeUndefined();
+    expect(await alsoOn("Put on a board")).toBeUndefined();
+    expect(await alsoOn("Put on a canvas")).toBeUndefined();
+    await closeMenus();
     await act(async () => { need(button(/Open on Personal board/), "Open on Personal board").click(); });
     expect(sent("surface.open")).toEqual([{ id: "obj_abcd1", app: "dev.mini.teamboard" }]);
-    await act(async () => { need(button(/^Delete note$/), "Delete note").click(); });
+    await deleteNote();
     expect(host.querySelector(".surface-delete")?.textContent).toBe("It stays on Launch canvas and Personal board, which no longer follow this note.");
   });
 
   it("while it is on its way somewhere, no second 'Put on' is offered", async () => {
     await state({ on: true, objects: [{ id: "obj_abcd1", text: PLAN.text, rev: 1, here: [{ scope: "local:ws_1", item: "n_1", rev: 1 }], elsewhere: [], pending: { app: "dev.mini.teamboard", appName: "Team board" } }] });
     expect(host.querySelector(".surface-also")?.textContent).toBe("On its way to Team board…");
-    expect(button(/Put on a board/)).toBeUndefined();
-    expect(button(/Put on a canvas/)).toBeUndefined();
+    expect(menuRows("Also on").length).toBe(0);
+    await openAlsoOn();
+    expect(menuRows("Also on").filter((b) => rowName(b)?.startsWith("Put on")).map((b) => b.disabled)).toEqual([true, true]);
   });
 
   it("'Also on…' offers the places the shell offers, a canvas and your board, and picking one puts this same note there", async () => {
     await state({ on: false, objects: [] });
-    expect(button(/^Also on…$/)).toBeUndefined();
+    await openMore();
+    expect(moreRow("Also on…")).toBeUndefined();
+    await closeMenus();
     await state({ on: true, objects: [] });
-    await act(async () => { need(button(/^Also on…$/), "Also on…").click(); });
+    await openAlsoOn();
     const items = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
     expect(items().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Put on a canvas", "Put on a board"]);
     await act(async () => { need(items().find((b) => b.textContent?.startsWith("Put on a board")), "Put on a board").click(); });
@@ -250,9 +273,9 @@ describe("One surface in Notes", () => {
 
   it("'Also on…' on a note already on a canvas opens it there and offers only the board", async () => {
     await state(linked(PLAN.text));
-    await act(async () => { need(button(/^Also on…$/), "Also on…").click(); });
+    await openAlsoOn();
     const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
-    expect(items.map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Open on Launch canvas", "Put on a board"]);
+    expect(items.map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Open on Launch canvas", "Put on a board", "Make a separate copy"]);
     await act(async () => { need(items[0], "Open on Launch canvas").click(); });
     expect(sent("surface.open")).toEqual([{ id: "obj_abcd1", app: "dev.mini.canvas" }]);
   });
@@ -272,7 +295,7 @@ describe("One surface in Notes", () => {
   it("a note whose only other place was deleted there (held for its Undo) shows nothing linked and offers both places again", async () => {
     await state({ on: true, objects: [{ id: "obj_abcd1", text: PLAN.text, rev: 1, here: [{ scope: "local:ws_1", item: "n_1", rev: 1 }], elsewhere: [] }] });
     expect(host.querySelector('[aria-label="Where else this note lives"]')).toBeNull();
-    expect(button(/Put on a canvas/)).toBeDefined();
-    expect(button(/Put on a board/)).toBeDefined();
+    expect(await alsoOn("Put on a canvas")).toBeDefined();
+    expect(await alsoOn("Put on a board")).toBeDefined();
   });
 });

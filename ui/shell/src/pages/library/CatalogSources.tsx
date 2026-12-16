@@ -1,6 +1,6 @@
 // LIB-27: while a catalogue source is offline, Library › Apps lists each source and where it stands: built-in apps still list and
 // install, a portal shows what was saved on this device and when, with Try again. Nothing shows while every source answered.
-// LIB-05: the ⋯ menu's Catalog sources opens the same list as a dialog, every source shown whether or not one is offline.
+// LIB-05: the ⋯ menu's Catalogue sources opens the same list as a dialog, every source shown whether or not one is offline.
 import { Button, Dialog, Pill } from "@mini/kit";
 import type { SourceRow } from "./savedCatalog";
 
@@ -32,10 +32,10 @@ export function CatalogSources({ rows, busy, onRetry }: { rows: readonly SourceR
   );
 }
 
-/** Every place the catalogue comes from and where it stands (the ⋯ menu's Catalog sources). Portals are added in Settings › Accounts. */
+/** Every place the catalogue comes from and where it stands (the ⋯ menu's Catalogue sources). Portals are added in Settings › Accounts. */
 export function CatalogSourcesDialog({ rows, busy, onRetry, onClose, goAccounts }: { rows: readonly SourceRow[]; busy?: boolean; onRetry: () => void; onClose: () => void; goAccounts: () => void }) {
   return (
-    <Dialog title="Catalog sources" sub="Where the apps in the Library come from." width={520} onClose={onClose}
+    <Dialog title="Catalogue sources" sub="Where the apps in the Library come from." width={520} onClose={onClose}
       footer={<><Button onClick={goAccounts}>Accounts…</Button><Button kind="primary" onClick={onClose}>Done</Button></>}>
       <section class="lib-sources" aria-label="Catalogue sources" data-testid="catalog-sources-dialog">
         <SourceList rows={rows} busy={busy} onRetry={onRetry} />

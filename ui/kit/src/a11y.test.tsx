@@ -6,12 +6,16 @@ import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
-import { Checkbox, CollabStatusPill, Field, IconButton, PeerCursor, PeerSelection, PresenceStack, Segmented, Sheet, Tabs, Toggle, rovingNext, type CollabPeerLike, type CollabScopeLike } from "./index";
+import { Checkbox, CollabStatusPill, Field, IconButton, PeerCursor, PeerSelection, PresenceStack, Segmented, Sheet, Table, Tabs, Toggle, rovingNext, type CollabPeerLike, type CollabScopeLike } from "./index";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
 afterEach(() => { act(() => { render(null, root); }); root.remove(); });
 
+const must = <T,>(v: T | null | undefined): T => {
+  if (v == null) throw new Error("expected the element to exist");
+  return v;
+};
 const mount = (vnode: any) => act(() => { render(vnode, root); });
 const key = (el: Element, k: string, o: KeyboardEventInit = {}) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o })); });
 const tokens = readFileSync("src/tokens.css", "utf8");
@@ -29,10 +33,10 @@ describe("Sheet", () => {
   }
   it("is a labelled modal dialog that takes focus, keeps Tab inside, closes on Escape and gives focus back", () => {
     mount(<Host />);
-    const opener = root.querySelector<HTMLButtonElement>("#opener")!;
+    const opener = must(root.querySelector<HTMLButtonElement>("#opener"));
     opener.focus();
     act(() => { opener.click(); });
-    const sheet = root.querySelector<HTMLElement>(".mini-sheet")!;
+    const sheet = must(root.querySelector<HTMLElement>(".mini-sheet"));
     expect(sheet.getAttribute("role")).toBe("dialog");
     expect(sheet.getAttribute("aria-modal")).toBe("true");
     expect(sheet.getAttribute("aria-label")).toBe("Bot settings");
@@ -59,12 +63,12 @@ describe("Sheet", () => {
   });
   it("lets the input method handle Escape without dismissing the sheet", () => {
     mount(<Host />);
-    const opener = root.querySelector<HTMLButtonElement>("#opener")!;
+    const opener = must(root.querySelector<HTMLButtonElement>("#opener"));
     opener.focus();
     act(() => opener.click());
-    const input = root.querySelector<HTMLInputElement>("#name")!;
+    const input = must(root.querySelector<HTMLInputElement>("#name"));
     input.value = "設計レビュー";
-    const escape = (composing: boolean, fallback = false) => {
+    const pressEscape = (composing: boolean, fallback = false) => {
       const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: composing });
       if (fallback) Object.defineProperty(event, "keyCode", { value: 229 });
       act(() => { input.dispatchEvent(event); });
@@ -73,8 +77,8 @@ describe("Sheet", () => {
       expect(document.activeElement).toBe(input);
       expect(input.value).toBe("設計レビュー");
     };
-    escape(true);
-    escape(false, true);
+    pressEscape(true);
+    pressEscape(false, true);
     key(input, "Escape");
     expect(root.querySelector(".mini-sheet")).toBeNull();
     expect(document.activeElement).toBe(opener);
@@ -83,7 +87,7 @@ describe("Sheet", () => {
     mount(<Host modal={false} scrim />);
     act(() => { root.querySelector<HTMLButtonElement>("#opener")!.click(); });
     expect(root.querySelector(".mini-sheet")!.hasAttribute("aria-modal")).toBe(false);
-    const scrim = root.querySelector<HTMLElement>(".mini-sheet-scrim")!;
+    const scrim = must(root.querySelector<HTMLElement>(".mini-sheet-scrim"));
     expect(scrim.getAttribute("aria-hidden")).toBe("true");
     act(() => { scrim.click(); });
     expect(root.querySelector(".mini-sheet")).toBeNull();
@@ -154,7 +158,7 @@ describe("fields and controls", () => {
       return <Field label="Name" value={v} onInput={setV} hint="Up to 80 characters" error={v === "!" ? "No symbols" : undefined} />;
     }
     mount(<Host />);
-    const input = root.querySelector<HTMLInputElement>("input")!;
+    const input = must(root.querySelector<HTMLInputElement>("input"));
     const id = input.id;
     expect(root.querySelector("label")!.getAttribute("for")).toBe(id);
     expect(document.getElementById(input.getAttribute("aria-describedby")!)?.textContent).toBe("Up to 80 characters");
@@ -165,13 +169,44 @@ describe("fields and controls", () => {
   });
   it("switches, checkboxes and toggle buttons expose state and a focus hook", () => {
     mount(<><Toggle on label="Quiet hours" /><Checkbox checked label="Read only" /><IconButton icon="note" label="Memory" pressed={false} active /></>);
-    const sw = root.querySelector<HTMLElement>('[role="switch"]')!;
+    const sw = must(root.querySelector<HTMLElement>('[role="switch"]'));
     expect(sw.classList.contains("mini-switch")).toBe(true);
     expect(sw.getAttribute("aria-checked")).toBe("true");
     expect(root.querySelector(".mini-check > input + .box")).not.toBeNull();
-    const ib = root.querySelector<HTMLElement>('button[aria-label="Memory"]')!;
+    const ib = must(root.querySelector<HTMLElement>('button[aria-label="Memory"]'));
     expect(ib.getAttribute("aria-pressed")).toBe("false");
     expect(ib.dataset.active).toBe("1");
+  });
+});
+
+describe("Table selection", () => {
+  type Row = { id: string };
+  const rows: Row[] = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  const columns = [{ key: "id", title: "Id", render: (r: Row) => r.id }];
+  const trs = () => [...root.querySelectorAll("tbody tr")];
+  it("announces the open row of a clickable table with aria-current, and only that row", () => {
+    mount(<Table columns={columns} rows={rows} rowKey={(r) => r.id} label="Items" onRowClick={() => {}} selected={(r) => r.id === "b"} />);
+    expect(trs().map(t => t.getAttribute("aria-current"))).toEqual([null, "true", null]);
+  });
+  it("moves aria-current to the row opened from the keyboard", () => {
+    const opened: string[] = [];
+    function Host() {
+      const [sel, setSel] = useState("b");
+      return <Table columns={columns} rows={rows} rowKey={(r) => r.id} label="Items" onRowClick={(r) => { opened.push(r.id); setSel(r.id); }} selected={(r) => r.id === sel} />;
+    }
+    mount(<Host />);
+    key(trs()[1], "ArrowDown");
+    expect(document.activeElement).toBe(trs()[2]);
+    key(trs()[2], "Enter");
+    expect(opened).toEqual(["c"]);
+    expect(trs().map(t => t.getAttribute("aria-current"))).toEqual([null, null, "true"]);
+  });
+  it("adds no aria-current to a table people cannot open rows in", () => {
+    mount(<Table columns={columns} rows={rows} rowKey={(r) => r.id} label="Items" selected={(r) => r.id === "b"} />);
+    expect(trs().every(t => !t.hasAttribute("aria-current"))).toBe(true);
+  });
+  it("keeps the open row visible in forced colours", () => {
+    expect(tokens).toMatch(/@media \(forced-colors:\s*active\)\s*\{\s*\.tbl tr\.sel td\s*\{[^}]*outline:\s*2px solid Highlight/);
   });
 });
 

@@ -13,6 +13,7 @@ import { contentHash, unifiedDiff } from "../src/core";
 import * as files from "../src/stainNumber";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
+import { moreAction } from "./menus";
 
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(), read: vi.fn(), checkpoints: vi.fn(), diff: vi.fn(), restore: vi.fn(), write: vi.fn(),
@@ -60,7 +61,7 @@ describe("comparisonShown", () => {
     const shown = comparisonShown(diff);
     const rows = diff.split("\n"), shownRows = shown.split("\n");
     expect(shownRows).toHaveLength(rows.length);
-    rows.forEach((row, i) => expect(shownRows[i]?.length, row).toBe(row.length));
+    rows.forEach((row, i) => { expect(shownRows[i]?.length, row).toBe(row.length); });
     expect(shownRows.slice(0, 2)).toEqual(["--- checkpoint", "+++ current"]);
     expect(shownRows).toContain("+card: ••••.••••.••••.4242");
     expect(shownRows).toContain("+\"routing\": \"••••••021\"");
@@ -98,8 +99,9 @@ it("draws the Checkpoints sheet's comparison and the restore dialog masked, and 
   apiMocks.restore.mockImplementation(async (id: string, review: unknown) => worker["files.checkpoint.restore.v1"]({ id, review: review as never }, ctx));
 
   await act(async () => { render(<App />, host); });
-  await vi.waitFor(() => expect(host.querySelector('[aria-label="Open checkpoints"]')).not.toBeNull());
-  await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')?.click(); });
+  await vi.waitFor(() => expect(host.querySelector('[aria-label="More"]')).not.toBeNull());
+  const openCheckpoints = await moreAction(host, "Open checkpoints");
+  await act(async () => { openCheckpoints?.click(); });
   const card = await vi.waitFor(() => {
     const found = [...host.querySelectorAll<HTMLButtonElement>(".checkpoint-main")].find((b) => b.textContent?.includes("Before write"));
     if (!found) throw new Error("Missing the Before write checkpoint");

@@ -20,7 +20,7 @@ const badInput = () => Object.assign(new Error("Choose a listed Portfolio and a 
 
 function localDay(v: unknown): v is string {
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v) || v.startsWith("0000-")) return false;
-  const date = new Date(v + "T00:00:00Z");
+  const date = new Date(`${v}T00:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === v;
 }
 
@@ -30,7 +30,7 @@ function selection(input: unknown) {
   const { portfolioId, weekStart } = row;
   if (portfolioId === undefined && weekStart === undefined) return null;
   if (!exactId(portfolioId, portfolioIdPattern) || !localDay(weekStart)) throw badInput();
-  const through = new Date(Date.parse(weekStart + "T00:00:00Z") + 6 * dayMs).toISOString().slice(0, 10);
+  const through = new Date(Date.parse(`${weekStart}T00:00:00Z`) + 6 * dayMs).toISOString().slice(0, 10);
   if (!localDay(through)) throw badInput();
   return { portfolioId, weekStart, through };
 }

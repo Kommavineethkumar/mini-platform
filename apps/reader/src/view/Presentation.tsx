@@ -4,7 +4,7 @@
 // command leaves the presentation before it does anything else.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { Button, reducedMotion } from "@mini/kit";
 
 export interface PresentationProps {
   page: number;
@@ -31,7 +31,6 @@ function target(e: KeyboardEvent, page: number, pages: number): number | undefin
   return undefined;
 }
 
-const reducedMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
 const swallow = (p: unknown) => { void Promise.resolve(p).catch(() => {}); };
 
 export function Presentation({ page, pages, onGo, onExit, children }: PresentationProps) {

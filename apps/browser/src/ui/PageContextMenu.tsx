@@ -1,5 +1,5 @@
-import { useRef } from "preact/hooks";
-import { MenuItem, MenuSep } from "@mini/kit";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { MenuItem, MenuSep, formatShortcut } from "@mini/kit";
 import { control, inspectTab, pages, reopenTab } from "../pages";
 import { copyText, openTab, splitTab } from "../tabActions";
 import { tabs } from "../state";
@@ -13,9 +13,12 @@ import { gravityOn } from "../gravity";
 import { pagePlaceItems } from "../core/pagePlace";
 import { peekLink } from "../peekLink";
 import { pagePlace } from "../pagePlaceRun";
+import { automationOf, engineById, engines } from "../engines/registry";
+import { reportsUnsupported } from "../core/automation";
+import { agentSiteOf } from "../core/agentStorageRows";
 
 export interface PageMenu { tabId: string; source: PageActionSource; x: number; y: number; pageX: number; pageY: number; hit: HitTest }
-export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): void }) {
+export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageMenu; onClose(): void; onAgentStorage?(): void }) {
   const { tabId, hit } = menu, info = pages.value[tabId];
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   const privateTab = tab?.private ?? false;
@@ -28,6 +31,25 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): 
     onClose();
     return true;
   };
+  // A plain page shows its daily rows at rest; "More…" reveals the rest in place, for this right-click only, and focuses the first
+  // revealed row.
+  const [moreFor, setMoreFor] = useState<PageMenu>();
+  const more = moreFor === menu;
+  const revealed = useRef<HTMLSpanElement>(null);
+  const focusRevealed = useRef(false);
+  useLayoutEffect(() => {
+    if (!more || !focusRevealed.current) return;
+    focusRevealed.current = false;
+    let el = revealed.current?.nextElementSibling;
+    while (el && el.getAttribute("role") !== "menuitem") el = el.nextElementSibling;
+    (el as HTMLElement | null)?.focus();
+  }, [more]);
+  // Reopen in Built-in only helps a page in another engine; the inspector rows only where the engine can open one (as in Main).
+  const engine = engineById(info?.engine);
+  const offerBuiltIn = engines.value.length > 1 && !!engine && !engine.builtIn;
+  const inspectable = !!tab && isWebUrl(tab.url) && !!info?.wvId && !reportsUnsupported(automationOf(info?.engine), "inspect");
+  // What agents saved for this site. Never offered on a private tab, where agents keep nothing, or without a way to open it.
+  const offerAgentStorage = !!onAgentStorage && agentSiteOf(tab).kind === "site";
   const current = () => isCurrentPageActionSource(menu.source);
   const run = (fn: () => unknown) => {
     if (!claim()) return;
@@ -45,21 +67,15 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): 
     <MenuItem onClick={() => run(() => control(tabId, "reload"))}>Reload</MenuItem>
     {hit.linkUrl && isWebUrl(hit.linkUrl) && <>
       <MenuSep />
-      {tab && !tab.agent && <MenuItem icon="eye" onClick={() => run(() => peekLink(tabId, hit.linkUrl ?? ""))}>Peek Link</MenuItem>}
+      {/* Peek (lab): a preview of the link without leaving the page. */}
+      {tab && !tab.agent && <MenuItem icon="eye" onClick={() => run(() => peekLink(tabId, hit.linkUrl ?? ""))}>Preview link</MenuItem>}
       {/* parentId: the new tab remembers the page it was opened from (Kin), like a link that opens a new tab. */}
-      <MenuItem onClick={() => run(() => openTab(hit.linkUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open Link in New Tab</MenuItem>
-      <MenuItem onClick={() => run(async () => { const id = await openTab(hit.linkUrl!, { after: tabId, parentId: tabId, activate: false, private: privateTab });
-        if (!current()) {
-          quietToast("The page or workspace changed. The link was not moved into a split pane.");
-          return;
-        }
-        await splitTab(id);
-      })}>Open Link in Split Pane</MenuItem>
-      <MenuItem onClick={() => copy(hit.linkUrl!)}>Copy Link Address</MenuItem>
+      <MenuItem onClick={() => run(() => openTab(hit.linkUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open link in new tab</MenuItem>
+      <MenuItem onClick={() => copy(hit.linkUrl!)}>Copy link address</MenuItem>
     </>}
     {hit.srcUrl && hit.mediaType === "image" && isWebUrl(hit.srcUrl) && <>
-      <MenuItem onClick={() => run(() => openTab(hit.srcUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open Image in New Tab</MenuItem>
-      <MenuItem onClick={() => copy(hit.srcUrl!)}>Copy Image Address</MenuItem>
+      <MenuItem onClick={() => run(() => openTab(hit.srcUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open image in new tab</MenuItem>
+      <MenuItem onClick={() => copy(hit.srcUrl!)}>Copy image address</MenuItem>
     </>}
     {!!hit.selectionText && <MenuItem onClick={() => copy(hit.selectionText!)}>Copy</MenuItem>}
     {placeItems.length > 0 && <>
@@ -71,10 +87,36 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): 
       })}>{p.label}</MenuItem>)}
     </>}
     <MenuSep />
-    <PageActions tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
-    <MenuSep />
-    <MenuItem onClick={() => run(() => reopenTab(tabId, { engine: "system" }))}>Reopen in Built-in (WebKit)</MenuItem>
-    <MenuItem shortcut="⌥⌘I" onClick={() => run(() => inspectTab(tabId))}>Developer Tools</MenuItem>
-    <MenuItem shortcut="⇧⌘C" onClick={() => run(() => inspectTab(tabId, { mode: "point", x: Math.round(menu.pageX), y: Math.round(menu.pageY) }))}>Inspect Element</MenuItem>
+    <PageActions part="daily" tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
+    {!more ? <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMoreFor(menu); }}>More…</MenuItem> : <>
+    <span ref={revealed} hidden />
+    {hit.linkUrl && isWebUrl(hit.linkUrl) && <MenuItem onClick={() => run(async () => {
+        if (tabs.peek().activeId !== tabId) return;
+        let stayed = true;
+        const stopWatching = tabs.subscribe(state => { if (state.activeId !== tabId) stayed = false; });
+        let id: string;
+        try { id = await openTab(hit.linkUrl!, { after: tabId, parentId: tabId, activate: false, private: privateTab }); }
+        finally { stopWatching(); }
+        if (!current()) {
+          quietToast("The page or workspace changed. The link was not moved into a split pane.");
+          return;
+        }
+        // Keep the already opened tab, but don't rearrange the pane after the person changed tabs.
+        if (!stayed || tabs.peek().activeId !== tabId) {
+          quietToast("Link kept in a background tab. It wasn’t opened in a split pane.");
+          return;
+        }
+        await splitTab(id);
+      })}>Open link in split pane</MenuItem>}
+    <PageActions part="rest" tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
+    {(offerBuiltIn || inspectable || offerAgentStorage) && <MenuSep />}
+    {offerBuiltIn && <MenuItem onClick={() => run(() => reopenTab(tabId, { engine: "system" }))}>Reopen in Built-in</MenuItem>}
+    {inspectable && <>
+      <MenuItem shortcut={formatShortcut("Mod+Alt+I")} onClick={() => run(() => inspectTab(tabId))}>Developer tools</MenuItem>
+      <MenuItem shortcut={formatShortcut("Mod+Shift+C")} onClick={() => run(() => inspectTab(tabId, { mode: "point", x: Math.round(menu.pageX), y: Math.round(menu.pageY) }))}>Inspect element</MenuItem>
+    </>}
+    {/* Directly below Inspect. */}
+    {offerAgentStorage && onAgentStorage && <MenuItem onClick={() => run(onAgentStorage)}>Agent storage</MenuItem>}
+    </>}
   </Popup>;
 }

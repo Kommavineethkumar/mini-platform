@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { notificationWords, type OrgNotification } from "@mini/types";
 import { CollabAvatarStack, CollabStatusPill, useCollabRoom } from "@mini/kit";
@@ -48,24 +48,35 @@ export function useBoardPresence(enabled: boolean, selected: string | null) {
 }
 type BoardRoom = Pick<CollabRoom<unknown, unknown>, "scope" | "readOnly" | "status" | "entries" | "arrangement" | "presence" | "subscribe">;
 
-export function BoardCollaboration({ room, onOpen }: { room: BoardRoom | null; onOpen(id: string): void }) {
+type OpenFollowedTask = (id: string) => boolean;
+
+export function BoardCollaboration({ room, onOpen }: { room: BoardRoom | null; onOpen: OpenFollowedTask }) {
   if (!room) return null;
   const { account, orgId, workspaceId, projectId, key } = room.scope;
   return <ScopedBoardCollaboration key={JSON.stringify([account, orgId, workspaceId, projectId, key])} room={room} onOpen={onOpen} />;
 }
 
-function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen(id: string): void }) {
+function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: OpenFollowedTask }) {
   const activeRoom = useRef<BoardRoom>();
   const state = useCollabRoom(room);
   const [following, follow] = useState("");
   const currentFollow = useRef("");
+  const handledSelection = useRef<string>();
+  const followSelection = useCallback((id?: string) => {
+    // Presence snapshots also repeat the peer's current selection on unrelated updates.
+    if (id === handledSelection.current) return;
+    // A dirty task or an unloaded target can be retried on a later presence update.
+    handledSelection.current = id && onOpen(id) ? id : undefined;
+  }, [onOpen]);
   const [followEnded, setFollowEnded] = useState(false);
   const [activity, setActivity] = useState<string[]>([]);
   useLayoutEffect(() => {
     activeRoom.current = room;
     // A replacement can have the same scope key without carrying the old room's departure event.
     const session = currentFollow.current;
-    if (session && !room.presence().some(peer => peer.session === session)) {
+    const peer = session ? room.presence().find(peer => peer.session === session) : undefined;
+    if (peer?.selection?.[0] !== handledSelection.current) handledSelection.current = undefined;
+    if (session && !peer) {
       currentFollow.current = "";
       follow("");
       setFollowEnded(true);
@@ -87,13 +98,13 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen(id
         const peer = e.peers.find((p) => p.session === session);
         if (session && !peer && e.left.some(p => p.session === session)) {
           currentFollow.current = "";
+          handledSelection.current = undefined;
           follow("");
           setFollowEnded(true);
         }
-        const id = peer?.selection?.[0];
-        if (id) onOpen(id);
+        if (peer) followSelection(peer.selection?.[0]);
       }),
-    [room, onOpen],
+    [room, followSelection],
   );
   useEffect(
     () =>
@@ -129,22 +140,20 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen(id
       );
     });
   }, [room]);
+  // The row shows only what applies: the status pill when the room needs attention, the follow picker when someone is here
+  // (or a follow is running or just ended), and recent activity once something happened. Alone and live, it takes no space.
+  const pill = state.status === "offline" || state.status === "access-removed" || state.status === "closed";
+  const canFollow = state.peers.length > 0 || !!following || followEnded;
+  if (!pill && !canFollow && !activity.length) return null;
   return (
-    <div
-      style={{
-        display: "flex",
-        gap: "var(--sp-25)",
-        alignItems: "center",
-        flexWrap: "wrap",
-      }}
-    >
-      <CollabStatusPill
+    <div class="tb-team">
+      {pill && <CollabStatusPill
         scope={room.scope}
         status={state.status}
         peers={state.peers}
-      />
+      />}
       <CollabAvatarStack peers={state.peers} />
-      <select
+      {canFollow && <select
         class="inp sm collab-follow"
         aria-label="Follow teammate"
         value={following}
@@ -152,23 +161,24 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen(id
           if (activeRoom.current !== room) return;
           const id = e.currentTarget.value;
           currentFollow.current = id;
+          handledSelection.current = undefined;
           follow(id);
           setFollowEnded(false);
           const peer = state.peers.find((p) => p.session === id);
-          if (peer?.selection?.[0]) onOpen(peer.selection[0]);
+          followSelection(peer?.selection?.[0]);
         }}
       >
-        <option value="">Follow / watch teammate</option>
+        <option value="">Follow a teammate</option>
         {state.peers.map((p) => (
           <option key={p.session} value={p.session}>
             {p.name}
             {p.editing ? " · editing" : " · viewing"}
           </option>
         ))}
-      </select>
-      {followEnded && <span class="muted" role="status">Following stopped. Choose the teammate again to resume following.</span>}
-      <details class="collab-disclosure">
-        <summary>Activity stream</summary>
+      </select>}
+      {followEnded && <span class="muted" role="status">Stopped following. Choose them again to keep following.</span>}
+      {activity.length > 0 && <details class="collab-disclosure">
+        <summary>Recent activity</summary>
         {activity.length ? (
           <ul>
             {activity.map((text, i) => (
@@ -176,9 +186,9 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen(id
             ))}
           </ul>
         ) : (
-          <p>Live board activity will appear here.</p>
+          <p>Nothing has happened yet.</p>
         )}
-      </details>
+      </details>}
     </div>
   );
 }
@@ -187,19 +197,31 @@ export function BoardMentions({
   account,
   org,
   onOpen,
+  defaultOpen = false,
+  onClosed,
 }: {
   account: string;
   org: string;
   onOpen(id: string, active: () => boolean): void | boolean | Promise<boolean | "routed">;
+  /** Start open, as a panel the board's More menu opened (the load runs from this state, not from a toggle event). */
+  defaultOpen?: boolean;
+  /** Called when the person closes the disclosure. */
+  onClosed?: () => void;
 }) {
   const [items, setItems] = useState<OrgNotification[] | null>(null);
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [notice, setNotice] = useState("");
   const disclosure = useRef<HTMLDetailsElement>(null);
-  const scope = useMemo(() => ({ live: false, read: 0, marking: new Set<string>() }), [account, org, open]);
+  const scope = useMemo(() => ({
+    live: false, read: 0, marking: new Set<string>(), acknowledged: new Map<string, { taskId: string; commentId: string }>(),
+  }), [account, org, open]);
+  const readUpdateSent = (item: OrgNotification) => {
+    const acknowledged = scope.acknowledged.get(item.id);
+    return item.kind === "task" && acknowledged?.taskId === item.taskId && acknowledged.commentId === item.commentId;
+  };
   const refresh = async () => {
     if (!scope.live) return;
     const read = ++scope.read;
@@ -234,17 +256,21 @@ export function BoardMentions({
         if (!item.readAt) setNotice("Asked Mini to open the other board. This stays unread until you open the mention from that board.");
         return;
       }
-      if (item.readAt) return;
-      await mini.portal.request(account, "POST",
+      if (item.readAt || readUpdateSent(item)) return;
+      const receipt = await mini.portal.request<{ ok?: boolean }>(account, "POST",
         `orgs/${encodeURIComponent(org)}/notifications/${encodeURIComponent(item.id)}/read`, {});
+      // Acknowledgement is enough to avoid replaying this update in this visit, not to infer readAt.
+      if (active() && item.kind === "task" && receipt?.ok === true) {
+        scope.acknowledged.set(item.id, { taskId: item.taskId, commentId: item.commentId });
+      }
       await refresh();
     } catch (e) {
       if (active()) setError(String(e));
     } finally { scope.marking.delete(item.id); }
   };
   return (
-    <details ref={disclosure} class="collab-disclosure" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>Mentions inbox</summary>
+    <details ref={disclosure} class="collab-disclosure" onToggle={(e) => { const now = e.currentTarget.open; setOpen(now); if (!now) onClosed?.(); }} open={open}>
+      <summary>Mentions</summary>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {loading && items === null && <p role="status">Checking mentions…</p>}
@@ -265,7 +291,7 @@ export function BoardMentions({
           >
             Open task
           </button>
-          {!item.readAt && " · Unread"}
+          {!item.readAt && (readUpdateSent(item) ? " · Read update sent; status not yet confirmed" : " · Unread")}
         </p>
       ))}
     </details>

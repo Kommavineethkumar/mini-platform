@@ -233,7 +233,7 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
         <span class="run-actions">
           {busy
             ? <Button size="sm" icon="stop" onClick={() => void stop()} disabled={phase === "stopping"}>{phase === "stopping" ? "Stopping…" : "Stop"}</Button>
-            : <Button size="sm" kind="primary" icon="play" onClick={() => void run()} disabled={!canRun || phase === "review"} title={problems.length ? "Fix the lines below first" : avail === "absent" ? `${engine.appName} is not here` : undefined}>{ran ? "Run again" : "Run"}</Button>}
+            : <Button size="sm" kind={scheduling === "form" ? undefined : "primary"} icon="play" onClick={() => void run()} disabled={!canRun || phase === "review"} title={problems.length ? "Fix the lines below first" : avail === "absent" ? `${engine.appName} is not here` : undefined}>{ran ? "Run again" : "Run"}</Button>}
           {canSchedule && !schedule && !busy && <Button size="sm" icon="clock" onClick={() => { setOpen(true); setScheduling("form"); }}>Schedule…</Button>}
           <IconButton icon={open ? "up" : "down"} label={open ? `Hide the ${words.unit}s` : `Show the ${words.unit}s`} expanded={open} onClick={() => setOpen(!open)} />
         </span>

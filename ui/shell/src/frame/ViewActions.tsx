@@ -14,18 +14,12 @@ import { arrange, arrangeOps } from "./Panes";
 import { PaperMenuItems, paperMenuRows } from "./PassingPaper";
 import { ChromeMenuItems, chromeMenuRows } from "./ChromeMenu";
 import { PaneTouchMenuItem, paneTouchMenuRows } from "./PaneTouch";
+import { MENU_BUDGET, MORE_LABEL, folds } from "./menuFold";
 
-const MENU_W = 252;
+export const MENU_W = 252;
 
-/** SIMPLE_FIRST's budget for a menu: about 10 rows. */
-export const VIEW_MENU_BUDGET = 10;
-
-/** The words of the row that shows the rest in place. */
-export const VIEW_MENU_MORE = "More…";
-
-/** Whether the less-used rows wait behind More…: only when the whole menu would pass its budget, and only when more than one
- *  row would wait (a More… row in place of one row saves nothing). */
-export const viewMenuFolds = (core: number, rest: number): boolean => rest > 1 && core + rest > VIEW_MENU_BUDGET;
+// One rule for every shell menu (frame/menuFold.ts); the View options names stay, so their callers and tests do not change.
+export { MENU_BUDGET as VIEW_MENU_BUDGET, MORE_LABEL as VIEW_MENU_MORE, folds as viewMenuFolds };
 
 export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y: number; onClose: () => void }) {
   const slots = slotsOf(item);
@@ -36,17 +30,21 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   const act = (a: ArrangeAction) => run(() => { arrange(a, item.id); });
   const why = (a: ArrangeAction) => { const c = arrangeOps.can(a, item.id); return c.ok ? undefined : c.reason; };
   const left: ArrangeAction = { kind: "movePane", dir: "left" }, right: ArrangeAction = { kind: "movePane", dir: "right" };
+  const toPaneAct = { kind: "moveTo", target: { slot: "pane", index: cols.length } } as const;
+  const toDockAct = { kind: "moveTo", target: { slot: "dock" } } as const;
+  const toSideAct = { kind: "moveTo", target: { slot: "sidebar-panel" } } as const;
   const peers = peerWindows.value;
   const split = item.slot === "pane" && Math.min(l.mode, maxPanes.value) > 1;
   const toPane = item.slot !== "pane" && slots.includes("pane");
   const toDock = item.slot !== "dock" && slots.includes("dock");
   const span = item.slot === "dock" && cols.length > 1;
   const toSide = item.slot !== "sidebar-panel" && slots.includes("sidebar-panel");
-  // The rows that place the view, Open in new window and the two ways to close it always show; the rest may wait behind More….
-  const core = [slots.includes("full-page"), true, split, split, toPane, toDock, span, toSide, true, true, isApp].filter(Boolean).length;
-  const rest = peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + 1;
+  // The rows that place the view, Open in new window and the two ways to close it always show (at most 9, so More… still fits
+  // the budget); Move left and Move right, the rest of a split's fine moves, may wait behind More… with the less-used rows.
+  const core = [slots.includes("full-page"), true, toPane, toDock, span, toSide, true, true, isApp].filter(Boolean).length;
+  const rest = (split ? 2 : 0) + peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + 1;
   const [more, setMore] = useState(false);
-  const folded = !more && viewMenuFolds(core, rest);
+  const folded = !more && folds(core, rest);
   // After More…, the keyboard lands on the first row it showed, never on the page (the More… row itself is gone).
   const mark = useRef<HTMLSpanElement>(null);
   const landed = useRef(false);
@@ -61,22 +59,22 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
     <Popover x={x} y={y} width={MENU_W} onClose={onClose} label="View options">
       {slots.includes("full-page") && <MenuItem icon="window" onClick={run(() => openView({ appId: item.appId, viewId: item.viewId, slot: "full-page", params: item.params }))}>Open as full page</MenuItem>}
       <MenuItem icon="beside" onClick={run(() => openBeside(item.id))}>Open beside</MenuItem>
-      {split && (
-        <>
-          <MenuItem icon="left" disabled={!!why(left)} sub={why(left)} onClick={act(left)}>Move left</MenuItem>
-          <MenuItem icon="right" disabled={!!why(right)} sub={why(right)} onClick={act(right)}>Move right</MenuItem>
-        </>
-      )}
-      {toPane && <MenuItem icon="columns" onClick={run(() => moveItem(item.id, { slot: "pane", index: columns(layout.value).length }))}>Move to a pane</MenuItem>}
-      {toDock && <MenuItem icon="dock" onClick={run(() => moveItem(item.id, { slot: "dock" }))}>Dock at the bottom</MenuItem>}
+      {toPane && <MenuItem icon="columns" disabled={!!why(toPaneAct)} sub={why(toPaneAct)} onClick={run(() => moveItem(item.id, toPaneAct.target))}>Move to a pane</MenuItem>}
+      {toDock && <MenuItem icon="dock" disabled={!!why(toDockAct)} sub={why(toDockAct)} onClick={run(() => moveItem(item.id, toDockAct.target))}>Dock at the bottom</MenuItem>}
       {span && (
         <MenuItem icon="dock" onClick={run(() => dockSpan(l.dockSpan === "all" ? "first" : "all"))}>{l.dockSpan === "all" ? "Dock under the first column" : "Dock under all columns"}</MenuItem>
       )}
-      {toSide && <MenuItem icon="sidepanel" onClick={run(() => moveItem(item.id, { slot: "sidebar-panel" }))}>Show in sidebar panel</MenuItem>}
+      {toSide && <MenuItem icon="sidepanel" disabled={!!why(toSideAct)} sub={why(toSideAct)} onClick={run(() => moveItem(item.id, toSideAct.target))}>Show in sidebar panel</MenuItem>}
       <MenuItem icon="popout" onClick={run(() => popOut({ appId: item.appId, viewId: item.viewId, params: item.params }))}>Open in new window</MenuItem>
-      {folded ? <MenuItem icon="more" onClick={() => setMore(true)}>{VIEW_MENU_MORE}</MenuItem> : (
+      {folded ? <MenuItem icon="more" onClick={() => setMore(true)}>{MORE_LABEL}</MenuItem> : (
         <>
           <span ref={mark} hidden />
+          {split && (
+            <>
+              <MenuItem icon="left" disabled={!!why(left)} sub={why(left)} onClick={act(left)}>Move left</MenuItem>
+              <MenuItem icon="right" disabled={!!why(right)} sub={why(right)} onClick={act(right)}>Move right</MenuItem>
+            </>
+          )}
           {peers.map((p) => (
             <MenuItem key={p.windowId} icon="window" onClick={act({ kind: "merge", into: p.windowId })}>Move to {p.title || "window"}{p.hidden ? " (hidden)" : ""}</MenuItem>
           ))}
@@ -95,20 +93,22 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
 }
 
 /** Pop out + View options, wherever the view's name is drawn. The menu opens under its button, kept inside the window.
- *  `popOutButton={false}` leaves out the Pop out icon where space is tight (the top band); the menu still has it as Open in new window. */
-export function ViewActions({ item, popOutButton = true }: { item: ViewItem; popOutButton?: boolean }) {
+ *  `popOutButton={false}` leaves out the Pop out icon where space is tight (the top band); the menu still has it as Open in new window.
+ *  `glyph` is the button's icon: ⋯ in a pane header, ▾ beside the band's title (the thing's own menu). */
+export function ViewActions({ item, popOutButton = true, glyph = "more" }: { item: ViewItem; popOutButton?: boolean; glyph?: "more" | "down" }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   return (
     <>
       {popOutButton && <IconButton icon="popout" label="Pop out" onClick={() => popOut({ appId: item.appId, viewId: item.viewId, params: item.params })} />}
-      <IconButton icon="more" label="View options" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - MENU_W), y: r.bottom + 4 }); }} />
+      <IconButton icon={glyph} label="View options" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - MENU_W), y: r.bottom + 4 }); }} />
       {menu && <PaneMenu item={item} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
     </>
   );
 }
 
-/** A lone view's controls in the top band, on the right after the band's drag space (frame/TopBand.tsx). Simple first: the band
- *  is busy, so only View options shows here; Pop out is its first item, Open in new window. */
+/** A lone view's controls in the top band, right after its name on the left (frame/TopBand.tsx): the title ▾ is the view's own
+ *  menu, so the right side keeps one ⋯ (More actions). Simple first: only View options shows here; Pop out is in it, as Open in
+ *  new window. */
 export function PaneBandActions({ item }: { item: ViewItem }) {
-  return <div class="tb-view nodrag" role="group" aria-label={`${itemTitle(item).app} view`}><ViewActions item={item} popOutButton={false} /></div>;
+  return <div class="tb-view nodrag" role="group" aria-label={`${itemTitle(item).app} view`}><ViewActions item={item} popOutButton={false} glyph="down" /></div>;
 }

@@ -1,12 +1,13 @@
 // The day as a river (Labs, Schedule's `labsRiver`): one day as a river that runs down the pane, or left to right when the
 // person chooses (remembered on this device; a narrow pane always runs down). Events are stones, check-ins (Schedule's
-// shortest events) are buoys floating on the water, Team board tasks due that day stand on the bank as flags, free time is open water labelled in plain words, overlaps narrow the
-// river and say so, and "now" drifts along it. A Team board task can be dragged into open water, or picked and placed with
+// shortest events) are buoys floating on the water, Board tasks due that day stand on the bank as flags, free time is open water labelled in plain words, overlaps narrow the
+// river and say so, and "now" drifts along it. A Board task can be dragged into open water, or picked and placed with
 // "Plan here" from the keyboard, to plan it as an Only me block. In a narrow pane the next two islands and the water between
 // them come first, with the whole day a press away.
 // The river never moves, resizes or deletes an event: a stone or a buoy opens the same dialog as everywhere else in Schedule.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Segmented } from "@mini/kit";
+import { OVERLAY_APP } from "./overlays";
 import { KIND_ICON, KIND_LABEL, atMinute, clock, dayFromKey, layoutDay, rangeLabel, startOfDay, statusOf, type Occurrence } from "./model";
 import {
   NARROW_PX, aheadOf, buoyLabel, buoysOf, flagLabel, flagReach, flagsOf, freeLabel, isBuoy, islandsWords, layoutFor, narrowLabel, nextIslands, nowOnDay, planSpan,
@@ -188,13 +189,14 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
             </div>
           )}
           <h2>Tasks to plan</h2>
-          <p class="river-hint">
+          {/* How to plan is said once there is a task to plan; why planning is off is said whenever it is. */}
+          {(tasks.length > 0 || cannotPlan) && <p class="river-hint">
             {canPlan
               ? `Drag a task into open water, or pick it and choose Plan here. It becomes ${onlyMe ? "an Only me block" : "a block on this schedule, which stays"} on this device; nobody is invited or told.`
               : cannotPlan}
-          </p>
+          </p>}
           {tasks.length === 0
-            ? <p class="river-empty">{tasksNote ?? "No Team board tasks are due this week."}</p>
+            ? <p class="river-empty">{tasksNote ?? `No ${OVERLAY_APP.board} tasks are due this week.`}</p>
             : (
               <ul class="river-tasks">
                 {tasks.map((t) => {
@@ -216,7 +218,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                           {dueWords(t, day, hour12)}{planned?.taskId === t.id && ` · Planned ${planned.when}`}
                         </span>
                       </button>
-                      <button type="button" class="river-task-open" title="Open in Team board" aria-label={`Open ${t.title} in Team board`} onClick={() => onOpenTask(t)}>
+                      <button type="button" class="river-task-open" title={`Open in ${OVERLAY_APP.board}`} aria-label={`Open ${t.title} in ${OVERLAY_APP.board}`} onClick={() => onOpenTask(t)}>
                         <Icon name="popout" size={12} />
                       </button>
                     </li>

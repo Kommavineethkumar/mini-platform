@@ -467,6 +467,251 @@ describe("fill, press, select, hover, scroll", () => {
   });
 });
 
+// ------------------------------------------------------------------------------------------------ fill_form
+
+describe("browser.fill_form.v1", () => {
+  const form = (p = "e", doc = "d1") => makePage(doc, p, [
+    N(`${p}1`, "textbox", "Name"), N(`${p}2`, "textbox", "Email", { placeholder: "you@example.com" }), N(`${p}3`, "textbox", "Phone"),
+    N(`${p}4`, "textbox", "Password"), N(`${p}5`, "textbox", "Card number"), N(`${p}6`, "textbox", "Verification code"), N(`${p}7`, "button", "Send"),
+  ]);
+  const three = () => [{ ref: "e1", text: "Ada Lovelace" }, { ref: "e2", text: "ada@example.com" }, { ref: "e3", text: "555-0100" }];
+  const typed = () => wv.perform.mock.calls.map((c) => c[1]);
+  const ready = async () => { page = form(); const t = await start(); await call("browser.snapshot.v1", {}); resetOps(); return t; };
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it("types every field in order with one input each, and never presses a key or clicks", async () => {
+    await ready();
+    const r = await call("browser.fill_form.v1", { fields: three(), submit: true });
+    expect(typed()).toEqual([
+      { action: "fill", ref: "e1", text: "Ada Lovelace", clear: true },
+      { action: "fill", ref: "e2", text: "ada@example.com", clear: true },
+      { action: "fill", ref: "e3", text: "555-0100", clear: true },
+    ]);
+    expect(r).toMatchObject({ ok: true, filled: 3, total: 3, submitted: false, settled: true, outcome: "done", trusted: true });
+    expect(r.stopped).toBeUndefined();
+    expect(typed().some((a) => a.action === "press" || a.action === "click")).toBe(false);
+    expect(Acc.accessRequests.value).toHaveLength(0);
+  });
+
+  it("names the fields by role and name only, never by what was typed", async () => {
+    await ready();
+    const r = await call("browser.fill_form.v1", { fields: three() });
+    expect(r.fields).toEqual([{ role: "textbox", name: "Name" }, { role: "textbox", name: "Email" }, { role: "textbox", name: "Phone" }]);
+    const all = JSON.stringify(r);
+    for (const text of ["Ada Lovelace", "ada@example.com", "555-0100"]) expect(all).not.toContain(text);
+  });
+
+  it.each([["Password", "e4"], ["Card number", "e5"], ["Verification code", "e6"]])("refuses the whole batch when one field is %s, first or last, and types nothing", async (_n, ref) => {
+    await ready();
+    for (const fields of [[{ ref, text: "hunter2" }, { ref: "e1", text: "Ada" }], [{ ref: "e1", text: "Ada" }, { ref: "e2", text: "x" }, { ref, text: "hunter2" }]]) {
+      const e = await call("browser.fill_form.v1", { fields }).catch((x) => x);
+      expect(e).toMatchObject({ code: "denied_by_rule" });
+      expect(e.message).not.toContain("hunter2");
+    }
+    expect(wv.perform).not.toHaveBeenCalled();
+  });
+
+  it("refuses a ref that is not in the latest snapshot, and says to look at the page again", async () => {
+    await ready();
+    await expect(call("browser.fill_form.v1", { fields: [{ ref: "e1", text: "Ada" }, { ref: "e99", text: "x" }] })).rejects.toMatchObject({ code: "invalid_input", message: expect.stringContaining("Look at the page again") });
+    expect(wv.perform).not.toHaveBeenCalled();
+    // no snapshot of this page at all
+    await P.closePage(agentTab().id);
+    page = form();
+    await start();
+    await expect(call("browser.fill_form.v1", { fields: [{ ref: "e1", text: "Ada" }] })).rejects.toMatchObject({ code: "invalid_input", message: expect.stringContaining("Look at the page again") });
+    expect(wv.perform).not.toHaveBeenCalled();
+  });
+
+  it("refuses an empty list, a list that is not a list and 21 fields before any tab work, and a person's own tab is not asked", async () => {
+    await open("mine", "https://mine.example/");
+    await vi.waitFor(() => expect(P.pages.value.mine?.wvId).toBeTruthy());
+    resetOps();
+    const many = Array.from({ length: 21 }, (_v, i) => ({ ref: `e${i + 1}`, text: "x" }));
+    for (const fields of [undefined, "e1", {}, [], many]) {
+      for (const tabId of [undefined, "mine"]) await expect(call("browser.fill_form.v1", { fields, ...(tabId ? { tabId } : {}) })).rejects.toMatchObject({ code: "invalid_input" });
+    }
+    await expect(call("browser.fill_form.v1", { fields: many })).rejects.toMatchObject({ message: expect.stringContaining("at most 20") });
+    expect(Acc.accessRequests.value).toHaveLength(0);
+    noOpCalled();
+  });
+
+  it("refuses a field listed twice, text that is too long and text with invisible characters, and types nothing", async () => {
+    await ready();
+    const bad = [
+      [{ ref: "e1", text: "Ada" }, { ref: "e1", text: "Ada" }],
+      [{ ref: "e1", text: "Ada" }, { ref: "e2", text: "x".repeat(2001) }],
+      [{ ref: "e1", text: "Ada" }, { ref: "e2", text: "a‮b" }],
+      [{ ref: "e1", text: "Ada" }, { ref: "e2" }],
+    ];
+    for (const fields of bad) await expect(call("browser.fill_form.v1", { fields })).rejects.toMatchObject({ code: "invalid_input" });
+    expect(wv.perform).not.toHaveBeenCalled();
+  });
+
+  it("stops at the first unsettled field and says the outcome is unknown", async () => {
+    await ready();
+    wv.perform.mockResolvedValueOnce({ trusted: true }).mockResolvedValueOnce({ trusted: false, settled: false });
+    const r = await call("browser.fill_form.v1", { fields: three() });
+    expect(wv.perform).toHaveBeenCalledTimes(2);
+    expect(r).toMatchObject({ ok: true, filled: 1, total: 3, settled: false, outcome: "unknown", submitted: false });
+    expect(r.pending).toContain("Do not retry");
+    expect(r.stopped).toEqual(expect.any(String));
+  });
+
+  it("stops when the page moves, and tells the agent to take a new snapshot", async () => {
+    await ready();
+    wv.perform.mockResolvedValueOnce({ trusted: true }).mockResolvedValueOnce({ trusted: true, navigated: true });
+    const r = await call("browser.fill_form.v1", { fields: three() });
+    expect(wv.perform).toHaveBeenCalledTimes(2);
+    expect(r).toMatchObject({ ok: true, filled: 2, total: 3, navigated: true });
+    expect(r.stopped).toContain("new snapshot");
+  });
+
+  it("after a re-found ref the batch ends: the field is typed with its fresh ref and no old ref is sent to the new page", async () => {
+    await ready();
+    page = form("f", "d2");
+    wv.perform.mockRejectedValueOnce(stale());
+    const r = await call("browser.fill_form.v1", { fields: three() });
+    expect(typed()).toEqual([
+      { action: "fill", ref: "e1", text: "Ada Lovelace", clear: true },
+      { action: "fill", ref: "f1", text: "Ada Lovelace", clear: true },
+    ]);
+    expect(r).toMatchObject({ ok: true, filled: 1, total: 3, remapped: { from: "e1", to: "f1" } });
+    expect(r.stopped).toContain("new snapshot");
+    // and one found again in the middle of the batch
+    resetOps();
+    page = form(); await call("browser.snapshot.v1", {}); resetOps();
+    page = form("g", "d3");
+    wv.perform.mockResolvedValueOnce({ trusted: true }).mockRejectedValueOnce(stale());
+    const m = await call("browser.fill_form.v1", { fields: three() });
+    expect(typed().map((a) => a.ref)).toEqual(["e1", "e2", "g2"]);
+    expect(m).toMatchObject({ filled: 2, total: 3, remapped: { from: "e2", to: "g2" } });
+  });
+
+  it("a re-found ref that now looks like a one-time-code field is refused before any text goes in, with the count so far", async () => {
+    await ready();
+    page = form("f", "d2");
+    page.nodes[2] = N("f3", "textbox", "Phone", { placeholder: "Enter the one-time code" });
+    wv.perform.mockResolvedValueOnce({ trusted: true }).mockResolvedValueOnce({ trusted: true }).mockRejectedValueOnce(stale());
+    const e = await call("browser.fill_form.v1", { fields: three() }).catch((x) => x);
+    expect(e).toMatchObject({ code: "denied_by_rule", message: expect.stringContaining("2 of 3 fields were already filled.") });
+    expect(e.message).not.toContain("555-0100");
+    expect(typed().map((a) => a.ref)).toEqual(["e1", "e2", "e3"]);
+  });
+
+  it("Stop during the first field ends the batch before the second, with the count so far", async () => {
+    const t = await ready();
+    wv.perform.mockImplementationOnce(async () => { await A.stopAgent(t.id); return { trusted: true }; });
+    await expect(call("browser.fill_form.v1", { fields: three() })).rejects.toMatchObject({ code: "request_denied", message: expect.stringContaining("1 of 3 fields were already filled.") });
+    expect(wv.perform).toHaveBeenCalledTimes(1);
+  });
+
+  it("a take-over during the batch ends it with the take-over sentence and the count", async () => {
+    const t = await ready();
+    wv.perform.mockImplementationOnce(async () => { await A.takeOver(t.id); return { trusted: true }; });
+    await expect(call("browser.fill_form.v1", { fields: three() })).rejects.toMatchObject({ code: "conflict", message: expect.stringMatching(/took over.*1 of 3 fields were already filled\./) });
+    expect(wv.perform).toHaveBeenCalledTimes(1);
+  });
+
+  it("a caller that has gone away, or a tab that was closed, ends the batch with the count", async () => {
+    const G = await import("./agentGuard");
+    const t = await ready();
+    const gone: { done: boolean; tabId?: string } = { done: false };
+    wv.perform.mockImplementationOnce(async () => { gone.done = true; return { trusted: true }; });
+    await expect(Auto.fillFormAction({ fields: three(), [G.CALL]: gone } as never)).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("1 of 3 fields were already filled.") });
+    expect(wv.perform).toHaveBeenCalledTimes(1);
+    resetOps();
+    wv.perform.mockImplementationOnce(async () => { await S.dispatch({ type: "close", id: t.id }); return { trusted: true }; });
+    await expect(call("browser.fill_form.v1", { fields: three() })).rejects.toMatchObject({ code: "not_found", message: expect.stringContaining("1 of 3 fields were already filled.") });
+    expect(wv.perform).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failure after fields were typed keeps its code and adds the count; one before any is passed on as it is", async () => {
+    await ready();
+    wv.perform.mockResolvedValueOnce({ trusted: true }).mockResolvedValueOnce({ trusted: true }).mockRejectedValueOnce(hostErr("bad_args", "the page did not take it"));
+    const late = await call("browser.fill_form.v1", { fields: three() }).catch((x) => x);
+    expect(late).toMatchObject({ code: "invalid_input", message: "Fill: the page did not take it. 2 of 3 fields were already filled." });
+    expect(late.message).not.toContain("555-0100");
+    resetOps();
+    wv.perform.mockRejectedValueOnce(hostErr("bad_args", "the page did not take it"));
+    const early = await call("browser.fill_form.v1", { fields: three() }).catch((x) => x);
+    expect(early).toMatchObject({ code: "invalid_input", message: "Fill: the page did not take it" });
+  });
+
+  it("asks once for the person's own tab, and a yes lets the whole batch through", async () => {
+    page = form();
+    await open("mine", "https://mine.example/");
+    await vi.waitFor(() => expect(P.pages.value.mine?.wvId).toBeTruthy());
+    const first = call("browser.snapshot.v1", { tabId: "mine", runId: "r1" });
+    await vi.waitFor(() => expect(Acc.accessRequests.value).toHaveLength(1));
+    Acc.answerAccess(Acc.accessRequests.value.at(0)?.id ?? "", true);
+    await first;
+    resetOps();
+    await expect(call("browser.fill_form.v1", { tabId: "mine", runId: "r1", fields: three() })).resolves.toMatchObject({ ok: true, filled: 3, tabId: "mine" });
+    expect(wv.perform).toHaveBeenCalledTimes(3);
+    expect(Acc.accessRequests.value).toHaveLength(0);
+  });
+
+  it("a no or no answer on the person's own tab types nothing", async () => {
+    page = form();
+    await open("mine", "https://mine.example/");
+    await vi.waitFor(() => expect(P.pages.value.mine?.wvId).toBeTruthy());
+    resetOps();
+    const p = call("browser.fill_form.v1", { tabId: "mine", fields: three() }).catch((e) => e);
+    await vi.waitFor(() => expect(Acc.accessRequests.value).toHaveLength(1));
+    Acc.answerAccess(Acc.accessRequests.value.at(0)?.id ?? "", false);
+    expect(await p).toMatchObject({ code: "request_denied" });
+    Acc.accessTuning.waitMs = 25;
+    await expect(call("browser.fill_form.v1", { tabId: "mine", fields: three() })).rejects.toMatchObject({ code: "request_expired" });
+    noOpCalled();
+  });
+
+  it("a dialog that opens while filling comes back as dialogOpened and the rest is not typed", async () => {
+    await ready();
+    wv.perform.mockImplementationOnce(async () => { emit({ event: "dialog", requestId: "d9", kind: "confirm", message: "Sure?" }); await pause(30); return { trusted: true }; });
+    const r = await call("browser.fill_form.v1", { fields: three() });
+    expect(r).toMatchObject({ settled: false, outcome: "unknown", dialogOpened: { kind: "confirm" } });
+    await pause(80);
+    expect(wv.perform).toHaveBeenCalledTimes(1);
+  });
+
+  it("a dialog that is open between two fields ends the batch with the count and types nothing more", async () => {
+    // Called without the wrapper, so nothing turns the dialog into its own result first.
+    await ready();
+    wv.perform.mockImplementationOnce(async () => { emit({ event: "dialog", requestId: "d8", kind: "confirm", message: "Sure?" }); await pause(10); return { trusted: true }; });
+    const r = await Auto.fillFormAction({ fields: three() });
+    expect(r).toMatchObject({ ok: true, filled: 1, total: 3, stopped: expect.stringMatching(/dialog.*1 of 3 fields/) });
+    expect(wv.perform).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(r)).not.toContain("ada@example.com");
+  });
+
+  it("a batch that has run past its time budget stops before the next field and says so", async () => {
+    await ready();
+    const real = Date.now.bind(Date);
+    let skew = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => real() + skew);
+    try {
+      wv.perform.mockImplementationOnce(async () => { skew = 46_000; return { trusted: true }; });
+      const r = await call("browser.fill_form.v1", { fields: three() });
+      expect(r).toMatchObject({ ok: true, filled: 1, total: 3, stopped: expect.stringContaining("took too long") });
+      expect(wv.perform).toHaveBeenCalledTimes(1);
+    } finally { clock.mockRestore(); }
+  });
+
+  it("a re-found ref is never typed into once the page is on another site", async () => {
+    const t = await ready();
+    page = form("f", "d2");
+    wv.perform.mockImplementationOnce(async () => {
+      S.tabs.value = { ...S.tabs.value, tabs: S.tabs.value.tabs.map((x) => (x.id === t.id ? { ...x, url: "https://other.example/sso" } : x)) };
+      throw stale();
+    });
+    const e = await call("browser.fill_form.v1", { fields: three() }).catch((x) => x);
+    expect(e).toMatchObject({ code: "conflict", message: expect.stringContaining("another site") });
+    expect(wv.perform).toHaveBeenCalledTimes(1);
+    expect(typed().some((a) => a.text === "Ada Lovelace" && a.ref === "f1")).toBe(false);
+  });
+});
+
 // ------------------------------------------------------------------------------------------------ wait_for
 
 describe("browser.wait_for.v1", () => {
@@ -681,7 +926,7 @@ describe("browser.console.v1 and browser.network.v1", () => {
 const AUTOMATION_CALLS: [string, any][] = [
   ["browser.snapshot.v1", {}], ["browser.click.v1", { ref: "e2" }], ["browser.fill.v1", { ref: "e3", text: "x" }], ["browser.press.v1", { key: "Enter" }],
   ["browser.select.v1", { ref: "e6", values: ["France"] }], ["browser.hover.v1", { ref: "e2" }], ["browser.scroll.v1", {}], ["browser.wait_for.v1", { text: "x" }],
-  ["browser.console.v1", {}], ["browser.network.v1", {}],
+  ["browser.console.v1", {}], ["browser.network.v1", {}], ["browser.fill_form.v1", { fields: [{ ref: "e3", text: "x" }] }],
 ];
 const noOpCalled = () => { for (const k of opNames) expect((wv as any)[k], k).not.toHaveBeenCalled(); };
 
@@ -750,7 +995,7 @@ describe("using the person's own tabs", () => {
 
   it("asks on first use; a yes covers the whole run and the tab is then snapshotted", async () => {
     await open("mine", "https://mine.example/");
-    await vi.waitFor(() => expect(P.pages.value["mine"]?.wvId).toBeTruthy());
+    await vi.waitFor(() => expect(P.pages.value.mine?.wvId).toBeTruthy());
     resetOps();
     const p = call("browser.snapshot.v1", { tabId: "mine", runId: "run-1" });
     await vi.waitFor(() => expect(Acc.accessRequests.value).toHaveLength(1));
@@ -761,7 +1006,7 @@ describe("using the person's own tabs", () => {
     expect(Acc.accessRequests.value).toHaveLength(0);
     // the same run is not asked again, not even for another personal tab
     await open("mine2", "https://mine2.example/");
-    await vi.waitFor(() => expect(P.pages.value["mine2"]?.wvId).toBeTruthy());
+    await vi.waitFor(() => expect(P.pages.value.mine2?.wvId).toBeTruthy());
     await expect(call("browser.snapshot.v1", { tabId: "mine2", runId: "run-1" })).resolves.toMatchObject({ tabId: "mine2" });
     expect(Acc.accessRequests.value).toHaveLength(0);
   });
@@ -881,9 +1126,12 @@ describe("registration", () => {
     const manifest = (await import("../manifest.json")).default as any;
     // The top-bar strip actions (AK17) are answered by the main view itself (ui/Main.tsx), not by the agent registration.
     const strip = (manifest.topbar?.actions ?? []).map((a: any) => a.action);
-    const ui = manifest.actions.filter((a: any) => a.handler === "ui" && a.id !== "browser.open.v1" && !strip.includes(a.id)).map((a: any) => a.id);
+    // The command bar actions are answered by the main view for a person only (ui/Main.tsx, paletteActions.ts), never by the agent registration.
+    const palette = ["browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.copyMarkdownLink.v1", "browser.tabs.reopenAll.v1"];
+    const ui = manifest.actions.filter((a: any) => a.handler === "ui" && a.id !== "browser.open.v1" && !strip.includes(a.id) && !palette.includes(a.id)).map((a: any) => a.id);
+    for (const id of palette) expect(handlers.has(id), id).toBe(false);
     for (const id of ui) expect(handlers.has(id), id).toBe(true);
-    const added = ["snapshot", "fill", "press", "select", "hover", "scroll", "wait_for", "console", "network"].map((x) => `browser.${x}.v1`);
+    const added = ["snapshot", "fill", "fill_form", "press", "select", "hover", "scroll", "wait_for", "console", "network"].map((x) => `browser.${x}.v1`);
     for (const id of added) expect(ui, id).toContain(id);
     expect(manifest.actions.find((a: any) => a.id === "browser.tabs.group.v1")).toMatchObject({ handler: "worker", sideEffect: "local" });
   });
@@ -891,7 +1139,7 @@ describe("registration", () => {
   it("side effects follow the existing actions: acting on a site is external, reading is none", async () => {
     const manifest = (await import("../manifest.json")).default as any;
     const side = Object.fromEntries(manifest.actions.map((a: any) => [a.id, a.sideEffect]));
-    for (const id of ["browser.navigate.v1", "browser.click.v1", "browser.type.v1", "browser.fill.v1", "browser.press.v1", "browser.select.v1"]) expect(side[id], id).toBe("external");
+    for (const id of ["browser.navigate.v1", "browser.click.v1", "browser.type.v1", "browser.fill.v1", "browser.fill_form.v1", "browser.press.v1", "browser.select.v1"]) expect(side[id], id).toBe("external");
     for (const id of ["browser.read.v1", "browser.snapshot.v1", "browser.hover.v1", "browser.scroll.v1", "browser.wait_for.v1", "browser.console.v1", "browser.network.v1"]) expect(side[id], id).toBe("none");
     // kept.items (worker.kept.test.ts): read-only, like browser.bookmarks.list.v1.
     for (const id of ["browser.bookmarks.list.v1", "browser.kept.list.v1", "browser.kept.about.v1"]) expect(side[id], id).toBe("none");
@@ -903,5 +1151,15 @@ describe("registration", () => {
     const props = (id: string) => Object.keys(manifest.actions.find((a: any) => a.id === id).input.properties);
     expect(props("browser.wait_for.v1")).toEqual(expect.arrayContaining(["text", "textGone", "ref", "state", "navigation", "networkIdle", "timeoutSec", "tabId", "runId"]));
     expect(props("browser.click.v1")).toEqual(expect.arrayContaining(["ref", "selector", "text", "tabId", "runId"]));
+    expect(props("browser.fill_form.v1").sort()).toEqual(["fields", "runId", "tabId"]);
+  });
+
+  it("fill_form's manifest entry matches the check's limits", async () => {
+    const { FILL_FORM_MAX, FILL_FORM_TEXT_MAX } = await import("./core/fillForm");
+    const manifest = (await import("../manifest.json")).default as { actions: { id: string; handler?: string; sideEffect?: string; input: { required?: string[]; properties: Record<string, unknown> }; output: { properties: Record<string, unknown> } }[] };
+    const def = manifest.actions.find((a) => a.id === "browser.fill_form.v1");
+    expect(def).toMatchObject({ handler: "ui", sideEffect: "external", input: { required: ["fields"] } });
+    expect(def?.input.properties.fields).toMatchObject({ type: "array", minItems: 1, maxItems: FILL_FORM_MAX, items: { required: ["ref", "text"], properties: { text: { maxLength: FILL_FORM_TEXT_MAX } } } });
+    expect(Object.keys(def?.output.properties ?? {})).toEqual(expect.arrayContaining(["ok", "filled", "total", "fields", "submitted", "stopped", "remapped"]));
   });
 });

@@ -12,6 +12,7 @@ import { checkWorkspaceRequest, workspaceAccess } from "../workspaceAccess";
 import { scopeLabel, usePackageNames } from "./common";
 import { RunHandoffs } from "./RunHandoffs";
 import { MyAiSpend } from "./MyAiSpend";
+import { Fold } from "../fold";
 import { SUBMISSION_FILTERS, filterSubmissions, submissionCounts, type SubmissionFilter } from "../submissionfilter";
 
 export function MyRequests() {
@@ -77,10 +78,10 @@ function ScopedMyRequests() {
         </Async>
       ) : tab === "submissions" ? (
         <Async res={subs} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="upload" title="No submissions" sub="Apps you publish to a project, workspace or the organisation wait here for an approver." />}>
-          {(all) => { const counts = submissionCounts(all); const rows = filterSubmissions(all, filter); return (<>
-            <ChipGroup label="Status">
+          {(all) => { const counts = submissionCounts(all); const chips = SUBMISSION_FILTERS.filter((f) => f.value !== "all" && counts[f.value] > 0).length > 1; const rows = filterSubmissions(all, chips ? filter : "all"); return (<>
+            {chips && <ChipGroup label="Status">
               {SUBMISSION_FILTERS.map((f) => <Chip key={f.value} pressed={filter === f.value} onClick={() => setFilter(f.value)}>{f.label} {counts[f.value]}</Chip>)}
-            </ChipGroup>
+            </ChipGroup>}
             <Table rows={rows} empty={<EmptyState icon="upload" title="Nothing here" sub="No submission has this status." />} columns={[
               { key: "app", title: "App", render: (l) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{l.name ?? nameOf(l.packageId)}</b> },
               { key: "v", title: "Version", width: 90, render: (l) => <span class="mono">{l.version}</span> },
@@ -147,22 +148,28 @@ function AllRequests({ rows, account, org, withdrawalChecks, rememberWithdrawal,
   const [open, setOpen] = useState<string | null>(null);
   const chosen = rows.find((r) => r.key === open);
   const checkKey = chosen?.withdraw?.kind === "workspace" ? workspaceCheckKey(chosen.withdraw.workspaceId, chosen.withdraw.id) : "";
+  const entries = rows.map((r) => {
+    const w = r.withdraw;
+    const receipt = r.state === "pending" && w?.kind === "workspace"
+      ? requestReceiptState(withdrawalChecks[workspaceCheckKey(w.workspaceId, w.id)]) : undefined;
+    return { r, state: receipt ?? r.state };
+  });
+  const waiting = entries.filter((e) => e.state === "pending");
+  const closed = entries.filter((e) => e.state !== "pending");
+  const line = ({ r, state }: typeof entries[number]) => (
+    <li key={r.key}>
+      <ListRow icon={KIND_ICON[r.kind]} title={r.title} sub={[KIND_LABEL[r.kind], r.askedAt ? ago(r.askedAt) : ""].filter(Boolean).join(" · ")}
+        trail={<Pill kind={STATE_TONE[state]} dot>{STATE_LABEL[state]}</Pill>}
+        selected={r.key === open} onClick={() => setOpen(r.key === open ? null : r.key)} />
+    </li>
+  );
   return (<>
-    <ul class="portal-list gap" role="list" aria-label="My requests">
-      {rows.map((r) => {
-        const w = r.withdraw;
-        const receipt = r.state === "pending" && w?.kind === "workspace"
-          ? requestReceiptState(withdrawalChecks[workspaceCheckKey(w.workspaceId, w.id)]) : undefined;
-        const state = receipt ?? r.state;
-        return (
-        <li key={r.key}>
-          <ListRow icon={KIND_ICON[r.kind]} title={r.title} sub={[KIND_LABEL[r.kind], r.askedAt ? ago(r.askedAt) : ""].filter(Boolean).join(" · ")}
-            trail={<Pill kind={STATE_TONE[state]} dot>{STATE_LABEL[state]}</Pill>}
-            selected={r.key === open} onClick={() => setOpen(r.key === open ? null : r.key)} />
-        </li>
-        );
-      })}
-    </ul>
+    <section aria-label="My requests">
+      {waiting.length > 0 && <ul class="portal-list gap">{waiting.map(line)}</ul>}
+      {closed.length > 0 && <Fold id="requests-closed" title="Closed requests" sub={String(closed.length)} autoOpen={waiting.length === 0 || closed.some((e) => e.r.key === open)}>
+        <ul class="portal-list gap">{closed.map(line)}</ul>
+      </Fold>}
+    </section>
     {chosen && <RequestDetail key={JSON.stringify([chosen.key, chosen.state, chosen.title, chosen.withdraw])} r={chosen} account={account} org={org} uncertain={withdrawalChecks[checkKey] ?? ""} setUncertain={notice => rememberWithdrawal(checkKey, notice)} onChanged={async () => { setOpen(null); await onChanged(); }} />}
   </>);
 }

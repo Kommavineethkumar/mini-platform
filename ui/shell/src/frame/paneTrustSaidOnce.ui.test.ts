@@ -81,7 +81,7 @@ const until = async (ready: () => boolean) => { for (let i = 0; i < 300 && !read
 const sheet = () => must(document.body.querySelector<HTMLElement>("[data-testid=pane-trust]"));
 const sheetRow = () => document.body.querySelector<HTMLElement>("[data-testid=pane-trust] li.tl-row:not(.static)");
 const press = async (el: HTMLElement | null | undefined) => { await act(async () => { must(el).focus(); must(el).click(); await Promise.resolve(); }); await flush(); };
-const escape = async () => {
+const pressEscape = async () => {
   await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   await flush();
 };
@@ -124,11 +124,11 @@ describe("Details in the sheet", () => {
     const details = must(must(sheetRow()).querySelector<HTMLElement>("dl.tl-details"));
     expect(sheet().querySelector('[role="status"].tl-said')?.textContent).toBe(`Details open: ${words}.`);
     expect(document.activeElement).toBe(details);
-    await escape();
+    await pressEscape();
     expect(must(sheetRow()).querySelector("dl.tl-details")).toBeNull();
     expect(paneTrustFor.value).not.toBeNull();
     expect(document.activeElement).toBe(rowMenu());
-    await escape();
+    await pressEscape();
     expect(paneTrustFor.value).toBeNull();
     expect(document.activeElement).toBe(opener);
     expect(revoke).not.toHaveBeenCalled();
@@ -141,7 +141,7 @@ describe("Details in the sheet", () => {
     act(() => { rowMenu().focus(); });
     await flush();
     expect(must(sheetRow()).querySelector("dl.tl-details")).not.toBeNull();
-    await escape();
+    await pressEscape();
     expect(paneTrustFor.value).toBeNull();
     expect(document.activeElement).toBe(opener);
   });

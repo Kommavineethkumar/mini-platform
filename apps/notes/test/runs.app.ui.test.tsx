@@ -61,9 +61,16 @@ const tick = async (n = 8) => { for (let i = 0; i < n; i++) await act(async () =
 const mount = async () => { await act(async () => { render(<App />, host); }); await tick(); };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); }); await tick(); };
 const button = (name: string) => [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 const block = () => host.querySelector(".editor .run-block");
 const kindButton = () => [...host.querySelectorAll<HTMLButtonElement>(".editor .bar button")].find((b) => /Change kind/.test(b.getAttribute("aria-label") ?? ""));
 const menuItem = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Change kind"] [role="menuitem"]')].find((m) => m.textContent === name);
+/** A row of a portalled menu, by its words. */
+const menuRow = (menu: string, name: string) => [...document.querySelectorAll<HTMLButtonElement>(`[role="menu"][aria-label="${menu}"] [role="menuitem"]`)].find((b) => b.querySelector(".t")?.firstChild?.textContent === name);
+/** The empty editor's starters are rows of "Start from a template…". */
+const fromTemplate = async (name: string) => { await click(button("Start from a template…")); return menuRow("Templates", name); };
+/** A plain note's kind is changed from the toolbar's More menu. */
+const kindFromMore = async () => { await click(host.querySelector('.editor .bar [aria-label="More"]')); await click(menuRow("More", "Change kind…")); };
 
 describe("a note that runs, in Notes", () => {
   it("a recipe note shows its run block with its steps; a plain note has none; nothing runs by itself", async () => {
@@ -92,8 +99,9 @@ describe("a note that runs, in Notes", () => {
     expect(library.find((n) => n.id === "n_5")?.text).toBe(RECIPE.text);
     expect(host.querySelector<HTMLTextAreaElement>(".editor textarea")?.value).toBe(RECIPE.text);
     expect(block()).toBeNull();
-    // and back: the same text runs again
-    await click(kindButton());
+    // and back: the same text runs again (a plain note's kind is in More)
+    expect(kindButton()).toBeUndefined();
+    await kindFromMore();
     await click(menuItem("Recipe"));
     expect(block()).toBeTruthy();
     expect(host.querySelector<HTMLTextAreaElement>(".editor textarea")?.value).toBe(RECIPE.text);
@@ -112,7 +120,7 @@ describe("a note that runs, in Notes", () => {
       await click(kindButton());
       await click(menuItem("Note"));
       expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(RECIPE.id, {kind:"note"}, "local:ws_1");
-      const box = host.querySelector<HTMLTextAreaElement>(".editor textarea")!;
+      const box = must(host.querySelector<HTMLTextAreaElement>(".editor textarea"));
       await act(() => {
         box.focus();
         box.value = newer.text;
@@ -131,7 +139,7 @@ describe("a note that runs, in Notes", () => {
 
   it("New recipe and New notebook make a note of that kind holding a starter, and open it", async () => {
     await mount();
-    await click(button("New recipe"));
+    await click(await fromTemplate("New recipe"));
     expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith(RECIPE_STARTER, false, "local:ws_1", undefined, "recipe");
     expect(apiMocks.update).not.toHaveBeenCalled();
     await tick();
@@ -141,7 +149,7 @@ describe("a note that runs, in Notes", () => {
     render(null, host); vi.clearAllMocks();
     apiMocks.list.mockImplementation(async () => library);
     await mount();
-    await click(button("New notebook"));
+    await click(await fromTemplate("New notebook"));
     expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith(NOTEBOOK_STARTER, false, "local:ws_1", undefined, "notebook");
     expect(apiMocks.update).not.toHaveBeenCalled();
     await tick();
@@ -151,7 +159,7 @@ describe("a note that runs, in Notes", () => {
   it("does not leave a plain starter when a separate classification write would fail", async () => {
     apiMocks.update.mockRejectedValueOnce(new Error("Classification write refused"));
     await mount();
-    await click(button("New recipe"));
+    await click(await fromTemplate("New recipe"));
     expect(library.filter(row => row.text === RECIPE_STARTER).map(row => row.kind)).toEqual(["recipe"]);
     expect(apiMocks.update).not.toHaveBeenCalled();
     expect(block()?.getAttribute("aria-label")).toBe("Recipe: run");
@@ -165,7 +173,7 @@ describe("a note that runs, in Notes", () => {
     apiMocks.create.mockImplementationOnce(() => held);
     try {
       await mount();
-      const create = button("New recipe")!;
+      const create = must(await fromTemplate("New recipe"));
       await act(() => { create.click(); create.click(); });
       await tick();
       expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith(RECIPE_STARTER, false, "local:ws_1", undefined, "recipe");
@@ -176,7 +184,7 @@ describe("a note that runs, in Notes", () => {
     await tick();
     expect(host.textContent).toContain("Fixture starter refused");
     expect(apiMocks.create).toHaveBeenCalledTimes(1);
-    await click(button("New recipe"));
+    await click(await fromTemplate("New recipe"));
     expect(apiMocks.create).toHaveBeenCalledTimes(2);
     expect(library.filter(row => row.text === RECIPE_STARTER)).toHaveLength(1);
     expect(block()?.getAttribute("aria-label")).toBe("Recipe: run");
@@ -191,11 +199,11 @@ describe("a note that runs, in Notes", () => {
     apiMocks.create.mockImplementationOnce(() => held);
     try {
       await mount();
-      await click(button("New recipe"));
+      await click(await fromTemplate("New recipe"));
       expect(apiMocks.create).toHaveBeenCalledTimes(1);
       const ordinary = [...host.querySelectorAll<HTMLElement>(".item")].find(row => row.querySelector(".title")?.textContent === PLAIN.title);
       await click(ordinary);
-      const box = host.querySelector<HTMLTextAreaElement>(".editor textarea")!;
+      const box = must(host.querySelector<HTMLTextAreaElement>(".editor textarea"));
       expect(box.value).toBe(PLAIN.text);
       const draft = "New words in the note I chose";
       await act(() => {
@@ -215,7 +223,7 @@ describe("a note that runs, in Notes", () => {
   it("a failed create says why and leaves no half-made note open", async () => {
     apiMocks.create.mockRejectedValueOnce(new Error("Workspace changed; return to the original workspace to save."));
     await mount();
-    await click(button("New recipe"));
+    await click(await fromTemplate("New recipe"));
     expect(host.textContent).toContain("Workspace changed");
     expect(apiMocks.update).not.toHaveBeenCalled();
     expect(block()).toBeNull();

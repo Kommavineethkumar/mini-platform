@@ -19,7 +19,7 @@ const apiMocks = vi.hoisted(() => ({
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
 const sdk = vi.hoisted(() => ({
-  workspace: "local:ws_1",
+  workspace: "local:ws_1", contextListeners:new Set<() => void>(),
   kv: new Map<string, unknown>(),
   tick: undefined as (() => void) | undefined,
   openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn(),
@@ -28,7 +28,10 @@ vi.mock("@mini/sdk", () => ({
   mini: {
     get context() { return { workspace: sdk.workspace }; },
     view: { params: {}, slot: "full-page" },
-    on: () => () => {}, handle: () => () => {},
+    on: (name: string, listener: () => void) => {
+      if (name === "context") sdk.contextListeners.add(listener);
+      return () => { sdk.contextListeners.delete(listener); };
+    }, handle: () => () => {},
     activeInterval: (fn: () => void) => { sdk.tick = fn; return () => { if (sdk.tick === fn) sdk.tick = undefined; }; },
     kv: {
       get: async (key: string, workspace?: string) => sdk.kv.get(`${workspace}:${key}`),
@@ -152,7 +155,7 @@ describe("Files with no folder", () => {
     expect(panel()?.dataset.noFolder).toBe("gone");
   });
 
-  it("keeps edits started while a folder refresh is pending visible and copyable", async () => {
+  it.each(["discard", "reattach", "switch workspace"] as const)("keeps in-place folder recovery usable while Files has a draft (%s)", async route => {
     apiMocks.list.mockResolvedValueOnce({ path: "", entries: [entry("README.md")] });
     let refuse: (error: Error) => void = () => { throw new Error("missing folder listing"); };
     apiMocks.list.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }));
@@ -178,6 +181,33 @@ describe("Files with no folder", () => {
     expect(draft.value).toBe("A new private draft");
     expect(panel()).toBeNull();
     expect(host.textContent).toContain("Your draft is still open");
+
+    if (route !== "discard") {
+      const retry = button("Retry folder");
+      expect(retry).toBeDefined();
+      const reads = apiMocks.read.mock.calls.length;
+      apiMocks.list.mockResolvedValueOnce({ path:"", entries:[entry("README.md"), entry("recovered.md")] });
+      if (route === "switch workspace") {
+        await act(() => {
+          sdk.workspace = "local:other";
+          sdk.contextListeners.forEach(listener => listener());
+        });
+        await settle();
+        expect(button("Retry folder")).toBeUndefined();
+        await act(() => retry?.click());
+      } else {
+        await press(retry);
+        expect(host.textContent).not.toContain("Discard unsaved changes?");
+        await settle();
+        expect(host.querySelector("textarea")).toBe(draft);
+        expect(draft.value).toBe("A new private draft");
+        expect(host.querySelector('[role="option"][title="recovered.md"]')).not.toBeNull();
+        expect(host.textContent).not.toContain("Your draft is still open");
+      }
+      expect(apiMocks.list.mock.calls).toEqual([["", true], ["", true], ["", true]]);
+      expect(apiMocks.read.mock.calls).toHaveLength(reads);
+      return;
+    }
 
     // Once the person explicitly discards the draft, a fresh check may show the full no-folder recovery panel.
     await press(button("Cancel"));

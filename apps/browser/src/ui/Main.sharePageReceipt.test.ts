@@ -25,6 +25,8 @@ const press = async (button: HTMLButtonElement | undefined | null) => {
 };
 const share = async () => {
   await press(root.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
+  // Share page waits behind "More…" in the menu.
+  await press([...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find(button => button.textContent?.includes("More…")));
   await press([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
     .find(button => button.textContent?.trim() === "Share page…"));
 };

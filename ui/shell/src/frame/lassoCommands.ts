@@ -9,11 +9,11 @@ export const LASSO_CAPTURE_SHORTCUT = "Mod+Shift+2";
 /** Pick an area and ask the app under it for a picture; the palette is closed first so it is not in the way. */
 export function captureWithLasso(): void {
   paletteOpen.value = false;
-  if (!startLassoCapture()) toast("Lasso is off. Turn it on in Settings to capture an area.", { icon: "warn" });
+  if (!startLassoCapture()) toast("Selection shortcuts are off. Turn them on in Settings › Selection shortcuts to capture an area.", { icon: "warn" });
 }
 
 export const LASSO_COMMANDS: Record<string, () => void> = { "lasso.capture": captureWithLasso };
 
 export const LASSO_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean; shortcut?: string }[] = [
-  { name: "lasso.capture", title: "Capture an area with Lasso", sub: "Drag a rectangle, then ask about the picture", keywords: ["lasso", "capture", "screenshot", "area", "region", "select", "picture", "image", "snip"], icon: "window", available: () => lassoPrefs.value.enabled, shortcut: LASSO_CAPTURE_SHORTCUT },
+  { name: "lasso.capture", title: "Capture an area of the screen", sub: "Drag a rectangle, then ask about the picture", keywords: ["lasso", "capture", "screenshot", "area", "region", "select", "picture", "image", "snip"], icon: "window", available: () => lassoPrefs.value.enabled, shortcut: LASSO_CAPTURE_SHORTCUT },
 ];

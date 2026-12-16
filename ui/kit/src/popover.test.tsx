@@ -349,6 +349,46 @@ describe("Tab in a pop-up", () => {
       expect(document.activeElement?.id).toBe("behind");
     } finally { spy.mockRestore(); }
   });
+  it("steps between the fields of a form inside a menu, and leaves the menu only past the form's last control", async () => {
+    const spy = rects();
+    try {
+      let open = true;
+      const App = () => {
+        const [o, setO] = useState(true);
+        open = o;
+        return (
+          <div>
+            <button type="button" id="opener">Open</button>
+            <button type="button" id="behind">Behind</button>
+            {o && (
+              <Popover x={10} y={10} onClose={() => setO(false)} label="Environment">
+                <MenuItem>One</MenuItem>
+                <form><input id="name" /><input type="hidden" name="k" /><input id="host" /><button type="submit" id="add">Add</button></form>
+              </Popover>
+            )}
+          </div>
+        );
+      };
+      act(() => { render(<App />, root); });
+      const name = present(document.getElementById("name"));
+      name.focus();
+      const ev = key("Tab", name);
+      expect(ev.defaultPrevented).toBe(true);
+      expect(open).toBe(true);
+      expect(document.activeElement?.id).toBe("host");
+      key("Tab", present(document.getElementById("host")));
+      expect(document.activeElement?.id).toBe("add");
+      const backEv = new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true });
+      present(document.getElementById("add")).dispatchEvent(backEv);
+      expect(document.activeElement?.id).toBe("host");
+      expect(open).toBe(true);
+      // Past the last control, Tab leaves the menu the usual way: it closes.
+      present(document.getElementById("add")).focus();
+      key("Tab", present(document.getElementById("add")));
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      expect(open).toBe(false);
+    } finally { spy.mockRestore(); }
+  });
   it("keeps Tab inside a modal panel, and brings stray focus in", () => {
     act(() => { render(<Page modal onClose={() => {}} />, root); });
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];

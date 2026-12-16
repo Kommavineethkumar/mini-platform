@@ -8,6 +8,7 @@ import {
   refreshedLine, treeChanges,
   type EntryHead, type RepoForm, type RepoStatus, type Tree,
 } from "../knowledge";
+import { Fold } from "../fold";
 import { isAdminRole } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
@@ -116,6 +117,12 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
   const reset = () => { setLabels({}); openFolder(""); };
   const openFolder = (p: string) => { setQ(""); setEntryPath(null); setPath(p); setRefreshed(null); baseline.current = null; };
   const connected = tree.data ? tree.data.connected : true;
+  const checkingConnection = useRef(false);
+  const checkConnection = async () => {
+    if (checkingConnection.current) return;
+    checkingConnection.current = true;
+    try { await tree.reload(); } finally { checkingConnection.current = false; }
+  };
 
   const body = () => {
     if (entryPath !== null) return <EntryView key={entryPath} org={org} path={entryPath} tick={tick} now={now} onBack={() => setEntryPath(null)} onFolder={() => openFolder(parentPath(entryPath))} />;
@@ -123,7 +130,8 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
     return (
       <Async res={currentRead(tree)}>
         {(t) => {
-          if (!t.connected) return manage ? null : <EmptyState icon="book" title={NOT_CONNECTED} />;
+          if (!t.connected) return manage ? null : <EmptyState icon="book" title={NOT_CONNECTED}
+            action={<Button size="sm" onClick={() => void checkConnection()}>Check for Knowledge</Button>} />;
           if (t.path !== path) return <LoadingRows />;
           const note = staleNote(t.stamp, now);
           return (
@@ -317,24 +325,28 @@ function RepoPanel({ org, status, now, onChanged, onReset }: { org: string; stat
               <Note icon={icon}>{line.text}</Note>
               {d.connected && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{plural(d.counts.entries, "entry", "entries")} in {plural(d.counts.folders, "folder")}</div>}
               <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-                <Field label="Repository address" value={form.url} onInput={(v) => set("url", v)} placeholder="https://example.com/team/knowledge.git" disabled={!usable} />
-                <div style={{ display: "flex", gap: "var(--sp-25)", flexWrap: "wrap" }}>
-                  <Field label="Branch" value={form.branch} onInput={(v) => set("branch", v)} placeholder="Default branch" disabled={!usable} />
-                  <Field label="User name" value={form.username} onInput={(v) => set("username", v)} placeholder="Optional" disabled={!usable} />
-                </div>
-                <fieldset disabled={!usable} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-                  <legend style={{ padding: 0, marginBottom: "var(--sp-15)", fontSize: 12.5, fontWeight: "var(--fw-semibold)" }}>Sign-in</legend>
-                  <Segmented<RepoForm["auth"]> label="Sign-in" value={form.auth} onChange={(v) => setForm((f) => ({ ...f, auth: v, token: v === "token" ? f.token : "" }))}
-                    items={[{ value: "token", label: "Token" }, { value: "sshKey", label: "SSH key" }, { value: "none", label: "None" }]} />
-                </fieldset>
-                {form.auth === "token" && <Field label="Token" type="password" value={form.token} onInput={(v) => set("token", v)} placeholder={stored?.tokenSet ? (stored.tokenHint ?? "Saved") : "Access token"} hint={stored?.tokenSet ? "Leave empty to keep the saved token." : undefined} disabled={!usable} />}
-                {form.auth === "sshKey" && <Field label="SSH key file name" mono value={form.sshKey} onInput={(v) => set("sshKey", v)} disabled={!usable} />}
-                {stored?.tokenSet && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>Choosing SSH key or None removes the saved token.</div>}
+                <Field label="Repository" value={form.url} onInput={(v) => set("url", v)} placeholder="https://example.com/team/knowledge.git" disabled={!usable} />
                 <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-                  <Button kind="primary" disabled={busy || !canSave(form, usable)} onClick={save}>Save</Button>
-                  <Button disabled={busy || !usable || !d.connected || d.syncing} onClick={sync}>Sync now</Button>
-                  {d.connected && <Button kind="danger" disabled={busy} onClick={disconnect}>Disconnect</Button>}
+                  <Button kind="primary" disabled={busy || !canSave(form, usable)} onClick={save}>{d.connected ? "Save" : "Add a source"}</Button>
+                  {d.connected && <Button disabled={busy || !usable || d.syncing} onClick={sync}>Sync now</Button>}
                 </div>
+                <Fold id="knowledge-repo-options" title="More options" sub="Branch, sign-in and disconnecting">
+                  <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+                    <div style={{ display: "flex", gap: "var(--sp-25)", flexWrap: "wrap" }}>
+                      <Field label="Branch" value={form.branch} onInput={(v) => set("branch", v)} placeholder="Default branch" disabled={!usable} />
+                      <Field label="User name" value={form.username} onInput={(v) => set("username", v)} placeholder="Optional" disabled={!usable} />
+                    </div>
+                    <fieldset disabled={!usable} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+                      <legend style={{ padding: 0, marginBottom: "var(--sp-15)", fontSize: 12.5, fontWeight: "var(--fw-semibold)" }}>Sign-in</legend>
+                      <Segmented<RepoForm["auth"]> label="Sign-in" value={form.auth} onChange={(v) => setForm((f) => ({ ...f, auth: v, token: v === "token" ? f.token : "" }))}
+                        items={[{ value: "token", label: "Token" }, { value: "sshKey", label: "SSH key" }, { value: "none", label: "None" }]} />
+                    </fieldset>
+                    {form.auth === "token" && <Field label="Token" type="password" value={form.token} onInput={(v) => set("token", v)} placeholder={stored?.tokenSet ? (stored.tokenHint ?? "Saved") : "Access token"} hint={stored?.tokenSet ? "Leave empty to keep the saved token." : undefined} disabled={!usable} />}
+                    {form.auth === "sshKey" && <Field label="SSH key file name" mono value={form.sshKey} onInput={(v) => set("sshKey", v)} disabled={!usable} />}
+                    {stored?.tokenSet && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>Choosing SSH key or None removes the saved token.</div>}
+                    {d.connected && <Button kind="danger" disabled={busy} onClick={disconnect}>Disconnect</Button>}
+                  </div>
+                </Fold>
               </Card>
               {d.faults.length > 0 && (
                 <div>

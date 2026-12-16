@@ -7,7 +7,6 @@
 
 use crate::{portal, state::S};
 use mini_contract::{now_ms, Event, RequestStatus};
-use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{broadcast, watch};
@@ -36,12 +35,7 @@ pub(crate) fn next_request_expiry(state: &S) -> Option<i64> {
 /// Expire the pending requests due at `now` and announce each as decided. Returns the expired ids.
 pub(crate) fn expire_due(state: &S, now: i64) -> Vec<String> {
     let ids = state.store.requests_expire(now).unwrap_or_default();
-    for id in &ids {
-        if let Ok(Some(r)) = state.store.request_get(id) {
-            state.emit(Event::new("request.decided", json!({ "request": r })));
-        }
-        let _ = state.decided.send(id.clone());
-    }
+    crate::dispatch::announce_decided(state, ids.clone());
     ids
 }
 
@@ -113,6 +107,7 @@ async fn wait(deadline: Instant, events: &mut broadcast::Receiver<Arc<Event>>, s
 mod tests {
     use super::*;
     use mini_contract::{Actor, RequestKind, Risk};
+    use serde_json::json;
 
     fn host() -> (tempfile::TempDir, crate::Host) {
         let dir = tempfile::tempdir().unwrap();

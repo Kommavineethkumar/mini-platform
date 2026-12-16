@@ -1,6 +1,7 @@
 /* Capital: Linear / Raycast restraint using @mini/kit tokens; zero ambient glows, glass, or hardcoded colours. */
 :root { font-family: var(--font); color: var(--ink); background: var(--ground); font-size: 13.5px; }
 * { box-sizing: border-box; }
+.boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
 body { margin: 0; background-color: var(--ground); background-image: none; color: var(--ink); -webkit-font-smoothing: antialiased; }
 
 .capital { max-width: 960px; margin: 0 auto; padding: clamp(16px, 3.5vw, 32px); }
@@ -9,7 +10,6 @@ body { margin: 0; background-color: var(--ground); background-image: none; color
 .masthead { margin-bottom: 18px; }
 .masthead h1 { font-family: var(--font-display, var(--font)); font-size: 22px; font-weight: var(--fw-semibold); margin: var(--sp-05) 0 var(--sp-1); letter-spacing: -.015em; }
 .masthead p { margin: 0; font-size: var(--fs-body); color: var(--muted); }
-.eyebrow { font-size: var(--fs-sm); font-weight: var(--fw-medium); letter-spacing: 0; color: var(--muted); margin: 0 0 var(--sp-05); }
 h2 { margin-top: 0; }
 
 /* Section switcher: crisp flat segmented control */
@@ -44,7 +44,8 @@ h2 { margin-top: 0; }
   box-shadow: var(--c-thumb-sh, 0 0 0 1px var(--hair));
 }
 
-button {
+/* Kit icon buttons (.ib) and menu rows (.mi) keep the kit's own look; :where() keeps these rules' specificity as it was. */
+button:where(:not(.ib, .mi)) {
   font: inherit;
   font-size: 12.5px;
   font-weight: var(--fw-medium);
@@ -58,7 +59,7 @@ button {
   white-space: nowrap;
   transition: background var(--t-swap, 0ms), color var(--t-swap, 0ms);
 }
-button:hover:not(:disabled) { background: var(--hover); box-shadow: var(--c-btn-hov-sh, inset 0 0 0 1px var(--hair2)); }
+button:where(:not(.ib, .mi)):hover:not(:disabled) { background: var(--hover); box-shadow: var(--c-btn-hov-sh, inset 0 0 0 1px var(--hair2)); }
 /* Primary is the kit's accent button, the same blue as every other app's main action. */
 button.primary { background: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
 button.primary:hover:not(:disabled) { background: var(--accent-fill); color: var(--on-accent); filter: brightness(1.07); box-shadow: none; }
@@ -165,22 +166,6 @@ article p { margin: var(--sp-1) 0 var(--sp-2); font-size: 12.5px; color: var(--m
   letter-spacing: -.02em;
   color: var(--ink);
 }
-.delta {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  padding: var(--sp-05) 7px;
-  border-radius: var(--c-chip-r, var(--r-sm));
-  font-size: 11.5px;
-  font-weight: var(--fw-medium);
-  font-variant-numeric: tabular-nums;
-  background: var(--c-chip-c, var(--fill2));
-  box-shadow: var(--c-chip-sh, none);
-  color: var(--muted);
-}
-.delta.up { background: var(--ok-wash); color: var(--ok-ink); box-shadow: none; }
-.delta.down { background: var(--warn-wash); color: var(--warn-ink); box-shadow: none; }
 
 /* Category bars */
 .cat {
@@ -196,11 +181,11 @@ article p { margin: var(--sp-1) 0 var(--sp-2); font-size: 12.5px; color: var(--m
 }
 .cat:first-of-type { border-top: 0; }
 .cat-n { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: var(--fs-sm); color: var(--muted); }
+progress { appearance: none; -webkit-appearance: none; max-width: 100%; height: 5px; border: 0; border-radius: var(--r-xs); overflow: hidden; background: var(--fill); accent-color: var(--ink2); }
 .cat progress { grid-column: 1 / -1; width: 100%; }
 .leverage { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
 .leverage li { display: grid; grid-template-columns: var(--sp-10) minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); font-size: var(--fs-body); color: var(--ink); }
 .leverage progress { width: 100%; }
-progress { appearance: none; -webkit-appearance: none; max-width: 100%; height: 5px; border: 0; border-radius: var(--r-xs); overflow: hidden; background: var(--fill); accent-color: var(--ink2); }
 progress::-webkit-progress-bar { background: var(--fill); border-radius: var(--r-xs); }
 progress::-webkit-progress-value { background: var(--ink2); border-radius: var(--r-xs); }
 progress::-moz-progress-bar { background: var(--ink2); border-radius: var(--r-xs); }
@@ -277,14 +262,30 @@ dialog form { align-items: start; }
 .cw-fold > summary { cursor: pointer; width: fit-content; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--link); }
 .cw-narrow .cw-line { flex-wrap: wrap; }
 
+/* "More options": a form's rarer fields, folded (MoreOptions.tsx), drawn like the "Show the numbers" fold above. Closed, it is
+   one cell of the form's grid, its words level with the fields; open, it takes the whole row and lays its fields out as the form does. */
+.set-disc { min-width: 0; }
+.set-disc[open] { grid-column: 1 / -1; }
+.set-disc > summary { cursor: pointer; width: fit-content; line-height: var(--field-h); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--link); }
+.set-disc-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--sp-3); align-items: end; }
+/* A row's second action shows on hover or keyboard focus, always on touch, and while it is busy. */
+article .row-extra { opacity: 0; transition: background var(--t-swap, 0ms), color var(--t-swap, 0ms), opacity var(--t-swap, 0ms); }
+article:hover .row-extra, article:focus-within .row-extra { opacity: 1; }
+article .row-extra:disabled { opacity: .45; }
+@media (hover: none) { article .row-extra { opacity: 1; } }
+/* The backlog filters sit in one quiet row; empty lines are muted. */
+.filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.quiet { color: var(--muted); }
+article .ib { vertical-align: middle; }
+
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 @media (prefers-reduced-motion: reduce) {
-  .sections button, button, input, select, textarea, article { transition: none; }
+  button, .sections button, input, select, textarea, article, article .row-extra { transition: none; }
 }
 @media (forced-colors: active) {
-  .sections, section, button, input, select, textarea, dialog, .kpi, .splits li, .delta { border: 1px solid CanvasText; box-shadow: none; }
+  .sections, section, button, input, select, textarea, dialog, .kpi, .splits li { border: 1px solid CanvasText; box-shadow: none; }
   .sections button { border-color: transparent; }
   .sections button[aria-current] { background: Highlight; color: HighlightText; }
   progress::-webkit-progress-value { background: Highlight; }

@@ -639,6 +639,7 @@ pub fn get_request(state: &HostState, id: &str) -> MiniResult<ApprovalRequest> {
         if !state.store.request_finish(&r)? {
             return state.store.request_get(id)?.ok_or_else(|| MiniError::not_found("No such request."));
         }
+        close_agent_connect(state, &r);
         state.emit(Event::new("request.decided", json!({ "request": r })));
         let _ = state.decided.send(r.id.clone());
     }
@@ -654,20 +655,36 @@ pub fn withdraw_request(state: &HostState, id: &str) {
     }
     r.status = RequestStatus::Expired;
     if matches!(state.store.request_finish(&r), Ok(true)) {
+        close_agent_connect(state, &r);
         state.emit(Event::new("request.decided", json!({ "request": r })));
         let _ = state.decided.send(r.id.clone());
     }
 }
 
 /// Withdraws a request when its asker goes away, answered or not (see [`withdraw_request`]).
-struct WithdrawOnDrop {
+/// [`WithdrawOnDrop::keep`] lets a wait that ended on its own leave the request as it is.
+pub(crate) struct WithdrawOnDrop {
     state: S,
     id: String,
 }
 
+impl WithdrawOnDrop {
+    /// Withdraw request `id` when this guard is dropped, unless it was answered first.
+    pub(crate) fn new(state: &S, id: &str) -> Self {
+        Self { state: state.clone(), id: id.into() }
+    }
+
+    /// The asker finished waiting without going away: leave the request open for a later answer.
+    fn keep(mut self) {
+        self.id.clear();
+    }
+}
+
 impl Drop for WithdrawOnDrop {
     fn drop(&mut self) {
-        withdraw_request(&self.state, &self.id);
+        if !self.id.is_empty() {
+            withdraw_request(&self.state, &self.id);
+        }
     }
 }
 
@@ -1009,7 +1026,7 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
                     state.store.rule_insert(&rule)?;
                     trust::created(state, &format!("rule:{}", rule.id), &rule.action_pattern, &r);
                     state.emit(Event::new("rules.changed", json!({ "rule": rule.id })));
-                } else if let (Some(cap), Some(app)) = (&r.capability, &r.app_id) {
+                } else if let (Some(cap), Some(app), true) = (&r.capability, &r.app_id, is_installed(state, r.app_id.as_deref())) {
                     let grant = Grant {
                         id: new_id("gr"),
                         app_id: app.clone(),
@@ -1529,10 +1546,38 @@ pub fn expire_questions(state: &HostState, task: Option<&str>, app_id: Option<&s
     }
 }
 
+/// Expire the capability and credential requests an app raised itself once it is stopped, turned off or removed: the
+/// call that asked was cancelled with it, so an Allow given later would only leave a grant or ledger line nobody
+/// asked for. Waiters wake with "expired".
+pub fn expire_app_requests(state: &HostState, app_id: &str) {
+    if let Ok(ids) = state.store.requests_expire_for_app(app_id) {
+        announce_decided(state, ids);
+    }
+}
+
+/// Whether `app_id` names an installed app. An Always on a card for an app removed while the card waited writes no
+/// grant: the row would be an orphan that a later install into another scope picks up without the person seeing it in
+/// a review. Grants are only ever read for installed apps, so the pseudo ids some host parts ask under lose nothing.
+fn is_installed(state: &HostState, app_id: Option<&str>) -> bool {
+    app_id.is_some_and(|a| state.store.apps_by_id(a).is_ok_and(|v| !v.is_empty()))
+}
+
+/// An agent connection request that lapsed or was withdrawn can never be answered, so the agent row it
+/// opened goes too. Left behind it would stay "pending" for good and count toward the cap on waiting agents.
+pub(crate) fn close_agent_connect(state: &HostState, r: &ApprovalRequest) {
+    if r.kind != RequestKind::AgentConnect || r.status != RequestStatus::Expired {
+        return;
+    }
+    if let Some(agent_id) = r.detail.get("agentId").and_then(|v| v.as_str()) {
+        let _ = state.store.agent_delete(agent_id);
+    }
+}
+
 /// Emit `request.decided` for requests the store just closed and wake their waiters.
-fn announce_decided(state: &HostState, ids: Vec<String>) {
+pub(crate) fn announce_decided(state: &HostState, ids: Vec<String>) {
     for id in ids {
         if let Ok(Some(r)) = state.store.request_get(&id) {
+            close_agent_connect(state, &r);
             state.emit(Event::new("request.decided", json!({ "request": r })));
         }
         let _ = state.decided.send(id);
@@ -2051,7 +2096,13 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 if req.wait_ms == 0 {
                     return Ok(InvokeResponse::Pending { request: request.id, expires_at: request.expires_at, invocation });
                 }
-                let decided = wait_request(state, &request.id, req.wait_ms).await?;
+                // A caller that goes away mid-wait (an MCP `notifications/cancelled`, a dropped HTTP request) drops this
+                // future here; the guard then withdraws the card so it does not stay open for nobody. A wait that ends
+                // on its own keeps the request, so a caller told "pending" can still be answered later.
+                let held = WithdrawOnDrop { state: state.clone(), id: request.id.clone() };
+                let decided = wait_request(state, &request.id, req.wait_ms).await;
+                held.keep();
+                let decided = decided?;
                 match decided.status {
                     // Stain: the person swapped a page's address on the card while this call was held, so the input it was
                     // asked with is no longer the one they allowed. The call goes through the whole path again with the
@@ -3113,5 +3164,148 @@ mod tests {
         let ledger = state.store.activity_query(&mini_store::ActivityQuery { q: Some("its own tool".into()), limit: 20, ..Default::default() }).unwrap();
         let kinds: Vec<&str> = ledger.iter().map(|e| e.kind.as_str()).collect();
         assert!(kinds.contains(&"request.created") && kinds.contains(&"request.decided"), "{kinds:?}");
+    }
+
+    // ---------------------------------------------------------------- a caller that stops waiting
+
+    /// EXTERNAL_AGENTS.md ("Cancelling a call"): an MCP client that cancels a call held for approval drops the invoke
+    /// future, and the approval card it raised is withdrawn instead of staying open for nobody. A wait that runs out on its
+    /// own still leaves the request pending, so the caller told "pending" can be answered later.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_dropped_invoke_withdraws_its_approval_and_a_wait_that_runs_out_keeps_it() {
+        let (_dir, host) = host();
+        let state = host.state.clone();
+        state.store.app_upsert(&app("com.acme.notes", &["notes.make.v1"], user(), "file", true)).unwrap();
+        let ext = Actor::External { agent_id: "ag-cancel".into(), name: "Some agent".into() };
+        let req = |wait_ms| InvokeRequest { action: "notes.make.v1".into(), input: json!({ "title": "t" }), task: None, context: None, wait_ms, stain: None, claim: None, idempotency_key: None };
+        let pending = |state: &S| state.store.request_list(Some(RequestStatus::Pending), 10).unwrap();
+
+        let call = tokio::spawn({
+            let (state, ext, req) = (state.clone(), ext.clone(), req(60_000));
+            async move { invoke(&state, ext, req).await }
+        });
+        let held = loop {
+            if let Some(r) = pending(&state).into_iter().next() {
+                break r;
+            }
+            assert!(!call.is_finished(), "the call should be held for approval: {:?}", call.await);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        call.abort();
+        assert!(call.await.unwrap_err().is_cancelled());
+        let row = state.store.request_get(&held.id).unwrap().unwrap();
+        assert_eq!(row.status, RequestStatus::Expired, "the cancelled call's card is withdrawn");
+        assert!(pending(&state).is_empty());
+
+        // A short wait that ends unanswered answers "pending" and keeps the card open.
+        match invoke(&state, ext, req(50)).await.unwrap() {
+            InvokeResponse::Pending { request, .. } => {
+                assert_eq!(state.store.request_get(&request).unwrap().unwrap().status, RequestStatus::Pending);
+            }
+            other => panic!("expected pending, got {other:?}"),
+        }
+    }
+
+    use mini_store::ExternalAgent;
+
+    fn connect_request(state: &HostState, name: &str) -> (ApprovalRequest, String) {
+        let agent = ExternalAgent { id: new_id("ag"), name: name.into(), kind: "mcp".into(), status: "pending".into(), created_at: now_ms(), last_seen_at: None };
+        state.store.agent_insert(&agent).unwrap();
+        let actor = Actor::External { agent_id: agent.id.clone(), name: name.into() };
+        let mut req = new_request(
+            RequestKind::AgentConnect,
+            &actor,
+            None,
+            None,
+            None,
+            format!("{name} wants to connect to Mini"),
+            json!({ "agentId": agent.id, "name": name, "kind": "mcp", "tokenIssued": false }),
+            Risk::Medium,
+            None,
+        );
+        req.expires_at = 1;
+        (create_request(state, req).unwrap(), agent.id)
+    }
+
+    #[test]
+    fn a_lapsed_or_withdrawn_agent_connect_request_takes_its_pending_agent_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let state = &host.state;
+
+        let (lapsed, lapsed_agent) = connect_request(state, "Lapsed");
+        assert_eq!(get_request(state, &lapsed.id).unwrap().status, RequestStatus::Expired);
+        assert!(state.store.agent_get(&lapsed_agent).unwrap().is_none());
+
+        let (swept, swept_agent) = connect_request(state, "Swept");
+        announce_decided(state, state.store.requests_expire(now_ms()).unwrap());
+        assert_eq!(state.store.request_get(&swept.id).unwrap().unwrap().status, RequestStatus::Expired);
+        assert!(state.store.agent_get(&swept_agent).unwrap().is_none());
+
+        let (withdrawn, withdrawn_agent) = connect_request(state, "Withdrawn");
+        withdraw_request(state, &withdrawn.id);
+        assert!(state.store.agent_get(&withdrawn_agent).unwrap().is_none());
+    }
+
+    fn app_cap_request(state: &HostState, app_id: &str) -> ApprovalRequest {
+        let asker = Actor::App { app_id: app_id.into() };
+        let mut r = new_request(
+            RequestKind::Capability,
+            &asker,
+            Some(app_id),
+            Some("cap:host.fs.write"),
+            Some("host.fs"),
+            "Write a file".into(),
+            json!({ "op": "write" }),
+            Risk::Medium,
+            None,
+        );
+        r.capability = Some("host.fs".into());
+        state.store.request_insert(&r).unwrap();
+        r
+    }
+
+    fn app_grants(state: &HostState, app_id: &str) -> usize {
+        state.store.grant_list(None).unwrap().iter().filter(|g| g.app_id == app_id && g.granted_by == GRANTED_BY_REQUEST).count()
+    }
+
+    #[test]
+    fn an_always_for_an_installed_app_writes_its_grant() {
+        let (_d, h) = host();
+        let st = &h.state;
+        st.store.app_upsert(&app("com.acme.files", &[], user(), "file", true)).unwrap();
+        let r = app_cap_request(st, "com.acme.files");
+        decide(st, &r.id, Decision::AllowAlways, None, None).unwrap();
+        assert_eq!(app_grants(st, "com.acme.files"), 1);
+    }
+
+    #[test]
+    fn an_always_for_an_app_removed_while_its_card_waited_writes_no_grant() {
+        // The card outlived its app (a request raised just before uninstall). Its Always is still an answer, but the
+        // grant would be an orphan that a later install in another scope inherits without a review.
+        let (_d, h) = host();
+        let st = &h.state;
+        let r = app_cap_request(st, "com.acme.gone");
+        decide(st, &r.id, Decision::AllowAlways, None, None).unwrap();
+        assert_eq!(app_grants(st, "com.acme.gone"), 0);
+        assert_eq!(st.store.request_get(&r.id).unwrap().unwrap().status, RequestStatus::Allowed);
+        assert!(st.store.rule_list().unwrap().is_empty(), "an app's Always never turns into a rule");
+    }
+
+    #[test]
+    fn expiring_an_apps_requests_closes_and_announces_its_cards_only() {
+        let (_d, h) = host();
+        let st = &h.state;
+        let mine = app_cap_request(st, "com.acme.stop");
+        let other = app_cap_request(st, "com.acme.keep");
+        let mut events = st.events.subscribe();
+        expire_app_requests(st, "com.acme.stop");
+        assert_eq!(st.store.request_get(&mine.id).unwrap().unwrap().status, RequestStatus::Expired);
+        assert_eq!(st.store.request_get(&other.id).unwrap().unwrap().status, RequestStatus::Pending);
+        let mut announced = false;
+        while let Ok(ev) = events.try_recv() {
+            announced |= ev.kind == "request.decided" && ev.payload["request"]["id"] == mine.id.as_str();
+        }
+        assert!(announced, "the inbox is told the card is gone");
     }
 }

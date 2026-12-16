@@ -173,8 +173,7 @@ function thumbsForStorage(cache: Record<string, string>) {
   const entries = Object.entries(cache);
   const kept: [string, string][] = [];
   let remaining = MAX_STORED_BYTES - 2; // object braces
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const [id, url] = entries[i]!;
+  for (const [id, url] of entries.reverse()) {
     // Base64 data URLs and tab ids are plain unescaped ASCII: exact JSON byte length is id.length + url.length + 5.
     const bytes = (PLAIN_ASCII_THUMB_RE.test(id) && PLAIN_ASCII_THUMB_RE.test(url)
       ? id.length + url.length + 5
@@ -233,9 +232,9 @@ export function trimThumbs(maxKeep: number) {
   }
   const keep = keys.slice(-maxKeep);
   const next: Record<string, string> = {};
-  for (let i = 0; i < keep.length; i++) {
-    const k = keep[i]!;
-    next[k] = cur[k]!;
+  for (const k of keep) {
+    const url = cur[k];
+    if (url !== undefined) next[k] = url;
   }
   thumbs.value = next;
 }

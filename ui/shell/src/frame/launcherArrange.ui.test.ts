@@ -28,7 +28,8 @@ it("keeps the launcher's structure and draws Pinned as its own grid", () => {
   expect(pinnedOrder()).toEqual(["a", "b", "c"]);
   expect(tile("a").id).toBe("lc-opt-a");
   expect(root.querySelector('.lc-row[data-app="a"] .lc-pin')!.getAttribute("aria-pressed")).toBe("true");
-  expect(root.querySelectorAll('.lc-grid[data-group="all"] .lc-row')).toHaveLength(3);
+  // All apps leaves out what Pinned already shows: with every app pinned there is nothing left for it.
+  expect(root.querySelectorAll('.lc-grid[data-group="all"] .lc-row')).toHaveLength(0);
 });
 
 it("Alt+Return opens the arrange bar and 2 splits", () => {

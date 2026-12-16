@@ -1,0 +1,492 @@
+// @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createElement, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { collabScopeKey } from "@mini/types";
+import { PRIVATE_ROOM, type Person, type ScheduleEvent, type Stored } from "../src/model";
+import { LEAD_MIN, dueReminders, ownOccurrences, pruneSent, reminderText, remindersOn } from "../src/reminders";
+import { App } from "../src/App";
+
+// The app is drawn at the end of this file with a stand-in for the host: `mini` and the collab room hook are replaced.
+const host = vi.hoisted(() => ({
+  settings: {} as Record<string, unknown>,
+  onSettings: undefined as ((s: Record<string, unknown>) => void) | undefined,
+  onScope: undefined as ((s: { key: string; kind: string }) => void) | undefined,
+  workspace: "team:first",
+  scopeKey: "first",
+  selfId: "me" as string | undefined,
+  room: vi.fn(),
+  call: vi.fn(),
+}));
+vi.mock("@mini/sdk", async (load) => ({
+  ...await load<typeof import("@mini/sdk")>(),
+  mini: {
+    get context() { return { account: "fixture", org: undefined, workspace: host.workspace, project: host.scopeKey }; },
+    get visible() { return true; },
+    onActive: (fn: (active: boolean) => void) => { fn(true); return () => {}; },
+    get settings() { return host.settings; },
+    on: (name: string, cb: (s: Record<string, unknown>) => void) => {
+      if (name !== "settings") return () => {};
+      host.onSettings = cb;
+      return () => { host.onSettings = undefined; };
+    },
+    collab: { room: host.room, onScope: (fn: typeof host.onScope) => { host.onScope = fn; return () => { host.onScope = undefined; }; } },
+    ui: { setTitle: () => {}, openView: () => {} },
+    activeInterval: () => () => {},
+    cap: async () => ({}),
+    call: host.call,
+    request: async () => [],
+  },
+}));
+vi.mock("@mini/kit", async (load) => ({
+  ...await load<typeof import("@mini/kit")>(),
+  useCollabRoom: () => ({ entries: [], peers: [], readOnly: false, status: "connected" }),
+  CollabStatusPill: () => null,
+}));
+
+// February 2024 in local time: the 5th is a Monday.
+const at = (day: number, hour: number, minute = 0) => new Date(2024, 1, day, hour, minute).getTime();
+const MIN = 60_000;
+const me: Person = { id: "me-1", name: "Mia" };
+const rico: Person = { id: "u1", name: "Rico" };
+const event = (o: Partial<ScheduleEvent> = {}): ScheduleEvent => ({ title: "Standup", kind: "meeting", start: at(5, 9), end: at(5, 10), host: rico, attendees: [], ...o });
+const stored = (id: string, o: Partial<ScheduleEvent> = {}, isPrivate = false): Stored => ({ id, value: event(o), private: isPrivate, readOnly: true });
+const mine = (id: string, o: Partial<ScheduleEvent> = {}) => stored(id, { attendees: [me], ...o });
+const NOW = at(5, 8, 55);
+const IDS = [me.id];
+
+describe("remindersOn", () => {
+  it("is true only for a plain true", () => {
+    expect(remindersOn({ meetingReminders: true })).toBe(true);
+    for (const v of [false, "true", 1, undefined, null]) expect(remindersOn({ meetingReminders: v })).toBe(false);
+    expect(remindersOn({})).toBe(false);
+    expect(remindersOn(undefined)).toBe(false);
+    expect(remindersOn(null)).toBe(false);
+  });
+});
+
+describe("dueReminders", () => {
+  it("lists an own event 4 minutes away and leaves out one 6 minutes away", () => {
+    const events = [mine("near", { start: NOW + 4 * MIN, end: NOW + 30 * MIN }), mine("far", { start: NOW + 6 * MIN, end: NOW + 30 * MIN })];
+    expect(dueReminders(events, NOW, IDS, {}).map((d) => d.o.eventId)).toEqual(["near"]);
+    expect(LEAD_MIN).toBe(5);
+  });
+
+  it("includes an event exactly 5 minutes away", () => {
+    expect(dueReminders([mine("edge", { start: NOW + 5 * MIN, end: NOW + 30 * MIN })], NOW, IDS, {})).toHaveLength(1);
+  });
+
+  it("leaves out an event that has started or is over", () => {
+    const events = [mine("now", { start: NOW, end: NOW + 30 * MIN }), mine("going", { start: NOW - 10 * MIN, end: NOW + 30 * MIN }), mine("over", { start: NOW - 90 * MIN, end: NOW - 30 * MIN })];
+    expect(dueReminders(events, NOW, IDS, {})).toEqual([]);
+  });
+
+  it("sorts soonest first and breaks ties by id", () => {
+    const events = [mine("b", { start: NOW + 3 * MIN, end: NOW + 30 * MIN }), mine("c", { start: NOW + 2 * MIN, end: NOW + 30 * MIN }), mine("a", { start: NOW + 3 * MIN, end: NOW + 30 * MIN })];
+    expect(dueReminders(events, NOW, IDS, {}).map((d) => d.o.eventId)).toEqual(["c", "a", "b"]);
+  });
+
+  it("skips an occurrence already told and reminds again when the event moves", () => {
+    const first = dueReminders([mine("x", { start: NOW + 3 * MIN, end: NOW + 30 * MIN })], NOW, IDS, {});
+    expect(first).toHaveLength(1);
+    const [one] = first;
+    if (!one) throw new Error("expected one reminder");
+    const sent = { [one.key]: one.start };
+    expect(dueReminders([mine("x", { start: NOW + 3 * MIN, end: NOW + 30 * MIN })], NOW, IDS, sent)).toEqual([]);
+    expect(dueReminders([mine("x", { start: NOW + 4 * MIN, end: NOW + 30 * MIN })], NOW, IDS, sent)).toHaveLength(1);
+  });
+
+  it("finds today's occurrence of a daily or weekly series and respects skipped days and until", () => {
+    const daily = mine("d", { repeat: "daily", start: at(1, 9), end: at(1, 10) });
+    expect(dueReminders([daily], NOW, IDS, {}).map((d) => d.o.id)).toEqual(["d@2024-02-05"]);
+    const weekly = mine("w", { repeat: "weekly", start: at(5, 9) - 7 * 86_400_000, end: at(5, 10) - 7 * 86_400_000 });
+    expect(dueReminders([weekly], NOW, IDS, {})).toHaveLength(1);
+    expect(dueReminders([{ ...daily, value: { ...daily.value, skipped: ["2024-02-05"] } }], NOW, IDS, {})).toEqual([]);
+    expect(dueReminders([{ ...daily, value: { ...daily.value, until: "2024-02-04" } }], NOW, IDS, {})).toEqual([]);
+  });
+
+  it("always counts an Only me or personal-workspace event as the person's own", () => {
+    const own = stored("p", { start: NOW + 3 * MIN, end: NOW + 30 * MIN }, true);
+    expect(dueReminders([own], NOW, IDS, {})).toHaveLength(1);
+    expect(dueReminders([own], NOW, [], {})).toHaveLength(1);
+  });
+
+  it("counts a team event only when the person hosts it or is invited, and skips it when their id is unknown", () => {
+    const soon = { start: NOW + 3 * MIN, end: NOW + 30 * MIN };
+    const events = [stored("hosted", { ...soon, host: me }), mine("invited", soon), stored("other", soon)];
+    expect(dueReminders(events, NOW, IDS, {}).map((d) => d.o.eventId).sort()).toEqual(["hosted", "invited"]);
+    expect(dueReminders(events, NOW, [], {})).toEqual([]);
+    expect(ownOccurrences(events, NOW, IDS).length).toBe(2);
+  });
+});
+
+describe("reminderText", () => {
+  const soon = { start: NOW + 3 * MIN, end: NOW + 30 * MIN };
+  const due = (events: Stored[]) => dueReminders(events, NOW, IDS, {});
+
+  it("PRIVACY: a private occurrence is exactly the generic line, with no title, host or names", () => {
+    const text = reminderText(due([stored("p", { ...soon, title: "Secret surgery", host: rico, attendees: [me, { id: "u2", name: "Dr Hale" }] }, true)]), NOW, IDS);
+    expect(text).toBe("A private event starts in 3 min");
+  });
+
+  it("PRIVACY: a team event shows its title and the names, minus the person's own, with +N beyond 3", () => {
+    const people = ["Ana", "Bo", "Cy", "Di", "Ed"].map((name, i) => ({ id: `t${i}`, name }));
+    expect(reminderText(due([mine("t", { ...soon, title: "Design review", attendees: [me, ...people.slice(0, 1)] })]), NOW, IDS)).toBe("Design review starts in 3 min · with Rico, Ana");
+    expect(reminderText(due([mine("t", { ...soon, title: "Offsite", attendees: [me, ...people] })]), NOW, IDS)).toBe("Offsite starts in 3 min · with Rico, Ana, Bo +3");
+  });
+
+  it("PRIVACY: when the soonest of several events is private, the line holds no title or name of any event", () => {
+    const text = reminderText(due([
+      stored("p", { start: NOW + 2 * MIN, end: NOW + 30 * MIN, title: "Private thing" }, true),
+      mine("t", { ...soon, title: "Team thing", host: { id: "u9", name: "Zed" } }),
+    ]), NOW, IDS);
+    expect(text).toBe("A private event starts in 2 min · +1 more");
+    for (const secret of ["Private thing", "Team thing", "Zed", "Rico"]) expect(text).not.toContain(secret);
+  });
+
+  it("joins several due events into one line ending in the count of the rest", () => {
+    const text = reminderText(due([mine("a", { ...soon, title: "A" }), mine("b", { ...soon, title: "B" }), mine("c", { ...soon, title: "C" })]), NOW, IDS);
+    expect(text.endsWith(" · +2 more")).toBe(true);
+    expect(text.startsWith("A starts in 3 min")).toBe(true);
+  });
+
+  it("strips control characters and newlines, caps a long title, stays within 150 characters and keeps the tail", () => {
+    const messy = mine("m", { ...soon, title: `Line one\nLine\ttwo\u0007${"x".repeat(300)}` });
+    const text = reminderText(due([messy]), NOW, IDS);
+    expect(text).not.toMatch(/\p{Cc}/u);
+    expect(text.length).toBeLessThanOrEqual(150);
+    const long = reminderText(due([messy, mine("n", { ...soon, title: "N" })]), NOW, IDS);
+    expect(long.length).toBeLessThanOrEqual(150);
+    expect(long.endsWith(" · +1 more")).toBe(true);
+    expect(long).toContain("…");
+  });
+
+  it("says 1 min and never 0 min when the start is under a minute away", () => {
+    const text = reminderText(dueReminders([mine("s", { start: NOW + 20_000, end: NOW + 30 * MIN })], NOW, IDS, {}), NOW, IDS);
+    expect(text).toContain("in 1 min");
+    expect(text).not.toContain("in 0 min");
+  });
+});
+
+describe("pruneSent", () => {
+  it("drops starts over 2 hours old and caps the map at 200", () => {
+    const old = { "o|1": NOW - 3 * 3_600_000, "k|2": NOW - 3_600_000 };
+    expect(Object.keys(pruneSent(old, NOW))).toEqual(["k|2"]);
+    const many = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`e${i}|${i}`, NOW + i * MIN]));
+    const pruned = pruneSent(many, NOW);
+    expect(Object.keys(pruned)).toHaveLength(200);
+    expect(pruned["e249|249"]).toBe(NOW + 249 * MIN);
+    expect(pruned["e0|0"]).toBeUndefined();
+  });
+});
+
+// ------------------------------------------------------------------ the worker
+
+const ONLY_ME = "collab/v1/p/schedule-private";
+const PERSONAL = "collab/v1/p/schedule";
+const teamContext = { account: "acc", org: "org", workspace: "ws1" };
+const teamPrefix = (account = "acc") => `collab/v1/t/${collabScopeKey("workspace", { account, orgId: "org", workspaceId: "ws1" })}/schedule`;
+const ME_KEY = "schedule.reminders.me.v1";
+const SENT_KEY = "schedule.reminders.sent.v1";
+const PROBLEM = "Mini could not turn reminders on. Allow Schedule to use notifications and schedules, then try again.";
+
+type Call = { cap: string; op: string; args: Record<string, unknown> };
+function harness(opts: { settings?: Record<string, unknown>; context?: Record<string, unknown>; kv?: Record<string, unknown>; refuse?: string } = {}) {
+  const kv = new Map<string, unknown>(Object.entries(opts.kv ?? {}));
+  const calls: Call[] = [];
+  const log = vi.fn();
+  const cap = vi.fn(async (c: string, op: string, args: Record<string, unknown>) => {
+    calls.push({ cap: c, op, args });
+    if (opts.refuse === c) throw new Error("not allowed");
+    if (c === "storage.kv") {
+      if (op === "list") return { keys: [...kv.keys()].filter((k) => k.startsWith(String(args.prefix))) };
+      if (op === "get") return { value: kv.get(String(args.key)) };
+      if (op === "set") { kv.set(String(args.key), args.value); return {}; }
+    }
+    return {};
+  });
+  const ctx = { context: opts.context ?? { workspace: "local:home" }, settings: opts.settings ?? { meetingReminders: true }, cap, invoke: async () => undefined, log } as never;
+  const islands = () => calls.filter((c) => c.cap === "notify").map((c) => c.args);
+  const writes = () => calls.filter((c) => c.cap === "storage.kv" && c.op === "set").map((c) => c.args.key as string);
+  const schedules = () => calls.filter((c) => c.cap === "schedule");
+  return { kv, calls, log, ctx, islands, writes, schedules };
+}
+const saved = (o: Partial<ScheduleEvent>) => ({ value: event(o), seq: 1 });
+const worker = async () => (await import("../src/worker")).default;
+const tick = async (h: ReturnType<typeof harness>) => (await worker())["schedule.reminder.tick.v1"](undefined, h.ctx);
+const sync = async (h: ReturnType<typeof harness>, input?: { me?: unknown }) => (await worker())["schedule.reminder.sync.v1"](input as never, h.ctx);
+const clock = (now: number) => vi.spyOn(Date, "now").mockReturnValue(now);
+const SOON = { start: NOW + 3 * MIN, end: NOW + 30 * MIN };
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+describe("the reminder tick", () => {
+  it("with the setting off removes the schedule, reads no events and sends no note", async () => {
+    clock(NOW);
+    const h = harness({ settings: {}, kv: { [`${ONLY_ME}/e/a`]: saved(SOON) } });
+    expect(await tick(h)).toEqual({ told: 0 });
+    expect(h.schedules()).toEqual([{ cap: "schedule", op: "remove", args: { id: "meeting-reminders" } }]);
+    expect(h.calls.some((c) => c.op === "list")).toBe(false);
+    expect(h.islands()).toEqual([]);
+  });
+
+  it("with the setting off clears a note it showed earlier, once", async () => {
+    clock(NOW);
+    const h = harness({ settings: {}, kv: { [SENT_KEY]: { sent: { "me:a|1": 1 }, shown: NOW + 60_000 } } });
+    await tick(h);
+    expect(h.islands()).toEqual([{ state: "rest", text: "" }]);
+    await tick(h);
+    expect(h.islands()).toHaveLength(1);
+  });
+
+  it("sends one working note, records it, and a second tick in the same minute sends nothing", async () => {
+    clock(NOW);
+    const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved(SOON) } });
+    expect(await tick(h)).toEqual({ told: 1 });
+    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }]);
+    expect(h.kv.get(SENT_KEY)).toMatchObject({ sent: { [`me:a|${SOON.start}`]: SOON.start }, shown: SOON.start });
+    expect(await tick(h)).toEqual({ told: 0 });
+    expect(h.islands()).toHaveLength(1);
+  });
+
+  it("PRIVACY: an Only me event puts no title or name in the island, the log or anything it writes", async () => {
+    clock(NOW);
+    const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved({ ...SOON, title: "Hidden diagnosis", host: { id: "u7", name: "Dr Quill" }, attendees: [{ id: "u8", name: "Pat Ient" }] }) } });
+    await tick(h);
+    const seen = JSON.stringify([h.islands(), h.log.mock.calls, [...h.kv.entries()].filter(([k]) => !k.startsWith("collab/"))]);
+    for (const secret of ["Hidden diagnosis", "Dr Quill", "Pat Ient"]) expect(seen).not.toContain(secret);
+    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }]);
+  });
+
+  it("treats a personal-workspace room like Only me", async () => {
+    clock(NOW);
+    const h = harness({ kv: { [`${PERSONAL}/e/a`]: saved({ ...SOON, title: "Home thing" }) } });
+    await tick(h);
+    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }]);
+  });
+
+  it("shows a team event's title and names only to people who host or are invited, once their id is saved", async () => {
+    clock(NOW);
+    const team = { [`${teamPrefix()}/e/t`]: saved({ ...SOON, title: "Design review", attendees: [me] }) };
+    const h = harness({ context: teamContext, kv: team });
+    expect(await tick(h)).toEqual({ told: 0 });
+    expect(h.islands()).toEqual([]);
+    h.kv.set(ME_KEY, [me.id]);
+    expect(await tick(h)).toEqual({ told: 1 });
+    expect(h.islands()).toEqual([{ state: "working", text: "Design review starts in 3 min · with Rico" }]);
+  });
+
+  it("sends rest once after the event has started, then stays quiet", async () => {
+    const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved(SOON) } });
+    clock(NOW);
+    await tick(h);
+    clock(SOON.start + MIN);
+    await tick(h);
+    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }, { state: "rest", text: "" }]);
+    await tick(h);
+    expect(h.islands()).toHaveLength(2);
+  });
+
+  it("does not record the reminder when the island call is refused, so the next minute tries again", async () => {
+    clock(NOW);
+    const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved(SOON) }, refuse: "notify" });
+    expect(await tick(h)).toEqual({ told: 0 });
+    expect(h.writes()).toEqual([]);
+    expect(h.kv.has(SENT_KEY)).toBe(false);
+  });
+
+  it("writes only its own keys, never a collab key", async () => {
+    const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved(SOON) } });
+    clock(NOW);
+    await tick(h);
+    clock(SOON.start + MIN);
+    await tick(h);
+    expect(h.writes().length).toBeGreaterThan(0);
+    for (const key of h.writes()) expect([ME_KEY, SENT_KEY]).toContain(key);
+    expect(h.calls.every((c) => ["storage.kv", "notify", "schedule"].includes(c.cap))).toBe(true);
+  });
+
+  it("ignores events of other accounts", async () => {
+    clock(NOW);
+    const h = harness({
+      context: teamContext,
+      kv: { [ME_KEY]: [me.id], [`${teamPrefix("other")}/e/t`]: saved({ ...SOON, attendees: [me] }), [`${teamPrefix()}/e/ok`]: saved({ ...SOON, title: "Mine", attendees: [me] }) },
+    });
+    await tick(h);
+    expect(h.islands()).toEqual([{ state: "working", text: "Mine starts in 3 min · with Rico" }]);
+  });
+});
+
+describe("the reminder sync", () => {
+  it("on arms one schedule that checks every minute and stores the person's id once", async () => {
+    const h = harness();
+    expect(await sync(h, { me: me.id })).toEqual({ on: true });
+    expect(await sync(h, { me: me.id })).toEqual({ on: true });
+    expect(h.schedules()[0]).toEqual({
+      cap: "schedule", op: "set",
+      args: { id: "meeting-reminders", every: 1, catchUp: false, action: "schedule.reminder.tick.v1", input: {}, label: "Meeting reminders", enabled: true },
+    });
+    expect(h.kv.get(ME_KEY)).toEqual([me.id]);
+  });
+
+  it("keeps at most 8 ids, newest last, and ignores a non-string or over-long id", async () => {
+    const h = harness();
+    for (let i = 0; i < 10; i++) await sync(h, { me: `id${i}` });
+    expect(h.kv.get(ME_KEY)).toEqual(["id2", "id3", "id4", "id5", "id6", "id7", "id8", "id9"]);
+    await sync(h, { me: 42 });
+    await sync(h, { me: "x".repeat(201) });
+    await sync(h, { me: "" });
+    await sync(h);
+    expect(h.kv.get(ME_KEY)).toEqual(["id2", "id3", "id4", "id5", "id6", "id7", "id8", "id9"]);
+  });
+
+  it("off removes the schedule", async () => {
+    const h = harness({ settings: { meetingReminders: false } });
+    expect(await sync(h, { me: me.id })).toEqual({ on: false });
+    expect(h.schedules()).toEqual([{ cap: "schedule", op: "remove", args: { id: "meeting-reminders" } }]);
+    expect(h.kv.has(ME_KEY)).toBe(false);
+  });
+
+  it.each(["schedule", "storage.kv"])("says so in plain words instead of throwing when %s is refused", async (refuse) => {
+    const h = harness({ refuse });
+    expect(await sync(h, { me: me.id })).toEqual({ on: false, problem: PROBLEM });
+  });
+});
+
+describe("the Up next widget", () => {
+  it("still only lists and gets", async () => {
+    clock(NOW);
+    const h = harness({ settings: {}, kv: { [`${ONLY_ME}/e/a`]: saved(SOON) } });
+    const shown = await (await worker())["schedule.widget.next.v1"](undefined, h.ctx);
+    expect(shown.items?.map((i) => [i.title, i.private])).toEqual([["Standup", true]]);
+    expect(h.calls.every((c) => c.op === "list" || c.op === "get")).toBe(true);
+  });
+});
+
+// ------------------------------------------------------------------ the manifest
+
+describe("the reminder setting in the manifest", () => {
+  const manifest = JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../manifest.json"), "utf8")) as {
+    capabilities: { id: string }[];
+    settings: { key: string; type: string; default?: unknown }[];
+  };
+  const setting = manifest.settings.find((s) => s.key === "meetingReminders");
+
+  it("is an on/off switch that is off by default", () => {
+    expect(setting).toMatchObject({ key: "meetingReminders", type: "boolean", default: false });
+  });
+  it("is the key the code reads", () => {
+    expect(remindersOn({ [setting?.key ?? ""]: true })).toBe(true);
+    expect(remindersOn({ [setting?.key ?? ""]: false })).toBe(false);
+  });
+  it("asks for the notify and schedule permissions the check needs", () => {
+    const ids = manifest.capabilities.map((c) => c.id);
+    expect(ids).toContain("notify");
+    expect(ids).toContain("schedule");
+  });
+});
+
+// ------------------------------------------------------------------ the app arms the check
+
+const SYNC = "schedule.reminder.sync.v1";
+
+describe("the app turns the check on and off", () => {
+  let root: HTMLDivElement;
+  let reply: { on: boolean; problem?: string };
+  const syncs = () => host.call.mock.calls.filter(([action]) => action === SYNC);
+  const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+  const open = async () => {
+    await act(async () => render(createElement(App, {}), root));
+    await vi.waitFor(() => expect(host.room).toHaveBeenCalled());
+    await settle();
+  };
+  const setSetting = async (on: boolean) => {
+    host.settings = { meetingReminders: on };
+    await act(async () => host.onSettings?.(host.settings));
+    await settle();
+  };
+
+  beforeEach(() => {
+    root = document.createElement("div");
+    document.body.append(root);
+    host.settings = {};
+    host.workspace = "team:first";
+    host.scopeKey = "first";
+    host.selfId = "me";
+    reply = { on: true };
+    host.room.mockReset();
+    host.call.mockReset();
+    host.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM
+      ? { scope: { key: "private", label: { workspace: "Me" }, kind: "personal" }, status: "connected", close: vi.fn(), update: vi.fn(), remove: vi.fn(), get: vi.fn() }
+      : {
+        scope: { key: host.scopeKey, label: { workspace: "Team" }, kind: host.workspace.startsWith("local:") ? "personal" : "workspace", self: host.selfId ? { id: host.selfId, name: "Rico" } : undefined },
+        status: "connected", close: vi.fn(), update: vi.fn(), remove: vi.fn(), get: vi.fn(),
+      });
+    host.call.mockImplementation(async (action: string) => action === SYNC ? reply : Promise.reject(new Error("not here")));
+  });
+  afterEach(async () => {
+    await act(() => render(null, root));
+    root.remove();
+  });
+
+  it("asks nothing while the setting is off, even when it is switched off again", async () => {
+    await open();
+    expect(syncs()).toHaveLength(0);
+    await setSetting(false);
+    expect(syncs()).toHaveLength(0);
+  });
+
+  it("turns the check on with who the person is, once", async () => {
+    await open();
+    await setSetting(true);
+    expect(syncs()).toEqual([[SYNC, { me: "me" }]]);
+    await setSetting(true);
+    expect(syncs()).toHaveLength(1);
+  });
+
+  it("turns the check on when the app opens with the setting already on", async () => {
+    host.settings = { meetingReminders: true };
+    await open();
+    expect(syncs()).toEqual([[SYNC, { me: "me" }]]);
+  });
+
+  it("sends no name in a workspace that has no teammates", async () => {
+    host.workspace = "local:home";
+    host.selfId = undefined;
+    await open();
+    await setSetting(true);
+    expect(syncs()).toEqual([[SYNC, {}]]);
+  });
+
+  it("shows the plain-words problem when Mini refuses", async () => {
+    reply = { on: false, problem: PROBLEM };
+    await open();
+    await setSetting(true);
+    const banner = root.querySelector(".notice");
+    expect(banner?.getAttribute("data-tone")).toBe("danger");
+    expect(banner?.textContent).toContain(PROBLEM);
+  });
+
+  it("asks again to take the check away when the setting is turned off", async () => {
+    await open();
+    await setSetting(true);
+    await setSetting(false);
+    expect(syncs()).toHaveLength(2);
+    await setSetting(true);
+    expect(syncs()).toHaveLength(3);
+  });
+
+  it("asks again in another workspace of the same account, because each workspace keeps its own check", async () => {
+    await open();
+    await setSetting(true);
+    expect(syncs()).toHaveLength(1);
+    host.workspace = "team:second";
+    host.scopeKey = "second";
+    await act(async () => host.onScope?.({ key: "second", kind: "workspace" }));
+    await settle();
+    expect(syncs()).toEqual([[SYNC, { me: "me" }], [SYNC, { me: "me" }]]);
+  });
+});

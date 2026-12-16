@@ -21,21 +21,23 @@
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .topband[data-voice="up"] { animation: none; } }
 /* The shell draws the microphone indicator itself: the app cannot hide or move it. Its look is shared with the built-in island's chip
    (styles.css `.mic-live, .vi-mic`); this only places it: vertically centred in the band, and just left of the band's right-hand
-   controls, whose width the top band measures (`--tb-right-w`, TopBand.tsx). Same slot in the bar and on the stage. */
-.vi-mic { position: absolute; top: calc((var(--band-h, 48px) - var(--isl-h, 30px) * .75) / 2); right: calc(var(--tb-right-w, 196px) + 16px); height: calc(var(--isl-h, 30px) * .75); min-width: 92px; padding: 0 var(--sp-25); border-radius: var(--r-pill);
+   controls, whose width the top band measures (`--tb-right-w`, TopBand.tsx). Same slot in the bar and on the stage.
+   It stops the microphone, so it is never shorter than a small control (--hit-sm, which grows under a finger). */
+.vi-mic { --vi-mic-h: max(var(--hit-sm), calc(var(--isl-h, 30px) * .75));
+  position: absolute; top: calc((var(--band-h, 48px) - var(--vi-mic-h)) / 2); right: calc(var(--tb-right-w, 196px) + 16px); height: var(--vi-mic-h); min-width: 92px; padding: 0 var(--sp-25); border-radius: var(--r-pill);
   background: var(--danger-wash); transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .vi-mic:hover { background: color-mix(in srgb, var(--danger) 18%, transparent); }
 .vi-mic:active { transform: scale(var(--press-scale)); transition-duration: var(--t-press); }
 @media (prefers-reduced-motion: reduce) { .vi-mic { transition: none; } }
 /* On the stage the indicator sits on the dark night: light text on a lighter red wash. */
-.vi-host[data-mode="stage"] .vi-mic { color: color-mix(in srgb, var(--danger) 55%, #fff); background: color-mix(in srgb, var(--danger) 20%, transparent); }
+.vi-host[data-mode="stage"] .vi-mic { color: color-mix(in srgb, var(--danger) 55%, var(--on-accent)); background: color-mix(in srgb, var(--danger) 20%, transparent); }
 .vi-host[data-mode="stage"] .vi-mic:hover { background: color-mix(in srgb, var(--danger) 30%, transparent); }
 .vi-host[data-mode="stage"] .vi-mic .rec { background: var(--danger); }
 
 /* The built-in island's extras: the other visible activities (icons) and an opened row's detail. */
 .island .isl-more { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: var(--sp-05); color: var(--muted); }
 .island .isl-dot { display: inline-flex; }
-.island .isl-n { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.island .isl-n { font-size: var(--fs-meta); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
 .island-slot { flex: none; }
 .island-card .isl-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
 .island-card .isl-act[data-stale] { opacity: .6; }

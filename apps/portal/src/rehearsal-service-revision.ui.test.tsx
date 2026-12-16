@@ -7,6 +7,11 @@ import { PortalError } from "./host";
 import { agentRehearsals, agentServices, clearPortalGetCache, setAccount, withFreshPortalReads, type OpenRehearsal } from "./portal";
 import { AgentRehearsalReview } from "./sections/AgentRehearsalReview";
 
+const must = <T,>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 const fx = vi.hoisted(() => ({
   request: vi.fn(), context: { workspace: "fixture-host" },
   kv: { get: vi.fn(async () => undefined), compareExchange: vi.fn(async () => true) },
@@ -46,8 +51,8 @@ const decision = {
   publicationId: publication.id, reviewBinding: publication.reviewBinding,
   reviewer: publication.reviewer, decision: "acknowledge" as const, recordedAt: 1700000001000,
 };
-const snapshotPath = "/agent-service-rehearsals/" + publication.id;
-const offerPath = (workspace: string) => "/workspaces/" + workspace + "/agent-services";
+const snapshotPath = `/agent-service-rehearsals/${publication.id}`;
+const offerPath = (workspace: string) => `/workspaces/${workspace}/agent-services`;
 const listing = (revision: number, id = publication.service.id, team = publication.providerWorkspace.id) => ({
   id, revision, name: publication.service.name, team: { id: team }, retired: false,
 });
@@ -72,7 +77,7 @@ const fixture = () => {
       return { nextBefore: null, rehearsals: [{ ...publication, decision: card.decision?.decision ?? null,
         otherWorkspaceName: "The other team", digestHint: publication.comparisonDigest.slice(0, 12) }] };
     }
-    throw new Error("Unexpected fixture path: " + path);
+    throw new Error(`Unexpected fixture path: ${path}`);
   });
   return {
     setDirectory(value: unknown) { directoryError = undefined; directory = value; },
@@ -107,7 +112,7 @@ it("checks only the received service, refreshing the exact old comparison withou
   const first = deferred<unknown>();
   state.setDirectory(first.promise);
   await vi.waitFor(() => expect(button(checkLabel)?.disabled).toBe(false));
-  const check = button(checkLabel)!;
+  const check = must(button(checkLabel), "check");
   await act(() => { check.click(); check.click(); });
   expect(status()).toBe("Checking service listing…");
   expect(button("Close")?.disabled).toBe(false);
@@ -178,9 +183,10 @@ it("shows an unverified service without clearing feedback, but closes the exact 
   await click("Request changes");
   const feedback = panel()?.querySelector("textarea");
   expect(feedback).not.toBeNull();
+  const feedbackBox = must(feedback, "feedback textarea");
   await act(() => {
-    feedback!.value = "Continue to review these offline results.";
-    feedback!.dispatchEvent(new Event("input", { bubbles: true }));
+    feedbackBox.value = "Continue to review these offline results.";
+    feedbackBox.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await click(checkLabel);
   await vi.waitFor(() => expect(status()).toBe("Service revision could not be verified."));

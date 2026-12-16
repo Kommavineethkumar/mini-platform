@@ -272,20 +272,24 @@ describe("a failed save in Notes with Pre-mended", () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     try {
       const field = editor();
-      const copy = () => must(host.querySelector<HTMLButtonElement>('button[aria-label="Copy note Markdown"]'));
+      // "Copy as Markdown" is a row of the toolbar's More menu (portalled: looked up in `document`).
+      const copy = async () => {
+        await act(() => { must(host.querySelector<HTMLButtonElement>('.editor .bar [aria-label="More"]')).click(); });
+        return must([...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')].find((b) => b.querySelector(".t")?.firstChild?.textContent === "Copy as Markdown"));
+      };
       await act(() => {
         field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
         field.value = "Plan\nunfinished";
         field.dispatchEvent(new Event("input", { bubbles: true }));
       });
-      await act(() => copy().click());
+      { const row = await copy(); await act(() => row.click()); }
       expect(writeText).not.toHaveBeenCalled();
       await act(() => {
         field.value = "Plan\n完成";
         field.dispatchEvent(new Event("compositionend", { bubbles: true }));
       });
       expect(writeText).not.toHaveBeenCalled();
-      await act(() => copy().click());
+      { const row = await copy(); await act(() => row.click()); }
       expect(writeText).toHaveBeenCalledExactlyOnceWith("Plan\n完成");
     } finally {
       if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);

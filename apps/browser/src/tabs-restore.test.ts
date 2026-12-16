@@ -173,6 +173,37 @@ it.each(["read refused", "read missing", "incomplete rows"] as const)(
   },
 );
 
+it.each(["refused", "missing", "malformed"] as const)("keeps the open workspace intact when an overflow read is %s during refresh", async failure => {
+  const { mini } = await start();
+  const row = (id: string) => ({ id, url: "mini://bookmarks", title: id, lastActive: 1, private: false, agent: false });
+  const root = { tabs: [row("Root")], groups: [], activeId: "open-overflow", rev: 1, shards: 1 };
+  const shard = { tabs: [row("other-overflow"), row("open-overflow")], groups: [], activeId: null, rev: 1 };
+  const shardKey = `${KV.tabs}.shard.1`;
+  await mini.kv.set(KV.tabs, root);
+  await mini.kv.set(shardKey, shard);
+  const open = await start();
+  expect(open.S.activeTab.peek()?.id).toBe("open-overflow");
+  const exact = open.S.tabs.peek();
+  const read = open.mini.kv.get.bind(open.mini.kv);
+  const broken = vi.spyOn(open.mini.kv, "get").mockImplementation(async (key, ...args) => {
+    if (key !== shardKey) return read(key, ...args);
+    if (failure === "refused") throw new Error("Fixture overflow temporarily unavailable");
+    return failure === "missing" ? undefined : { ...shard, tabs: [shard.tabs[0], null] };
+  });
+  try {
+    const problem = await open.S.refreshTabs().catch((e: unknown) => e);
+    expect(open.S.activeTab.peek()?.id, "the current tab must not disappear for an unconfirmed read").toBe("open-overflow");
+    expect(open.S.tabs.peek()).toBe(exact);
+    expect(problem).toBeInstanceOf(Error);
+    expect(await read(KV.tabs)).toEqual(root);
+    expect(await read(shardKey)).toEqual(shard);
+  } finally { broken.mockRestore(); }
+
+  await open.mini.kv.set(shardKey, { ...shard, tabs: [shard.tabs[0], { ...shard.tabs[1], title: "Changed by peer" }], rev: 2 });
+  await open.S.refreshTabs();
+  expect(open.S.activeTab.peek()).toMatchObject({ id: "open-overflow", title: "Changed by peer" });
+});
+
 describe("per-project profiles", () => {
   it("come back after a restart: the profile list, the profile new tabs use, and each tab's own profile", async () => {
     const before = await start();

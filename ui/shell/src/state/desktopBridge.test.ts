@@ -4,8 +4,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import {
   applyClipboardKeep, clearClipboardHistory, clipboardHeld, clipboardHistory, clipboardKeep, menubarSession, parseClipboard, shownClipboard, paletteSession, parseMenubarSnapshot,
-  receiveAppMenuCommand, receiveClipboardHistory, receiveMenubarShown,
-  receivePaletteDispatch, receivePaletteShown, receiveSystemApps,
+  receiveAppMenuCommand, receiveClipboardHistory, receiveDownload, receiveMenubarShown,
+  receivePaletteDispatch, receivePaletteShown, receiveSystemAppFailed, receiveSystemApps,
   setAppMenuHandler, setPaletteDispatchHandler, systemApps,
 } from "./desktopBridge";
 import { buildNativeAppMenu } from "./nativeAppMenu";
@@ -124,6 +124,49 @@ describe("desktopBridge lock redaction & receivers", () => {
     });
   });
 
+  it("tells the person in plain words when an OS app did not open, and ignores bad input", () => {
+    const say = vi.fn();
+    expect(receiveSystemAppFailed(null, say)).toBe(false);
+    expect(receiveSystemAppFailed("Calculator", say)).toBe(false);
+    expect(receiveSystemAppFailed(["Calculator"], say)).toBe(false);
+    expect(say).not.toHaveBeenCalled();
+
+    expect(receiveSystemAppFailed({ name: "Calculator" }, say)).toBe(true);
+    expect(say).toHaveBeenLastCalledWith("Mini could not open Calculator.");
+
+    expect(receiveSystemAppFailed({ name: 7 }, say)).toBe(true);
+    expect(say).toHaveBeenLastCalledWith("Mini could not open that app.");
+
+    expect(receiveSystemAppFailed({ name: "x".repeat(200) }, say)).toBe(true);
+    const long = say.mock.lastCall?.[0] as string;
+    expect(long.length).toBeLessThanOrEqual("Mini could not open .".length + 60);
+    expect(long.endsWith("….")).toBe(true);
+
+    receiveSystemAppFailed({ name: "😀".repeat(80) }, say);
+    expect(say).toHaveBeenLastCalledWith(`Mini could not open ${"😀".repeat(59)}….`);
+  });
+
+  it("tells the person where a file an app saved went, or that it was not saved, and ignores bad input", () => {
+    const say = vi.fn();
+    expect(receiveDownload(null, say)).toBe(false);
+    expect(receiveDownload({ state: "started", filename: "a.pdf" }, say)).toBe(false);
+    expect(receiveDownload({ filename: "a.pdf" }, say)).toBe(false);
+    expect(say).not.toHaveBeenCalled();
+
+    expect(receiveDownload({ state: "completed", filename: "notes.md" }, say)).toBe(true);
+    expect(say).toHaveBeenLastCalledWith("Saved notes.md to Downloads.");
+    expect(receiveDownload({ state: "completed" }, say)).toBe(true);
+    expect(say).toHaveBeenLastCalledWith("Saved to Downloads.");
+
+    expect(receiveDownload({ state: "failed", filename: "notes.md" }, say)).toBe(true);
+    expect(say).toHaveBeenLastCalledWith("Could not save notes.md.");
+    expect(receiveDownload({ state: "failed", filename: 7 }, say)).toBe(true);
+    expect(say).toHaveBeenLastCalledWith("Could not save the file.");
+
+    receiveDownload({ state: "failed", filename: "x".repeat(200) }, say);
+    expect(say).toHaveBeenLastCalledWith(`Could not save ${"x".repeat(59)}….`);
+  });
+
   it("receives system apps, palette dispatch, and app menu commands", () => {
     expect(receiveSystemApps([{ name: "Safari", path: "/Applications/Safari.app", bundleId: "com.apple.Safari" }, { bad: 1 }])).toBe(true);
     expect(systemApps.value).toEqual([{ name: "Safari", path: "/Applications/Safari.app", bundleId: "com.apple.Safari" }]);
@@ -141,10 +184,9 @@ describe("desktopBridge lock redaction & receivers", () => {
 });
 
 describe("nativeAppMenu builder & palette system presets", () => {
-  it("builds Mini defaults when no app pane is focused, and app actions + lifecycle when an app is focused", () => {
-    const def = buildNativeAppMenu(null, undefined, []);
-    expect(def.title).toBe("Mini");
-    expect(def.items.some((i) => i.id === "shell.openPalette")).toBe(true);
+  it("hides the app menu when no app pane is focused, and lists app actions + lifecycle when an app is focused", () => {
+    // File and the Mini menu already hold the palette, All Apps and Settings: no items hides the app menu.
+    expect(buildNativeAppMenu(null, undefined, []).items).toEqual([]);
 
     const app = { id: "dev.mini.notes", manifest: { name: "Notes" } } as never;
     const actions = [
@@ -194,7 +236,7 @@ describe("MenuBarPopover lock UI", () => {
     expect(root.textContent).toContain("Approvals");
     expect(root.textContent).toContain("Services");
     expect(root.textContent).toContain("Routines");
-    expect(root.textContent).toContain("Global Command Palette");
+    expect(root.textContent).toContain("Command palette");
 
     act(() => render(null, root));
     root.remove();

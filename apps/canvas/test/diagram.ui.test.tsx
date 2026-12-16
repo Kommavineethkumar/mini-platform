@@ -28,6 +28,7 @@ import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCol
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { isConnector, validShape, type BoxShape as Shape, type Shape as AnyShape } from "../src/model";
+import { moreOffers, moreRow } from "./fixtures/boardMenus";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -145,7 +146,8 @@ function held(first = "") {
 }
 const panel = () => document.querySelector<HTMLElement>(".canvas-diagram");
 const field = (label: string) => need(document.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`), `the "${label}" field`);
-const wand = () => el.querySelector<HTMLButtonElement>('button[aria-label="Describe a diagram"]');
+/** The More menu's Describe a diagram row (the menu is left open); null when it is not offered. */
+const wand = () => moreRow("Describe a diagram", el);
 const status = () => panel()?.querySelector('[role="status"]')?.textContent ?? "";
 const alertText = () => panel()?.querySelector('[role="alert"]')?.textContent ?? "";
 const command = async (label: string) => {
@@ -158,7 +160,7 @@ const command = async (label: string) => {
   return found;
 };
 const describe_ = async (text: string) => {
-  await click(need(wand(), "the toolbar's diagram button"));
+  await click(need(await wand(), "the toolbar's diagram button"));
   await typeInto(field("Describe the diagram"), text);
   await click(button("Generate", need(panel(), "the panel")));
 };
@@ -178,7 +180,7 @@ describe("the Labs switch", () => {
   it("offers nothing while the setting is off", async () => {
     mocks.settings = {};
     await mount();
-    expect(wand()).toBeNull();
+    expect(await moreOffers("Describe a diagram", el)).toBe(false);
     expect(await command("Describe a diagram")).toBe(false);
     expect(panel()).toBeNull();
   });
@@ -247,7 +249,7 @@ describe("describing a diagram", () => {
     const wait = held("flowchart TD\n  a[Start] --> b");
     call.mockImplementation(wait.stream);
     await mount();
-    await click(need(wand(), "the diagram button"));
+    await click(need(await wand(), "the diagram button"));
     await typeInto(field("Describe the diagram"), "A synthetic diagram");
     const generate = button("Generate", need(panel(), "the dialog"));
     try {
@@ -262,7 +264,7 @@ describe("describing a diagram", () => {
   it("keeps unfinished diagram instructions private and sends the latest completed prompt", async () => {
     call.mockReturnValue(answer(FLOW));
     await mount();
-    await click(need(wand(), "the diagram button"));
+    await click(need(await wand(), "the diagram button"));
     const input = field("Describe the diagram");
     await typeInto(input, "Older diagram request");
     const generate = button("Generate", need(panel(), "the dialog"));
@@ -747,7 +749,7 @@ describe("on a board the person can only view", () => {
   it("offers no way to ask, and never calls the agent", async () => {
     scope = VIEWER;
     await mount();
-    expect(wand()).toBeNull();
+    expect(await moreOffers("Describe a diagram", el)).toBe(false);
     expect(await command("Describe a diagram")).toBe(false);
     expect(await command("Refine diagram")).toBe(false);
     expect(panel()).toBeNull();
@@ -764,7 +766,7 @@ describe("the first press after the switch is turned on", () => {
   /** Presses the button in the very render that shows it, as a person (or a probe) acting at once would. */
   const pressAtOnce = async () => {
     let b: HTMLButtonElement | null = null;
-    for (let i = 0; i < 200 && !b; i++) { await act(async () => { await Promise.resolve(); }); b = wand(); }
+    for (let i = 0; i < 200 && !b; i++) { await act(async () => { await Promise.resolve(); }); b = await wand(); }
     await act(async () => { need(b, "the toolbar's diagram button").click(); });
   };
 
@@ -810,7 +812,7 @@ describe("the first press after the switch is turned on", () => {
   it("opens the dialog when the button appears", async () => {
     mocks.settings = {};
     await mount();
-    expect(wand()).toBeNull();
+    expect(await moreOffers("Describe a diagram", el)).toBe(false);
     await setting({ labsDiagram: true });
     await pressAtOnce();
     await tick(40);
@@ -877,7 +879,7 @@ describe("the first press after the switch is turned on", () => {
     await act(async () => { for (const fn of [...scopeHeard]) fn(scope); });
     await tick(60);
     expect(panel()).toBeNull();
-    expect(wand()).toBeNull();
+    expect(await moreOffers("Describe a diagram", el)).toBe(false);
   });
 
   it("does not offer the commands while the board is opening, instead of choosing them and doing nothing", async () => {

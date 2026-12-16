@@ -9,7 +9,7 @@ import { ConfirmHost, ToastHost } from "./kitx";
 import { SessionProvider, useBoot } from "./session";
 import { approverWords, normWorkspaceAccess, pendingWords, sentWords } from "./workspaceAccess";
 
-const state = vi.hoisted(() => ({ waiting: [] as unknown[], posts: [] as { path: string; body: unknown }[], fail: false, listStatus: 200, reads: 0, holdList: undefined as Promise<void> | undefined, holdDecision: undefined as Promise<void> | undefined, attempts: 0, decisionUnavailable: false }));
+const state = vi.hoisted(() => ({ waiting: [] as unknown[], posts: [] as { path: string; body: unknown }[], fail: false, listStatus: 200, reads: 0, holdList: undefined as Promise<void> | undefined, holdRetry: undefined as Promise<void> | undefined, holdDecision: undefined as Promise<void> | undefined, attempts: 0, decisionUnavailable: false }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
@@ -28,6 +28,7 @@ vi.mock("./host", async (orig) => {
           if (method === "GET" && path === "/orgs/acme/workspace-access") {
             state.reads++;
             if (state.posts.length && state.holdList) await state.holdList;
+            if (state.holdRetry) await state.holdRetry;
             if (state.listStatus !== 200) throw { status: state.listStatus, message: "fixture approval list unavailable" };
             return { available: [], toDecide: state.waiting };
           }
@@ -57,7 +58,7 @@ function Harness({ open = true }: { open?: boolean }) {
 }
 const waiting = () => [{ id: "war_1", workspaceId: "ws_platform", workspaceName: "Platform", status: "pending", createdAt: Date.now() - 60_000,
   requester: { userId: "u_ines", name: "Ines Ferreira", email: "ines@acme.test" } }];
-beforeEach(() => { state.waiting = waiting(); state.posts.length = 0; state.fail = false; state.listStatus = 200; state.reads = 0; state.holdList = undefined; state.holdDecision = undefined; state.attempts = 0; state.decisionUnavailable = false; document.body.append(root); });
+beforeEach(() => { state.waiting = waiting(); state.posts.length = 0; state.fail = false; state.listStatus = 200; state.reads = 0; state.holdList = undefined; state.holdRetry = undefined; state.holdDecision = undefined; state.attempts = 0; state.decisionUnavailable = false; document.body.append(root); });
 afterEach(() => { press("Cancel"); act(() => render(null, root)); root.remove(); });
 const mount = () => act(() => render(h(Harness, { open: true }), root));
 
@@ -257,9 +258,20 @@ it("offers approval-list recovery without recording a decision", async () => {
   expect(root.textContent).not.toContain("wants to join");
   expect(state.reads).toBe(1);
   state.listStatus = 200;
-  press("Retry workspace requests");
+  let finish!: () => void;
+  state.holdRetry = new Promise<void>(resolve => { finish = resolve; });
+  try {
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent === "Retry workspace requests");
+    expect(retry).toBeDefined();
+    await act(() => { retry?.click(); retry?.click(); });
+    expect(root.textContent, "Do not hide the workspace queue while retrying").toContain("Checking workspace access requests…");
+    expect(root.textContent).not.toContain("wants to join");
+    expect(state.reads).toBe(2);
+  } finally { await act(async () => { finish(); }); }
   await findText("Ines Ferreira wants to join Platform");
+  expect(root.textContent).not.toContain("Checking workspace access requests");
   expect(state.reads).toBe(2);
+  expect(state.attempts).toBe(0);
   expect(state.posts).toHaveLength(0);
 });
 

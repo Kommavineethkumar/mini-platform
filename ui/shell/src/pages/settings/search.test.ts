@@ -14,6 +14,17 @@ const SECTIONS = [
 ];
 
 describe("searchSettings", () => {
+  it("finds what round 1 renamed by its old words, on the row it is now", () => {
+    const all = [...SECTIONS, { value: "accounts", label: "Accounts and organisations", icon: "org" }, { value: "engine", label: "Browser engine", icon: "cpu" }, { value: "diagnostics", label: "Diagnostics", icon: "cpu" }];
+    for (const old of ["Thread + Lens", "Tab Zero", "Classic layout", "To do layout"]) expect(searchSettings(all, old)[0], old).toMatchObject({ value: "appearance", row: "sidebar-layout" });
+    expect(searchSettings(all, "lens").map((h) => h.value)).toContain("appearance");
+    expect(searchSettings(all, "relay running")[0]).toMatchObject({ value: "appearance", row: "topbar-relay" });
+    expect(searchSettings(all, "account settings")[0]).toMatchObject({ value: "accounts", row: "account" });
+    expect(searchSettings(all, "join an organisation")[0]).toMatchObject({ value: "accounts", row: "account" });
+    expect(searchSettings(all, "engine options")[0]).toMatchObject({ value: "engine", row: "engines-list" });
+    expect(searchSettings(all, "how mini browses")[0]).toMatchObject({ value: "engine", row: "engines-list" });
+    for (const w of ["Clear caches", "Open cache folder", "Show as table", "Measure disk", "Technical details", "Event loop lag"]) expect(searchSettings(all, w)[0], w).toMatchObject({ value: "diagnostics", row: "system-monitor" });
+  });
   it("finds sections by name", () => {
     expect(searchSettings(SECTIONS, "priv")[0]).toMatchObject({ value: "privacy", match: undefined });
   });

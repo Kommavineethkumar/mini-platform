@@ -1,5 +1,5 @@
 // "Use a recipe" (A6 card → M4 set-up): what it does, which apps it needs, its inputs, then Run or make it a routine.
-import { Button, Checkbox, Field, Icon, Pill, Select, Sheet } from "@mini/kit";
+import { Button, Checkbox, Field, Icon, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
@@ -52,7 +52,7 @@ function reportText(run: RunOutput, recipeId: string) {
     : run.status === "partial" ? "Partially completed" : run.status === "error" ? "Failed" : null;
   const started = new Date(run.at);
   return outcome && Number.isFinite(started.getTime())
-    ? 'Manual Recipe check: ' + outcome + ' · Started: ' + started.toISOString() : null;
+    ? `Manual Recipe check: ${outcome} · Started: ${started.toISOString()}` : null;
 }
 
 type BoardUpdate = { scope: string; attempt: number; recipe: Recipe; text: string };
@@ -89,6 +89,10 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   const backgroundChoice = useRef(false);
   const missing = recipe.apps.filter((a) => installed.size > 0 && !installed.has(a));
   const agentMissing = !!recipe.prompt.trim() && installed.size > 0 && !installed.has(AGENT_APP);
+  // Only apps that still need installing get a row; installed ones are the tiles beside "What it does".
+  const getApps = [...missing, ...(agentMissing && !missing.includes(AGENT_APP) ? [AGENT_APP] : [])];
+  // The agent's prompt and the background choice stay folded until the person opens them; a background run keeps them open.
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const preview = useMemo(() => {
     if (!recipe.prompt.trim()) return "";
@@ -177,22 +181,15 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
         <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy !== null || review !== null}>Make it a routine</Button>
         <Button kind="primary" icon="play" onClick={() => void run()} disabled={busy !== null || review !== null || missing.length > 0}>{busy === "checking" ? "Checking steps…" : busy === "running" ? "Running…" : "Run"}</Button>
       </>}>
-      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-        <AppTiles recipe={recipe} installed={installed} />
-        <span style={{ flex: 1 }} />
-        <Pill icon="shield" kind={recipe.mode === "full" ? "warn" : "neutral"}>{MODE_INFO[recipe.mode].label} mode</Pill>
-      </div>
-
-      {(recipe.apps.length > 0 || recipe.prompt.trim()) && (
+      {getApps.length > 0 && (
         <div class="rc-apps" aria-label="Apps this recipe uses">
-          {[...recipe.apps, ...(recipe.prompt.trim() && !recipe.apps.includes(AGENT_APP) ? [AGENT_APP] : [])].map((a) => {
+          {getApps.map((a) => {
             const info = appInfo(a);
-            const ok = installed.size === 0 || installed.has(a);
             return (
               <div class="rc-app" key={a}>
                 <span class="rc-tile"><Icon name={info.icon} size={13} /></span>
                 <span class="grow">{info.name}</span>
-                {ok ? <Pill kind="ok" dot>Connected</Pill> : <Button size="sm" icon="download" onClick={() => openLibrary(info.name)}>Get {info.name}</Button>}
+                <Button size="sm" icon="download" onClick={() => openLibrary(info.name)}>Get {info.name}</Button>
               </div>
             );
           })}
@@ -200,7 +197,14 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
         </div>
       )}
 
-      <div><div class="lbl">What it does</div><StepsPreview recipe={recipe} /></div>
+      <div>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+          <div class="lbl" style={{ flex: 1 }}>What it does</div>
+          <AppTiles recipe={recipe} installed={installed} size={20} />
+        </div>
+        <StepsPreview recipe={recipe} />
+        <div class="rc-sub">{recipe.mode === "full" && <Icon name="shield" size={11} />}{MODE_INFO[recipe.mode].label} mode: {MODE_INFO[recipe.mode].sub}{agentMissing ? " Install the Agent app to run this part." : ""}</div>
+      </div>
 
       <InputsForm recipe={recipe} values={values} onChange={editValues} onComposition={(name, active) => {
         if (active) composing.current.add(name);
@@ -209,14 +213,18 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
       }} />
 
       {preview && (
-        <div>
-          <div class="lbl">Prompt for the agent</div>
-          <div class="rc-prompt" aria-label="Prompt preview">{preview}</div>
-          <div class="rc-sub" style={{ marginTop: "var(--sp-15)" }}>{MODE_INFO[recipe.mode].sub}{agentMissing ? " Install the Agent app to run this part." : ""}</div>
-        </div>
-      )}
-      {preview && !agentMissing && (
-        <Checkbox checked={background} onChange={(next) => { backgroundChoice.current = next; setBackground(next); }} label="Run the agent part in the background" sub="Without opening the Agent; the answer shows here when it is done." />
+        <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
+          <summary>More options</summary>
+          <div class="rc-more-body">
+            <div>
+              <div class="lbl">Prompt for the agent</div>
+              <div class="rc-prompt" aria-label="Prompt preview">{preview}</div>
+            </div>
+            {!agentMissing && (
+              <Checkbox checked={background} onChange={(next) => { backgroundChoice.current = next; setBackground(next); if (next) setMoreOpen(true); }} label="Run the agent part in the background" sub="Without opening the Agent; the answer shows here when it is done." />
+            )}
+          </div>
+        </details>
       )}
 
       {review !== null && (

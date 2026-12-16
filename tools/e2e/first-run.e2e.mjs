@@ -16,7 +16,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { check, done, snap } from "./lib.mjs";
+import { check, done, snap, openLibrary } from "./lib.mjs";
 
 // The binary comes from --binary, or from MINI_E2E_BINARY, which is how the gate runs this script (no arguments).
 const bi = process.argv.indexOf("--binary");
@@ -246,7 +246,7 @@ await check("the Dashboard shows the team's workspace, and Notes opens from All 
 });
 
 await check("the team's policy shows on the person's screen: Notes' settings say the organisation requires it and decides its updates", async () => {
-  await button("Library").click();
+  await openLibrary(page);
   await page.getByText(/^Installed/).first().click();
   await page.getByText("Notes", { exact: true }).last().click();
   for (const want of ["Required by your organisation", "Your organisation sets this.", "Your organisation decides this."]) {

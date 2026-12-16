@@ -215,6 +215,81 @@ describe("the import dialog", () => {
     expect(await lines()).toHaveLength(2);
   });
 
+  it.each(["confirmed", "refused", "partial", "for a departed board"] as const)("keeps the Mermaid import source until the board receipt is %s", async outcome => {
+    const originalScope = scope, originalStorage = host.kv;
+    const collab = mocks.collab as MiniCollab, open = collab.room.bind(collab);
+    let writes = 0, release = () => {};
+    const held = new Promise<void>(done => { release = done; });
+    vi.spyOn(collab, "room").mockImplementation(async (name, options) => {
+      const target = await open(name, options);
+      if (name === "canvas") {
+        const batch = target.batch.bind(target);
+        target.batch = async (ops, options) => {
+          if (!ops.some(op => op.op === "set")) return batch(ops, options);
+          writes++;
+          if (outcome === "for a departed board") {
+            await batch(ops, options);
+            await held;
+            return;
+          }
+          await held;
+          if (outcome === "confirmed") return batch(ops, options);
+          if (outcome === "partial") await batch(ops.slice(0, 1), options);
+          throw new Error("The fixture could not confirm all Mermaid shapes");
+        };
+      }
+      return target;
+    });
+    const source = `\n${FLOW}\n`;
+    const added = () => vi.mocked(mocks.toast).mock.calls.some(([message]) => typeof message === "string" && message.startsWith("Added "));
+    try {
+      await mount();
+      await openImport();
+      await typeInto(area(), source);
+      const insert = button("Insert", need(dialog(), "import dialog"));
+      await click(insert);
+      expect(writes).toBe(1);
+      expect(dialog(), "starting a write cannot close the import dialog").not.toBeNull();
+      expect(area().value).toBe(source);
+      expect(area().readOnly).toBe(true);
+      expect(added()).toBe(false);
+      expect(insert.disabled).toBe(true);
+      await act(() => { insert.click(); });
+      expect(writes).toBe(1);
+      if (outcome === "for a departed board") {
+        expect(await shapes()).toHaveLength(5);
+        scope = personalCollabScope("local:ws_import_other", { workspace: "Other board" });
+        host.kv = fakeKv() as unknown as CollabHost["kv"]; // Personal scope storage is guarded by the real Host. Keep the fixture workspaces separate too.
+        await act(() => { for (const fn of [...scopeHeard]) fn(scope); });
+        await vi.waitFor(() => expect(dialog()?.textContent).toContain("This diagram was prepared for another board."));
+      }
+      expect(await shapes()).toEqual([]);
+      await act(async () => { release(); await held; });
+      if (outcome === "confirmed") {
+        await vi.waitFor(() => expect(dialog()).toBeNull());
+        expect(await shapes()).toHaveLength(5);
+        expect(added()).toBe(true);
+      } else {
+        await vi.waitFor(() => expect(dialog()?.textContent).toContain("Mini couldn’t confirm the whole diagram was added."));
+        expect(await shapes()).toHaveLength(outcome === "partial" ? 1 : 0);
+        expect(area().value).toBe(source);
+        expect(area().readOnly).toBe(true);
+        expect(added()).toBe(false);
+        await act(() => { insert.click(); });
+        expect(writes).toBe(1);
+        await click(button("Close and check board", need(dialog(), "source recovery dialog")));
+        expect(dialog()).toBeNull();
+      }
+    } finally {
+      release();
+      if (scope !== originalScope) {
+        scope = originalScope;
+        host.kv = originalStorage;
+        await act(() => { for (const fn of [...scopeHeard]) fn(scope); });
+      }
+    }
+  });
+
   it("inserts only the latest complete diagram and ignores a rapid second click", async () => {
     await mount();
     await openImport();
@@ -352,6 +427,58 @@ describe("copying as Mermaid", () => {
     await paste(copied());
     expect((await boxes()).map((s) => s.text).sort()).toEqual(["One", "One", "Two", "Two"]);
     expect(await lines()).toHaveLength(2);
+  });
+
+  it.each(["rejected", "accepted"] as const)("ignores older Mermaid copy feedback when its promise is %s after a newer copy", async outcome => {
+    await seed();
+    await mount();
+    let resolveOld!: () => void, rejectOld!: (e: Error) => void, clipboard = "";
+    const hold = new Promise<void>((resolve, reject) => { resolveOld = resolve; rejectOld = reject; });
+    writeText.mockImplementationOnce(() => hold).mockImplementationOnce(async (text: string) => { clipboard = text; });
+    const previous = Object.getOwnPropertyDescriptor(document, "execCommand");
+    const fallback = vi.fn(() => {
+      clipboard = [...document.querySelectorAll<HTMLTextAreaElement>("textarea")].find(t => t.readOnly && t.style.opacity === "0")?.value ?? "";
+      return true;
+    });
+    Object.defineProperty(document, "execCommand", { configurable: true, value: fallback });
+    const exportCopy = async () => {
+      await click(need(document.querySelector<HTMLButtonElement>('button[aria-label="Export"]'), "Export button"));
+      await click(need([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.startsWith("Copy as Mermaid")), "Copy as Mermaid"));
+    };
+    try {
+      await exportCopy();
+      expect(copied()).toContain("One");
+      expect(copied()).toContain("Two");
+      const canvas = need(el.querySelector("canvas"), "Canvas");
+      await act(() => {
+        const at = { clientX: 70, clientY: 70, button: 0, pointerId: 1, bubbles: true };
+        canvas.dispatchEvent(new PointerEvent("pointerdown", at));
+        canvas.dispatchEvent(new PointerEvent("pointerup", at));
+      });
+      expect(canvas.getAttribute("aria-label")).toContain("1 selected");
+      await exportCopy();
+      const fresh = String(writeText.mock.calls[1]?.[0]);
+      expect(fresh).toContain("One");
+      expect(fresh).not.toContain("Two");
+      expect(clipboard).toBe(fresh);
+      expect(mocks.toast).toHaveBeenCalledTimes(1);
+      await act(async () => { if (outcome === "rejected") rejectOld(new Error("Clipboard unavailable")); else resolveOld(); });
+      expect(writeText).toHaveBeenCalledTimes(2);
+      expect(fallback, "the retired attempt must not overwrite the newer Mermaid clipboard payload").not.toHaveBeenCalled();
+      expect(clipboard).toBe(fresh);
+      expect(mocks.toast, "older copy feedback must not replace the latest").toHaveBeenCalledTimes(1);
+
+      // The current request can still use the ordinary legacy fallback when necessary.
+      writeText.mockRejectedValueOnce(new Error("Clipboard unavailable"));
+      await exportCopy();
+      expect(clipboard).toBe(fresh);
+      expect(fallback).toHaveBeenCalledExactlyOnceWith("copy");
+      expect(mocks.toast).toHaveBeenCalledTimes(2);
+    } finally {
+      resolveOld();
+      if (previous) Object.defineProperty(document, "execCommand", previous);
+      else Reflect.deleteProperty(document, "execCommand");
+    }
   });
 
   it("is a command, and says so when the clipboard refuses", async () => {

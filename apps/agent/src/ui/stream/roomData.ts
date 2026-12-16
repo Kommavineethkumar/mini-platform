@@ -1,6 +1,7 @@
 // Labs · Stream: a stream per Room, the view's side. Which Room each note was written in is kept in the Agent's own storage
 // (`stream:rooms`, core/stream/rooms.ts): read when the view opens and again every so often (a post from another window), and
 // written when the box posts while the window is in a Room. Nothing is added to the note or to Notes.
+import type { Mini } from "@mini/sdk";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { RoomTag } from "../../core/memory/rooms";
 import { updateKv } from "../../core/store";
@@ -16,12 +17,13 @@ export interface NoteRoomsApi {
   record: (noteId: string, room: RoomTag) => void;
 }
 
-export function useNoteRooms(kv: KvStore, on: boolean, o: { now?: () => number; everyMs?: number } = {}): NoteRoomsApi {
+export function useNoteRooms(kv: KvStore, on: boolean, o: { now?: () => number; everyMs?: number; activeInterval?: Mini["activeInterval"] } = {}): NoteRoomsApi {
   const [list, setList] = useState<NoteRoom[]>([]);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   const clock = o.now ?? Date.now;
   const everyMs = o.everyMs ?? NOTE_ROOMS_MS;
+  const every = o.activeInterval;
 
   useEffect(() => {
     if (!on) return;
@@ -30,9 +32,11 @@ export function useNoteRooms(kv: KvStore, on: boolean, o: { now?: () => number; 
       if (alive.current) setList((cur) => cur.reduce((acc, r) => (acc.some((x) => x.noteId === r.noteId) ? acc : addNoteRoom(acc, r.noteId, { id: r.room, ...(r.roomName ? { name: r.roomName } : {}) }, r.at)), readNoteRooms(raw)));
     }).catch(() => undefined);
     read();
+    // A parked pane keeps no timer; it reads again once when shown if a beat was missed.
+    if (every) return every(read, everyMs, { resume: "overdue" });
     const t = setInterval(read, everyMs);
     return () => clearInterval(t);
-  }, [kv, on, everyMs]);
+  }, [kv, on, everyMs, every]);
 
   const record = useCallback((noteId: string, room: RoomTag) => {
     const at = clock();

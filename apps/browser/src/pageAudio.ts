@@ -1,6 +1,7 @@
 import { signal } from "@preact/signals";
 import { audibleScript } from "./core/scripts";
 import type { Tab } from "./core/types";
+import { CEF_ENGINE } from "./engines/model";
 import { quietToast } from "./live";
 import type { PageInfo } from "./pages";
 import { wv, type MuteResult } from "./webview";
@@ -302,9 +303,27 @@ export function handleAudible(id: string, tabId: string, e: { audible?: boolean;
   setAudible(tabId, hears);
 }
 
-export async function pollPageAudio(getPages: () => Record<string, PageInfo>, getTabs: () => Tab[], evaluate: <T>(id: string, script: string) => Promise<T>) {
+/** What the poll learns from outside the page record: the engine list and the Browser's page layer. */
+export interface AudioPollView {
+  /** Whether a script run in this tab's page comes back with its value. When it does not, asking only costs a round trip. */
+  answersScripts(tabId: string): boolean;
+  /** Whether the page with this view id is on screen right now. */
+  shown(wvId: string): boolean;
+}
+
+/** The view used when the caller gives none: every page answers and counts as on screen, so every page is asked. */
+const ASK_EVERY_PAGE: AudioPollView = { answersScripts: () => true, shown: () => true };
+
+/**
+ * Ask pages whether they play sound. Pages that report sound with native events are not asked (see `authoritativeAudio`).
+ * Two more kinds are left alone: a page whose engine cannot return what a script computes (it would always read as
+ * silent, which is no answer), and a hidden page of the host's own Chromium engine. The Chromium rule stays after
+ * that engine can return script values, until it reports sound with native events of its own.
+ */
+export async function pollPageAudio(getPages: () => Record<string, PageInfo>, getTabs: () => Tab[], evaluate: <T>(id: string, script: string) => Promise<T>, view: AudioPollView = ASK_EVERY_PAGE) {
   for (const [id, info] of Object.entries(getPages())) {
     if (info.loading || !info.wvId || info.adapter === "offscreen" || authoritativeAudio.has(info.wvId)) continue;
+    if (!view.answersScripts(id) || (info.engine === CEF_ENGINE && !view.shown(info.wvId))) continue;
     try {
       const playing = await evaluate<boolean>(id, audibleScript);
       // Native events take precedence. Navigation may replace the document without replacing its WebView.

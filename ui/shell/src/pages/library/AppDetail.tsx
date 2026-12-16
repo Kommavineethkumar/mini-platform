@@ -65,7 +65,7 @@ function useVersions(e: RichEntry) {
   const flight = useRef<VersionRead>();
   const [checking, setChecking] = useState<VersionRead>();
   const retrying = !!current && checking === current && current.visit === shown;
-  const retry = e.source.startsWith("portal:") && !!sourceFrom(e.source) && current?.unavailable && current.visit === shown && !versions.loading
+  const retry = e.source.startsWith("portal:") && sourceFrom(e.source) && current?.unavailable && current.visit === shown && !versions.loading
     ? async () => {
       const stillHere = () => mounted.current && visit.current === shown && contextKey(activeContext.peek()) === shown.context && reviewed.current === current;
       if (!stillHere() || flight.current?.visit === shown) return;
@@ -225,7 +225,7 @@ export function AppDetail(props: {
       )}
       <div>
         <Cap>Versions</Cap>
-        {versions.loading && !versions.data ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Loading...</div>
+        {versions.loading && !versions.data ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Loading…</div>
           : <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
               {versions.unavailable && <>
                 <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>Version history couldn’t be loaded. Showing the listed version only.</p>

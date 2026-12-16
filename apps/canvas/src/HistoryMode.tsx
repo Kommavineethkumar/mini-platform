@@ -26,6 +26,7 @@ export interface HistoryModeProps {
   problem?: string | null;
   offline?: boolean;
   restoreBlocked?: boolean;
+  restoreStatus?: "pending" | "unconfirmed" | null;
   restoreEpoch?: number;
   onRetry?: () => void;
   /** The live board, to tell whether a moment differs from it. */
@@ -52,7 +53,7 @@ const people = (by: readonly string[]): string => (by.length === 0 ? "" : by.len
 /** What a moment is called, to the eye and to a screen reader. */
 export const momentLabel = (m: MomentInfo): string => [when(m.at), people(m.by), m.note === "before-restore" ? "before a restore" : ""].filter(Boolean).join(" · ");
 
-export function HistoryMode({ timeline, state, problem, offline, restoreBlocked, restoreEpoch = 0, onRetry, live, readOnly, paused, viewport, zoom, playMs = PLAY_MS, onRestore, onCopy, copyEpoch = 0, copyStatus, onExit }: HistoryModeProps) {
+export function HistoryMode({ timeline, state, problem, offline, restoreBlocked, restoreStatus, restoreEpoch = 0, onRetry, live, readOnly, paused, viewport, zoom, playMs = PLAY_MS, onRestore, onCopy, copyEpoch = 0, copyStatus, onExit }: HistoryModeProps) {
   const moments = timeline.moments;
   // Where the view stands is a moment, not a position: the timeline thins and grows underneath it.
   const [at, setAt] = useState<MomentId | null>(null);
@@ -65,6 +66,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
   const [vp, setVp] = useState<Viewport>(viewport);
   const [size, setSize] = useState("");
   const root = useRef<HTMLElement>(null);
+  const scrubber = useRef<HTMLInputElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
   const exit = () => {
     const pane = root.current, previous = previousFocus.current;
@@ -83,7 +85,17 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
   // A default-following view can keep showing latest, but never substitute it for an explicit selection.
   const unavailable = at !== null && moments[index]?.id !== at;
   const moment = unavailable ? undefined : moments[index];
-  const reviewedMoment = !readOnly && !restoreBlocked && confirming?.epoch === restoreEpoch ? moments.find((m) => m.id === confirming.id) : undefined;
+  // Retention can retire the focused scrubber. Keep focus in History without choosing another moment.
+  const pane = root.current;
+  const active = pane?.ownerDocument.activeElement;
+  const retiredScrubber = unavailable && active === scrubber.current ? scrubber.current : null;
+  useLayoutEffect(() => {
+    if (!retiredScrubber || retiredScrubber.isConnected || !pane?.isConnected || root.current !== pane) return;
+    const { activeElement, body } = pane.ownerDocument;
+    if (!activeElement || activeElement === body || activeElement === retiredScrubber) pane.focus({ preventScroll: true });
+  });
+
+  const reviewedMoment = !readOnly && !restoreBlocked && !restoreStatus && confirming?.epoch === restoreEpoch ? moments.find((m) => m.id === confirming.id) : undefined;
   useLayoutEffect(() => { if (confirming && !reviewedMoment) retireRestore(); }, [confirming, reviewedMoment]);
   useLayoutEffect(() => () => { pendingRestore.current = null; }, []);
   const doc = useMemo(() => (moment ? timeline.docAt(moment.id) : null) ?? NONE, [timeline, moment?.id]);
@@ -241,13 +253,13 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
         </Button>}
         {moment && <Button size="sm" kind="ghost" onClick={fit}>Fit</Button>}
         {moment && (
-          <Button size="sm" kind="ghost" icon="copy" disabled={readOnly || busy || !!copyStatus || chosen.length === 0} title={cannot ?? (chosen.length ? undefined : "Click shapes to pick what to copy.")} onClick={() => onCopy(moment.id, chosen)}>
+          <Button size="sm" kind="ghost" icon="copy" disabled={readOnly || busy || !!copyStatus || !!restoreStatus || chosen.length === 0} title={cannot ?? (chosen.length ? undefined : "Click shapes to pick what to copy.")} onClick={() => onCopy(moment.id, chosen)}>
             {chosen.length ? `Copy ${chosen.length} to board` : "Copy to board"}
           </Button>
         )}
         {moment && (
-          <Button size="sm" kind="primary" disabled={readOnly || restoreBlocked || isLive || busy || !!copyStatus} title={cannot ?? (restoreBlocked ? "Reconnect to restore the shared board." : isLive ? "The board is already as it was at this moment." : undefined)} onClick={() => {
-            if (readOnly || restoreBlocked || isLive || busy || copyStatus || pendingRestore.current) return;
+          <Button size="sm" kind="primary" disabled={readOnly || restoreBlocked || isLive || busy || !!copyStatus || !!restoreStatus} title={cannot ?? (restoreBlocked ? "Reconnect to restore the shared board." : isLive ? "The board is already as it was at this moment." : undefined)} onClick={() => {
+            if (readOnly || restoreBlocked || isLive || busy || copyStatus || restoreStatus || pendingRestore.current) return;
             setPlaying(false);
             const review = { id: moment.id, epoch: restoreEpoch };
             pendingRestore.current = review;
@@ -260,6 +272,8 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
       </div>
       {copyStatus && <p class="canvas-history-note" role="status">{copyStatus === "pending" ? "Waiting for the board to confirm the copy…"
         : "Mini could not confirm the copy. Changes may still sync. Close history and check the board before trying again."}</p>}
+      {restoreStatus && <p class="canvas-history-note" role="status">{restoreStatus === "pending" ? "Waiting for the board to confirm the restore…"
+        : "Mini could not confirm the whole restore. Changes may still sync. Reopen this Canvas before making another change from History."}</p>}
       {restoreBlocked && !readOnly && <p class="canvas-history-note" role="status">Reconnect to restore the shared board.</p>}
       {offline && moment && <p class="canvas-history-note" role="status">Cached moments may be out of date. Reconnect to check this board’s history.</p>}
       {newer && <p class="canvas-history-newer" role="note">{newer}</p>}
@@ -280,7 +294,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
           <IconButton icon="left" label="Earlier moment" disabled={index <= 0} onClick={() => { setPlaying(false); step(-1); }} />
           <IconButton icon={playing ? "pause" : "play"} label={playing ? "Pause" : "Play"} disabled={moments.length < 2} onClick={toggle} />
           <IconButton icon="right" label="Later moment" disabled={index >= moments.length - 1} onClick={() => { setPlaying(false); step(1); }} />
-          <input class="canvas-history-scrub" type="range" min={0} max={Math.max(0, moments.length - 1)} step={1} value={index} disabled={moments.length < 2}
+          <input ref={scrubber} class="canvas-history-scrub" type="range" min={0} max={Math.max(0, moments.length - 1)} step={1} value={index} disabled={moments.length < 2}
             aria-label="Moment" aria-valuetext={`${position}, ${label}`}
             onInput={(e) => { setPlaying(false); go(Number((e.target as HTMLInputElement).value)); }} />
           <span class="canvas-history-count num">{index + 1} / {moments.length}</span>

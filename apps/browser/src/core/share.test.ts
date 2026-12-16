@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askParams, shareData, openUrlOf, teammateShare } from "./share";
+import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData, openUrlOf, teammateShare } from "./share";
 import { downloadStatus, type Download } from "./downloads";
 
 describe("Send to a teammate", () => {
@@ -69,5 +69,18 @@ describe("private tabs", () => {
     expect(askParams("Summarise", article, { private: true })).toBeNull();
     expect(askParams("Summarise", article, { private: false })).toEqual({ prompt: "Summarise", page: article });
     expect(askParams("what is x")).toEqual({ prompt: "what is x" });
+  });
+});
+
+describe("pageAskParams (the shell's Agent button in front of a page)", () => {
+  it("attaches the web page with an empty draft, and the Reader's text when it has read it", () => {
+    expect(pageAskParams({ url: "https://example.com/a", title: " A page " })).toEqual({ prompt: "", page: { url: "https://example.com/a", title: "A page" } });
+    expect(pageAskParams({ url: "https://example.com/a", title: "" }, " body ")).toEqual({ prompt: "", page: { url: "https://example.com/a", title: "example.com", text: "body" } });
+    expect(pageAskParams({ url: "https://example.com/a" }, "x".repeat(AGENT_PAGE_TEXT_MAX + 5)).page?.text).toHaveLength(AGENT_PAGE_TEXT_MAX);
+  });
+  it("sends no page for a private tab, the start page, or no tab", () => {
+    expect(pageAskParams({ url: "https://example.com/", title: "Secret", private: true }, "text")).toEqual({ prompt: "" });
+    expect(pageAskParams({ url: "mini://newtab", title: "New Tab" })).toEqual({ prompt: "" });
+    expect(pageAskParams(null)).toEqual({ prompt: "" });
   });
 });

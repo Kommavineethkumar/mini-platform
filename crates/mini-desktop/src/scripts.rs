@@ -336,6 +336,12 @@ pub fn shell_command_script(name: &str) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.command && window.__MINI_SHELL__.command({})", js_string(name))
 }
 
+/// The person pressed one of the shell's shortcuts while a native page had the keyboard (Windows, Linux):
+/// `window.__MINI_SHELL__.shellKey(combo)`, which acts as the shell's own keydown handler would.
+pub fn shell_key_script(combo: &str) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.shellKey && window.__MINI_SHELL__.shellKey({})", js_string(combo))
+}
+
 /// Update the shell's selected view on every press. Only menu dismissal is debounced.
 pub fn native_page_press_script(instance: &str, dismiss: bool) -> String {
     let mut script = format!("window.__MINI_SHELL__?.nativePageFocus?.({})", js_string(instance));
@@ -391,6 +397,12 @@ pub fn clipboard_history_script(entries: &Value) -> String {
 /// Push installed OS applications list to the floating palette / shell: `window.__MINI_SHELL__.systemApps(list)`.
 pub fn system_apps_script(apps: &Value) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.systemApps && window.__MINI_SHELL__.systemApps({})", js_json(apps))
+}
+
+/// Tell the shell an OS application picked in the palette did not open: `window.__MINI_SHELL__.systemAppFailed({name})`.
+pub fn system_app_failed_script(name: &str) -> String {
+    let msg = json!({ "name": name });
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.systemAppFailed && window.__MINI_SHELL__.systemAppFailed({})", js_json(&msg))
 }
 
 /// Hand the glance model to a presenter (menu bar popover, notch island): `window.__MINI_SHELL__.glance(model)`.
@@ -1024,6 +1036,16 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
     }
 
     #[test]
+    fn a_shell_key_from_a_native_page_is_a_guarded_call_with_a_plain_string() {
+        // `Mod+\` carries a backslash: it must reach the shell as that one character, not end the string early.
+        assert_eq!(
+            shell_key_script("Mod+\\"),
+            r#"window.__MINI_SHELL__ && window.__MINI_SHELL__.shellKey && window.__MINI_SHELL__.shellKey("Mod+\\")"#
+        );
+        assert!(shell_key_script("Mod+Shift+K").ends_with(r#".shellKey("Mod+Shift+K")"#));
+    }
+
+    #[test]
     fn menu_accelerator_commands_are_dotted_shell_commands() {
         // The View menu's "Edit Layout…" (⇧⌘E) and "Appearance & Layout…" (⇧⌘L) call these by name; a dot or a quote must stay a plain string.
         for name in ["layoutEdit.toggle", "quickStyle.toggle"] {
@@ -1142,5 +1164,15 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         assert!(mb.contains("menubarShown({") && mb.contains("\"shown\":true"));
         let cmd = app_menu_command_script("newTab");
         assert_eq!(cmd, "window.__MINI_SHELL__ && window.__MINI_SHELL__.appMenuCommand && window.__MINI_SHELL__.appMenuCommand(\"newTab\")");
+    }
+
+    #[test]
+    fn system_app_failed_script_passes_only_the_name_as_safe_json() {
+        assert_eq!(
+            system_app_failed_script("Calculator"),
+            "window.__MINI_SHELL__ && window.__MINI_SHELL__.systemAppFailed && window.__MINI_SHELL__.systemAppFailed({\"name\":\"Calculator\"})"
+        );
+        let odd = system_app_failed_script("a\"b</script>\u{2028}");
+        assert!(odd.contains("systemAppFailed({\"name\":\"a\\\"b") && !odd.contains('\u{2028}'), "{odd}");
     }
 }

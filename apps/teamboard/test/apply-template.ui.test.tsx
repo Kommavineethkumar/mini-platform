@@ -3,6 +3,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { ChooseTemplateCard, TemplatePicker } from "../src/Templates";
+const must = <T,>(value: T | null | undefined, what = "value"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 
 const { toast, toastError } = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn() }));
 vi.mock("@mini/sdk", () => ({ mini: { ui: { toast, toastError } } }));
@@ -203,6 +208,37 @@ it("retires an organisation template move when only project access remains", asy
   }
 });
 
+it.each([
+  { name: "Shipped workflow", source: { builtin: true }, badge: "Built-in" },
+  { name: "Teammate’s review flow", source: { builtin: false, createdBy: "fixture-teammate" }, badge: "Organisation template" },
+  { name: "Older workflow", source: {}, badge: undefined },
+  { name: "Unclassified workflow", source: { builtin: "false" }, badge: undefined },
+])("labels only the confirmed source of a board template: $name", async ({ name, source, badge }) => {
+  const item = { id: "fixture", name, columns: [], fields: [], cardFields: [], ...source };
+  const templates = vi.fn(async () => [item]);
+  const applyTemplate = vi.fn(), saveTemplate = vi.fn(), applied = vi.fn();
+  const api = { templates, applyTemplate, saveTemplate };
+  const board = { template: item.id, workspaceId: "fixture-ws", projectId: "fixture-project", project: { id: "fixture-project", name: "Review board" } };
+  const can = { write: true, columns: true, delete: false, levels: { project: true, workspace: true, org: false } };
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(() => render(<TemplatePicker api={api as never} board={board as never} can={can} onApplied={applied} />, root));
+    const header = await vi.waitFor(() => must(root.querySelector(".tpl.sel .tpl-head"), "the selected template"));
+    expect(header.querySelector("b")?.textContent).toBe(name);
+    if (badge) expect(header.textContent).toContain(badge);
+    else expect(header.textContent).toBe(name);
+    expect(header.textContent).not.toContain("Yours");
+    expect(header.textContent).not.toContain("fixture-teammate");
+    expect(templates).toHaveBeenCalledTimes(1);
+    expect(applyTemplate).not.toHaveBeenCalled();
+    expect(saveTemplate).not.toHaveBeenCalled();
+    expect(applied).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("recovers a failed template list in the open setup without applying anything", async () => {
   const templates = vi.fn().mockRejectedValueOnce(new Error("Templates temporarily unavailable"))
     .mockResolvedValue([{ id: "restored", name: "Sprint planning", columns: [], fields: [], builtin: true }]);
@@ -215,14 +251,15 @@ it("recovers a failed template list in the open setup without applying anything"
   try {
     await act(() => render(<TemplatePicker api={api as never} board={board as never} can={can} onApplied={vi.fn()} />, root));
     await vi.waitFor(() => expect(root.textContent).toContain("Templates temporarily unavailable"));
-    const scope = root.querySelector("select")!;
+    const scope = must(root.querySelector("select"), "scope select");
     await act(() => {
       scope.value = "workspace";
       scope.dispatchEvent(new Event("change", { bubbles: true }));
     });
     const retry = button("Retry templates");
     expect(retry).toBeDefined();
-    await act(() => { retry!.click(); retry!.click(); });
+    const retryButton = must(retry, "Retry templates button");
+    await act(() => { retryButton.click(); retryButton.click(); });
     await vi.waitFor(() => expect(root.textContent).toContain("Sprint planning"));
     expect(root.textContent).not.toContain("Templates temporarily unavailable");
     expect(templates).toHaveBeenCalledTimes(2);

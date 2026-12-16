@@ -20,7 +20,7 @@ import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
 
 process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM ??= process.env.CHROME || chromePath();
-const { check: plainCheck, done, snap, startRealHost } = await import("./lib.mjs");
+const { check: plainCheck, done, snap, startRealHost, openLabsMore } = await import("./lib.mjs");
 
 const arg = (flag, fallback) => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : fallback; };
 const only = (process.env.LABS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -94,6 +94,7 @@ if (wants("kin") || wants("gravity")) {
     const openLabs = async () => {
       await page.getByRole("button", { name: "Settings", exact: true }).first().click();
       await page.getByText("Labs", { exact: true }).first().click();
+      await openLabsMore(page);
       await page.waitForSelector('[data-setting="lab-kin"] [role=switch]:not([disabled])');
     };
     const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role=switch]`);
@@ -115,12 +116,13 @@ if (wants("kin") || wants("gravity")) {
     };
     const sidebarLayout = async (name) => {
       await page.getByRole("button", { name: /Sidebar menu: layout/ }).click();
+      await page.locator("button.mi", { hasText: /^Layout: / }).click();
       await page.locator("button.mi", { hasText: name }).first().click();
       await settle(900);
     };
     const toasts = page.locator(".toasts");
     const toastText = async () => (await toasts.allTextContents()).join(" | ");
-    /** The row of the Browser tab titled `title` in the Tab Zero layout, the one that lists pinned tabs as rows with a menu. */
+    /** The row of the Browser tab titled `title` in the To do layout (once Tab Zero), the one that lists pinned tabs as rows with a menu. */
     const row = (title) => page.locator(`aside.sidebar button.sb-inbox-open[aria-label^="${title}"]`).first();
     const menuItems = page.locator("button.mi");
     /** Open the row's menu and return its item labels. */
@@ -219,7 +221,7 @@ if (wants("kin") || wants("gravity")) {
     if (wants("gravity")) {
       const T = "Quay timetable";
       const undo = toasts.getByRole("button", { name: /Undo/ });
-      await sidebarLayout(/^Tab Zero/);
+      await sidebarLayout(/^To do/);
       const pinned = async (title) => (await menuOf(title)).includes("Unpin tab");
 
       await check("gravity off: unpinning a pinned tab says nothing and offers no Undo", async () => {

@@ -1,6 +1,7 @@
 // Prompt 33 glue: clearing one profile, switching the profile for new tabs with tabs open, and reopening Mini.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 const store = new Map<string, unknown>();
 const context = { workspace: "fixture-workspace" };
 const kvGet = vi.fn(async (k: string, _workspace?: string) => store.get(k));
@@ -94,6 +95,28 @@ it.each(["same workspace", "another workspace"] as const)("ignores a late profil
   expect(PS.profiles.value).toEqual([beta]);
   expect(PS.newTabIdentity.value).toEqual({ kind: "project", key: beta.key });
   expect(kvGet).toHaveBeenCalledWith(KV.profiles, context.workspace);
+});
+
+it("does not hide a just-confirmed project profile behind an earlier inventory read", async () => {
+  let finish!: (value: unknown) => void;
+  const waiting = new Promise<unknown>(resolve => { finish = resolve; });
+  store.set(KV.newTabProfile, `project-${beta.key}`);
+  kvGet.mockReturnValueOnce(waiting);
+  const older = P.refreshProfiles();
+  const profile = await P.ensureProfile({ id: "prj_fixture_new", name: "New profile" });
+  expect(PS.profiles.peek()).toEqual([acme, beta, profile]);
+  expect(store.get(KV.profiles)).toEqual([acme, beta, profile]);
+
+  finish([acme, beta]);
+  await older;
+  expect(PS.profiles.peek()).toEqual([acme, beta, profile]);
+  expect(PS.newTabIdentity.peek()).toEqual({ kind: "project", key: beta.key });
+
+  const renamed = { ...acme, name: "Renamed by a peer" };
+  store.set(KV.profiles, [beta, renamed, profile]);
+  await P.refreshProfiles();
+  expect(PS.profiles.peek()).toEqual([beta, renamed, profile]);
+  expect(PS.newTabIdentity.peek()).toEqual({ kind: "project", key: beta.key });
 });
 
 it("does not publish a profile refresh after leaving its workspace, even without a replacement refresh", async () => {
@@ -286,8 +309,8 @@ it.each(["before choice", "during save"] as const)("keeps a new tab on the chose
   let releaseWrite!: () => void;
   const heldRead = new Promise<unknown>(resolve => { releaseRead = resolve; });
   const heldWrite = new Promise<void>(resolve => { releaseWrite = resolve; });
-  const read = kvGet.getMockImplementation()!;
-  const save = kvSet.getMockImplementation()!;
+  const read = must(kvGet.getMockImplementation());
+  const save = must(kvSet.getMockImplementation());
   let called = false;
   kvGet.mockImplementation((key, workspace) => {
     if (key === KV.newTabProfile && !called) { called = true; return heldRead; }

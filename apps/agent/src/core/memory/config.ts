@@ -55,6 +55,8 @@ export interface MemoryConfig {
   dreamMaxOps: number;
   /** Tokens for the one-pager every run reads beside the core block (what is known, what was worked on lately). 0 turns it off. */
   onePagerTokens: number;
+  /** Sites the person never wants remembered: a run that read one (or a subdomain of it) saves nothing. See `hostIsNever`. */
+  neverRememberHosts: string[];
   /**
    * Notebook (labs, `labsNotebook`): a note whose words came from outside the person (a page, a file, another tool) or
    * that reads like an instruction waits for the person and is not used until they keep it. Absent: off.
@@ -90,6 +92,7 @@ export const DEFAULT_MEMORY_CONFIG: MemoryConfig = {
   dreamOutputTokens: 3_000,
   dreamMaxOps: 25,
   onePagerTokens: 1_200,
+  neverRememberHosts: [],
   digests: true,
   digestWeeklyDays: 365,
 };
@@ -99,6 +102,60 @@ const num = (v: unknown, dflt: number, lo: number, hi: number) => {
   return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.floor(n))) : dflt;
 };
 const bool = (v: unknown, dflt: boolean) => (typeof v === "boolean" ? v : dflt);
+
+/** The most sites of one run that are passed to a save, so a listed site read late is still seen. Stored provenance keeps fewer. */
+export const WEB_HOSTS_SEEN = 20;
+
+/** The sites of one run to hand to a save: no blanks, no repeats, at most WEB_HOSTS_SEEN (never the shorter stored list). */
+export function webHostsSeen(hosts: Iterable<string>): string[] {
+  return [...new Set([...hosts].filter(Boolean))].slice(0, WEB_HOSTS_SEEN);
+}
+
+const NEVER_MAX = 100;
+/** One or more dot-separated labels, so a single-label host such as `localhost` or an intranet `wiki` is kept. */
+const HOST = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
+const bare = (h: string) => h.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
+
+/** The name as the browser reports it (`new URL().hostname`): lower case, Unicode names as punycode. Empty when it is not a host. */
+function asHostname(word: string): string {
+  if (!word) return "";
+  try {
+    return new URL(`http://${word}`).hostname;
+  } catch {
+    return "";
+  }
+}
+
+/** The "never remember" list as typed (text split on lines, commas or spaces, or a list) as plain host names. */
+export function parseNeverHosts(v: unknown): string[] {
+  const parts = typeof v === "string" ? [v] : Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  const out: string[] = [];
+  for (const part of parts) {
+    for (const word of part.split(/[\s,;]+/)) {
+      const h = bare(
+        asHostname(
+          word
+            .trim()
+            .toLowerCase()
+            .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
+            .replace(/[/?#].*$/, "")
+            .replace(/^.*@/, "")
+            .replace(/:\d*$/, "")
+            .replace(/^\*\./, ""),
+        ),
+      );
+      if (h.length <= 253 && HOST.test(h) && !out.includes(h)) out.push(h);
+      if (out.length >= NEVER_MAX) return out;
+    }
+  }
+  return out;
+}
+
+/** True when `host` is on the list: the same site, with or without `www.`, or any site under a listed one. */
+export function hostIsNever(host: string, list: readonly string[]): boolean {
+  const h = bare(host);
+  return list.some((e) => h === e || h.endsWith(`.${e}`));
+}
 
 export function readMemoryConfig(raw: Record<string, unknown> | undefined | null): MemoryConfig {
   const s = raw ?? {};
@@ -116,6 +173,7 @@ export function readMemoryConfig(raw: Record<string, unknown> | undefined | null
     dream: DREAM_MODES.includes(s.memoryDream as DreamMode) ? (s.memoryDream as DreamMode) : d.dream,
     dreamModel: typeof s.memoryDreamModel === "string" ? s.memoryDreamModel.trim().slice(0, 120) : d.dreamModel,
     onePagerTokens: num(s.memoryOnePagerTokens, d.onePagerTokens, 0, 8_000),
+    neverRememberHosts: parseNeverHosts(s.memoryNeverHosts),
     digests: bool(s.memoryDigests, d.digests),
     digestWeeklyDays: num(s.memoryDigestWeeklyDays, d.digestWeeklyDays, 7, 3650),
     ...(s.labsNotebook === true ? { hold: true } : {}),

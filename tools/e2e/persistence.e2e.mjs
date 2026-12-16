@@ -136,12 +136,12 @@ const hidden = (row, id, mechanism) => {
 };
 
 /**
- * Voice's target picker: the kit Listbox (a button named "Target <chosen row>" that opens a listbox of rows), once its
- * session provider is up and the Agent's bots are listed (more than "Default Agent"). Returns the button; the row it
+ * Voice's target picker: the kit Listbox (a button named "Talk to <chosen row>" that opens a listbox of rows), once its
+ * session provider is up and the Agent's bots are listed (more than "Your main agent"; with no bots there is no picker). Returns the button; the row it
  * shows is its text. Opens the list to count the rows and closes it again.
  */
 async function voiceTarget(frame) {
-  const picker = frame.getByRole("button", { name: /^Target\b/ });
+  const picker = frame.getByRole("button", { name: /^Talk to\b/ });
   await picker.waitFor({ timeout: 20000 });
   const deadline = Date.now() + 20000;
   for (;;) {
@@ -150,18 +150,18 @@ async function voiceTarget(frame) {
     await picker.press("Escape");
     await rows.first().waitFor({ state: "detached", timeout: 5000 });
     if (n > 1) return picker;
-    if (Date.now() > deadline) fail(`Voice's Target list still has ${n} row(s) after 20s: the Agent's bots never arrived`);
+    if (Date.now() > deadline) fail(`Voice's Talk to list still has ${n} row(s) after 20s: the Agent's bots never arrived`);
     await frame.waitForTimeout(500);
   }
 }
 
 /**
- * Open the Target list and return its rows. A popover closes by itself when the page loses focus or the window blurs
+ * Open the Talk to list and return its rows. A popover closes by itself when the page loses focus or the window blurs
  * (ui/kit/src/components.tsx Popover, the popup registry), which a loaded machine does now and then: a person would
  * just open it again, so do that, but only when it is closed (a click on an open picker would close it).
  */
 async function openTargetList(frame, picker) {
-  const rows = frame.getByRole("listbox", { name: "Target" }).getByRole("option");
+  const rows = frame.getByRole("listbox", { name: "Talk to" }).getByRole("option");
   for (let attempt = 1; ; attempt++) {
     if ((await picker.getAttribute("aria-expanded")) !== "true") await picker.click();
     try { await rows.first().waitFor({ timeout: 3000 }); return rows; }
@@ -468,8 +468,12 @@ const CASES = {
     async create({ frame, host, prepared: { folder } }) {
       const line = token("Edited in Files");
       await frame.getByText(folder, { exact: true }).dblclick();
-      await frame.getByRole("button", { name: "Bookmark this folder" }).click();
-      await frame.getByRole("button", { name: "Remove folder bookmark" }).waitFor();
+      // Folder actions are rows of the bar's More.
+      await frame.getByRole("button", { name: "More", exact: true }).click();
+      await frame.getByRole("menuitem", { name: /^Bookmark this folder/ }).click();
+      await frame.getByRole("button", { name: "More", exact: true }).click();
+      await frame.getByRole("menuitem", { name: /^Remove folder bookmark/ }).waitFor();
+      await frame.getByRole("button", { name: "More", exact: true }).click();
       await frame.getByText("plan.md", { exact: true }).click();
       await frame.getByRole("button", { name: "Edit", exact: true }).click();
       await frame.getByLabel("Edit plan.md").fill(`# Plan\n${line}\n`);
@@ -479,10 +483,9 @@ const CASES = {
       return { folder, line };
     },
     async check({ frame }, { folder, line }) {
-      // The bookmark is offered as a workspace folder, and choosing it shows the edited file.
-      const pick = frame.getByLabel("Workspace folder");
-      await until("the folder bookmark to be listed", async () => (await pick.evaluate((s) => [...s.options].map((o) => o.textContent + o.value).join("|"))).includes(folder));
-      await pick.selectOption(folder);
+      // The bookmark is offered as a place in the bar's More, and choosing it shows the edited file.
+      await frame.getByRole("button", { name: "More", exact: true }).click();
+      await frame.getByRole("menuitem", { name: new RegExp(`^${folder}`) }).click();
       await frame.getByText("plan.md", { exact: true }).click();
       await frame.getByText(line).waitFor({ timeout: 10000 });
     },
@@ -535,7 +538,7 @@ const CASES = {
     async create({ frame, host, reader }) {
       const name = token("Persisted note");
       await frame.getByRole("button", { name: /^(New item|Add first item)$/ }).first().click();
-      await frame.getByRole("button", { name: "Secure Note", exact: true }).click();
+      await frame.getByRole("button", { name: "Secure note", exact: true }).click();
       await frame.getByLabel("Name").fill(name);
       await frame.getByLabel("Secure note").fill(token("secret text"));
       await frame.getByRole("button", { name: "Save item" }).click();
@@ -566,7 +569,7 @@ const CASES = {
     async create({ frame, host }) {
       const picker = await voiceTarget(frame);
       const first = await shownRow(picker);
-      if (first !== "Default Agent") fail(`a fresh Voice already talks to ${first}, not the main agent`);
+      if (first !== "Your main agent") fail(`a fresh Voice already talks to ${first}, not the main agent`);
       for (let attempt = 1; ; attempt++) {
         const rows = await openTargetList(frame, picker);
         try { await rows.filter({ hasText: "Standup bot" }).first().click({ timeout: 3000 }); break; }

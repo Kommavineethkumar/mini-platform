@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useDebounced, useResource, useWidth, PageHead } from "../kitx";
+import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useDebounced, useResource, useWidth, PageHead, type PageHeadMoreItem } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, roleChangeReview, type OrgRole } from "../perms";
 import { useSession, type Session } from "../session";
 import { bare, fmtDate, inviteWhen, parseEmails, restoreRefusal } from "../util";
@@ -15,6 +15,15 @@ import { inviteBatchJournal, type InviteBatch } from "../inviteBatchJournal";
 const RESTORE_SCOPE = "Restoring brings back their membership and role only. Workspace and project seats, devices and the reporting line do not come back, and they sign in again.";
 const INVITE_ROLES = ORG_ROLES.filter((r) => r !== "owner");
 const memberLabel = ({ name, email }: Member) => name && email && name !== email ? `${name} (${email})` : name || email;
+/** A person's muted second line: their email, then one dated fact ("Joined 3 Mar 2026") when the date is known. This
+ *  line carries what used to be its own table column, so a row stays readable at a glance. */
+export const personSub = (email: string, word: string, at: number | undefined): string => {
+  const d = fmtDate(at);
+  return d ? `${email} · ${word} ${d}` : email;
+};
+/** An invitation's dates on one line: when it was sent, then when it expires or what became of it. */
+export const inviteDates = (i: Invite, now = Date.now()): string =>
+  [i.createdAt ? `Sent ${ago(i.createdAt, now)}` : "", inviteWhen(i)].filter(Boolean).join(" · ");
 
 export type Tab = "active" | "invited" | "removed" | "reviews";
 /** The tab named in the page location, or Members when it names none we have. */
@@ -143,11 +152,12 @@ export function Members() {
   const roleCell = (m: Member) => manage && m.status === "active" && m.userId !== s.me.user.id
     ? <Select ariaLabel={`Role for ${memberLabel(m)}`} value={m.role as string} disabled={busy} options={ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => changeRole(m, r)} />
     : <span>{ROLE_LABEL[m.role as OrgRole] ?? m.role}{m.userId === s.me.user.id ? <span class="muted"> · you</span> : ""}</span>;
+  // Offboard and Remove show on the row under the pointer or keyboard focus (always on touch and in narrow panes, portal.css).
   const actions = (m: Member) => m.userId === s.me.user.id ? null : (
-    <span style={{ display: "inline-flex", gap: "var(--sp-1)" }}>
+    <span class="portal-rowacts">
       {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
       <IconButton icon="trash" label={`Remove ${m.name}`} onClick={async () => {
-        if (!(await confirmMember(m, { title: `Remove ${memberLabel(m)} now?`, body: "They lose access straight away. For 30 days you can restore them from the Removed tab. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
+        if (!(await confirmMember(m, { title: `Remove ${memberLabel(m)} now?`, body: "They lose access straight away. For 30 days you can restore them from Removed people under More actions. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
         await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
       }} />
     </span>);
@@ -169,17 +179,28 @@ export function Members() {
     if (!ok) claimed.delete(i.id);
   }}>Revoke</Button> : null;
 
+  const more: PageHeadMoreItem[] = [
+    ...(manage ? [{ label: "Removed people", icon: "history", onClick: () => pickTab("removed") }, { label: "Access reviews", icon: "check", onClick: () => pickTab("reviews") }] : []),
+    { label: "What each role can do", icon: "info", check: roleHelp, sep: manage, onClick: () => {
+      // From another view it opens the list on Members; on Members it switches the list on or off.
+      setRoleHelp(tab !== "active" || !roleHelp);
+      if (tab !== "active") pickTab("active");
+    } },
+  ];
+
   return (
     <Page>
-      <PageHead title="Members" sub={manage ? inviteSummary : undefined}
+      <PageHead title="Members" sub={manage ? inviteSummary : undefined} more={more}
         right={manage ? <Button kind="primary" icon="plus" onClick={() => setInviting(true)}>Invite</Button> : undefined} />
       {!manage && <Note icon="lock">Only owners and admins can change members. You can see who is here.</Note>}
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
-        {manage && <Segmented label="Members, invitations, removed people or access reviews" value={tab} onChange={pickTab} items={[{ value: "active", label: "Members" }, { value: "invited", label: <>Invited{pendingCount !== undefined && pendingCount > 0 && <span class="num muted"> {pendingCount}</span>}</> }, { value: "removed", label: "Removed" }, { value: "reviews", label: width > 0 && width < 420 ? "Reviews" : "Access reviews" }]} />}
+        {manage && <Segmented label="Members, invitations, removed people or access reviews" value={tab} onChange={pickTab} items={[{ value: "active", label: "Members" }, { value: "invited", label: <>Invited{pendingCount !== undefined && pendingCount > 0 && <span class="num muted"> {pendingCount}</span>}</> },
+          // Removed people and access reviews open from More; while one is open it shows here, selected, so the person sees where they are.
+          ...(tab === "removed" ? [{ value: "removed" as const, label: "Removed" }] : []),
+          ...(tab === "reviews" ? [{ value: "reviews" as const, label: width > 0 && width < 420 ? "Reviews" : "Access reviews" }] : [])]} />}
         {tab === "active" && <>
           <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" />
-          <Select ariaLabel="Filter members by role" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
-          <IconButton icon="info" label="What each role can do" pressed={roleHelp} expanded={roleHelp} onClick={() => setRoleHelp(!roleHelp)} />
+          <Select ariaLabel="Role" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
         </>}
       </div>
       {tab === "active" && roleHelp && (
@@ -190,12 +211,12 @@ export function Members() {
 
       <div ref={boxRef} class={narrow ? "portal-stacked" : undefined} style={{ minWidth: 0 }}>
       {tab === "reviews" && manage ? <AccessReviews org={org} /> : tab === "active" ? (
-        <Async res={list} isEmpty={() => rows.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No members"} sub={q || role ? "Try a different search or role." : "Invite people to get started."} action={manage && !q && !role ? <Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button> : undefined} />}>
+        <Async res={list} isEmpty={() => rows.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No members"} sub={q || role ? "Try a different search or role." : "Invite people to get started."} action={manage && !q && !role ? <Button onClick={() => setInviting(true)}>Invite people</Button> : undefined} />}>
           {() => (
             <Table rows={rows} label="Members" columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
-                  <Who name={m.name || m.email} sub={m.email} />
+                  <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} />
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
                     {roleCell(m)}
                     <StatusPill status={m.status} />
@@ -203,10 +224,9 @@ export function Members() {
                   </div>
                 </div>) },
             ] : [
-              { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={m.email} /> },
+              { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} /> },
               { key: "role", title: "Role", width: 170, render: roleCell },
               { key: "status", title: "Status", width: 130, render: (m) => <StatusPill status={m.status} /> },
-              { key: "joined", title: "Joined", width: 120, render: (m) => <span class="muted">{fmtDate(m.joinedAt)}</span> },
               ...(manage ? [{ key: "act", title: "", width: 150, align: "right" as const, render: actions }] : []),
             ]} />
           )}
@@ -218,7 +238,7 @@ export function Members() {
             <Table rows={rowsR} label="Removed people" columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
-                  <Who name={m.name || m.email} sub={m.email} />
+                  <Who name={m.name || m.email} sub={personSub(m.email, "Removed", m.removedAt)} />
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
                     <span>{ROLE_LABEL[m.role as OrgRole] ?? m.role}</span>
                     <span class="muted">{daysLeftText(m)}</span>
@@ -226,9 +246,8 @@ export function Members() {
                   </div>
                 </div>) },
             ] : [
-              { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={m.email} /> },
+              { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={personSub(m.email, "Removed", m.removedAt)} /> },
               { key: "role", title: "Role they had", width: 150, render: (m) => ROLE_LABEL[m.role as OrgRole] ?? m.role },
-              { key: "removed", title: "Removed", width: 120, render: (m) => <span class="muted">{fmtDate(m.removedAt)}</span> },
               { key: "left", title: "Can be restored", width: 170, render: (m) => <span class="muted">{daysLeftText(m)}</span> },
               { key: "act", title: "", width: 110, align: "right", render: restoreButton },
             ]} /></>
@@ -244,7 +263,7 @@ export function Members() {
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
                     <span>{ROLE_LABEL[i.role as OrgRole] ?? i.role}</span>
                     <StatusPill status={i.state ?? "pending"} />
-                    {inviteWhen(i) && <span class="muted">{inviteWhen(i)}</span>}
+                    {inviteDates(i) && <span class="muted">{inviteDates(i)}</span>}
                     {revokeButton(i)}
                   </div>
                 </div>) },
@@ -252,8 +271,7 @@ export function Members() {
               { key: "email", title: "Email", render: (i) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{i.email}</b> },
               { key: "role", title: "Role", width: 110, render: (i) => ROLE_LABEL[i.role as OrgRole] ?? i.role },
               { key: "state", title: "Status", width: 120, render: (i) => <StatusPill status={i.state ?? "pending"} /> },
-              { key: "sent", title: "Sent", width: 100, render: (i) => <span class="muted">{i.createdAt ? ago(i.createdAt) : ""}</span> },
-              { key: "exp", title: "Date", width: 170, render: (i) => <span class="muted">{inviteWhen(i)}</span> },
+              { key: "dates", title: "Dates", width: 240, render: (i) => <span class="muted">{inviteDates(i)}</span> },
               { key: "act", title: "", width: 90, align: "right", render: revokeButton },
             ]} />
           )}

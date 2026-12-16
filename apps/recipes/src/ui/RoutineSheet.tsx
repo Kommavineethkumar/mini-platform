@@ -1,5 +1,5 @@
 // A6 "Edit routine": name, days and time (or an interval), time zone, when done, what it may do, next runs.
-import { Button, Checkbox, Field, IconButton, Segmented, Select, Sheet, NumberField, TimeField } from "@mini/kit";
+import { Button, Checkbox, Field, IconButton, LinkButton, Segmented, Select, Sheet, NumberField, TimeField } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, resolveInputs, setAllowedAction, validateSchedule, validZone, zoneOffsetAt } from "../core";
@@ -66,6 +66,19 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const formError = validateSchedule(form);
   const tz = zone && form.timeZone ? zoneOffsetAt(zone, Date.now()) : routine?.tzOffsetMinutes ?? deviceTzOffset();
   const preview = useMemo(() => nextRuns(form, tz, Date.now(), 3), [JSON.stringify(form), tz]);
+  // "More options" opens by itself when something inside it already differs from its default.
+  const [moreOpen, setMoreOpen] = useState(() => {
+    const sameSet = (x: string[], y: string[]) => x.length === y.length && x.every((v) => y.includes(v));
+    const appNotify = ((mini.isReady ? mini.settings.notify : undefined) as Routine["notify"] | undefined) || "toast";
+    const otherZone = !!routine && (form.timeZone ? form.timeZone !== deviceZone() : kind !== "interval" && tz !== deviceTzOffset());
+    return (catchUp !== undefined && catchUp !== defaultCatchUp(form)) || !!trigger || respectFocus || !!bot.id || notify !== appNotify
+      || !sameSet(allow, recipe.actions) || otherZone;
+  });
+  // A save error about a field inside "More options" opens it, so the person can see what to fix.
+  const showError = (message: string) => {
+    setError(message);
+    if (/\b(event|cooldown|bot)\b/i.test(message)) setMoreOpen(true);
+  };
 
   // The actions the recipe may use, as concrete installed actions (patterns expand), for "It may, without asking".
   const choices = useMemo(() => {
@@ -89,7 +102,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
     if (bot.id) {
       const payload = Object.fromEntries(botSend.filter((n) => recipe.inputs.some((i) => i.name === n)).map((n) => [n, `{{${n}}}`]));
       const ref = cleanBotRef({ botId: bot.id, botTitle: bot.title, event: botEvent, payload }, ROUTINE_EVENT);
-      if (typeof ref === "string") { setError(`Bot: ${ref}`); return; }
+      if (typeof ref === "string") { showError(`Bot: ${ref}`); return; }
       botTrigger = ref;
     }
     const allowedActions = currentAllow.current;
@@ -136,7 +149,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       mini.ui.toast(`Routine saved · ${preview[0] ? "next " + formatWhen(preview[0], tz, Date.now(), form.timeZone) : "scheduled"}`);
       onSaved();
       close();
-    } catch (e) { setError(explain(e)); } finally { mutating.current = false; setBusy(null); }
+    } catch (e) { showError(explain(e)); } finally { mutating.current = false; setBusy(null); }
   };
 
   const remove = async () => {
@@ -160,7 +173,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       footer={<>
         {routine && <IconButton icon="trash" label={busy === "remove" ? "Deleting routine…" : "Delete routine"} onClick={remove} disabled={busy !== null} />}
         <span style={{ flex: 1 }} />
-        <Button icon="play" onClick={() => save(true)} disabled={busy !== null}>Run now</Button>
+        <Button icon="play" title="Saves, then runs once now" onClick={() => save(true)} disabled={busy !== null}>Run now</Button>
         <Button kind="primary" onClick={() => save(false)} disabled={busy !== null}>{busy === "save" ? "Saving…" : "Save"}</Button>
       </>}>
       <AppTiles recipe={recipe} installed={installed} size={28} />
@@ -169,7 +182,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
         onCompositionEnd={text => { setLabel(text); composingName.current = false; }} />
       <div>
         <div class="lbl">Runs</div>
-        <Segmented<Kind> label="How often" value={kind} onChange={setKind} items={[{ value: "days", label: "On days" }, { value: "weekdays", label: "Weekdays" }, { value: "daily", label: "Daily" }, { value: "interval", label: "Every…" }, { value: "cron", label: "Cron" }]} />
+        <Segmented<Kind> label="How often" value={kind} onChange={setKind} items={[{ value: "weekdays", label: "Weekdays" }, { value: "daily", label: "Daily" }, { value: "days", label: "On days" }, { value: "interval", label: "Every…" }, ...(kind === "cron" ? [{ value: "cron" as const, label: "Custom" }] : [])]} />
       </div>
       {kind === "days" && <DayPicker days={days} onChange={setDays} />}
       {kind === "interval" ? (
@@ -178,48 +191,59 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
           <Select<"minutes" | "hours"> label="Unit" value={unit} onChange={setUnit} options={[{ value: "minutes", label: "Minutes" }, { value: "hours", label: "Hours" }]} />
         </div>
       ) : kind === "cron" ? (
-        <Field label="Cron (minute hour day month weekday)" value={cron} onInput={setCron} mono />
+        <div>
+          <Field label="Custom schedule" value={cron} onInput={setCron} mono />
+          <div class="rc-sub">Cron format: minute hour day month weekday</div>
+        </div>
       ) : (
         <TimeField label="At" value={at} onInput={setAt} />
       )}
-      <div class="rc-sub" aria-label="Time zone">Time zone: {tzName(tz, form.timeZone)}</div>
-      <Checkbox checked={catchUp ?? defaultCatchUp(form)} onChange={setCatchUp} label="Run missed check-in when Mini wakes" sub="Catches up once if Mini or your Mac was asleep at the scheduled time" />
-      <EventTrigger value={trigger} onChange={setTrigger} />
-      {trigger && <NumberField label="Cooldown (seconds)" value={cooldown === "" ? null : Number(cooldown)} onInput={(v) => setCooldown(v == null ? "" : String(v))} steppers />}
- <Checkbox checked={respectFocus} onChange={setRespectFocus} label="Wait for Focus to end" sub="If a Focus session is on when it is due, hold this run and try again after the session ends (never past the next scheduled run). Run now always runs." />
-      <div class="rc-group">
-        <div class="cap">Trigger a Bot after it runs (optional)</div>
-        <BotPicker label="Bot to trigger" value={bot.id} savedTitle={bot.title} optional onChange={(id, title) => setBot({ id, title })} />
-        {bot.id && <Field label="Event" value={botEvent} onInput={setBotEvent} placeholder={ROUTINE_EVENT} mono />}
-        {bot.id && recipe.inputs.map((i) => <Checkbox key={i.name} checked={botSend.includes(i.name)} label={`Send ${i.label || i.name}`} sub={`{{${i.name}}}`} onChange={(v) => setBotSend((c) => (v ? [...new Set([...c, i.name])] : c.filter((x) => x !== i.name)))} />)}
-      </div>
-      <Select label="Where it runs" value="background" onChange={() => {}} options={[{ value: "background", label: "In the background, no window" }]} />
-      <Select<Routine["notify"]> label="When done" value={notify} onChange={setNotify} options={[{ value: "island", label: "Notify me and add to the island" }, { value: "toast", label: "Notify me" }, { value: "none", label: "Keep it in the history only" }]} />
 
       {recipe.inputs.length > 0 && <div class="rc-group"><div class="cap">Inputs</div><InputsForm recipe={recipe} values={values} onChange={setValues} onComposition={(name, composing) => {
         if (composing) composingInputs.current.add(name);
         else composingInputs.current.delete(name);
       }} /></div>}
 
-      {choices.length > 0 && (
-        <div class="rc-group">
-          <div class="cap">Recipe steps allowed to run</div>
-          <div class="rc-sub">These choices restrict recipe steps, not the agent’s own actions. Deselecting an action narrows matching patterns to known actions. Agent permissions still apply.</div>
-          {choices.map((c) => (
-            <Checkbox key={c.id} checked={allow.includes(c.id) || allow.some((a) => a.endsWith(".*") && allowed([a], c.id))} label={c.title}
-              sub={c.side === "external" || c.side === "destructive" ? `${c.id} · subject to recipe mode and approvals` : c.id}
-              onChange={(v) => {
-                currentAllow.current = setAllowedAction(currentAllow.current, c.id, v, [...choices.map((x) => x.id), ...recipe.steps.map((x) => x.action)]);
-                paintAllow(currentAllow.current);
-              }} />
-          ))}
-        </div>
-      )}
-
       {formError ? <div class="rc-err">{formError}</div> : (
         <div class="rc-sub">{preview.length ? `Next runs: ${preview.map((p) => formatWhen(p, tz, Date.now(), form.timeZone)).join(", ")}` : routine?.host?.nextAt ? `Next run: ${formatWhen(routine.host.nextAt, tz, Date.now(), form.timeZone)}` : "Mini works out the next run when you save."}</div>
       )}
-      <div class="rc-sub">Routines run while Mini is open. Each run is recorded in Activity.</div>
+
+      <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary>More options</summary>
+        <div class="rc-more-body">
+          <div class="rc-sub" aria-label="Time zone">Time zone: {tzName(tz, form.timeZone)}</div>
+          <Checkbox checked={catchUp ?? defaultCatchUp(form)} onChange={setCatchUp} label="Run missed check-in when Mini wakes" sub="Catches up once if Mini or your Mac was asleep at the scheduled time" />
+          <Checkbox checked={respectFocus} onChange={setRespectFocus} label="Wait for Focus to end" sub="If a Focus session is on when it is due, hold this run and try again after the session ends (never past the next scheduled run). Run now always runs." />
+          <EventTrigger value={trigger} onChange={setTrigger} />
+          {trigger && <NumberField label="Wait between event runs (seconds)" value={cooldown === "" ? null : Number(cooldown)} onInput={(v) => setCooldown(v == null ? "" : String(v))} steppers />}
+          <div class="rc-group">
+            <div class="cap">Trigger a Bot after it runs (optional)</div>
+            <BotPicker label="Bot to trigger" value={bot.id} savedTitle={bot.title} optional onChange={(id, title) => setBot({ id, title })} />
+            {bot.id && <Field label="Event" value={botEvent} onInput={setBotEvent} placeholder={ROUTINE_EVENT} mono />}
+            {bot.id && recipe.inputs.map((i) => <Checkbox key={i.name} checked={botSend.includes(i.name)} label={`Send ${i.label || i.name}`} sub={`{{${i.name}}}`} onChange={(v) => setBotSend((c) => (v ? [...new Set([...c, i.name])] : c.filter((x) => x !== i.name)))} />)}
+          </div>
+          <Select<Routine["notify"]> label="When done" value={notify} onChange={setNotify} options={[{ value: "island", label: "Notify me and add to the island" }, { value: "toast", label: "Notify me" }, { value: "none", label: "Keep it in the history only" }]} />
+
+          {choices.length > 0 && (
+            <div class="rc-group">
+              <div class="cap">Recipe steps allowed to run</div>
+              <div class="rc-sub">These choices restrict recipe steps, not the agent’s own actions. Deselecting an action narrows matching patterns to known actions. Agent permissions still apply.</div>
+              {choices.map((c) => (
+                <div key={c.id} title={c.id}>
+                  <Checkbox checked={allow.includes(c.id) || allow.some((a) => a.endsWith(".*") && allowed([a], c.id))} label={c.title}
+                    sub={c.side === "external" || c.side === "destructive" ? "Subject to recipe mode and approvals" : undefined}
+                    onChange={(v) => {
+                      currentAllow.current = setAllowedAction(currentAllow.current, c.id, v, [...choices.map((x) => x.id), ...recipe.steps.map((x) => x.action)]);
+                      paintAllow(currentAllow.current);
+                    }} />
+                </div>
+              ))}
+            </div>
+          )}
+          {kind !== "cron" && <LinkButton onClick={() => setKind("cron")}>Use a custom schedule</LinkButton>}
+          <div class="rc-sub">Routines run in the background, with no window, while Mini is open. Each run is recorded in Activity.</div>
+        </div>
+      </details>
       {error && <div class="rc-err" role="alert">{error}</div>}
       {runNote && <p role="status">{runNote}</p>}
       {ran && <RunResult run={ran} />}

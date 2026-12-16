@@ -12,7 +12,7 @@ import { apps, focusedId, layout, sidebarCollapsed, winW } from "../state/store"
 import { entries, lensFor, sidebarEntries, sidebarLayoutEntries } from "../state/sidebar";
 import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
 import { addressPalette, addressRequest, multipane, storedItems, toolbarStates } from "../state/toolbar";
-import { parseToolbarState } from "@mini/types/toolbar";
+import { PILL_ICON_ONLY, parseToolbarState } from "@mini/types/toolbar";
 import { backdropHeld, occlusionReasons } from "../state/occlusion";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -85,7 +85,10 @@ it("takes the title's place with a domain pill, and keeps the page items beside 
   expect(q(".topband .tb-title.solo")).toBeNull();
   expect(must(q(".bb-pill .bb-t")).textContent).toBe("github.com");
   expect(must(q('[aria-label="Back"]')).hasAttribute("disabled")).toBe(false);
-  expect(must(q('[aria-label="Forward"]')).hasAttribute("disabled")).toBe(true);
+  // Forward shows only when there is somewhere to go.
+  expect(q('[aria-label="Forward"]')).toBeNull();
+  publish("b1", state({ canForward: true }));
+  expect(must(q('[aria-label="Forward"]')).hasAttribute("disabled")).toBe(false);
   // Items placed in the band show; the menu's items and the ones with nothing to say do not.
   expect([...root.querySelectorAll<HTMLElement>(".bb-right [data-item]")].map((b) => b.dataset.item)).toEqual(["bookmark"]);
   expect(q(".tb-center")).not.toBeNull(); // Mini | Voice stays in the middle
@@ -213,7 +216,7 @@ it("hides the pane-count buttons where only one pane can exist, and keeps them w
 
 it("narrows in steps: Forward leaves first, then the band lets go below 720 px", () => {
   show({ mode: 1, items: [web] });
-  publish("b1");
+  publish("b1", state({ canForward: true }));
   expect(q('[aria-label="Forward"]')).not.toBeNull();
   act(() => { winW.value = 900; });
   expect(q('[aria-label="Forward"]')).toBeNull(); // compact: Forward is in More
@@ -263,14 +266,25 @@ it("the person's placement moves an item between the band and the menu", () => {
 it("the pill opens an address field; typing asks the app for suggestions; Return commits what was typed", async () => {
   show({ mode: 1, items: [web] });
   publish("b1");
-  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const text = must(q<HTMLButtonElement>(".bb-text"));
+  // It opens a field in place, not a dialog: no popup claim, only whether the field is open.
+  expect(text.hasAttribute("aria-haspopup")).toBe(false);
+  expect(text.getAttribute("aria-expanded")).toBe("false");
+  act(() => text.click());
   const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
   expect(input.value).toBe("https://github.com/mini/pull/18");
+  // One polite status is there before any result, so the first count is announced; the list is only named once it exists.
+  const status = must(q<HTMLElement>(".bb-addr [role=status]"));
+  expect(status.textContent).toBe("");
+  expect(input.hasAttribute("aria-controls")).toBe(false);
   suggestRows = [{ kind: "history", title: "GitHub", url: "https://github.com/", label: "History", top: true }, { kind: "search", title: "Search for gi", url: "https://s.test/?q=gi", label: "Search the web" }];
   act(() => { input.value = "gi"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await tick();
   expect(must(calls("toolbar.suggest").at(-1)).args).toEqual({ text: "gi" });
   expect(root.querySelectorAll('[role="option"]')).toHaveLength(2);
+  expect(q(".bb-addr [role=status]")).toBe(status);
+  expect(status.textContent).toBe("2 suggestions");
+  expect(input.getAttribute("aria-controls")).toBe("bb-list");
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
   expect(must(calls("toolbar.commit").at(-1)).args).toEqual({ text: "gi", row: null, alt: false, meta: false });
   expect(q('[data-testid="band-address"]')).toBeNull(); // closed
@@ -505,6 +519,46 @@ it("draws the lock only as a not-secure warning, and the title after the host wi
   publish("b1", state({ security: "insecure" }));
   expect(q(".bb-pill .bb-lock.sec-insecure svg")).not.toBeNull();
   expect(q(".bb-pill .bb-title")).toBeNull();
+  // Hover says what the warning means, the same words a screen reader hears; the address names it too.
+  const lock = must(q<HTMLElement>(".bb-lock"));
+  expect(lock.title).toBe(lock.getAttribute("aria-label"));
+  expect(lock.title).toMatch(/not secure/);
+  expect(must(q(".bb-text")).getAttribute("aria-label")).toMatch(/^Address: github\.com, not secure\./);
+});
+
+it("warns a private tab that its connection is not secure too", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ private: true, security: "insecure" }));
+  expect(q(".bb-pill.private .bb-lock.sec-insecure svg")).not.toBeNull();
+  expect(must(q(".bb-text")).getAttribute("aria-label")).toMatch(/, not secure/);
+  publish("b1", state({ private: true, security: "secure" }));
+  expect(q(".bb-lock")).toBeNull();
+  expect(must(q(".bb-text")).getAttribute("aria-label")).not.toMatch(/not secure/);
+});
+
+it("the page items toolbar moves focus with the arrow keys, Home and End", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  const bar = must(q<HTMLElement>('.bb-right[role="toolbar"]'));
+  const buttons = [...bar.querySelectorAll<HTMLButtonElement>("button")].filter((b) => !b.disabled);
+  expect(buttons.length).toBeGreaterThan(1);
+  const key = (k: string, opts: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...opts });
+    act(() => { (document.activeElement as HTMLElement).dispatchEvent(e); });
+    return e;
+  };
+  must(buttons[0]).focus();
+  expect(key("ArrowRight").defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(buttons[1]);
+  key("ArrowLeft");
+  expect(document.activeElement).toBe(buttons[0]);
+  key("End");
+  expect(document.activeElement).toBe(buttons.at(-1));
+  key("Home");
+  expect(document.activeElement).toBe(buttons[0]);
+  // A modified arrow is someone else's shortcut: the toolbar leaves it alone.
+  expect(key("ArrowRight", { metaKey: true }).defaultPrevented).toBe(false);
+  expect(document.activeElement).toBe(buttons[0]);
 });
 
 it("control budget: at rest the band keeps at most six controls around the address, the rest wait in More", () => {
@@ -512,10 +566,16 @@ it("control budget: at rest the band keeps at most six controls around the addre
   publish("b1");
   const controls = [...root.querySelectorAll<HTMLElement>(".bb-left button, .bb-right button")].filter((b) => !b.closest(".bb-pill"));
   const names = controls.map((b) => b.getAttribute("aria-label") ?? b.textContent ?? "");
-  expect(names).toEqual(["Back", "Forward", "Reload", "Bookmark this page", "More"]);
+  // Forward only when it can go; the bookmark is in the DOM and the tab order but waits at rest until hover, focus or a bookmark.
+  expect(names).toEqual(["Back", "Reload", "Bookmark this page", "More"]);
+  expect(must(q('[data-item="bookmark"]')).getAttribute("data-rest")).toBe("hover");
+  expect(must(q(".bb-right")).hasAttribute("data-rest-scope")).toBe(true);
   expect(controls.length).toBeLessThanOrEqual(6);
   expect(q(".bb-pill")).not.toBeNull();
   expect(controls.some((b) => /^More/.test(b.getAttribute("aria-label") ?? ""))).toBe(true);
+  // A bookmarked page keeps its lit star in view.
+  publish("b1", state({ items: [{ id: "bookmark", title: "Edit bookmark", icon: "star", default: "band", active: true }] }));
+  expect(must(q('[data-item="bookmark"]')).hasAttribute("data-rest")).toBe(false);
 });
 
 it("⌘L from the app opens the address field", () => {
@@ -652,9 +712,10 @@ it("no change chip when the app says nothing, while loading, or on a built-in pa
 it("the pill makes room for the change chip", () => {
   show({ mode: 1, items: [web] });
   publish("b1");
-  const before = parseFloat(must(q<HTMLElement>('[data-testid="band-pill"]')).style.width);
+  // The address is content-wide now (L1), so the room it is allowed is its max-width, not a fixed width.
+  const before = parseFloat(must(q<HTMLElement>('[data-testid="band-pill"]')).style.maxWidth);
   publish("b1", state({ changes: CHANGES }));
-  const after = parseFloat(must(q<HTMLElement>('[data-testid="band-pill"]')).style.width);
+  const after = parseFloat(must(q<HTMLElement>('[data-testid="band-pill"]')).style.maxWidth);
   expect(Number.isFinite(before) && Number.isFinite(after)).toBe(true);
   expect(after).toBeLessThan(before);
 });
@@ -778,6 +839,30 @@ it("retires the old address draft when a themed band follows another Browser pan
     expect(fresh.value).toBe("https://fixture-b.example/");
     act(() => void fresh.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     expect(calls("toolbar.commit")).toEqual([expect.objectContaining({ item: "b2", args: expect.objectContaining({ text: "https://fixture-b.example/" }) })]);
+  } finally {
+    act(() => render(null, el));
+    el.remove();
+  }
+});
+
+it("a blank tab keeps its width floor only while the address shows text: an icon-only pill has no blank class and no max", () => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  const draw = (pill: number) => render(h(BandLeft, {
+    view: { itemId: "b1", appId: "dev.mini.browser", state: state({ tabId: "blank", url: "mini://newtab" }), tier: "full", solo: false, tabChip: false },
+    fit: { forward: true, pill, shown: [], overflow: [] }, hidden: false, part: "all", snug: true,
+  }), el);
+  try {
+    act(() => draw(260));
+    const wide = must(el.querySelector<HTMLElement>('[data-testid="band-pill"]'));
+    expect(wide.classList.contains("snug")).toBe(true);
+    expect(wide.classList.contains("blank")).toBe(true);
+    act(() => draw(PILL_ICON_ONLY));
+    const narrow = must(el.querySelector<HTMLElement>('[data-testid="band-pill"]'));
+    expect(narrow.classList.contains("snug")).toBe(true);
+    expect(narrow.classList.contains("blank")).toBe(false);
+    expect(narrow.style.getPropertyValue("--bb-pill-max")).toBe("");
+    expect(css).toMatch(/\.bb-pill\.snug\.blank \{ min-width: min\(var\(--bb-pill-max, 0px\), 220px\); \}/);
   } finally {
     act(() => render(null, el));
     el.remove();
@@ -1358,4 +1443,65 @@ it("writes the page's colour as three variables on the root while a Browser is h
   expect(read().every((v) => v !== "")).toBe(true);
   show({ mode: 1, items: [notes] });
   expect(read()).toEqual(["", "", ""]);
+});
+
+// Drag space on the address strip (L1): the address is as wide as what it shows, and the bare strip after it drags the window.
+describe("the address strip drags the window", () => {
+  const post = vi.fn();
+  const press = (el: Element, init: MouseEventInit = {}) => act(() => { el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, ...init })); });
+  const sentTypes = () => post.mock.calls.map((c) => (JSON.parse(c[0] as string) as { op: string }).op);
+  beforeEach(() => {
+    post.mockClear();
+    vi.stubGlobal("__MINI__", { desktop: true, platform: "macos" });
+    vi.stubGlobal("ipc", { postMessage: post });
+    show({ mode: 1, items: [web] });
+    publish("b1");
+  });
+
+  it("a press on bare strip posts startDrag, and a double press posts titleDoubleClick", () => {
+    // The bare strip a person hits is the header itself (the drag space span is a zero-height flex filler), so press both.
+    for (const bare of [must(q(".topband")), must(q(".topband .window-drag-space"))]) {
+      post.mockClear();
+      press(bare);
+      expect(sentTypes()).toEqual(["startDrag"]);
+      post.mockClear();
+      press(bare, { detail: 2 });
+      expect(sentTypes()).toEqual(["titleDoubleClick"]);
+    }
+  });
+
+  it("the drag space sits between the address and the right-hand group", () => {
+    const left = must(q(".bb-left"));
+    const space = must(q(".topband .window-drag-space"));
+    const right = must(q(".bb-right"));
+    expect(left.compareDocumentPosition(space) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(space.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("a press on the address text, a button or a chip posts neither", () => {
+    for (const el of [must(q(".bb-text")), must(q(".bb-left .ib")), must(q(".bb-right button")), must(q(".bb-pill"))]) press(el);
+    publish("b1", state({ private: true }));
+    for (const el of root.querySelectorAll(".bb-tag")) press(el);
+    expect(sentTypes()).toEqual([]);
+  });
+
+  it("a press while the address is open posts neither", () => {
+    act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+    expect(q(".bb-pill.open")).not.toBeNull();
+    press(must(q(".bb-pill")));
+    press(must(q(".bb-text")));
+    expect(sentTypes()).toEqual([]);
+  });
+
+  it("the address at rest is content-wide: a max width from the band's fit, no fixed width, and the stylesheet lets it shrink", () => {
+    const pill = must(q<HTMLElement>('[data-testid="band-pill"]'));
+    expect(pill.classList.contains("snug")).toBe(true);
+    expect(pill.style.width).toBe("");
+    expect(Number.isFinite(parseFloat(pill.style.maxWidth))).toBe(true);
+    expect(css).toMatch(/\.bb-pill\.snug \{ width: auto; \}/);
+  });
+
+  it("the press area above and below the address is marked no-drag itself, since it sticks out of the button's no-drag box", () => {
+    expect(css).toMatch(/\.bb-pill\.snug \.bb-text::after \{[^}]*inset: -8px 0;[^}]*-webkit-app-region: no-drag;/);
+  });
 });

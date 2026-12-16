@@ -109,4 +109,12 @@ describe("manifest settings", () => {
       if (d.type === "enum") { expect(d.options).toContain(v); for (const o of d.options!) expect(readSettings({ [d.key]: o })[d.key as keyof typeof DEFAULTS]).toBe(o); }
     }
   });
+  it("the first six settings are the daily ones", () => {
+    expect(defs.slice(0, 6).map((d) => d.key)).toEqual(["fontSize", "scheme", "copyOnSelect", "pasteGuard", "persistHistory", "keepShells"]);
+  });
+  it("the top bar has one action, Clear, and terminal.start.v1 is still declared as an action", () => {
+    const m = manifest as { actions: { id: string }[]; topbar: { actions: { id: string; title: string; action: string }[] } };
+    expect(m.topbar.actions.map((a) => [a.title, a.action])).toEqual([["Clear", "terminal.clear.v1"]]);
+    expect(m.actions.map((a) => a.id)).toContain("terminal.start.v1");
+  });
 });

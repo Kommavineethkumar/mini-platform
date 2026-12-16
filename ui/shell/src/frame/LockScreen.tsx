@@ -3,24 +3,32 @@
 // so no key press or click reaches the shell underneath; the host also refuses sealed reads while locked.
 import { render } from "preact";
 import { effect } from "@preact/signals";
-import { useEffect, useState } from "preact/hooks";
-import { Icon, useOverlayHold } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Icon, useFocusScope, useOverlayHold } from "@mini/kit";
 import type { DataProtectionStatus } from "../api/client";
 import { LockedPanel } from "../pages/onboarding/Recovery";
 import { protection, showsLock, startLockWatch } from "../state/lock";
 import { LockWidgets } from "./LockWidgets";
+import { BootDrag } from "./WindowCaption";
 import { connection, eventTaps } from "../state/store";
 import type { MiniEvent } from "@mini/types";
 
 export function LockScreen({ st, onUnlocked }: { st: DataProtectionStatus; onUnlocked: (st: DataProtectionStatus) => void }) {
   // Native pages (Browser tabs) are taken off the screen while it is up.
   useOverlayHold("lock");
+  // Focus moves to the passphrase or recovery-key field, not the mode buttons above it (the first control when no field
+  // is offered): `autoFocus` alone does not fire for a screen inserted mid-session. No trap is needed, the rest of the
+  // page is inert. `useLockScreen` gives focus back once unlocked, after the inert is lifted, so the scope does not.
+  const box = useRef<HTMLDivElement>(null);
+  useFocusScope(box, { first: "input", restore: false });
   return (
-    <div role="dialog" aria-modal="true" aria-label="Mini is locked" data-testid="lock-screen"
+    <div ref={box} role="dialog" aria-modal="true" aria-label="Mini is locked" data-testid="lock-screen"
       style={{ position: "fixed", inset: 0, zIndex: 1000, background: "var(--ground-solid)", display: "flex", alignItems: "center", justifyContent: "center", padding: "var(--sp-6)", overflow: "auto" }}>
+      {/* Only the shell under this host is inert, so the strip and the window buttons stay live while locked. */}
+      <BootDrag />
       <div style={{ width: "min(440px, 100%)", display: "flex", flexDirection: "column", gap: "var(--sp-4)" }}>
         <div style={{ display: "flex", justifyContent: "center", color: "var(--muted)" }}><Icon name="lock" size={30} /></div>
-        <div class="card" style={{ padding: 18 }}>
+        <div class="card" style={{ padding: "var(--sp-4)" }}>
           <LockedPanel st={st} onUnlocked={onUnlocked} allowErase={st.reason !== "user_locked"} />
         </div>
         <LockWidgets />
@@ -55,6 +63,8 @@ export function useLockScreen(active: boolean, autoLock = true): void {
     const host = document.createElement("div");
     host.id = HOST_ID;
     document.body.appendChild(host);
+    // Where focus was, to give it back after unlocking (saved before the blur below).
+    const prev = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     const inerted: Element[] = [];
     for (const el of Array.from(document.body.children)) {
       if (el !== host && !el.hasAttribute("inert")) { el.setAttribute("inert", ""); inerted.push(el); }
@@ -70,6 +80,7 @@ export function useLockScreen(active: boolean, autoLock = true): void {
       render(null, host);
       host.remove();
       for (const el of inerted) el.removeAttribute("inert");
+      if (prev && document.contains(prev)) prev.focus({ preventScroll: true });
     };
   }, [locked]);
 }

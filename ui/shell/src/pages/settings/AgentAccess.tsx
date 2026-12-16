@@ -7,6 +7,7 @@ import { useContexts } from "../common/data";
 import { rulesTick } from "../../state";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { orgName } from "../common/scopes";
+import { askConfirm } from "../../state/store";
 import { ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { AGENT_MODES, asMode, useCoreSettings, type AgentMode } from "./core";
@@ -28,7 +29,7 @@ export function AgentAccess(props: PageProps) {
   const del = useAction();
   const [editing, setEditing] = useState<{ id?: string; draft: RuleDraft } | undefined>();
 
-  // "Make a rule..." from Activity opens the dialog with a suggestion.
+  // "Make a rule…" from Activity opens the dialog with a suggestion.
   const suggested = props.params?.newRule as Partial<RuleDraft> | undefined;
   useEffect(() => { if (suggested) setEditing({ draft: { ...emptyDraft(), ...suggested } }); }, [JSON.stringify(suggested)]);
 
@@ -74,7 +75,12 @@ export function AgentAccess(props: PageProps) {
                   { key: "m", title: "", width: 44, align: "right", render: (r) => isOrgRule(r) ? <span title="Set by your organisation" style={{ color: "var(--muted)" }}><Icon name="lock" size={13} /></span>
                     : <RowMenu label={`Rule ${r.actionPattern}`} items={[
                         { text: "Edit", icon: "edit", run: () => setEditing({ id: r.id, draft: draftOf(r) }) },
-                        { text: "Delete", icon: "trash", danger: true, run: async () => { const ok = await del.run(() => api.deleteRule(r.id)); if (ok !== undefined) { props.toast("Rule deleted"); void rules.reload(); } } },
+                        { text: "Delete…", icon: "trash", danger: true, run: () => askConfirm({
+                          title: "Delete this rule?",
+                          body: `Actions matching ${r.actionPattern} will follow the next matching rule, or the default mode. This cannot be undone.`,
+                          confirm: "Delete", danger: true,
+                          run: async () => { const ok = await del.run(() => api.deleteRule(r.id)); if (ok !== undefined) { props.toast("Rule deleted"); void rules.reload(); } },
+                        }) },
                       ]} /> },
                 ]} />
             )}
@@ -103,7 +109,7 @@ function RuleDialog({ id, initial, others, onClose, onSaved }: { id?: string; in
   };
   return (
     <Dialog title={id ? "Edit rule" : "Add rule"} sub="Rules are checked before every action." width={500} onClose={onClose}
-      footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving..." : "Save rule"}</Button></>}>
+      footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : "Save rule"}</Button></>}>
       <Field label="Action" value={d.actionPattern} onInput={(v) => setD({ ...d, actionPattern: v })} placeholder="terminal.* or cap:vault.fill" mono error={errs.actionPattern} autoFocus
         hint="An action id with * as a wildcard. Capabilities start with cap:." />
       <Select label="Applies to" value={d.actorKind} onChange={(v) => setD({ ...d, actorKind: v })} options={ACTOR_KINDS} />

@@ -5,11 +5,13 @@
 // of them back or none, and stays offered after Replay is closed and opened again, until another message is sent.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { keptCopies, letGoBeforeScope, letGoCopiesBefore, undoLetGoAll, type CopyHost } from "../src/core/replay-copies";
 import type { Conversation, ConvItem, FileSnapshot, KvStore, ModelMessage, Run, Step } from "../src/core/types";
+import { ReplayKept, type KeptSource } from "../src/ui/ReplayKept";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
+import { pickMore } from "./headerMore";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -212,7 +214,7 @@ const snapsLeft = (data: Map<string, unknown>) => [...data.keys()].filter((k) =>
 
 async function openKept(c: Controller) {
   await act(() => render(<Chat c={c} />, root));
-  await click(btn("Replay"));
+  await pickMore("Replay");
   await settleUntil(() => !!btn("Show what this chat keeps"));
 }
 
@@ -299,3 +301,49 @@ describe("Replay: everything before a turn, in the world view", () => {
     expect(snapsLeft(on.data)).toEqual(Object.keys(SNAPS).sort());
   });
 });
+
+it.each(["held", "rejected", "shown"] as const)(
+  "reopens bulk Replay with no old preview or notice (%s)",
+  async oldState => {
+    const conv = chat();
+    const { store, data } = memStore();
+    const inventory = await keptCopies(store, conv);
+    const previous = await letGoBeforeScope(store, conv, 3);
+    const fresh = await letGoBeforeScope(store, conv, 2);
+    let finish!: () => void;
+    const preview = vi.fn<NonNullable<KeptSource["replayLetGoBeforeCheck"]>>()
+      .mockImplementationOnce(() => new Promise((resolve, reject) => {
+        finish = () => oldState === "rejected" ? reject(new Error("Old review failed")) : resolve(previous);
+      }))
+      .mockResolvedValueOnce(fresh);
+    const release = vi.fn<NonNullable<KeptSource["replayLetGoBefore"]>>();
+    const undo = vi.fn<KeptSource["replayUndoLetGo"]>();
+    const c: KeptSource = {
+      replayKept: async () => inventory,
+      replayLetGoCheck: vi.fn(), replayLetGo: vi.fn(), replayUndoLetGo: undo,
+      replayLetGoBeforeCheck: preview, replayLetGoBefore: release,
+    };
+    await act(() => render(<ReplayKept c={c} conv={conv} />, root));
+    await click(btn("Show what this chat keeps"));
+    await settleUntil(() => !!btn("Let go of everything before turn 3…"));
+    await click(btn("Let go of everything before turn 3…"));
+    if (oldState === "shown") {
+      await act(async () => { finish(); });
+      expect(keptText()).toContain("Let go of every copy from before turn 3?");
+    }
+    await click(btn("Hide what this chat keeps"));
+    await click(btn("Show what this chat keeps"));
+    await settleUntil(() => !!kept()?.querySelector(".ag-replay-kept-before select"));
+    if (oldState !== "shown") await act(async () => { finish(); });
+    expect(kept()?.querySelector(".ag-replay-kept-ask")).toBeNull();
+    expect(keptText()).not.toContain("Old review failed");
+    const picker = must(kept()?.querySelector<HTMLSelectElement>(".ag-replay-kept-before select"));
+    await act(() => { picker.value = "2"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+    await click(btn("Let go of everything before turn 2…"));
+    expect(keptText()).toContain("Let go of every copy from before turn 2?");
+    expect(preview.mock.calls).toEqual([[conv, 3], [conv, 2]]);
+    expect(release).not.toHaveBeenCalled();
+    expect(undo).not.toHaveBeenCalled();
+    expect(Object.fromEntries(data)).toEqual(SNAPS);
+  },
+);

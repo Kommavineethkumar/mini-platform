@@ -1,6 +1,8 @@
 // Where a launcher tile can be opened (docs/design/continuous-sidebar-and-modular-surfaces.md § 4.1): the four arrange
 // targets, which of them an app can take right now and why not, and the geometry of a tile drag (the drop zones at the
 // window's edges, the place among the pins). Pure: no store, no DOM. state/launcher.ts runs the chosen target.
+// The targets say what they do in plain words: Open beside, Split, Open below, New window (they were called Attach Right,
+// Split, Dock Bottom and Separate Window; the ids keep those names).
 import type { Slot } from "@mini/types";
 import type { ShellApp } from "../api/client";
 
@@ -41,10 +43,10 @@ export function arrangeOptions(app: Pick<ShellApp, "manifest">, ctx: ArrangeCont
   const narrow = ctx.maxPanes === 1;
   const dock = ctx.slots.includes("dock");
   return [
-    { id: "attach-right", label: full ? "Replace focused" : "Attach Right", icon: "columns", shortcut: "1", enabled: true },
+    { id: "attach-right", label: full ? "Replace focused" : "Open beside", icon: "columns", shortcut: "1", enabled: true },
     { id: "split", label: "Split", icon: "split", shortcut: "2", enabled: !narrow, ...(narrow ? { reason: "This window is too narrow for two panes." } : {}) },
-    { id: "dock-bottom", label: "Dock Bottom", icon: "dock", shortcut: "3", enabled: dock, ...(dock ? {} : { reason: `${name} cannot be shown in the dock.` }) },
-    { id: "window", label: "Separate Window", icon: "window", shortcut: "4", enabled: ctx.windows, ...(ctx.windows ? {} : { reason: "This version of the Mini window cannot open extra windows." }) },
+    { id: "dock-bottom", label: "Open below", icon: "dock", shortcut: "3", enabled: dock, ...(dock ? {} : { reason: `${name} cannot be shown in the dock.` }) },
+    { id: "window", label: "New window", icon: "window", shortcut: "4", enabled: ctx.windows, ...(ctx.windows ? {} : { reason: "This version of the Mini window cannot open extra windows." }) },
   ];
 }
 

@@ -91,11 +91,16 @@ export function inspectShortcut(e: ModsLike & { key: string; code?: string }): "
   if (code === "KeyC" && e.shiftKey) return "pick";
   return null;
 }
+/** ⌥⌘K / Ctrl+Alt+K: what agents saved for this site. Not with Shift, and not AltGr+K (a letter on some keyboards). */
+export function agentStorageShortcut(e: ModsLike & { key: string; code?: string; getModifierState?: (k: string) => boolean }): boolean {
+  if (!(e.metaKey || e.ctrlKey) || !e.altKey || e.shiftKey || e.getModifierState?.("AltGraph")) return false;
+  return (e.code || `Key${e.key.toUpperCase()}`) === "KeyK";
+}
 export function isAppShortcut(e: ModsLike & { key: string; code?: string }): boolean {
-  if (inspectShortcut(e)) return true;
+  if (inspectShortcut(e) || agentStorageShortcut(e)) return true;
   if ((e.altKey || e.metaKey) && ["ArrowLeft", "ArrowRight"].includes(e.key)) return true;
   if (!(e.metaKey || e.ctrlKey)) return false;
-  return ["t", "n", "w", "l", "f", "d", "r", ",", "[", "]", "{", "}", "=", "+", "-", "0", "q", "h", "m"].includes(e.key.toLowerCase()) || /^[1-9]$/.test(e.key) || (e.shiftKey && ["BracketLeft", "BracketRight"].includes(e.code ?? ""));
+  return ["t", "n", "w", "l", "f", "d", "r", ",", "[", "]", "{", "}", "=", "+", "-", "0", "q", "h", "m"].includes(e.key.toLowerCase()) || /^[1-9]$/.test(e.key) || (e.shiftKey && ["BracketLeft", "BracketRight"].includes(e.code ?? "")) || (e.shiftKey && !e.altKey && (e.code === "KeyP" || e.key.toLowerCase() === "p"));
 }
 
 // ---------------------------------------------------------------- batching
@@ -170,7 +175,7 @@ export class InputQueue {
       this.q.push(ev);
       if (this.q.length > this.max) {
         const i = this.q.findIndex((x) => x.type === "mouse" && x.action === "move");
-        this.q.splice(i < 0 ? 0 : i, 1); // lose a move before anything the person typed
+        this.q.splice(Math.max(0, i), 1); // lose a move before anything the person typed
       }
     }
     if (immediate) void this.flush();

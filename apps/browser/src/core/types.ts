@@ -5,6 +5,11 @@ export interface Tab {
   id: string;
   url: string;
   title: string;
+  /**
+   * A name the person gave this tab with "Rename tab…": shown instead of the page title wherever the tab is listed, kept across
+   * navigation, restart and ordinary Undo close or Reopen until they clear it. Never on a private or agent tab.
+   */
+  name?: string;
   group?: string | null;
   pinned: boolean;
   private: boolean;
@@ -96,15 +101,28 @@ export interface BookmarksState { folders: BookmarkFolder[]; items: Bookmark[] }
 
 export type TabStripMode = "auto" | "always" | "never";
 export type SearchEngine = "duckduckgo" | "google" | "bing";
+/** A search engine the person added: a plain name and an https address holding `%s` where the words go. */
+export interface CustomSearch { name: string; template: string }
+export type SearchChoice = SearchEngine | CustomSearch;
 export interface Settings {
   searchEngine: SearchEngine;
+  /** A search engine the person added (core/url.ts parseCustomSearch). Null = use searchEngine. */
+  customSearch: CustomSearch | null;
   homePage: string;
+  /** Show the first few Dashboard widgets under the new tab page's tiles (L2). Off hides the row and never asks the Dashboard. */
+  startWidgets: boolean;
   sleepAfterMinutes: number;
   /** Most background pages kept open at once (tabManager.ts); the least recently used beyond it sleep. 0 = no limit. */
   maxLiveTabs: number;
+  /** Tidy inactive tabs (core/tidy.ts): a tab unused for this many whole days counts as inactive. 0 = off (default), at most 365. */
+  tidyAfterDays: number;
   blockThirdPartyCookies: boolean;
   /** Compact tab strip inside the Browser: `auto` shows it only while Mini's own sidebar is hidden. */
   tabStrip: TabStripMode;
+  /** New tabs opened with no place named go under the pinned tabs instead of at the end. Links opened beside a tab, pop-ups, Duplicate, reopened tabs, peek, private and agent-panel tabs keep their place. */
+  newTabsOnTop: boolean;
+  /** A tab opened with no place named, while an ordinary tab in a group is active, joins that group (after its last tab). Wins over `newTabsOnTop`; private, peek, pinned and agent opens keep their place. */
+  newTabsInGroup: boolean;
   /** Ask before a site rule ("Always open in Chromium") opens a tab in another engine. */
   askBeforeEngineSwitch: boolean;
   /** Flow BRW-33 (core/pdfLinks.ts): a PDF a link downloads opens in Reader, is offered, or is only kept as a download. */
@@ -140,11 +158,16 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   searchEngine: "duckduckgo",
+  customSearch: null,
   homePage: "mini://newtab",
+  startWidgets: true,
   sleepAfterMinutes: 3,
   maxLiveTabs: 8,
+  tidyAfterDays: 0,
   blockThirdPartyCookies: true,
   tabStrip: "auto",
+  newTabsOnTop: false,
+  newTabsInGroup: false,
   askBeforeEngineSwitch: true,
   pdfLinks: "reader",
   labsHands: false,
@@ -217,6 +240,13 @@ export const KV = {
   siteEnginesAlways: "browser.siteEnginesAlways",
   /** BRW-06: zoom by site (host name → factor; 100% is no entry). Never from private or agent tabs (siteZoom.ts). */
   siteZoom: "browser.siteZoom",
+  /** Mute by site (host name → true). Never from private or agent tabs (siteMute.ts). */
+  siteMute: "browser.siteMute",
+  /**
+   * Agent storage (agentStorage.ts): not one key but a prefix. Each site keeps its own key, `browser.agentStorage.<origin>`,
+   * so listing this prefix lists every site that has agent storage. Never written from private tabs.
+   */
+  agentStoragePrefix: "browser.agentStorage.",
 } as const;
 
 export const HISTORY_CAP = 5000;

@@ -62,7 +62,7 @@ const searched = () => apiMocks.search.mock.calls.map((c) => c[0]);
 
 describe("Files content search", () => {
   it("offers a retry when the response omits search results", async () => {
-    expect(count()).toBe("1 items");
+    expect(count()).toBe("1 item");
     await type("handoff");
     await wait(300);
     await act(async () => { pending[0]?.ok({ truncated:false } as Res); });
@@ -136,6 +136,38 @@ describe("Files content search", () => {
     expect(names()).toEqual(["handoff.md"]);
     expect(input().value).toBe("handoff");
     expect(apiMocks.read.mock.calls).toHaveLength(fileReads);
+  });
+
+  it.each(["pointer", "keyboard"])("opens a current Files search result during a quiet refresh (%s)", async route => {
+    await type("handoff");
+    await wait(300);
+    await act(async () => { must(pending[0]).ok(hit("handoff.md")); await vi.advanceTimersByTimeAsync(0); });
+    const row = must(host.querySelector<HTMLButtonElement>('[role="option"][title="handoff.md"]'));
+    const listing = must(await apiMocks.list.mock.results.at(-1)?.value, "initial folder list");
+    let complete!: (value: typeof listing) => void;
+    const refresh = new Promise<typeof listing>(resolve => { complete = resolve; });
+    apiMocks.list.mockReturnValueOnce(refresh);
+    const listCount = apiMocks.list.mock.calls.length, reads = apiMocks.read.mock.calls.length;
+    try {
+      await act(() => { must(sdk.onFolderChange, "watcher")(); });
+      await wait(300);
+      expect(apiMocks.list.mock.calls).toHaveLength(listCount + 1);
+      await act(async () => {
+        if (route === "pointer") row.click();
+        else {
+          row.focus();
+          row.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        }
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["handoff.md"]]);
+      expect(host.querySelector(".preview-path")?.textContent).toBe("handoff.md");
+    } finally {
+      await act(async () => { complete(listing); await refresh; });
+    }
+    expect(host.querySelector(".preview-path")?.textContent).toBe("handoff.md");
+    expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["handoff.md"]]);
+    expect(apiMocks.search.mock.calls).toEqual([["handoff", ""]]);
   });
 
   it("runs one scan at a time and skips the queries typed while it ran, except the latest", async () => {
@@ -229,7 +261,7 @@ it("does not offer the old file as a match while a new query is pending or fails
   await wait(300);
   await act(async () => { pending[0]?.ok(hit("earlier-query.md")); });
   expect(names()).toEqual(["earlier-query.md"]);
-  expect(count()).toBe("1 items");
+  expect(count()).toBe("1 item");
   await type("before");
   expect(names()).toEqual(["earlier-query.md"]);
   await type("after");
@@ -258,7 +290,7 @@ it.each(["retry", "elsewhere"] as const)("retries a failed Files search without 
   expect(count()).toBeUndefined();
   const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry search");
   if (!retry) throw new Error("expected the Retry search button");
-  const elsewhere = must(host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]'));
+  const elsewhere = must(host.querySelector<HTMLButtonElement>('[aria-label="New file"]'));
   await act(() => { (focus === "retry" ? retry : elsewhere).focus(); retry.click(); retry.click(); });
   expect(document.activeElement === (focus === "retry" ? input() : elsewhere)).toBe(true);
   expect(input().value).toBe("draft");
@@ -271,7 +303,7 @@ it.each(["retry", "elsewhere"] as const)("retries a failed Files search without 
   expect(document.activeElement).toBe(elsewhere);
   expect(apiMocks.read).toHaveBeenCalledTimes(reads);
   expect(names()).toEqual(["draft.md"]);
-  expect(count()).toBe("1 items");
+  expect(count()).toBe("1 item");
   expect(peak).toBe(1);
 });
 

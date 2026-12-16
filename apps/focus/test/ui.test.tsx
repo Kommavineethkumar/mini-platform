@@ -33,7 +33,8 @@ vi.mock("@mini/sdk", async (orig) => {
     call: async (name: string, input: unknown) => { mocks.calls.push(name); mocks.inputs.push({name, input}); const refusal = mocks.refusals.get(name); if (refusal) throw refusal; const controlling = mocks.controlling.get(name); if (controlling) return controlling; if (name === "focus.presets.save.v1" && mocks.savingPreset) return mocks.savingPreset; if (name === "focus.session.start.v1" && mocks.starting) return mocks.starting; if (name === "focus.session.status.v1" && mocks.delayed) { const result = mocks.delayed; mocks.delayed = undefined; return result; } return name === "focus.presets.list.v1" ? { presets: mocks.presets } : name === "focus.digest.list.v1" ? { digests: mocks.digests } : mocks.status; },
   } };
 });
-import { App, focusTitle } from "../src/App";
+import { App, focusTitle, whenShort } from "../src/App";
+import { timeOfDay } from "../src/BarDryRun";
 
 const need = <T,>(v: T | null | undefined, what: string): T => {
   if (v == null) throw new Error(`Missing ${what}`);
@@ -449,7 +450,7 @@ it("keeps a typed preset private until saving can build on a verified list", asy
 
   mocks.refusals.delete("focus.presets.list.v1");
   const initialCalls = mocks.calls.length;
-  const retry = [...host.querySelectorAll("button")].find(button => button.textContent === "Retry presets")!;
+  const retry = [...need(host.querySelector(".custom"), "preset form").querySelectorAll("button")].find(button => button.textContent === "Try again")!;
   await act(() => { retry.click(); });
   await vi.waitFor(() => expect(save.disabled).toBe(false));
   expect(mocks.calls.slice(initialCalls)).toEqual(["focus.presets.list.v1"]);
@@ -475,7 +476,7 @@ it("preserves the custom preset if another view changed the saved list", async (
   expect(requests()).toHaveLength(1);
   mocks.refusals.delete("focus.presets.save.v1");
   mocks.presets = [{ title: "Other view", minutes: 30 }];
-  const retry = [...host.querySelectorAll("button")].find(button => button.textContent === "Retry presets")!;
+  const retry = [...need(host.querySelector(".custom"), "preset form").querySelectorAll("button")].find(button => button.textContent === "Try again")!;
   await act(() => { retry.click(); });
   await vi.waitFor(() => expect(save().disabled).toBe(false));
   expect(requests()).toHaveLength(1);
@@ -699,7 +700,7 @@ it.each(["start", "pause"] as const)("requires a confirmed Focus timer status be
   expect(writes()).toEqual([]);
   expect(cta.disabled).toBe(true);
   expect(host.textContent).toContain(action === "pause" ? "Last confirmed" : "Could not check Focus timer");
-  const retry = need([...host.querySelectorAll("button")].find(b => b.textContent === "Retry timer status"), "Focus status retry");
+  const retry = need([...host.querySelectorAll("button")].find(b => b.textContent === "Try again"), "Focus status retry");
   mocks.refusals.delete("focus.session.status.v1");
   mocks.calls = [];
   await act(async () => { retry.click(); retry.click(); });
@@ -722,7 +723,7 @@ it("keeps the last Focus history visible and retries a failed history read witho
   });
   await vi.waitFor(() => expect(host.querySelector(".recent [role=alert]")?.textContent).toContain("History unavailable"));
   expect(host.textContent).toContain("Last confirmed block");
-  const retry = need([...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Retry recent focus"), "history retry");
+  const retry = need([...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Try again"), "history retry");
   mocks.refusals.delete(action);
   mocks.digests = [stored("new", "Recovered latest block")];
   mocks.calls = [];
@@ -730,4 +731,70 @@ it("keeps the last Focus history visible and retries a failed history read witho
   await vi.waitFor(() => expect(host.textContent).toContain("Recovered latest block"));
   expect(host.textContent).not.toContain("History unavailable");
   expect(mocks.calls).toEqual([action]);
+});
+
+describe("Focus calm setup", () => {
+  it("hides the stats line until a block is done today and drops the duplicate target", async () => {
+    mocks.status = { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 0 };
+    await mount();
+    expect(host.querySelector(".stats")).toBeNull();
+    render(null, host);
+    mocks.status = { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 1 };
+    await mount();
+    expect(host.querySelector(".stats")?.textContent).toBe("1 block completed today");
+    expect(host.querySelector(".sep")).toBeNull();
+  });
+
+  it("shows one alert when status, presets and history all fail, and one Try again re-reads each once", async () => {
+    mocks.digests = [{ id: "a", title: "Old", focusedMin: 25, completedAt: "2026-12-12T10:30:00Z" }];
+    for (const name of ["focus.session.status.v1", "focus.presets.list.v1", "focus.digest.list.v1"]) mocks.refusals.set(name, new Error(`${name} failed`));
+    await mount();
+    expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Could not check Focus timer");
+    const retry = need([...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Try again"), "Try again");
+    mocks.refusals.clear();
+    mocks.calls = [];
+    await act(async () => { retry.click(); await Promise.resolve(); });
+    await vi.waitFor(() => expect(host.querySelectorAll('[role="alert"]')).toHaveLength(0));
+    expect([...mocks.calls].sort()).toEqual(["focus.digest.list.v1", "focus.presets.list.v1", "focus.session.status.v1"]);
+  });
+
+  it("answers a bad custom preset under its own fields and opens them, with no alert at the top", async () => {
+    await mount();
+    const custom = need(host.querySelector<HTMLDetailsElement>(".custom"), "preset form");
+    expect(custom.open).toBe(false);
+    await act(() => { need(custom.querySelector<HTMLButtonElement>(".custom-row button"), "save").click(); });
+    expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(custom.querySelector('.custom-error[role="alert"]')?.textContent).toBe("Enter a name and 15–180 minutes.");
+    expect(custom.open).toBe(true);
+    expect(mocks.calls).not.toContain("focus.presets.save.v1");
+  });
+
+  it("names the Space shortcut on the timer and keeps the hint in place for focus", async () => {
+    mocks.status = { status: "active", remainingSeconds: 600, progress: .2, todayCount: 1, session: { title: "Write spec", status: "active", durationMin: 50 } };
+    await mount();
+    const timer = need(host.querySelector('section[aria-label="Focus timer"]'), "timer");
+    expect(timer.getAttribute("aria-keyshortcuts")).toBe("Space");
+    expect(timer.querySelector(".hint")).not.toBeNull();
+    expect(timer.querySelector(".dial")?.getAttribute("title")).toBe("50 min block");
+  });
+});
+
+describe("whenShort", () => {
+  const now = new Date(2026, 11, 12, 18, 0).getTime();
+  const at = (d: number, h: number, m: number) => new Date(2026, 11, d, h, m).toISOString();
+  it("reads today, yesterday, a weekday in the last week, then a short date", () => {
+    expect(whenShort(at(12, 10, 30), now)).toBe(`Today ${timeOfDay(new Date(2026, 11, 12, 10, 30).getTime())}`);
+    expect(whenShort(at(11, 9, 10), now)).toBe(`Yesterday ${timeOfDay(new Date(2026, 11, 11, 9, 10).getTime())}`);
+    expect(whenShort(at(7, 16, 20), now)).toMatch(new RegExp(`^\\S+ ${timeOfDay(new Date(2026, 11, 7, 16, 20).getTime())}$`));
+    expect(whenShort(at(1, 8, 0), now)).toBe(new Date(2026, 11, 1).toLocaleDateString([], { month: "short", day: "numeric" }));
+  });
+
+  it("shows the short time on a recent row and keeps the full stamp in its title", async () => {
+    mocks.digests = [{ id: "a", title: "Old", focusedMin: 25, completedAt: "2026-12-12T10:30:00Z" }];
+    await mount();
+    const time = need(host.querySelector<HTMLTimeElement>(".recent time"), "recent time");
+    expect(time.title).toBe(new Date("2026-12-12T10:30:00Z").toLocaleString());
+    expect(time.textContent).toBe(whenShort("2026-12-12T10:30:00Z"));
+  });
 });

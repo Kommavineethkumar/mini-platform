@@ -2,6 +2,14 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-14: Dashboard widgets on the new tab page (see `docs/research/apps/browser.md`, `docs/research/apps/dashboard.md`)
+
+The Browser's new tab page can show a row of the person's Dashboard widgets under the starters. The owner approved the link on 2026-12-14; the limits below are the builder's recommended values, taken as approved.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D84 | What the new tab page shows from the Dashboard | At most four widgets in one row, in the Dashboard's own order, with an "Open Dashboard" link. Only what is fresh is shown. Recent activity is built by the Dashboard's worker from the activity log each time, so it is always current. An app's or custom widget can only be read by the open Dashboard (a worker has no way to run an app's widget: the host's widget runtime answers over HTTP only), so the Dashboard keeps a small note of what it drew and hands that note back through one read-only action (`dashboard.widgets.read.v1`) for three hours. The Browser never resolves widget data itself. A card older than three hours is left out, not shown with an "old" label. When the person has used the Dashboard but nothing fresh can be shown, the answer says so with one optional field (`stale`, added in Dashboard 1.5.0, same action version) and the page shows one quiet line in the row's place, "Open Dashboard to bring your widgets back here", which opens the Dashboard. A person who never opened it, or has no widgets that could show, sees nothing. The Dashboard's other built-in views, pinned actions, and loading, failed, paused or secret widgets are never handed over. The row belongs to one workspace: a workspace switch takes it off at once and asks again. It is not shown in a private tab or an agent's tab, and the setting "Show Dashboard widgets on new tabs" turns it off. | A person who has not opened the Dashboard in the last three hours still sees Recent activity (if it is on their Dashboard) and otherwise one line that is the way back, not a row that looks broken or old numbers that look live. The Browser's reads are kept out of Recent activity. Widgets hidden by the audience (presenting, shared screen) draw as a plain hidden line, as on the Dashboard. |
+
 ## 2026-12-13: The address bar sits inside the card (see `docs/design/browser-chrome-in-topbar.md` § 10)
 
 The Browser's bar in the top band stops looking like a control and reads as part of the page's card: a flat address field, quiet icons, and inks that follow the card.

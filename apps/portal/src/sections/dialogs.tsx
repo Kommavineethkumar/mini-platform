@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field } from "@mini/kit";
 import { slugify } from "../util";
 
@@ -42,8 +42,13 @@ export function NameDialog({ title, sub, initialName = "", initialSlug = "", wit
     },
   });
   const active = useRef(true);
-  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
-  const dismiss = () => { if (!submitting.current) onClose(); };
+  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const leave = () => {
+    if (!active.current) return;
+    active.current = false;
+    onClose();
+  };
+  const dismiss = () => { if (!submitting.current) leave(); };
   const submit = async () => {
     if (!active.current || submitting.current || composition.current.size > 0) return;
     const n = draft.current.name.trim();
@@ -55,7 +60,7 @@ export function NameDialog({ title, sub, initialName = "", initialSlug = "", wit
     setErr("");
     try {
       const ok = await onSubmit({ name: n, slug: sl });
-      if (active.current && ok) onClose();
+      if (ok) leave();
     } catch {
       if (active.current) setErr("Couldn’t confirm the save. Check the list before trying again.");
     } finally {

@@ -350,6 +350,53 @@ it("retries destination people during project import without losing the selected
   expect(mock.importProject).not.toHaveBeenCalled();
 });
 
+it("recovers review choices only for the same import file and still-available people", async () => {
+  const identities = [
+    { sourceUserId: "source-picked", name: "Mapped teammate", usedAs: ["assignee"] },
+    { sourceUserId: "source-skipped", name: "Skipped teammate", usedAs: ["assignee"] },
+  ];
+  const initial = bundle("Exact reviewed project", identities);
+  const replacement = initial.replace('"pex-Exact reviewed project"', '"pex-replacement-export"');
+  const member = { userId: "target-reviewer", name: "Confirmed teammate", email: "user@fixture.invalid",
+    role: "member", status: "active" } as Member;
+  mock.members.mockResolvedValue([member]);
+  await mount();
+  await pick(async () => initial);
+  const picker = (label: string) => {
+    const field = must([...root.querySelectorAll("label")].find(l => l.textContent?.startsWith(label)), label);
+    return must(document.getElementById(field.htmlFor) as HTMLSelectElement | null, `${label} select`);
+  };
+  const select = (label: string, value: string) => {
+    const field = picker(label);
+    field.value = value;
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  await vi.waitFor(() => expect(root.textContent).toContain("Confirmed teammate"));
+  await act(() => {
+    select("Mapped teammate", "target-reviewer");
+    select("Skipped teammate", "-");
+  });
+  expect(button("Import").disabled).toBe(false);
+  await pick(async () => { throw new Error("Fixture unavailable"); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not read the selected project file."));
+  await pick(async () => initial);
+  await vi.waitFor(() => expect(picker("Mapped teammate").value, "Same reviewed file should keep the available teammate mapping").toBe("target-reviewer"));
+  expect(picker("Skipped teammate").value).toBe("-");
+  expect(button("Import").disabled).toBe(false);
+
+  mock.members.mockResolvedValue([]);
+  await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+  await vi.waitFor(() => expect(root.textContent).not.toContain("Confirmed teammate"));
+  await pick(async () => initial);
+  await vi.waitFor(() => expect(picker("Mapped teammate").value).toBe(""));
+  expect(picker("Skipped teammate").value).toBe("-");
+  expect(button("Import").disabled).toBe(true);
+  await pick(async () => replacement);
+  await vi.waitFor(() => expect(picker("Mapped teammate").value).toBe(""));
+  expect(picker("Skipped teammate").value).toBe("");
+  expect(mock.importProject).not.toHaveBeenCalled();
+});
+
 it("keeps an import name with its own reviewed bundle, not a replacement", async () => {
   await mount();
   const name = () => must(document.querySelector<HTMLInputElement>('[role="dialog"] input[placeholder="Fixture project"]'), "destination name");

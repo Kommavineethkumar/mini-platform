@@ -37,17 +37,35 @@ export function useReplayStep(c: EntryHost | undefined, step: Step): ReplayStepA
 }
 
 /** The two buttons and their note. `go` opens Replay, or answers why it can't (then said as an alert). */
-function StepActionsView({ at, where, go }: { at: ReplayStepAt; where: string; go: (rewind: boolean) => Promise<string | undefined> | string | undefined }) {
+function StepActionsView({ at, where, go, checkBeforeOpen = false }: {
+  at: ReplayStepAt; where: string; go: (rewind: boolean) => Promise<string | undefined> | string | undefined; checkBeforeOpen?: boolean;
+}) {
   const [wait, setWait] = useState("");
-  const press = async (rewind: boolean) => setWait((await go(rewind)) ?? "");
+  const checking = useRef(false);
+  const [pending, setPending] = useState(false);
+  async function press(rewind: boolean) {
+    if (!checkBeforeOpen) {
+      setWait((await go(rewind)) ?? "");
+      return;
+    }
+    if (checking.current) return;
+    checking.current = true;
+    setPending(true);
+    try {
+      setWait((await go(rewind)) ?? "");
+    } finally {
+      checking.current = false;
+      setPending(false);
+    }
+  }
   const note = wait || (at.last ? `Opens ${where} at this step. This is the newest turn, so there is nothing after it to rewind.`
     : `Opens ${where} at turn ${at.turn}. Rewind keeps all of that turn and shows what it takes back before anything changes.`);
   return (
     <div class="ag-replay-step" role="group" aria-label="Replay at this step"
       style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-meta)" }}>
-      <Button size="sm" kind="ghost" icon="history" onClick={() => void press(false)} title="Open Replay with the files as they were right after this step, read only">See the world here</Button>
-      {!at.last && <Button size="sm" kind="ghost" onClick={() => void press(true)} title="Open Replay at this step's turn, ready to rewind to the end of that turn">Rewind to here</Button>}
-      <span class="muted" role={wait ? "alert" : undefined}>{note}</span>
+      <Button size="sm" kind="ghost" icon="history" disabled={pending} onClick={() => void press(false)} title="Open Replay with the files as they were right after this step, read only">See the world here</Button>
+      {!at.last && <Button size="sm" kind="ghost" disabled={pending} onClick={() => void press(true)} title="Open Replay at this step's turn, ready to rewind to the end of that turn">Rewind to here</Button>}
+      {pending ? <span class="muted" role="status">Checking this chat…</span> : <span class="muted" role={wait ? "alert" : undefined}>{note}</span>}
     </div>
   );
 }
@@ -102,7 +120,7 @@ export function ReplayTraceActions({ c, run, at, stepId }: { c: TraceHost; run: 
     return () => { view.current = undefined; };
   }, [c, run.conversationId, run.id, stepId]);
   return (
-    <StepActionsView at={at} where="the chat in Replay" go={async (rewind) => {
+    <StepActionsView key={JSON.stringify([run.conversationId, run.id, stepId])} at={at} where="the chat in Replay" checkBeforeOpen go={async (rewind) => {
       const opened = view.current;
       if (!opened) return;
       if (live(run) || live(c.state.runs[run.id])) return WAIT;

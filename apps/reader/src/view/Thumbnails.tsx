@@ -312,11 +312,17 @@ export function Thumbnails(p: ThumbnailsProps) {
     return () => { io.disconnect(); near.clear(); };
   }, [pages, near]);
 
-  // Opening the tab, and a new box size, centre the current item.
+  // A late box size must not scroll a keyboard-focused item out of view.
   useLayoutEffect(() => {
     const list = listRef.current;
-    const el = list && itemOf(currentRef.current);
-    if (list && el) centre(list, el);
+    if (!list) return;
+    const focused = list.ownerDocument.activeElement;
+    if (focused instanceof HTMLElement && focused.parentElement === list && focused.getAttribute("role") === "option") {
+      reveal(list, focused);
+    } else {
+      const selected = itemOf(currentRef.current);
+      if (selected) centre(list, selected);
+    }
   }, [cellH]);
 
   // A new current page: waiting jobs move in the queue. The tab stop and scroll follow only while focus is outside the list,

@@ -66,7 +66,7 @@ function AccessForm({ access, onSaved }: { access: OrgAccess; onSaved: (v: Loade
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-      <Section title="Joining" sub="who can become a member" right={<Button kind="primary" disabled={busy || !dirty} onClick={save}>Save access settings</Button>}>
+      <Section title="Joining" sub="who can become a member" right={<Button disabled={busy || !dirty} onClick={save}>Save access settings</Button>}>
         <fieldset disabled={busy} aria-label="How people join" style={{ border: 0, padding: 0, margin: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           {JOIN_MODES.map((m) => <Radio key={m.value} name="join-mode" checked={d.joinMode === m.value} onChange={() => set("joinMode", m.value)} label={m.label} sub={m.sub} />)}
         </fieldset>

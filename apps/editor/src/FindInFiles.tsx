@@ -14,6 +14,8 @@ export function Marked({ text, ranges }: { text: string; ranges: [number, number
 }
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+/** Where the results came from: a technical detail, so it waits in the status line's tooltip. */
+const sourceNote = (source: SearchResult["source"]) => source === "files" ? "Searched by Files, unsaved edits included" : "Scanned the workspace folder, unsaved edits included";
 
 /**
  * `held`: the folder was taken back on Mini's map (accessTaken.ts `folderTakenLine`). Nothing is searched, an answer begun
@@ -135,7 +137,7 @@ export function FindInFiles({ initial = "", run, held, onLibrary, onQuery, onPic
             onInput={(e) => { const next = e.currentTarget.value; if (composing.current) setComposition(next); else changeQuery(next); }} />
           <Button size="sm" kind="ghost" pressed={caseSensitive} title="Match case" label="Match case" disabled={composition !== null} onClick={() => { if (!composing.current) changeCriteria({ caseSensitive: !currentCriteria.current.caseSensitive }); }}>Aa</Button>
         </div>
-        <div class={`fif-status${err && !short && !held ? " err" : ""}`} role="status" aria-live="polite">{status}</div>
+        <div class={`fif-status${err && !short && !held ? " err" : ""}`} role="status" aria-live="polite" title={res && !short ? sourceNote(res.source) : undefined}>{status}</div>
         {held && <EmptyPanel size="compact" icon="lock" title={held} attrs={{ "data-access-taken": "find-in-files" }} action={onLibrary ? { label: "Open in Library", onClick: onLibrary } : undefined} />}
         {!held && err && !short && composition === null && <div class="fif-status"><Button size="sm" onClick={retry}>Retry search</Button></div>}
         <div ref={list} class="qo-list" id={listId} role="listbox" aria-label="Results">
@@ -164,7 +166,7 @@ export function FindInFiles({ initial = "", run, held, onLibrary, onQuery, onPic
             );
           })}
         </div>
-        <div class="qo-foot"><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> open at line <Kbd>esc</Kbd> close{res && !short ? ` · ${res.source === "files" ? "Searched by Files, unsaved edits included" : "Scanned the workspace folder, unsaved edits included"}` : ""}</div>
+        <div class="qo-foot"><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> open at line <Kbd>esc</Kbd> close</div>
       </div>
     </>
   );

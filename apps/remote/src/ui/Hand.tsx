@@ -106,11 +106,8 @@ export function Hand({ send, digest, online, device, onUnpair, haptic, now = Dat
 
   const last = digest?.last && digest.last.pad === pad && digest.last.seq === clickSeq ? digest.last : null;
   return (
-    <section class="rh" aria-label="Remote hand">
-      <div class="sl-row">
-        <span class="sl-tag">{label}</span>
-        <span class={`sl-tag${usable ? " ok" : " wait"}`}>{!online ? "offline" : paused ? "paused" : "your second cursor is on the Mac"}</span>
-      </div>
+    <section class="rh" aria-label="Hand">
+      <p class="sl-note rh-state">{!online ? "Offline" : paused ? "Paused" : `${label} · cursor on the Mac`}</p>
       {paused && <p class="sl-note" role="status">{paused}</p>}
       <div
         class={`rh-pad${usable ? "" : " off"}`}

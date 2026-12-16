@@ -56,8 +56,17 @@ afterEach(() => {
   Object.assign(sdk.mini.context, {account:"a",org:"a/o",project:"a/p1",workspace:"a/w1"});
 });
 const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text);
+// Review edits, Draft proposal with Agent and Compare proposals live in the footer's More menu.
+const MENU_ROWS = new Set(["Review edits", "Draft proposal with Agent", "Compare proposals"]);
+const menuRow = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.trim() === text);
+async function openTaskMenu() {
+  if (document.querySelector('[role="menu"][aria-label="Task actions"]')) return;
+  const more = root.querySelector<HTMLButtonElement>('button[aria-label="More task actions"]');
+  if (more) await act(async () => more.click());
+}
 async function click(text: string) {
-  await act(async () => { const b = button(text); if (!b) throw new Error(`Missing button ${text}`); b.click(); });
+  if (MENU_ROWS.has(text)) await openTaskMenu();
+  await act(async () => { const b = MENU_ROWS.has(text) ? menuRow(text) : button(text); if (!b) throw new Error(`Missing button ${text}`); b.click(); });
 }
 async function notes(value: string) {
   await act(async () => {
@@ -582,6 +591,8 @@ it("does not offer the Portal review flow on a personal board", async () => {
   const f = fixture();
   await show(f.request as PortalClient["request"], { personal: true });
   await notes("Personal draft");
+  await openTaskMenu();
+  expect(menuRow("Review edits")).toBeUndefined();
   expect(button("Review edits")).toBeUndefined();
 });
 

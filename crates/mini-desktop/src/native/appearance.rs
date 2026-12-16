@@ -32,6 +32,24 @@ impl Native {
         }
     }
 
+    /// The shell painted a new ground (theme or pack change). The main window's is kept so a shell built later (a pop-out,
+    /// or one rebuilt for another environment) starts from it. Without a backdrop the live web view takes the colour now,
+    /// so a resize on Windows or Linux shows the theme, not the colour it was built with. A transparent (vibrant) window
+    /// keeps showing the backdrop; macOS has no web view background colour, so there it does nothing.
+    pub fn set_ground(&mut self, id: &str, ground: crate::window_state::Ground) {
+        if id == MAIN_WINDOW {
+            self.ground = Some(ground);
+        }
+        if self.vibrant {
+            return;
+        }
+        let Some(w) = self.win(id) else { return };
+        let [r, g, b] = ground.rgb;
+        if let Err(error) = w.main.set_background_color((r, g, b, 255)) {
+            tracing::debug!("the shell web view kept its ground: {error}");
+        }
+    }
+
     /// Settings › Appearance › Window backdrop: save a new choice (it takes effect at the next start, since the main
     /// window cannot become transparent once created), then tell the asking shell what is saved, what this start asked
     /// for, what the window really shows, and whether `MINI_WINDOWS_BACKDROP` overrides the choice.
@@ -171,6 +189,11 @@ impl Native {
         let Some(w) = self.windows.get_mut(id) else { return };
         let size = w.window.inner_size().to_logical::<f64>(w.window.scale_factor());
         let logical = (size.width, size.height);
+        // A minimized, off-stage (Stage Manager) or mid-animation window reports a zero or sliver size. That is not a
+        // layout: keep the last real one, so the shell and its pages are not squeezed flat and then re-placed.
+        if !geometry::is_usable_window_size(logical.0, logical.1) {
+            return;
+        }
         let fs = Current::full_screen(&w.window);
         let prev_logical = w.last_logical_size;
         if prev_logical.is_some_and(|(pw, ph)| (pw - logical.0).abs() < 0.01 && (ph - logical.1).abs() < 0.01) && fs == w.full_screen {

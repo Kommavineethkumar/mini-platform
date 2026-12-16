@@ -42,8 +42,9 @@ export const SiteBadge = memo(function SiteBadge({ url, title }: { url: string; 
  * native pages (`occlude`), so it is not hidden behind them.
  */
 export function Popup({ onClose, children, x, y, width = 244, label }: { onClose: () => void; children: ComponentChildren; x: number; y: number; width?: number; label: string }) {
-  // The kit Popover holds occlusion too; this keeps the hold named after the menu, from before the first paint.
-  useLayoutEffect(() => occlude(label), []);
+  // The kit Popover holds occlusion too; this keeps the hold named after the menu, from before the first paint. It is a
+  // menu with a backdrop, so it may keep the page live under it (shell.ts).
+  useLayoutEffect(() => occlude(label, { live: true }), []);
   return <Popover x={Math.max(8, Math.min(x, innerWidth - Math.min(width, innerWidth - 16) - 8))} y={y} width={Math.min(width, innerWidth - 16)} onClose={onClose} label={label}>{children}</Popover>;
 }
 

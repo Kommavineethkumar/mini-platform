@@ -10,8 +10,10 @@ import { isDeepStrictEqual } from "node:util";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
-import { setAccount, type WorkOrderTimeline } from "./portal";
+import { clearPortalGetCache, setAccount, type WorkOrderTimeline } from "./portal";
 import { WorkOrderHistory } from "./sections/WorkOrderHistory";
+
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
 function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
@@ -24,9 +26,9 @@ vi.mock("@mini/sdk", async orig => ({
   ...(await orig<object>()), mini: { context: fx.context, portal: { request: fx.request },
     request: (method: string, path: string, body: unknown, init: RequestInit) => {
       fx.freshSummary(method, path, body, init);
-      const route = /^\/api\/v1\/portal\/([^/]+)(\/work-orders\/[^/]+\/recommendation-summary\?revision=\d+)$/.exec(path);
+      const route = /^\/api\/v1\/portal\/([^/]+)(\/work-orders\/[^/]+\/(?:recommendation-summary\?revision=\d+|recommendation-comparison(?:\/summary-preview)?\?otherOrder=[^&]+&leftRevision=\d+&rightRevision=\d+))$/.exec(path);
       if (!route || method !== "GET" || body !== undefined || init.cache !== "no-store") throw new Error("Unexpected exact summary request");
-      return fx.request(decodeURIComponent(route[1]!), method, route[2]!, body);
+      return fx.request(decodeURIComponent(must(route[1], "route id")), method, must(route[2], "route path"), body);
     },
     kv: {
       get: async (key: string, ws: string) => fx.device.kv ? fx.device.kv.get(key, ws) : fx.saved.get(`${ws}/${key}`),
@@ -62,6 +64,71 @@ const timeline = (id: string, record: string): WorkOrderTimeline => ({
   workOrderId: id, earlierEventsOmitted: 1, coverage: { agentExecution: "not_observed_by_portal" },
   events: [{ id: record, at: 1_798_640_000_000, source: "deliverable", recordId: record, actor: null,
     step: "run_outcome", revision: 1, certainty: "unknown", state: null }],
+});
+
+it("keeps only the same work order's still-listed delivery revision selected on refresh", async () => {
+  const fixtureAccount = "delivery-choice-fixture";
+  const first = row("focused-order", "Original order");
+  const other = row("another-order", "Different order");
+  const details = (id: string, revisions: number[]) => {
+    const sample = timeline(id, "sample");
+    return { ...sample, events: revisions.map(revision => ({
+      ...sample.events[0]!, id: `submitted-${revision}`, step: "delivery_submitted", revision,
+    })) };
+  };
+  let visible = [1, 2];
+  let nextRefresh: Promise<unknown> | undefined;
+  fx.request.mockImplementation(async (account, method, path) => {
+    expect(account).toBe(fixtureAccount);
+    expect(method).toBe("GET");
+    if (path === "/workspaces/eng/work-orders") return { sent: [first, other], received: [] };
+    if (path === "/work-orders/another-order/timeline") return details(other.id, [1, 2]);
+    expect(path).toBe("/work-orders/focused-order/timeline");
+    return nextRefresh ?? details(first.id, visible);
+  });
+  await show(fixtureAccount);
+  await click("View timeline for Original order (focused-order)");
+  const select = () => root.querySelector<HTMLSelectElement>('section[aria-label="Shared delivery reports"] select');
+  await vi.waitFor(() => expect(select()).not.toBeNull());
+  const chooseFirst = async () => {
+    const control = need(select(), "report revision");
+    await act(async () => { control.value = "1"; control.dispatchEvent(new Event("change", { bubbles: true })); });
+  };
+  await chooseFirst();
+  const openReport = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Open exact report");
+  expect(openReport()?.disabled).toBe(false);
+  let finish!: (value: unknown) => void;
+  nextRefresh = new Promise(resolve => { finish = resolve; });
+  try {
+    const oldSelect = need(select(), "current select");
+    const refresh = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Refresh timeline"), "Refresh timeline");
+    await act(async () => { refresh.click(); oldSelect.value = "2"; oldSelect.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(select()).toBeNull();
+    expect(root.textContent).toContain("Loading timeline");
+  } finally { await act(async () => { finish(details(first.id, visible)); }); }
+  nextRefresh = undefined;
+  await vi.waitFor(() => expect(select()).not.toBeNull());
+  expect(openReport()?.disabled, "The same confirmed delivery revision should stay selected").toBe(false);
+  expect(select()?.value).toBe("1");
+  expect(fx.request.mock.calls.map(([, , path]) => path)).toEqual([
+    "/workspaces/eng/work-orders", "/work-orders/focused-order/timeline", "/work-orders/focused-order/timeline",
+  ]);
+
+  visible = [2];
+  await click("Refresh timeline");
+  await vi.waitFor(() => expect(select()).not.toBeNull());
+  expect(select()?.value).toBe("");
+  visible = [1, 2];
+  await click("Refresh timeline");
+  await vi.waitFor(() => expect(select()).not.toBeNull());
+  expect(select()?.value).toBe("");
+  await chooseFirst();
+  await click("Back to work orders");
+  await click("View timeline for Different order (another-order)");
+  await vi.waitFor(() => expect(select()).not.toBeNull());
+  expect(select()?.value).toBe("");
+  expect(fx.request.mock.calls.every(([, method, path]) => method === "GET" &&
+    ["/workspaces/eng/work-orders", "/work-orders/focused-order/timeline", "/work-orders/another-order/timeline"].includes(path))).toBe(true);
 });
 
 it("does not accept a work-order handoff after cancelling its review", async () => {
@@ -336,6 +403,95 @@ it("does not display a late timeline after the connected account changes", async
   expect(root.textContent).not.toContain("Old account order");
   expect(root.textContent).not.toContain("No run outcome");
   expect(fx.request.mock.calls.every(([,method]) => method === "GET")).toBe(true);
+});
+
+it("clearing a verification outcome before Review leaves the next choice editable", async () => {
+  const order = { ...row("review-pick", "Current verification"), status: "delivered" };
+  fx.request.mockImplementation(async (account, method, route: string) => {
+    expect(account).toBe("verification-outcome-fixture");
+    expect(method).toBe("GET");
+    if (route === "/workspaces/support/work-orders") return { sent: [], received: [order] };
+    if (route === "/work-orders/review-pick/timeline") return timeline(order.id, "fixture-delivery");
+    if (route === "/work-orders/review-pick/verification-checkpoints") return {
+      acceptedRevision: { number: 2, binding: "f".repeat(64) }, canPropose: true, canReview: false, checkpoints: [],
+    };
+    throw new Error(`Unexpected request ${method} ${route}`);
+  });
+  await show("verification-outcome-fixture", "support", "provider-person");
+  await click("View timeline for Current verification (review-pick)");
+  await click("Open verification checkpoints");
+  await choose("Reported verification outcome", "failed");
+  const label = need([...root.querySelectorAll("label")].find(l => l.textContent?.trim() === "Reported verification outcome"), "outcome label");
+  const field = need(document.getElementById(label.htmlFor) as HTMLSelectElement | null, "outcome selector");
+  const review = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Review verification report"), "review control");
+  await act(() => {
+    field.value = "";
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+    review.click();
+  });
+  expect(field.disabled, "Cleared outcome must not lock the verification picker").toBe(false);
+  expect(field.value).toBe("");
+  expect(root.textContent).not.toContain("Send for review");
+  await choose("Reported verification outcome", "passed");
+  await click("Review verification report");
+  expect(root.textContent).toContain("Report passed for revision 2?");
+  expect(root.textContent).toContain("Send for review");
+  expect(fx.request.mock.calls.map(([, method]) => method)).toEqual(["GET", "GET", "GET"]);
+  expect(fx.saved.size).toBe(0);
+});
+
+it.each([false, true])("retries only local cleanup of a confirmed verification (competing check: %s)", async competing => {
+  const account = "verify-cleanup-fixture", viewer = "cleanup-provider";
+  const order = { ...row("verify-cleanup", "Verified result"), status: "delivered" };
+  const binding = "a".repeat(64);
+  const checkpoint = { id: "cleanup-result", revision: 2, outcome: "failed", state: "awaiting_review", scope: "not_reported",
+    portalObservedRun: false, reportedBy: { id: viewer, name: "Provider" }, reportedAt: 1, review: null };
+  fx.request.mockImplementation(async (owner, method, route: string) => {
+    expect(owner).toBe(account);
+    if (route.endsWith("/work-orders") && method === "GET") return { sent: [], received: [order] };
+    if (route.endsWith("/timeline") && method === "GET") return timeline(order.id, "fixture-delivery");
+    if (route.endsWith("/verification-checkpoints") && method === "GET") return {
+      acceptedRevision: { number: 2, binding }, canPropose: true, canReview: false, checkpoints: [],
+    };
+    if (route.endsWith("/verification-checkpoints") && method === "POST") {
+      // Only fail the exact local cleanup, not the pre-submit reservation.
+      fx.failSave = true;
+      return { checkpoint };
+    }
+    throw new Error(`Unexpected call ${method} ${route}`);
+  });
+  await show(account, "support", viewer);
+  await click("View timeline for Verified result (verify-cleanup)");
+  await click("Open verification checkpoints");
+  await choose("Reported verification outcome", "failed");
+  await click("Review verification report");
+  await click("Send for review");
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal confirmed"));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  expect(button("Retry local cleanup"), "Confirmed verification needs local cleanup only").toBeDefined();
+  expect(button("Check Portal for this verification")).toBeUndefined();
+  const attempts = fx.request.mock.calls.length;
+  const marker = need([...fx.saved.keys()][0], "reserved marker");
+  await click("Retry local cleanup");
+  await vi.waitFor(() => expect(button("Retry local cleanup")?.disabled).toBe(false));
+  expect(fx.saved.has(marker)).toBe(true);
+  expect(fx.request.mock.calls).toHaveLength(attempts);
+
+  const replacement = { kind: "proposal", id: "competing-receipt", revision: { number: 2, binding }, outcome: "passed" };
+  if (competing) fx.saved.set(marker, replacement);
+  fx.failSave = false;
+  await click("Retry local cleanup");
+  await vi.waitFor(() => expect(root.textContent).toContain("Verification report saved; awaiting its own review."));
+  expect(button("Retry local cleanup")).toBeUndefined();
+  expect(fx.request.mock.calls).toHaveLength(attempts);
+  expect(fx.request.mock.calls.filter(([,method]) => method === "POST")).toHaveLength(1);
+  if (competing) {
+    expect(fx.saved.get(marker)).toEqual(replacement);
+    expect(button("Check Portal for this verification")).toBeDefined();
+  } else {
+    expect(fx.saved.has(marker)).toBe(false);
+    expect(button("Check Portal for this verification")).toBeUndefined();
+  }
 });
 
 it("recovers the exact verification receipt without another write after a lost reply", async () => {
@@ -855,6 +1011,42 @@ it("waits for the new Portal revision selection before comparing work orders", a
   ]));
 });
 
+it("retries an unusable exact comparison without changing the selected reports", async () => {
+  const first = row("a", "Same-title report"), second = { ...row("b", "Same-title report"), to: { id: "research", name: "Research" } };
+  const pair = "/work-orders/a/recommendation-comparison?otherOrder=b&leftRevision=1&rightRevision=1";
+  const report = (workOrderId: string, provider: typeof first.to, title: string) =>
+    ({ workOrderId, revision: 1, contractVersion: 1, provider, isCurrent: true, title });
+  let reads = 0;
+  fx.request.mockImplementation(async (account, method, path: string) => {
+    expect([account, method]).toEqual(["compare-retry-fixture", "GET"]);
+    if (path === "/workspaces/eng/work-orders") return { sent: [first, second], received: [] };
+    if (path === pair) return { comparison: {
+      left: report("a", first.to, "First selected report"),
+      right: ++reads === 1 ? report("wrong", second.to, "Wrong report") : report("b", second.to, "Right selected report"),
+      evidenceStatus: "not_rechecked",
+      sections: [{ heading: "Findings", relation: "same_text", left: "Confirmed fixture", right: "Confirmed fixture" }],
+    } };
+    if (/^\/work-orders\/[ab]\/timeline$/.test(path)) {
+      const base = timeline(path.split("/")[2], "submitted");
+      return { ...base, events: [{ ...base.events[0], step: "delivery_submitted", certainty: "recorded" }] };
+    }
+    throw new Error(`Unexpected comparison fixture request ${path}`);
+  });
+  await show("compare-retry-fixture");
+  await compareOrders("a", "b");
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm both selected report revisions."));
+  expect(root.textContent).not.toContain("Wrong report");
+  expect(reads).toBe(1);
+  const retry = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry comparison"), "comparison retry");
+  await act(() => { retry.click(); retry.click(); });
+  expect(reads, "Retry must get a new reply for the exact selected pair").toBe(2);
+  await vi.waitFor(() => expect(root.textContent).toContain("Right selected report"));
+  expect(root.textContent).not.toContain("Wrong report");
+  expect(fx.request.mock.calls.filter(([, , path]) => String(path).includes("/recommendation-comparison?"))).toEqual([
+    ["compare-retry-fixture", "GET", pair, undefined], ["compare-retry-fixture", "GET", pair, undefined],
+  ]);
+});
+
 it("compares only explicit revisions, labels historical text, and clears it when a selection changes", async () => {
   const first = row("a", "Returns"), second = { ...row("b", "Returns"), to: { id: "research", name: "Research" } };
   let finish!: (data: unknown) => void;
@@ -902,27 +1094,38 @@ async function enterRationale(value: string) {
   await act(async () => { need(textarea(), "textarea()").value = value; need(textarea(), "textarea()").dispatchEvent(new Event("input", { bubbles: true })); });
 }
 
-it("checks for a lost decision without re-sending and keeps the rationale if a revision is stale", async () => {
+it.each(["stale", "recorded"] as const)("checks exact saved decision without resending (%s)", async outcome => {
+  const account = `compare-decision-fixture-${outcome}`;
+  const pairPath = "/work-orders/a/recommendation-comparison?otherOrder=b&leftRevision=1&rightRevision=1";
   const first = row("a"), second = { ...row("b"), to: { id: "research", name: "Research" } };
   const basis = "fixture-pair";
-  let stale = false, called = 0;
+  let stale = false, called = 0, reads = 0;
   fx.request.mockImplementation(async (_account, method, path: string, body) => {
     if (path.endsWith("/work-orders")) return { sent: [first, second], received: [] };
     if (method === "POST") {
       called++;
       expect(body).toEqual({ otherOrder: "b", leftRevision: 1, rightRevision: 1, binding: basis, choice: "combine", reason: "Keep the two findings." });
-      stale = true;
-      throw { status: 409, code: "conflict", message: "A report changed." };
+      stale = outcome === "stale";
+      if (stale) throw { status: 409, code: "conflict", message: "A report changed." };
+      throw { status: 503, code: "unavailable", message: "Decision response was lost." };
     }
-    if (path.includes("/recommendation-comparison?")) return { comparison: {
-      left: { workOrderId: "a", revision: 1, contractVersion: 1, provider: first.to, isCurrent: !stale, title: "First report" },
-      right: { workOrderId: "b", revision: 1, contractVersion: 1, provider: second.to, isCurrent: true, title: "Second report" },
-      binding: basis, comparisonDecision: null, evidenceStatus: "not_rechecked", sections: [],
-    } };
+    if (path === pairPath) {
+      reads++;
+      return { comparison: {
+        left: { workOrderId: "a", revision: 1, contractVersion: 1, provider: first.to, isCurrent: !stale, title: "First report" },
+        right: { workOrderId: "b", revision: 1, contractVersion: 1, provider: second.to, isCurrent: true, title: "Second report" },
+        binding: basis,
+        comparisonDecision: outcome === "recorded" && called ? {
+          id: "exact-decision", binding: basis, reviewerId: "fixture-reviewer", at: 100,
+          reason: "Keep the two findings.", outcome: { kind: "combine" },
+        } : null,
+        evidenceStatus: "not_rechecked", sections: [],
+      } };
+    }
     const base = timeline(path.split("/")[2], "submitted");
     return { ...base, events: [{ ...base.events[0], step: "delivery_submitted", certainty: "recorded" }] };
   });
-  await show();
+  await show(account);
   await compareOrders("a", "b");
   await choose("Recommendation decision", "left");
   await enterRationale("Keep the first finding.");
@@ -947,18 +1150,29 @@ it("checks for a lost decision without re-sending and keeps the rationale if a r
   const writes = fx.request.mock.calls.filter(c => c[1] === "POST");
   expect(writes.map(c => c[3])).toEqual([{ otherOrder: "b", leftRevision: 1, rightRevision: 1, binding: basis,
     choice: "combine", reason: "Keep the two findings." }]);
+  expect(reads).toBe(1);
   await click("Check for a saved decision");
-  await vi.waitFor(() => expect(root.textContent).toContain("Choose current revisions to save a new decision."));
-  expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Decision rationale"]')?.value).toBe("Keep the two findings.");
+  expect(reads, "An uncertain decision requires an exact fresh read").toBe(2);
+  expect(fx.freshSummary).toHaveBeenCalledExactlyOnceWith("GET", `/api/v1/portal/${account}${pairPath}`,
+    undefined, { cache: "no-store" });
+  if (outcome === "stale") {
+    await vi.waitFor(() => expect(root.textContent).toContain("Choose current revisions to save a new decision."));
+    expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Decision rationale"]')?.value).toBe("Keep the two findings.");
+  } else {
+    await vi.waitFor(() => expect(root.textContent).toContain("Decision saved"));
+    expect(root.textContent).toContain("Keep the two findings.");
+  }
+  expect(root.querySelector('[aria-label="Record comparison decision"] button')).toBeNull();
   expect(called).toBe(1);
 });
 
 it("previews only the selected provider and drops an older preview response", async () => {
+  const account = "summary-reviewer-fixture";
   const first = row("a"), second = { ...row("b"), to: { id: "research", name: "Research" } };
   let finish!: (data: unknown) => void;
   let wrongPair = false;
   let published = false;
-  let evidenceReads = 0;
+  let evidenceReads = 0, providerReads = 0;
   const previewKey = "a".repeat(64);
   const receipt = { workOrderId: "b", revision: 1, outcome: "preferred", publishedAt: 100 };
   const delayed = new Promise(resolve => { finish = resolve; });
@@ -974,6 +1188,7 @@ it("previews only the selected provider and drops an older preview response", as
     if (path.includes("/summary-preview?")) {
       if (path === "/work-orders/a/recommendation-comparison/summary-preview?otherOrder=b&leftRevision=1&rightRevision=1") return delayed;
       expect(path).toBe("/work-orders/b/recommendation-comparison/summary-preview?otherOrder=a&leftRevision=1&rightRevision=1");
+      providerReads++;
       return { comparisonBinding: wrongPair ? "another-pair" : "fixture-pair", previewKey,
         publication: published ? { state: "published", receipt } : { state: "ready" },
         summaryPreview: { workOrderId: "b", revision: 1, outcome: "preferred", state: "preview_only" } };
@@ -994,7 +1209,7 @@ it("previews only the selected provider and drops an older preview response", as
     return { ...base, events: [{ ...base.events[0], step: "delivery_submitted", certainty: "recorded" }] };
   });
   const preview = () => root.querySelector('[aria-label="Provider summary preview"]')?.textContent;
-  await show();
+  await show(account);
   await compareOrders("a", "b");
   await choose("Provider to preview", "a");
   await click("Preview summary");
@@ -1008,6 +1223,7 @@ it("previews only the selected provider and drops an older preview response", as
     summaryPreview: { workOrderId: "a", revision: 1, outcome: "not_preferred", state: "preview_only" } }));
   expect(preview()).not.toContain("Your report was not preferred.");
   wrongPair = true;
+  clearPortalGetCache(account);
   await choose("Provider to preview", "");
   expect(preview()).toBeUndefined();
   await choose("Provider to preview", "b");
@@ -1016,6 +1232,7 @@ it("previews only the selected provider and drops an older preview response", as
   expect(preview()).not.toContain("Your report was preferred.");
   expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
   wrongPair = false;
+  clearPortalGetCache(account);
   await click("Retry preview");
   await vi.waitFor(() => expect(preview()).toContain("Your report was preferred."));
   await click("Review publication");
@@ -1035,8 +1252,14 @@ it("previews only the selected provider and drops an older preview response", as
   expect(preview()).not.toContain("At least one cited grant is unavailable.");
   expect(published).toBe(false);
   await click("Review publication");
+  const beforeCheck = providerReads;
   await click("Publish summary");
+  expect(preview()).not.toContain("Published to Research");
   await click("Check publication");
+  expect(providerReads, "A lost publication reply needs a new exact read").toBe(beforeCheck + 1);
+  expect(fx.freshSummary).toHaveBeenLastCalledWith("GET",
+    "/api/v1/portal/summary-reviewer-fixture/work-orders/b/recommendation-comparison/summary-preview?otherOrder=a&leftRevision=1&rightRevision=1",
+    undefined, { cache: "no-store" });
   await vi.waitFor(() => expect(preview()).toContain("Published to Research"));
   expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
 });

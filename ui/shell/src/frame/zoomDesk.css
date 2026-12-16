@@ -17,7 +17,7 @@
 }
 .zd-btn:hover { box-shadow: var(--hover-shadow); }
 .zd-btn.primary { background: var(--accent-fill); color: var(--on-accent); }
-.zd-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.zd-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .zd-world { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-1); will-change: transform; }
 .zd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--sp-4); align-content: start; }
@@ -28,9 +28,9 @@
   transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 .zd-card:hover { box-shadow: var(--hover-shadow); }
-.zd-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.zd-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .zd-card[data-on] { outline: 2px solid color-mix(in srgb, var(--zd-c, var(--accent)) 70%, transparent); outline-offset: 0; }
-.zd-card[data-on]:focus-visible { outline-color: var(--accent); outline-offset: 2px; }
+.zd-card[data-on]:focus-visible { outline-color: var(--focus-ring); outline-offset: 2px; }
 .zd-card[data-screen] { background: color-mix(in srgb, var(--raised) 70%, transparent); box-shadow: inset 0 0 0 1px var(--hair3); }
 .zd-card.target { box-shadow: 0 0 0 1px var(--hair3), var(--card-shadow); }
 .zd-card.over { outline: 2px dashed var(--accent); outline-offset: 2px; box-shadow: var(--hover-shadow); transform: scale(1.015); }
@@ -51,7 +51,7 @@
 }
 .zd-pane:active { cursor: grabbing; }
 .zd-pane.focus { outline: 1px solid color-mix(in srgb, var(--zd-c, var(--accent)) 60%, transparent); outline-offset: -1px; }
-.zd-pane:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.zd-pane:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .zd-pane.empty { background: transparent; box-shadow: inset 0 0 0 1px var(--hair); cursor: default; }
 .zd-pane img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; pointer-events: none; }
 .zd-age {

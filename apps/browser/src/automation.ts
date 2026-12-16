@@ -10,6 +10,7 @@
 // Results that carry page content are marked untrusted and scanned for injection (core/injection.ts).
 import { MiniApiError } from "@mini/sdk";
 import { clipText, centerOf, describeNode, indexSnapshot, outlineOf, remapRef, reportsUnsupported, scrollDelta, sensitiveField, textOfNodes, waitSeconds, type Automation, type RefIndex, type SnapNode, type Snapshot } from "./core/automation";
+import { fillFormPlan, FILL_FORM_MAX } from "./core/fillForm";
 import { scanAll, untrustedEnvelope, wrapUntrusted, type InjectionResult } from "./core/injection";
 import { hasTextScript, viewportScript } from "./core/scripts";
 import type { Tab } from "./core/types";
@@ -19,7 +20,7 @@ import { forgetAgentSteps, noteAgentStepEnd, noteAgentStepStart } from "./askDia
 import { takeNotes } from "./agentNotes";
 import { automationOf } from "./engines/registry";
 import { actionDone, forgetOverlay, holdGrab, pointAt } from "./overlay";
-import { assertNotBlocked, callOf, ensureLive, assertNotStopped, assertStillAllowed, mustBeDriving, pickTab, type TabInput } from "./agentGuard";
+import { assertNotBlocked, BlockedByDialog, callOf, ensureLive, assertNotStopped, assertStillAllowed, mustBeDriving, pickTab, type TabInput } from "./agentGuard";
 import { engineOfTab, evalIn, onPageClosed, pages, settled, waitNextLoad, webviewIdOf } from "./pages";
 import { tabs } from "./state";
 import { wv, type InputArgs, type Performed } from "./webview";
@@ -300,6 +301,79 @@ export async function fillAction(input: TabInput & { ref?: string; text?: string
   });
 }
 
+/** What the agent is told when a batch ends early: the fields still to fill need a fresh look at the page first. */
+const STOP_UNSETTLED = "A dialog opened before this field finished, so the rest was not typed. Answer the dialog, take a new snapshot and fill the remaining fields.";
+const STOP_NAVIGATED = "The page moved, so the rest was not typed. Take a new snapshot and fill the remaining fields.";
+const STOP_REMAPPED = "The page changed while filling, so the rest was not typed. Take a new snapshot and fill the remaining fields.";
+const STOP_SLOW = "This took too long, so the rest was not typed. Take a new snapshot and fill the remaining fields.";
+/** A batch ends by itself before the host gives up on the action (60 s in the manifest), so no typing goes on after a timeout. */
+const FILL_FORM_BUDGET_MS = 45_000;
+const originOf = (url: string): string => { try { return new URL(url).origin; } catch { return url; } };
+
+/** Several text fields of one form, one approval. Never presses Enter or a button. Typed text is never put in a result or an error. */
+export async function fillFormAction(input: TabInput & { fields?: unknown }) {
+  const list = input?.fields;
+  // The cheap checks come first: a bad call never asks about the person's own tab.
+  if (!Array.isArray(list) || list.length === 0) throw new MiniApiError("invalid_input", "Give at least one field to fill.");
+  if (list.length > FILL_FORM_MAX) throw new MiniApiError("invalid_input", `A form can have at most ${FILL_FORM_MAX} fields filled at once.`);
+  const t = await prepare(input, "Filling in a form", "snapshot");
+  return step(t, async () => {
+    // The whole batch is checked before anything is typed.
+    const plan = fillFormPlan(list, (ref) => nodeOf(t, ref));
+    if (!plan.ok) throw new MiniApiError(plan.code, plan.message);
+    const total = plan.fields.length;
+    const labels: { role: string; name: string }[] = [];
+    const values: Acted[] = [];
+    let navigated = false;
+    let trusted = true;
+    let remapped: { from: string; to: string } | undefined;
+    let stopped = "";
+    const began = Date.now();
+    const origin = originOf(tabNow(t.tab).url);
+    try {
+      for (const [i, f] of plan.fields.entries()) {
+        if (i > 0) {
+          // What wait_for checks between polls: Stop, a take-over, a closed tab and a caller that has gone.
+          await assertStillAllowed(t.tab.id);
+          if (callOf(input)?.done) throw new MiniApiError("conflict", "The caller stopped filling in the form.");
+          // A dialog or a slow page ends the batch with what was typed so far, as a result and not as an error.
+          try { assertNotBlocked({ id: t.tab.id }); } catch (e) {
+            if (!(e instanceof BlockedByDialog)) throw e;
+            stopped = `A dialog opened after ${labels.length} of ${total} fields were typed, so the rest was not typed. Answer the dialog, take a new snapshot and fill the remaining fields.`;
+            break;
+          }
+          if (Date.now() - began > FILL_FORM_BUDGET_MS) { stopped = STOP_SLOW; break; }
+        }
+        const r = await actOnRef(t, f.ref, "Fill", "Fill", (rf) => {
+          // A page that moved to another site is never typed into, even where the same role and name turn up again.
+          if (originOf(tabNow(t.tab).url) !== origin) throw new MiniApiError("conflict", "The page moved to another site, so nothing more was typed. Take a new snapshot.");
+          // The guard holds for the element about to receive the text, which is another one after a re-found ref.
+          const again = fillFormPlan([{ ref: rf, text: f.text }], (x) => nodeOf(t, x));
+          if (!again.ok) throw new MiniApiError(again.code, again.message);
+          return { action: "fill", ref: rf, text: f.text, clear: true };
+        });
+        values.push(r.value);
+        labels.push({ role: r.node?.role ?? "", name: clipText(r.node?.name ?? "", 120) });
+        navigated = navigated || !!r.value.navigated;
+        trusted = trusted && !!r.value?.trusted;
+        if (r.remapped) remapped = r.remapped;
+        // A re-found ref replaced the cached refs, so the old refs of the later fields no longer belong to the page.
+        if (i < total - 1) stopped = unsettled(r.value) ? STOP_UNSETTLED : r.value.navigated ? STOP_NAVIGATED : r.remapped ? STOP_REMAPPED : "";
+        if (stopped) break;
+      }
+    } catch (e) {
+      // Some fields are typed already: say how many, never which text.
+      if (labels.length > 0 && e instanceof MiniApiError) {
+        const said = e.message.trim();
+        throw new MiniApiError(e.code, `${said}${/[.!?]$/.test(said) ? "" : "."} ${labels.length} of ${total} fields were already filled.`, e.status, e.detail);
+      }
+      throw e;
+    }
+    const filled = values.filter((v) => !unsettled(v)).length;
+    return withNotes(t, { ok: true, filled, total, fields: labels, submitted: false, navigated, trusted, ...(remapped ? { remapped } : {}), ...outcome(...values), ...(stopped ? { stopped } : {}), ...pageIdentity(t) });
+  });
+}
+
 const KEY = /^[\p{L}\p{N}+_ .,;'`\-=[\]\\/]{1,40}$/u;
 export async function pressAction(input: TabInput & { key?: string; ref?: string }) {
   if (typeof input?.key !== "string" || !KEY.test(input.key.trim())) throw new MiniApiError("invalid_input", 'key must be a key name or chord such as "Enter", "Escape", "ArrowDown" or "Control+a".');
@@ -495,6 +569,7 @@ export async function networkAction(input: TabInput & { since?: number; limit?: 
 export const AUTOMATION_ACTIONS: Record<string, (input: any) => Promise<unknown>> = {
   "browser.snapshot.v1": snapshotAction,
   "browser.fill.v1": fillAction,
+  "browser.fill_form.v1": fillFormAction,
   "browser.press.v1": pressAction,
   "browser.select.v1": selectAction,
   "browser.hover.v1": hoverAction,

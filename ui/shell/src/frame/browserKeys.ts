@@ -6,14 +6,20 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
   if (e.isComposing || e.keyCode === 229 || (e.ctrlKey && e.metaKey)) return null;
   // Tab cycling uses Control on every platform, including macOS.
   if (e.key === "Tab" && e.ctrlKey && !e.altKey) return e.shiftKey ? "browser.prevTab" : "browser.nextTab";
+  // Ctrl+PageUp/PageDown is the standard tab chord on Windows and Linux; like Ctrl+Tab it works on every platform.
+  if ((e.key === "PageUp" || e.key === "PageDown") && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) return e.key === "PageUp" ? "browser.prevTab" : "browser.nextTab";
   if (e.key === "F12") return "browser.inspect";
   if (!mod) return null;
   const code = e.code || `Key${e.key.toUpperCase()}`;
   if (code === "KeyI" && ((e.metaKey && (e.altKey || e.shiftKey)) || (e.ctrlKey && e.shiftKey))) return "browser.inspect";
   if (code === "KeyC" && e.shiftKey) return "browser.inspectPick";
+  // Agent storage (⌥⌘K, Ctrl+Alt+K): by the physical key, as Option changes what K types on a Mac. Not where Ctrl+Alt is AltGr, which
+  // types a letter on many keyboards. Checked before the Alt guard below, which keeps every other Alt chord for the page.
+  if (code === "KeyK" && e.altKey && !e.shiftKey && !e.getModifierState?.("AltGraph")) return "browser.agentStorage";
   const k = e.key.toLowerCase();
   // Reader (BRW-07): ⇧⌘R, as in other browsers; ⌥⌘R, its older key, still works where the page does not have the keyboard.
-  if ((k === "r" || code === "KeyR") && (e.shiftKey || e.altKey)) return "browser.reader";
+  // The physical key only on non-Latin layouts (Option types ® on a Mac, which is not a-z), so on Dvorak and Colemak ⇧⌘P (the R key) stays Pin.
+  if ((k === "r" || (!/^[a-z]$/.test(k) && code === "KeyR")) && (e.shiftKey || e.altKey)) return "browser.reader";
   if (e.altKey) return null;
   // Keep ⌘H for Hide and Ctrl+Y for Redo. Use the physical key only on non-Latin layouts.
   if (!e.repeat) {
@@ -21,12 +27,15 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
     const historyKey = e.metaKey ? "y" : "h";
     if (!e.shiftKey && (k === historyKey || (!/^[a-z]$/.test(k) && code === `Key${historyKey.toUpperCase()}`))) return "browser.history";
   }
-  if (e.shiftKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
+  // Mac only: Ctrl+Shift+[ / ] steps workspaces in the shell (Frame.tsx), so it is never a Browser chord.
+  if (e.metaKey && e.shiftKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
     return e.code === "BracketLeft" ? "browser.prevTab" : "browser.nextTab";
   }
   if (k === "t" && e.shiftKey) return "browser.reopenClosedTab";
   if (k === "t") return "browser.newTab";
   if (k === "n" && e.shiftKey) return "browser.newPrivateTab";
+  // Pin or unpin the tab (⇧⌘P). The physical key only on non-Latin layouts, so Dvorak's ⇧⌘L (its P key) stays the Look panel's.
+  if (e.shiftKey && (k === "p" || (!/^[a-z]$/.test(k) && code === "KeyP"))) return "browser.pinTab";
   if (k === "l" && !e.shiftKey) return "browser.focusAddress";
   if (k === "f" && !e.shiftKey) return "browser.find";
   if (k === "r") return "browser.reload";
@@ -38,3 +47,6 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
   if (e.key === "0") return "browser.zoomReset";
   return null;
 }
+
+/** Commands that must be sent once while a key is held: the frame still consumes the repeats. */
+export const browserKeyOnce = (cmd: string): boolean => cmd === "browser.reopenClosedTab" || cmd === "browser.pinTab";

@@ -1,7 +1,7 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree, Grant, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
-import { Button, ErrorNote, Field, Icon, Locked, Pill, Radio, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
+import { Banner, Button, ErrorNote, Field, Icon, Locked, Pill, Radio, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
@@ -38,6 +38,7 @@ import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged,
 import { isJsonDef, jsonError, rangeHint, typedBuildSettings, typedInitialValues } from "./typedFields";
 import { appPartCount, appPartDefs, appPartMarksStatus, appPartSays, type AppPartFilter } from "./appPartFilter";
 import { partMarksSay } from "../settings/partMarks";
+import { MoreOptions } from "../settings/SettingsUi";
 import { libraryFormDefs } from "./labKeys";
 import "../settings/partFilter.css";
 
@@ -270,7 +271,7 @@ export function AppSettings(props: {
   const marked = new Set(markDefs.map((d) => d.key));
   const markWords = marks ? partMarksSay(marks.name, markDefs.map((d) => d.title)) : "";
   const settingsSection = (shown: SettingDef[]) => (
-    <div data-app-section="settings"><Section title="Settings" right={<Button kind="primary" size="sm" disabled={save.busy || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{save.busy ? "Saving..." : "Save"}</Button>}>
+    <div data-app-section="settings"><Section title="Settings" right={<Button kind="primary" size="sm" disabled={save.busy || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{save.busy ? "Saving…" : "Save"}</Button>}>
       {labPremended.value && choiceFix && <ErrorState title="A setting is no longer one of its options" error={choiceFix.message} fix={choiceFix} />}
       {markWords && (
         <div class="app-part-marks" data-part-note="">
@@ -355,7 +356,8 @@ export function AppSettings(props: {
                 : <Select width={230} value={policy.value} onChange={async (v) => { const ok = await updatePolicy.run(() => api.setUpdatePolicy(a.id, v as never)); if (ok !== undefined) { void app.reload(); void refreshUpdates(); } }} options={POLICY_OPTIONS} />} />
           </div>
           <ErrorNote error={updatePolicy.error} />
-          {rich.updateError && <div role="alert" class="muted" style={{ fontSize: textPx(12.5) }}>The last update did not work: {rich.updateError.message}</div>}
+          {/* A past failure that stands until the next update: page content (a note), not news read out on every visit. */}
+          {rich.updateError && <Banner tone="danger" role="note">The last update did not work: {rich.updateError.message}</Banner>}
           <div data-testid="update-history">
             <div class="cap" style={{ margin: "var(--sp-15) 0" }}>Update history</div>
             {history.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No updates yet.</div>
@@ -400,7 +402,8 @@ export function AppSettings(props: {
 
         {formDefs.length > 0 && settingsSection(formDefs)}
 
-        <Section title="Actions it exports" sub="What people, agents and the CLI can call.">
+        {/* Action ids are technical: the list sits behind one press, each action's title first and its id under it. */}
+        <MoreOptions summary="Technical details" name="actions"><Section title="Actions it exports" sub="What people, agents and the CLI can call.">
           {m.actions.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>It exports no actions.</div> : (
             <div>
               {m.actions.map((act, i) => {
@@ -410,8 +413,8 @@ export function AppSettings(props: {
                 return (
                   <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", padding: "11px var(--sp-05)", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div class="mono" style={{ fontSize: textPx(12.5) }}>{act.id}</div>
-                      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{act.title}{act.description ? ` · ${act.description}` : ""}</div>
+                      <div style={{ fontSize: textPx(12.5) }}>{act.title}{act.description ? <span class="muted"> · {act.description}</span> : null}</div>
+                      <div class="mono muted" style={{ fontSize: "var(--fs-sm)" }}>{act.id}</div>
                       {free.length > 0 && <div data-testid="action-agent-free" style={{ fontSize: "var(--fs-sm)", color: "var(--warn-ink)" }}>{andList(free)} {free.length === 1 ? "runs" : "run"} it without asking, from your yes.</div>}
                     </div>
                     <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{sideEffectText(act.sideEffect)}</span>
@@ -421,7 +424,7 @@ export function AppSettings(props: {
               })}
             </div>
           )}
-        </Section>
+        </Section></MoreOptions>
 
         {labTouch.value && <AppAgentTouch appId={a.id} appName={m.name} actions={m.actions} onYeses={setAgentYeses} onOpenLine={props.openLedgerLine} readAgain={agentsRead} />}
 
@@ -435,7 +438,7 @@ export function AppSettings(props: {
           </div>
           <ErrorNote error={toggle.error} />
         </Section></div>
-        {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Declared in its manifest</div><p data-testid="capability-summary" style={{ margin: "0 0 var(--sp-15)", fontSize: textPx(12.5) }}>{capabilitySummary(m.capabilities)}</p><Chips items={m.capabilities.map((c) => c.id)} /></div>}
+        {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: "var(--sp-15)" }}>What it asks to use</div><p data-testid="capability-summary" style={{ margin: "0 0 var(--sp-15)", fontSize: textPx(12.5) }}>{capabilitySummary(m.capabilities)}</p><Chips items={m.capabilities.map((c) => c.id)} /></div>}
         </>}
       </Body>
 
@@ -640,7 +643,7 @@ function UndrawnLedger(props: { appId: string; appName: string; areas: readonly 
   };
   return <>
     <p class="muted">{said}</p>
-    {restorable.length > 0 && <Button size="sm" disabled={busy} onClick={() => { void restore(); }}>{busy ? "Restoring..." : UNDRAWN_RESTORE_BUTTON}</Button>}
+    {restorable.length > 0 && <Button size="sm" disabled={busy} onClick={() => { void restore(); }}>{busy ? "Restoring…" : UNDRAWN_RESTORE_BUTTON}</Button>}
     <Button size="sm" kind={restorable.length ? "ghost" : undefined} onClick={() => props.open({ app: props.appId, areas: [...props.areas], at: Date.now() })}>Open the Trust ledger</Button>
     {stopped && <div class="app-areas-stopped"><ErrorNote error={stopped.text} /></div>}
   </>;

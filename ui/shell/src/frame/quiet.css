@@ -1,0 +1,14 @@
+/* Show it when it applies (docs/dev/SIMPLE_FIRST.md). Kit tokens only. Secondary controls marked data-rest="hover" fade in
+   on hover or focus inside their data-rest-scope region; they stay in the DOM and in the tab order. Without a fine pointer
+   (a touch screen) they always show. No pointer media query here: the kit's data-pointer attribute does that job. */
+[data-rest="hover"] { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+[data-rest-scope]:hover [data-rest="hover"],
+[data-rest-scope]:focus-within [data-rest="hover"],
+[data-rest="hover"]:focus-visible,
+[data-rest="hover"][aria-expanded="true"],
+[data-rest="hover"][aria-pressed="true"],
+:root:not([data-pointer="fine"]) [data-rest="hover"] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { [data-rest="hover"] { transition: none; } }
+.quiet-n { font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); font-variant-numeric: tabular-nums; }
+.quiet-dot { inline-size: 6px; block-size: 6px; border-radius: var(--r-round); background: var(--accent); flex: none; }
+.quiet-dot[data-tone="needs"] { background: var(--badge-red); }

@@ -64,10 +64,6 @@ describe("the picture of a board today", () => {
         },
         {
           "args": [],
-          "op": "save",
-        },
-        {
-          "args": [],
           "op": "beginPath",
         },
         {
@@ -161,14 +157,6 @@ describe("the picture of a board today", () => {
         {
           "args": [],
           "op": "restore",
-        },
-        {
-          "args": [],
-          "op": "restore",
-        },
-        {
-          "args": [],
-          "op": "save",
         },
         {
           "args": [],
@@ -271,14 +259,6 @@ describe("the picture of a board today", () => {
         },
         {
           "args": [],
-          "op": "restore",
-        },
-        {
-          "args": [],
-          "op": "save",
-        },
-        {
-          "args": [],
           "op": "beginPath",
         },
         {
@@ -340,14 +320,6 @@ describe("the picture of a board today", () => {
         {
           "args": [],
           "op": "restore",
-        },
-        {
-          "args": [],
-          "op": "restore",
-        },
-        {
-          "args": [],
-          "op": "save",
         },
         {
           "args": [],
@@ -413,14 +385,6 @@ describe("the picture of a board today", () => {
             186,
           ],
           "op": "fillText",
-        },
-        {
-          "args": [],
-          "op": "restore",
-        },
-        {
-          "args": [],
-          "op": "save",
         },
         {
           "args": [],
@@ -540,14 +504,6 @@ describe("the picture of a board today", () => {
         {
           "args": [],
           "op": "restore",
-        },
-        {
-          "args": [],
-          "op": "restore",
-        },
-        {
-          "args": [],
-          "op": "save",
         },
         {
           "args": [],
@@ -717,14 +673,6 @@ describe("the picture of a board today", () => {
         },
         {
           "args": [],
-          "op": "restore",
-        },
-        {
-          "args": [],
-          "op": "save",
-        },
-        {
-          "args": [],
           "op": "beginPath",
         },
         {
@@ -855,14 +803,6 @@ describe("the picture of a board today", () => {
         {
           "args": [],
           "op": "restore",
-        },
-        {
-          "args": [],
-          "op": "restore",
-        },
-        {
-          "args": [],
-          "op": "save",
         },
         {
           "args": [],
@@ -1015,14 +955,6 @@ describe("the picture of a board today", () => {
         },
         {
           "args": [],
-          "op": "restore",
-        },
-        {
-          "args": [],
-          "op": "save",
-        },
-        {
-          "args": [],
           "op": "beginPath",
         },
         {
@@ -1103,10 +1035,6 @@ describe("the picture of a board today", () => {
         },
         {
           "args": [],
-          "op": "restore",
-        },
-        {
-          "args": [],
           "op": "save",
         },
         {
@@ -1160,12 +1088,6 @@ describe("the picture of a board today", () => {
         {
           "args": [],
           "op": "stroke",
-        },
-        {
-          "args": [
-            [],
-          ],
-          "op": "setLineDash",
         },
         {
           "args": [],
@@ -1259,12 +1181,6 @@ describe("the picture of a board today", () => {
         {
           "args": [],
           "op": "stroke",
-        },
-        {
-          "args": [
-            [],
-          ],
-          "op": "setLineDash",
         },
         {
           "args": [],

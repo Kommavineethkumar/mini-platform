@@ -178,6 +178,10 @@ pub struct Manifest {
     pub org_settings: Option<Value>,
     #[serde(default = "default_roles")]
     pub roles: Vec<String>,
+    /// The app only makes sense on a computer, not in the phone shell (CONTRACT § 2). Only an explicit
+    /// `true` counts; any other value reads as false so a malformed value never refuses an install.
+    #[serde(default, deserialize_with = "lenient_true", skip_serializing_if = "std::ops::Not::not")]
+    pub needs_computer: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_host: Option<String>,
     /// The newest Mini this app works with (inclusive, plain semver); see `min_host`.
@@ -443,6 +447,10 @@ fn default_category() -> String {
 
 fn default_roles() -> Vec<String> {
     vec!["desktop".into()]
+}
+
+fn lenient_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(Option::<Value>::deserialize(d)? == Some(Value::Bool(true)))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -1725,6 +1733,30 @@ mod tests {
         assert_eq!(m.declares("net.fetch").unwrap().constraints["hosts"][0], "a.example.com");
         let back: Manifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
         assert_eq!(back, m);
+    }
+
+    #[test]
+    fn needs_computer_counts_only_an_explicit_true() {
+        let with = |v: Option<Value>| {
+            let mut raw = serde_json::to_value(sample()).unwrap();
+            if let Some(v) = v {
+                raw["needsComputer"] = v;
+            }
+            serde_json::from_value::<Manifest>(raw).unwrap()
+        };
+        let yes = with(Some(serde_json::json!(true)));
+        assert!(yes.needs_computer);
+        assert_eq!(serde_json::to_value(&yes).unwrap()["needsComputer"], true);
+        let back: Manifest = serde_json::from_value(serde_json::to_value(&yes).unwrap()).unwrap();
+        assert!(back.needs_computer);
+        let absent = with(None);
+        assert!(!absent.needs_computer);
+        assert!(serde_json::to_value(&absent).unwrap().get("needsComputer").is_none());
+        for bad in [serde_json::json!("yes"), serde_json::json!(1), serde_json::json!(null), serde_json::json!(false)] {
+            let m = with(Some(bad.clone()));
+            assert!(!m.needs_computer, "{bad}");
+            m.validate().unwrap();
+        }
     }
 
     #[test]

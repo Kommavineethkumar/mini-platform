@@ -4,7 +4,7 @@ import { packetHistoryOf, packetLineageOf } from "./packetHistory";
 import type { BundleStatus } from "./catalogbundle";
 // One place that knows the portal API. Every endpoint the app uses is a function here;
 // every failure is a PortalError with words for people (see host.ts).
-import { botLookOf, parseAddress, type OrgNotification } from "@mini/types";
+import { botLookOf, parseAddress, type ExternalReview, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
 import { normDelivery, type IdpMapping, type IdpPlan, type WebhookDelivery } from "./governance";
 import type { AccessApplied, AccessChange, AccessNotice, AccessPreview, AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayCapacity, GatewayReconcile, GatewayRequest, GatewayRequestLog, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ProjectAccess, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
@@ -79,10 +79,10 @@ function cacheSet(key: string, value: unknown): void {
 }
 
 function fetchAndCache<T>(targetAccount: string, path: string, key: string): Promise<T> {
-  const existing = portalInFlightGets.get(key);
+  // A fresh read must start its own request: an older reply may predate the change the person is checking.
+  const existing = freshReadDepth > 0 ? undefined : portalInFlightGets.get(key);
   if (existing) return existing as Promise<T>;
-  const p: Promise<T> = mini.portal
-    .request<T>(targetAccount, "GET", path, undefined)
+  const p: Promise<T> = Promise.resolve(mini.portal.request<T>(targetAccount, "GET", path, undefined))
     .then((res) => {
       if (portalInFlightGets.get(key) === p) cacheSet(key, res);
       return res as T;
@@ -125,6 +125,8 @@ async function req<T = unknown>(method: string, path: string, body?: unknown, ta
     clearPortalGetCache(targetAccount);
     return res;
   } catch (e) {
+    // A lost reply may still have changed the data, so the next read must ask again.
+    clearPortalGetCache(targetAccount);
     throw toPortalError(e);
   }
 }
@@ -270,8 +272,8 @@ export const deliverySubmission = {
     `${submissionPath(order)}/submit-preview`,draft,account),
   send: (account:string,order:string,reviewBinding:string,draft:DeliveryDraft) => req<DeliverySubmissionReceipt>("POST",
     `${submissionPath(order)}/submit-reviewed`,{reviewBinding,draft},account),
-  receipt: (account:string,order:string,reviewBinding:string) => req<DeliverySubmissionReceipt>("GET",
-    `${submissionPath(order)}/submissions/${enc(reviewBinding)}`,undefined,account),
+  receipt: (account:string,order:string,reviewBinding:string) => withFreshPortalReads(() => req<DeliverySubmissionReceipt>("GET",
+    `${submissionPath(order)}/submissions/${enc(reviewBinding)}`,undefined,account)),
 };
 
 export type FixtureControlAction = "hold" | "release" | "re-review" | "share-result";
@@ -327,7 +329,7 @@ export const fixtureAdmission = {
     return req<FixtureAdmissionReceipt>("POST", fixtureControlBase(order), {reviewBinding,requestId,draft:fixedFixture(pool)}, account);
   },
   receipt(account: string, order: string, requestId: string) {
-    return req<FixtureAdmissionReceipt>("GET", `${fixtureControlBase(order)}/receipts/${enc(requestId)}`, undefined, account);
+    return withFreshPortalReads(() => req<FixtureAdmissionReceipt>("GET", `${fixtureControlBase(order)}/receipts/${enc(requestId)}`, undefined, account));
   },
 };
 export const fixtureDispatchControls = {
@@ -343,8 +345,8 @@ export const fixtureDispatchControls = {
     return req<FixtureControlReview>("GET", `${fixtureControlRoute(order, action)}/preview`, undefined, account);
   },
   replacementGoalChoice(account: string, order: string) {
-    return req<{ preview: FixtureControlReview | null }>(
-      "GET", `${fixtureControlRoute(order, "re-review")}/goal-choice`, undefined, account);
+    return withFreshPortalReads(() => req<{ preview: FixtureControlReview | null }>(
+      "GET", `${fixtureControlRoute(order, "re-review")}/goal-choice`, undefined, account));
   },
   confirm(account: string, order: string, action: FixtureControlAction,
     input: { dispatchId: string; reviewBinding: string; requestId: string; goalReviewId?: string }) {
@@ -354,7 +356,7 @@ export const fixtureDispatchControls = {
   receipt(account: string, order: string, action: FixtureControlAction, requestId: string) {
     const segment = action === "share-result" ? "shared-result/receipts"
       : action === "re-review" ? "re-review/receipts" : "control-receipts";
-    return req<FixtureControlReceipt>("GET", `${fixtureControlBase(order)}/${segment}/${enc(requestId)}`, undefined, account);
+    return withFreshPortalReads(() => req<FixtureControlReceipt>("GET", `${fixtureControlBase(order)}/${segment}/${enc(requestId)}`, undefined, account));
   },
 };
 export type AssignmentNominee = { id: string; name: string };
@@ -405,8 +407,8 @@ export async function sendAssignmentOffer(accountId: string, order: string, lead
 export async function readAssignmentOfferReceipt(accountId: string, order: string, lead: string,
   record: { nomineeId: string; requestId: string }) {
   if (getAccount() !== accountId) throw new Error("The Portal account changed.");
-  const result = await req<{ offer: AssignmentOfferReceipt | null }>("GET",
-    `/work-orders/${enc(order)}/assignment-offers/receipts/${enc(record.requestId)}`, undefined, accountId);
+  const result = await withFreshPortalReads(() => req<{ offer: AssignmentOfferReceipt | null }>("GET",
+    `/work-orders/${enc(order)}/assignment-offers/receipts/${enc(record.requestId)}`, undefined, accountId));
   return result?.offer === null ? null : confirmedAssignmentOffer(result?.offer, order, lead, record.nomineeId);
 }
 
@@ -415,9 +417,10 @@ export type AssignmentOfferDecision = "accept" | "decline" | "withdraw";
 export async function checkAssignmentOffer(accountId: string, offer: AssignmentOfferReceipt, decision?: AssignmentOfferDecision) {
   if (getAccount() !== accountId) throw new Error("The Portal account changed.");
   const path = `/work-orders/${enc(offer.workOrderId)}/assignment-offers/${enc(offer.id)}`;
-  const result = await req<{ offer: AssignmentOfferReceipt }>(decision ? "POST" : "GET",
+  const send = () => req<{ offer: AssignmentOfferReceipt }>(decision ? "POST" : "GET",
     decision === "accept" ? `${path}/accept` : decision ? `${path}/dismiss` : path,
     decision === "accept" ? { confirmed: true } : decision ? { confirmed: true, action: decision } : undefined, accountId);
+  const result = await (decision ? send() : withFreshPortalReads(send));
   const checked = confirmedAssignmentOffer(result?.offer, offer.workOrderId, offer.proposedBy, offer.nomineeId);
   const expected = decision === "accept" ? "accepted" : decision === "decline" ? "declined" : decision === "withdraw" ? "withdrawn" : undefined;
   if (checked.id !== offer.id || (expected && checked.state !== expected)) throw new Error("Portal did not confirm this exact decision.");
@@ -611,10 +614,12 @@ function validRecommendationDecision(decision: RecommendationDecision, binding: 
       || (decision.outcome?.kind === "preferred" && [left.order.id, right.order.id].includes(decision.outcome.workOrderId)));
 }
 
-export async function compareRecommendations(account: string, left: RecommendationRef, right: RecommendationRef) {
+export async function compareRecommendations(account: string, left: RecommendationRef, right: RecommendationRef,
+  { fresh = false }: { fresh?: boolean } = {}) {
   const query = new URLSearchParams({ otherOrder: right.order.id, leftRevision: String(left.revision), rightRevision: String(right.revision) });
-  const result = (await req<{ comparison: RecommendationComparison }>(
-    "GET", `/work-orders/${enc(left.order.id)}/recommendation-comparison?${query}`, undefined, account))?.comparison;
+  const path = `/work-orders/${enc(left.order.id)}/recommendation-comparison?${query}`;
+  type Reply = { comparison: RecommendationComparison };
+  const result = (await (fresh ? readPortalReviewFresh<Reply>(account, path) : req<Reply>("GET", path, undefined, account)))?.comparison;
   const exact = (source: RecommendationSource, ref: RecommendationRef) => source?.workOrderId === ref.order.id
     && source.revision === ref.revision && source.provider?.id === ref.order.to.id && typeof source.provider.name === "string"
     && typeof source.title === "string" && typeof source.isCurrent === "boolean" && Number.isSafeInteger(source.contractVersion);
@@ -660,10 +665,12 @@ function exactSummaryReceipt(receipt: ProviderSummaryReceipt | undefined, target
 export async function previewRecommendationSummary(account: string, target: RecommendationRef, other: RecommendationRef,
   decision: RecommendationDecision): Promise<ProviderSummaryPreview> {
   const query = new URLSearchParams({ otherOrder: other.order.id, leftRevision: String(target.revision), rightRevision: String(other.revision) });
-  const response = await req<{ comparisonBinding?: unknown; previewKey?: unknown;
+  // This also checks a publication whose reply was lost; a cached "ready" preview
+  // must never be treated as proof that the exact outcome was not published.
+  const response = await readPortalReviewFresh<{ comparisonBinding?: unknown; previewKey?: unknown;
     publication?: { state?: unknown; receipt?: ProviderSummaryReceipt }; summaryPreview?: {
     workOrderId?: unknown; revision?: unknown; state?: unknown; outcome?: unknown;
-  } }>("GET", `/work-orders/${enc(target.order.id)}/recommendation-comparison/summary-preview?${query}`, undefined, account);
+  } }>(account, `/work-orders/${enc(target.order.id)}/recommendation-comparison/summary-preview?${query}`);
   const preview = response?.summaryPreview;
   const expected = decision.outcome.kind === "preferred"
     ? decision.outcome.workOrderId === target.order.id ? "preferred" : "not_preferred"
@@ -1306,6 +1313,18 @@ export async function catalog(f: { org: string; workspace?: string; project?: st
   return asList(await req("GET", `/catalog${qs({ org: f.org, workspace: f.workspace, project: f.project, q: f.q })}`), "listings", "catalog").map(normCatalog);
 }
 export const catalogBundle = async (): Promise<BundleStatus> => (await req("GET", "/catalog/bundle")) as BundleStatus;
+export async function checkCatalogBundle(targetAccount: string): Promise<BundleStatus> {
+  const status = await readPortalReviewFresh<BundleStatus>(targetAccount, "/catalog/bundle");
+  const last = status?.lastImport;
+  if (!status?.origins || typeof status.origins !== "object" || Array.isArray(status.origins) ||
+    (status.highestBundleVersion !== null && !Number.isSafeInteger(status.highestBundleVersion)) ||
+    (last !== null && (!last || typeof last.outcome !== "string" || typeof last.reason !== "string" ||
+      !Number.isFinite(last.checkedAt) || !Array.isArray(last.packages) ||
+      !last.packages.every(pkg => typeof pkg?.appId === "string" && typeof pkg.version === "string")))) {
+    throw new Error("Portal did not return a bundle status.");
+  }
+  return status;
+}
 export const pkg = async (id: string) => { const r: any = await req("GET", `/packages/${enc(id)}`); return (r?.package ?? r) as PackageInfo; };
 export async function packageVersions(id: string): Promise<PackageVersion[]> {
   return asList<PackageVersion>(await req("GET", `/packages/${enc(id)}/versions`), "versions");
@@ -1785,7 +1804,10 @@ export async function packetReviews(targetAccount: string, org: string, projectI
   };
 }
 /** Search this project (Prompt 24): its shared task titles, published notes and research packets only. `404` without access. */
-export const projectSearch = async (p: string, q: string): Promise<ProjectSearch> => normSearch(await req("GET", `/projects/${enc(bare(p))}/search${qs({ q: cleanQuery(q) })}`), p);
+export const projectSearch = async (p: string, q: string, signal?: AbortSignal): Promise<ProjectSearch> => {
+  const path = `/projects/${enc(bare(p))}/search${qs({ q: cleanQuery(q) })}`;
+  return normSearch(signal ? await readPortalReviewFresh(account, path, signal) : await req("GET", path), p);
+};
 /** One task through the normal checks (`GET /tasks/{id}`). */
 export const task = async (id: string): Promise<OrgTask> => { const r: any = await req("GET", `/tasks/${enc(id)}`); return normTask(r?.task ?? r); };
 export const deleteSnapshot = (org: string, id: string, targetAccount: string) =>
@@ -2230,7 +2252,7 @@ export const openAssignedPlanNotice = async (
   return outcome ? `The reviewer requested changes to version ${version}.\n\n${text}` : text;
 };
 /** Reads a linked external review again from its provider (Prompt 39). Never changes the task. */
-export const refreshExternalReview = (id:string) => req("POST",`/review-links/${enc(id)}/refresh`,{});
+export const refreshExternalReview = (account: string, id: string) => req<{ link?: ExternalReview }>("POST", `/review-links/${enc(id)}/refresh`, {}, account);
 
 // ---------------------------------------------------------------- shared compute pools (Prompt 53)
 
@@ -2239,7 +2261,7 @@ export const computeJobs = async (account: string, o: string): Promise<ComputeJo
 export const submitComputeJob = async (account: string, o: string, pool: string, body: { kind: string; input: Record<string, unknown> }): Promise<ComputeJob> => normJob((await req<any>("POST", `/orgs/${enc(o)}/compute/pools/${enc(pool)}/jobs`, body, account))?.job);
 const computeSubmissionPath = (o: string, pool: string, id: string) => `/orgs/${enc(o)}/compute/pools/${enc(pool)}/submissions/${enc(id)}`;
 export const checkComputeSubmission = (account: string, o: string, pool: string, id: string) =>
-  req("GET", computeSubmissionPath(o, pool, id), undefined, account);
+  withFreshPortalReads(() => req("GET", computeSubmissionPath(o, pool, id), undefined, account));
 export const putComputeSubmission = (account: string, o: string, pool: string, id: string, body: { kind: string; input: Record<string, unknown> }) =>
   req("PUT", computeSubmissionPath(o, pool, id), body, account);
 export const closeComputeSubmission = (account: string, o: string, pool: string, id: string) =>

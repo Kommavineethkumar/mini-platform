@@ -4,7 +4,7 @@
 // own sign-in (`identityFor`), can pause to explore and rejoin, and shows a page it cannot open as a problem — it never
 // retries with anyone else's credentials. Cookies, page contents, form values, private tabs and keystrokes never leave.
 import { signal } from "@preact/signals";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Dialog, Field, Icon } from "@mini/kit";
 import { inspectTeamRoomRecovery, type TeamRoomRecoveryState } from "@mini/sdk";
 import { followPhase, followTarget, landingProblem, stepFrom, stepTab, walkthroughProblem, type FollowState, type WalkthroughMeta, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
@@ -551,7 +551,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
       }
       setPendingShare(undefined);
       setConfirmedShare(undefined);
-      setPresentationNote("Confirmed shared step " + reviewed.step + ". No saved check remains.");
+      setPresentationNote(`Confirmed shared step ${reviewed.step}. No saved check remains.`);
     } catch {
       if (current()) setPresentationNote("Mini could not confirm the saved check was cleared.");
     } finally {
@@ -1019,6 +1019,7 @@ function PresenterBar({ s }: { s: PresenterSession }) {
   const [guestNotes, setGuestNotes] = useState<Record<string, string>>({});
   const changingGuests = useRef(new Set<string>());
   const [ending, setEnding] = useState(false);
+  const endFeedbackRevision = useRef(0);
   const sharing = useRef(false);
   const remembering = useRef(false);
   const ownBinding = currentWalkthroughBinding(true);
@@ -1070,9 +1071,14 @@ function PresenterBar({ s }: { s: PresenterSession }) {
     const selected = tab; // The tab visible when the presenter confirmed Share, not whatever comes next.
     const page = pages.value[selected.id];
     const context = walkthroughContext();
+    const endRevision = endFeedbackRevision.current;
+    // A newer End outcome owns the status, even if this Share operation already reached the room.
+    const reportShare = (message: string) => {
+      if (isCurrent() && endFeedbackRevision.current === endRevision) setNote(message);
+    };
     try {
       if (!selected.private && page?.loading) {
-        setNote("Wait for this page to finish loading before sharing it.");
+        reportShare("Wait for this page to finish loading before sharing it.");
         return;
       }
       const selection = selected.private ? undefined :
@@ -1084,13 +1090,13 @@ function PresenterBar({ s }: { s: PresenterSession }) {
           || livePage?.wvId !== page?.wvId || livePage?.loadStart !== page?.loadStart
           || livePage?.loadCompletion !== page?.loadCompletion || (!selected.private && livePage?.loading)
           || (selection && !sameAddress(selected.url, selection.url))) {
-        setNote("The page changed. Nothing was shared.");
+        reportShare("The page changed. Nothing was shared.");
         return;
       }
       const highlight = typeof selection?.highlight === "string" ? selection.highlight : undefined;
       const problem = await presenter.share({ url: selected.url, title: selected.title, private: !!selected.private }, highlight || undefined)
         .catch((e: Error) => e.message);
-      if (isCurrent()) setNote(problem ?? `Shared ${hostOf(selected.url) || "this page"}${highlight ? " and the selected text" : ""}.`);
+      reportShare(problem ?? `Shared ${hostOf(selected.url) || "this page"}${highlight ? " and the selected text" : ""}.`);
     } finally { sharing.current = false; }
   }
 
@@ -1123,6 +1129,7 @@ function PresenterBar({ s }: { s: PresenterSession }) {
 
   async function end() {
     if (ending || queuedEnd || !isCurrent()) return;
+    endFeedbackRevision.current++;
     setEnding(true);
     try {
       const result = await presenter.end();
@@ -1189,10 +1196,25 @@ function TeammateBar({ s }: { s: TeammateSession }) {
   const canFollow = state.access === "invited" && !state.ended;
   const exploring = state.mode === "exploring";
   const blocked = state.blocked?.seq === state.step?.seq ? state.blocked : null;
-  const retryBlocked = () => {
+  const modeControl = useRef<HTMLButtonElement>(null);
+  const retryFocus = useRef<{ trigger: HTMLButtonElement; seq: number; follower: Follower }>();
+  useLayoutEffect(() => {
+    const retry = retryFocus.current;
+    if (!retry) return;
+    retryFocus.current = undefined;
+    const active = document.activeElement;
+    if (blocked || !canFollow || exploring || retry.follower !== follower || !following(follower) ||
+        retry.seq !== state.step?.seq || (active !== retry.trigger && active !== document.body)) return;
+    modeControl.current?.focus({ preventScroll: true });
+  }, [blocked, canFollow, exploring, follower, state.step?.seq]);
+  const retryBlocked = (e: MouseEvent) => {
     const current = follower.state();
     if (!blocked || !following(follower) || current.mode !== "following" || current.ended ||
         current.access !== "invited" || current.step?.seq !== blocked.seq || current.blocked !== blocked) return;
+    const trigger = e.currentTarget;
+    if (trigger instanceof HTMLButtonElement && document.activeElement === trigger) {
+      retryFocus.current = { trigger, seq: blocked.seq, follower };
+    }
     follower.rejoin();
   };
   const [saving, setSaving] = useState(false);
@@ -1229,7 +1251,7 @@ function TeammateBar({ s }: { s: TeammateSession }) {
       <div class="prompt-bar">
         <span class="prompt-ic" aria-hidden="true"><Icon name="users" size={15} /></span>
         <span class="prompt-t" role="status">{teammateText(state)}</span>
-        {canFollow && <button type="button" class={exploring ? "btn primary sm" : "btn sm"}
+        {canFollow && <button ref={modeControl} type="button" class={exploring ? "btn primary sm" : "btn sm"}
           onKeyDown={(e) => { if (e.key === "Enter" && e.repeat) e.preventDefault(); }}
           onClick={() => { if (following(follower)) { if (exploring) follower.rejoin(); else follower.explore(); } }}>
           <Icon name={exploring ? "play" : "pause"} size={14} />

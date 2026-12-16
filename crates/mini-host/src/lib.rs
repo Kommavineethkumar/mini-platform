@@ -625,7 +625,10 @@ impl Host {
                     }
                     if s.protection.is_unlocked() && retention::due(&s, mini_contract::now_ms()) {
                         let s2 = s.clone();
-                        let _ = tokio::task::spawn_blocking(move || retention::sweep(&s2, mini_contract::now_ms())).await;
+                        // The other classes still ran; the failed ones are tried at the next daily sweep. Say why in the log.
+                        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || retention::sweep(&s2, mini_contract::now_ms())).await {
+                            tracing::warn!(error = %e.message, "retention sweep failed");
+                        }
                     }
                 }
             });
@@ -1037,7 +1040,9 @@ pub fn spawn_migration(s: S) {
             Err(e) => tracing::warn!(error = %e.message, "sealing existing data stopped; it resumes at the next start"),
         }
         if retention::due(&s, mini_contract::now_ms()) {
-            let _ = retention::sweep(&s, mini_contract::now_ms());
+            if let Err(e) = retention::sweep(&s, mini_contract::now_ms()) {
+                tracing::warn!(error = %e.message, "retention sweep failed; the next daily sweep tries again");
+            }
         }
     });
 }

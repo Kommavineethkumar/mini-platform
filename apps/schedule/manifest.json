@@ -33,11 +33,19 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read due dates from the Board, sessions from Focus and hour plans from Capital to show them on the calendar, and check that Creative is installed before opening a live session"
+      "reason": "Read due dates from the Board, sessions from Focus and hour plans from Capital to show them on the calendar, and check that Creative is installed before opening a live session, and open the links in an event's notes as tabs in Browser when you ask"
     },
     {
       "id": "shell.views",
-      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar"
+      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar, and show Browser before opening an event's links"
+    },
+    {
+      "id": "notify",
+      "reason": "Tell you a few minutes before one of your events starts, at the top of Mini"
+    },
+    {
+      "id": "schedule",
+      "reason": "Check once a minute, only while reminders are on and Mini is open, whether one of your events is about to start"
     }
   ],
   "actions": [
@@ -62,6 +70,87 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "schedule.reminder.tick.v1",
+      "title": "Check for events about to start",
+      "description": "Looks at your own events and shows a note at the top of Mini a few minutes before one starts. Runs once a minute while reminders are on.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "told": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "told"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "schedule.reminder.sync.v1",
+      "title": "Turn event reminders on or off",
+      "description": "Starts or stops the once-a-minute check to match the reminders setting.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "me": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "problem": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "schedule.event.join.v1",
+      "title": "Join meeting",
+      "description": "Joins the meeting that is on now or about to start, or the one event you name: asks Mini to open its live session, or opens its https link in Browser. Needs Schedule to be open.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Optional. One event to join. Leave it out to join the one starting next."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "joined": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "joined"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui"
     }
   ],
   "widgets": [
@@ -133,6 +222,13 @@
       "type": "boolean",
       "title": "Labs: The day as a river",
       "description": "A River view of one day, running down or across (remembered on this device; a narrow pane runs down): events are stones, check-ins (events of ten minutes or less) float on it as buoys, Team board tasks due that day stand on the bank as flags at their due time (or at the end of the day), free time is open water labelled in plain words, overlaps show as a narrowing, a narrow pane and the Up next widget show the next two islands and the water between them, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo. Nobody is invited or told. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "meetingReminders",
+      "type": "boolean",
+      "title": "Remind me before my events",
+      "description": "Shows a note at the top of Mini 5 minutes before an event of yours starts. A private event shows no title. Team events show their title and who is coming. Works while Mini is open; open Schedule once after you turn it on.",
       "default": false
     }
   ],

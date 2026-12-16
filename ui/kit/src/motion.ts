@@ -99,7 +99,10 @@ function init(): void {
       // "Off" travels as `motion: "reduced"` with `off: true`, so an app built before the level existed still reduces.
       if (d.type === "motion" && isPref(d.motion)) applyMotion(d.off === true ? "off" : d.motion);
       // A frame can start parked: `init` carries the shell's `visible` too (the SDK marks the document from it).
-      else if ((d.type === "visibility" || d.type === "init") && typeof d.visible === "boolean") { shellHidden = !d.visible; mark(); }
+      else if (d.type === "init") {
+        if (isPref(d.motion)) applyMotion(d.off === true ? "off" : d.motion);
+        if (typeof d.visible === "boolean") { shellHidden = !d.visible; mark(); }
+      } else if (d.type === "visibility" && typeof d.visible === "boolean") { shellHidden = !d.visible; mark(); }
     });
     if (typeof document.addEventListener === "function") document.addEventListener("visibilitychange", mark);
     mark();

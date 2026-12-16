@@ -77,7 +77,7 @@ function reporterFor(bridge: Bridge): (sel: SelectionReport | null) => void {
   if (!r) {
     let last = "";
     r = (sel) => {
-      if (!sel || !sel.text) {
+      if (!sel?.text) {
         if (last === EMPTY_KEY) return;
         const payload = withPlace(bridge, { text: "" });
         const key = payload.place ? JSON.stringify(payload) : EMPTY_KEY;

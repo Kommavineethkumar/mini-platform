@@ -29,29 +29,29 @@ it("refreshes the bots and the pinned target on focus, on visibility and when th
   const selected = () => field().textContent;
   await act(() => render(<Picker />, root));
   await tick();
-  expect(options()).toEqual(["Default Agent", "Scout"]);
+  expect(options()).toEqual(["Your main agent", "Scout"]);
   expect(selected()).toContain("Scout");
   // A bot made in the Portal while Voice was in the background.
   stepClock();
   rows = [...rows, { id: "release", title: "Release bot" }];
   await act(() => { window.dispatchEvent(new Event("focus")); });
   await tick();
-  expect(options()).toEqual(["Default Agent", "Scout", "Release bot"]);
+  expect(options()).toEqual(["Your main agent", "Scout", "Release bot"]);
   // Renamed in Agent, and pinned from another Voice view.
   stepClock();
   rows = [{ id: "scout", title: "Scout 2" }, { id: "release", title: "Release bot" }];
   pinned = "release";
   await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
   await tick();
-  expect(options()).toEqual(["Default Agent", "Scout 2", "Release bot"]);
+  expect(options()).toEqual(["Your main agent", "Scout 2", "Release bot"]);
   expect(selected()).toContain("Release bot");
   // Deleted elsewhere: the pin falls back to the default Agent.
   stepClock();
   rows = [{ id: "scout", title: "Scout 2" }];
   await act(() => { shown?.(); });
   await tick();
-  expect(options()).toEqual(["Default Agent", "Scout 2"]);
-  expect(selected()).toContain("Default Agent");
+  expect(options()).toEqual(["Your main agent", "Scout 2"]);
+  expect(selected()).toContain("Your main agent");
   await act(() => render(null, root));
   expect(offShown).toBe(1);
   root.remove();
@@ -100,7 +100,7 @@ it("shows the list at once and the pictures after, passing the ones already read
   await act(() => render(<Picker />, root));
   await tick();
   // The picture read is still pending, and the list is already there.
-  expect(options()).toEqual(["Default Agent", "Scout"]);
+  expect(options()).toEqual(["Your main agent", "Scout"]);
   expect(root.querySelector("img.mini-bot-pic")).toBeNull();
   release({ scout: PNG });
   await tick();
@@ -117,7 +117,7 @@ it("shows the list at once and the pictures after, passing the ones already read
   botPictures.mockRejectedValueOnce(new Error("down"));
   await act(() => { window.dispatchEvent(new Event("focus")); });
   await tick();
-  expect(options()).toEqual(["Default Agent", "Scout"]);
+  expect(options()).toEqual(["Your main agent", "Scout"]);
   await act(() => render(null, root));
   root.remove();
 });

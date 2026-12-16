@@ -141,7 +141,7 @@ export function inspectResult(actionId: string, output: unknown): WebCheck {
 }
 
 function withScan(actionId: string, text: string, output: Record<string, unknown>): WebCheck {
-  const source = hostOf(String(output.url ?? "")) || actionId.replace(/\.v\d+$/, "");
+  const source = hostOf(String(output.url ?? output.site ?? "")) || actionId.replace(/\.v\d+$/, "");
   const s = scanText(text);
   return { web: true, envelope: false, source, flagged: s.flagged, reasons: s.reasons, notice: genericNotice(source, s) };
 }

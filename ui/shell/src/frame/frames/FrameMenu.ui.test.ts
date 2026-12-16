@@ -60,24 +60,33 @@ it("is one labelled menu button with the frame's class and glyph", () => {
   expect(b.textContent).toBe("L");
 });
 
-it("lists every entry in order when nothing is omitted", () => {
+it("lists every entry in order when nothing is omitted, the pane rows behind More… at the end", () => {
   open(mount());
+  const rest = [/^Switch workspace/, /^Library/, /^Settings/, /^Arrange and saved layouts/, /^Edit layout/, /^Pop pane out/, /^Open agent panel/, /^Add a widget/];
+  const atRest = items();
+  expect(atRest).toHaveLength(rest.length + 1);
+  for (const [i, re] of rest.entries()) expect(atRest[i]).toMatch(re);
+  expect(atRest[rest.length]).toBe("More…");
+  act(() => item(/^More…/).click());
+  const want = [...rest, /^1 pane/, /^2 panes/, /^3 panes/];
   const got = items();
-  const want = [/^Switch workspace/, /^Library/, /^Settings/, /^1 pane/, /^2 panes/, /^3 panes/, /^Arrange and saved layouts/, /^Edit layout/, /^Pop pane out/, /^Open agent panel/, /^Add a widget/];
   expect(got).toHaveLength(want.length);
-  want.forEach((re, i) => expect(got[i]).toMatch(re));
+  for (const [i, re] of want.entries()) expect(got[i]).toMatch(re);
+  expect(document.activeElement).toBe(item(/^1 pane/));
   expect(document.querySelector('[role="menu"]')?.getAttribute("aria-label")).toBe(FRAME_MENU_LABEL);
 });
 
-it("leaves out what the frame already shows", () => {
+it("leaves out what the frame already shows, and then keeps the pane rows in their place", () => {
   open(mount(["library", "settings"]));
   expect(items().some((t) => /^(Library|Settings)/.test(t))).toBe(false);
   expect(items()[0]).toMatch(/^Switch workspace/);
+  expect(items()[1]).toMatch(/^1 pane/);
+  expect(items()).not.toContain("More…");
 });
 
 it("presses the same actions as the palette", () => {
   const b = mount();
-  open(b); act(() => item(/^2 panes/).click());
+  open(b); act(() => item(/^More…/).click()); act(() => item(/^2 panes/).click());
   expect(s.setMode).toHaveBeenCalledWith(2);
   open(b); act(() => item(/^Library/).click());
   expect(s.openCore).toHaveBeenLastCalledWith("library");

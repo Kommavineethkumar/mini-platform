@@ -371,7 +371,7 @@ describe("publication", () => {
       ...receipt, tasks: receipt.tasks.map(t => ({ ...t, assignee: { id: "someone_else", name: "Not the reviewed assignee" } })),
     } });
     for (let i = 0; i < 2; i++) {
-      await expect(publishDecision(request, "/projects/prj_1", s, d)).rejects.toThrow("exact decision and its follow-ups");
+      await expect(publishDecision(request, "/projects/prj_1", s, d)).rejects.toThrow("The decision and its follow-ups were not confirmed.");
     }
     expect(request).toHaveBeenCalledTimes(2);
   });

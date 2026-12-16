@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -576,6 +576,10 @@
     {
       "id": "portal.api",
       "reason": "Share a PDF you choose for review in a Portal project, and open teammates' review links with their comments (optional: reading PDFs works without it)"
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open Notes when you choose Save PDF to Notes or Kept about this PDF"
     },
     {
       "id": "shell.sidebar",

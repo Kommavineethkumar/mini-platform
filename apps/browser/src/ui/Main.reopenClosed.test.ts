@@ -5,8 +5,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Main } from "./Main";
 import { mini, ready as init } from "../mini";
-import { boot, dispatch, tabs } from "../state";
-import { closeTab, closedCount, reopenClosedTab } from "../tabActions";
+import { boot, dispatch, flushTabs, tabs } from "../state";
+import { closeTab, closedCount, reopenClosedTab, undoCloseTab } from "../tabActions";
 
 import { KV, type TabsState } from "../core/types";
 import { toasts } from "../live";
@@ -45,6 +45,8 @@ it("Cmd+W then Shift+Cmd+T brings the tab back in front with the same id and ope
     await act(async () => { await wait(150); });
     expect(tabs.value.tabs.some((t) => t.id === "t_ui_doc")).toBe(false);
     await act(async () => { root.querySelector<HTMLButtonElement>('button[aria-label="More"]')?.click(); await wait(); });
+    // Reopen closed tab waits behind "More…" in the menu.
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('[aria-label="More"] [role="menuitem"]')].find((b) => b.textContent?.includes("More…"))?.click(); await wait(); });
     const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"], button')].find((b) => b.textContent?.includes("Reopen closed tab"));
     expect(item).toBeTruthy();
     await act(async () => { item?.click(); await wait(150); });
@@ -143,6 +145,40 @@ it("restores the original pin and remembered spot after closing a pinned tab whi
   expect(tabs.value.tabs.find(t => t.id === id)).toMatchObject({ url: away, pinned: true, home: { url: original, spot } });
 });
 
+it("restores the custom tab name separately from the navigated page title", async () => {
+  await init(); await boot({ wipePrivate: false });
+  const id = "t_renamed_close";
+  const url = "https://fixture.example/updated";
+  await dispatch({ type: "open", id, url: "https://fixture.example/original", title: "Original title", now: Date.now() });
+  await dispatch({ type: "rename", id, name: "Team checklist" });
+  await dispatch({ type: "update", id, patch: { url, title: "Updated page title" } });
+  expect(await closeTab(id)).toBe(true);
+  expect(tabs.peek().tabs.find(t => t.id === id)).toBeUndefined();
+  const reopened = await reopenClosedTab();
+  expect(tabs.peek().tabs.find(t => t.id === id)).toMatchObject({ url, title: "Updated page title", name: "Team checklist" });
+  expect(reopened).toMatchObject({ url, title: "Updated page title", name: "Team checklist" });
+});
+
+it.each([["Reopen", "system"], ["Undo", "cef"], ["Reopen", null]] as const)(
+  "%s keeps the saved tab engine preference %s without inventing a default", async (method, engine) => {
+    await init(); await boot({ wipePrivate: false });
+    const id = "t_reopen_engine_preference";
+    const url = "https://fixture.example/isolated";
+    await dispatch({ type: "open", id, url, title: "Fixture page", now: Date.now() });
+    await dispatch({ type: "update", id, patch: { engine } });
+    expect(await closeTab(id)).toBe(true);
+    const ring = await mini.kv.get(KV.closed) as Array<{ tabId?: string; engine?: string }>;
+    const entry = ring.find(row => row.tabId === id);
+    expect(entry).toBeDefined();
+    if (method === "Undo") expect(await undoCloseTab(id)).toBe(id);
+    else expect(await reopenClosedTab()).toMatchObject({ tabId: id });
+    const restored = tabs.peek().tabs.find(t => t.id === id);
+    expect(restored?.url).toBe(url);
+    expect(restored?.engine).toBe(engine ?? undefined);
+    expect(entry?.engine).toBe(engine ?? undefined);
+  },
+);
+
 it.each(["read", "write", "envelope", "partial"] as const)("keeps the last closed tab recoverable after an unconfirmed %s", async (failure) => {
   await init(); await boot({ wipePrivate: false });
   const root = document.createElement("div"); document.body.appendChild(root);
@@ -184,7 +220,7 @@ it.each(["read", "write", "envelope", "partial"] as const)("keeps the last close
   } finally { render(null, root); root.remove(); }
 });
 
-it.each(["reveal and select", "newer focus", "rescheduled row", "stored reschedule", "dismissed menu", "unconfirmed refresh"] as const)("keeps More’s snoozed overflow bounded and exact: %s", async (caseName) => {
+it.each(["reveal and select", "newer focus", "rescheduled row", "stored reschedule", "dismissed menu", "unconfirmed refresh", "unconfirmed wake save", "unconfirmed wake readback"] as const)("keeps More’s snoozed overflow bounded and exact: %s", async (caseName) => {
   await init(); await boot({ wipePrivate: false });
   const root = document.createElement("div");
   document.body.append(root);
@@ -211,6 +247,8 @@ it.each(["reveal and select", "newer focus", "rescheduled row", "stored reschedu
     });
     expect(deadlines()).toEqual(fixture.map(t => t.snoozedUntil));
     await act(() => more().click());
+    // Snoozed tabs wait behind "More…" in the menu.
+    await act(() => need(item("More…")).click());
     expect(menuItems().filter(b => b.textContent?.startsWith("Fixture snoozed "))).toHaveLength(6);
     expect(item("Fixture snoozed 8")).toBeUndefined();
     const reveal = item("Show more snoozed tabs");
@@ -265,10 +303,48 @@ it.each(["reveal and select", "newer focus", "rescheduled row", "stored reschedu
       await vi.waitFor(() => expect(deadlines()[7]).toBeNull());
       expect(deadlines().slice(0, 7)).toEqual(fixture.slice(0, 7).map(t => t.snoozedUntil));
       expect(document.querySelector('[aria-label="More"] [role="alert"]')).toBeNull();
+    } else if (caseName === "unconfirmed wake save" || caseName === "unconfirmed wake readback") {
+      await flushTabs();
+      const get = mini.kv.get.bind(mini.kv), set = mini.kv.set.bind(mini.kv);
+      let writes = 0, savedWake = false;
+      const write = vi.spyOn(mini.kv, "set").mockImplementation(async (key, value, ...args) => {
+        const waking = key === KV.tabs && (value as TabsState).tabs.some(row => row.id === fixture[7].id && row.snoozedUntil === null);
+        if (waking) {
+          writes++;
+          if (caseName === "unconfirmed wake save") throw new Error("Fixture could not save the waking tab");
+        }
+        const result = await set(key, value, ...args);
+        if (waking) savedWake = true;
+        return result;
+      });
+      let failedReadback = 0;
+      const read = vi.spyOn(mini.kv, "get").mockImplementation(async (key, ...args) => {
+        if (key === KV.tabs && savedWake && caseName === "unconfirmed wake readback") {
+          failedReadback++;
+          throw new Error("Fixture could not confirm the saved wake");
+        }
+        return get(key, ...args);
+      });
+      try {
+        await act(() => eighth.click());
+        await vi.waitFor(() => expect(caseName === "unconfirmed wake save" ? writes > 0 : savedWake).toBe(true));
+        const confirmed = await get<TabsState>(KV.tabs);
+        const persisted = confirmed?.tabs.find(row => row.id === fixture[7].id)?.snoozedUntil;
+        expect(persisted).toBe(caseName === "unconfirmed wake save" ? fixture[7].snoozedUntil : null);
+        await vi.waitFor(() => expect(root.textContent).toContain("Browser couldn’t confirm this tab was brought back. Check Snoozed tabs before trying again."));
+        expect(failedReadback).toBe(caseName === "unconfirmed wake readback" ? 1 : 0);
+        expect(writes).toBe(1);
+        expect(confirmed?.tabs.filter(row => fixture.slice(0, 7).some(t => t.id === row.id)))
+          .toHaveLength(7);
+        for (const row of fixture.slice(0, 7)) {
+          expect(confirmed?.tabs.find(saved => saved.id === row.id)?.snoozedUntil).toBe(row.snoozedUntil);
+        }
+      } finally { read.mockRestore(); write.mockRestore(); }
     } else if (caseName === "dismissed menu") {
       await act(() => { more().click(); eighth.click(); });
       expect(deadlines()).toEqual(fixture.map(t => t.snoozedUntil));
       await act(() => more().click());
+      await act(() => need(item("More…")).click());
       expect(item("Fixture snoozed 8")).toBeUndefined();
     } else {
       const next = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true });

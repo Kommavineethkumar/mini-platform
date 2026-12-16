@@ -31,6 +31,7 @@ import { createCollabRoom, mini, type CollabHost, type CollabRoomOptions, type M
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { buildTree, transact, validShape, type BoxShape, type Doc, type DocOp, type Shape } from "../src/model";
+import { boardAction } from "./fixtures/boardMenus";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -262,7 +263,7 @@ describe("presenting", () => {
     await seed();
     await mount();
     expect(zoom()).toBe("100%");
-    await act(async () => { need(button("Present frames as slides"), "present button").click(); });
+    await boardAction("Present frames as slides", el);
     await tick();
     expect(root().hasAttribute("data-presenting")).toBe(true);
     expect(slideSaid()).toBe("Slide 1 of 2: Frame 1");
@@ -299,7 +300,7 @@ describe("presenting", () => {
     const boardCanvas = need(el.querySelector<HTMLCanvasElement>("canvas:not([hidden])"), "board canvas");
     const other = document.body.appendChild(document.createElement("button"));
     try {
-      await act(() => { need(button("Present frames as slides"), "present button").click(); });
+      await boardAction("Present frames as slides", el);
       await tick();
       const view = need(el.querySelector(".canvas-present"), "presentation");
       const exit = need([...view.querySelectorAll("button")].find(b => b.textContent === "Exit"), "exit button");
@@ -327,11 +328,12 @@ describe("presenting", () => {
     const navHost: NavigationHost = {
       ready: true, readOnly: false, selection: [], layout: () => ({ doc, tree: buildTree(doc), bounds: () => undefined }),
       stage: () => null, viewport: () => ({ x: 0, y: 0, zoom: 1 }), setViewport: noop, setSelection: noop, commit, zoom: { min: .1, max: 4 },
+      commitConfirmed: async ops => commit(ops) ? "confirmed" : "not-started", skipStillPending: () => false,
       board: null, place: () => null, linkCopyTarget: () => () => true, boardOnDevice: async () => false, openBoard: noop, settle: noop, frameName: (id) => id === F1 ? "One" : "Two",
       toast: noop, say: noop, tools: [], setTool: noop, travel: noop, canUndo: false, canRedo: false,
       removeSelection: noop, duplicateSelection: noop, reorderSelection: noop, zoomBy: noop, fit: noop, panels: [],
     };
-    const View = () => { const nav = useNavigation(navHost); return <>{nav.toolbar}{nav.overlay}</>; };
+    const View = () => { const nav = useNavigation(navHost); return <><button type="button" disabled={!nav.canPresent} onClick={nav.startPresent}>Present frames as slides</button>{nav.overlay}</>; };
     await act(() => render(<View />, el));
     await act(() => { need(button("Present frames as slides"), "present button").click(); });
     await act(() => { need(button("Slides"), "slides button").click(); });
@@ -356,7 +358,7 @@ describe("presenting", () => {
   it("keeps a skipped frame on the board: for the next show and after a reload, until it is turned back on", async () => {
     await seed();
     await mount();
-    const present = async () => { await act(async () => { need(button("Present frames as slides"), "present button").click(); }); await tick(); };
+    const present = async () => { await boardAction("Present frames as slides", el); await tick(); };
     await present();
     await act(async () => { need(button("Slides"), "slides button").click(); });
     await act(async () => { need(el.querySelector<HTMLInputElement>('input[aria-label="Show Frame 1"]'), "skip toggle").click(); });
@@ -435,6 +437,43 @@ describe("presenting", () => {
       expect(document.activeElement).toBe(outside ? other : slides);
       expect(slides.getAttribute("aria-expanded")).toBe("true");
       expect(pane.querySelector('input[aria-label="Show Two"]')).toBeTruthy();
+      expect(onSkip).not.toHaveBeenCalled();
+    } finally {
+      await act(() => render(null, pane));
+      pane.remove(); other.remove();
+    }
+  });
+
+  it.each([false, true])("keeps presentation keyboard focus usable while a slide change is pending (outside: %s)", async outside => {
+    const pane = document.body.appendChild(document.createElement("div"));
+    const other = document.body.appendChild(document.createElement("button"));
+    const onSkip = vi.fn(), onSlide = vi.fn();
+    const show = (skipPending: ReadonlySet<ShapeId>, skipped = new Set<ShapeId>()) => act(() => {
+      render(<PresentMode order={[F1, F2]} skipped={skipped} skipPending={skipPending}
+        name={id => id === F1 ? "One" : "Two"} onSlide={onSlide} onExit={() => {}} onSkip={onSkip} />, pane);
+    });
+    try {
+      await show(new Set());
+      const slides = need(pane.querySelector<HTMLButtonElement>('button[aria-label="Slides"]'), "Slides");
+      await act(() => slides.click());
+      const row = need(pane.querySelector<HTMLInputElement>('input[aria-label="Show Two"]'), "second slide checkbox");
+      (outside ? other : row).focus();
+      expect(document.activeElement).toBe(outside ? other : row);
+      onSlide.mockClear();
+
+      // The pending state is what the real navigation controller publishes while waiting for the board.
+      await show(new Set([F2]));
+      expect(row.isConnected && row.disabled && row.checked).toBe(true);
+      expect(pane.textContent).toContain("Waiting for Canvas to confirm");
+      expect(slides.getAttribute("aria-expanded")).toBe("true");
+      expect(document.activeElement, "do not leave focus on the now-disabled focused slide").toBe(outside ? other : slides);
+      expect(onSlide).not.toHaveBeenCalled();
+      expect(onSkip).not.toHaveBeenCalled();
+
+      await show(new Set(), new Set([F2]));
+      expect(row.disabled).toBe(false);
+      expect(row.checked).toBe(false);
+      expect(document.activeElement).toBe(outside ? other : slides);
       expect(onSkip).not.toHaveBeenCalled();
     } finally {
       await act(() => render(null, pane));
@@ -523,13 +562,81 @@ describe("a link to another board", () => {
     });
     await arrive(linkParams([C1], COPY));
     expect(probes).toBe(1);
-    return async () => {
+    return async (assertWaiting = true) => {
       await act(async () => { release(); });
       await tick(60);
-      expect(probes, "do not open the copy behind a newer interaction").toBe(1);
+      if (assertWaiting) expect(probes, "do not open the copy behind a newer interaction").toBe(1);
       return () => probes;
     };
   };
+
+  it.each(["typed", "first composition", "unconfirmed"] as const)("waits for a newer inline draft before opening a checked Canvas copy (%s)", async mode => {
+    const finish = await holdCopy();
+    await act(async () => { need(button("Text"), "the Text tool").click(); });
+    await pointer("pointerdown", 300, 300); await pointer("pointerup", 300, 300);
+    await tick();
+    const editor = need(el.querySelector<HTMLTextAreaElement>("textarea.text-edit"), "new inline editor");
+    const text = "  This newer text should stay\n完成した文字  ";
+    if (mode !== "first composition") {
+      await act(() => { editor.value = text; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    } else {
+      await act(() => { editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    }
+    const opens = await finish(false);
+    expect(el.querySelector("textarea.text-edit"), "a delayed link must not retire a newer inline editor").toBe(editor);
+    expect(opens()).toBe(1);
+    expect(el.textContent).toContain("Finish editing to open this Canvas link.");
+    if (mode === "first composition") {
+      await act(() => {
+        editor.value = text;
+        editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "完成した文字" }));
+      });
+    }
+    expect(editor.value).toBe(text);
+    const savedText = async () => {
+      const original = await open();
+      const value = original.entries().filter(row => row.value.kind === "text").map(row => (row.value as { text?: string }).text);
+      original.close();
+      return value;
+    };
+    expect(await savedText()).not.toContain(text);
+    expect(opens()).toBe(1);
+    const set = kv.set.bind(kv);
+    let started = 0, release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(kv, "set").mockImplementation(async (key, value) => {
+      if ((value as { value?: { text?: string } } | undefined)?.value?.text === text) {
+        started++;
+        await held;
+        if (mode === "unconfirmed") throw new Error("Synthetic missing text receipt");
+      }
+      return set(key, value);
+    });
+    try {
+      await act(() => { editor.blur(); }); // The original canvas' normal, explicit edit finish.
+      await vi.waitFor(() => expect(started).toBe(1));
+      expect(el.textContent).toContain("Waiting for Canvas to confirm your text");
+      expect(opens()).toBe(1);
+    } finally { await act(() => release()); }
+    if (mode === "unconfirmed") {
+      const recovery = () => el.querySelector<HTMLTextAreaElement>('[aria-label="Your unsaved shape text"]');
+      await vi.waitFor(() => expect(recovery()?.value).toBe(text));
+      expect(el.textContent).toContain("Review or dismiss the unsaved text");
+      expect(opens()).toBe(1);
+      expect(await savedText()).not.toContain(text);
+      await act(() => { need(button("Dismiss unsaved text"), "dismiss recovery").click(); });
+    }
+    await vi.waitFor(() => expect(opens()).toBe(2));
+    await settled("1 selected");
+    expect(el.querySelector("textarea.text-edit")).toBeNull();
+    expect(el.textContent).not.toContain("Finish editing to open this Canvas link.");
+    await key("a", { ctrlKey: true });
+    expect(canvasLabel()).toContain("1 selected"); // The exact copy has one shape, unlike the source.
+    expect(opens()).toBe(2);
+    expect(started).toBe(1);
+    if (mode !== "unconfirmed") expect(await savedText()).toEqual([text]);
+    else expect(await savedText()).not.toContain(text);
+  });
 
   it("keeps a copied-board link waiting while a later Mermaid draft is open", async () => {
     const finish = await holdCopy();
@@ -677,7 +784,7 @@ describe("a link that arrives in the middle of something", () => {
     await seed();
     await mount();
     await tick(80);
-    await act(async () => { need(button("Board history"), "the history button").click(); });
+    await boardAction("Board history", el);
     await tick();
     expect(el.querySelector(".canvas-history")).not.toBeNull();
     await arrive(linkParams([R], null, HERE));

@@ -313,6 +313,10 @@ describe("brief screen", () => {
     const { host } = await mount(ada);
     const first = must(host.querySelector<HTMLElement>("[data-section]"));
     const remove = button(first, "Delete Goal");
+    // Delete is quiet until the section is pointed at or focused (styles.css), but it is always there and in the Tab order.
+    expect(remove.classList.contains("brief-del")).toBe(true);
+    expect(remove.tabIndex).toBe(0);
+    expect(button(first, "Edit Goal").classList.contains("brief-del")).toBe(false);
     const buttonEnter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
     const composing = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: true });
     await act(() => { remove.focus(); remove.dispatchEvent(buttonEnter); });
@@ -1355,7 +1359,7 @@ it("reloads only kept brief drafts after a private device read fails", async () 
   const { portal, ada, ben } = await team();
   const authored = "Saved private recovery text, not shared";
   const seed = await ada.open();
-  const goal = orderedSections(seed)[0]!;
+  const goal = must(orderedSections(seed)[0]);
   await draftStore(ada.kv, seed.scope.key).put({
     sectionId: goal.id, heading: goal.heading, body: authored, reason: "denied", savedAt: 1, theirs: null,
   });

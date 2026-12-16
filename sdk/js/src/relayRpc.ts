@@ -57,7 +57,7 @@ export class RelayRpc {
   private onWake: (() => void) | null = null;
   private instanceJson: string;
 
-  constructor(private hostUrl: string, private token: string, private instance?: string) {
+  constructor(hostUrl: string, private token: string, instance?: string) {
     this.wsBase = buildRelayWsBase(hostUrl);
     this.state = this.wsBase ? { kind: "idle", retryAt: 0 } : { kind: "disabled" };
     this.instanceJson = instance ? `,"instance":${JSON.stringify(instance)}` : "";

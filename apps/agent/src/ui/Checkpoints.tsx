@@ -44,11 +44,6 @@ export function rewoundLine(r: Extract<RewindOutcome, { ok: true }>): string {
   return parts.join(" ");
 }
 
-/** The header's control: shows and hides the picker. */
-export function CheckpointsControl({ open, onToggle, color }: { open: boolean; onToggle: () => void; color?: string | undefined }) {
-  return <IconButton icon="flag" label={open ? "Hide checkpoints" : "Checkpoints: rewind to a turn, or add a checkpoint"} active={open} pressed={open} color={color} onClick={onToggle} />;
-}
-
 type Target = { itemId: string; kept: number; label?: string; key: string };
 
 export interface CheckpointPickerProps {
@@ -87,6 +82,7 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
     return () => { active.current = undefined; };
   }, [scope]);
   const busy = otherBusy || forgetting === scope;
+  const adding = busy && addFlight.current;
   const input = useRef<HTMLInputElement>(null);
   const pickerRoot = useRef<HTMLElement>(null);
   const namingForm = useRef<HTMLFormElement>(null);
@@ -125,10 +121,9 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
     const r = await c.addCheckpoint(input.current?.value ?? name).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
     addFlight.current = false;
     setBusy(false);
-    if (!namingOpen.current || c.state.conv?.id !== conv.id) return;
+    if (!namingOpen.current || active.current !== scope || c.state.conv?.id !== conv.id) return;
     if (r.ok) {
-      setNaming(false);
-      setName("");
+      dismissNaming(true);
       setNote(`Checkpoint “${r.mark.label}” ${r.renamed ? "renamed" : "added"}. It shows in the list below.`);
     } else setNote(r.error);
   };
@@ -208,10 +203,10 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
       {naming && (
         <form ref={namingForm} class="ag-cp-name" aria-label="Add a checkpoint" onSubmit={(e) => { e.preventDefault(); void add(); }}>
           <input ref={input} class="inp" type="text" aria-label="Checkpoint name" maxLength={MARK_LABEL_MAX} placeholder={defaultMarkLabel(conv)}
-            value={name} disabled={busy} onInput={(e) => setName(e.currentTarget.value)}
-            onCompositionStart={() => { if (namingOpen.current) composingName.current = true; }}
-            onCompositionEnd={(e) => { if (namingOpen.current) { setName(e.currentTarget.value); composingName.current = false; } }} />
-          <Button size="sm" kind="primary" type="submit" disabled={busy || locked}>{busy ? "Adding…" : "Add"}</Button>
+            value={name} disabled={busy && !adding} readOnly={adding} onInput={(e) => { if (!addFlight.current) setName(e.currentTarget.value); }}
+            onCompositionStart={() => { if (namingOpen.current && !addFlight.current) composingName.current = true; }}
+            onCompositionEnd={(e) => { if (namingOpen.current && !addFlight.current) { setName(e.currentTarget.value); composingName.current = false; } }} />
+          <Button size="sm" kind="primary" type="submit" disabled={(busy && !adding) || locked} busy={adding}>{adding ? "Adding…" : "Add"}</Button>
           <Button size="sm" kind="ghost" disabled={busy} onClick={() => dismissNaming(true)}>Cancel</Button>
         </form>
       )}

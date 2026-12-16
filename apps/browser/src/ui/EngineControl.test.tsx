@@ -1,7 +1,7 @@
 import { signal } from "@preact/signals";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EngineInfo } from "../engines/model";
 
 const workspace = { workspace: "work-one" };
@@ -43,11 +43,68 @@ beforeEach(() => {
   vi.mocked(switches.dismissEngineProgress).mockClear();
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
+const rows = () => [...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+const rowNamed = (name: string) => {
+  const row = rows().find(b => b.textContent?.trim() === name);
+  if (!row) throw new Error(`Missing row ${name}`);
+  return row;
+};
+
+describe("the engine popup at rest", () => {
+  const alternate = { ...engine, id: "alternate", label: "Fixture engine", builtIn: false, family: "chromium" };
+  beforeEach(() => { offered.value = [engine, alternate]; });
+
+  it("shows only the switch rows and More…, with a check on the current engine", async () => {
+    await act(() => render(h(EngineItems, { tab, onDone: () => {} }), root));
+    expect(rows().map(b => b.textContent?.trim())).toEqual(["Switch to Built-in", "Switch to Chromium", "More…"]);
+    expect(rowNamed("Switch to Built-in").getAttribute("aria-current")).toBe("true");
+    expect(rowNamed("Switch to Built-in").disabled).toBe(false);
+  });
+
+  it("reveals the site rule and new-tab default families behind More…, and moves focus to the first of them", async () => {
+    await act(() => render(h(EngineItems, { tab, onDone: () => {} }), root));
+    await act(() => rowNamed("More…").click());
+    const names = rows().map(b => b.textContent?.trim());
+    expect(names).toContain("Always open old.example in Chromium");
+    expect(names).toContain("Use Chromium for all new tabs");
+    expect(names).not.toContain("More…");
+    expect(document.activeElement).toBe(rowNamed("Always open old.example in Built-in"));
+    expect(rowNamed("Use Built-in for all new tabs").getAttribute("aria-current")).toBe("true");
+  });
+
+  it("starts with the families revealed when the site already has a rule", async () => {
+    siteRules.value = { "old.example": "system" };
+    await act(() => render(h(EngineItems, { tab, onDone: () => {} }), root));
+    const names = rows().map(b => b.textContent?.trim());
+    expect(names).not.toContain("More…");
+    expect(names).toContain("Stop opening old.example in Built-in");
+    expect(names).toContain("Use Chromium for all new tabs");
+  });
+
+  it("keeps each revealed row calling the same action", async () => {
+    saveRule.mockResolvedValue();
+    const done = vi.fn();
+    const registry = await import("../engines/registry");
+    vi.mocked(registry.engineAction).mockReset().mockResolvedValue(undefined as never);
+    await act(() => render(h(EngineItems, { tab, onDone: done }), root));
+    await act(() => rowNamed("More…").click());
+    await act(() => rowNamed("Always open old.example in Chromium").click());
+    expect(saveRule).toHaveBeenCalledExactlyOnceWith("old.example", "alternate");
+    await act(() => render(null, root));
+    await act(() => render(h(EngineItems, { tab, onDone: done }), root));
+    await act(() => rowNamed("More…").click());
+    await act(() => rowNamed("Use Chromium for all new tabs").click());
+    expect(registry.engineAction).toHaveBeenCalledExactlyOnceWith({ action: "switch", engineId: "alternate", copyCookies: true });
+    await act(() => rowNamed("Use Built-in for all new tabs").click());
+    expect(registry.engineAction).toHaveBeenCalledTimes(1);
+  });
+});
 
 it.each(["new page", "new workspace", "agent takes control", "same page"])("reopens only the exact tab reviewed when the rule save completes (%s)", async change => {
   let saved!: () => void;
   saveRule.mockImplementationOnce(() => new Promise(resolve => { saved = resolve; }));
   await act(() => render(h(EngineItems, { tab, onDone: () => {} }), root));
+  await act(() => rowNamed("More…").click());
   const button = [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.includes("Always open old.example"))!;
   await act(() => button.click());
   expect(saveRule).toHaveBeenCalledExactlyOnceWith("old.example", "system");
@@ -79,8 +136,8 @@ it("does not clear a site rule from a tab the agent is driving", async () => {
   tabs.value = { tabs: [held] };
   const done = vi.fn();
   await act(() => render(h(EngineItems, { tab: held, onDone: done }), root));
-  const clear = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Clear site rule");
-  if (!clear) throw new Error("Missing Clear site rule");
+  const clear = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Stop opening old.example in Built-in");
+  if (!clear) throw new Error("Missing Stop opening row (was Clear site rule)");
   await act(() => clear.click());
   expect(clear.disabled).toBe(true);
   expect(saveRule).not.toHaveBeenCalled();
@@ -139,7 +196,7 @@ it.each(["preparing", "warming", "switching"] as const)("does not expose a stale
   switches.pendingSwitches.value = { a: { source, token: 1, engineId: "system", phase } };
   await act(() => render(h(EngineProgress, { tabId: "a" }), root));
   expect(root.querySelector("progress")).toBeNull();
-  expect(root.querySelector('[role="status"]')?.textContent).toBe("Built-in · " + phase);
+  expect(root.querySelector('[role="status"]')?.textContent).toBe(`Built-in · ${phase}`);
   expect(root.textContent).toContain("Your page will switch when ready");
 });
 
@@ -149,7 +206,7 @@ it.each(["preparing", "warming", "switching"] as const)(
     switches.pendingSwitches.value = { a: { source, token: 1, engineId: "system", phase } };
     await act(() => render(h(EngineProgress, { tabId: "a" }), root));
     const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent === name);
-    expect(root.querySelector('[role="status"]')?.textContent).toBe("Built-in · " + phase);
+    expect(root.querySelector('[role="status"]')?.textContent).toBe(`Built-in · ${phase}`);
     expect(button("Retry")).toBeUndefined();
     expect(button("Cancel")?.disabled).toBe(phase === "switching");
     if (phase !== "switching") {
@@ -179,6 +236,19 @@ it("retries the same engine while its current request still has an error", async
   expect(switches.requestEngine).toHaveBeenCalledExactlyOnceWith("a", "old");
 });
 
+
+it("keeps a dismissed failure available for manual Retry only in Engine options", async () => {
+  switches.pendingSwitches.value = { a: { source, token: 1, engineId: "old", phase: "error", error: "Fixture switch failed", dismissed: true } };
+  await act(() => render(h("div", {}, h(EngineProgress, { tabId: "a" }), h(EngineProgress, { tabId: "a", inline: true })), root));
+  expect(root.querySelector(".engine-progress.banner")).toBeNull();
+  const options = root.querySelector(".engine-progress.inline");
+  expect(options?.querySelector('[role="status"]')?.textContent).toBe("Fixture switch failed");
+  const retry = options?.querySelector("button");
+  expect(retry?.textContent).toBe("Retry");
+  expect(switches.requestEngine).not.toHaveBeenCalled();
+  await act(() => retry?.click());
+  expect(switches.requestEngine).toHaveBeenCalledExactlyOnceWith("a", "old");
+});
 
 it("does not retry after the engine recovers and the same request starts switching", async () => {
   switches.pendingSwitches.value = { a: { source, token: 1, engineId: "system", phase: "download" } };

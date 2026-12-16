@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { setAccount } from "./portal";
 import { ReviewSheet, TemplateEditor } from "./sections/Catalog";
 import type { Listing } from "./types";
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
 const { world, request, directCheck } = vi.hoisted(() => ({
   world: { account: "acct_a", org: "org_a", actor: "u_a", admin: true },
@@ -17,7 +18,7 @@ vi.mock("./host", async (original) => ({
     directCheck(method, route, body, init);
     const path = /^\/api\/v1\/portal\/([^/]+)(\/orgs\/[^/]+\/listings\?status=approved)$/.exec(route);
     if (!path || method !== "GET" || body !== undefined || init?.cache !== "no-store") throw new Error("Unexpected listing check");
-    return request(decodeURIComponent(path[1]!), method, path[2]!, body);
+    return request(decodeURIComponent(must(path[1], "account")), method, must(path[2], "route"), body);
   } },
 }));
 vi.mock("./session", () => ({
@@ -41,7 +42,7 @@ const listing = (other: Partial<Listing> = {}): Listing => ({
 });
 const template = (name: string, version: string | undefined, required: unknown = true,
   scopeId = "org_a", orgId = "org_a") => ({
-  id: "tpl_" + name.replaceAll(" ", "_"), name, orgId, scopeId, scopeKind: scopeId === orgId ? "org" : "workspace",
+  id: `tpl_${name.replaceAll(" ", "_")}`, name, orgId, scopeId, scopeKind: scopeId === orgId ? "org" : "workspace",
   items: [{ packageId, version, required }],
 });
 const paint = async (l: Listing = listing()) => {
@@ -51,7 +52,7 @@ const paint = async (l: Listing = listing()) => {
 const findButton = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
 const button = (label: string) => {
   const el = findButton(label);
-  if (!el) throw new Error("Missing button: " + label);
+  if (!el) throw new Error(`Missing button: ${label}`);
   return el;
 };
 const click = (label: string) => act(async () => {
@@ -91,7 +92,7 @@ it("shows only exact saved requirements and never holds or changes Block", async
     template("No fixed version", undefined),
     { ...template("Different app", "1.0.0"), items: [{ packageId: "com.fixture.other", version: "1.0.0", required: true }] },
   ] }); await response.promise; });
-  expect([...saved()!.querySelectorAll("li")].map(row => row.textContent)).toEqual([
+  expect([...must(saved(), "saved list").querySelectorAll("li")].map(row => row.textContent)).toEqual([
     expect.stringContaining("Org exact"),
     expect.stringMatching(/Design exact.*product-design/),
     expect.stringMatching(/Studio exact.*studio-design/),
@@ -180,7 +181,7 @@ it("drops an old response across account and organization A–B–A, even for th
 it("retires the check at Close before another click can read", async () => {
   await paint();
   const check = button("Check required templates");
-  await act(() => { root.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click(); check.click(); });
+  await act(() => { must(root.querySelector<HTMLButtonElement>('[aria-label="Close"]'), "Close button").click(); check.click(); });
   expect(close).toHaveBeenCalledOnce();
   expect(request).not.toHaveBeenCalled();
 });
@@ -248,7 +249,7 @@ it("matches each saved pin to just its own direct listing and retires a held pri
     expect(evidence()?.textContent).toContain("This is not an install check");
     await click("Check again");
     expect(evidence()?.textContent).toContain("Checking workspace listing evidence");
-    await show({ ...initial, updatedAt: 3, items: [{ ...items[0]!, version: "1.1.0" }, ...items.slice(1)] });
+    await show({ ...initial, updatedAt: 3, items: [{ ...must(items[0], "first item"), version: "1.1.0" }, ...items.slice(1)] });
     await vi.waitFor(() => expect(findButton("Check workspace listing versions")).toBeDefined());
     await act(async () => { held.release({ listings }); await held.promise; });
     expect(textByApp()).toEqual([]);

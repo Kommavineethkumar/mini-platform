@@ -217,16 +217,16 @@ describe("Welcome and the opening steps", () => {
     expect(m.install).not.toHaveBeenCalled();
   });
 
-  it("does not put apps back if an old checkbox runs after Skip", async () => {
+  it("does not put apps back if an old checkbox runs after Continue without apps", async () => {
     const m = mockHost();
     localStorage.setItem(PROGRESS_KEY,JSON.stringify({ v:1,start:"me",step:"apps" }));
     await act(() => render(h(OnboardingPage,{ toast:vi.fn(),navigate:vi.fn(),openApp:vi.fn(),params:{} } as never),root));
     await settle();
     const notes = need<HTMLButtonElement>('[data-app="dev.mini.notes"]');
-    const skip = needButton("Skip");
+    const skip = needButton("Continue without apps");
     await act(() => { skip.click(); notes.click(); });
     const progress = localStorage.getItem(PROGRESS_KEY);
-    if (progress == null) throw new Error("Missing onboarding progress after Skip");
+    if (progress == null) throw new Error("Missing onboarding progress after Continue without apps");
     expect(JSON.parse(progress).apps).toEqual([]);
     expect(m.install).not.toHaveBeenCalled();
   });

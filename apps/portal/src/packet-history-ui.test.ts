@@ -52,7 +52,7 @@ beforeEach(() => {
   setAccount("reader-account"); fx.store.clear();
   fx.fresh.mockReset().mockImplementation(async (method: string, path: string, body?: unknown) => {
     const [, , , , account, ...route] = path.split("/");
-    return fx.request(decodeURIComponent(account), method, "/" + route.join("/"), body);
+    return fx.request(decodeURIComponent(account), method, `/${route.join("/")}`, body);
   });
   fx.request.mockReset().mockImplementation(async (_account: string, method: string, path: string) => {
     if (method !== "GET") throw new Error("History must never write.");
@@ -83,6 +83,11 @@ function Viewer({ initial }: { initial: string }) {
 }
 const waitText = (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
 const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+// The snapshot filters: "Kind" is always in view, "Where" sits in the "More options" fold (still mounted).
+const whereSelect = () => {
+  const label = [...root.querySelectorAll("label")].find((l) => l.textContent === "Where");
+  return label ? root.querySelector<HTMLSelectElement>(`select[id="${label.getAttribute("for")}"]`) : null;
+};
 async function click(label: string) {
   const btn = button(label);
   expect(btn, label).toBeDefined();
@@ -126,6 +131,46 @@ it("does not publish an organization skill from its canceled editor", async () =
   });
   expect(posts()).toHaveLength(1);
   expect(posts()[0]?.[3]).toMatchObject({ name: "fixture-skill", body: "Use only the approved changelog." });
+});
+
+it("publishes only finished team skill instructions, including before the final input event", async () => {
+  fx.role = "admin";
+  fx.navParams = { tab: "skills" };
+  fx.request.mockImplementation(async (_account, method, path, body) => {
+    if (method === "GET") return { skills: [] };
+    expect([method, path]).toEqual(["POST", "/orgs/org/skills"]);
+    return { skill: { ...body, version: 1, publishedAt: 1 } };
+  });
+  await act(() => render(h(Shared, null), root));
+  await vi.waitFor(() => expect(button("New skill")?.disabled).toBe(false));
+  await click("New skill");
+  const editor = need(root.querySelector('[role="dialog"][aria-label="New team skill"]'), "skill editor");
+  const name = need(editor.querySelector("input"), "skill name");
+  const body = need(editor.querySelector("textarea"), "skill instructions");
+  const publish = need([...editor.querySelectorAll("button")].find(b => b.textContent?.trim() === "Publish v1"), "Publish");
+  await act(() => {
+    name.value = "fixture-meeting-notes";
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+    body.value = "Original fixture text.";
+    body.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const posts = () => fx.request.mock.calls.filter(([, method]) => method === "POST");
+  await act(() => {
+    body.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    body.value = "ka";
+    body.dispatchEvent(new Event("input", { bubbles: true }));
+    publish.click();
+  });
+  expect(posts(), "Do not publish team skill text while it is being composed").toEqual([]);
+  const complete = "会議の要点をまとめる。";
+  await act(() => {
+    body.value = complete;
+    body.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    expect(posts()).toEqual([]);
+    publish.click(); publish.click();
+  });
+  expect(posts()).toHaveLength(1);
+  expect(posts()[0]?.[3]).toMatchObject({ name: "fixture-meeting-notes", body: complete });
 });
 
 it("records an access removal only with the finished reason and never after Cancel", async () => {
@@ -911,6 +956,16 @@ it.skipIf(!process.env.MINI_P154_READ_FIXTURE)("opens one verified correction fo
   } finally { release(); }
 }, 15000);
 
+it("keeps the Where and Only mine snapshot filters reachable inside More options", async () => {
+  fx.request.mockImplementation(async () => ({ snapshots: [] }));
+  await act(async () => { render(h(Shared, {}), root); });
+  const fold = need(root.querySelector("#fold-shared-snapshot-filters"), "More options fold");
+  expect(fold.textContent).toContain("More options");
+  expect(fold.textContent).toContain("Only mine");
+  expect(fold.contains(whereSelect())).toBe(true);
+  expect([...root.querySelectorAll("label")].some(l => l.textContent === "Kind")).toBe(true);
+});
+
 it("keeps older snapshots and pending pages out of a different filter", async () => {
   const row = (title: string, n: number) => ({
     id: `snap_${n}`, title, kind: "report", createdAt: 1_760_000_000_000 - n, createdBy: { id: "author", name: "Author" },
@@ -926,9 +981,9 @@ it("keeps older snapshots and pending pages out of a different filter", async ()
   });
   await act(async () => { render(h(Shared, {}), root); });
   await waitText("Alpha snapshot 0");
-  const more = button("Show older snapshots")!;
+  const more = need(button("Show older snapshots"), "older snapshots button");
   await act(async () => { more.click(); more.click(); });
-  const select = root.querySelector("select")!;
+  const select = whereSelect()!;
   await act(async () => {
     select.value = "ws:beta";
     select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -1137,7 +1192,7 @@ it("does not reopen a dismissed snapshot launch when a list filter changes", asy
   const close = need(root.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]'), "snapshot close");
   await act(async () => { close.click(); });
   expect(root.textContent).not.toContain("Exact excerpt number 2");
-  const location = need(root.querySelector<HTMLSelectElement>("select"), "Location filter");
+  const location = need(whereSelect(), "Location filter");
   await act(async () => {
     location.value = "ws:alpha";
     location.dispatchEvent(new Event("change", { bubbles: true }));
@@ -1233,9 +1288,15 @@ it("starts one deliberately submitted access review and none from a canceled sta
   clearPortalGetCache(fx.account);
 });
 
-it("does not call a research source unreviewed when the teammate review list fails", async () => {
+it.each([false, true])("keeps one exact retry for an unreadable teammate review list (closed: %s)", async closed => {
   const reviewList = "/orgs/org/snapshots?kind=note&project=project&limit=50";
   let reads = 0;
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  function ReviewFixture() {
+    const [open, setOpen] = useState(true);
+    return open ? h(SnapshotSheet, { id: "snap_1", onOpen: vi.fn(), onClose: () => setOpen(false), onDelete: async () => false }) : null;
+  }
   fx.request.mockImplementation(async (_account, method, path) => {
     expect(method).toBe("GET");
     if (path === "/snapshots/snap_1") {
@@ -1247,6 +1308,7 @@ it("does not call a research source unreviewed when the teammate review list fai
     if (path === history) return { packetId: packet, revisions: [item(1, true)], nextBefore: null };
     if (path === reviewList) {
       if (++reads === 1) throw new Error("Temporary reviewer directory outage");
+      await held;
       return { snapshots: [{ id: "teammate", title: "Review", kind: "note", orgId: "org", projectId: "project", createdBy: { id: "colleague", name: "Teammate" }, createdAt: 2 }] };
     }
     if (path === "/snapshots/teammate") return { snapshot: { id: "teammate", kind: "note", orgId: "org", projectId: "project", createdBy: { id: "colleague", name: "Teammate" } }, content: {
@@ -1254,12 +1316,28 @@ it("does not call a research source unreviewed when the teammate review list fai
     } };
     throw new Error("Unknown fixture route");
   });
-  await act(() => render(h(Viewer, { initial: "snap_1" }), root));
+  await act(() => render(h(ReviewFixture, null), root));
   await waitText("Could not load teammate reviews");
   expect(root.textContent).toContain("Exact excerpt number 1");
   expect(root.textContent).not.toContain("Not reviewed");
-  await click("Retry teammate reviews");
+  const retry = need(button("Retry teammate reviews"), "retry reviews");
+  try {
+    if (closed) {
+      await act(() => {
+        need(root.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]'), "close packet").click();
+        retry.click();
+      });
+      expect(reads, "Only the open packet may retry its teammate reviews").toBe(1);
+      expect(root.textContent).not.toContain("Exact excerpt number 1");
+      return;
+    }
+    await act(() => { retry.click(); retry.click(); });
+    expect(reads, "Only the open packet may retry its teammate reviews once").toBe(2);
+    expect(root.textContent).toContain("Checking teammate reviews");
+  } finally { finish(); }
   await waitText("Checked the exact quote.");
+  await act(() => retry.click());
+  expect(fx.request.mock.calls.filter(([, method, path]) => method === "GET" && path === "/snapshots/teammate")).toHaveLength(1);
   expect(root.textContent).not.toContain("Verified");
   expect(root.textContent).toContain("Teammate verified");
   expect(root.textContent).toContain("Review history may be incomplete");

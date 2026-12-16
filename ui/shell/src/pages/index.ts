@@ -33,8 +33,15 @@ function lazyPage<T extends ComponentType<any>>(load: () => Promise<T>): Compone
   };
 }
 
+/**
+ * What a person calls Relay (docs/dev/SIMPLE_FIRST.md, retired words: "Relay, Mini Relay (in menus)"), the same words as its
+ * Settings section. The page title, the top-bar chip's menu and the Controls item all read this one string; the `relay` route,
+ * section id, test ids and search keywords keep the old name.
+ */
+export const REMOTE_LABEL = "Use Mini remotely";
+
 export const PAGES: Record<string, PageEntry> = {
-  relay: { title: "Mini Relay", icon: "link", component: lazyPage(() => import("./relay").then((m) => m.RelayPage)), keywords: ["cloudflare", "tunnel", "remote", "dns", "pair", "1.1.1.1"] },
+  relay: { title: REMOTE_LABEL, icon: "link", component: lazyPage(() => import("./relay").then((m) => m.RelayPage)), keywords: ["cloudflare", "tunnel", "remote", "dns", "pair", "1.1.1.1", "relay", "mini relay", "remote access"] },
   library: { title: "Library", icon: "grid", component: lazyPage(() => import("./library").then((m) => m.LibraryPage)), keywords: ["apps", "install", "catalog", "updates", "publish", "extensions"] },
   requests: { title: "Requests", icon: "bell", component: lazyPage(() => import("./requests").then((m) => m.RequestsPage)), keywords: ["approvals", "permissions", "agent asks", "inbox"] },
   activity: { title: "Activity", icon: "history", component: lazyPage(() => import("./activity").then((m) => m.ActivityPage)), keywords: ["log", "audit", "history", "export"] },

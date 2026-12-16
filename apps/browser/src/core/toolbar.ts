@@ -31,6 +31,8 @@ export interface ToolbarInput {
   agentHeld: boolean;
   agentDriving: boolean;
   web: boolean;
+  /** The tab is on a site agents can keep notes for (a web page, not a private tab): the one question the Agent storage entry asks, answered by `agentSiteOf` so every menu agrees. Left out means no site to show, so no entry. */
+  agentStorage?: boolean;
   /** `pages[tab].canBack` and `canForward`: false = known not to be possible, undefined = unknown (allowed). */
   canBack?: boolean;
   canForward?: boolean;
@@ -57,6 +59,10 @@ export interface ToolbarInput {
   canSnooze: boolean;
   snoozed: { id: string; title: string; until: string }[];
   hasPrivateTabs: boolean;
+  /** Two or more unpinned tabs would close (tabActions.ts `canCloseUnpinned`): the menu offers Close unpinned tabs. */
+  canCloseUnpinned?: boolean;
+  /** At least one tab on a page another tab already shows could close (tabActions.ts `canCloseDuplicateTabs`): the menu offers Close duplicate tabs. */
+  canCloseDuplicates?: boolean;
   /** The shell carries this view's bar (and tab strip): reported back so the shell can tell whether it was heard. */
   hosted: boolean;
   hostedTabs: boolean;
@@ -97,22 +103,23 @@ const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walk
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
 const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open in system browser", icon: "popout" };
 const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "popout" };
-const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of page to the Agent…", icon: "send" };
-const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Lasso a region…", icon: "window" };
+const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "send" };
+const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Select part of the page…", icon: "window" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
 const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
-  { id: "page:askPage", label: "Ask Agent about Page", icon: "agent" },
-  { id: "page:notePage", label: "Save Page to Notes", icon: "file" },
-  { id: "page:recipe", label: "Run Recipe on Page…", icon: "play" },
+  { id: "page:askPage", label: "Ask the agent about this page", icon: "agent" },
+  { id: "page:notePage", label: "Save page to Notes", icon: "file" },
+  { id: "page:recipe", label: "Run a recipe on this page…", icon: "play" },
   // Kept About This Page sits with the page's actions, as in the Browser's own menu (ui/PageActions.tsx).
-  { id: KEPT_ABOUT_ITEM, label: "Kept About This Page", icon: "note" },
-  { id: "page:askSelection", label: "Ask Agent about Selection", icon: "agent" },
-  { id: "page:noteSelection", label: "Save Selection to Notes", icon: "file" },
-  { id: "page:editor", label: "Open Selection in Editor", icon: "code" },
-  { id: "page:speak", label: "Read Selection Aloud", icon: "play" },
+  { id: KEPT_ABOUT_ITEM, label: "Notes about this page", icon: "note" },
+  { id: "page:askSelection", label: "Ask the agent about the selection", icon: "agent" },
+  { id: "page:noteSelection", label: "Save selection to Notes", icon: "file" },
+  { id: "page:editor", label: "Open selection in Editor", icon: "code" },
+  { id: "page:speak", label: "Read selection aloud", icon: "play" },
 ];
-const MENU_INSPECT: ToolbarMenuEntry = { id: "menu:inspect", label: "Developer Tools", icon: "code", shortcut: "Mod+Alt+I" };
-const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect Element…", icon: "code", shortcut: "Mod+Shift+C" };
+const MENU_INSPECT: ToolbarMenuEntry = { id: "menu:inspect", label: "Developer tools", icon: "code", shortcut: "Mod+Alt+I" };
+const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect element…", icon: "code", shortcut: "Mod+Shift+C" };
+const MENU_AGENT_STORAGE: ToolbarMenuEntry = { id: "menu:agentStorage", label: "Agent storage", icon: "agent" };
 const MENU_SNOOZE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "s3", kind: "sep" },
   { id: "t1", kind: "title", label: "Snooze this tab" },
@@ -121,7 +128,10 @@ const MENU_SNOOZE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "snooze:nextweek", label: "Next week", icon: "clock" },
 ];
 const MENU_SEP_4: ToolbarMenuEntry = { id: "s4", kind: "sep" };
-const MENU_SEP_5: ToolbarMenuEntry = { id: "s5", kind: "sep" };
+const MENU_SEP_6: ToolbarMenuEntry = { id: "s6", kind: "sep" };
+const MENU_SEP_7: ToolbarMenuEntry = { id: "s7", kind: "sep" };
+const MENU_CLOSE_UNPINNED: ToolbarMenuEntry = { id: "menu:closeUnpinned", label: "Close unpinned tabs", icon: "x", danger: true };
+const MENU_CLOSE_DUPLICATES: ToolbarMenuEntry = { id: "menu:closeDuplicates", label: "Close duplicate tabs", icon: "x", danger: true };
 const MENU_CLOSE_PRIVATE: ToolbarMenuEntry = { id: "menu:closePrivate", label: "Close all private tabs", icon: "eyeoff", danger: true };
 
 export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
@@ -160,9 +170,9 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   list.push(reader);
   list.push({ id: "readerSettings", name: "Reader settings", title: "Reader settings", icon: "reader", default: "band", text: "Reader", live: i.reader === "ready" });
   list.push({ id: "zoom", name: "Zoom", title: `Zoom ${pct} percent. Reset zoom`, icon: "search", default: "band", text: `${pct}%`, live: i.web && i.zoom !== 1 });
-  list.push({ id: "engine", name: "Engine options", title: "Engine options", icon: "cpu", default: "menu", text: i.engineName.slice(0, 16) });
+  list.push({ id: "engine", name: "How Mini browses", title: "How Mini browses", icon: "cpu", default: "menu", text: i.engineName.slice(0, 16) });
   if (i.loginOffer) {
-    list.push({ id: LOGIN_OFFER_ITEM, name: "Saved login", title: `Fill a saved login for ${i.loginOffer.host} from Vault`.slice(0, 120), icon: "key", default: "band", text: "Use saved login" });
+    list.push({ id: LOGIN_OFFER_ITEM, name: "Saved login", title: `Fill a saved login for ${i.loginOffer.host}`.slice(0, 120), icon: "key", default: "band", text: "Use saved login" });
   }
   if (i.extHole) {
     const ext: ToolbarItem = { id: EXT_HOLE_ITEM, name: "Extension hole", title: i.extHole.label.slice(0, 120), icon: "puzzle", default: "band", text: (i.extHole.filled ?? "Extension").slice(0, 16) };
@@ -173,16 +183,17 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
 }
 
 export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
+  // The daily rows come first, in the same order as the Browser's own More menu; the rest follow after a separator.
   const m: ToolbarMenuEntry[] = [
     MENU_NEW_PRIVATE,
-    i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED,
     MENU_SEP_1,
     MENU_HISTORY,
     MENU_BOOKMARKS,
     MENU_SEP_2,
   ];
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
-  m.push(MENU_COPY_LINK);
+  m.push(MENU_FIND, MENU_COPY_LINK, MENU_SEP_7);
+  m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
   if (!i.standalone) {
     m.push(i.canShare ? MENU_SHARE_ON : MENU_SHARE_OFF, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
   }
@@ -190,15 +201,16 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && !i.standalone) m.push(MENU_POP_ELEMENT);
   if (i.web && !i.standalone && i.designPick) m.push(MENU_DESIGN_PICK);
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
-  m.push(MENU_FIND);
   if (i.web) {
-    for (let k = 0; k < MENU_PAGE_ENTRIES.length; k++) m.push(MENU_PAGE_ENTRIES[k]!);
+    for (const entry of MENU_PAGE_ENTRIES) m.push(entry);
   }
   if (i.inspectable) {
     m.push(MENU_INSPECT, MENU_INSPECT_PICK);
   }
+  // Agent storage sits directly below Inspect, on a site agents can keep notes for; a private tab keeps nothing for agents, so it offers nothing.
+  if (i.agentStorage) m.push(MENU_AGENT_STORAGE);
   if (i.canSnooze) {
-    for (let k = 0; k < MENU_SNOOZE_ENTRIES.length; k++) m.push(MENU_SNOOZE_ENTRIES[k]!);
+    for (const entry of MENU_SNOOZE_ENTRIES) m.push(entry);
   }
   if (i.snoozed.length) {
     m.push(MENU_SEP_4, { id: "t2", kind: "title", label: `Snoozed (${i.snoozed.length})` });
@@ -209,7 +221,11 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
       m.push({ id: `unsnooze:${t.id}`, label: t.title.slice(0, 26), icon: "clock", sub: t.until });
     }
   }
-  if (i.hasPrivateTabs) m.push(MENU_SEP_5, MENU_CLOSE_PRIVATE);
+  // The rows that close tabs sit together at the end, under one separator.
+  if (i.canCloseUnpinned || i.canCloseDuplicates || i.hasPrivateTabs) m.push(MENU_SEP_6);
+  if (i.canCloseUnpinned) m.push(MENU_CLOSE_UNPINNED);
+  if (i.canCloseDuplicates) m.push(MENU_CLOSE_DUPLICATES);
+  if (i.hasPrivateTabs) m.push(MENU_CLOSE_PRIVATE);
   return m;
 }
 

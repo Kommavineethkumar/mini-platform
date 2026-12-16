@@ -4,10 +4,13 @@
 // back as it was right after the picked step, with Undo, and the chat stays as it is.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
+import { worldSteps } from "../src/core/replay-world";
+import { ReplayToStep, type ToStepSource } from "../src/ui/ReplayToStep";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
+import { pickMore } from "./headerMore";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -125,7 +128,7 @@ const heading = () => world()?.querySelector("#ag-replay-world-h")?.textContent 
 const steps = () => [...(world()?.querySelectorAll<HTMLButtonElement>(".ag-replay-world-step") ?? [])];
 const panel = () => world()?.querySelector<HTMLElement>(".ag-replay-tostep");
 const inPanel = (text: string) => [...(panel()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim().startsWith(text));
-const open = async () => { await click(btn("Replay")); await settleUntil(() => !!slider() && !!world()?.querySelector(".ag-replay-world-file")); };
+const open = async () => { await pickMore("Replay"); await settleUntil(() => !!slider() && !!world()?.querySelector(".ag-replay-world-file")); };
 const pickStep = async (i: number, title: string) => { await click(steps()[i]); await settleUntil(() => heading().includes(title)); };
 
 describe("Replay: rewind files to here", () => {
@@ -138,6 +141,8 @@ describe("Replay: rewind files to here", () => {
     const start = inPanel("Rewind files to here");
     expect(start).toBeTruthy();
     expect(panel()?.textContent).toContain("Every file a later step changed goes back to right after this step; the chat stays.");
+    // click() in this fixture does not move focus from Replay’s slider.
+    start?.focus();
     await click(start);
     await settleUntil(() => !!inPanel("Rewind 1 file"));
     expect(panel()?.tagName).toBe("FIELDSET");
@@ -203,4 +208,38 @@ describe("Replay: rewind files to here", () => {
     expect(on.writes).toEqual([]);
     expect(on.files.get("src/a.ts")).toBe("v3");
   });
+});
+
+it.each([
+  ["outside", "checked"], ["opener", "checked"], ["outside", "refused"], ["opener", "refused"],
+] as const)("keeps %s focus when a held Replay preview is %s", async (focus, result) => {
+  const conv = chat(), savedRuns = Object.fromEntries(runs().map(r => [r.id, r]));
+  const step = must(worldSteps(conv, savedRuns).find(s => s.stepId === "w1"), "fixture step");
+  type Check = Awaited<ReturnType<ToStepSource["replayToStepCheck"]>>;
+  const planned: Check = result === "refused" ? { ok: false, reason: "Fixture preview unavailable." } : {
+    ok: true, scope: { step, later: 1, files: [], labels: [], outside: [], uncopied: [], inverseIds: [] },
+    plan: { checkpointId: "fixture", plan: [{ path: "fixture.txt", op: "restore", action: "fixture.restore" }], restored: 0, deleted: 0,
+      skipped: 0, conflicts: [], errors: [], changed: [] },
+  };
+  let finish!: () => void;
+  const check = vi.fn<ToStepSource["replayToStepCheck"]>(() => new Promise(resolve => { finish = () => resolve(planned); }));
+  const rewind = vi.fn<ToStepSource["replayToStep"]>(), undo = vi.fn<ToStepSource["replayUndoToStep"]>();
+  const other = document.body.appendChild(document.createElement("button"));
+  try {
+    await act(() => render(<ReplayToStep c={{ replayToStepCheck: check, replayToStep: rewind, replayUndoToStep: undo }} conv={conv} step={step} />, root));
+    const opener = must(root.querySelector(".ag-replay-tostep button"), "preview button") as HTMLButtonElement;
+    opener.focus();
+    await act(() => { opener.click(); opener.click(); });
+    const busy = opener.getAttribute("aria-busy");
+    const focusWhilePending = document.activeElement;
+    if (focus === "outside") other.focus();
+    await act(async () => { finish(); });
+    const reviewButton = must(btn(result === "checked" ? "Rewind 1 file" : "Done"), "preview result button");
+    expect(document.activeElement).toBe(focus === "outside" ? other : reviewButton);
+    expect(focusWhilePending).toBe(opener);
+    expect(busy).toBe("true");
+    expect(check.mock.calls).toEqual([[conv, step.id]]);
+    expect(rewind).not.toHaveBeenCalled();
+    expect(undo).not.toHaveBeenCalled();
+  } finally { other.remove(); }
 });

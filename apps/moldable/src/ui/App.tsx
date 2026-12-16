@@ -183,7 +183,7 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
   return (
     <div class="mini-root mo" ref={root} data-layout={layout} onKeyDown={onKeyDown}>
       <header class="mo-nav" data-region="nav" data-mini-region="nav" data-mini-region-label="Navigation">
-        <Tabs label="Surfaces" value={surface} onChange={go}
+        <Tabs label="Sections" value={surface} onChange={go}
           items={SURFACES.map((s) => ({ value: s.id, label: <span class="mo-tab" title={s.label}><Icon name={s.icon} size={14} /><span class="mo-tab-label">{s.label}</span></span> }))} />
         <span class="mo-spacer" />
         {dock.panes.length > 0 && <IconButton icon="sidepanel" label={dock.open ? "Hide inspector" : "Show inspector"} active={dock.open} onClick={() => setDock((d) => ({ ...d, open: !d.open }))} />}
@@ -191,7 +191,7 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
       </header>
       {services.folder && <TakenNote taken={taken} openLibrary={services.folder.openLibrary} />}
       <div class="mo-body" ref={body} data-layout={layout} style={`--dock:${pct}%`}>
-        <main class="mo-surface" role="tabpanel" aria-label={label} tabIndex={-1} data-region="surface" data-mini-region="surface" data-mini-region-label="Surface" hidden={shown && layout === "full"}>
+        <main class="mo-surface" role="tabpanel" aria-label={label} tabIndex={-1} data-region="surface" data-mini-region="surface" data-mini-region-label="Content" hidden={shown && layout === "full"}>
           <div class="mo-fill" hidden={surface !== "play"}>
             <Playground {...props} incoming={incoming} announce={setMessage} onOpenSurface={go} />
           </div>

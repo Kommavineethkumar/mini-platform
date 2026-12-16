@@ -47,6 +47,15 @@ export function mount(ui: ComponentChild) {
   };
 }
 
-export const click = (el: HTMLElement | undefined) => act(() => { el!.click(); });
+/** The value, or a clear failure naming what was missing (instead of a `!` and a confusing crash later on). */
+export function must<T>(value: T | null | undefined, what = "element"): T {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+}
+
+export const click = (el: HTMLElement | null | undefined) => act(() => { must(el, "element to click").click(); });
 export const key = (el: HTMLElement, k: string, init: KeyboardEventInit = {}) =>
   act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init })); });
+/** A row of the open menu (menus draw outside the mounted host), matched by the start of its text: a shortcut or a `sub`
+ * adds to the row's text. */
+export const menuItem = (text: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.startsWith(text));

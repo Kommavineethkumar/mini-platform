@@ -1735,7 +1735,7 @@ export async function readBotRuntime(kv: KvStore, o: { includeDisabled?: boolean
   const out: BotRuntimeState[] = [];
   for (let i = 0; i < bots.length; i++) {
     const c = rawList[i] as Conversation | undefined;
-    if (c && c.bot && (o.includeDisabled === true || !c.archived)) out.push(botRuntimeOf(c, open.get(c.id) ?? 0));
+    if (c?.bot && (o.includeDisabled === true || !c.archived)) out.push(botRuntimeOf(c, open.get(c.id) ?? 0));
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt);
 }

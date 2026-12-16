@@ -82,6 +82,9 @@ describe("Pocket Mini on the phone remote", () => {
     await mountWith(snap(true));
     const b = kk();
     expect(b.getAttribute("aria-label")).toBe("Commands for Notes");
+    // A phone has no ⌘ key: the button shows an icon, not a keyboard shortcut.
+    expect(b.textContent).not.toContain("⌘K");
+    expect(b.querySelector("svg")).not.toBeNull();
     expect(b.getAttribute("aria-expanded")).toBe("false");
     await click(b);
     expect(b.getAttribute("aria-expanded")).toBe("true");

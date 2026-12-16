@@ -45,6 +45,13 @@ describe("initBundle", () => {
       .toMatchObject({ motion: "reduced", layoutOverrides: { density: "compact" } });
   });
 
+  it("carries Motion off beside reduced, and ignores it for the other levels", () => {
+    expect(initBundle({ ...base, motion: "reduced", off: true })).toMatchObject({ motion: "reduced", off: true });
+    expect("off" in initBundle({ ...base, motion: "reduced", off: false })).toBe(false);
+    expect("off" in initBundle({ ...base, motion: "full", off: true })).toBe(false);
+    expect("off" in initBundle({ ...base, motion: "system", off: true })).toBe(false);
+  });
+
   it("carries Text size, density and Reduce transparency when given, nulls included", () => {
     expect(initBundle({ ...base, appearance: { textScale: 1.3, density: "compact", transparency: "reduced" } }))
       .toMatchObject({ textScale: 1.3, density: "compact", transparency: "reduced" });

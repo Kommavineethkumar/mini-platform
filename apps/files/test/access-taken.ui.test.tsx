@@ -107,3 +107,43 @@ it("keeps unsaved changes on screen under a warning, and shows the panel once th
   expect(el.querySelector("textarea")?.value).toBe("mine");
   expect(host.off).toHaveBeenCalled();
 });
+
+it.each(["reattach", "cancel composition"] as const)("preserves unfinished Files composition until it is resolved (%s)", async outcome => {
+  const el = await mount();
+  const edit = await vi.waitFor(() => {
+    const button = [...el.querySelectorAll("button")].find(b => b.textContent === "Edit");
+    if (!button) throw new Error("Missing Files Edit");
+    return button;
+  });
+  await act(() => edit.click());
+  const editor = el.querySelector<HTMLTextAreaElement>("textarea")!;
+  const reads = api.read.mock.calls.length, lists = api.list.mock.calls.length;
+  await act(() => {
+    editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  });
+  // No input has fired, so the previous file text still matches the draft.
+  expect(editor.value).toBe("hello");
+  await say(["host.fs"]);
+  expect(host.off).toHaveBeenCalled();
+  expect(el.querySelector("textarea")).toBe(editor);
+  expect(el.querySelector(".access-taken[data-access-taken=folder]")?.textContent).toContain("Your unsaved changes stay here");
+  expect(api.list.mock.calls).toHaveLength(lists);
+  if (outcome === "reattach") {
+    await say([], ["host.fs"]);
+    expect(el.querySelector("textarea")).toBe(editor);
+    expect(el.querySelector("[data-access-taken]")).toBeNull();
+    expect(api.list.mock.calls.slice(lists)).toEqual([["", true]]);
+    await act(() => {
+      editor.value = "hello 世界";
+      editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: editor.value }));
+    });
+    expect(el.querySelector("textarea")).toBe(editor);
+    expect(editor.value).toBe("hello 世界");
+  } else {
+    await act(() => { editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "hello" })); });
+    expect(el.querySelector("textarea")).toBeNull();
+    expect(el.querySelector("[data-access-taken=folder]")?.textContent).toContain("shows nothing from it");
+    expect(api.list.mock.calls).toHaveLength(lists);
+  }
+  expect(api.read.mock.calls).toHaveLength(reads);
+});

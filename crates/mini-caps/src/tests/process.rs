@@ -259,6 +259,29 @@ async fn background_app_capacity() {
     assert!(other["taskId"].is_string());
     for id in ids { bg(&env,&cap,"a","kill",json!({"taskId":id})).await.unwrap(); settled(&env,&cap,&id).await; }
 }
+#[tokio::test]
+async fn background_kill_owned_by_stops_only_that_owner() {
+    // Owner ids unique to this test: the registry is process-wide and other tests run alongside.
+    let (stopped, kept) = ("dev.kill-owned-stopped", "dev.kill-owned-kept");
+    // Two instances, so the kill has to reach a table other than the one that started the task.
+    let env = FakeEnv::temp(); let (cap, other_cap) = (ProcessCap::default(), ProcessCap::default());
+    let sleep = json!({"command":"sh","args":["-c","sleep 60"]});
+    let a = bg(&env,&other_cap,stopped,"start",sleep.clone()).await.unwrap()["taskId"].clone();
+    let b = bg(&env,&cap,kept,"start",sleep).await.unwrap()["taskId"].clone();
+    assert_eq!(crate::process::running_owned_by(stopped), 1);
+    assert_eq!(crate::process::kill_owned_by(stopped), 1);
+    let mut state = Value::Null;
+    for _ in 0..200 {
+        state = bg(&env,&other_cap,stopped,"status",json!({"taskId":a})).await.unwrap()["state"].clone();
+        if state != "running" { break; }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(state, "killed");
+    assert_eq!(crate::process::running_owned_by(stopped), 0);
+    assert_eq!(bg(&env,&cap,kept,"status",json!({"taskId":b})).await.unwrap()["state"], "running");
+    assert_eq!(crate::process::running_owned_by(kept), 1);
+    bg(&env,&cap,kept,"kill",json!({"taskId":b})).await.unwrap();
+}
 
 /// Whether `pid` disappears (or becomes unsignalable) within ~3 s.
 #[cfg(unix)]
@@ -320,4 +343,61 @@ async fn escaped_grandchild_holding_the_pipe_still_returns_partial_output() {
     let pid: i32 = out.lines().nth(1).and_then(|l| l.trim().parse().ok()).expect("pid on stdout");
     unsafe { libc::kill(pid, libc::SIGKILL) };
     assert!(out.starts_with("partial\n"), "stdout: {out:?}");
+}
+
+#[test]
+fn shared_pass_env_has_the_platform_essentials_and_no_secrets() {
+    use crate::process::PASS_ENV;
+    assert!(PASS_ENV.contains(&"PATH"));
+    #[cfg(windows)]
+    for k in ["SystemRoot", "SYSTEMROOT", "PATHEXT", "COMSPEC", "USERPROFILE", "APPDATA", "TEMP", "TMP"] {
+        assert!(PASS_ENV.contains(&k), "{k} missing from the Windows list");
+    }
+    #[cfg(unix)]
+    for k in ["HOME", "TMPDIR"] {
+        assert!(PASS_ENV.contains(&k), "{k} missing from the Unix list");
+    }
+    for k in PASS_ENV {
+        let up = k.to_ascii_uppercase();
+        assert!(!["TOKEN", "KEY", "SECRET", "PASSWORD"].iter().any(|w| up.contains(w)), "{k} looks like a secret");
+    }
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_children_keep_the_system_root() {
+    let env = FakeEnv::temp();
+    std::env::set_var("MINI_TEST_SECRET", "s3cret");
+    let r = run(&env, json!({"command": "cmd", "args": ["/c", "set"]}), json!(["cmd"])).await.unwrap();
+    let out = r["stdout"].as_str().unwrap().to_ascii_lowercase();
+    assert!(out.contains("systemroot="), "stdout: {out:?}");
+    assert!(!out.contains("mini_test_secret="), "stdout: {out:?}");
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn timeout_kills_the_process_tree_on_windows() {
+    let env = FakeEnv::temp();
+    let t = Instant::now();
+    // ping is a grandchild of cmd; without a tree kill it outlives the timeout. The count 37 marks it as ours.
+    let r = run(
+        &env,
+        json!({"command": "cmd", "args": ["/c", "ping -n 37 127.0.0.1"], "timeoutMs": 400}),
+        json!(["cmd"]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r["timedOut"], true);
+    assert!(t.elapsed() < Duration::from_secs(5), "took {:?}", t.elapsed());
+    let script = "@(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'ping.exe' -and $_.CommandLine -like '*-n 37 *' }).Count";
+    let mut left = String::new();
+    for _ in 0..50 {
+        let out = std::process::Command::new("powershell").args(["-NoProfile", "-Command", script]).output().unwrap();
+        left = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if left == "0" {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the grandchild ping is still running ({left} found)");
 }

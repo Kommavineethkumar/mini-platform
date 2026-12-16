@@ -64,9 +64,13 @@ it("Detail on: the subtitle sits beside the name, and for a tab its site", () =>
   expect(root.querySelector(".sb-sub")).toBeNull();
 });
 
-it("Engine off: no engine chip", () => {
+it("Engine is off by default; on, the chip is drawn and said; off again, neither", () => {
   draw(tab({ badge: "Chromium" }));
+  expect(root.querySelector(".sb-engine-badge")).toBeNull();
+  expect(label()).toBe("Watch, news.example");
+  act(() => setRowShow("engine", true));
   expect(root.querySelector(".sb-engine-badge")?.textContent).toBe("Chromium");
+  expect(label()).toBe("Watch, news.example, Chromium");
   act(() => setRowShow("engine", false));
   expect(root.querySelector(".sb-engine-badge")).toBeNull();
   expect(label()).toBe("Watch, news.example");
@@ -117,7 +121,7 @@ it("Reset goes back to the defaults and saves them; resetting the defaults saves
   expect(save).not.toHaveBeenCalled();
   expect(localStorage.getItem(KEY)).toBeNull();
   setRowShow("detail", true);
-  setRowShow("spark", false);
+  setRowShow("spark", true);
   resetRowShow();
   expect(rowShow.value).toEqual(DEFAULT_ROW_SHOW);
   expect(stored()).toEqual(DEFAULT_ROW_SHOW);

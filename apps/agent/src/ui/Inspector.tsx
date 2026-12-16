@@ -7,7 +7,7 @@ import { downloadText } from "./export";
 // The inspector beside the thread: the open run, the plan, changed files, what is in the model's context (with pinned
 // context and permission rules), the rules that applied in the run (AGT-17), the agent's health as this view knows it,
 // and the open bot's health.
-import { Button, Dialog, Icon, IconButton, LinkButton, Pill, Tabs, ago } from "@mini/kit";
+import { Button, Dialog, Icon, IconButton, LinkButton, MenuItem, Pill, Popover, Tabs, ago } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, Goal, PermissionDecision, RewindReviewedFile, Run, StepDiff } from "../core/types";
@@ -229,11 +229,10 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
     if (!graphId) return;
     let active = true, loading = false;
     let failed: FailedRead | undefined;
-    let timer: ReturnType<typeof setInterval> | undefined;
     const current = () => active && c.state.inspectorOpen && c.state.inspectorTab === "plan" &&
       c.state.conv?.id === chatId && c.state.conv?.activeGraphId === graphId && checkpointScope(c) === scope;
     const refresh = async (from?: FailedRead) => {
-      if (!current() || (from && from !== failed) || loading || document.visibilityState === "hidden") return;
+      if (!current() || (from && from !== failed) || loading || !c.isViewVisible()) return;
       loading = true;
       if (failed) showFailedRead({ ...failed, pending: true });
       try {
@@ -247,23 +246,13 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
         }
       } finally { loading = false; }
     };
-    const syncTimer = () => {
-      if (timer !== undefined) { clearInterval(timer); timer = undefined; }
-      if (!active || terminalGraph || document.visibilityState === "hidden") return;
-      // Start watching before another pane claims the graph, not only after we know it owns it.
-      timer = setInterval(() => { void refresh(); }, 1500);
-    };
-    const onVis = () => {
-      if (document.visibilityState !== "hidden") void refresh();
-      syncTimer();
-    };
     void refresh();
-    syncTimer();
-    document.addEventListener("visibilitychange", onVis);
+    // Start watching before another pane claims the graph, not only after we know it owns it. The interval sleeps while
+    // the view is parked and catches up once when it is shown again.
+    const stop = terminalGraph ? undefined : c.mini.activeInterval(() => { void refresh(); }, 1500, { resume: "overdue" });
     return () => {
       active = false;
-      if (timer !== undefined) clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVis);
+      stop?.();
     };
   }, [c, chatId, graphId, scope, planKey, terminalGraph]);
   const progressEnabled = import.meta.env.VITE_MINI_AGENT_PROGRESS_PREVIEW === "1" && c.canPreviewTaskGraphProgress();
@@ -346,9 +335,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
       try {
         const { diffs, unavailable } = await c.netRunDiffs(cp?.files ?? []);
         if (!current()) return;
-        const known = new Set((cp?.files ?? []).map((f) => f.path));
-        const missing = new Set([...(run?.steps.flatMap((step) => step.diff ? [step.diff.path] : []) ?? []), ...(run?.files?.flatMap((f) => f.path ? [f.path] : []) ?? [])].filter((path) => !known.has(path)));
-        confirmed = [...diffs, ...[...missing].map((path) => ({ path, unified: "", additions: 0, deletions: 0, complete: false }))];
+        confirmed = diffs;
         if (unavailable) showFailure();
         else setNet({ diffs: confirmed, checking: false });
       } catch {
@@ -382,6 +369,10 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
   };
   const diffs = (run?.steps ?? []).filter((x) => x.diff);
   const seen = new Set(diffs.map((x) => x.diff!.path));
+  // The run can record another file without changing the retained checkpoint or its read.
+  const snapshotted = new Set([...(cp?.files.map(f => f.path) ?? []), ...net.diffs.map(diff => diff.path)]);
+  const unavailablePaths = [...new Set([...seen, ...(run?.files?.flatMap(f => f.path ? [f.path] : []) ?? [])])]
+    .filter(path => !snapshotted.has(path));
   const others = (run?.files ?? []).filter((f) => !seen.has(f.path ?? f.title ?? ""));
   const cpFiles = (conv?.checkpoints ?? []).filter((cp) => cp.runId !== run?.id).reduce((n, cp) => n + cp.files.length, 0);
   if (!diffs.length && !others.length && !cp?.files.length) return empty(cpFiles ? `This run changed no files. Earlier runs changed ${cpFiles}; see Checkpoints under Run.` : "This run changed no files.");
@@ -394,8 +385,9 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
         {empty("Could not read all saved snapshots.")}
         <Button size="sm" onClick={net.retry}>Retry saved snapshots</Button>
       </div>}
-      {net.diffs.length ? net.diffs.map((diff) => <div key={diff.path}><DiffView diff={diff} maskNumbers />{!diff.complete && <span>Incomplete: snapshots unavailable or too large.</span>}</div>)
-        : !net.checking && !net.retry && empty("No net changes in available snapshots.")}
+      {net.diffs.map((diff) => <div key={diff.path}><DiffView diff={diff} maskNumbers />{!diff.complete && <span>Incomplete: snapshots unavailable or too large.</span>}</div>)}
+      {unavailablePaths.map(path => <div class="muted" key={path}>{shownMasked(path)}: Incomplete: snapshots unavailable.</div>)}
+      {!net.diffs.length && !unavailablePaths.length && !net.checking && !net.retry && empty("No net changes in available snapshots.")}
       <details><summary>Individual step diffs</summary>
       {head("This run's edits")}
       {diffs.map((st) => {
@@ -804,6 +796,33 @@ export function tabRowCuts(scrollLeft: number, width: number, tabs: readonly { l
   return { startCut, startFull, endCut, endFull };
 }
 
+/** The sections that are always tabs; the rest are rows of "More sections", and one of them is a tab while it is open. */
+export const INSPECTOR_MAIN_TABS: readonly InspectorTab[] = ["run", "agents", "files", "tree", "context"];
+const SECTIONS_WIDTH = 220;
+
+/** The Inspector's "More sections" menu: the sections that are not tabs, each under its tab's name. `attention`: a quiet
+ *  dot on the button, and its tooltip says why. */
+function InspectorMore({ items, attention, onPick }: { items: { value: InspectorTab; name: string }[]; attention?: string | undefined; onPick: (t: InspectorTab) => void }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  if (!items.length) return null;
+  const close = () => setAt(null);
+  return (
+    <span class="ag-more-wrap">
+      <IconButton icon="more" size={13} label="More sections" title={attention ? `More sections (${attention})` : undefined} haspopup="menu" expanded={!!at}
+        onClick={(e) => {
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          if (at) close(); else setAt({ x: Math.max(0, r.right - SECTIONS_WIDTH), y: r.bottom + 4 });
+        }} />
+      {attention && <span class="ag-attn-dot ag-more-dot" data-attn="" aria-hidden="true" />}
+      {at && (
+        <Popover x={at.x} y={at.y} width={SECTIONS_WIDTH} label="More sections" onClose={close}>
+          {items.map((it) => <MenuItem key={it.value} onClick={() => { close(); onPick(it.value); }}>{it.name}</MenuItem>)}
+        </Popover>
+      )}
+    </span>
+  );
+}
+
 /** The section tabs. A row that is wider than the panel scrolls; the open tab is kept in view so it never sits cut off
  *  at the edge, and a tab the edge cuts is not drawn (its stub read as a cut word: "File", "F"). */
 function InspectorTabs({ tabs, tab, onChange }: { tabs: { value: InspectorTab; label: ComponentChildren }[]; tab: InspectorTab; onChange: (t: InspectorTab) => void }) {
@@ -873,6 +892,9 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
     : agentsName;
   const tabs: { value: InspectorTab; label: ComponentChildren; name?: string }[] = [{ value: "run", label: "Run" }, { value: "agents", label: agentsLabel, name: agentsWaiting ? `${agentsName}, ${agentsWaiting}` : agentsName }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "tree", label: "Files" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(hasHealth ? [{ value: "issues" as const, label: issuesTabLabel(open) }] : []), { value: "rules", label: "Rules" }, { value: "health", label: "Health" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
   const tab = tabs.some((t) => t.value === s.inspectorTab) ? s.inspectorTab : "run";
+  // Run, Agents, Changes, Files and Context are tabs; the other sections wait under "More sections" until one is opened.
+  const shownTabs = tabs.filter((t) => INSPECTOR_MAIN_TABS.includes(t.value) || t.value === tab);
+  const moreSections = tabs.filter((t) => !shownTabs.includes(t)).map((t) => ({ value: t.value, name: t.name ?? (typeof t.label === "string" ? t.label : t.value) }));
   const openTab = tabs.find((t) => t.value === tab);
   const panelName = openTab?.name ?? (typeof openTab?.label === "string" ? openTab.label : "Inspector content");
   const visitId = visit.current;
@@ -900,7 +922,8 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
       {sheet && <div class="ag-list-scrim" aria-hidden="true" style={{ display: "block" }} onClick={close} />}
       <aside class={`ag-inspector${sheet ? " ag-inspector-sheet" : ""}`} aria-label="Inspector" data-mini-region="inspector" data-mini-region-label="Inspector" onKeyDown={(e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); close(); } }}>
         <div data-mini-region="inspector/tabs" data-mini-region-label="Inspector tabs" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", padding: "var(--sp-15) var(--sp-2) 0 var(--sp-25)", flex: "none" }}>
-          <InspectorTabs tabs={tabs} tab={tab} onChange={(t) => { if (t !== tab) visit.current++; c.toggleInspector(true, t); }} />
+          <InspectorTabs tabs={shownTabs} tab={tab} onChange={(t) => { if (t !== tab) visit.current++; c.toggleInspector(true, t); }} />
+          <InspectorMore items={moreSections} attention={open > 0 && tab !== "issues" ? issuesTabLabel(open) : undefined} onPick={(t) => { if (t !== tab) visit.current++; c.toggleInspector(true, t); }} />
           <IconButton icon="x" size={13} label="Close inspector" onClick={close} />
         </div>
         <div class="ag-inspector-body" data-mini-region="inspector/body" data-mini-region-label="Inspector content" role="tabpanel" aria-label={panelName}>

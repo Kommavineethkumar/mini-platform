@@ -5,9 +5,10 @@
 //   - a context overflow is retried once after compacting the history (when there is history to compact);
 //   - transient upstream failures switch to the fallback model only when one is configured;
 //   - invalid input, auth failures and anything unrecognised fail at once.
+// Attachment retry review only governs the manual failed-turn affordance, not the loop.
 // Pure, no I/O (the loop owns the sleeping and the model switch).
 import { StallDetector, stableStringify } from "./stall";
-import type { ActionInfo, ErrorClass } from "./types";
+import type { ActionInfo, ErrorClass, Run } from "./types";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -36,6 +37,9 @@ const AUTH = /\b(401|403)\b|unauthori[sz]ed|forbidden|authentication|invalid[_\s
 const INVALID = /invalid[_\s-]?(input|request|argument)|bad[_\s-]?request|\b400\b/i;
 const TRANSIENT = /\b5\d\d\b|timed?[_\s-]?out|timeout|model_idle_timeout|network|econnreset|econnrefused|etimedout|socket hang up|fetch failed|upstream[_\s-]?error|stream ended early|overloaded|unavailable|temporar(il)?y|connection (reset|closed|error)/i;
 
+// Only used to offer the retry in the thread, never to change loop behaviour. Provider wording varies, so a miss just means no offer.
+const ATTACHMENT_REJECTED = /\b(?:images?|attachments?|files?|pdfs?|documents?|mime|media[_\s-]?types?|base64|vision)\b[^.\n]{0,80}?\b(?:unsupported|not supported|invalid|too (?:large|big)|exceeds?|(?:could not|couldn't|cannot|failed to) (?:process|read|decode|parse)|does not (?:match|support)|doesn't (?:match|support)|corrupt(?:ed)?|malformed|parse)\b|\b(?:unsupported|invalid|corrupt(?:ed)?|malformed|does not support|doesn't support)\s+(?:\w+\s+){0,2}?(?:images?|attachments?|files?|pdfs?|documents?|mime|media[_\s-]?types?|base64)\b/i;
+
 /** What kind of failure this is. The order matters: a rate limit reported as an upstream error is still a rate limit. */
 export function classifyError(err: unknown): ErrorClass {
   const { message, code, status } = factsOf(err);
@@ -46,6 +50,25 @@ export function classifyError(err: unknown): ErrorClass {
   if (status === 400 || INVALID.test(text)) return "invalid";
   if ((status !== undefined && status >= 500 && status < 600) || TRANSIENT.test(text)) return "transient";
   return "unknown";
+}
+
+/**
+ * Whether a failure reads like the provider turning down an image or file. Rate limits, auth failures and transient
+ * failures are never this, whatever they name; the rest must name an attachment and say what is wrong with it.
+ */
+export function isAttachmentRejection(err: unknown): boolean {
+  const cls = classifyError(err);
+  if (cls === "rate_limit" || cls === "auth" || cls === "transient") return false;
+  return ATTACHMENT_REJECTED.test(factsOf(err).message);
+}
+
+export const ATTACHMENT_RETRY_REVIEW = "This attachment error does not confirm what earlier actions completed. Review the saved run before sending again.";
+
+/** A classifier alone is not evidence that an attachment was rejected before any actions ran. */
+export function attachmentRetryNeedsReview(run: Pick<Run, "status" | "error" | "steps" | "files" | "deliveries">): boolean {
+  return run.status === "error" && isAttachmentRejection(run.error) && (
+    !Array.isArray(run.steps) || run.steps.some(step => step?.kind !== "model") || !!run.files?.length || !!run.deliveries?.length
+  );
 }
 
 /** The provider's own retry hint in ms (`retryAfterMs`, or `retryAfter` in seconds), when the error carries one. */

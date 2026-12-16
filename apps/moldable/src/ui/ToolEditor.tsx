@@ -1,8 +1,9 @@
 import { useState } from "preact/hooks";
-import { Button, Field } from "@mini/kit";
+import { Button, Field, MenuItem, MenuSep } from "@mini/kit";
 import type { Session, Tool } from "../core/session";
 import type { SurfaceProps } from "../services";
 import { Editor } from "./Editor";
+import { MenuButton } from "./MenuButton";
 import { TalkedChanges } from "./MoldTalk";
 import { ToolPreview } from "./ToolPreview";
 
@@ -20,8 +21,15 @@ export function ToolEditor({ tool, session, inspect, talk, onDuplicate, onDelete
       <div class="sf-toolbar">
         <div class="sf-grow"><Field label="Name" value={title} onInput={setTitle} /></div>
         <Button kind="primary" icon="check" onClick={save} disabled={!dirty}>Save</Button>
-        <Button icon="copy" onClick={onDuplicate}>Duplicate</Button>
-        <Button kind="danger" icon="trash" onClick={onDelete}>Delete</Button>
+        <MenuButton iconOnly icon="more" label="More">
+          {(close) => (
+            <>
+              <MenuItem icon="copy" onClick={() => { close(); onDuplicate(); }}>Duplicate</MenuItem>
+              <MenuSep />
+              <MenuItem icon="trash" danger onClick={() => { close(); onDelete(); }}>Delete view</MenuItem>
+            </>
+          )}
+        </MenuButton>
       </div>
       <Editor value={source} onChange={setSource} onRun={save} />
       <ToolPreview tool={tool} session={session} inspect={inspect} talk={talk} />

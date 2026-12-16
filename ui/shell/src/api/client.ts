@@ -525,7 +525,7 @@ export type SlimCapability = { id: CapabilityId; [constraint: string]: unknown }
 export type SlimManifest = Pick<
   Manifest,
   "id" | "name" | "version" | "publisher" | "description" | "icon" | "category" | "audience" | "entry" | "views" | "widgets" | "intents" | "provides" | "consumes" | "kind" | "pack" | "surfaces" | "topbar" | "intro"
-> & { actions: SlimAction[]; capabilities: SlimCapability[] };
+> & { needsComputer?: boolean; actions: SlimAction[]; capabilities: SlimCapability[] };
 /** An app in the shell's `apps` list: an installed app row with a slim manifest. */
 export type ShellApp = Omit<InstalledApp, "manifest"> & { manifest: SlimManifest; manifestView?: "slim" };
 
@@ -924,7 +924,8 @@ export const api = {
   dpExport: () => req<Record<string, unknown>>("POST", "/api/v1/data/export", {}),
   /** `GET /api/v1/history`: host-owned browsing history, newest first (the host caps `limit` at 1000). Read by the data receipt. */
   historyList: (f: { since?: number; before?: number; limit?: number } = {}) => req<{ entries: { id: string; visitedAt?: number }[] }>("GET", `/api/v1/history${q(f as any)}`),
-  clearBrowsingHistory: (b: { since?: number; agentOnly?: boolean } = {}) => req<{ cleared: number }>("POST", "/api/v1/data/clear-browsing", b),
+  /** `agentStorage` also deletes what agents saved for web sites (only with a clear of everything); the answer then counts the sites. */
+  clearBrowsingHistory: (b: { since?: number; agentOnly?: boolean; agentStorage?: boolean } = {}) => req<{ cleared: number; agentStorage?: number }>("POST", "/api/v1/data/clear-browsing", b),
   vaultStatus: () => req<{ initialized: boolean; locked: boolean; itemCount: number }>("GET", "/api/v1/vault/status"),
   vaultUnlock: (passphrase?: string) => req("POST", "/api/v1/vault/unlock", { passphrase }),
   vaultItems: () => req<VaultItemMeta[]>("GET", "/api/v1/vault/items"),

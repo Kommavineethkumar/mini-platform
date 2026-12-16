@@ -22,9 +22,11 @@ vi.mock("@mini/sdk", async (actual) => {
     },
   };
 });
+import { mini } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { isBox, type BoxShape, type Shape, type ShapeId } from "../src/model";
+import { moreOffers, reach } from "./fixtures/boardMenus";
 import { mindForest } from "../src/mindTree";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
@@ -65,7 +67,7 @@ const type = async (text: string, k?: string) => {
   await tick();
 };
 const click = async (label: string) => {
-  const b = [...el.querySelectorAll("button")].find((x) => x.getAttribute("aria-label") === label || x.textContent?.trim() === label);
+  const b = [...el.querySelectorAll("button")].find((x) => x.getAttribute("aria-label") === label || x.textContent?.trim() === label) ?? await reach(label, el);
   if (!b) throw new Error(`no button "${label}"`);
   await act(async () => { b.click(); });
   await tick();
@@ -156,9 +158,10 @@ describe("a mind map on a view-only board", () => {
     sent = net.log.length;
   });
 
-  it("is shown without the tools that make one", () => {
+  it("is shown without the tools that make one", async () => {
     expect(el.querySelector(".collab-pill")?.textContent).toContain("View only");
     expect([...el.querySelectorAll("button")].some((b) => b.textContent?.trim() === "New mind map" || b.getAttribute("aria-label") === "New mind map")).toBe(false);
+    expect(await moreOffers("New mind map", el)).toBe(false);
   });
 
   it("walks the tree with the arrows, sending nothing", async () => {
@@ -210,6 +213,65 @@ describe("a mind map on a view-only board", () => {
     await tick(60);
     untouched(before);
     expect(maps()).toEqual(["Plan(A,B(B1))"]);
+  });
+
+  it.each(["newer copy", "replacement", "current copy"] as const)("keeps Canvas outline fallback with the current viewer request (%s)", async change => {
+    const before = board();
+    let reject!: (error: Error) => void;
+    const held = new Promise<void>((_resolve, fail) => { reject = fail; });
+    let fakeClipboard = "previous clipboard contents";
+    const write = vi.fn(async (text: string) => { fakeClipboard = text; }).mockReturnValueOnce(held);
+    const fallback = vi.fn(() => {
+      fakeClipboard = document.querySelector<HTMLTextAreaElement>('textarea[readonly][style*="position: fixed"]')?.value ?? "";
+      return true;
+    });
+    const previousClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const previousExec = Object.getOwnPropertyDescriptor(document, "execCommand");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write } });
+    Object.defineProperty(document, "execCommand", { configurable: true, value: fallback });
+    const notices = vi.mocked(mini.ui.toast);
+    const copy = async (name: string) => {
+      await press(...mid(boxOf(name)));
+      await key("j", { ctrlKey: true });
+      const search = document.body.querySelector<HTMLInputElement>('input[role="combobox"]');
+      if (!search) throw new Error("missing command search");
+      await act(() => { search.value = "Copy as outline"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+      await tick(10);
+      await act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+      await tick();
+    };
+    try {
+      await copy("A");
+      expect(write).toHaveBeenCalledTimes(1);
+      const oldText = write.mock.calls[0]?.[0];
+      expect(oldText).toContain("A");
+      if (change === "newer copy") {
+        await copy("B");
+        expect(write).toHaveBeenCalledTimes(2);
+        expect(fakeClipboard).toContain("B1");
+      } else if (change === "replacement") {
+        await act(() => net.replace());
+        expect(await selected()).toEqual([]);
+      }
+      const latest = fakeClipboard, priorNotices = notices.mock.calls.length;
+      await act(async () => { reject(new Error("Fake clipboard refused")); await held.catch(() => {}); });
+      if (change === "current copy") {
+        expect(fallback).toHaveBeenCalledExactlyOnceWith("copy");
+        expect(fakeClipboard).toBe(oldText);
+        expect(notices.mock.calls.slice(priorNotices)).toEqual([["Copied the branch as an outline."]]);
+      } else {
+        expect(fallback).not.toHaveBeenCalled();
+        expect(fakeClipboard).toBe(latest);
+        expect(notices.mock.calls).toHaveLength(priorNotices);
+      }
+      untouched(before);
+    } finally {
+      reject(new Error("End of fake clipboard fixture"));
+      if (previousClipboard) Object.defineProperty(navigator, "clipboard", previousClipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+      if (previousExec) Object.defineProperty(document, "execCommand", previousExec);
+      else Reflect.deleteProperty(document, "execCommand");
+    }
   });
 
   it("the command menu offers neither a new map, a pasted one, nor a direction to grow in", async () => {

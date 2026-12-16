@@ -8,7 +8,7 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { startRealHost } from "./lib.mjs";
+import { startRealHost, openLabsMore } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const shots = process.env.MINI_SHOTS ?? "/tmp/mini-sdk-shots";
@@ -64,6 +64,7 @@ const setLab = async (on) => {
   if (!(await t.count())) t = page.getByRole("button", { name: "Labs", exact: true });
   if (!(await t.count())) t = page.getByText("Labs", { exact: true });
   await t.first().click({ timeout: 10000 });
+  await openLabsMore(page);
   await labSwitch.waitFor({ timeout: 10000 });
   await labSwitch.scrollIntoViewIfNeeded();
   if ((await isOn()) !== on) {

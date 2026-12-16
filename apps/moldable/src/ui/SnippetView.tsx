@@ -1,4 +1,4 @@
-import { Button, MenuItem } from "@mini/kit";
+import { Button, MenuItem, MenuSep } from "@mini/kit";
 import type { Snippet } from "../core/notebook";
 import type { ExampleRow } from "../core/examples";
 import { Editor } from "./Editor";
@@ -28,20 +28,25 @@ interface Props {
 export function SnippetView(p: Props) {
   const { snippet: s } = p;
   const code = s.kind !== "text";
+  const canUp = p.index > 0;
+  const canDown = p.index < p.count - 1;
   return (
     <section class="sf-snip" tabIndex={-1} aria-label={`${KIND[s.kind]} snippet ${p.index + 1} of ${p.count}`}>
       <header class="sf-snip-head">
-        <span class="sf-kind">{KIND[s.kind]}</span>
+        {code && <span class="sf-kind">{KIND[s.kind]}</span>}
         {code && <Button size="sm" icon="play" onClick={p.onRun} disabled={p.run?.state === "running"}>Run</Button>}
-        <MenuButton icon="more" label="Snippet actions" iconOnly>
-          {(close) => (
-            <>
-              <MenuItem icon="up" disabled={p.index === 0} onClick={() => { close(); p.onMove(-1); }}>Move up</MenuItem>
-              <MenuItem icon="down" disabled={p.index === p.count - 1} onClick={() => { close(); p.onMove(1); }}>Move down</MenuItem>
-              <MenuItem icon="trash" danger onClick={() => { close(); p.onDelete(); }}>Delete snippet</MenuItem>
-            </>
-          )}
-        </MenuButton>
+        <span class="sf-snip-more">
+          <MenuButton icon="more" label="More" iconOnly>
+            {(close) => (
+              <>
+                {canUp && <MenuItem icon="up" onClick={() => { close(); p.onMove(-1); }}>Move up</MenuItem>}
+                {canDown && <MenuItem icon="down" onClick={() => { close(); p.onMove(1); }}>Move down</MenuItem>}
+                {(canUp || canDown) && <MenuSep />}
+                <MenuItem icon="trash" danger onClick={() => { close(); p.onDelete(); }}>Delete snippet</MenuItem>
+              </>
+            )}
+          </MenuButton>
+        </span>
       </header>
       {code ? <Editor value={s.source} onChange={p.onChange} errorLine={p.run?.state === "error" ? p.run.line : undefined} onRun={p.onRun} />
         : <TextSnippet source={s.source} onChange={p.onChange} onOpenTitle={p.onOpenTitle} />}

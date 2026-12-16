@@ -32,6 +32,7 @@ vi.mock("./portal", async (orig) => {
 import { Knowledge } from "./sections/Knowledge";
 import { ConfirmHost } from "./kitx";
 import { normEntry, normHits, normStatus, normTree } from "./knowledge";
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
 const entry = (path: string, updatedAt: number) => ({ path, title: path, kind: "note", share: "portal", state: "reviewed", author: "", updatedAt });
 const tree = (entries: unknown[]) => normTree({ connected: true, path: "", folders: [], entries, stamp: { commit: "abc", syncedAt: Date.now() - 60_000 } });
@@ -56,6 +57,39 @@ it("says how many entries changed after Refresh, and where read access comes fro
   await act(async () => { refresh().click(); });
   await settle();
   expect(root.textContent).toContain("Refreshed just now: 3 entries changed in this folder.");
+});
+
+it("lets a disconnected Knowledge member check for a repository a teammate connects", async () => {
+  const disconnected = normTree({ connected: false, path: "", folders: [], entries: [] });
+  let ready!: (result: ReturnType<typeof tree>) => void;
+  const response = new Promise<ReturnType<typeof tree>>(resolve => { ready = resolve; });
+  fx.trees = [disconnected, response];
+  await act(() => render(h(Knowledge, null), root));
+  await settle();
+  const search = () => root.querySelector('input[placeholder="Search knowledge"]');
+  const check = () => [...root.querySelectorAll("button")].find(b => b.textContent === "Check for Knowledge");
+  expect(root.textContent).toContain("has not connected a knowledge repository yet");
+  expect(search()).toBeNull();
+  expect(check(), "A disconnected member needs an explicit Knowledge check").toBeDefined();
+  expect(fx.treeReads).toBe(1);
+
+  const action = must(check(), "Knowledge check");
+  await act(() => { action.click(); action.click(); });
+  expect(fx.treeReads).toBe(2);
+  expect(root.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+  expect(root.textContent).not.toContain("has not connected a knowledge repository yet");
+  expect(search()).toBeNull();
+
+  await act(() => ready(tree([entry("org/team-checklist.md", 1)])));
+  await settle();
+  expect(root.textContent).toContain("org/team-checklist.md");
+  expect(root.textContent).not.toContain("Refreshed just now");
+  expect(search()).not.toBeNull();
+  expect(check()).toBeUndefined();
+  expect(refresh()).toBeDefined();
+  expect(fx.sync).not.toHaveBeenCalled();
+  expect(fx.disconnect).not.toHaveBeenCalled();
+  expect(fx.request).not.toHaveBeenCalled();
 });
 
 it("says nothing about changes when the refresh fails", async () => {
@@ -307,7 +341,7 @@ it("refreshes current Knowledge search without joining the earlier pending read"
   fx.request.mockReturnValueOnce(old).mockReturnValueOnce(latest);
   try {
     await act(() => render(h(Knowledge, null), root));
-    const search = root.querySelector<HTMLInputElement>('input[placeholder="Search knowledge"]')!;
+    const search = must(root.querySelector<HTMLInputElement>('input[placeholder="Search knowledge"]'), "search box");
     await act(() => { search.value = "launch"; search.dispatchEvent(new Event("input", { bubbles: true })); });
     await vi.waitFor(() => expect(fx.request.mock.calls).toEqual([[fx.account, "GET", searchPath, undefined]]));
     await act(() => refresh().click());
@@ -344,6 +378,21 @@ it("starts one Knowledge sync for a rapid double click and allows a later retry"
   await vi.waitFor(() => expect(button()?.disabled).toBe(false));
   await act(() => button()?.click());
   expect(fx.sync.mock.calls).toEqual([["org-1"], ["org-1"]]);
+});
+
+it("keeps branch, sign-in and Disconnect reachable inside the repository's More options", async () => {
+  fx.role = "admin";
+  fx.trees = [tree([])];
+  await act(() => render(h(Knowledge, null), root));
+  const text = (sel: string) => [...root.querySelectorAll(sel)].map(el => el.textContent?.trim());
+  await vi.waitFor(() => expect(text("button")).toContain("Sync now"));
+  const fold = root.querySelector("#fold-knowledge-repo-options");
+  if (!fold) throw new Error("Missing More options fold");
+  expect(fold.textContent).toContain("More options");
+  expect(text("label")).toEqual(expect.arrayContaining(["Repository", "Branch", "User name"]));
+  expect(fold.contains([...root.querySelectorAll("label")].find(l => l.textContent === "Branch") ?? null)).toBe(true);
+  expect(fold.contains([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Disconnect") ?? null)).toBe(true);
+  expect(fold.contains([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Sync now") ?? null)).toBe(false);
 });
 
 it("hides previous Knowledge hits as soon as the query changes, before the next debounced read", async () => {

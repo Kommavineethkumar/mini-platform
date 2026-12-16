@@ -7,6 +7,7 @@ import { api } from "../../api/client";
 import { ActivityPage } from "../activity";
 import type { PageProps } from "../common/shell";
 import { labPremended, resetLabsForTest } from "../../state/labs";
+import { must } from "../../testSupport";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
@@ -95,7 +96,9 @@ describe("Activity says why an action failed (Pre-mended)", () => {
       const note = document.querySelector<HTMLElement>("[data-stale]");
       expect(note?.textContent).toBe("Mini could not refresh the activity log, so the newest events may be missing. Nothing was changed, since Mini was only reading. It tries again by itself.");
     });
-    // The list it read before is still there.
+    // The list it read before is still there, and the note sits above it, where it is seen.
     expect(document.body.textContent).toContain("Agent: Read note failed");
+    const note = must(document.querySelector("[data-stale]"), "stale note");
+    expect(note.compareDocumentPosition(must(document.querySelector("table"), "table")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

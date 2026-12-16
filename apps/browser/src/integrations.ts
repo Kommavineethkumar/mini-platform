@@ -58,7 +58,14 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
       }
       text = read;
     } else {
-      text = selected ?? await readPageSelection(tabId).catch(() => "");
+      const read = selected ?? await readPageSelection(tabId).catch(() => undefined);
+      if (typeof read !== "string") {
+        quietToast(isCurrentPageActionSource(source)
+          ? "Browser couldn’t read this selection. Try again, or select the text again."
+          : pageActionChanged);
+        return;
+      }
+      text = read;
     }
     if (!isCurrentPageActionSource(source)) { quietToast(pageActionChanged); return; }
     if (["askSelection", "noteSelection", "editor", "speak"].includes(action) && !text) { quietToast("Select some text on the page first."); return; }

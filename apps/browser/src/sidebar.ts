@@ -6,11 +6,13 @@
 // by a remote shell paired through the relay, so closed tabs' titles and addresses go out only once the person turned it on.
 import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { buildEntries, closedEntries, CommandError, MAX_ENTRIES, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, planCommand, type Effect, type SentEntry, type SidebarEntry } from "./core/sidebar";
+import { buildEntries, closedEntries, CommandError, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
-import { OWNER_TTL, type Owners } from "./core/ownership";
+import { canPlace, OWNER_TTL, type Owners } from "./core/ownership";
+import { tidyList } from "./core/tidy";
 import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
+import { markdownLink } from "./core/tabsMarkdown";
 import { capturePageActionSource, isCurrentPageActionSource } from "./integrations";
 import { audible, evalIn, tabMuteStatus, retryTabMute, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
 import { reportsUnsupported } from "./core/automation";
@@ -19,15 +21,17 @@ import { shortName, siteOf } from "./engines/model";
 import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
-import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
-import { closedList, closeTab, copyAndToast, duplicateTab, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, sleepNow, splitTab, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
-import { CLOSED_CAP, isClosedId } from "./core/closed";
+import { activeTab, dispatch, noteSnoozed, refreshTabs, settings, tabs, uid } from "./state";
+import { closableGroups, closedList, closeGroupTabs, closeTab, copyAndToast, duplicateTab, groupToClose, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, reopenSessionClosed, reopenSessionGroup, sleepNow, splitTab, tidyTabs, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
+import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { thumbs } from "./thumbs";
 import { pauseAgent, resume, takeOver } from "./agent";
 import { placeSpots } from "./placeSpot";
 import { noteAtPlace, returnToPlace } from "./lookAgainPlace";
 import { askingLines } from "./askPulse";
+import { prompts } from "./live";
+import { setSiteMute, siteMutedFor, siteMutes, startSiteMute, tabTakesSiteMute } from "./siteMute";
 
 export const SIDEBAR_COMMANDS = ["sidebar.activate", "sidebar.close", "sidebar.snooze", "sidebar.move", "sidebar.action"] as const;
 export const WAKE_SCHEDULE = "snooze.wake";
@@ -105,6 +109,38 @@ async function freshClosed(force: boolean): Promise<void> {
   await loadClosed().catch(() => {});
 }
 
+/** When this Browser view started: "Reopen closed tabs" only brings back what was closed since, not an earlier launch's tabs. */
+let sessionStart = Date.now();
+/** Test seam: set the moment this view counts as started. */
+export const markSessionStart = (t = Date.now()) => { sessionStart = t; };
+const sessionClosed = (now: number) => closedToday(closedList.value, now).filter((x) => x.tab.closedAt >= sessionStart);
+/** How many closed tabs "Reopen closed tabs" would bring back: 0 while the closed-tabs lab is off, so both tab menus agree. */
+export const closedReopenCount = (now = Date.now()) => (closedTabsOn.value ? sessionClosed(now).length : 0);
+/** The group "Reopen group" offers: the one whose tab this view closed last, with 2 or more closed tabs; none while the lab is off. */
+const reopenGroupOffer = (now: number): ReopenGroupOffer | null => {
+  const g = closedTabsOn.value ? closedGroups(sessionClosed(now))[0] : undefined;
+  return g ? { id: g.id, name: g.name, count: g.ids.length } : null;
+};
+
+/**
+ * Tabs the tidy must leave open though they are idle: the one in front, any tab another pane shows (it is not this view's to
+ * close), and a tab playing sound or with a card waiting for the person (any card, whether or not a Labs switch shows it).
+ */
+const tidyKeep = (now: number): ReadonlySet<string> => {
+  const keep = new Set<string>();
+  const front = activeTab.value?.id;
+  if (front) keep.add(front);
+  const held = owners.value, me = viewInstance();
+  const waiting = new Set(prompts.value.map((p) => p.tabId));
+  for (const t of tabs.value.tabs) {
+    if (!canPlace(held, t.id, me, now) || audible.value.has(t.id) || waiting.has(t.id)) keep.add(t.id);
+  }
+  return keep;
+};
+/** The tabs Tidy inactive tabs would close now, and how many more are idle: the menu row and the press both ask this one place. */
+const tidyCandidates = (now = Date.now()) =>
+  settings.value.tidyAfterDays < 1 ? { ids: [] as string[], left: 0 } : tidyList(tabs.value, settings.value, now, tidyKeep(now));
+
 export const currentEntries = (now = Date.now()): SidebarEntry[] => {
   const live = liveEntries(now);
   if (!closedTabsOn.value) return live;
@@ -132,6 +168,11 @@ const liveEntries = (now: number): SidebarEntry[] => {
     inspect: (id) => !!pageMap[id]?.wvId && !reportsUnsupported(automationOf(engineOfTab(id)), "inspect"),
     mute: tabMuteStatus.value,
     asking: askingLines.value,
+    closedCount: closedReopenCount(now),
+    tidyReady: tidyCandidates(now).ids.length > 0,
+    closeGroups: closableGroups(),
+    reopenGroup: reopenGroupOffer(now),
+    siteMuted: (t) => (tabTakesSiteMute(t) ? siteMutedFor(siteMutes.value, t.url) : undefined),
   });
 };
 
@@ -188,12 +229,14 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value];
+    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
   const offCtx = mini.on("context", () => { resetPublished(); schedulePublish(0); });
-  return () => { stop(); offCtx(); if (timer) { clearTimeout(timer); timer = null; } };
+  // The mute-by-site watcher starts here (not in ui/Main.tsx) so it runs wherever the sidebar is published; it stops with it.
+  const stopSiteMute = startSiteMute();
+  return () => { stop(); offCtx(); stopSiteMute(); if (timer) { clearTimeout(timer); timer = null; } };
 }
 
 /** Standalone previews with a dev host (`?host=&token=`) can publish; a bare localStorage preview cannot. */
@@ -214,6 +257,13 @@ export async function dropWakeScheduleIfIdle(): Promise<void> {
 
 // ---------------------------------------------------------------- commands
 
+/** The label of the toast button after a tidy. Never "Undo": the page-place toast listens for that one (pagePlaceRun.ts). */
+const TIDY_UNDO = "Bring back";
+/** The closed-tab ids of the last tidy that "Bring back" can still reopen; cleared by the first press. */
+let lastTidy: string[] = [];
+/** True while a tidy is running: a second press (double click) is ignored rather than answered with a false "nothing closed". */
+let tidying = false;
+
 /** Run one effect of a planned command. A close the person can undo answers `undo` for the command's result (flow TAB-03). */
 async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
   const tab = tabs.value.tabs.find((t) => t.id === e.id);
@@ -222,10 +272,89 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
     case "close": if (await closeTab(e.id)) return { undo: UNDO_CLOSE_ACTION }; break;
     case "mute": await setTabMuted(e.id, e.muted); break;
     case "retryMute": await retryTabMute(e.id); break;
+    case "muteSite": {
+      try {
+        const done = await setSiteMute(e.id, e.on);
+        if (done) mini.ui.toast(`${done.site} is ${e.on ? "muted" : "unmuted"}.`);
+        else mini.ui.toastError("This page can't be muted by site.");
+      } catch (err) { mini.ui.toastError((err as Error).message); }
+      break;
+    }
     case "duplicate": await duplicateTab(e.id); break;
     case "splitTab": await splitTab(e.id); break;
     case "windowTab": windowTab(e.id); break;
-    case "copyLink": if (tab) await copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); break;
+    case "copyLink": {
+      if (!tab) break;
+      if (!e.markdown) { await copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); break; }
+      // Rebuilt from the live tab, and a private tab is refused again here: the tab may have changed since it was planned.
+      const text = tab.private ? "" : markdownLink(tab.title, tab.url);
+      if (text) await copyAndToast(text, "Markdown link copied", "Couldn't copy the link");
+      else mini.ui.toastError("This page can't be copied as a Markdown link.");
+      break;
+    }
+    case "copyLinks": await copyAndToast(e.text, `Copied ${e.count} links`, "Couldn't copy the links"); break;
+    case "reopenClosedAll": {
+      // A published row may outlive the Labs switch; check again before consuming the current history.
+      const enabled = () => closedTabsOn.peek();
+      try {
+        const back = enabled() ? await reopenSessionClosed(sessionStart, enabled) : [];
+        mini.ui.toast(back.length === 0 ? "No closed tabs to reopen." : back.length === 1 ? "Reopened 1 tab." : `Reopened ${back.length} tabs.`);
+      } catch {
+        mini.ui.toastError("Couldn’t confirm which closed tabs reopened. Check your open tabs before trying again.");
+      }
+      break;
+    }
+    case "reopenGroup": {
+      // As "Reopen closed tabs": the Labs switch and the ring are read again now, so a stale row reopens only what is left.
+      const enabled = () => closedTabsOn.peek();
+      try {
+        const back = enabled() ? await reopenSessionGroup(e.groupId, sessionStart, enabled) : [];
+        if (!back.length) { mini.ui.toast("This group has no closed tabs to bring back."); break; }
+        const name = groupNameLine(back[0]?.entry.group?.name ?? "");
+        mini.ui.toast(`Reopened group${name ? ` “${name}”` : ""} (${back.length} ${back.length === 1 ? "tab" : "tabs"}).`);
+      } catch {
+        mini.ui.toastError("Couldn’t confirm which closed tabs this group has. Check your open tabs before trying again.");
+      }
+      break;
+    }
+    case "tidyInactive": {
+      // The idle tabs are worked out now, not when the menu was drawn, so a stale menu never closes a tab that was used since.
+      if (tidying) break;
+      const { ids, left } = tidyCandidates(Date.now());
+      if (!ids.length) { mini.ui.toast("Nothing to tidy."); break; }
+      tidying = true;
+      let result: Awaited<ReturnType<typeof tidyTabs>>;
+      try { result = await tidyTabs(ids); } finally { tidying = false; }
+      const { closed, evicted } = result;
+      if (!closed.length) { mini.ui.toastError("Couldn't tidy your tabs just now. Nothing was closed."); break; }
+      lastTidy = closed;
+      let words = `Tidied ${closed.length} ${closed.length === 1 ? "tab" : "tabs"}.`;
+      if (left > 0) words += ` ${left} more ${left === 1 ? "is" : "are"} still idle.`;
+      if (evicted > 0) words += ` ${evicted} older closed ${evicted === 1 ? "tab was" : "tabs were"} forgotten to make room.`;
+      mini.ui.toast(words, TIDY_UNDO);
+      break;
+    }
+    case "closeGroup": {
+      // Like Tidy: the tabs are worked out now, so a stale menu never closes a tab that moved, and the one "Bring back" is the same.
+      if (tidying) break;
+      const name = tabs.value.groups.find((g) => g.id === e.groupId)?.name.trim() ?? ""; // can be empty: a saved group without a name is restored as ""
+      const { ids, left } = groupToClose(e.groupId);
+      if (!ids.length) { mini.ui.toast("Nothing to close in this group."); break; }
+      if (left > 0) { mini.ui.toast("This group has too many tabs to close at once."); break; }
+      tidying = true;
+      let result: Awaited<ReturnType<ReturnType<typeof closeGroupTabs>>>;
+      try { result = await closeGroupTabs(e.groupId)(ids); } finally { tidying = false; }
+      const { closed, evicted } = result;
+      if (!closed.length) { mini.ui.toastError("Couldn't close this group just now. Nothing was closed."); break; }
+      lastTidy = closed;
+      // The group goes with its last tab (a pinned or snoozed tab kept it); "Bring back" and "Reopen group" make it again by id.
+      if (!tabs.peek().tabs.some((t) => t.group === e.groupId)) await dispatch({ type: "removeGroup", id: e.groupId });
+      const label = groupNameLine(name, 24);
+      let words = `Closed group${label ? ` “${label}”` : ""} (${closed.length} ${closed.length === 1 ? "tab" : "tabs"}).`;
+      if (evicted > 0) words += ` ${evicted} older closed ${evicted === 1 ? "tab was" : "tabs were"} forgotten to make room.`;
+      mini.ui.toast(words, TIDY_UNDO);
+      break;
+    }
     case "sleep": await sleepNow(e.id); break;
     case "takeover": await takeOver(e.id); break;
     case "pause": await pauseAgent(e.id); break;
@@ -306,7 +435,15 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
     if (e instanceof CommandError) throw new MiniApiError(e.code, e.message);
     throw e;
   }
-  if (plan.actions.length) await dispatch(...plan.actions);
+  if (plan.actions.length) {
+    const saved = await dispatch(...plan.actions);
+    // The batched write can replay on a newer group than the query we just planned against.
+    if (name === "sidebar.action" && a.action === "pin" && a.requireUngrouped === true) {
+      const target = saved.tabs.find(tab => tab.id === a.id);
+      if (target?.group) throw new MiniApiError("conflict", PIN_GROUP_NOTICE);
+      if (!target?.pinned) throw new MiniApiError("conflict", "Browser couldn’t confirm pinning this tab. Check it before trying again.");
+    }
+  }
   let extra: { undo?: string } = {};
   for (const e of plan.effects) extra = { ...extra, ...(await perform(e)) };
   // The tab list changed on disk: publish without waiting for the effect's debounce so the sidebar answers at once.
@@ -335,6 +472,27 @@ async function closedCommand(name: string, a: Record<string, unknown>): Promise<
   return { ok: true, ids: back.map((b) => b.id) };
 }
 
+async function bringBackTidied(ids: string[]): Promise<void> {
+  const back = await reopenClosed(ids).catch(() => []);
+  schedulePublish(0);
+  mini.ui.toast(back.length ? `Brought back ${back.length} ${back.length === 1 ? "tab" : "tabs"}.` : "Those tabs can't be brought back.");
+}
+
+/** Listens for the tidy toast's "Bring back" (`command toast.action`); one listener at a time, whatever the number of registrations. */
+let stopTidyUndo: (() => void) | undefined;
+function stopSidebarCommands() {
+  stopTidyUndo?.();
+  stopTidyUndo = undefined;
+}
+
 export function registerSidebarCommands() {
   for (const name of SIDEBAR_COMMANDS) mini.handle(name, (args: unknown) => handleSidebarCommand(name, args));
+  stopSidebarCommands();
+  stopTidyUndo = mini.on("command", (cmd: { name: string; args?: unknown }) => {
+    if (cmd?.name !== "toast.action" || (cmd.args as { action?: unknown } | undefined)?.action !== TIDY_UNDO) return;
+    // Taken before any await: a second press finds nothing to bring back.
+    const ids = lastTidy;
+    lastTidy = [];
+    if (ids.length) void bringBackTidied(ids);
+  });
 }

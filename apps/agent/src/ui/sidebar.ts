@@ -808,7 +808,7 @@ function foundNoteId(f: Pick<FileRecord, "action" | "app" | "id"> | undefined): 
 
 /** The Notes id of a step that changed a note (`notes.update.v1` that ran, not simulated), or undefined for any other step. */
 function changedNoteId(step: FoundRun["steps"][number] | undefined): string | undefined {
-  if (!step || step.kind !== "tool" || step.action !== "notes.update.v1" || step.simulated) return undefined;
+  if (step?.kind !== "tool" || step.action !== "notes.update.v1" || step.simulated) return undefined;
   const id = noteOf(step);
   return id && /^n_[a-z0-9]{1,40}$/.test(id) ? id : undefined;
 }

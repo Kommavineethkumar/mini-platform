@@ -22,7 +22,7 @@ export function bookmarkedToast(title: string, folderName: string | null): strin
 export function BookmarkDialog(props: {
   title: string; folders: BookmarkFolder[]; onSave: (choice: BookmarkChoice) => void | Promise<void | BookmarkSaveProblem>; onClose: () => void;
   /** Editing a saved bookmark: its folder now, and Remove. */
-  editing?: { folder: string | null; onRemove: () => void | Promise<void | BookmarkRemoveProblem> };
+  editing?: { folder: string | null; onRemove: () => unknown };
 }) {
   useOcclusion(true, "bookmark");
   const startFolder = props.editing?.folder ?? NO_FOLDER;
@@ -38,6 +38,8 @@ export function BookmarkDialog(props: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const retired = useRef(false);
+  const saveRetired = useRef(false);
+  const [saveReview, setSaveReview] = useState("");
   const removeRetired = useRef(false);
   const [removeNeedsReview, setRemoveNeedsReview] = useState(false);
   useLayoutEffect(() => () => { retired.current = true; }, []);
@@ -48,16 +50,22 @@ export function BookmarkDialog(props: {
   };
   const save = async () => {
     const { name, folder } = draft.current;
-    if (retired.current || saving.current || composing.current || (folder !== NO_FOLDER && !props.folders.some((f) => f.id === folder))) return;
+    if (retired.current || saveRetired.current || saving.current || composing.current || (folder !== NO_FOLDER && !props.folders.some((f) => f.id === folder))) return;
     saving.current = true;
     setBusy(true);
     setError("");
     const title = name.trim() || props.title;
     try {
       const result = await props.onSave({ title, folder: folder === NO_FOLDER ? null : folder });
-      if (!retired.current && result === "context-changed") setError("The active account, workspace, or project changed. Reopen the bookmark dialog to review your save.");
-      if (!retired.current && result === "folder-missing") setError("That bookmark folder no longer exists. Choose a current folder.");
-      if (!retired.current && result === "bookmark-changed") setError("This bookmark changed in another view. Reopen the bookmark dialog to review what’s saved.");
+      if (retired.current) return;
+      if (result === "context-changed" || result === "bookmark-changed") {
+        saveRetired.current = true;
+        setSaveReview(result === "context-changed"
+          ? "The active account, workspace, or project changed. Reopen the bookmark dialog to review your save."
+          : "This bookmark changed in another view. Reopen the bookmark dialog to review what’s saved.");
+      } else if (result === "folder-missing") {
+        setError("That bookmark folder no longer exists. Choose a current folder.");
+      }
     } catch {
       if (!retired.current) setError("Could not confirm this bookmark. Check Bookmarks before trying again.");
     } finally {
@@ -84,13 +92,14 @@ export function BookmarkDialog(props: {
   };
   return (
     <Dialog title={props.editing ? "Edit bookmark" : "Add bookmark"} width={360} onClose={close}
-      footer={<>{props.editing && <button type="button" class="btn danger" onClick={remove} disabled={busy} aria-disabled={removeNeedsReview || undefined}>Remove</button>}<span style={{ flex: 1 }} /><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || folderMissing}>{busy ? "Saving…" : "Save"}</Button></>}>
+      footer={<>{props.editing && <button type="button" class="btn danger" onClick={remove} disabled={busy} aria-disabled={removeNeedsReview || undefined}>Remove</button>}<span style={{ flex: 1 }} /><Button onClick={close} disabled={busy}>Cancel</Button><button type="button" class="btn primary" onClick={save} disabled={busy || folderMissing} aria-disabled={!!saveReview || undefined}>{busy ? "Saving…" : "Save"}</button></>}>
       <div ref={nameBox}>
         <Field label="Name" value={name} onInput={updateName} onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={(next) => { updateName(next); composing.current = false; }} onEnter={save} disabled={busy} />
       </div>
       <Select label="Folder" value={folder} onChange={(next) => { draft.current.folder = next; setFolder(next); setError(""); }} disabled={busy}
         options={[{ value: NO_FOLDER, label: "No folder" }, ...(folderMissing ? [{ value: folder, label: "Previous folder unavailable" }] : []), ...props.folders.map((f) => ({ value: f.id, label: f.name }))]} />
+      {saveReview && <ErrorNote error={saveReview} />}
       {(error || removeNeedsReview) && <ErrorNote error={error || "This bookmark or workspace changed. Reopen the bookmark dialog to review what’s saved."} />}
     </Dialog>
   );

@@ -62,9 +62,9 @@ async function setup(o: { invoke?: Invoke } = {}) {
   controllers.push(c);
   await c.load();
   await act(async () => { await c.createBot("Relay", "Escalations"); });
-  const relay = c.state.conv!.id;
+  const relay = must(c.state.conv, "the new bot").id;
   await act(async () => { await c.createBot("Scout", "Researcher", "Be brief", { mode: "ask" }); });
-  return { c, ...s, id: c.state.conv!.id, relay };
+  return { c, ...s, id: must(c.state.conv, "the new bot").id, relay };
 }
 
 function Host({ c }: { c: Controller }) {
@@ -73,7 +73,11 @@ function Host({ c }: { c: Controller }) {
 }
 const show = async (c: Controller) => { await act(() => render(<Host c={c} />, root)); };
 const settle = async (ms = 30) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
-const sheet = () => root.querySelector<HTMLElement>('.mini-sheet[aria-label="Bot Studio"]')!;
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
+const sheet = () => must(root.querySelector<HTMLElement>('.mini-sheet[aria-label="Bot Studio"]'), "the Bot Studio sheet");
 const btn = (text: string, within: ParentNode = root) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const byLabel = <T extends Element = HTMLElement>(label: string) => root.querySelector<T>(`[aria-label="${label}"]`);
 /** Save on the Automation tab: what was added, removed or switched there is written only now. */
@@ -90,7 +94,7 @@ const field = <T extends HTMLElement = HTMLInputElement>(label: string) => {
 };
 const choose = async (label: string, value: string) => { await act(() => { const s = field<HTMLSelectElement>(label); s.value = value; s.dispatchEvent(new Event("change", { bubbles: true })); }); };
 const tabs = () => [...root.querySelectorAll<HTMLButtonElement>('.bs-tabs [role="tablist"] [role="tab"]')];
-const panel = (t: string) => root.querySelector<HTMLElement>(`.bs-panel[data-tab="${t}"]`)!;
+const panel = (t: string) => must(root.querySelector<HTMLElement>(`.bs-panel[data-tab="${t}"]`), `the ${t} panel`);
 const stored = (data: Map<string, unknown>, id: string) => data.get(`conv:${id}`) as any;
 
 describe("Bot Studio v2: master-detail shell", () => {
@@ -110,8 +114,8 @@ describe("Bot Studio v2: master-detail shell", () => {
     await show(c);
     expect(sheet().getAttribute("role")).toBe("dialog");
     expect(root.querySelector(".bs-studio .bs-sidebar")).not.toBeNull();
-    expect([...root.querySelectorAll(".bs-bot")].map((b) => b.querySelector("b")!.textContent).sort()).toEqual(["Relay", "Scout"]);
-    expect(root.querySelector('.bs-bot[aria-current="true"]')!.textContent).toContain("Scout");
+    expect([...root.querySelectorAll(".bs-bot")].map((b) => must(b.querySelector("b"), "the bot name").textContent).sort()).toEqual(["Relay", "Scout"]);
+    expect(must(root.querySelector('.bs-bot[aria-current="true"]'), "the current bot").textContent).toContain("Scout");
     // A bot that has never run is in the neutral colour, and says so in the words the chat header uses.
     expect([...root.querySelectorAll(".bs-bot .bs-dot")].map((d) => [d.className.trim(), d.getAttribute("aria-label")])).toEqual([["bs-dot", "No runs yet"], ["bs-dot", "No runs yet"]]);
     expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.getAttribute("data-tpl"))).toEqual(ALL_BLUEPRINTS.map((b) => b.id));

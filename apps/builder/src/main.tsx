@@ -3,6 +3,7 @@ import { h, render } from "preact";
 import { mini } from "@mini/sdk";
 import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
 import { sentencePrefill } from "./core/draftCreate";
+import { connect } from "./core/connect";
 import { Store, type KvLike } from "./core/persist";
 import { App, type Host } from "./ui/App";
 import type { FsState } from "./ui/Ship";
@@ -19,11 +20,6 @@ const root = document.getElementById("app")!;
 
 // What it can touch (Labs): the shell says whether the lab is on; until then the composer keeps its list.
 try { watchTouch(mini); } catch { /* outside Mini there is no shell to hear from */ }
-
-/** Is `mini` there? Outside Mini (a plain browser tab) `ready()` never answers, and the studio should still open. */
-function connect(): Promise<boolean> {
-  return Promise.race([mini.ready().then(() => true, () => false), new Promise<boolean>((r) => setTimeout(() => r(false), 1500))]);
-}
 
 async function probe(): Promise<FsState> {
   try { await mini.fs.list("."); return "ready"; } catch (e) {
@@ -62,7 +58,9 @@ async function fetchInstalledActions(inside: boolean): Promise<InstalledAction[]
 }
 
 async function boot() {
-  const inside = await connect();
+  const inside = await connect({ ready: () => mini.ready(), framed: inShell(), timeoutMs: 1500 });
+  // Framed but unanswered: running standalone would silently keep drafts in memory only, so say so instead.
+  if (!inside && inShell()) throw new Error("Builder could not reach Mini. Close this view and open it again.");
   const store = new Store(inside ? (mini.kv as unknown as KvLike) : null);
   const actionsPromise = fetchInstalledActions(inside);
   const draft = await openInitialDraft(inside, store);

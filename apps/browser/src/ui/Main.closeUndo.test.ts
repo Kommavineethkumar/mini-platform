@@ -22,7 +22,7 @@ it("says what it closed in a few words", () => {
   expect(CLOSE_UNDO_MS).toBe(10_000);
 });
 
-it("Cmd+W closes the tab with a toast whose Undo brings that tab back in front, with its id and opener", async () => {
+it("Cmd+W closes the tab with a toast whose Undo brings that tab back in front, with its id, opener, and custom name", async () => {
   await init(); await boot({ wipePrivate: false });
   const root = document.createElement("div"); document.body.appendChild(root);
   try {
@@ -30,19 +30,20 @@ it("Cmd+W closes the tab with a toast whose Undo brings that tab back in front, 
     await act(async () => {
       await dispatch({ type: "open", id: "t_cu_parent", url: "https://parent.example/", now: Date.now() });
       await dispatch({ type: "open", id: "t_cu_doc", url: "https://doc.example/", title: "Design doc", parentId: "t_cu_parent", now: Date.now() });
+      await dispatch({ type: "rename", id: "t_cu_doc", name: "Design notes to review" });
       await wait();
     });
     await key({ key: "w", ctrlKey: true });
     await act(async () => { await wait(150); });
     expect(tabs.value.tabs.some((t) => t.id === "t_cu_doc")).toBe(false);
-    expect(root.querySelector(".quiet-toast")?.textContent).toContain("Closed “Design doc”.");
+    expect(root.querySelector(".quiet-toast")?.textContent).toContain("Closed “Design notes to review”.");
     const undo = toastButton(root, "Undo");
     expect(undo).toBeTruthy();
 
     await act(async () => { undo?.click(); await wait(150); });
     expect(tabs.value.activeId).toBe("t_cu_doc");
     expect(tabs.value.tabs.filter((t) => t.id === "t_cu_doc")).toHaveLength(1);
-    expect(tabs.value.tabs.find((t) => t.id === "t_cu_doc")).toMatchObject({ url: "https://doc.example/", parentId: "t_cu_parent" });
+    expect(tabs.value.tabs.find((t) => t.id === "t_cu_doc")).toMatchObject({ url: "https://doc.example/", parentId: "t_cu_parent", title: "Design doc", name: "Design notes to review" });
     expect(toastButton(root, "Undo")).toBeUndefined(); // the toast went with the press
   } finally { render(null, root); root.remove(); }
 });
@@ -125,6 +126,35 @@ it("Undo pressed after the tab came back another way says so on the failure toas
   expect(tabs.value.tabs.filter((t) => t.id === "t_cu_twice")).toHaveLength(1);
   expect(fail).toHaveBeenCalledWith(expect.stringContaining("can’t be brought back"));
   expect(say).toHaveBeenCalledTimes(1);
+});
+
+it.each(["read", "write"] as const)("notices an ordinary close with an unconfirmed history %s without offering Undo", async failure => {
+  const { mini } = await import("../mini");
+  const { KV } = await import("../core/types");
+  await init(); await boot({ wipePrivate: false });
+  const id = "t_closed_without_undo";
+  const prior = [{ tabId: "t_earlier", title: "Kept", url: "https://earlier.example/", closedAt: Date.now() }];
+  await mini.kv.set(KV.closed, prior);
+  await dispatch({ type: "open", id, url: "https://outline.example/", title: "Outline", now: Date.now() });
+  const get = mini.kv.get.bind(mini.kv), set = mini.kv.set.bind(mini.kv);
+  const reader = vi.spyOn(mini.kv, "get").mockImplementation(async (key, ...args) => {
+    if (key === KV.closed && failure === "read") throw new Error("Read refused");
+    return get(key, ...args);
+  });
+  const writer = vi.spyOn(mini.kv, "set").mockImplementation(async (key, ...args) => {
+    if (key === KV.closed && failure === "write") throw new Error("Write refused");
+    return set(key, ...args);
+  });
+  const say = vi.fn<typeof quietToast>(), fail = vi.fn();
+  try {
+    const close = closeTabWithUndo(id, { toast: say, toastError: fail });
+    const duplicate = closeTabWithUndo(id, { toast: say, toastError: fail });
+    expect(await Promise.all([close, duplicate])).toEqual([false, false]);
+    expect(tabs.peek().tabs.some(t => t.id === id)).toBe(false);
+    expect(await get(KV.closed)).toEqual(prior);
+    expect(say).not.toHaveBeenCalled(); // No invented Undo.
+    expect(fail).toHaveBeenCalledExactlyOnceWith("Closed “Outline”. Browser couldn’t confirm it was saved for reopening.");
+  } finally { reader.mockRestore(); writer.mockRestore(); }
 });
 
 it("reports an unconfirmed Undo and lets the user reopen a retained entry", async () => {

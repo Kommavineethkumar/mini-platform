@@ -98,7 +98,15 @@ function plain(s: string): boolean {
 const sentence = (s: string) => { const t = s.trim(); return /[.!?”"]$/.test(t) ? t : `${t}.`; };
 
 /** Engine reasons the host gives a page that closed (crates/mini-host/src/engines/chromium.rs `closed`). */
-const CRASHED = "crashed", STOPPED = "engine_stopped", TARGET_CLOSED = "target_closed";
+export const CRASHED = "crashed";
+const STOPPED = "engine_stopped", TARGET_CLOSED = "target_closed";
+
+/** What a `loadError` leaves in PageInfo.failed. When the engine went away under the page (CEF's `helper_restarted`,
+ *  `crashed: true`), it is a crash, so the card says so and offers Reload. Otherwise it is the engine's own words. */
+export function loadErrorFailed(e: { crashed?: boolean; error?: string; message?: string }): string {
+  if (e.crashed) return CRASHED;
+  return e.error || e.message || "The page could not load.";
+}
 
 function certWhy(s: string): string {
   if (/DATE_INVALID|expired/i.test(s)) return "has expired or is not valid yet";
@@ -302,7 +310,7 @@ export const CRASH_AGAIN_MS = 2 * 60_000;
 const lastCrash = new Map<string, number>();
 const again = new Set<string>();
 
-/** Note a crash in a tab (pages.ts, on the host's `closed` with reason "crashed"). Returns whether it crashed again. */
+/** Note a crash in a tab (pages.ts, on the host's `closed` with reason "crashed", or a `crashed` loadError). Returns whether it crashed again. */
 export function noteCrash(tabId: string, now = Date.now()): boolean {
   const before = lastCrash.get(tabId);
   const twice = before !== undefined && now - before <= CRASH_AGAIN_MS;

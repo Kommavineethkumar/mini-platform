@@ -1,14 +1,15 @@
 // Live Pair checks: two real apps, the shell's sidebar, its palette and the Labs switch.
-import { assert, boot, installForMe, labIsOn, openLabs, reload, run, setLab, shot } from "./lib.mjs";
+import { assert, boot, installForMe, labIsOn, openLabs, openLibrary, reload, run, setLab, shot } from "./lib.mjs";
 
 const s = await boot();
 const { page } = s;
 
 async function install(app, open) {
-  await page.getByRole("button", { name: "Library", exact: true }).first().click();
+  await openLibrary(page);
   await page.getByPlaceholder("Search library").fill(app);
   await page.getByRole("button", { name: `Get ${app}`, exact: true }).first().click();
   await installForMe(page);
+  await page.getByRole("button", { name: `Open ${app}`, exact: true }).waitFor();
   await page.getByRole("button", { name: open ? `Open ${app}` : "Done", exact: true }).click();
 }
 const icon = (id) => page.locator(`.app-btn[data-app-id="dev.mini.${id}"]:visible`);

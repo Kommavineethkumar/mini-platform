@@ -271,7 +271,7 @@ describe("Restore access on the app's Library page", () => {
     act(() => { restoreBtn()?.click(); });
     await settle();
     // While the first is out the button says so and is held; a second press does nothing more.
-    const busy = [...(note()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Restoring...");
+    const busy = [...(note()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Restoring…");
     expect(busy?.disabled).toBe(true);
     act(() => { busy?.click(); });
     await act(async () => { release(); });

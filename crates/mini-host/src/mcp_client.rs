@@ -37,10 +37,8 @@ const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 const MAX_TIMEOUT_MS: u64 = 300_000;
 const CONSENT_WAIT_MS: u64 = 120_000;
 const PROTOCOL: &str = "2025-06-18";
-const PASS_ENV: &[&str] = &[
-    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "XDG_RUNTIME_DIR", "SYSTEMROOT", "SystemRoot",
-    "APPDATA", "USERPROFILE", "COMSPEC", "PATHEXT", "TEMP", "TMP",
-];
+/// Servers also get XDG_RUNTIME_DIR, which some of them use for sockets.
+const EXTRA_ENV: &[&str] = &["XDG_RUNTIME_DIR"];
 /// Vault fields tried, in order, for a `vault:<id>` reference.
 const SECRET_FIELDS: &[&str] = &["key", "password", "token", "text", "secret"];
 
@@ -1176,7 +1174,8 @@ impl McpHub {
                     .ok_or_else(|| MiniError::not_found(format!("`{command}` is not installed on this machine, so MCP server {} cannot start.", cfg.name)).with_detail(json!({ "reason": "command_missing", "command": command })))?;
                 let mut cmd = tokio::process::Command::new(&path);
                 cmd.args(args).current_dir(&dir).env_clear().stdin(ProcStdio::piped()).stdout(ProcStdio::piped()).stderr(ProcStdio::piped());
-                for k in PASS_ENV {
+                // A server gets no shell or terminal type (the shared list is for commands the person runs).
+                for k in mini_caps::process::PASS_ENV.iter().filter(|k| !matches!(**k, "SHELL" | "TERM")).chain(EXTRA_ENV) {
                     if let Some(v) = std::env::var_os(k) {
                         cmd.env(k, v);
                     }

@@ -29,6 +29,16 @@ const loaded = (id: string) => act(async () => {
   pages.value = { ...pages.peek(), [id]: { ...pages.peek()[id], loading: false, loadStart: 10 } };
 });
 const button = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+// Reader mode waits under More… at rest; the bar only shows "Leave reader mode" while Reader is on.
+const moreRow = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find((el) => el.textContent?.includes(text));
+const startReader = async () => {
+  await act(async () => { root.querySelector<HTMLButtonElement>('.br-bar button[aria-label="More"]')?.click(); });
+  await act(async () => { moreRow("More…")?.click(); });
+  const row = moreRow("Reader mode");
+  expect(row, "Reader mode row").toBeTruthy();
+  expect(row?.disabled, "Reader mode row").toBe(false);
+  await act(async () => { row?.click(); });
+};
 const must = <T>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
 const press = (el: HTMLButtonElement | null | undefined, what: string) => act(async () => { must(el, what).click(); });
 const tabButton = (name: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === name);
@@ -48,7 +58,7 @@ beforeEach(async () => {
   await act(async () => { await dispatch({ type: "open", id: tabId, url: A, private: false, agent: false, activate: true, now: Date.now() }); });
   await loaded(tabId);
   vi.mocked(fetchArticle).mockResolvedValueOnce(article(A, "Reading now", ["Something to read today.", "More of it."]));
-  await press(button("Reader mode"), "Reader mode");
+  await startReader();
   await vi.waitFor(() => expect(root.querySelector(".hl-rail")).not.toBeNull());
   await vi.waitFor(() => expect(tabButton("All reading")).toBeDefined());
   await press(tabButton("All reading"), "All reading");
@@ -151,7 +161,7 @@ async function markInChild(opts: { privateOpener?: boolean } = {}) {
   await act(async () => { await dispatch({ type: "open", id: child, url: C, private: false, agent: false, activate: true, now: Date.now(), parentId: opener }); });
   await loaded(child);
   vi.mocked(fetchArticle).mockResolvedValueOnce(article(C, "Followed a link", ["Ring buffers keep latency flat.", "Then more."]));
-  await press(button("Reader mode"), "Reader mode");
+  await startReader();
   const p = await vi.waitFor(() => must(root.querySelector<HTMLElement>('.reader [data-b="0"]'), "The first block"));
   const r = document.createRange();
   r.setStart(must(p.firstChild, "Its text"), 0); r.setEnd(must(p.firstChild, "Its text"), 12);

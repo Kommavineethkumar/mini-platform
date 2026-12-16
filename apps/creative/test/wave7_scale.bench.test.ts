@@ -4,13 +4,18 @@ import { boardOf, removalOf, type Entry, type Item } from "../src/model";
 function makeSessionEntries(cardCount: number, votesPerCard: number): Entry<Item>[] {
   const lanes = ["ideas", "questions", "next"] as const;
   const entries: Entry<Item>[] = [];
+  const laneOf = (c: number) => {
+    const lane = lanes[c % lanes.length];
+    if (lane === undefined) throw new Error(`no lane for card ${c}`);
+    return lane;
+  };
   for (let c = 0; c < cardCount; c++) {
     const cid = `c_${c}`;
     entries.push({
       id: cid,
       value: {
         t: "card",
-        lane: lanes[c % lanes.length]!,
+        lane: laneOf(c),
         text: `Live brainstorm card #${c} from massive session`,
         by: { id: `u_${c % 50}`, name: `User ${c % 50}` },
         at: 1_730_000_000_000 + c * 10,

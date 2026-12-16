@@ -9,13 +9,15 @@ import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { expandSlashTemplate, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
+import { expandSlashTemplate, skillByPlainName, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
 import { withSkill } from "../core/paletteSkills";
+import { bringable } from "../core/chatBring";
+import { dayLabel } from "../core/stream/days";
 import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate } from "../core/types";
 import { modelKey } from "../platform/common";
 import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
-import { SLASH_FILTERS, attachedLine, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, type SlashFilter } from "./composerAdd";
+import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, SLASH_FILTERS, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, type FileMatch, type OpenTab, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
 import { foreignRunWords } from "./uiState";
@@ -23,7 +25,8 @@ import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
-import { IMAGE_ACCEPT, IMAGE_ERRORS, dragHasFiles, imageFiles, imageSrc } from "./images";
+import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc } from "./images";
+import { OFFICE_ACCEPT, OFFICE_ATTACH, officeFiles } from "./officeText";
 import { lazyModule } from "./lazy";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
@@ -32,6 +35,7 @@ import { runningPlaceholder } from "./shadesModel";
 import { SteerAsk } from "./SteerAsk";
 import { followUpChoiceOf, needsHow, runningWords, sendWhileRunning } from "./steerAskModel";
 import { PortholeCard, usePorthole } from "./Porthole";
+import { BrowserPeek } from "./BrowserPeek";
 import { BoardStrip } from "./BoardStrip";
 import { stainFlavourOf } from "./copy";
 import { useCustomsPaste } from "./CustomsPaste";
@@ -85,11 +89,15 @@ const MODE_INFO: Record<Mode, { label: string; sub: string; icon: string }> = {
   read: { label: "Read", sub: "Only reads; never changes anything", icon: "eye" },
 };
 
+const RESEARCH_TITLE = "Research: read more sources, cite them, allow more steps";
+
 function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
   const [open, setOpen] = useState(false);
+  // Outside the hero, Research and Ensemble live in this menu; the button's name says when either is on.
+  const extras = hero ? "" : `${s.research ? ", Research on" : ""}${s.ensemble ? ", Ensemble on" : ""}`;
   return (
     <span style={{ position: "relative" }}>
-      <button type="button" class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${MODE_INFO[s.mode].label}`} onClick={() => setOpen(!open)}>
+      <button type="button" class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${MODE_INFO[s.mode].label}${extras}`} onClick={() => setOpen(!open)}>
         {hero ? <span class="pick-k">Mode:</span> : <Icon name={MODE_INFO[s.mode].icon} size={12} />}{MODE_INFO[s.mode].label}<Icon name="down" size={hero ? 13 : 11} />
       </button>
       {open && (
@@ -102,6 +110,17 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
             </button>
           ))}
           <div class="s muted" style={{ fontSize: 11.5, padding: "var(--sp-15) var(--sp-2)" }}>Mini's agent mode setting and your rules decide what is enforced.</div>
+          {!hero && <>
+            <div class="menu-head">Options</div>
+            <button type="button" role="menuitemcheckbox" aria-checked={!!s.research} class="mrow" onClick={() => c.setResearch(!s.research)}>
+              <span class="l"><Icon name="book" size={12} />Research<span style={{ flex: 1 }} />{s.research && <Icon name="check" size={13} />}</span>
+              <span class="s">{RESEARCH_TITLE}</span>
+            </button>
+            <button type="button" role="menuitemcheckbox" aria-checked={!!s.ensemble} class="mrow" onClick={() => c.setEnsemble?.(!s.ensemble)}>
+              <span class="l"><Icon name="users" size={12} />Ensemble (2×2 verify)<span style={{ flex: 1 }} />{s.ensemble && <Icon name="check" size={13} />}</span>
+              <span class="s">{ENSEMBLE_INFO}{s.session.running ? " Applies to a message that starts a new turn, not to steering this one." : ""}</span>
+            </button>
+          </>}
         </Menu>
       )}
     </span>
@@ -408,10 +427,28 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
 
 // ---------------------------------------------------------------- @ mentions
 
-export interface MentionItem { kind: MentionKind; id: string; label: string; sub?: string; icon: string }
+/** A row of the "@" list. A tab group's row is a `tab` row that carries the group's not-yet-attached tabs in `tabs`. */
+export interface MentionItem { kind: MentionKind; id: string; label: string; sub?: string; icon: string; tabs?: OpenTab[] }
 
-/** What an `@` mention can become: a bot to hand the message to, a skill, a memory note, or a file to attach. */
-export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = []): MentionItem[] {
+/** The person's tab groups with at least two open tabs not attached yet, named, in the order the Browser lists them. */
+function tabGroupItems(tabs: readonly OpenTab[], attached: ReadonlySet<string | undefined>, q: string): MentionItem[] {
+  const groups = new Map<string, OpenTab[]>();
+  for (const t of tabs) {
+    if (!t.group || attached.has(t.id)) continue;
+    groups.set(t.group, [...(groups.get(t.group) ?? []), t]);
+  }
+  return [...groups].filter(([name, members]) => members.length >= 2 && name.toLowerCase().includes(q))
+    .map(([name, members]) => ({ kind: "tab", id: `group:${name}`, label: `${name} tabs`, sub: `Tab group · ${members.length} tabs`, icon: "layers", tabs: members }));
+}
+
+/**
+ * What an `@` mention can become: a bot to hand the message to, a skill, a memory note, a file to attach, one of the
+ * person's open tabs (`tabs`, already safe to show) to attach as a page, or a whole tab group, which attaches each of its
+ * tabs. Group rows come before single tabs, and tabs take the room the other rows leave in the eight, and at least three;
+ * a tab already attached is not offered again. An earlier chat (two letters of its title, or `@chat:`) comes last, in at
+ * most three of the rows left over, and is not offered again once it is a chip.
+ */
+export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = [], tabs: OpenTab[] = []): MentionItem[] {
   const explicit = text.slice(m.start + 1).toLowerCase().startsWith(`${m.kind}:`);
   const q = m.query.toLowerCase();
   const out: MentionItem[] = [];
@@ -428,15 +465,29 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
     for (const it of s.memory?.items ?? []) if (it.text.toLowerCase().includes(q)) out.push({ kind: "memory", id: it.id, label: it.text.length > 60 ? `${it.text.slice(0, 59)}…` : it.text, sub: "Memory", icon: "note" });
   }
   if (m.kind === "file" && m.query && sources.some((x) => x.needsPath)) out.push({ kind: "file", id: m.query, label: m.query, sub: "Attach this file", icon: "file" });
-  return out.slice(0, 8);
+  const attached = new Set((s.attachments ?? []).filter((a) => a.kind === "page" && a.refId).map((a) => a.refId));
+  const open: MentionItem[] = want("tab")
+    ? [...tabGroupItems(tabs, attached, q), ...tabs.filter((t) => !attached.has(t.id) && (t.title.toLowerCase().includes(q) || t.host.toLowerCase().includes(q))).map((t) => ({ kind: "tab", id: t.id, label: t.title, sub: t.host, icon: "window" } as MentionItem))]
+    : [];
+  const shown = open.slice(0, Math.max(3, 8 - out.length));
+  const chips = new Set((s.attachments ?? []).filter((a) => a.kind === "chat" && a.refId).map((a) => a.refId));
+  const chats: MentionItem[] = want("chat") && (explicit || q.length >= 2)
+    ? (s.convs ?? [])
+      .filter((x) => !x.archived && !chips.has(x.id) && bringable(x, s.conv?.id, s.runs?.[x.lastRunId ?? ""]) && (x.title ?? "").toLowerCase().includes(q))
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+      .map((x) => ({ kind: "chat", id: x.id, label: x.title || "Untitled chat", sub: x.updatedAt ? `Earlier chat · ${dayLabel(x.updatedAt)}` : "Earlier chat", icon: "history" }))
+    : [];
+  const others = out.slice(0, 8 - shown.length);
+  const room = explicit ? 8 : Math.min(3, 8 - others.length - shown.length);
+  return [...others, ...shown, ...chats.slice(0, Math.max(0, room))];
 }
 
 export function MentionMenu({ s, items, active, onPick }: { s: UiState; items: MentionItem[]; active: number; onPick: (it: MentionItem) => void }) {
   return (
     <div class="slash ag-mention-menu" role="listbox" aria-label="Mentions" style={{ maxHeight: 260, overflowY: "auto" }}>
       {items.map((it, i) => (
-        <button type="button" role="option" aria-selected={i === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
-          <span class="l"><BotFaceOf s={s} id={it.kind === "bot" ? it.id : undefined} otherwise={<Icon name={it.icon} size={12} />} />@{it.label}</span>
+        <button type="button" role="option" aria-selected={i === active} class="mrow" title={it.sub ? `@${it.label}\n${it.sub}` : `@${it.label}`} onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
+          <span class="l"><BotFaceOf s={s} id={it.kind === "bot" ? it.id : undefined} otherwise={<Icon name={it.icon} size={12} />} /><span class="t">@{it.label}</span></span>
           {it.sub && <span class="s">{it.sub}</span>}
         </button>
       ))}
@@ -488,17 +539,43 @@ type AddView = "main" | "files" | "context" | "image";
  * - Add context: what the installed apps can read now (this page, the terminal), and a mention or a "/" command.
  * - Add an image: from disk (or paste or drop one), or a Browser screenshot when Browser can take one.
  */
-function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; onInsert?: (text: string) => void; hero?: boolean }) {
+function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; onPickDocuments: () => void; onInsert?: (text: string) => void; hero?: boolean }) {
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState("");
   const [view, setView] = useState<AddView>("main");
   const body = useRef<HTMLDivElement>(null);
+  // Files whose name matches what is typed in the path box. `halted`: a search did not answer, so none runs again until the menu is reopened.
+  const [matches, setMatches] = useState<FileMatch[]>([]);
+  const [looked, setLooked] = useState(false);
+  const [halted, setHalted] = useState(false);
+  const lastQuery = useRef("");
+  const latest = useRef(0);
+  // Each distinct query is sent at most once while the menu stays open: a query typed again reuses its answer, even one still on its way.
+  const asked = useRef(new Map<string, Promise<FileMatch[] | undefined>>());
   const fileSrc = sources.find((x) => x.needsPath);
   const shots = sources.filter((x) => x.kind === "image" && !x.needsPath);
   const context = sources.filter((x) => x !== fileSrc && !shots.includes(x));
-  const close = () => { setOpen(false); setView("main"); setPath(""); };
+  const close = () => { setOpen(false); setView("main"); setPath(""); setMatches([]); setLooked(false); setHalted(false); lastQuery.current = ""; latest.current++; asked.current = new Map(); };
   // A row that opens more moves the focus onto what it opened, as the menu does when it first opens.
   useEffect(() => { if (open && view !== "main") body.current?.querySelector<HTMLElement>("input, button:not([data-back])")?.focus(); }, [view]);
+  // After a pause in typing, look up files by that name: once per distinct query, and never again once a search gives no answer.
+  useEffect(() => {
+    const q = view === "files" && !halted && typeof c.searchFiles === "function" ? fileSearchQuery(path) : undefined;
+    if (!q) { latest.current++; lastQuery.current = ""; setMatches((m) => (m.length ? [] : m)); setLooked(false); return; }
+    if (q === lastQuery.current) return;
+    const run = () => {
+      lastQuery.current = q;
+      const mine = ++latest.current;
+      const stop = () => { setHalted(true); setMatches([]); setLooked(false); };
+      let ask = asked.current.get(q);
+      if (!ask) { ask = c.searchFiles(q); asked.current.set(q, ask); }
+      ask.then((r) => { if (mine !== latest.current) return; if (r === undefined) stop(); else { setMatches(r); setLooked(true); } }, () => { if (mine === latest.current) stop(); });
+    };
+    // A query already asked this time needs no pause and no new call.
+    if (asked.current.has(q)) { run(); return; }
+    const t = setTimeout(run, FILE_SEARCH_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [view, path, c, halted]);
   const contextSub = [...context.map((x) => x.label.toLowerCase()), ...(onInsert ? ["a mention or a command"] : [])].join(", ");
   const row = (icon: string, label: string, sub: string, onClick: () => void) => (
     <button type="button" role="menuitem" class="mrow" onClick={onClick}>
@@ -518,9 +595,9 @@ function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Cont
           <div ref={body} style={{ display: "contents" }}>
             {view === "main" && (
               <>
-                {fileSrc && row("file", "Attach files…", "A file from your computer, by its path", () => setView("files"))}
+                {fileSrc && row("file", "Attach files…", "A file by name or path, or a Word, Excel or PowerPoint file", () => setView("files"))}
                 {(context.length > 0 || onInsert) && row("doc", "Add context", contextSub.charAt(0).toUpperCase() + contextSub.slice(1), () => setView("context"))}
-                {row("upload", "Add an image", shots.length ? "From disk or a Browser screenshot; or paste or drop one" : "PNG, JPEG, WebP or GIF; or paste or drop one", () => {
+                {row("upload", "Add an image", shots.length ? "From disk or a Browser screenshot; or paste or drop one" : "PNG, JPEG, HEIC, WebP or GIF; or paste or drop one", () => {
                   if (shots.length) setView("image");
                   else { close(); onPickImages(); }
                 })}
@@ -530,9 +607,12 @@ function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Cont
               <>
                 {back}
                 <form style={{ display: "flex", gap: "var(--sp-15)", padding: "var(--sp-15)" }} onSubmit={(e) => { e.preventDefault(); if (path.trim()) { void c.attach(fileSrc, path.trim()); close(); } }}>
-                  <input class="inp" aria-label="File path" placeholder="~/project/README.md" value={path} onInput={(e) => setPath((e.target as HTMLInputElement).value)} />
+                  <input class="inp" aria-label="File path" placeholder="File name or path" value={path} onInput={(e) => setPath((e.target as HTMLInputElement).value)} />
                   <Button type="submit" size="sm" kind="primary">Add</Button>
                 </form>
+                {matches.map((m) => <div key={m.path} style={{ display: "contents" }}>{row("file", m.name, m.folder || "Top of the workspace", () => { void c.attach(fileSrc, m.path); close(); })}</div>)}
+                {looked && !matches.length && <p class="muted" role="status" style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{NO_FILE_FOUND}</p>}
+                {row("file", "From this computer…", "Word, Excel or PowerPoint", () => { close(); onPickDocuments(); })}
               </>
             )}
             {view === "context" && (
@@ -550,7 +630,7 @@ function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Cont
             {view === "image" && (
               <>
                 {back}
-                {row("upload", "Image or screenshot…", "PNG, JPEG, WebP or GIF; or paste or drop one", () => { close(); onPickImages(); })}
+                {row("upload", "Image or screenshot…", "PNG, JPEG, HEIC, WebP or GIF; or paste or drop one", () => { close(); onPickImages(); })}
                 {shots.map((src) => row(src.icon, src.label, src.action, () => { void c.attach(src); close(); }))}
               </>
             )}
@@ -589,14 +669,15 @@ export function ensembleText(text: string, on: boolean): string {
   return `team: ${t}`;
 }
 
-/** The composer's Ensemble chip: one click turns the next message into a 2×2 verify, with the badge saying so. */
-function EnsembleChip({ c, s, compact, hero }: { c: Controller; s: UiState; compact?: boolean; hero?: boolean }) {
+/** The hero composer's Ensemble chip: one click turns the next message into a 2×2 verify, with the badge saying so.
+ * Outside the hero, the same switch is a row in the Mode menu. */
+function EnsembleChip({ c, s }: { c: Controller; s: UiState }) {
   const on = !!s.ensemble;
   return (
-    <button type="button" class={`pick ensemble${on ? " on" : ""}${hero ? " hero-ib" : ""}`} aria-pressed={on} aria-label={compact || hero ? "Ensemble (2×2 verify)" : undefined}
+    <button type="button" class={`pick ensemble hero-ib${on ? " on" : ""}`} aria-pressed={on} aria-label="Ensemble (2×2 verify)"
       title={`Ensemble (2×2 verify): ${ENSEMBLE_INFO}${s.session.running ? " Applies to a message that starts a new turn, not to steering this one." : ""}`}
       onClick={() => c.setEnsemble?.(!on)}>
-      {hero ? <Icon name="users" size={19} stroke={1.3} /> : <><Icon name="users" size={12} />{compact ? "2×2" : <span class="pick-text">Ensemble</span>}</>}
+      <Icon name="users" size={19} stroke={1.3} />
     </button>
   );
 }
@@ -813,16 +894,25 @@ export function unknownSlash(text: string, skills: SkillInfo[] = [], templates: 
 /** `to` is the bot this composer writes to, by name: the box is labelled and, while nothing is running, hinted with it. */
 export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string; to?: string; onTasks?: () => void; hero?: ComposerHero }) {
   const [text, setText] = useState("");
+  /** What the box holds as of the last render, for a callback that runs later (a chat that could not be brought). */
+  const textNow = useRef(text);
+  textNow.current = text;
   const [caret, setCaret] = useState(0);
   const [sel, setSel] = useState(0);
   const [slashFilter, setSlashFilter] = useState<SlashFilter>("all");
   const [mentionOff, setMentionOff] = useState(-1);
+  /** The person's open tabs the "@" list offers, asked for once each time the list opens. */
+  const [openTabs, setOpenTabs] = useState<OpenTab[]>([]);
+  /** A picked tab is being read (the Browser may ask the person first), and for how long it has been. */
+  const [tabRead, setTabRead] = useState(false);
+  const [tabSlow, setTabSlow] = useState(false);
   const [drag, setDrag] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
   /** Counts every change to the text (typing, a fill, a prefill, a restored draft): a send clears the box only if none
    *  came after it, so the same words typed again while it was going are a new draft, not the message that left. */
   const edits = useRef(0);
   const picker = useRef<HTMLInputElement>(null);
+  const docPicker = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const running = s.session.running;
   // The open chat's run belongs to another view (started in the side panel, then opened here): shown as running, with a
@@ -841,6 +931,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const pre = s.prefill;
   const convId = s.conv?.id;
   const draftTarget = useMemo(() => ({}), [c, convId, pre?.n]);
+  const draftTargetNow = useRef(draftTarget);
+  draftTargetNow.current = draftTarget;
   const compositionTarget = useRef<object>();
   const [composingDraft, paintComposingDraft] = useState<object>();
   type DraftRead = { target: object; phase: "checking" | "unavailable" | "ready" };
@@ -967,6 +1059,26 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   };
   /** The oldest unsent message kept from a new chat that never became a chat (older views' state may lack the list). */
   const kept = s.recovered?.[0];
+  const keptActions = useMemo(() => new Map<string, "restore" | "discard">(), [c]);
+  const shownKept = useRef<{ c: Controller; kept: typeof kept }>();
+  shownKept.current = { c, kept };
+  useLayoutEffect(() => () => { shownKept.current = undefined; }, []);
+  const [, repaintKept] = useState(0);
+  const keptAction = kept && keptActions.get(kept.id);
+  const resolveKept = async (action: "restore" | "discard", opts?: Parameters<Controller["restoreRecovered"]>[1]) => {
+    const shown = shownKept.current;
+    if (!kept || shown?.c !== c || shown.kept !== kept || keptActions.has(kept.id)) return;
+    keptActions.set(kept.id, action);
+    repaintKept(n => n + 1);
+    try {
+      const args: [id: string, options?: typeof opts] = opts ? [kept.id, opts] : [kept.id];
+      if (action === "restore") await c.restoreRecovered(...args);
+      else await c.discardRecovered(...args);
+    } finally {
+      keptActions.delete(kept.id);
+      if (shownKept.current?.c === c) repaintKept(n => n + 1);
+    }
+  };
   /** Every message leaves through here, typed or a starter chip, so each gets the same guards (a saved failed send
    *  blocks new ones; no model, no send), the same steer/queue choice while a run is going, and Ensemble. Only the
    *  typed text (`fromBox`) is cleared from the composer, and only if it was not edited since: a starter never
@@ -980,7 +1092,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     if (!value.trim() || s.failedSend || noModels || (fromBox && !draftWritable())) return;
     const skillNamed = (name: string) => name === "compact" || (name !== "goal" && name !== "resume" && usable(s.skills ?? []).some((k) => k.name === name));
     const pending = running && !chosen ? sendWhileRunning(followUp, flip) : undefined;
-    if (pending === "ask" && fromBox && needsHow(value, UI_COMMANDS, skillNamed)) {
+    // `/skill <sentence>` is a command of the composer's own, not a message: there is nothing to steer or queue.
+    const skillCmd = !skillNamed("skill") && /^\/skill(?:\s|$)/i.test(value.trim());
+    if (pending === "ask" && fromBox && !skillCmd && needsHow(value, UI_COMMANDS, skillNamed)) {
       if (dict.listening) dict.abort();
       setAsking({ edit: edits.current, runId: s.session.runId });
       return;
@@ -1003,6 +1117,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         if (ta.current) { edits.current++; setText(keep); }
       };
       if (name === "schedule") { void c.send(submitted).then(sent => { if (sent) done(); }); return; }
+      // Write a skill from one sentence. The card opens at once; the text stays in the box when it could not be started.
+      if (name === "skill" && !taken) { void c.draftSkillFromSentence(arg).then((started) => { if (started) done(); }); return; }
       if (!taken && UI_COMMANDS.has(name)) {
         void uiCommand(name, arg, how).then((r) => { if (r !== false) done(typeof r === "string" ? r : ""); });
         return;
@@ -1141,22 +1257,65 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const slashOpen = slashAll.length > 0 || !!lastRun;
   const saveAt = lastRun ? slash.length : -1;
   const at = slashOpen || !text.includes("@") ? undefined : mentionAt(text, caret);
-  const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources) : [];
+  const mentionOpen = at && at.start !== mentionOff ? at.start : -1;
+  // The tab list is read once when the "@" list opens, never per key and never a page: only a pick reads a page.
+  useEffect(() => {
+    if (mentionOpen < 0 || typeof c.openTabs !== "function") { setOpenTabs((t) => (t.length ? [] : t)); return; }
+    let stale = false;
+    c.openTabs().then((t) => { if (!stale) setOpenTabs(t); }, () => { if (!stale) setOpenTabs([]); });
+    return () => { stale = true; };
+  }, [mentionOpen, c, convId]);
+  const tabReading = tabRead && s.attaching === "page";
+  useEffect(() => {
+    setTabSlow(false);
+    if (!tabReading) return;
+    const t = setTimeout(() => setTabSlow(true), 3000);
+    return () => clearTimeout(t);
+  }, [tabReading]);
+  const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources, openTabs) : [];
   const menuLen = slashOpen ? slash.length + (lastRun ? 1 : 0) : mentions.length;
   const unknown = slashOpen ? undefined : unknownSlash(text, s.skills ?? [], s.templates ?? []);
+  // A lone skill name is still an ordinary message; this only offers the `/name` form on a button.
+  const plainSkill = !running && !foreign && !draftLocked && !noModels && !s.failedSend && !s.recoveredDraftModel ? skillByPlainName(text, s.skills ?? [], s.templates ?? []) : undefined;
   const active = Math.min(sel, Math.max(0, menuLen - 1));
   useEffect(() => setSel(0), [text, slashFilter]);
   useEffect(() => { if (!text.startsWith("/")) setSlashFilter("all"); }, [text]);
   const pickMention = (it: MentionItem) => {
     if (!at || !draftWritable()) return;
+    const pickedEdit = ++edits.current;
     const rest = `${text.slice(0, at.start)}${text.slice(at.end)}`.replace(/[ \t]{2,}/g, " ");
     let next = rest.replace(/^\s+/, "");
     if (it.kind === "bot") c.attachBotMention(it.id);
     else if (it.kind === "memory") void c.attachMemory(it.id).catch((e) => c.set({ error: e instanceof Error ? e.message : String(e) }));
+    // Restore a failed mention only to the original, still-untouched draft visit.
+    else if (it.kind === "chat") {
+      const typed = text;
+      const scopeKey = () => {
+        const { account, org, workspace, project } = c.mini?.context ?? {};
+        return JSON.stringify([account, org, workspace, project]);
+      };
+      const scope = scopeKey();
+      void c.attachChat(it.id).catch((e) => {
+        if (!ta.current || draftTargetNow.current !== draftTarget || !sameDraftChat() || scopeKey() !== scope) return;
+        c.set({ error: e instanceof Error ? e.message : String(e) });
+        if (!draftWritable() || edits.current !== pickedEdit || compositionTarget.current === draftTarget || textNow.current !== next) return;
+        edits.current++;
+        textNow.current = typed;
+        setText(typed);
+        c.saveDraft(convId, typed);
+      });
+    }
     else if (it.kind === "file") { const src = sources.find((x) => x.needsPath); if (src) void c.attach(src, it.id); }
+    // A tab is read only now, by its id, as a page; a group's row reads each of its tabs the same way.
+    else if (it.kind === "tab") {
+      const src = sources.find((x) => x.kind === "page");
+      const read = it.tabs ? c.attachTabGroup(src, it.tabs) : src && c.attach(src, undefined, { id: it.id, title: it.label });
+      if (src) { setTabRead(true); void Promise.resolve(read).finally(() => setTabRead(false)); }
+    }
     // A skill is invoked by its name at the start of the message.
     else if (it.kind === "skill") next = `/${it.id} ${next.replace(/^\/\S+\s*/, "")}`;
     next = it.kind === "skill" ? next.replace(/\s+$/, " ") : next;
+    textNow.current = next;
     setText(next);
     c.saveDraft(convId, next);
     ta.current?.focus();
@@ -1229,9 +1388,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const imode: InteractionMode = s.interactionMode ?? "act";
   // Images: pasted, dropped on the composer, or picked from disk. Other files are refused in words.
   const takeImages = (files: File[], label?: string) => { if (files.length) void c.attachImageFiles?.(files, label); };
+  // Word, Excel and PowerPoint files: dropped or picked from disk, read in the window.
+  const takeDocuments = (files: File[]) => { if (files.length) void c.attachDocumentFiles?.(files); };
   const box = useRef<HTMLDivElement>(null);
-  const live = useRef({ c, noModels, takeImages });
-  live.current = { c, noModels, takeImages };
+  const live = useRef({ c, noModels, takeImages, takeDocuments });
+  live.current = { c, noModels, takeImages, takeDocuments };
   useEffect(() => {
     // Plain listeners (not props): every engine that drags files fires these, whatever it exposes as `on…` properties.
     const el = box.current;
@@ -1260,19 +1421,23 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       if (words) live.current.c.noteHandedIn?.(words);
       if (!takes(e)) return;
       e.preventDefault();
-      const files = imageFiles(e.dataTransfer);
-      if (files.length) live.current.takeImages(files, "Dropped image");
-      else live.current.c.set?.({ error: IMAGE_ERRORS.type });
+      const pics = imageFiles(e.dataTransfer), docs = officeFiles(e.dataTransfer);
+      if (pics.length) live.current.takeImages(pics, "Dropped image");
+      if (docs.length) live.current.takeDocuments(docs);
+      if (!pics.length && !docs.length) live.current.c.set?.({ error: OFFICE_ATTACH.refused });
     };
     const on: [string, (e: DragEvent) => void][] = [["dragenter", enter], ["dragover", over], ["dragleave", leave], ["drop", drop]];
     for (const [name, fn] of on) el.addEventListener(name, fn as EventListener);
     return () => { for (const [name, fn] of on) el.removeEventListener(name, fn as EventListener); };
   }, []);
+  const failedCopy = s.failedSend;
   const notes = (
     <>
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
       <BoardStrip c={c} s={s} />
       {porthole ? <PortholeCard c={c} s={s} fallback={<TodoList items={c.todoItems()} />} /> : <TodoList items={c.todoItems()} />}
+      {/* A live preview of the agent's background Browser tab, with Show and Stop (BrowserPeek.tsx); Porthole has its own. */}
+      {!porthole && <BrowserPeek c={c} s={s} />}
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
           <Icon name="users" size={12} />
@@ -1280,13 +1445,19 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           <IconButton icon="x" size={12} label="Turn Ensemble off" onClick={() => c.setEnsemble?.(false)} />
         </div>
       )}
-      {s.failedSend && !s.conv?.bot && <div class="queue" role="alert">
-        <span>Saved message (not retried; outcome may be unknown): {s.failedSend.text} ({s.failedSend.attachments?.length ?? 0} attachments)</span>
+      {failedCopy && !s.conv?.bot && <div class="queue" role="alert">
+        <span>Saved message (not retried; outcome may be unknown): {failedCopy.text} ({failedCopy.attachments?.length ?? 0} attachments)</span>
         <Button size="sm" disabled={draftLocked || composingDraft === draftTarget} onClick={() => {
           // At composition start the live input may still appear empty.
           if (draftWritable() && compositionTarget.current !== draftTarget && ta.current) void c.restoreFailedSend(ta.current.value);
         }}>Restore to composer</Button>
-        <Button size="sm" onClick={() => void c.discardFailedSend()}>Clear saved copy</Button>
+        <Button size="sm" onClick={() => {
+          const current = c.state;
+          // The controller resolves the current entry, so an old row must not clear its replacement.
+          if (!convId || draftTargetNow.current !== draftTarget || current?.conv?.id !== convId ||
+            current.conv.bot || current.failedSend?.id !== failedCopy.id) return;
+          void c.discardFailedSend();
+        }}>Clear saved copy</Button>
       </div>}
       {kept && <div class="queue" role="status" aria-label="Unsent messages">
         <span>
@@ -1301,19 +1472,20 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           // can be wrong then, so they are made only under this warning (`Resolve.unresponsive`).
           ? <>
             <span role="alert"> The view that sent it stopped responding without letting it go and may still be running it: restoring it may send it twice, and saying it was sent may lose it if that run fails. Check the chat first.</span>
-            <Button size="sm" onClick={() => void c.discardRecovered(kept.id, { resolve: true, unresponsive: true })}>It was sent</Button>
-            <Button size="sm" onClick={() => void c.restoreRecovered(kept.id, { resolve: true, unresponsive: true })}>Restore anyway</Button>
+            <Button size="sm" disabled={!!keptAction} onClick={() => void resolveKept("discard", { resolve: true, unresponsive: true })}>It was sent</Button>
+            <Button size="sm" disabled={!!keptAction} onClick={() => void resolveKept("restore", { resolve: true, unresponsive: true })}>Restore anyway</Button>
           </>
           : kept.dispatch
           // Handed to a run that may have sent it: only the person can settle that, so both choices say which they made.
           ? <>
-            <Button size="sm" onClick={() => void c.discardRecovered(kept.id, { resolve: true })}>It was sent</Button>
-            <Button size="sm" onClick={() => void c.restoreRecovered(kept.id, { resolve: true })}>Not sent: restore</Button>
+            <Button size="sm" disabled={!!keptAction} onClick={() => void resolveKept("discard", { resolve: true })}>It was sent</Button>
+            <Button size="sm" disabled={!!keptAction} onClick={() => void resolveKept("restore", { resolve: true })}>Not sent: restore</Button>
           </>
           : <>
-            <Button size="sm" onClick={() => void c.restoreRecovered(kept.id)}>{kept.fromConv ? "Restore in its chat" : "Restore in new chat"}</Button>
-            <Button size="sm" onClick={() => void c.discardRecovered(kept.id)}>Discard</Button>
+            <Button size="sm" disabled={!!keptAction} onClick={() => void resolveKept("restore")}>{kept.fromConv ? "Restore in its chat" : "Restore in new chat"}</Button>
+            <Button size="sm" disabled={!!keptAction} onClick={() => void resolveKept("discard")}>Discard</Button>
           </>}
+        {keptAction && <span>{keptAction === "restore" ? "Restoring kept message…" : "Removing kept message…"}</span>}
       </div>}
       {!!s.imageLoss && <div class="queue" role="alert" aria-label="Images not kept">
         <span>
@@ -1331,6 +1503,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     </>
   );
   const pickImages = () => picker.current?.click();
+  const pickDocuments = () => docPicker.current?.click();
   // "Review context" is there only while a draft is typed and nothing runs. In the compact composer it sits at the right
   // end of the row of chips above the box (always drawn there), so a first keystroke adds no line; in the full composer it
   // keeps its place in the tool row before Send, and gives up its words for its icon where the row is narrow.
@@ -1365,16 +1538,16 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         {hero ? <div class="hero-notes">{notes}</div> : notes}
         {hero && (
           <div class="hero-tools">
-            <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} hero />
+            <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} hero />
             <button type="button" class="pick hero-ib" aria-pressed={s.research} onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
               <Icon name="book" size={19} stroke={1.3} /><span class="visually-hidden">Research</span>
             </button>
-            <EnsembleChip c={c} s={s} hero />
+            <EnsembleChip c={c} s={s} />
           </div>
         )}
         {/* Preserve the focused input as the welcome screen inserts sibling divs during startup. */}
         <div key="composer" ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
-          {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images to attach them</div>}
+          {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images or Word, Excel or PowerPoint files to attach them</div>}
           {shades && <NowStrip c={c} s={s} quiet={porthole} />}
           {hero && <div class="composer-id"><HeroOrb />
             {/* One line at every width: beside "Review context" the line is cut with an ellipsis, so the row keeps its height. */}
@@ -1386,7 +1559,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             <div class="chips">
               <AttachmentChips c={c} s={s} />
               {shades && <ToolChips c={c} s={s} />}
-              {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
+              {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} />}
               {compact && !hero && canReview && (
                 <Button size="sm" kind="ghost" class="composer-review chips-end" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>
               )}
@@ -1398,6 +1571,12 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             <div class="ag-slash-unknown" role="status">
               <Icon name="warn" size={12} color="var(--warn-ink)" />
               <span>There is no command, template or skill called <b>/{unknown}</b>. Type <kbd>/</kbd> to see the list.</span>
+            </div>
+          )}
+          {plainSkill && (
+            <div class="ag-skill-run" role="status">
+              <span><b>{plainSkill.name}</b> is a skill you can run.</span>
+              <Button size="sm" kind="ghost" onClick={() => { sendText(`/${plainSkill.name}`, { fromBox: true }); ta.current?.focus(); }}>Run skill</Button>
             </div>
           )}
           {askOpen && <SteerAsk text={text} onPick={pickHow} onCancel={backToBox} />}
@@ -1491,20 +1670,21 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               }
             }}
           />
-          <input ref={picker} type="file" accept={IMAGE_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-image-picker
+          <input ref={picker} type="file" accept={PICKER_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-image-picker
             onChange={(e) => { const el = e.currentTarget; takeImages(imageFiles({ files: el.files }), "Image"); el.value = ""; }} />
+          <input ref={docPicker} type="file" accept={OFFICE_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-office-picker
+            onChange={(e) => {
+              // Every chosen file goes to the reader, so a PDF or an older .doc is refused in words, not silently skipped.
+              const el = e.currentTarget; const chosen = Array.from(el.files ?? []); el.value = "";
+              const pics = imageFiles({ files: chosen }); takeImages(pics, "Image");
+              takeDocuments(chosen.filter((f) => !pics.includes(f)));
+            }} />
           <div class="bar" style={{ rowGap: "var(--sp-1)" }} data-mini-region="composer/toolbar" data-mini-region-label="Message box toolbar">
-            {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
+            {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} />}
             {mic && dict.listening ? <Listening d={dict} /> : <>
             {!compact && <InteractionModeSeg c={c} s={s} />}
             <ModePicker c={c} s={s} hero={!!hero} />
             <ModelPicker c={c} s={s} hero={!!hero} />
-            {!hero && (
-              <button type="button" class="pick" aria-pressed={s.research} onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
-                <Icon name="book" size={12} /><span class="pick-text">Research</span>
-              </button>
-            )}
-            {!hero && <EnsembleChip c={c} s={s} compact={compact} />}
             </>}
             <span style={{ flex: 1 }} />
             <ContextMeter c={c} s={s} />
@@ -1529,6 +1709,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           </div>
         </div>
         {pasteCheck.line}
+        {tabReading && <p class="muted" role="status" style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>Reading that tab…{tabSlow && " Waiting for you to say yes in the Browser."}</p>}
         {s.attachments.length > 0 && <p class="muted ag-attached-total" role="status" title={TOKEN_NOTE} style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{attachedLine(s.attachments)}</p>}
         {shades && !hero && <ContextStrip s={s} />}
         {hero && !noModels && (

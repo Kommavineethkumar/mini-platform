@@ -385,10 +385,10 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         document.activeElement !== document.body) return;
     restore.row.querySelector<HTMLButtonElement>(".hl-thought-action > button")?.focus();
   }, [editing, railScope]);
+  const currentRail = () => activeRailScope.current === railScope && workspace === mini.context?.workspace;
   const copy = async (text: string, what: string) => {
-    const current = () => activeRailScope.current === railScope && workspace === mini.context?.workspace;
-    const ok = await copyText(text, current);
-    if (current()) quietToast(ok ? `${what} copied` : "Couldn't copy. Select the text and copy it instead.");
+    const ok = await copyText(text, currentRail);
+    if (currentRail()) quietToast(ok ? `${what} copied` : "Couldn't copy. Select the text and copy it instead.");
   };
   const share = (text: string) => send("share.text", { title: page.title, text, url: page.url, sourceTitle: page.title, app: "Browser" });
   const visible = useRef(true);
@@ -431,10 +431,11 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
     const { key, shiftKey } = e;
     void recolorHighlightWithKey({ ...where, private: page.private }, h.id, { key, shiftKey })
       .then((result) => {
+        if (!currentRail()) return;
         if (!result) { say("Couldn't change the colour"); return; }
         const name = COLOR_NAMES[result.color];
         say(result.changed ? `${name} highlight` : `Already ${name.toLowerCase()}`);
-      }, (err) => { say("Couldn't change the colour"); fail(err); });
+      }, (err) => { if (currentRail()) { say("Couldn't change the colour"); fail(err); } });
   };
   const thisFrom = here ? store[here]?.from : undefined;
   const kinTab = tab && !tab.private && !tab.agent && !page.private ? tab.id : null;

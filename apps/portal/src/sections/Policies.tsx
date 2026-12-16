@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Checkbox, Dialog, IconButton, NumberField, Pill, Select, TextArea, Toggle } from "@mini/kit";
+import { Button, Checkbox, Dialog, IconButton, NumberField, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
+import type { PageHeadMoreItem } from "../kitx";
+import { Fold, ShowMore } from "../fold";
 import { AREAS, AREA_GROUPS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, STAIN_SLA_MAX, STAIN_SLA_MIN, asStain, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type StainValue, type Values } from "../policy";
 import { can } from "../perms";
 import { useSession } from "../session";
@@ -17,10 +19,12 @@ export function Policies() {
   const res = useResource(() => api.policies(org), [org]);
   const editable = can(s.role, "policies.edit");
   const a = AREAS.find((x) => x.id === area)!;
+  // Less used editor actions (discard, restore, preview) live behind the head's "More actions"; the editor fills this in.
+  const [more, setMore] = useState<PageHeadMoreItem[]>([]);
 
   return (
     <Page>
-      <PageHead title="Policies" sub="Apply to organisation workspaces on members' devices. A change stays a draft until you publish it." />
+      <PageHead more={more} title="Policies" sub="Apply to organisation workspaces on members' devices. A change stays a draft until you publish it." />
       {/* The areas are a list beside the editor (a labelled select in a narrow pane), never a second row of tabs under the page's own. */}
       <div class="portal-policy">
         <nav class="portal-policy-nav" aria-label="Policy areas">
@@ -49,7 +53,7 @@ export function Policies() {
           <Async res={res} rows={5}>
             {(rows) => {
               const mine = rows.filter((r) => r.area === area).map<PolicyRow & { id?: string }>((r) => ({ version: r.version, isDraft: r.isDraft, json: r.json, publishedAt: r.publishedAt, publishedBy: r.publishedBy }));
-              return <PolicyEditor key={JSON.stringify([s.account, s.me.user.id, org, area, mine.map(r => [r.version, r.isDraft])])} area={area} rows={mine} editable={editable} onChanged={async () => { await res.reload(); }} />;
+              return <PolicyEditor key={JSON.stringify([s.account, s.me.user.id, org, area, mine.map(r => [r.version, r.isDraft])])} area={area} rows={mine} editable={editable} onMore={setMore} onChanged={async () => { await res.reload(); }} />;
             }}
           </Async>
         </div>
@@ -66,7 +70,7 @@ function SnapshotStorage({ org }: { org: string }) {
   return <Note icon="info">Retained snapshot payload: {usedBytes.toLocaleString()} bytes. {limitBytes === null ? "No limit." : `${remainingBytes?.toLocaleString()} of ${limitBytes.toLocaleString()} bytes remaining.`} Revoked and expired payloads count while retained; changing the limit does not delete them.</Note>;
 }
 
-function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; rows: PolicyRow[]; editable: boolean; onChanged: () => Promise<void> }) {
+function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: PolicyArea; rows: PolicyRow[]; editable: boolean; onChanged: () => Promise<void>; onMore: (items: PageHeadMoreItem[]) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const { published, draft } = splitPolicyRows(rows);
@@ -96,7 +100,7 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
   const draftDiffers = !!published && !!draft && diffPolicy(area, published.json, draft.json).length > 0;
 
   const restorePublished = async () => {
-    if (!published) return;
+    if (!published || busy) return;
     const n = diffPolicy(area, published.json, draft?.json ?? current).length;
     if (!(await confirmDialog({
       title: `Restore published v${published.version} to the draft?`,
@@ -119,18 +123,43 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
     } finally { savingDraft.current = false; }
   };
 
+  const discard = () => { if (busy) return; setValues(initial.values); setShowErrors(false); };
+  const previewImpact = () => {
+    if (busy) return;
+    if (dirty) { toast("Save the draft first.", "error"); return; }
+    if (!draft) { toast("Save a draft first.", "error"); return; }
+    setImpact(true);
+  };
+  const acts = useRef({ discard, restorePublished, previewImpact });
+  acts.current = { discard, restorePublished, previewImpact };
+  const canRestore = draftDiffers || (dirty && !!published);
+  useEffect(() => {
+    if (!editable) { onMore([]); return; }
+    const items: PageHeadMoreItem[] = [];
+    if (dirty) items.push({ label: "Discard changes", icon: "x", onClick: () => acts.current.discard() });
+    if (canRestore) items.push({ label: "Restore published to draft", icon: "history", onClick: () => void acts.current.restorePublished() });
+    if (area === "agent") items.push({ label: "Preview impact…", icon: "eye", onClick: () => acts.current.previewImpact() });
+    onMore(items);
+  }, [editable, dirty, canRestore, area]);
+  useEffect(() => () => onMore([]), []);
+
+  const fieldRows = FIELDS[area].map((f, i) => <FieldRow key={f.key} area={area} f={f} first={i === 0} value={values[f.key]} onChange={(v) => set(f.key, v)} error={showErrors ? errors[f.key] : undefined} disabled={!editable || busy} hideNote />);
+  // Only the long Data list is shortened, and never while a field needs fixing.
+  const fieldsShort = area === "data" && !(showErrors && Object.keys(errors).length > 0);
+  const pending = (dirty || !!draft) && changes.length > 0;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-        {published ? <Pill kind="ok" dot>Published v{published.version}{published.publishedAt ? ` · ${fmtTime(published.publishedAt)}` : ""}</Pill> : <Pill kind="neutral">Not published · defaults apply</Pill>}
-        {(dirty || draft) && changes.length > 0 && <Pill kind="warn">Draft · {plural(changes.length, "change")}</Pill>}
-        {dirty && <Pill kind="agent">Unsaved</Pill>}
+        <span class="muted" role="status" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-sm)" }}>
+          <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: "var(--r-round)", flex: "none", background: pending ? "var(--warn)" : published ? "var(--ok)" : "var(--faint)" }} />
+          {published ? `Published v${published.version}${published.publishedAt ? ` · ${fmtTime(published.publishedAt)}` : ""}` : "Not published · defaults apply"}
+          {pending ? ` · Draft: ${plural(changes.length, "change")}` : ""}
+          {dirty ? " · Unsaved edits" : ""}
+        </span>
         <span style={{ flex: 1 }} />
         {editable && <>
-          <Button disabled={busy || !dirty} onClick={() => { setValues(initial.values); setShowErrors(false); }} title="Undo edits you have not saved">Discard changes</Button>
-          {(draftDiffers || (dirty && !!published)) && <Button icon="history" disabled={busy} onClick={restorePublished}>Restore published to draft</Button>}
           <Button disabled={busy || !dirty} onClick={saveDraft}>Save draft</Button>
-          {area === "agent" && <Button icon="eye" disabled={busy || dirty || !draft} onClick={() => setImpact(true)} title={dirty ? "Save the draft first" : !draft ? "Save a draft first" : "See what this draft would change for teams"}>Preview impact…</Button>}
           <Button kind="primary" disabled={busy || (!!published && changes.length === 0)} onClick={() => { setShowErrors(true); if (Object.keys(errors).length) { toast("Fix the highlighted fields first.", "error"); return; } setPublishing(true); }}>Publish…</Button>
         </>}
       </div>
@@ -139,8 +168,12 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
       {readable && <PolicyReadsAs area={area} publishedJson={published?.json} published={!!published} values={values} orgName={s.org.name} />}
 
       <div style={{ display: "flex", flexDirection: "column" }}>
-        {FIELDS[area].map((f, i) => <FieldRow key={f.key} area={area} f={f} first={i === 0} value={values[f.key]} onChange={(v) => set(f.key, v)} error={showErrors ? errors[f.key] : undefined} disabled={!editable || busy} />)}
+        {fieldsShort ? <ShowMore items={fieldRows} limit={5} /> : fieldRows}
       </div>
+
+      <Fold id={`policies.enforced.${area}`} title="How this is enforced" sub="Who applies each setting.">
+        {FIELDS[area].map((f) => <div key={f.key} style={{ padding: "var(--sp-1) 0" }}><div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{f.title}</div>{enforceNote(area, f.key)}</div>)}
+      </Fold>
 
       {impact && draft && <PolicyImpact account={s.account} person={s.me.user.id} org={org} draftKey={JSON.stringify(draft.json)} onClose={() => setImpact(false)} onPublished={onChanged} />}
 
@@ -190,8 +223,13 @@ function PublishDialog({ area, version, changes, first, members, onClose, onPubl
   );
 }
 
-export function FieldRow({ area, f, first, value, onChange, error, disabled }: { area: PolicyArea; f: FieldSpec; first: boolean; value: Values[string] | undefined; onChange: (v: Values[string]) => void; error?: string; disabled: boolean }) {
-  const note = <div class="muted" style={{ fontSize: 11.5, marginTop: "var(--sp-05)" }} data-enforcement={enforcerOf(area, f.key)}>{enforcementNote(area, f.key)}</div>;
+function enforceNote(area: PolicyArea, key: string) {
+  return <div class="muted" style={{ fontSize: 11.5, marginTop: "var(--sp-05)" }} data-enforcement={enforcerOf(area, key)}>{enforcementNote(area, key)}</div>;
+}
+
+/** One setting. The "who enforces this" line shows under it unless `hideNote` moves it to the editor's "How this is enforced" fold. */
+export function FieldRow({ area, f, first, value, onChange, error, disabled, hideNote = false }: { area: PolicyArea; f: FieldSpec; first: boolean; value: Values[string] | undefined; onChange: (v: Values[string]) => void; error?: string; disabled: boolean; hideNote?: boolean }) {
+  const note = hideNote ? null : enforceNote(area, f.key);
   const sub = <>{f.sub}{note}{error && <div role="alert" style={{ color: "var(--danger-ink)", marginTop: 3 }}>{error}</div>}</>;
   if (f.kind === "rules") return <RulesEditor note={note} f={f} rules={(value as RiskRule[]) ?? []} onChange={onChange} error={error} disabled={disabled} />;
   if (f.kind === "tags") return <TagsEditor note={note} f={f} tags={(value as string[]) ?? []} onChange={onChange} error={error} disabled={disabled} first={first} />;

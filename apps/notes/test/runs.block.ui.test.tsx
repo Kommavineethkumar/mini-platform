@@ -385,13 +385,31 @@ describe("a recipe note's schedule", () => {
       "Step 2 asks you first, so it is skipped when the note runs on its own.",
       "The Agent part runs in the background; its answer shows under Recent runs.",
     ]);
+    // When it runs is the one fact shown at rest; the rest is folded, and open here because a step will be skipped.
+    expect([...host.querySelectorAll('[aria-label="What will run"] li')].map((l) => l.textContent)).toEqual([facts[0]]);
+    const more = host.querySelector<HTMLDetailsElement>("details.run-sched-more");
+    expect(more?.querySelector("summary")?.textContent).toBe("More about this schedule");
+    expect(more?.open).toBe(true);
+    expect(more?.querySelectorAll("li")).toHaveLength(4);
+    // While the form is open, its Schedule is the one primary button in the block.
+    expect(host.querySelector(".run-head .btn.primary")).toBeNull();
     expect(client.schedule).not.toHaveBeenCalled();
     await click(button("Schedule"));
+    expect(host.querySelector(".run-head .btn.primary")?.textContent).toContain("Run");
     expect(client.schedule).toHaveBeenCalledTimes(1);
     expect(client.schedule.mock.calls[0]?.[0]).toMatchObject({ noteId: "n_1", text: TEXT, schedule: { kind: "weekdays", at: "08:00" }, inputs: {}, tzOffsetMinutes: expect.any(Number) });
     expect(host.querySelector(".run-sched-what")?.textContent).toBe("Runs every weekday at 8:00 · next tomorrow at 8:00");
     expect(ui.toast).toHaveBeenCalledWith("Scheduled in Recipes");
     expect(button("Schedule…")).toBeUndefined();
+  });
+
+  it("with no step that asks first, the rest of what will run stays folded under \"More about this schedule\"", async () => {
+    await mount({ client: fake(), text: TWO_STEPS.replace(" (asks first)", "") });
+    await click(button("Schedule…"));
+    const more = host.querySelector<HTMLDetailsElement>("details.run-sched-more");
+    expect(more?.open).toBe(false);
+    expect(more?.textContent).toContain("Ask mode:");
+    expect(host.querySelector('[aria-label="What will run"]')?.textContent).toContain("Runs every weekday at 8:00");
   });
 
   it("shows the schedule Recipes keeps, Change opens the form with it, Stop schedule stops it", async () => {

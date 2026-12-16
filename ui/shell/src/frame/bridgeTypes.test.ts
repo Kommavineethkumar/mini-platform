@@ -32,6 +32,7 @@ const KNOWN = {
   "layoutEdit.patch": true, "layoutEdit.select": true, "layoutEdit.exit": true,
   "layoutEdit.ready": true, "layoutEdit.selected": true, "layoutEdit.change": true, "layoutEdit.changes": true, "layoutEdit.regions": true, "layoutEdit.key": true,
   "layoutEdit.sites": true, "layoutEdit.sitesWanted": true, "layoutEdit.siteRevert": true, "layoutEdit.siteEdit": true, "layoutEdit.page": true,
+  "overlay.rects": true, "overlay.live": true, "webview.bounds": true, "webview.bounds.clear": true,
 } satisfies Record<BridgeMessage["type"], true>;
 const known = (t: string) => t in KNOWN;
 

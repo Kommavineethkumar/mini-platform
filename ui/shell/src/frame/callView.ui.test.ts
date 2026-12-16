@@ -10,6 +10,7 @@ import { act } from "preact/test-utils";
 import { apps, focusedId, layout, winW } from "../state/store";
 import { labCopyCall } from "../state/labSignals";
 import { storedSettings } from "../state/topbarActions";
+import { topbarSettingKey } from "@mini/types/topbar";
 import { api } from "../api/client";
 import { TopbarActions } from "./TopbarActions";
 import { callHeld, callsToggled, isControlCopyKey, topbarCallLine } from "./callView";
@@ -45,6 +46,8 @@ const alt = async (down: boolean) => { act(() => { window.dispatchEvent(new Keyb
 const btn = (id: string) => root.querySelector<HTMLButtonElement>(`button[data-tbact="${id}"]`)!;
 const enter = async (id: string) => { act(() => { btn(id).dispatchEvent(new MouseEvent("mouseenter")); }); await flush(); };
 const leave = async (id: string) => { act(() => { btn(id).dispatchEvent(new MouseEvent("mouseleave")); }); await flush(); };
+// The strip shows two actions in a wide window; this puts the one with no real action second, in the strip, for its checks.
+const goneInStrip = async () => { act(() => { storedSettings.value = { [topbarSettingKey("app")]: { order: ["new", "gone", "tag"] } }; }); await flush(); };
 const chip = () => document.querySelector<HTMLElement>("[data-testid='call-chip']");
 const chipLine = () => chip()?.querySelector(".call-chip-line")?.textContent ?? null;
 /** Make the page report a platform (call view reads it through the kit's platformKind on each key). */
@@ -132,6 +135,7 @@ describe("top-bar strip, lab on", () => {
 
   it("a button with no real action, and More, show nothing", async () => {
     act(() => render(h(TopbarActions, {}), root)); await flush();
+    await goneInStrip();
     await alt(true);
     await enter("gone");
     expect(chip()).toBeNull();
@@ -153,6 +157,7 @@ describe("top-bar strip, lab on", () => {
     expect(api.invoke).not.toHaveBeenCalled();
     // A button with no line runs as usual and ⌥C there copies nothing.
     writeText.mockClear();
+    await goneInStrip();
     act(() => { btn("gone").focus(); }); await flush();
     expect(copyKey(btn("gone")).defaultPrevented).toBe(false);
     expect(writeText).not.toHaveBeenCalled();
@@ -163,6 +168,39 @@ describe("top-bar strip, lab on", () => {
     act(() => { btn("new").click(); }); await flush();
     expect(api.invoke).toHaveBeenCalledWith({ action: "app.new.v1", input: {} });
     expect(writeText).not.toHaveBeenCalled();
+  });
+});
+
+describe("top-bar strip while an action runs", () => {
+  it("keeps the running button focused and in the tab stop, says it is busy, and refuses a second press", async () => {
+    let finish!: () => void;
+    vi.mocked(api.invoke).mockImplementationOnce(() => new Promise((r) => { finish = () => r({ status: "ok" } as never); }));
+    act(() => render(h(TopbarActions, {}), root)); await flush();
+    btn("new").focus();
+    act(() => { btn("new").click(); }); await flush();
+    expect(btn("new").disabled).toBe(false);
+    expect(btn("new").getAttribute("aria-disabled")).toBe("true");
+    expect(btn("new").getAttribute("aria-busy")).toBe("true");
+    expect(btn("new").tabIndex).toBe(0);
+    expect(document.activeElement).toBe(btn("new"));
+    act(() => { btn("new").click(); }); await flush();
+    expect(api.invoke).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(); });
+    await flush();
+    expect(btn("new").hasAttribute("aria-disabled")).toBe(false);
+    expect(btn("new").hasAttribute("aria-busy")).toBe(false);
+  });
+
+  it("names More plainly and describes the count beside it in words", async () => {
+    winW.value = 700; // a narrow window keeps every action under More
+    act(() => render(h(TopbarActions, {}), root)); await flush();
+    const more = btn("more");
+    expect(more.getAttribute("aria-label")).toBe("More actions");
+    // The count sits beside More (not inside it), hidden from assistive tech, which hears the description instead.
+    const badge = must(more.parentElement?.querySelector(".quiet-n"), "the count beside More");
+    expect(badge.getAttribute("aria-hidden")).toBe("true");
+    const note = must(document.getElementById(must(more.getAttribute("aria-describedby"), "aria-describedby")), "the description");
+    expect(note.textContent).toBe(`${badge.textContent} actions in this menu`);
   });
 });
 
@@ -255,6 +293,7 @@ describe("off a Mac: no lone Alt, the show-calls chord instead", () => {
     expect(writeText).toHaveBeenLastCalledWith("mini call app.new.v1");
     // A button with no line is pressed as usual, and Ctrl+C there is left alone.
     writeText.mockClear();
+    await goneInStrip();
     act(() => { btn("gone").focus(); }); await flush();
     expect(key(btn("gone"), { key: "c", code: "KeyC", ctrlKey: true }).defaultPrevented).toBe(false);
     expect(writeText).not.toHaveBeenCalled();

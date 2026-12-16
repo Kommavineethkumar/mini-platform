@@ -59,6 +59,8 @@ export interface PeekStepFiles {
   files: PeekFile[];
   /** Files of the step not read here, past `PEEK_FILES_SHOWN`. */
   hidden: number;
+  /** At least one saved copy read failed rather than returning a missing copy. */
+  retryable?: boolean;
 }
 
 const DIFF_OPTS = { contextLines: 2, maxChars: 6_000 };

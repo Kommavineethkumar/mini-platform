@@ -268,7 +268,7 @@ describe("native webview placement", () => {
     await vi.waitFor(() => expect(wv.show).toHaveBeenCalled());
     wv.hide.mockClear();
     P.visible.value = false;
-    await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv1"));
+    await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv1", { reason: "occluded" }));
     wv.show.mockClear();
     P.visible.value = true;
     await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));

@@ -16,6 +16,8 @@ export interface InitBundleInput {
   visible: boolean;
   lifecycle: "active" | "hidden";
   motion: string;
+  /** Motion "Off": the `motion` message's `off`, which rides on `motion: "reduced"`. */
+  off?: boolean;
   sidebarVisible: boolean;
   audience: unknown;
   eventsConnected: boolean;
@@ -44,6 +46,7 @@ export function initBundle(i: InitBundleInput): Record<string, unknown> {
   if (i.look.pack.look && (i.look.pack.look.m.length > 0 || Object.keys(i.look.pack.look.c).length > 0)) out.packLook = i.look.pack.look;
   if (i.look.pack.layout) out.packLayout = i.look.pack.layout;
   if (i.motion === "system" || i.motion === "full" || i.motion === "reduced") out.motion = i.motion;
+  if (out.motion === "reduced" && i.off) out.off = true;
   if (i.layoutOverrides && Object.keys(i.layoutOverrides).length > 0) out.layoutOverrides = i.layoutOverrides;
   return out;
 }

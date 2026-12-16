@@ -49,7 +49,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .page-error { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-25); padding: var(--sp-3); text-align: center; color: var(--ink-soft); font-size: var(--fs-body); }
 .page-error p { margin: 0; }
 /* Keep text-layer status in the 12 px page gutter, outside the document image and links. */
-.page-text-unavailable { position: absolute; top: 100%; inset-inline: 0; margin: 0; color: var(--ink-soft); font-size: 10px; line-height: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.page-text-unavailable { position: absolute; top: 100%; inset-inline: 0; margin: 0; color: var(--ink-soft); font-size: 10px; line-height: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; } /* style-ok: no exact token for 10px */
 /* The canvas's size is set by PageView: the current picture's own size, or the page box's (stretched) for a kept one. */
 .page canvas { display: block; }
 .page:not(.drawn) canvas { visibility: hidden; }
@@ -131,11 +131,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .pageno .of { opacity: .7; white-space: nowrap; font: 12px var(--mono); }
 @container (max-width: 560px) { .lg-body .nav .of { display: none; } .tool[aria-label^="Previous page"], .tool[aria-label^="Next page"] { min-width: 28px; } .tool { min-width: 28px; padding: 0 var(--sp-1); } }
 /* Below 400 px the bar drops the controls that have another route, so it fits without shrinking a target or clipping:
-   Previous and Next (the page field, N and P) and HDR (the Appearance popover's switch, and H). The reading view's size
-   buttons are wider (they carry an "A"), so there the Zoom read-out goes too: it is disabled in that view and shows "—". */
+   Previous and Next (the page field, N and P). The Zoom read-out is not drawn in the reading view at all. */
 @container (max-width: 400px) {
-  .lg-body .nav .tool, .lg-body .tool[aria-label="HDR contrast"] { display: none; }
-  .reader[data-view="reflow"] .lg-body .tool[aria-label^="Zoom "] { display: none; }
+  .lg-body .nav .tool { display: none; }
 }
 
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
@@ -149,12 +147,11 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .pop.more button { display: flex; align-items: center; gap: var(--sp-2); height: 32px; padding: 0 9px; border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .pop.more button:hover:not(:disabled) { background: var(--lg-hover); }
 .pop.more button:disabled { opacity: .4; }
-/* A menu's checked items (the zoom menu's fit, the View menu's settings) carry the kit's check icon at the end of the row. */
+/* A menu's checked items (the zoom menu's fit) carry the kit's check icon at the end of the row. */
 .pop.more .tick { display: inline-flex; margin-left: auto; }
-/* Settings grouped inside a menu: a small heading over the items, separators between the groups. */
-.pop.more .menu-group { display: flex; flex-direction: column; gap: 1px; }
-.pop.more .menu-label { padding: var(--sp-1) 9px var(--sp-05); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
-.pop.more [role="separator"] { height: 1px; margin: var(--sp-1) var(--sp-15); background: var(--hair); }
+/* Separators between a menu's groups (the zoom menu's fits and its sizes, the More menu's groups). An <hr> is a
+   separator to assistive tech, and never a stop for the arrow keys. */
+.pop.more hr { height: 1px; margin: var(--sp-1) var(--sp-15); border: 0; background: var(--hair); }
 .pop-sec { display: flex; gap: var(--sp-15); }
 .pop-sec.col { flex-direction: column; }
 .pop-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-25); font-size: var(--fs-body); min-height: 28px; }
@@ -175,6 +172,20 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .stepper button:disabled { opacity: .35; }
 .segs button.on { background: var(--lg-ink); color: var(--stage); }
 .hint { margin: 0; font-size: 11.5px; color: var(--muted); }
+/* The Appearance popover: a small heading over the colours, rows that wrap when their choices are wide, and the rarely
+   used settings behind a quiet "More options" fold. Off choices (side by side in a narrow window) keep their mark. */
+.appearance .pop-head { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.appearance .pop-row { flex-wrap: wrap; row-gap: var(--sp-1); }
+.appearance .pop-two { display: flex; flex-direction: column; }
+/* A group whose choices are all off (side by side in a narrow window): dimmed and inert, the saved choice still marked. */
+.segs.off { opacity: .45; pointer-events: none; }
+.more-opts > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); min-height: 24px; color: var(--muted); font-size: var(--fs-sm); cursor: default; border-radius: var(--r-sm); }
+.more-opts > summary::-webkit-details-marker { display: none; }
+.more-opts > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+.more-opts[open] > summary::before { transform: rotate(45deg); }
+.more-opts > summary:hover { color: var(--lg-ink); }
+.more-opts > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.appearance .more-opts > .pop-sec { margin-top: var(--sp-1); }
 
 .findbar { top: calc(54px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(calc(100% - 20px), 400px); border-radius: 9px; }
 .findbar > .lg-body { flex-wrap: wrap; gap: var(--sp-15); padding: var(--sp-1) var(--sp-2); }
@@ -417,20 +428,19 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 }
 .rbody { flex: 1; min-width: 0; display: grid; gap: var(--sp-05); }
 .recent .rt { font-size: var(--fs-body); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recent .rm { font: 11.5px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent .rm { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent .bar { height: 2.5px; border-radius: var(--r-2xs); background: var(--fill2); overflow: hidden; margin-top: var(--sp-1); }
 .recent .bar i { display: block; height: 100%; border-radius: inherit; background: var(--ink2); }
-.recent .pct {
-  flex: none;
-  font: 500 11px var(--mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-}
-
+/* The start screen's More options: the path field and the shortcuts, folded under the one primary. */
+.empty-state .more-opts { width: min(100%, 320px); margin-top: var(--sp-2); }
+.empty-state .more-opts > summary { justify-content: center; }
+.empty-state .more-opts > summary:hover { color: var(--ink); }
+.more-opts-body { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); margin-top: var(--sp-2); }
 /* The start screen's one quiet way to the shortcuts sheet: a text button with its key beside it. */
 .shortcuts-open { display: inline-flex; align-items: center; gap: var(--sp-15); margin: var(--sp-25) 0 0; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .shortcuts-open:hover { color: var(--ink); background: var(--fill); }
 .shortcuts-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.more-opts-body .shortcuts-open { align-self: center; margin: 0; }
 
 .extract { position: absolute; z-index: 12; bottom: calc(12px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: var(--sp-2); padding: 5px var(--sp-25); border-radius: 7px; background: var(--raised); color: var(--ink); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); }
 /* The bottom-centre stack of notices: the copy strip above an alert, so both stay visible and reachable. */
@@ -440,6 +450,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .notice.copying { white-space: nowrap; }
 .notice.copying .pct { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 /* What it can touch: the folder taken back. One calm banner above the stack, as wide as a line reads well; it can be pressed. */
+/* "N more": the quiet way to the notices waiting behind the first one. */
+.notices .notices-more { pointer-events: auto; padding: var(--sp-05) var(--sp-2); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--pop-shadow); }
 .notices .access-taken { width: min(560px, calc(100vw - 24px)); pointer-events: auto; text-align: left; }
 /* The bar knows the pane: a dry run of what the selected command would do, along the bottom of the pane (the bar covers the
    top). Only drawn: nothing in it can be pressed, so it lets every press through to the page under it. */
@@ -515,6 +527,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .props > div { display: grid; grid-template-columns: minmax(0, 9em) minmax(0, 1fr); gap: var(--sp-3); }
 .props dt { color: var(--muted); overflow-wrap: anywhere; }
 .props dd { margin: 0; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+.props + .more-opts { margin-top: var(--sp-3); }
+.props + .more-opts > summary:hover { color: var(--ink); }
+.more-opts > .props { margin-top: var(--sp-2); }
 
 /* ---- keyboard shortcuts (Task 17c): a heading per group over its rows; a row is the label, then its keys at the end.
    A long label wraps and the keys wrap among themselves, so nothing scrolls sideways at 360 px. ---------------------- */

@@ -1,0 +1,95 @@
+// @vitest-environment happy-dom
+// Voice settings: four rows a person meets first, the rest one click away under "More voice options", opened by itself when
+// something in there was changed, and no speaking rows while Mini does not speak.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { emptyVoiceSession } from "@mini/sdk/voice-session";
+import { readSettings } from "../src/core/settings";
+import type { Host } from "../src/platform/host";
+import type { Tts } from "../src/platform/tts";
+import { Main } from "../src/ui/Main";
+
+vi.mock("@mini/sdk", () => ({ mini: {
+  on: () => () => {}, activities: { onOpen: () => () => {} },
+  app: async () => null, cap: async () => [], invoke: async () => ({ status: "denied" }),
+  kv: { get: async () => undefined, set: async () => undefined },
+  ui: { setTitle: () => {}, toastError: () => {}, openView: async () => undefined },
+  activeInterval: () => () => {},
+} }));
+vi.mock("../src/ui/useVoice", () => ({
+  useVoice: () => ({ state: { ...emptyVoiceSession(), engineLabel: "On this device" }, status: { state: "up" }, level: { current: 0 }, call: async () => undefined }),
+}));
+vi.mock("../src/platform/mic", () => ({ listInputs: async () => [] }));
+
+const flush = async () => { for (let i = 0; i < 8; i++) await act(async () => { await Promise.resolve(); }); };
+
+const tts: Tts = {
+  speak: (_t, _o, done) => done("end"), cancel: () => {},
+  voices: () => [{ name: "Ava", lang: "en-US", default: true }], onVoices: () => () => {},
+};
+const host: Host = {
+  platform: { webSpeech: null, tts } as unknown as Host["platform"],
+  agentInstalled: () => true,
+  refreshAgent: async () => true,
+  speech: async () => ({ listeners: [], speakers: [] }),
+  packs: async () => { throw new Error("no packs"); },
+  pack: async () => { throw new Error("no packs"); },
+  browserVoice: true,
+};
+
+let root: HTMLElement | null = null;
+async function openSettings(raw: Record<string, unknown> = {}) {
+  const el = document.createElement("div");
+  root = el;
+  document.body.append(el);
+  await act(() => render(<Main host={host} settings={{ current: readSettings(raw) }} />, el));
+  await flush();
+  await act(() => must(el.querySelector<HTMLButtonElement>('[aria-label="Voice settings"]')).click());
+  await flush();
+  return el;
+}
+/** The titles of the setting rows, in order; `shown` leaves out the ones inside a closed fold. */
+const rows = (el: HTMLElement, shown: boolean) => [...el.querySelectorAll<HTMLElement>('div[style*="fw-medium"]')]
+  .filter((t) => !shown || !t.closest("[hidden]"))
+  .map((t) => t.textContent?.trim());
+const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
+const fold = (el: HTMLElement) => must([...el.querySelectorAll<HTMLButtonElement>(".mini-disc-head")].find((b) => b.textContent?.includes("More voice options")));
+
+afterEach(async () => {
+  const el = root;
+  if (el) { await act(() => render(null, el)); el.remove(); root = null; }
+});
+
+describe("Voice settings", () => {
+  it("shows four rows at rest and keeps the rest folded", async () => {
+    const el = await openSettings();
+    expect(rows(el, true)).toEqual(["Talk shortcut", "Speech recognition", "Language", "Speak replies"]);
+    expect(fold(el).getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("reaches every folded setting through More voice options", async () => {
+    const el = await openSettings({ labsNarrateSteps: true });
+    await act(() => fold(el).click());
+    expect(fold(el).getAttribute("aria-expanded")).toBe("true");
+    const shown = rows(el, true);
+    for (const title of ["When a session starts", "After Mini answers", "Send after I stop talking", "Ignore noise and echo",
+      "Speak with", "Voice", "Speaking rate", "Say what it is doing", "How much to say"]) expect(shown).toContain(title);
+    // One input (or none) is not a choice.
+    expect(shown).not.toContain("Input device");
+  });
+
+  it("starts open when something inside was changed", async () => {
+    const el = await openSettings({ wake: "tap" });
+    expect(fold(el).getAttribute("aria-expanded")).toBe("true");
+    expect(rows(el, true)).toContain("When a session starts");
+  });
+
+  it("has no speaking rows while Mini does not speak", async () => {
+    const el = await openSettings({ speakReplies: false, speakProvider: "" });
+    await act(() => fold(el).click());
+    expect(rows(el, false)).not.toContain("Speak with");
+    expect(el.textContent).not.toContain("Speak with");
+    expect(rows(el, true)).toContain("Speak replies");
+  });
+});

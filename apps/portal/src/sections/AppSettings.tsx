@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, NumberField, Pill, Segmented, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
+import { Fold } from "../fold";
 import { useSession } from "../session";
 import { bare } from "../util";
 import { toPortalError } from "../host";
@@ -65,6 +66,17 @@ function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () => 
   const ready = level === "org" || !!(ws && (level === "workspace" || project));
   const scopeName = level === "org" ? s.org.name : level === "workspace" ? ws?.name : project?.name;
   const targetId = level === "org" ? org : level === "workspace" ? wsId : projectId;
+  const scopeKey = JSON.stringify([s.account, org, app.appId, level, targetId, level === "project" ? wsId : null]);
+  const draftGuard = useRef<() => boolean>();
+  const [warning, setWarning] = useState<{ scope: string }>();
+  const selectScope = (next: () => void) => {
+    if (draftGuard.current?.()) {
+      setWarning({ scope: scopeKey });
+      return;
+    }
+    setWarning(undefined);
+    next();
+  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18, minWidth: 0 }}>
@@ -74,30 +86,35 @@ function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () => 
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Version {app.version}</div>
         </div>
         <span style={{ flex: 1 }} />
-        <Segmented<ConfigLevel> label="Level to edit" value={level} onChange={setLevel}
+        <Segmented<ConfigLevel> label="Level to edit" value={level} onChange={v => { if (v !== level) selectScope(() => setLevel(v)); }}
           items={(["org", "workspace", "project"] as const).map((l) => ({ value: l, label: LEVEL_LABEL[l] }))} />
       </div>
       {level !== "org" && (
         <div style={{ display: "flex", gap: "var(--sp-3)", flexWrap: "wrap" }}>
-          <Select<string> label="Workspace" value={ws ? wsId : ""} onChange={(v) => { setWsId(v); setProjectId(""); }} width={240}
+          <Select<string> label="Workspace" value={ws ? wsId : ""} onChange={v => { if (v !== wsId) selectScope(() => { setWsId(v); setProjectId(""); }); }} width={240}
             options={[...(!ws ? [{ value: "", label: "Choose a workspace…" }] : []), ...s.org.workspaces.map(w => ({ value: bare(w.id), label: w.name }))]} />
           {level === "project" && (
-            projects.length ? <Select<string> label="Project" value={project ? projectId : ""} onChange={setProjectId} width={240}
+            projects.length ? <Select<string> label="Project" value={project ? projectId : ""} onChange={v => { if (v !== projectId) selectScope(() => setProjectId(v)); }} width={240}
               options={[...(!project ? [{ value: "", label: "Choose a project…" }] : []), ...projects.map(p => ({ value: bare(p.id), label: p.name }))]} />
               : <div class="muted" style={{ alignSelf: "end", fontSize: 12.5, paddingBottom: "var(--sp-2)" }}>This workspace has no projects yet.</div>
           )}
         </div>
       )}
+      {ready && warning?.scope === scopeKey && <p role="status">Save or discard your changes before switching settings scopes.</p>}
       {!ready ? <Note>{!ws ? "Choose a workspace to see its settings."
         : projectId ? "That project is no longer available. Choose a project to see its settings." : "Choose a project to see its settings."}</Note> : (
         // keyed by scope, so a scope never shows another scope's values while it loads
-        <ScopedConfig key={JSON.stringify([s.account, org, app.appId, level, targetId, level === "project" ? wsId : null])} app={app} level={level} wsId={wsId} projectId={projectId} scopeName={scopeName} targetId={targetId} onChanged={onChanged} />
+        <ScopedConfig key={scopeKey} app={app} level={level} wsId={wsId} projectId={projectId} scopeName={scopeName} targetId={targetId}
+          draftGuard={draftGuard} clearWarning={() => setWarning(undefined)} onChanged={onChanged} />
       )}
     </div>
   );
 }
 
-function ScopedConfig({ app, level, wsId, projectId, scopeName, targetId, onChanged }: { app: AppWithSettings; level: ConfigLevel; wsId: string; projectId: string; scopeName?: string; targetId: string; onChanged: () => void }) {
+function ScopedConfig({ app, level, wsId, projectId, scopeName, targetId, draftGuard, clearWarning, onChanged }: {
+  app: AppWithSettings; level: ConfigLevel; wsId: string; projectId: string; scopeName?: string; targetId: string;
+  draftGuard: { current: (() => boolean) | undefined }; clearWarning: () => void; onChanged: () => void;
+}) {
   const s = useSession();
   const org = bare(s.org.id);
   const scope = level === "org" ? {} : level === "workspace" ? { workspace: wsId } : { workspace: wsId, project: projectId };
@@ -111,7 +128,22 @@ function ScopedConfig({ app, level, wsId, projectId, scopeName, targetId, onChan
   }, [org, app.appId, level, wsId, projectId]);
   const [edits, paintEdits] = useState<Record<string, unknown>>({});
   const currentEdits = useRef(edits);
-  const setEdits = (next: Record<string, unknown>) => { currentEdits.current = next; paintEdits(next); };
+  const setEdits = (next: Record<string, unknown>) => {
+    currentEdits.current = next;
+    paintEdits(next);
+    clearWarning();
+  };
+  const writing = useRef(false);
+  useLayoutEffect(() => {
+    const cfg = res.data;
+    const blocksSwitch = () => {
+      if (!cfg?.can[level] || writing.current) return false;
+      const pending = changedEdits(cfg, currentEdits.current);
+      return settingsAt(cfg.schema, level).some(def => Object.hasOwn(pending, def.key));
+    };
+    draftGuard.current = blocksSwitch;
+    return () => { if (draftGuard.current === blocksSwitch) draftGuard.current = undefined; };
+  }, [draftGuard, level, res.data]);
   const recovering = useRef(false);
   const error = res.error;
   const retryable = error && (["network_error", "upstream_error", "timeout"].includes(error.code) ||
@@ -131,15 +163,16 @@ function ScopedConfig({ app, level, wsId, projectId, scopeName, targetId, onChan
   };
   return <Async res={error || (res.loading && recovering.current) ? { ...res, data: undefined, loadedAt: undefined } : res} rows={5}>
     {(cfg) => <ConfigForm app={app} cfg={cfg} scopeName={scopeName} targetId={targetId} onSaved={refresh}
-      edits={edits} latestEdits={() => currentEdits.current} setEdits={setEdits} />}
+      edits={edits} latestEdits={() => currentEdits.current} setEdits={setEdits} writing={writing} />}
   </Async>;
 }
 
 // ---------------------------------------------------------------- the form
 
-function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits, latestEdits, setEdits }: {
+function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits, latestEdits, setEdits, writing }: {
   app: AppWithSettings; cfg: AppConfig; scopeName?: string; targetId: string; onSaved: () => Promise<void>;
   edits: Record<string, unknown>; latestEdits: () => Record<string, unknown>; setEdits: (next: Record<string, unknown>) => void;
+  writing: { current: boolean };
 }) {
   const s = useSession();
   const level = cfg.level;
@@ -150,7 +183,6 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
   const edits = writable ? visibleEdits(draftEdits) : {};
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [busy, wrap] = useBusy();
-  const writing = useRef(false);
   const active = useRef(false);
   const canWrite = useRef(writable);
   canWrite.current = writable;
@@ -222,7 +254,8 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
 
       <div style={{ display: "flex", flexDirection: "column" }}>
         {defs.length === 0 && <div class="muted" style={{ padding: "var(--sp-3)" }}>This app has no settings for this level.</div>}
-        {defs.map((def, i) => {
+        {(() => {
+          const renderRow = (def: OrgSetting, i: number) => {
           const src = sourceWords(inheritedFrom(def.key), level, level === "project" ? (s.org.workspaces.find((w) => w.projects.some((p) => bare(p.id) === targetId))?.name) : undefined);
           const setHere = isSetHere(cfg, def.key);
           const edited = Object.hasOwn(edits, def.key);
@@ -242,7 +275,21 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
               </div>
             </div>
           );
-        })}
+          };
+          const shown = defs.slice(0, ROWS_VISIBLE);
+          const more = defs.slice(ROWS_VISIBLE);
+          return (
+            <>
+              {shown.map(renderRow)}
+              {more.length > 0 && (
+                <Fold id={`app-settings-more-${cfg.appId}-${level}`} title="More settings" sub={`${more.length} more`}
+                  autoOpen={more.some(d => Object.hasOwn(edits, d.key) || problems[d.key])}>
+                  {more.map((def, i) => renderRow(def, i + ROWS_VISIBLE))}
+                </Fold>
+              )}
+            </>
+          );
+        })()}
       </div>
 
       {writable && (
@@ -255,6 +302,9 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
     </div>
   );
 }
+
+/** Settings rows shown before the rest fold into "More settings". */
+const ROWS_VISIBLE = 7;
 
 // ---------------------------------------------------------------- controls by type
 

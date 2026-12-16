@@ -9,6 +9,11 @@ import { act } from "preact/test-utils";
 import { DecisionRecordPanel, WorkDecisionsPanel } from "../src/DecisionPanel";
 import type { Task } from "../src/core";
 import type { DecisionRecord, DecisionVersion, DecisionVersionIn, WorkDecision } from "../src/decisions";
+const must = <T,>(value: T | null | undefined, what = "value"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 
 const impactHost = vi.hoisted(() => ({
   context: undefined as { account: string; org: string; workspace: string; project: string } | undefined,
@@ -41,7 +46,7 @@ afterEach(() => {
 });
 const flush = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const btn = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text) as HTMLButtonElement | undefined;
-const click = async (b: HTMLElement | undefined) => { expect(b).toBeTruthy(); await act(async () => { b!.click(); }); await flush(); };
+const click = async (b: HTMLElement | undefined) => { expect(b).toBeTruthy(); await act(async () => { must(b, "button").click(); }); await flush(); };
 
 const rahul = { id: "rahul", name: "Rahul" };
 const priya = { id: "priya", name: "Priya" };
@@ -150,7 +155,7 @@ describe("the decision record on a decision task", () => {
     expect((a.suggestDecision.mock.calls[0] as unknown[])[1]).toMatchObject({ evidence: [] });
   });
 
-  it("submits the latest suggestion once and keeps it editable on refusal", async () => {
+  it("submits the latest suggestion once and keeps its review date locked until refusal", async () => {
     let refuse!: (error: Error) => void;
     const held = new Promise<never>((_, reject) => { refuse = reject; });
     const suggest = vi.fn().mockReturnValueOnce(held).mockImplementation(suggestionReply);
@@ -159,25 +164,39 @@ describe("the decision record on a decision task", () => {
     const form = host.querySelector<HTMLFormElement>(".dr-form") as HTMLFormElement;
     const outcome = form.querySelector<HTMLInputElement>("#dr-outcome") as HTMLInputElement;
     const rationale = form.querySelector<HTMLTextAreaElement>("#dr-rationale") as HTMLTextAreaElement;
+    const reviewDate = must(form.querySelector<HTMLInputElement>('input[type="date"]'), "review date");
+    const setReviewDate = (date: string) => {
+      reviewDate.value = date;
+      reviewDate.dispatchEvent(new Event("input", { bubbles: true }));
+    };
     const post = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await act(() => {
       outcome.value = "Use Postgres";
       outcome.dispatchEvent(new Event("input", { bubbles: true }));
       rationale.value = "The team reviewed the scale tests.";
       rationale.dispatchEvent(new Event("input", { bubbles: true }));
+      setReviewDate("2028-10-10");
       post(); btn("Cancel")?.click(); post();
+      setReviewDate("2028-10-20"); // A queued date input from before disabled controls repaint.
     });
-    const reviewed = expect.objectContaining({ outcome: "Use Postgres", rationale: "The team reviewed the scale tests.", baseVersion: 2 });
+    const reviewed = expect.objectContaining({ outcome: "Use Postgres", rationale: "The team reviewed the scale tests.", baseVersion: 2, reviewDate: "2028-10-10" });
     expect(suggest).toHaveBeenCalledExactlyOnceWith("dec", reviewed);
     expect(btn("Cancel")?.disabled).toBe(true);
+    expect(reviewDate.disabled).toBe(true);
+    expect(reviewDate.value).toBe("2028-10-10");
     await act(async () => { refuse(new Error("Suggested decision not recorded")); await held.catch(() => {}); });
     await flush();
     expect(text()).toContain("Suggested decision not recorded");
     expect(outcome.value).toBe("Use Postgres");
     expect(rationale.value).toBe("The team reviewed the scale tests.");
+    expect(reviewDate.disabled).toBe(false);
+    expect(reviewDate.value).toBe("2028-10-10");
+    await act(() => setReviewDate("2028-10-22"));
     await click(btn("Suggest"));
     expect(suggest).toHaveBeenCalledTimes(2);
-    expect(suggest).toHaveBeenLastCalledWith("dec", reviewed);
+    expect(suggest).toHaveBeenLastCalledWith("dec", expect.objectContaining({
+      outcome: "Use Postgres", rationale: "The team reviewed the scale tests.", baseVersion: 2, reviewDate: "2028-10-22",
+    }));
     expect(host.querySelector(".dr-form")).toBeNull();
   });
 
@@ -233,14 +252,14 @@ const held = <T,>() => {
 };
 const switchImpactScope = (ctx: typeof scopedHost) => {
   impactHost.context = ctx;
-  impactHost.contextListeners.forEach(report => report());
+  impactHost.contextListeners.forEach(report => { report(); });
 };
 
 it("previews only unique visible task reviews on the exact approved base, without changing the draft or writing", async () => {
   const a = api({ decision: vi.fn(async () => ({ ...displayedRecord(), reviewedWork: [{ ...visibleReview, id: "no_longer_visible", title: "Only in the earlier read" }] })) });
   await showScoped(a);
   await click(btn("Suggest a change"));
-  const draft = host.querySelector<HTMLInputElement>("#dr-outcome")!;
+  const draft = must(host.querySelector<HTMLInputElement>("#dr-outcome"), "outcome field");
   await act(() => { draft.value = "Private edits kept"; draft.dispatchEvent(new Event("input", { bubbles: true })); });
   const oldSnapshot = { ...visibleReview, id: "reviewed_snapshot", title: "An accessible snapshot", kind: "snapshot" as const };
   const hidden = { ...visibleReview, id: "id_no_title", title: "Not in visible impact", readable: false };
@@ -290,7 +309,7 @@ it("never shows a previous candidate's held preview when another eligible versio
   const second = held<DecisionRecord>();
   impactHost.request.mockReturnValueOnce(first.result).mockReturnValueOnce(second.result);
   const buttonFor = (n: number) => [...host.querySelectorAll(".dr-version")]
-    .filter(row => row.textContent?.trim().startsWith("Version " + n))
+    .filter(row => row.textContent?.trim().startsWith(`Version ${n}`))
     .flatMap(row => [...row.querySelectorAll("button")]).find(button => button.textContent?.trim() === previewButton);
   const v3 = buttonFor(3), v4 = buttonFor(4);
   if (!v3 || !v4) throw new Error("Expected both visible eligible suggestions");
@@ -366,9 +385,9 @@ const nextDecision = () => {
 };
 const typeDecisionDraft = async () => {
   await click(btn("Suggest a change"));
-  const outcome = host.querySelector<HTMLInputElement>("#dr-outcome")!;
-  const rationale = host.querySelector<HTMLTextAreaElement>("#dr-rationale")!;
-  const owner = host.querySelector<HTMLSelectElement>("#dr-owner")!;
+  const outcome = must(host.querySelector<HTMLInputElement>("#dr-outcome"), "outcome field");
+  const rationale = must(host.querySelector<HTMLTextAreaElement>("#dr-rationale"), "rationale field");
+  const owner = must(host.querySelector<HTMLSelectElement>("#dr-owner"), "owner field");
   await act(() => {
     outcome.value = "My proposed outcome";
     outcome.dispatchEvent(new Event("input", { bubbles:true }));
@@ -378,9 +397,58 @@ const typeDecisionDraft = async () => {
     owner.dispatchEvent(new Event("change", { bubbles:true }));
   });
   return { outcome, rationale, owner, submit:() => act(() => {
-    outcome.closest("form")!.dispatchEvent(new Event("submit", { bubbles:true, cancelable:true }));
+    must(outcome.closest("form"), "form").dispatchEvent(new Event("submit", { bubbles:true, cancelable:true }));
   }) };
 };
+
+it("can explicitly remove selected decision evidence that is no longer on the board", async () => {
+  const current = ver(2, { current: true, evidence: [
+    { kind: "snapshot", id: "keep-snapshot", title: "Keep this snapshot", readable: true },
+  ] });
+  const a = api({ decision: vi.fn(async () => record({ current, versions: [current] })) });
+  const show = async (tasks: Task[]) => {
+    await act(() => render(h(DecisionRecordPanel, {
+      task: decision, api: a as never, meId: "rahul", people: people as never, tasks,
+    }), host));
+    await flush();
+  };
+  const checkbox = (title: string) => {
+    const label = must([...host.querySelectorAll(".dr-pick label")].find(row => row.textContent === title), title);
+    return must(label.querySelector<HTMLInputElement>('input[type="checkbox"]'), title);
+  };
+  const decoy = mkTask("same-title", workA.title);
+  await show([decision, workA, workB]);
+  const draft = await typeDecisionDraft();
+  await act(() => { checkbox(workA.title).click(); checkbox(workB.title).click(); });
+  expect(checkbox(workA.title).checked).toBe(true);
+  expect(checkbox(workB.title).checked).toBe(true);
+
+  await show([decision, decoy, workB]);
+  expect(checkbox(decoy.title).checked).toBe(false);
+  expect(checkbox(workB.title).checked).toBe(true);
+  const unavailable = must(btn("Remove unavailable task evidence"), "explicit unavailable evidence removal");
+  expect(unavailable.type).toBe("button");
+  expect(host.querySelector(".dr-pick")?.textContent).toContain("A selected task is no longer listed on this board.");
+  expect(a.suggestDecision).not.toHaveBeenCalled();
+  expect(a.decision).toHaveBeenCalledTimes(1);
+  expect(impactHost.request).not.toHaveBeenCalled();
+
+  await act(() => { unavailable.click(); unavailable.click(); });
+  await flush();
+  expect(btn("Remove unavailable task evidence")).toBeUndefined();
+  expect(checkbox(decoy.title).checked).toBe(false);
+  expect(checkbox(workB.title).checked).toBe(true);
+  expect(draft.rationale.value).toBe("Keep my private rationale");
+  expect(a.suggestDecision).not.toHaveBeenCalled();
+  expect(a.decision).toHaveBeenCalledTimes(1);
+  expect(impactHost.request).not.toHaveBeenCalled();
+
+  await draft.submit();
+  expect(a.suggestDecision).toHaveBeenCalledExactlyOnceWith("dec", expect.objectContaining({
+    outcome: "My proposed outcome", rationale: "Keep my private rationale", ownerId: "priya", baseVersion: 2,
+    evidence: [{ kind: "snapshot", id: "keep-snapshot" }, { kind: "task", id: workB.id }],
+  }));
+});
 
 it.each(["empty", "different rationale", "different evidence", "already known", "exact"] as const)(
   "needs the exact new suggestion receipt before clearing the draft (%s)", async mode => {
@@ -397,9 +465,9 @@ it.each(["empty", "different rationale", "different evidence", "already known", 
     const a = api({ decision: read, suggestDecision: suggest });
     await showRecord(a);
     const draft = await typeDecisionDraft();
-    const reviewBy = host.querySelector<HTMLInputElement>('.dr-form input[type="date"]')!;
-    const evidence = [...host.querySelectorAll<HTMLLabelElement>(".dr-pick label")].find(x => x.textContent?.includes("Ship sync v1"))!
-      .querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    const reviewBy = must(host.querySelector<HTMLInputElement>('.dr-form input[type="date"]'), "review-by date");
+    const evidenceLabel = must([...host.querySelectorAll<HTMLLabelElement>(".dr-pick label")].find(x => x.textContent?.includes("Ship sync v1")), "Ship sync v1 label");
+    const evidence = must(evidenceLabel.querySelector<HTMLInputElement>('input[type="checkbox"]'), "evidence checkbox");
     expect(reviewBy).toBeTruthy();
     expect(evidence).toBeTruthy();
     await act(() => {
@@ -441,7 +509,8 @@ it("checks the approved decision before posting an open draft and adopts no vers
   impactHost.request.mockReturnValueOnce(request.result);
   const check = btn(checkButton);
   expect(check).toBeTruthy();
-  await act(() => { check!.click(); check!.click(); });
+  const checkNow = must(check, "check button");
+  await act(() => { checkNow.click(); checkNow.click(); });
   expect(impactHost.request).toHaveBeenCalledExactlyOnceWith("GET", freshDecisionPath, undefined, { cache:"no-store" });
   expect(a.decision).toHaveBeenCalledExactlyOnceWith("dec");
   expect(btn("Suggest")?.disabled).toBe(true);
@@ -560,21 +629,72 @@ describe("decisions on ordinary work", () => {
       await click(btn("Record review"));
       expect(history).toHaveBeenCalledTimes(2);
       expect(a.recordDecisionReview).toHaveBeenCalledExactlyOnceWith(decision.id, "task", workA.id);
+      expect.soft(text()).toContain("Review recorded under decision “Storage engine”, version 2.");
+      expect(btn("Record review")?.disabled).toBe(true);
       assertHistorical();
 
       await act(async () => { refuse(); await held.catch(() => {}); });
       expect(text()).toContain("Fixture decision refresh failed");
+      expect.soft(text()).toContain("Review recorded under decision “Storage engine”, version 2.");
+      expect(btn("Record review")?.disabled).toBe(true);
       assertHistorical();
       await click(btn("Retry review history"));
       expect(history.mock.calls).toEqual([[workA.id], [workA.id], [workA.id]]);
       expect(a.recordDecisionReview).toHaveBeenCalledTimes(1);
       expect(text()).toContain("Reviewed under version 2; superseded by version 3");
+      expect.soft(text()).toContain("Review recorded under decision “Storage engine”, version 2.");
+      expect(text()).not.toContain("Review recorded under decision “Storage engine”, version 3.");
       expect(text()).toContain("Teammate’s updated storage decision");
       expect(text()).toContain("Applies now:");
       expect(text()).not.toContain("Last confirmed");
     } finally {
       refuse();
       await held.catch(() => {});
+    }
+  });
+
+  it("names the selected teammate decision in the confirmed receipt while history is unavailable", async () => {
+    const release = mkTask("release-decision", "Release checklist", ["Decision"]);
+    const initial: WorkDecision = { decision: record().decision, reviewedUnder: v2, current: v2, stillApplies: true, reviewedAt: 1 };
+    let refuse!: (error: Error) => void;
+    const refresh = new Promise<WorkDecision[]>((_, reject) => { refuse = reject; });
+    const history = vi.fn<(id: string) => Promise<WorkDecision[]>>()
+      .mockResolvedValueOnce([initial])
+      .mockReturnValueOnce(refresh);
+    const action = held<{ review: { kind: string; id: string; version: number; added: boolean } }>();
+    const confirm = vi.fn(() => action.result);
+    const a = api({ taskDecisions: history, recordDecisionReview: confirm });
+    const show = (candidate: Task) => act(() => render(h(WorkDecisionsPanel, {
+      task: workA, api: a as never, tasks: [decision, candidate, workA], canEdit: true,
+    }), host));
+    const receipt = () => [...host.querySelectorAll('[role="status"]')]
+      .find(row => row.textContent?.startsWith("Review recorded"))?.textContent;
+    await show(release);
+    await flush();
+    try {
+      const picker = must(host.querySelector<HTMLSelectElement>('select[aria-label="Decision this work was reviewed under"]'));
+      await act(() => { picker.value = release.id; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+      const save = must(btn("Record review"));
+      await act(() => { save.click(); save.click(); });
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(release.id, "task", workA.id);
+      expect(receipt()).toBeUndefined();
+
+      // The same decision can be renamed while the exact action is pending.
+      await show({ ...release, title: "Renamed release checklist" });
+      await act(async () => { action.finish({ review: { kind: "task", id: workA.id, version: 2, added: true } }); await action.result; });
+      await vi.waitFor(() => expect(history).toHaveBeenCalledTimes(2));
+      expect(text()).toContain("Checking review history");
+      expect.soft(receipt()).toBe("Review recorded under decision “Release checklist”, version 2.");
+
+      await act(async () => { refuse(new Error("Synthetic history unavailable")); await refresh.catch(() => {}); });
+      expect(text()).toContain("Synthetic history unavailable");
+      expect.soft(receipt()).toBe("Review recorded under decision “Release checklist”, version 2.");
+      expect(btn("Record review")?.disabled).toBe(true);
+      expect(history.mock.calls).toEqual([[workA.id], [workA.id]]);
+      expect(confirm).toHaveBeenCalledTimes(1);
+    } finally {
+      refuse(new Error("Fixture cleanup"));
+      await refresh.catch(() => {});
     }
   });
 
@@ -599,6 +719,10 @@ describe("decisions on ordinary work", () => {
     const recordReview = btn("Record review");
     await act(async () => { recordReview?.click(); recordReview?.click(); });
     expect(a.recordDecisionReview).toHaveBeenCalledExactlyOnceWith("dec", "task", "wb");
+    expect.soft(text()).toContain("Review recorded under decision “Storage engine”, version 2.");
+    await act(async () => { render(panel(workA), host); });
+    expect(text()).not.toContain("Review recorded under decision");
+    expect(a.recordDecisionReview).toHaveBeenCalledTimes(1);
   });
 
   it("requires a new work review choice when a teammate removes the selected decision", async () => {
@@ -676,6 +800,61 @@ it("retries an unreadable Team Board decision without recording one", async () =
   expect(get.mock.calls).toEqual([["dec"], ["dec"]]);
   expect(a.suggestDecision).not.toHaveBeenCalled();
   expect(a.decideDecision).not.toHaveBeenCalled();
+});
+
+it("labels linked work as last confirmed until the exact decision read recovers", async () => {
+  const reviewedWork = [
+    { ...record().reviewedWork[0]!, version: 2, stillApplies: true },
+    record().reviewedWork[1]!,
+  ];
+  const a = api({ decision: vi.fn(async () => record({ reviewedWork })) });
+  await showScoped(a);
+  const rows = () => [...host.querySelectorAll(".dr-work > ul > li")].map(row => row.textContent);
+  expect(rows()).toEqual([
+    "Ship sync v1 · version 2 · still applies",
+    "Ship export · version 1 · superseded since",
+  ]);
+
+  let refuse!: (error: Error) => void;
+  const pending = new Promise<DecisionRecord>((_, reject) => { refuse = reject; });
+  impactHost.request.mockReturnValueOnce(pending);
+  const check = must(btn(checkButton), "Check current decision");
+  await act(() => { check.click(); check.click(); });
+  expect(impactHost.request).toHaveBeenCalledExactlyOnceWith("GET", freshDecisionPath, undefined, { cache: "no-store" });
+  expect(text()).toContain("Checking decision record");
+  const lastConfirmed = [
+    "Ship sync v1 · version 2 · Last confirmed: applied",
+    "Ship export · version 1 · Last confirmed: superseded",
+  ];
+  expect.soft(rows()).toEqual(lastConfirmed);
+
+  await act(() => refuse(new Error("Synthetic refresh unavailable")));
+  await vi.waitFor(() => expect(text()).toContain("Last confirmed decision record"));
+  expect.soft(rows()).toEqual(lastConfirmed);
+  expect(btn("Suggest a change")?.disabled).toBe(true);
+
+  impactHost.request.mockResolvedValueOnce({
+    ...nextDecision(),
+    reviewedWork: [
+      { ...reviewedWork[0]!, stillApplies: false },
+      reviewedWork[1]!,
+      { ...reviewedWork[1]!, version: 3, stillApplies: true },
+    ],
+  });
+  await click(btn("Retry decision record"));
+  expect(text()).toContain("Applies now · version 3");
+  expect(rows()).toEqual([
+    "Ship sync v1 · version 2 · superseded since",
+    "Ship export · version 1 · superseded since",
+    "Ship export · version 3 · still applies",
+  ]);
+  expect(impactHost.request.mock.calls).toEqual(Array.from({ length: 2 }, () => [
+    "GET", freshDecisionPath, undefined, { cache: "no-store" },
+  ]));
+  expect(a.decision).toHaveBeenCalledExactlyOnceWith("dec");
+  expect(a.suggestDecision).not.toHaveBeenCalled();
+  expect(a.decideDecision).not.toHaveBeenCalled();
+  expect(a.recordDecisionReview).not.toHaveBeenCalled();
 });
 
 it("blocks decisions from a last-confirmed record until the exact read recovers", async () => {
@@ -802,6 +981,7 @@ it.each(["empty", "unnumbered", "existing", "added"] as const)("requires a usabl
     await act(() => { btn("Record review")?.click(); btn("Record review")?.click(); });
     expect(action).toHaveBeenCalledExactlyOnceWith(decision.id, "task", workA.id);
     expect(select.value).toBe(decision.id);
+    expect(text()).not.toMatch(/Review (?:already )?recorded under decision/);
     await act(async () => { settle(); await held; });
     await flush();
     expect(history.mock.calls).toEqual([[workA.id], [workA.id]]);
@@ -809,10 +989,13 @@ it.each(["empty", "unnumbered", "existing", "added"] as const)("requires a usabl
     if (c) {
       expect(select.value).toBe("");
       expect(text()).toContain("Still applies (version 2)");
+      expect(text()).toContain(outcome === "added" ? "Review recorded under decision “Storage engine”, version 2."
+        : "Review already recorded under decision “Storage engine”, version 2.");
       expect(text()).not.toContain("Team Board could not confirm this review.");
     } else {
       expect(select.value).toBe(decision.id);
       expect(text()).toContain("Team Board could not confirm this review.");
+      expect(text()).not.toMatch(/Review (?:already )?recorded under decision/);
       expect(text()).not.toContain("Still applies");
     }
   } finally { settle(); }
@@ -829,7 +1012,8 @@ it.each(["same view", "left and returned"] as const)("lets a reader without a dr
   impactHost.request.mockReturnValueOnce(reply.result);
   const check = btn(checkButton);
   expect(check).toBeTruthy();
-  await act(() => { check!.click(); check!.click(); });
+  const checkNow = must(check, "check button");
+  await act(() => { checkNow.click(); checkNow.click(); });
   expect(impactHost.request).toHaveBeenCalledExactlyOnceWith("GET", freshDecisionPath, undefined, { cache: "no-store" });
   expect(text()).toContain("Last confirmed decision record");
   expect(text()).not.toContain("Applies now · version 2");
@@ -858,4 +1042,31 @@ it.each(["same view", "left and returned"] as const)("lets a reader without a dr
   expect(a.suggestDecision).not.toHaveBeenCalled();
   expect(a.decideDecision).not.toHaveBeenCalled();
   expect(a.recordDecisionReview).not.toHaveBeenCalled();
+});
+
+it("waits for the exact suggestion receipt while its review date is locked", async () => {
+  const accepted = ver(3, {
+    status: "suggested", decidedBy: null, decidedAt: null, owner: priya,
+    outcome: "My proposed outcome", rationale: "Keep my private rationale", reviewDate: "2028-10-10",
+  });
+  const pending = held<{ version: DecisionVersion }>();
+  const suggest = vi.fn(() => pending.result);
+  const read = vi.fn(async () => record({ versions: [accepted, v2, v1] })).mockResolvedValueOnce(record());
+  await showRecord(api({ decision: read, suggestDecision: suggest }));
+  const draft = await typeDecisionDraft();
+  const reviewDate = must(host.querySelector<HTMLInputElement>('.dr-form input[type="date"]'), "review-by date");
+  await act(() => {
+    reviewDate.value = "2028-10-10";
+    reviewDate.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await draft.submit();
+  expect(suggest).toHaveBeenCalledExactlyOnceWith("dec", expect.objectContaining({ reviewDate: "2028-10-10", baseVersion: 2 }));
+  expect(reviewDate.disabled).toBe(true);
+  expect(read).toHaveBeenCalledTimes(1);
+  await act(async () => { pending.finish({ version: accepted }); await pending.result; });
+  await vi.waitFor(() => expect(host.querySelector(".dr-form")).toBeNull());
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(suggest).toHaveBeenCalledTimes(1);
+  expect(text()).toContain("Version 3");
+  expect(text()).not.toContain("could not confirm your suggestion");
 });

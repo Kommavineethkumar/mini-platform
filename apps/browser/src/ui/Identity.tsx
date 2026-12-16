@@ -27,6 +27,8 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) 
   const index = choices.findIndex((c) => sameIdentity(c, highlighted));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.focus(); }, []);
+  // A saved inventory refresh can retire a painted option before its event is handled.
+  const stillOffered = (id: Identity) => id.kind !== "project" || profiles.peek().some(profile => profile.key === id.key);
   const onKey = (e: KeyboardEvent) => {
     if (e.isComposing || e.keyCode === 229) return;
     const currentIndex = choices.findIndex((c) => sameIdentity(c, cursor.current));
@@ -37,7 +39,7 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) 
     if ((e.repeat && r.chose !== undefined) || (currentIndex < 0 && (e.key === "Enter" || e.key === " "))) return;
     if (e.key === "Escape") return;
     const next = choices[r.state.index];
-    if (!next) return;
+    if (!next || (r.chose !== undefined && !stillOffered(next))) return;
     cursor.current = next;
     setHighlighted(next);
     if (r.chose !== undefined) onChose(next);
@@ -47,7 +49,7 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) 
       {choices.map((c, i) => {
         const l = labelOf(c, profiles.value);
         return (
-          <ListRow id={`id-opt-${i}`} key={storeOf(c)} role="option" size="sm" selected={i === index} onClick={() => onChose(c)}
+          <ListRow id={`id-opt-${i}`} key={storeOf(c)} role="option" size="sm" selected={i === index} onClick={() => { if (stillOffered(c)) onChose(c); }}
             lead={<Icon name={ICON[l.kind]} size={12} />} title={l.label} meta={i < 9 ? <kbd>{i + 1}</kbd> : undefined}
             trail={sameIdentity(c, newTabIdentity.value) ? <Icon name="check" size={12} /> : undefined} />
         );
@@ -89,6 +91,7 @@ export function IdentityPanel({ tab, x, y, onClose, onAdd, onClear }: { tab: Tab
       <MenuSep />
       {tab && id.kind !== "agent" && id.kind !== "private" && <MenuItem icon="plus" onClick={() => { if (close()) void openIn("mini://newtab", id, { after: tab.id }); }}>New tab in {l.label}</MenuItem>}
       {projectsSupported.value && <MenuItem icon="folder" onClick={() => { if (close()) onAdd(); }}>Add a profile for a project…</MenuItem>}
+      {id.kind === "project" && !l.missing && <MenuSep />}
       {id.kind === "project" && !l.missing && <MenuItem icon="trash" danger onClick={() => { if (close()) onClear(id.key); }}>Clear this project profile…</MenuItem>}
     </Popup>
   );
@@ -109,14 +112,35 @@ function AddProfileReview({ account, onClose, onMade }: { account?: string; onCl
   const pending = useRef(false);
   const reading = useRef(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  const loadingStatus = useRef<HTMLParagraphElement>(null);
+  const retryBox = useRef<HTMLDivElement>(null);
+  const projectList = useRef<HTMLDivElement>(null);
+  const retryFocus = useRef<{ from: HTMLElement; waiting?: HTMLElement }>();
   useLayoutEffect(() => {
     live.current = true;
     return () => { live.current = false; };
   }, []);
   const current = () => live.current && mini.context?.account === account;
-  const load = async () => {
+  useLayoutEffect(() => {
+    const focus = retryFocus.current;
+    if (!focus || !current()) return;
+    const active = document.activeElement;
+    if (active !== (focus.waiting ?? focus.from) && active !== document.body) {
+      retryFocus.current = undefined;
+      return;
+    }
+    if (choices === null) {
+      focus.waiting = loadingStatus.current ?? undefined;
+      focus.waiting?.focus({ preventScroll: true });
+      return;
+    }
+    retryFocus.current = undefined;
+    (loadFailed ? retryBox.current?.querySelector("button") : projectList.current)?.focus({ preventScroll: true });
+  }, [choices, loadFailed]);
+  const load = async (from?: EventTarget | null) => {
     if (!account || !current() || reading.current) return;
     reading.current = true;
+    retryFocus.current = from instanceof HTMLElement && document.activeElement === from ? { from } : undefined;
     setLoadFailed(false);
     setError(null);
     setChoices(null);
@@ -159,14 +183,16 @@ function AddProfileReview({ account, onClose, onMade }: { account?: string; onCl
   return (
     <Dialog title="Add a project profile" sub="A project profile keeps its own sign-ins, site data and history, apart from your personal profile." width={460} onClose={close}
       footer={<Button disabled={busy} onClick={close}>Close</Button>}>
-      {!account && <p class="muted">Sign in to a Portal to make profiles for its projects.</p>}
-      {account && choices === null && <p class="muted">Loading your projects…</p>}
+      {!account && <p class="muted">Sign in to your organisation to make profiles for its projects.</p>}
+      {account && choices === null && <p ref={loadingStatus} role="status" tabIndex={-1} class="muted" onBlur={e => {
+        if (e.relatedTarget instanceof Element && e.relatedTarget !== document.body) retryFocus.current = undefined;
+      }}>Loading your projects…</p>}
       {choices && account && !open.length && !loadFailed && !error && !busy && <p class="muted">
         {choices.length ? "Every project you belong to already has a profile here." : "No projects are listed for this account."}
       </p>}
       {error && <p class="err" role="alert">{error}</p>}
-      {loadFailed && <Button size="sm" onClick={() => void load()}>Retry loading projects</Button>}
-      <div role="list">{open.map((c) => <div role="listitem" class="id-row" key={c.projectId}><span>{c.projectName} <span class="muted">· {c.orgName}</span></span><Button disabled={busy} size="sm" onClick={() => void make(c)}>Add</Button></div>)}</div>
+      {loadFailed && <div ref={retryBox}><Button size="sm" onClick={e => void load(e.currentTarget)}>Retry loading projects</Button></div>}
+      <div ref={projectList} role="list" aria-label="Available projects" tabIndex={-1}>{open.map((c) => <div role="listitem" class="id-row" key={c.projectId}><span>{c.projectName} <span class="muted">· {c.orgName}</span></span><Button disabled={busy} size="sm" onClick={() => void make(c)}>Add</Button></div>)}</div>
     </Dialog>
   );
 }
@@ -177,25 +203,37 @@ export function LinkAskDialog({ ask, url, openedBy, onClose }: { ask: { projectI
   const name = ask.projectName || "this project";
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const active = useRef<object>();
+  const [retired, setRetired] = useState(false);
+  const active = useRef<{ scope: string; retired: boolean }>();
   const opening = useRef<object>();
-  const contextKey = () => JSON.stringify([mini.context?.account, mini.context?.workspace, mini.context?.project]);
-  useLayoutEffect(() => {
-    active.current = {};
+  const contextKey = () => JSON.stringify([mini.context?.account, mini.context?.org, mini.context?.workspace, mini.context?.project]);
+  const retireIfChanged = () => {
+    const view = active.current;
+    if (!view || view.retired || contextKey() === view.scope) return;
+    view.retired = true;
+    setRetired(true);
     setBusy(false);
     setError(null);
-    return () => { active.current = undefined; };
+  };
+  useLayoutEffect(() => {
+    active.current = { scope: contextKey(), retired: false };
+    setRetired(false);
+    setBusy(false);
+    setError(null);
+    const off = mini.on?.("context", retireIfChanged);
+    return () => { active.current = undefined; off?.(); };
   }, [url, ask.projectId, ask.reason]);
   const close = () => {
-    if (!active.current || opening.current === active.current) return;
+    const view = active.current;
+    if (!view || (!view.retired && opening.current === view)) return;
     active.current = undefined;
     onClose();
   };
   const choose = async (project: boolean) => {
+    retireIfChanged();
     const view = active.current;
-    if (!view || opening.current === view) return;
-    const context = contextKey();
-    const current = () => active.current === view && contextKey() === context;
+    if (!view || view.retired || opening.current === view) return;
+    const current = () => active.current === view && !view.retired && contextKey() === view.scope;
     opening.current = view;
     setBusy(true);
     setError(null);
@@ -217,13 +255,15 @@ export function LinkAskDialog({ ask, url, openedBy, onClose }: { ask: { projectI
       sub={ask.reason === "unsupported"
         ? `This link is for ${name}, but this computer cannot keep a project's sign-ins apart. It can open in your personal profile, with your own accounts.`
         : `This link is for ${name}, which has no profile on this computer. Mini will not open it with another profile's accounts.`}
-      footer={<>
+      footer={retired ? <Button onClick={close}>Close</Button> : <>
         <Button disabled={busy} onClick={close}>Cancel</Button>
         <Button disabled={busy} onClick={() => void choose(false)}>Open in Personal</Button>
         {ask.reason === "no_profile" && <Button kind="primary" disabled={busy} onClick={() => void choose(true)}>Make a profile for {name}</Button>}
       </>}>
-      <p class="muted id-url">{url}</p>
-      {error && <p class="err" role="alert">{error}</p>}
+      {retired ? <p class="err" role="alert">The workspace changed. Reopen the link to review where it should open.</p> : <>
+        <p class="muted id-url">{url}</p>
+        {error && <p class="err" role="alert">{error}</p>}
+      </>}
     </Dialog>
   );
 }

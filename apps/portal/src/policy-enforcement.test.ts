@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { spawn } from "node:child_process";
 import { mkdtemp, open, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { h, render } from "preact";
 import { expect, it, vi } from "vitest";
 import { AREAS, ENFORCEMENT, FIELDS, PORTAL_ENFORCEMENT, type Enforcer } from "./policy";
@@ -92,6 +92,12 @@ it("fixture_c_ac4_portal_policy_enforcement_labels", async () => {
   expect(enforced.sort()).toEqual(decisions.flatMap(([who, test, names]) => who !== "warn" && test && checked.has(test) ? names : []).sort());
 }, 600_000);
 
+// Shells started by editors and CI runners often lack rustup's bin directory, so cargo would fail with ENOENT.
+function cargoEnv() {
+  const cargoBin = join(process.env.CARGO_HOME ?? join(homedir(), ".cargo"), "bin");
+  return { ...process.env, PATH: [process.env.PATH, cargoBin].filter(Boolean).join(delimiter) };
+}
+
 // File-backed output also works in sandboxes that prohibit Node's socket-backed child pipes.
 async function runReaderTests(tests: string[]) {
   const dir = await mkdtemp(join(tmpdir(), "ac4-"));
@@ -101,6 +107,7 @@ async function runReaderTests(tests: string[]) {
     const code = await new Promise<number | null>((resolve, reject) => {
       const proc = spawn("cargo", ["test", "--offline", "--color", "never", "-p", "mini-host", "-p", "mini-caps", "--lib", "--", "every_key_has_one_label_and_none_is_honest", ...tests], {
         stdio: ["ignore", log.fd, log.fd],
+        env: cargoEnv(),
       });
       proc.once("error", reject);
       proc.once("close", resolve);

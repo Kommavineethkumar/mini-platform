@@ -10,6 +10,7 @@ import { worldAt } from "../src/core/replay-world";
 import type { Conversation, ConvItem, FileSnapshot, ModelMessage, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
+import { pickMore } from "./headerMore";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -203,7 +204,6 @@ const settle = async (ms = 20) => { await act(async () => { await new Promise((r
 const settleUntil = async (ready: () => boolean, tries = 100) => { for (let i = 0; i < tries && !ready(); i++) await settle(); };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
 const key = async (el: Element | null | undefined, k: string) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
-const btn = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const slider = () => root.querySelector<HTMLElement>('.ag-replay-scrub [role="slider"]');
 const world = () => root.querySelector<HTMLElement>(".ag-replay-world");
 const heading = () => world()?.querySelector("#ag-replay-world-h")?.textContent ?? "";
@@ -216,7 +216,7 @@ describe("Replay: Show beside in the Editor", () => {
     const { c, files, calls } = await setup();
     files.set("src/a.ts", "v2\nedited by hand\n");
     await act(() => render(<Chat c={c} />, root));
-    await click(btn("Replay"));
+    await pickMore("Replay");
     await settleUntil(() => !!slider() && !!world()?.querySelector(".ag-replay-world-file"));
     await key(slider(), "Home");
     await settleUntil(() => heading().includes("after turn 1"));
@@ -243,7 +243,7 @@ describe("Replay: Show beside in the Editor", () => {
   it("says a rewind would change nothing at the end of the chat, and sends nothing", async () => {
     const { c, calls } = await setup();
     await act(() => render(<Chat c={c} />, root));
-    await click(btn("Replay"));
+    await pickMore("Replay");
     await settleUntil(() => !!slider() && !!ghostButton("src/a.ts"));
     expect(heading()).toContain("after turn 2");
     await click(ghostButton("src/a.ts"));

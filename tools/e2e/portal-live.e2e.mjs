@@ -20,6 +20,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { portalNav } from "./portal-nav.mjs";
 
 const LIVE_MS = 3000; // the brief's bound for a live change
 const NAV_MS = 10000; // after a navigation, or after the tab or the network returns
@@ -153,9 +154,10 @@ const tally = (list) => { const m = new Map(); for (const g of list) m.set(g.pat
 /** Waits until no Portal API GET has been sent for QUIET_MS (gives up after 30 s). The shell's own polls do not count. */
 const quiet = () => until(`${QUIET_MS} ms without a Portal GET`, async () => Date.now() - (gets.filter((g) => isPortalApi(g.path)).at(-1)?.t ?? 0) >= QUIET_MS, 30000, 100);
 
-/** Opens a section from the Portal's nav (clicks until it is the current page). */
+/** Opens a section from the Portal's nav (clicks until it is the current page). Admin and operator pages sit in the
+ * folded "Admin" row, so that row is opened first when the page's button is not visible. */
 async function go(f, section) {
-  const nav = f.getByRole("button", { name: section, exact: true }).first();
+  const nav = await portalNav(f, section);
   for (let i = 0; (await nav.getAttribute("aria-current", { timeout: 30000 })) !== "page"; i++) {
     must(i < 5, `Portal's ${section} section did not open after 5 clicks`);
     if (i) await sleep(300 * i);

@@ -78,9 +78,12 @@ function useCompanions(mini: StreamCompanionsMini, kv: KvStore, on: boolean, o: 
   const fast = !!companions?.some(busy) || (wokeAt > 0 && Date.now() - wokeAt < AFTER_POST_MS);
   useEffect(() => {
     if (!on) return;
-    const t = setInterval(() => void refresh(), fast ? o.fastMs : o.slowMs);
+    const tick = () => void refresh();
+    const ms = fast ? o.fastMs : o.slowMs;
+    if (mini.activeInterval) return mini.activeInterval(tick, ms, { resume: "overdue" });
+    const t = setInterval(tick, ms);
     return () => clearInterval(t);
-  }, [on, fast, refresh, o.fastMs, o.slowMs]);
+  }, [on, fast, mini, refresh, o.fastMs, o.slowMs]);
 
   const posted = useCallback((e: StreamEntry | null) => {
     if (!companions?.length) return;
@@ -104,7 +107,7 @@ export function StreamWithCompanions({ mini, now, fastMs = COMPANIONS_FAST_MS, s
   const kv = useMemo(() => companionKv(mini), [mini]);
   const clock = useMemo(() => now ?? Date.now, [now]);
   const { companions, replies, posted: wake, add } = useCompanions(mini, kv, on, { fastMs, slowMs });
-  const rooms = useNoteRooms(kv, on);
+  const rooms = useNoteRooms(kv, on, { activeInterval: mini.activeInterval });
   // A post made in a Room is recorded as written there (a stream per Room), then the companions are woken for it.
   const posted = useCallback((e: StreamEntry | null) => {
     const room = cleanRoom((mini as { room?: unknown }).room);

@@ -211,6 +211,23 @@ describe("Schedule's next event", () => {
     now += 60_000; await vi.advanceTimersByTimeAsync(60_000); await flush();
     expect(calls.map((c) => c.args.text)).toContain("Lunch · at 7 · Meeting");
   });
+  it("is not asked while the window is hidden, and is asked again when it is shown", async () => {
+    let shown = "visible";
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => shown });
+    try {
+      widget = event("e1", 5);
+      plugCable(schedule, notes); await flush();
+      shown = "hidden"; document.dispatchEvent(new Event("visibilitychange"));
+      widget = event("e3", 7, "Lunch");
+      now += 120_000; await vi.advanceTimersByTimeAsync(120_000); await flush();
+      expect(calls.map((c) => c.args.text)).not.toContain("Lunch · at 7 · Meeting");
+      shown = "visible"; document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(1); await flush();
+      expect(calls.map((c) => c.args.text)).toContain("Lunch · at 7 · Meeting");
+    } finally {
+      delete (document as { visibilityState?: unknown }).visibilityState;
+    }
+  });
   it("carries nothing when the schedule is clear", async () => {
     widget = { kind: "empty" };
     plugCable(schedule, notes); await flush();

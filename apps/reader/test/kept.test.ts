@@ -8,6 +8,7 @@ import manifest from "../manifest.json";
 import worker, { docKey } from "../src/worker";
 import { RECENT_KEY } from "../src/core";
 import { PLACES_PREFIX } from "../src/place";
+import { documentCapture, keptAboutView, NOTES_APP } from "../src/notesHandoff";
 import { KEPT_LIMITS, listsLibrary, readsLibrary } from "../src/kept";
 
 const NOTES = { kind: "app", appId: "dev.mini.notes" };
@@ -155,5 +156,11 @@ describe("manifest", () => {
   it("declares both actions as read-only worker actions and provides kept.items with list and about", () => {
     for (const id of ["reader.kept.list.v1", "reader.kept.about.v1"]) expect(manifest.actions.find((a) => a.id === id), id).toMatchObject({ sideEffect: "none", handler: "worker" });
     expect((manifest as { provides?: unknown }).provides).toEqual([{ id: "kept.items", version: "1.0.0", features: ["list", "about"] }]);
+  });
+  it("declares shell.views because Save PDF to Notes and Notes about this PDF open Notes views", () => {
+    const doc = { title: "a", path: "a.pdf", page: 1 };
+    const targets = [documentCapture(doc), keptAboutView(doc)];
+    expect(targets.every((t) => t?.app === NOTES_APP)).toBe(true);
+    expect(manifest.capabilities.map((c) => c.id)).toContain("shell.views");
   });
 });

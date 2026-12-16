@@ -15,6 +15,7 @@ import { ReplayPanel } from "../src/ui/Replay";
 import type { ReplayPreview } from "../src/ui/replayModel";
 import { paletteCommands } from "../src/ui/CommandPalette";
 import { Controller, type RestoreFilesResult } from "../src/ui/controller";
+import { pickMore } from "./headerMore";
 
 it("does not undo receipt files after Keep changes, and confirms a fresh review only once", async () => {
   const el = document.createElement("div");
@@ -65,7 +66,7 @@ const refusedReceipt = "approval.md: Restore was refused.";
 it.each([
   { label: "failure alongside distinct skipped items", reviewed: [modifiedReceiptFile, unsafeReceiptFile],
     conflicts: [], errors: [refusedReceipt], recordWarning: receiptWarning,
-    expected: "Put back 1 file. 1 changed since and was left alone. 1 file could not be restored and was left alone. " + refusedReceipt + " " + receiptWarning },
+    expected: `Put back 1 file. 1 changed since and was left alone. 1 file could not be restored and was left alone. ${refusedReceipt} ${receiptWarning}` },
   { label: "unavailable snapshot without an edit", reviewed: [unsafeReceiptFile],
     conflicts: [], errors: [], recordWarning: undefined,
     expected: "Put back 1 file. 1 file could not be restored and was left alone." },
@@ -299,7 +300,7 @@ const turns = () => [...(picker()?.querySelectorAll<HTMLElement>(".ag-cp-turn") 
 const within = (el: Element | null | undefined, text: string) => [...(el?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
 const ids = (c: Controller) => (c.state.conv?.items ?? []).map((i) => i.id);
 const openPicker = async () => {
-  await click(root.querySelector('button[aria-label="Checkpoints: rewind to a turn, or add a checkpoint"]'));
+  await pickMore("Checkpoints");
   expect(picker()).toBeTruthy();
 };
 
@@ -643,11 +644,13 @@ it("keeps a pending Agent checkpoint submission visible if Escape is pressed", a
       button("Add").click();
     });
     expect(save).toHaveBeenCalledExactlyOnceWith("Before the release");
-    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
-    await act(() => { button("Close").focus(); button("Close").dispatchEvent(escape); });
-    expect(escape.defaultPrevented).toBe(true);
+    const escapeKey = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await act(() => { button("Close").focus(); button("Close").dispatchEvent(escapeKey); });
+    expect(escapeKey.defaultPrevented).toBe(true);
     expect(editor()?.value).toBe("Before the release");
-    expect(button("Adding…").disabled).toBe(true);
+    expect(button("Adding…").disabled || button("Adding…").getAttribute("aria-busy") === "true").toBe(true);
+    await act(() => button("Adding…").click());
+    expect(save).toHaveBeenCalledTimes(1);
     expect(close).not.toHaveBeenCalled();
     await act(async () => finish({ ok: true, mark: { id: "fixture", label: "Before the release", afterItemId: "i3", at: 4 }, renamed: false }));
     await vi.waitFor(() => expect(el.querySelector('[role="status"]')?.textContent).toContain("Checkpoint “Before the release” added."));
@@ -660,6 +663,51 @@ it("keeps a pending Agent checkpoint submission visible if Escape is pressed", a
     el.remove();
   }
 });
+
+it.each(["submit", "input", "outside"] as const)(
+  "keeps %s focus after saving an exact named checkpoint",
+  async startingFocus => {
+    const el = document.body.appendChild(document.createElement("div"));
+    const conv = chat();
+    const state = { conv, runs: {} } as unknown as Controller["state"];
+    type AddResult = Awaited<ReturnType<Controller["addCheckpoint"]>>;
+    let finish!: (record: AddResult) => void;
+    const save = vi.fn<Controller["addCheckpoint"]>(() => new Promise(resolve => { finish = resolve; }));
+    const c = { state, addCheckpoint: save } as unknown as Controller;
+    const close = vi.fn();
+    const button = (name: string) => must(within(el, name), name) as HTMLButtonElement;
+    const input = () => el.querySelector<HTMLInputElement>('input[aria-label="Checkpoint name"]');
+    try {
+      await act(() => render(<CheckpointPicker c={c} s={state} conv={conv} locked={false} onClose={close} />, el));
+      await act(() => button("Add a checkpoint").click());
+      const field = must(input(), "checkpoint text");
+      const submit = button("Add");
+      const outside = button("Close");
+      const starting = startingFocus === "input" ? field : submit;
+      await act(() => {
+        field.value = "Saved point";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        starting.focus();
+        field.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        field.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+      const heldFocus = document.activeElement;
+      if (startingFocus === "outside") outside.focus();
+      await act(async () => finish({ ok: true, mark: { id: "fixture", label: "Saved point", afterItemId: "i3", at: 4 }, renamed: false }));
+      await vi.waitFor(() => expect(input()).toBeNull());
+      expect(document.activeElement).toBe(startingFocus === "outside" ? outside : button("Add a checkpoint"));
+      expect(heldFocus).toBe(starting);
+      expect(input()).toBeNull();
+      expect(el.querySelector('[role="status"]')?.textContent).toContain("Checkpoint “Saved point” added.");
+      expect(save).toHaveBeenCalledExactlyOnceWith("Saved point");
+      expect(close).not.toHaveBeenCalled();
+    } finally {
+      finish?.({ ok: false, error: "Fixture ended" });
+      await act(() => render(null, el));
+      el.remove();
+    }
+  },
+);
 
 describe("checkpoints: Add a checkpoint", () => {
   it("names the point the chat is at now; the picker lists it; adding again there renames it; Forget drops only it", async () => {
@@ -798,6 +846,42 @@ it("retries an unavailable Agent file undo preview without restoring anything", 
   }
 });
 
+it.each(["success", "failure", "outside"] as const)("keeps a Quick Undo check retry off the write control (%s)", async outcome => {
+  const el = document.body.appendChild(document.createElement("div"));
+  const outside = document.body.appendChild(document.createElement("button"));
+  let release = () => {};
+  const firstFailure: RestoreFilesResult = { restored: 0, errors: ["Synthetic file check unavailable"], steps: [] };
+  const next: RestoreFilesResult = outcome === "failure" ? firstFailure
+    : { restored: 0, errors: [], steps: [{ op: "restore", path: "fixture.txt", action: "editor.write.v1" }] };
+  const held = new Promise<typeof next>(resolve => { release = () => resolve(next); });
+  const restore = vi.fn(async (_id: string, opts?: { dryRun?: boolean }) => {
+    if (!opts?.dryRun) throw new Error("This fixture must not restore files.");
+    return firstFailure;
+  }).mockResolvedValueOnce(firstFailure).mockReturnValueOnce(held);
+  const c = { restoreCheckpointFiles: restore } as unknown as Controller;
+  const cp = { id: "quick-undo-focus", runId: "fixture", label: "One fixture", itemCount: 0, historyLength: 0, createdAt: 0,
+    files: [{ action: "editor.write.v1", app: "editor", path: "fixture.txt", existed: true, beforeContent: "", afterContent: "changed", at: 1 }] };
+  const button = (name: string) => must([...el.querySelectorAll("button")].find(b => b.textContent?.trim() === name), name);
+  try {
+    await act(() => render(<Rewind c={c} cp={cp} locked={false} />, el));
+    await act(() => button("Undo").click());
+    await vi.waitFor(() => expect(el.textContent).toContain("Synthetic file check unavailable"));
+    const retry = button("Retry file check");
+    const keep = button("Keep changes");
+    try {
+      await act(() => { retry.focus(); retry.click(); retry.click(); });
+      expect(restore.mock.calls).toEqual([[cp.id, { dryRun: true }], [cp.id, { dryRun: true }]]);
+      expect(el.textContent).toContain("Checking the files");
+      expect(button("Yes, undo").disabled).toBe(true);
+      expect(document.activeElement).toBe(keep);
+      if (outcome === "outside") outside.focus();
+    } finally { await act(async () => { release(); await held; }); }
+    expect(button("Yes, undo").disabled).toBe(outcome === "failure");
+    expect(document.activeElement).toBe(outcome === "outside" ? outside : keep);
+    expect(restore.mock.calls).toEqual([[cp.id, { dryRun: true }], [cp.id, { dryRun: true }]]);
+  } finally { await act(() => render(null, el)); el.remove(); outside.remove(); }
+});
+
 it.each(["cancel", "compose"] as const)("blocks old Agent checkpoint Add after %s", async stop => {
   const { c } = await setup();
   const addCheckpoint = vi.spyOn(c, "addCheckpoint");
@@ -893,7 +977,7 @@ it.each(["turn", "message"] as const)("requires a successful check before rewind
     await vi.waitFor(() => expect(mount.textContent).toContain("Fixture file check unavailable"));
     expect(button("Rewind")?.disabled).toBe(true);
     expect(mount.textContent).not.toContain("No file changes to take back.");
-    const retry = button("Retry rewind check")!;
+    const retry = must(button("Retry rewind check"), "rewind retry button");
     expect(retry).toBeDefined();
     await act(() => { retry.click(); retry.click(); });
     expect(preview.mock.calls).toEqual([[itemId], [itemId]]);

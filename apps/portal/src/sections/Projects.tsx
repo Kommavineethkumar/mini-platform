@@ -7,6 +7,7 @@ import * as api from "../portal";
 import { mini, plainError } from "../host";
 import { ImportProjectDialog } from "./ProjectMove";
 import { EmptyState, LoadingRows, Note, Page, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
+import { Fold } from "../fold";
 import { useSession, type Session } from "../session";
 import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isoDay, rollupProjects, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
 import { bare, fmtDate, plural } from "../util";
@@ -90,18 +91,25 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const notices = useAccessNotices();
   const lost = scope === "all" && !ws ? lostMatching(notices.list, typed) : [];
   const inCards = view === "cards" && rows.length > 0;
+  const live = rows.filter((r) => r.status !== "archived");
+  const archived = rows.filter((r) => r.status === "archived");
+  const card = (r: ProjectRow) => <li key={r.key}><ProjectCard row={r} today={today}
+    countsStatus={missingTaskList && r.countsFrom !== "server" ? (tasks.error ? "unavailable" : "loading") : "known"}
+    onOpen={() => setOpenKey({ key: r.key })} onBoard={() => openBoard(s, r)} /></li>;
 
   return (
     <Page>
       <PageHead title="Projects" sub="Progress, overdue work and what is yours, across every project you can see." count={all.filter((r) => r.kind === "project").length || undefined}
-        right={s.isAdmin ? <><Button icon="upload" onClick={() => setImporting(true)}>Import project</Button><Button icon="plus" onClick={() => s.go("adminws")}>New project</Button></> : undefined} />
-      {s.nav.params.project && !open && <ProjectUnavailable id={s.nav.params.project} onChanged={notices.reload} />}
+        right={s.isAdmin ? <Button kind={all.length > 0 ? "primary" : undefined} icon="plus" onClick={() => s.go("adminws")}>New project</Button> : undefined}
+        more={s.isAdmin ? [{ label: "Import project…", icon: "upload", onClick: () => setImporting(true) }] : undefined} />
+      {s.nav.params.project && openKey?.key === s.nav.params.project && !open && <ProjectUnavailable id={s.nav.params.project} onChanged={notices.reload} />}
 
       <div class="portal-stats" aria-live="polite">
         <StatCard n={sum.open} label="Open tasks" loading={unknownTotals} />
-        <StatCard n={sum.overdue} label="Overdue" loading={unknownTotals} tone={sum.overdue > 0 ? "danger" : undefined} />
-        <StatCard n={sum.mineOpen} label="Assigned to you" loading={missingTaskList} />
-        <StatCard n={sum.attention} label="Need attention" loading={unknownTotals} tone={sum.attention > 0 ? "warn" : undefined} />
+        {/* The other counts show only when they say something: a zero is not news. */}
+        {!unknownTotals && sum.overdue > 0 && <StatCard n={sum.overdue} label="Overdue" loading={false} tone="danger" />}
+        {!missingTaskList && sum.mineOpen > 0 && <StatCard n={sum.mineOpen} label="Assigned to you" loading={false} />}
+        {!unknownTotals && sum.attention > 0 && <StatCard n={sum.attention} label="Need attention" loading={false} tone="warn" />}
       </div>
 
       {tasks.error && <Note icon="warn">Task counts are not available right now: {plainError(tasks.error)} <Button size="sm" onClick={() => tasks.reload()}>Try again</Button></Note>}
@@ -112,10 +120,14 @@ function ScopedProjects({ session: s }: { session: Session }) {
       <div class="portal-toolbar" role="search">
         <Segmented<View> label="View" items={[{ value: "cards", label: "Cards" }, { value: "roadmap", label: "Roadmap" }]} value={view} onChange={setView} />
         <SearchBox value={q} onInput={setQ} placeholder="Search projects" />
-        <Segmented<RowScope> label="Show" items={SCOPES} value={scope} onChange={setScope} />
-        {s.org.workspaces.length > 1 && <Select label="" width={180} value={ws} options={[{ value: "", label: "Every workspace" }, ...s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))]} onChange={setWs} />}
-        {view === "cards" && <Select<RowSort> label="" width={190} value={sort} options={SORTS} onChange={setSort} />}
       </div>
+      <Fold id="projects-filters" title="Filters" sub="Show, workspace and order" autoOpen={scope !== "all" || !!ws || sort !== "attention"}>
+        <div class="portal-toolbar">
+          <Segmented<RowScope> label="Show" items={SCOPES} value={scope} onChange={setScope} />
+          {s.org.workspaces.length > 1 && <Select label="" width={180} value={ws} options={[{ value: "", label: "Every workspace" }, ...s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))]} onChange={setWs} />}
+          {view === "cards" && <Select<RowSort> label="" width={190} value={sort} options={SORTS} onChange={setSort} />}
+        </div>
+      </Fold>
 
       {!inCards && lost.length > 0 && (
         <ul class="portal-list" aria-label="Projects you lost access to"><NoticeItems list={lost} onChanged={notices.reload} /></ul>
@@ -128,12 +140,15 @@ function ScopedProjects({ session: s }: { session: Session }) {
       ) : view === "roadmap" ? (
         <Roadmap rows={rows} today={today} onOpen={(key, tab) => setOpenKey({ key, tab })} />
       ) : (
-        <ul class="portal-cards portal-list" aria-label="Projects">
-          <NoticeItems list={lost} onChanged={notices.reload} />
-          {rows.map((r) => <li key={r.key}><ProjectCard row={r} today={today}
-            countsStatus={missingTaskList && r.countsFrom !== "server" ? (tasks.error ? "unavailable" : "loading") : "known"}
-            onOpen={() => setOpenKey({ key: r.key })} onBoard={() => openBoard(s, r)} /></li>)}
-        </ul>
+        <>
+          {(live.length > 0 || lost.length > 0 || archived.length === 0) && <ul class="portal-cards portal-list" aria-label="Projects">
+            <NoticeItems list={lost} onChanged={notices.reload} />
+            {live.map(card)}
+          </ul>}
+          {archived.length > 0 && <Fold id="projects-archived" title="Archived projects" sub={String(archived.length)} autoOpen={typed.trim() !== "" && live.length === 0}>
+            <ul class="portal-cards portal-list" aria-label="Archived projects">{archived.map(card)}</ul>
+          </Fold>}
+        </>
       )}
 
       {importing && <ImportProjectDialog org={org} workspaces={s.org.workspaces.map((w) => ({ id: bare(w.id), name: w.name }))} onClose={() => setImporting(false)} onImported={reloadAll} />}
@@ -176,7 +191,7 @@ function ProjectCard({ row, today, countsStatus, onOpen, onBoard }: { row: Proje
   return (
     <article class="card" style={{ padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", height: "100%", boxSizing: "border-box" }} aria-label={row.name}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)", minWidth: 0 }}>
-        <button type="button" class="portal-rowbtn" onClick={onOpen} style={{ padding: "var(--sp-05) var(--sp-1)", margin: "-2px -4px", flexDirection: "column", alignItems: "flex-start", gap: 1 }}>
+        <button type="button" class="portal-rowbtn" title="Details" onClick={onOpen} style={{ padding: "var(--sp-05) var(--sp-1)", margin: "-2px -4px", flexDirection: "column", alignItems: "flex-start", gap: 1 }}>
           <span class="ell" style={{ fontWeight: 650, fontSize: "var(--fs-title)", maxWidth: "100%" }}>{row.name}</span>
           <span class="muted ell" style={{ fontSize: "var(--fs-meta)", maxWidth: "100%" }}>{row.kind === "workspace" ? "Workspace board" : row.workspaceName}{row.targetDate ? ` · Target ${fmtDate(Date.parse(`${row.targetDate}T00:00:00`))}` : ""}{row.leadName ? ` · Lead ${row.leadName}` : ""}</span>
         </button>
@@ -186,18 +201,19 @@ function ProjectCard({ row, today, countsStatus, onOpen, onBoard }: { row: Proje
       {countsStatus === "known" ? <Progress row={row} /> : <span class="muted">
         {countsStatus === "loading" ? "Checking task counts…" : "Task counts unavailable"}
       </span>}
+      {/* At most three pills, the most pressing first. The rest, and the person's role, are in the project's sheet. */}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
-        {row.status && row.status !== "active" && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
-        {row.overdue > 0 && <Pill kind="danger">{plural(row.overdue, "overdue task")}</Pill>}
-        {row.blocked > 0 && <Pill kind="warn">{row.blocked} blocked</Pill>}
-        {row.mineOpen > 0 && <Pill kind="progress">{row.mineOpen} yours</Pill>}
-        {row.nextMilestone && <Pill kind="neutral" icon="flag">Milestone {dueText(row.nextMilestone, today).toLowerCase()}</Pill>}
-        {!row.nextMilestone && row.nextDue && row.overdue === 0 && <Pill kind="neutral">{dueText(row.nextDue, today)}</Pill>}
-        <Pill kind="neutral">{row.roleLabel}</Pill>
+        {[
+          row.status && row.status !== "active" && <Pill key="status" kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>,
+          row.overdue > 0 && <Pill key="overdue" kind="danger">{plural(row.overdue, "overdue task")}</Pill>,
+          row.blocked > 0 && <Pill key="blocked" kind="warn">{row.blocked} blocked</Pill>,
+          row.mineOpen > 0 && <Pill key="yours" kind="progress">{row.mineOpen} yours</Pill>,
+          row.nextMilestone && <Pill key="milestone" kind="neutral" icon="flag">Milestone {dueText(row.nextMilestone, today).toLowerCase()}</Pill>,
+          !row.nextMilestone && row.nextDue && row.overdue === 0 && <Pill key="due" kind="neutral">{dueText(row.nextDue, today)}</Pill>,
+        ].filter(Boolean).slice(0, 3)}
       </div>
       <div style={{ display: "flex", gap: "var(--sp-15)", marginTop: "auto", flexWrap: "wrap" }}>
-        <Button size="sm" kind="primary" icon="kanban" onClick={onBoard}>Open board</Button>
-        <Button size="sm" onClick={onOpen}>Details</Button>
+        <Button size="sm" icon="kanban" onClick={onBoard}>Open board</Button>
       </div>
     </article>
   );

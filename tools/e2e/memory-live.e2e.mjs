@@ -151,7 +151,9 @@ const named = (calls, op) => calls.filter((c) => new RegExp(`^agent_+memory_+${o
 const sheetOf = (f) => f.getByRole("dialog", { name: "Agent memory" });
 const openSheet = async (f) => {
   if (await sheetOf(f).count()) { await sheetOf(f).getByRole("button", { name: "Close", exact: true }).click(); await waitFor("the sheet to close", async () => !(await sheetOf(f).count())); }
-  await f.getByRole("button", { name: "Memory", exact: true }).first().click();
+  // Memory is a row of the header's More menu.
+  await f.getByRole("button", { name: "More", exact: true }).first().click();
+  await f.getByRole("menuitem", { name: "Memory", exact: true }).click();
   await sheetOf(f).waitFor();
   await waitFor("the sheet to load", async () => !(await sheetOf(f).locator(".spinner, [role=progressbar]").count()));
   return sheetOf(f);

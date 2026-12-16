@@ -33,7 +33,7 @@ beforeEach(() => {
   fx.fresh.mockReset().mockImplementation(async (method: string, path: string, body?: unknown) => {
     if (!path.startsWith("/api/v1/portal/")) throw new Error("Unexpected Host request");
     const [, , , , account, ...route] = path.split("/");
-    const portalPath = "/" + route.join("/");
+    const portalPath = `/${route.join("/")}`;
     if (portalPath === "/orgs/org/handoffs/handoff") return { handoff: offer };
     if (portalPath === "/snapshots/evidence-1") return { snapshot: { id: "evidence-1", title: "Shared test log" }, content: "Exact shared test log", readOnly: true };
     if (portalPath === "/snapshots/evidence-2") return { snapshot: { id: "evidence-2", title: "Shared test log" }, content: "Second same-title log", readOnly: true };
@@ -466,6 +466,40 @@ it("keeps refused Portal handoffs hidden until Retry has a fresh list", async ()
     await act(async () => { finish({ received: [{ ...offer, id: "new-handoff", task: "Current handoff" }], sent: [] }); await held; });
   }
   await waitText("Current handoff");
+  expect(posts()).toEqual([]);
+});
+
+it.each([false, true])("recovers only the same handoff response after a temporary list failure (refused: %s)", async refused => {
+  offer = { ...offer, decision: { question: "Which part needs an update?", options: [] } };
+  await open(); await choose("Release notes");
+  const input = () => root.querySelector("textarea");
+  const type = (value: string) => {
+    const field = input();
+    if (!field) throw new Error("Missing handoff answer");
+    field.value = value; field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => type("Use the confirmed meeting outline."));
+  await select(0, "next");
+  await act(() => {
+    input()?.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    type("unfinished");
+  });
+  fx.request.mockRejectedValueOnce(refused ? { code: "forbidden", status: 403, message: "Fixture review refused" }
+    : new Error("Simulated handoff outage"));
+  await click("Refresh handoffs");
+  await vi.waitFor(() => expect(button("Try again")).toBeDefined());
+  expect(input()).toBeNull();
+  expect(button("Accept handoff")).toBeUndefined();
+  await click("Try again");
+  await vi.waitFor(() => expect(input()).not.toBeNull());
+  expect(input()?.value, "Same handoff review should recover the last finished answer").toBe(refused ? "" : "Use the confirmed meeting outline.");
+  expect(root.querySelector("select")?.value).toBe(refused ? "" : "next");
+  expect(posts()).toEqual([]);
+
+  offer = { ...offer, version: 2 };
+  await click("Refresh handoffs");
+  await vi.waitFor(() => expect(input()?.value).toBe(""));
+  expect(root.querySelector("select")?.value).toBe("");
   expect(posts()).toEqual([]);
 });
 

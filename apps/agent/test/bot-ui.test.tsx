@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { Chat } from "../src/ui/Chat";
 import { parseLaunch } from "../src/core/launch";
 import { Controller } from "../src/ui/controller";
@@ -66,6 +66,8 @@ it("creates and chats with a bot through the rendered interface", async () => {
     return originalCap(cap, op, arg);
   };
   const input = root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+  // The box takes typing only once the chat's saved draft has been read.
+  await vi.waitFor(() => expect(input.readOnly).toBe(false));
   await act(async () => {
     input.value = "keep composer";
     input.dispatchEvent(new Event("input", { bubbles: true }));

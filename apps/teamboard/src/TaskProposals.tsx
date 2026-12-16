@@ -89,15 +89,27 @@ export function TaskProposals({ id, actor, tools, writable, receiptStore, onClos
     previewVisit.current = undefined;
     setPreview(undefined); setChoices({});
   };
-  const reload = () => run(async () => {
-    const visit = choiceVisit.current;
+  const captureChoices = (visit: number) => {
     const previous = currentPreview.current;
     const proof = previous && previewVisit.current === visit && canKeepChoices() &&
       Object.keys(currentChoices.current).length > 0 ? choiceProof(previous) : undefined;
-    const unsent = proof ? { visit, proof, choices:{ ...currentChoices.current } } : undefined;
+    return proof ? { visit, proof, choices:{ ...currentChoices.current } } : undefined;
+  };
+  const reload = () => run(async () => {
+    const visit = choiceVisit.current;
+    const unsent = captureChoices(visit);
     reset(true);
     setSupportsReceipts(undefined);
-    const held = await receiptStore?.read();
+    const held = await receiptStore?.read().catch((e: unknown) => {
+      if (current()) {
+        const code = (e as { code?: string } | null)?.code;
+        const restorable = unsent ?? heldChoices.current;
+        // A temporary local read failure is still unknown, never permission to compare or apply.
+        heldChoices.current = (code === "timeout" || code === "network_error") &&
+          restorable?.visit === visit && choiceVisit.current === visit && canKeepChoices() ? restorable : undefined;
+      }
+      throw e;
+    });
     if (!current()) return;
     if (held) heldChoices.current = undefined;
     setPending(held);
@@ -143,7 +155,8 @@ export function TaskProposals({ id, actor, tools, writable, receiptStore, onClos
     const pair = currentPair.current;
     const a = items.find(item => item.id === pair.left), b = items.find(item => item.id === pair.right);
     if (supportsReceipts === undefined || !a || !b || a.createdBy.id === b.createdBy.id || pending || openCurrent) return;
-    const visit = choiceVisit.current, unsent = heldChoices.current;
+    const visit = choiceVisit.current;
+    const unsent = captureChoices(visit) ?? heldChoices.current;
     reset(true);
     let result: ProposalPreview;
     try {

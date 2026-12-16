@@ -46,6 +46,13 @@ describe("the Memory sheet's Files and History tabs", () => {
   const click = (el: Element | null | undefined) => act(() => (el as HTMLElement).click());
   const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);
   const tab = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.trim() === name);
+  /** Opens a Memory view: its tab when it is one, else its row of "More memory views". */
+  const view = async (name: string) => {
+    const t = tab(name);
+    if (t) return click(t);
+    await click(document.querySelector('button[aria-label="More memory views"]'));
+    await click([...document.querySelectorAll<HTMLElement>('[role="menu"][aria-label="More memory views"] [role="menuitem"]')].find((r) => r.textContent?.trim() === name));
+  };
 
   it("retries an unavailable Memory read without saying it is empty or changing tabs", async () => {
     const set = vi.fn(async () => {});
@@ -68,7 +75,7 @@ describe("the Memory sheet's Files and History tabs", () => {
       expect(root.textContent).toContain("Could not load memory.");
       expect(root.textContent).not.toContain("Nothing remembered yet");
       expect(button("Export")?.disabled).toBe(true);
-      await click(tab("Files"));
+      await view("Files");
       const retry = must(button("Retry memory"), "Retry memory");
       await act(() => { retry.click(); retry.click(); });
       expect(reads).toHaveBeenCalledTimes(2);
@@ -109,7 +116,7 @@ describe("the Memory sheet's Files and History tabs", () => {
     const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     try {
       await show(ui);
-      await act(() => { button("Export")!.click(); button("JSON")!.click(); });
+      await act(() => { must(button("Export"), "Export").click(); must(button("JSON"), "JSON").click(); });
       expect(c.exportMemory).toHaveBeenCalledExactlyOnceWith("markdown");
       expect(button("JSON")?.disabled).toBe(true);
       await act(async () => { refuse(new Error("Fixture temporarily unavailable")); });
@@ -126,14 +133,14 @@ describe("the Memory sheet's Files and History tabs", () => {
     let finish!: (ok: boolean) => void;
     c.addMemory.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     await show(ui);
-    const field = root.querySelector<HTMLInputElement>('input[placeholder="I prefer short answers"]')!;
+    const field = must(root.querySelector<HTMLInputElement>('input[placeholder="I prefer short answers"]'));
     const type = (text: string) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
     await act(() => type("Earlier synthetic preference"));
     try {
       await act(() => {
         type("First synthetic preference");
         field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-        button("Add")!.click();
+        must(button("Add"), "Add").click();
       });
       expect(c.addMemory).toHaveBeenCalledExactlyOnceWith("First synthetic preference", { type: "fact", scope: "workspace" });
       await act(() => type("New private draft"));
@@ -150,7 +157,7 @@ describe("the Memory sheet's Files and History tabs", () => {
     const field = must(root.querySelector<HTMLInputElement>('input[placeholder="I prefer short answers"]'));
     const type = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
     await act(() => type("Do not save these words"));
-    await act(() => { type(""); button("Add")!.click(); });
+    await act(() => { type(""); must(button("Add"), "Add").click(); });
     expect(field.value).toBe("");
     expect(c.addMemory).not.toHaveBeenCalled();
   });
@@ -164,14 +171,14 @@ describe("the Memory sheet's Files and History tabs", () => {
     c.editMemory.mockReturnValueOnce(pending).mockResolvedValueOnce(true);
     await show(ui);
     await click(root.querySelector('button[aria-label="Edit: Original synthetic note"]'));
-    const field = root.querySelector<HTMLInputElement>(".mem-item input")!;
+    const field = must(root.querySelector<HTMLInputElement>(".mem-item input"));
     const type = (text: string) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
     await act(() => type("Earlier replacement"));
     try {
       await act(() => {
         type("Reviewed replacement");
         field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-        button("Save")!.click();
+        must(button("Save"), "Save").click();
       });
       expect(c.editMemory).toHaveBeenCalledExactlyOnceWith("fixture", "Reviewed replacement");
       expect(button("Cancel")?.disabled).toBe(true);
@@ -239,7 +246,7 @@ describe("the Memory sheet's Files and History tabs", () => {
   it("lists the files the agent reads, opens one as plain text, and goes back", async () => {
     const { ui } = make();
     await show(ui);
-    await click(tab("Files"));
+    await view("Files");
     const rows = [...document.querySelectorAll('[aria-label="Memory files"] li')];
     expect(rows.map((r) => must(r.querySelector(".mem-path")).textContent)).toEqual(["README.md", "knowledge/staging.md"]);
     expect(rows[0].textContent).not.toMatch(/note/);
@@ -263,7 +270,7 @@ describe("the Memory sheet's Files and History tabs", () => {
   it("moves focus from a focused Memory file to the existing All files control", async () => {
     const { c, ui } = make();
     await show(ui);
-    await click(tab("Files"));
+    await view("Files");
     const picked = must(memoryFileRows()[1], "second file");
     await act(() => { picked.focus(); picked.click(); });
     expect(root.querySelector("pre.mem-file")?.textContent).toBe(files[1].text);
@@ -274,11 +281,11 @@ describe("the Memory sheet's Files and History tabs", () => {
   it("returns a focused Memory file preview to the exact path after list order changes", async () => {
     const { c, s, ui } = make();
     await show(ui);
-    await click(tab("Files"));
+    await view("Files");
     await click(memoryFileRows()[1]);
     const back = must(button("All files"));
-    const decoy = { ...files[0]!, path: "other-notes.md" };
-    await show(<MemorySheet c={c as unknown as Controller} s={{ ...s, memory: { ...s.memory, files: [files[0]!, decoy, files[1]!] } } as unknown as UiState} />);
+    const decoy = { ...must(files[0], "first file"), path: "other-notes.md" };
+    await show(<MemorySheet c={c as unknown as Controller} s={{ ...s, memory: { ...s.memory, files: [must(files[0], "first file"), decoy, must(files[1], "second file")] } } as unknown as UiState} />);
     expect(root.querySelector("pre.mem-file")?.textContent).toBe(files[1].text);
     await act(() => { back.focus(); back.click(); });
     expect(root.querySelector("pre.mem-file")).toBeNull();
@@ -291,7 +298,7 @@ describe("the Memory sheet's Files and History tabs", () => {
   it.each(["already outside", "moved before repaint"] as const)("does not steal Memory navigation focus when it is %s", async (when) => {
     const { c, ui } = make();
     await show(ui);
-    await click(tab("Files"));
+    await view("Files");
     const outside = must(tab("Files"), "Files tab");
     const activate = (el: HTMLElement) => {
       if (when === "moved before repaint") el.focus();
@@ -311,13 +318,13 @@ describe("the Memory sheet's Files and History tabs", () => {
   it("does not focus a different Memory file when the exact return path disappeared", async () => {
     const { c, s, ui } = make();
     await show(ui);
-    await click(tab("Files"));
+    await view("Files");
     await click(memoryFileRows()[1]);
     const back = must(button("All files"));
     await act(() => {
       back.focus();
       back.click();
-      render(<MemorySheet c={c as unknown as Controller} s={{ ...s, memory: { ...s.memory, files: [files[0]!] } } as unknown as UiState} />, root);
+      render(<MemorySheet c={c as unknown as Controller} s={{ ...s, memory: { ...s.memory, files: [must(files[0], "first file")] } } as unknown as UiState} />, root);
     });
     expect(root.querySelector("pre.mem-file")).toBeNull();
     expect(memoryFileRows()).toHaveLength(1);
@@ -328,7 +335,7 @@ describe("the Memory sheet's Files and History tabs", () => {
   it("shows what changed and who changed it, opens a commit, and offers undo only on a tidy", async () => {
     const { c, ui } = make();
     await show(ui);
-    await click(tab("History"));
+    await view("History");
     const rows = [...document.querySelectorAll('[aria-label="Memory history"] li')];
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain("Tidy (1 changed)");
@@ -356,7 +363,7 @@ describe("the Memory sheet's Files and History tabs", () => {
   it("Tidy now runs a pass, waits while one runs, and is unavailable when tidying or memory is off", async () => {
     const on = make();
     await show(on.ui);
-    await click(tab("History"));
+    await view("History");
     expect(document.body.textContent).toContain("Each tidy can be undone.");
     await click(button("Tidy now"));
     expect(on.c.tidyMemory).toHaveBeenCalledTimes(1);
@@ -383,9 +390,9 @@ describe("the Memory sheet's Files and History tabs", () => {
   it("says when there is nothing to show yet", async () => {
     const { ui } = make({}, { files: [], commits: [] });
     await show(ui);
-    await click(tab("Files"));
+    await view("Files");
     expect(document.body.textContent).toContain("No files yet");
-    await click(tab("History"));
+    await view("History");
     expect(document.body.textContent).toContain("No history yet");
     expect(button("Tidy now")).toBeDefined();
   });
@@ -400,7 +407,7 @@ describe("the Memory sheet's Files and History tabs", () => {
     it("sits in History with Apply, Propose and Off, on today's setting (Apply when none is set)", async () => {
       const { ui } = make();
       await show(ui);
-      await click(tab("History"));
+      await view("History");
       const sel = tidySelect();
       expect([...sel.options].map((o) => o.textContent)).toEqual(["Apply", "Propose", "Off"]);
       expect(sel.value).toBe("apply");
@@ -414,7 +421,7 @@ describe("the Memory sheet's Files and History tabs", () => {
     it("writes the Agent's own setting, and the History line follows at once", async () => {
       const { c, ui } = make();
       await show(ui);
-      await click(tab("History"));
+      await view("History");
       await choose(tidySelect(), "off");
       expect(c.mini.updateSettings).toHaveBeenCalledExactlyOnceWith({ memoryDream: "off" });
       expect(tidySelect().value).toBe("off");
@@ -429,7 +436,7 @@ describe("the Memory sheet's Files and History tabs", () => {
       const { c, ui } = make();
       c.mini.updateSettings.mockRejectedValueOnce(new Error("host is away"));
       await show(ui);
-      await click(tab("History"));
+      await view("History");
       await act(async () => { const el = tidySelect(); el.value = "off"; el.dispatchEvent(new Event("change", { bubbles: true })); });
       expect(document.body.textContent).toContain("Could not change how the agent tidies.");
       expect(tidySelect().value).toBe("apply");

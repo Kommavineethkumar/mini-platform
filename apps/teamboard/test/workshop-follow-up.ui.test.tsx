@@ -6,6 +6,11 @@ import { expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import type { Ctx } from "../src/core";
 
+const must = <T,>(value: T | null | undefined, what = "value"): T => {
+  if (value === null || value === undefined) throw new Error(`Missing ${what}`);
+  return value;
+};
+
 const shell = vi.hoisted(() => ({
   mini: {
     context: {} as Ctx, view: { id: "mine", params: {} as object },
@@ -23,7 +28,7 @@ type Fixture = { base: string; org: string; workspace: string; workspaceName: st
 const input = process.env.MINI_WORKSHOP_FOLLOWUP_FIXTURE;
 
 it.skipIf(!input)("finds the published Workshop follow-up in My Tasks and saves one status change", async () => {
-  const f = JSON.parse(input!) as Fixture;
+  const f = JSON.parse(must(input, "fixture")) as Fixture;
   const base = new URL(f.base);
   if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port || base.pathname !== "/" ||
       base.username || base.password || base.search || base.hash || f.task === f.decoy || f.start === f.workspace ||
@@ -79,7 +84,7 @@ it.skipIf(!input)("finds the published Workshop follow-up in My Tasks and saves 
     const at = (name: string) => rows().filter(row => row.querySelector(".mine-meta")?.textContent?.startsWith(`${name} ·`));
     expect(at(f.startName)).toHaveLength(1);
     expect(at(f.workspaceName)).toHaveLength(1);
-    await act(() => at(f.workspaceName)[0]!.click());
+    await act(() => must(at(f.workspaceName)[0], "workspace row").click());
     const [opening] = shell.mini.ui.openView.mock.calls[0] ?? [];
     expect(shell.mini.ui.openView).toHaveBeenCalledExactlyOnceWith({
       view: "main", context: ctx(f.assignee, f.workspace), params: { task: f.task },
@@ -90,12 +95,13 @@ it.skipIf(!input)("finds the published Workshop follow-up in My Tasks and saves 
     await vi.waitFor(() => expect(status()?.value).toBe("todo"), { timeout: 3500 });
     expect(root.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value).toBe(f.title);
     await act(() => {
-      status()!.value = "doing";
-      status()!.dispatchEvent(new Event("change", { bubbles: true }));
+      const select = must(status(), "status select");
+      select.value = "doing";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save");
     expect(save?.disabled).toBe(false);
-    await act(() => save!.click());
+    await act(() => must(save, "Save button").click());
     await vi.waitFor(() => expect(status()).toBeNull(), { timeout: 3500 });
 
     signIn(f.facilitator);

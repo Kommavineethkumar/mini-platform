@@ -208,10 +208,10 @@ describe("the dark segmented thumb", () => {
     expect(r?.decls.get("background")).toBe("var(--c-thumb-c, #26262b)");
   });
 
-  it("is restored to #26262b under forced colours by a rule with no --c-", () => {
+  it("is painted Highlight under forced colours by a rule with no --c-", () => {
     const rules = RULES.filter((x) => x.media === "@media (forced-colors: active)" && x.selector === ".dark .mini-seg .thumb");
     expect(rules.length).toBe(1);
-    expect(rules[0].decls.get("background")).toBe("#26262b");
+    expect(rules[0].decls.get("background")).toBe("Highlight");
     expect([...rules[0].decls.values()].join(";")).not.toContain("--c-");
   });
 });

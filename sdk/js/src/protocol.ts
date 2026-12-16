@@ -40,6 +40,8 @@ export interface InitBundle {
   lifecycle?: "active" | "hidden" | "discarding";
   /** The `motion` message's `motion`. */
   motion?: "system" | "full" | "reduced";
+  /** The `motion` message's `off`: with `motion: "reduced"`, nothing animates at all. */
+  off?: boolean;
   /** The `appearance` message's `textScale`, `density` and `transparency`. */
   textScale?: number | null;
   density?: "compact" | null;
@@ -120,12 +122,18 @@ export function parseTransparency(v: unknown): "reduced" | "full" | null | undef
   return v === "reduced" || v === "full" ? v : v === null ? null : undefined;
 }
 
-/** The kit's tokens a theme pack may set in an app: surfaces and text (colours), the six radii (lengths), and a pack's own `x-` colours. */
-const PACK_COLOR = /^(?:ground|raised|raised2|desk|side|wash|field|ink|ink2|muted|faint|x-[a-z][a-z0-9-]{0,30})$/;
-const PACK_RADIUS = /^r-(?:xs|sm|md|lg|xl|2xl)$/;
+/**
+ * The kit's tokens a theme pack may set in an app: surfaces and text, the popover, pill and sheet surfaces, the selection,
+ * hover, press, fill and focus tints and the hairlines (colours), the radii (lengths), the channels the translucent
+ * materials are mixed from (`mat-rgb`), and a pack's own `x-` colours.
+ */
+const PACK_COLOR = /^(?:ground|raised|raised2|desk|side|wash|field|ink|ink2|muted|faint|pop|pill|sheet|sel|sel-strong|sel-strong-line|hover|press|fill|fill2|focus-line|hair|hair2|hair3|x-[a-z][a-z0-9-]{0,30})$/;
+/** Three space-separated 0-255 channels, the colour the kit's translucent materials are mixed from. */
+const PACK_CHANNELS = /^(\d{1,3}) (\d{1,3}) (\d{1,3})$/;
+const PACK_RADIUS = /^r-(?:xs|sm|md|lg|xl|2xl|3xl)$/;
 /** How light or dark the kit draws the accent as text on the pack's surfaces (OKLab lightness bounds, 0 to 1). */
 const PACK_LIGHTNESS = /^accent-text-(?:max|min)$/;
-export const PACK_TOKENS_MAX = 48;
+export const PACK_TOKENS_MAX = 64;
 
 /**
  * Where a theme pack places an app's main field (the `pack` message's `layout.field`): above the content, under it, or
@@ -155,7 +163,7 @@ export function parsePackFrame(v: unknown): string | null {
 /**
  * The shell's `pack` message (CONTRACT § 5): `tokens` is `null` (no theme pack: the kit's own colours) or a map from a kit
  * token name to its value. A colour is what `parseAccentColor` takes, or `#rrggbbaa`; a radius is a length in px from 0 to
- * 99.99; an accent-text bound is a plain number from 0 to 1. A name that is not on the list or a value that is not of its kind is left out, so nothing arbitrary reaches a
+ * 99.99; an accent-text bound is a plain number from 0 to 1; `mat-rgb` is three space-separated 0-255 channels. A name that is not on the list or a value that is not of its kind is left out, so nothing arbitrary reaches a
  * stylesheet. Anything that is not null or a map is undefined: the message is ignored and the root keeps what it has.
  */
 export function parsePackTokens(v: unknown): Record<string, string> | null | undefined {
@@ -170,6 +178,7 @@ export function parsePackTokens(v: unknown): Record<string, string> | null | und
     const value = PACK_RADIUS.test(k) ? (/^\d{1,2}(?:\.\d{1,2})?px$/.test(s) ? s : null)
       : PACK_COLOR.test(k) ? (/^#[0-9a-f]{8}$/.test(s) ? s : parseAccentColor(s))
       : PACK_LIGHTNESS.test(k) ? (/^(?:0?\.\d{1,3}|0|1)$/.test(s) ? s : null)
+      : k === "mat-rgb" ? (PACK_CHANNELS.exec(s)?.slice(1).every((c) => Number(c) <= 255) ? s : null)
       : null;
     if (value === null) continue;
     out[k] = value;

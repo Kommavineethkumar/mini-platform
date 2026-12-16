@@ -15,6 +15,7 @@ import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
 import { branchFromItem, MAIN_BRANCH_ID } from "../src/core/branch";
 import { undoable, undoState } from "../src/ui/replayModel";
+import { closeMore, moreOn, moreRow, pickMore } from "./headerMore";
 
 const ACTIONS = [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }];
 
@@ -348,7 +349,7 @@ describe("Replay: the scrubber", () => {
   const slider = () => root.querySelector<HTMLElement>('.ag-replay-scrub [role="slider"]');
   const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
   const dimmed = () => [...root.querySelectorAll<HTMLElement>("[data-replay-later]")].map((e) => e.dataset.item);
-  const openScrubber = async () => { await click(btn("Replay")); await settleUntil(() => !!slider()); };
+  const openScrubber = async () => { await pickMore("Replay"); await settleUntil(() => !!slider()); };
 
   it("reads each file as it was at a turn and what later turns did outside Mini", () => {
     const snap = (path: string, before: string, after: string, at: number, existed = true) => ({ action: "editor.write.v1", app: "dev.mini.editor", path, existed, beforeContent: before, afterContent: after, at });
@@ -380,7 +381,7 @@ describe("Replay: the scrubber", () => {
   it("off: no Replay control", async () => {
     const { c } = await setup({});
     await show(c);
-    expect(btn("Replay")).toBeUndefined();
+    expect(await moreOn("Replay")).toBeUndefined();
   });
 
   it.each(["Close", "Escape"] as const)("scrubber %s retires old Rewind, and a fresh double-click runs once", async (via) => {
@@ -480,11 +481,13 @@ describe("Replay: the scrubber", () => {
     await settle();
     expect(slider()).toBeNull();
     expect(dimmed()).toEqual([]);
-    expect(btn("Replay")!.disabled).toBe(true);
+    expect((await moreRow("Replay"))?.disabled).toBe(true);
+    await closeMore();
     await act(() => { c.set({ sessions: { ...c.state.sessions, conv_1: { conversationId: "conv_1", running: false, queue: [] } } }); });
     await settle();
     expect(slider()).toBeNull();
-    expect(btn("Replay")!.disabled).toBe(false);
+    expect((await moreRow("Replay"))?.disabled).toBe(false);
+    await closeMore();
   });
 });
 
@@ -496,7 +499,7 @@ describe("Replay: the world at this step", () => {
   const steps = () => [...(world()?.querySelectorAll<HTMLButtonElement>(".ag-replay-world-step") ?? [])];
   const fileRows = () => [...(world()?.querySelectorAll<HTMLElement>(".ag-replay-world-file") ?? [])];
   const inWorld = (text: string) => [...(world()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
-  const open = async () => { await click(btn("Replay")); await settleUntil(() => !!slider() && !!world()?.querySelector(".ag-replay-world-file")); };
+  const open = async () => { await pickMore("Replay"); await settleUntil(() => !!slider() && !!world()?.querySelector(".ag-replay-world-file")); };
 
   it("shows each file as it was at the previewed turn, the change since, and the steps so far, read only", async () => {
     const { c, files, writes } = await setup();
@@ -664,7 +667,7 @@ describe("Replay: read the file now", () => {
     const real = platform.invoke.bind(platform);
     platform.invoke = (action: unknown, ...rest: unknown[]) => { reads.push(String(action)); return real(action, ...rest); };
     await show(c);
-    await click(btn("Replay"));
+    await pickMore("Replay");
     await settleUntil(() => !!inWorld("Read the file now"));
     expect(world()!.textContent).toContain("Read the file now checks it on disk");
     // Nothing is read until the press.
@@ -763,6 +766,39 @@ describe("Replay: from a row of the run inspector's trace", () => {
         expect(opened).toEqual([{ view: "main", slot: "full-page", params: { conversationId: "conv_1", replay: { runId: "r1", stepId: "w0" } } }]);
         expect(writes).toEqual([]);
       }
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it("keeps one preview choice on the exact trace row while the saved chat is checked", async () => {
+    const { c, opened, writes, files } = await inspect(undefined, "r1");
+    await settleUntil(() => !!traceStep("editor.write"));
+    await click(traceStep("editor.write"));
+    const conversation = await c.store.getConversation("conv_1");
+    let finish!: (value: typeof conversation) => void;
+    const read = vi.spyOn(c.store, "getConversation").mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    try {
+      const world = inEntry("See the world here")!;
+      const rewind = inEntry("Rewind to here")!;
+      await act(() => { world.click(); rewind.click(); world.click(); });
+      expect(read).toHaveBeenCalledExactlyOnceWith("conv_1");
+      expect(entry()?.querySelector('[role="status"]')?.textContent).toContain("Checking this chat");
+      expect(world.disabled).toBe(true);
+      expect(rewind.disabled).toBe(true);
+      expect(opened).toEqual([]);
+      await act(async () => { finish(conversation); });
+      await settleUntil(() => opened.length === 1 && !rewind.disabled);
+      expect(entry()?.querySelector('[role="status"]')).toBeNull();
+      expect(opened[0]).toEqual({ view: "main", slot: "full-page", params: { conversationId: "conv_1", replay: { runId: "r1", stepId: "w0" } } });
+
+      await click(rewind);
+      await settleUntil(() => opened.length === 2);
+      expect(opened[1]).toEqual({ view: "main", slot: "full-page", params: { conversationId: "conv_1", replay: { runId: "r1", stepId: "w0", rewind: true } } });
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(writes).toEqual([]);
+      expect(files.get("src/a.ts")).toBe("v2");
+      expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
     } finally {
       read.mockRestore();
     }
@@ -897,7 +933,7 @@ describe("Replay: keep some files as they are", () => {
     const calls: unknown[] = [];
     c.rewindToMessage = (id, choice) => { calls.push([id, choice]); return rewind(id, choice); };
     await show(c);
-    await click(btn("Replay"));
+    await pickMore("Replay");
     await settleUntil(() => !!slider());
     await key(must(slider(), "slider"), "ArrowLeft");
     const stale = must(btn("Rewind to here"), "old rewind");
@@ -928,7 +964,7 @@ describe("Replay: keep some files as they are", () => {
       const { c, writes } = await setup(undefined, { conv: two(), files: storage });
       writeFileSync(b, "b2", "utf8");
       await show(c);
-      await click(btn("Replay"));
+      await pickMore("Replay");
       await settleUntil(() => !!slider());
       await key(must(slider(), "slider"), "ArrowLeft");
       const side = must(root.querySelector(".ag-replay-side"), "side list");
@@ -956,7 +992,7 @@ describe("Replay: keep some files as they are", () => {
       const { c, writes } = await setup(undefined, { conv: two(), files: storage });
       writeFileSync(b, "b2", "utf8");
       await show(c);
-      await click(btn("Replay"));
+      await pickMore("Replay");
       await settleUntil(() => !!slider());
       await key(must(slider(), "slider"), "ArrowLeft");
       await click(btn("Rewind to here"));
@@ -984,7 +1020,7 @@ describe("Replay: keep some files as they are", () => {
     const calls: unknown[] = [];
     c.rewindToMessage = (id, choice) => { calls.push([id, choice]); return rewind(id, choice); };
     await show(c);
-    await click(btn("Replay"));
+    await pickMore("Replay");
     await settleUntil(() => !!slider());
     // At the newest turn nothing goes back, so no boxes.
     expect(box(must(root.querySelector(".ag-replay-side"), "side list"), "src/a.ts")).toBeUndefined();
@@ -1023,7 +1059,7 @@ describe("Replay: the switch followed live, and a rewind that goes wrong", () =>
     expect(c.replayEnabled()).toBe(false);
     expect(rewindButtons()).toHaveLength(0);
     expect(document.querySelector(".mini-toasts")).toBeNull();
-    expect(document.querySelector(".ag-replay-control")).toBeNull();
+    expect(await moreOn("Replay")).toBeUndefined();
     // Nothing was undone or dropped by switching it off: the record stays with the chat.
     expect(c.state.conv?.replayUndo).toBeDefined();
     expect(files.get("src/a.ts")).toBe("v1");

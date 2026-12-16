@@ -8,6 +8,7 @@ import { formatShortcut } from "@mini/kit";
 import { Launcher } from "./Launcher";
 import { apps, focusedId, layout, winH, winW } from "../state/store";
 import { launcher, launcherDrag, arrangeFor } from "../state/launcher";
+import { must } from "../testSupport";
 
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "user" }, manifest: { name, capabilities: [], views: [{ id: "main", slots: ["pane"] }], entry: { ui: "ui/index.html" } } }) as never;
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -31,10 +32,15 @@ const hints = () => [...root.querySelectorAll<HTMLElement>(".lc-row")].map((r) =
 it("numbers Pinned first, then the apps not shown yet, one number per app", () => {
   expect(hints()).toEqual([
     ["pinned", "c", formatShortcut("Mod+1")], ["pinned", "a", formatShortcut("Mod+2")],
-    ["all", "a", null], ["all", "b", formatShortcut("Mod+3")], ["all", "d", formatShortcut("Mod+4")], ["all", "c", null],
+    ["all", "b", formatShortcut("Mod+3")], ["all", "d", formatShortcut("Mod+4")],
   ]);
   expect(root.querySelector('.lc-row[data-app="c"] .lc-open')?.getAttribute("aria-keyshortcuts")).toContain(isMac ? "Meta+1" : "Control+1");
-  expect(root.querySelector(".lc-foot")?.textContent).toContain("open by number");
+  // The keyboard tips wait behind the footer's More….
+  const foot = root.querySelector(".lc-foot") as HTMLElement;
+  expect(foot.textContent).not.toContain("open by number");
+  const more = [...foot.querySelectorAll("button")].find((b) => b.textContent === "More…") as HTMLButtonElement;
+  act(() => more.click());
+  expect(foot.textContent).toContain("open by number");
 });
 
 it("the number key opens that app from the search field, and the window's own keys never see it", () => {
@@ -59,4 +65,21 @@ it("a number with no app does nothing, and Shift or Alt with it is not the numbe
   key(input(), { ...mod(1), shiftKey: true });
   key(input(), { ...mod(1), altKey: true });
   expect(launcher.open.value).toBe(true); expect(layout.value.items).toEqual([]);
+});
+
+it("while searching, the result Return opens is marked and said once, and no match is said once", () => {
+  const search = (q: string) => act(() => { input().value = q; input().dispatchEvent(new Event("input", { bubbles: true })); });
+  const said = () => [...root.querySelectorAll('[role="status"], [aria-live]')].map((el) => el.textContent);
+  expect(root.querySelector(".lc-row[data-default]")).toBeNull();
+  search("zzqx");
+  expect(root.querySelector(".lc-empty")?.textContent).toContain('Nothing matches "zzqx".');
+  expect(said()).toEqual(['Nothing matches "zzqx".']);
+  search("gam");
+  const marked = [...root.querySelectorAll<HTMLElement>(".lc-row[data-default]")];
+  expect(marked.map((r) => r.dataset.app)).toEqual(["c"]);
+  expect(must(marked[0], "first marked").querySelector(".lc-ret")?.textContent).toBe(formatShortcut("Enter"));
+  expect(input().hasAttribute("aria-activedescendant")).toBe(false);
+  expect(said()).toEqual(["1 app matches. Return opens Gamma."]);
+  key(input(), { key: "Enter" });
+  expect(layout.value.items.map((i) => i.appId)).toEqual(["c"]);
 });

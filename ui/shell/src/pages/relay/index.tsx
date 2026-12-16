@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, Field, Icon, Pill, Select, Toggle } from "@mini/kit";
+import { Button, ErrorNote, Field, Icon, Pill, ProgressLine, Select, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { useAction } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { Body, Code, ErrorState, Loading, Page } from "../common/ui";
-import { Choice, MoreOptions, SectionHead, Setting, SettingGroup } from "../settings/SettingsUi";
-import { CONNECTION_KINDS, DNS_OPTIONS, TUNNEL_OPTIONS, accountOptions, relayBody, tunnelGates, type AccountChoice, tunnelReadout, validateRelay, type RelayConfig, type RelayTest, type RelayWarpTest } from "./model";
-import { deriveRelayProgress } from "./progressModel";
+import { Choice, ChoiceGroup, MoreOptions, SectionHead, Setting, SettingGroup } from "../settings/SettingsUi";
+import { CONNECTION_KINDS, DNS_OPTIONS, NAMED_UNSUPPORTED, TUNNEL_OPTIONS, accountOptions, relayBody, tunnelGates, type AccountChoice, tunnelReadout, validateRelay, type RelayConfig, type RelayTest, type RelayWarpTest } from "./model";
+import { deriveRelayProgress, type CheckpointState } from "./progressModel";
 import { RelayPairing } from "./Pairing";
 import { RelayPersistentLink } from "./PersistentLink";
 import { RelaySessions } from "./Sessions";
@@ -14,6 +14,9 @@ import { RelayDevices } from "./Devices";
 import { RelayFollowHostApps } from "./FollowHostApps";
 import { openView } from "../../state/store";
 import { useRelayStatus } from "./useRelayStatus";
+
+/** A startup step's state in words, for a screen reader: on screen only its icon and colour say it. */
+const STEP_STATE: Record<CheckpointState, string> = { done: "Done", error: "Failed", active: "In progress", pending: "Not started" };
 
 export function RelayPage(props: PageProps) {
   return <Page><Body max={920} gap={20}><RelayPanel {...props} dedicated /></Body></Page>;
@@ -78,9 +81,13 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
   const tunnelOptions = TUNNEL_OPTIONS.filter((o) => capabilities.tunnelProtocols.includes(o.value) || o.value === config.tunnelProtocol);
   const gates = tunnelGates(config, capabilities);
   const unsupported = !!gates.transport;
+  const namedUnavailable = capabilities.namedSupported === false;
+  // A saved named setting on a host that cannot run it stays visible, with the reason, so Start is not a dead end.
+  const namedGate = namedUnavailable && config.mode === "named" ? NAMED_UNSUPPORTED : null;
   // Mini's defaults: automatic tunnel transport, the system's own DNS.
   const advancedSet = config.tunnelProtocol !== "auto" || config.dnsEnabled || !!config.dnsIpv6 || config.dnsProtocol !== "auto";
 
+  const prog = deriveRelayProgress(status, config, capabilities);
   const statusText = status.url && status.state === "running" ? "Remote devices reach this Mini at the public URL below."
     : direct ? "Start Relay to use your own HTTPS address."
     : status.state === "starting" ? "Waiting for Cloudflare to connect and report the public URL…" : "Start a tunnel to make Mini available remotely.";
@@ -88,23 +95,14 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
     <SectionHead title="Use Mini remotely" sub="Mini Relay lets you reach this Mini from another device, through Cloudflare or your own HTTPS address."
       right={<Button size="sm" onClick={() => props.navigate(props.dedicated ? "settings" : "relay", props.dedicated ? { section: "relay" } : undefined)}>{props.dedicated ? "Relay settings" : "Open Mini Relay"}</Button>} />
     <SettingGroup id="relay-kind" title="How devices reach this computer" sub="Start Relay to connect devices. Pair with a code or sign in through your own address.">
-      <div role="radiogroup" aria-label="Tunnel mode" onKeyDown={(e) => {
-        // Arrow keys move between the cards, as in any radio group; the choice is a draft until Save or Start.
-        const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
-        if (!step || blocked) return;
-        e.preventDefault();
-        const group = e.currentTarget as HTMLElement;
-        const at = CONNECTION_KINDS.findIndex((k) => k.value === config.mode);
-        const next = CONNECTION_KINDS[(at + step + CONNECTION_KINDS.length) % CONNECTION_KINDS.length];
-        if (!next) return;
-        if (next.value !== config.mode) { change({ mode: next.value }); setToken(""); }
-        requestAnimationFrame(() => group.querySelector<HTMLElement>(`[data-name="${next.value}"]`)?.focus());
-      }} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-3)" }}>
+      {/* Arrow keys choose between the cards, as in any radio group, skipping one the host cannot run; the choice is a
+          draft until Save or Start, so moving through them costs nothing. */}
+      <ChoiceGroup label="Tunnel mode" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-3)" }}>
         {CONNECTION_KINDS.map((k) => (
-          <Choice name={k.value} selected={config.mode === k.value} title={k.title} sub={k.sub} disabled={blocked}
+          <Choice name={k.value} selected={config.mode === k.value} title={k.title} sub={k.value === "named" && namedUnavailable ? NAMED_UNSUPPORTED : k.sub} disabled={blocked || (k.value === "named" && namedUnavailable)}
             onClick={() => { if (config.mode !== k.value) { change({ mode: k.value }); setToken(""); } }} />
         ))}
-      </div>
+      </ChoiceGroup>
       {direct && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
         <Field label="Public address" value={config.publicUrl ?? ""} disabled={blocked} onInput={(publicUrl) => change({ publicUrl })} placeholder="https://mini.example.com" hint="The https address where your own web server or reverse proxy reaches Mini. No tunnel is started." />
         <Select label="Sign-in account" value={config.signInAccount ?? ""} disabled={blocked} options={accountOptions(accounts, config.signInAccount ?? "")}
@@ -125,49 +123,45 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
         control={<div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
           <span role="status" aria-live="polite"><Pill dot kind={status.state === "running" ? "ok" : status.state === "error" ? "danger" : "neutral"}>{({ stopped: "Stopped", starting: "Starting…", running: "Running", error: "Error" })[status.state]}</Pill></span>
           {active ? <Button disabled={stopAction.busy} onClick={() => void stop()}>{data.config.mode === "direct" ? "Stop Relay" : "Stop tunnel"}</Button>
-            : <Button kind="primary" disabled={blocked || unsupported || !!gates.cloudflared} onClick={() => void save(true)}>{direct ? "Start Relay" : "Start tunnel"}</Button>}
+            : <Button kind="primary" disabled={blocked || unsupported || !!gates.cloudflared || !!namedGate} onClick={() => void save(true)}>{direct ? "Start Relay" : "Start tunnel"}</Button>}
           <Button icon="refresh" disabled={load.loading || stopAction.busy} onClick={() => void load.reload()}>Refresh status</Button>
         </div>} />
-      {(load.error || status.error || !!gates.cloudflared) && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
+      {(load.error || status.error || !!gates.cloudflared || !!namedGate) && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
         <ErrorNote error={load.error ? `Live status could not refresh: ${load.error}` : undefined} />
         <ErrorNote error={status.error ?? undefined} />
         {gates.cloudflared && <ErrorNote error={gates.cloudflared} />}
+        {namedGate && <ErrorNote error={namedGate} />}
       </div>}
       {status.url && status.state === "running" && (
         <Setting id="relay-url" title="Public URL" sub={<><Code>{status.url}</Code><div style={{ marginTop: "var(--sp-1)" }}>{data.config.mode === "direct" ? "Open this address in your browser to sign in or pair a device." : "This is the current tunnel address. For a new browser, use Pair another device. For a bookmark that follows this computer, use Persistent link."}</div></>}
           control={<Button icon="copy" disabled={blocked} onClick={() => void copy(status.url!, "Public URL copied")}>Copy public URL</Button>} />
       )}
-      {deriveRelayProgress(status, config, capabilities).visible && <div class="set-row" style={{ display: "block" }}>
-        {(() => {
-          const prog = deriveRelayProgress(status, config, capabilities);
-          if (!prog.visible) return null;
-          return (
-            <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-25) var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--fill)", border: "1px solid var(--hair)" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
-                <span style={{ fontWeight: "var(--fw-medium)" }}>{prog.summary}</span>
-                <span class="num muted">{prog.percent}%</span>
-              </div>
-              <div role="progressbar" aria-valuenow={prog.percent} aria-valuemin={0} aria-valuemax={100} aria-label="Relay startup progress" style={{ height: 5, borderRadius: "var(--r-pill)", background: "var(--hair2)", overflow: "hidden" }}>
-                <div style={{ width: `${prog.percent}%`, height: "100%", borderRadius: "var(--r-pill)", background: status.state === "error" ? "var(--danger)" : status.state === "running" ? "var(--ok)" : "var(--accent)", transition: "width 240ms ease" }} />
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "var(--sp-15)" }}>
-                {prog.steps.map((step) => {
-                  const color = step.state === "done" ? "var(--ok)" : step.state === "error" ? "var(--danger)" : step.state === "active" ? "var(--accent)" : "var(--muted)";
-                  const icon = step.state === "done" ? "check" : step.state === "error" ? "x" : step.state === "active" ? "refresh" : "dot";
-                  return (
-                    <div key={step.id} style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-15)", minWidth: 0 }}>
-                      <span style={{ color, marginTop: "var(--sp-05)", flex: "none" }}><Icon name={icon} size={12} /></span>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: step.state === "pending" ? "var(--muted)" : "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.label}</div>
-                        <div style={{ fontSize: "var(--fs-micro)", color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.detail}</div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })()}
+      {prog.visible && <div class="set-row" style={{ display: "block" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-25) var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--fill)", border: "1px solid var(--hair)" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
+            <span style={{ fontWeight: "var(--fw-medium)" }}>{prog.summary}</span>
+            <span class="num muted">{prog.percent}%</span>
+          </div>
+          {/* The kit's progress line: its fill follows Reduce Motion, which a hand-made width transition did not. */}
+          <ProgressLine value={prog.percent / 100} label="Relay startup progress"
+            color={status.state === "error" ? "var(--danger)" : status.state === "running" ? "var(--ok)" : "var(--accent)"} />
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "var(--sp-15)" }}>
+            {prog.steps.map((step) => {
+              const color = step.state === "done" ? "var(--ok)" : step.state === "error" ? "var(--danger)" : step.state === "active" ? "var(--accent)" : "var(--muted)";
+              const icon = step.state === "done" ? "check" : step.state === "error" ? "x" : step.state === "active" ? "refresh" : "dot";
+              return (
+                <div key={step.id} style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-15)", minWidth: 0 }}>
+                  <span aria-hidden="true" style={{ color, marginTop: "var(--sp-05)", flex: "none" }}><Icon name={icon} size={12} /></span>
+                  <div style={{ minWidth: 0 }}>
+                    {/* The icon and its colour show the step's state to the eye; these words say it to a screen reader. */}
+                    <div style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: step.state === "pending" ? "var(--muted)" : "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}><span class="sr-only">{STEP_STATE[step.state]}: </span>{step.label}</div>
+                    <div title={step.detail} style={{ fontSize: "var(--fs-micro)", color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.detail}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>}
       <Setting id="relay-protocol" title="Paired sessions" sub={`${status.sessions ?? 0} paired remote sessions. Stopping the relay revokes all remote sessions.${active ? " Saving connection settings restarts Relay and disconnects remote devices. Startup and keep-awake preferences preserve paired sessions." : ""}`} />
     </SettingGroup>

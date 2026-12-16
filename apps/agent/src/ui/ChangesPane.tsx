@@ -158,6 +158,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     const request = ++generation.current;
     patches.current.clear();
     stale.current = false;
+    setError("");
     setBusy(true);
     try {
       const result = await c.gitChanges(scope, target);
@@ -195,6 +196,10 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const st = data?.status;
   const renderedGeneration = generation.current;
   const acting = useRef(false);
+  const refresh = () => {
+    if (!mounted.current || busy || acting.current || scope !== currentScope.current || renderedGeneration !== generation.current) return;
+    void load();
+  };
   const act = async (fn: () => Promise<unknown>, done?: string) => {
     if (acting.current || !mounted.current) return;
     acting.current = true;
@@ -289,7 +294,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
         {st && (st.ahead > 0 || st.behind > 0) && <span class="muted" title={`Compared with ${st.upstream}`}>{st.ahead ? `↑${st.ahead}` : ""}{st.behind ? ` ↓${st.behind}` : ""}</span>}
         <span style={{ flex: 1 }} />
         <IconButton icon="term" size={13} label="Open a terminal here" onClick={() => c.openTerminalHere()} />
-        <IconButton icon="refresh" size={13} label="Refresh changes" disabled={busy} onClick={() => void load()} />
+        <IconButton icon="refresh" size={13} label="Refresh changes" disabled={busy} onClick={refresh} />
       </div>
       <div class="ag-filter-bar ag-changes-scope" role="group" aria-label="What to compare">
         <button type="button" aria-pressed={scope === "unstaged"} onClick={() => setScope("unstaged")}>Unstaged{counts.unstaged ? ` ${counts.unstaged}` : ""}</button>
@@ -297,7 +302,9 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
         {wt?.base && <button type="button" aria-pressed={scope === "base"} onClick={() => setScope("base")} title={`Everything this branch changed since ${wt.base}`}>vs {wt.base}</button>}
       </div>
       {counts.conflicted > 0 && <div class="ag-changes-warn" role="alert"><Icon name="warn" size={12} />{counts.conflicted} file{counts.conflicted === 1 ? " has" : "s have"} merge conflicts.</div>}
-      {error ? <div class="muted" role="alert">{error}</div> : !data ? <div class="muted" role="status">Reading the repository…</div> : (
+      {error ? <div class="muted">
+        <span role="alert">{error}</span>{" "}<Button size="sm" disabled={busy} onClick={refresh}>Retry changes</Button>
+      </div> : !data ? <div class="muted" role="status">Reading the repository…</div> : (
         <>
           <div class="ag-changes-sum" role="status">
             {files.length ? <><b>{totals.files} file{totals.files === 1 ? "" : "s"}</b> <span class="add">+{totals.additions}</span> <span class="del">−{totals.deletions}</span></> : <span class="muted">{scope === "staged" ? "Nothing staged." : scope === "base" ? "No changes against the base." : "No changes. The work tree is clean."}</span>}

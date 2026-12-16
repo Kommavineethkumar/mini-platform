@@ -113,3 +113,26 @@ describe("a quiet seam", () => {
     expect(mark.hasAttribute("data-quiet")).toBe(false);
   });
 });
+
+describe("the over-a-page check", () => {
+  it("is not run while the window is hidden, and catches up when it is shown", () => {
+    vi.useFakeTimers();
+    let shown = "visible";
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => shown });
+    try {
+      recordSeam({ from: { app: B, item: "a" }, to: { app: N, item: "n" }, kind: "drop", content: "link" });
+      draw();
+      const measure = vi.spyOn(Element.prototype, "getBoundingClientRect");
+      shown = "hidden"; document.dispatchEvent(new Event("visibilitychange"));
+      measure.mockClear();
+      act(() => { vi.advanceTimersByTime(4500); });
+      expect(measure).not.toHaveBeenCalled();
+      shown = "visible"; document.dispatchEvent(new Event("visibilitychange"));
+      act(() => { vi.advanceTimersByTime(1500); });
+      expect(measure).toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+      delete (document as { visibilityState?: unknown }).visibilityState;
+    }
+  });
+});

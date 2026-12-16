@@ -507,6 +507,61 @@ if (process.env.MINI_P58_PORTAL) it("recovers proposal, approval and reviewed se
   expect(settlements).toHaveLength(2);
 }, 45_000);
 
+it.each(["rapid retry", "workspace changed", "proposal cancelled"] as const)("keeps work-order retry on the exact open proposal (%s)", async mode => {
+  let finish!: (value: unknown) => void;
+  let firstReads = 0;
+  const held = new Promise(resolve => { finish = resolve; });
+  const workspace = (id: string) => ({ id, name: id, slug: id });
+  const list = (id: string) => ({ sent: [{ id: `${id}-order`, objective: "Same title", status: "accepted",
+    from: workspace(id), to: workspace("producer") }], received: [] });
+  fx.request.mockImplementation(async (account, method, path) => {
+    expect([account, method]).toEqual(["requester", "GET"]);
+    if (path === "/orgs/org/joint-runs") return { jointRuns: [] };
+    if (path === "/orgs/org/workspaces") return { workspaces: ["first", "second", "sponsor"].map(workspace) };
+    if (path === "/workspaces/second/work-orders") return list("second");
+    if (path === "/workspaces/first/work-orders") {
+      if (++firstReads === 1) throw { status: 503, message: "Synthetic work-order list unavailable" };
+      return held;
+    }
+    throw new Error("Unexpected request during work-order retry");
+  });
+
+  try {
+    await show();
+    await click("Propose who pays");
+    await vi.waitFor(() => expect(field<HTMLSelectElement>("Requesting workspace")?.options).toHaveLength(4));
+    await select("Requesting workspace", "first");
+    await type("Model (for the estimate)", "Fixture estimate draft");
+    const retry = await vi.waitFor(() => need(button("Retry work orders"), "work-order retry"));
+    if (mode === "rapid retry") {
+      await act(() => { retry.click(); retry.click(); });
+      expect(firstReads, "Only a current proposal may retry its work orders, once per visit").toBe(2);
+      expect(root.textContent).toContain("Checking accepted work orders");
+      expect(field<HTMLInputElement>("Model (for the estimate)")?.value).toBe("Fixture estimate draft");
+      await act(async () => { finish(list("first")); });
+      await vi.waitFor(() => expect(opts()).toEqual(["", "first-order"]));
+      await act(() => retry.click());
+      expect(firstReads).toBe(2);
+    } else if (mode === "workspace changed") {
+      await act(() => {
+        const requester = need(field<HTMLSelectElement>("Requesting workspace"), "requester");
+        requester.value = "second";
+        requester.dispatchEvent(new Event("change", { bubbles: true }));
+        retry.click();
+      });
+      expect(firstReads, "Only a current proposal may retry its work orders").toBe(1);
+      await vi.waitFor(() => expect(opts()).toEqual(["", "second-order"]));
+      expect(field<HTMLInputElement>("Model (for the estimate)")?.value).toBe("Fixture estimate draft");
+    } else {
+      await act(() => { need(button("Cancel"), "Cancel").click(); retry.click(); });
+      expect(firstReads, "Only a current proposal may retry its work orders").toBe(1);
+      expect(picker()).toBeNull();
+    }
+    expect(fx.saved.size).toBe(0);
+    expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+  } finally { finish(list("first")); }
+});
+
 it("retries only a failed workspace roster and keeps the open proposal draft", async () => {
   let finish!: (value: unknown) => void;
   let reads = 0;
@@ -593,7 +648,7 @@ it("keeps the exact selected Joint Run when following its Approvals row", async 
   const options = root.querySelectorAll("li");
   await act(() => need(options[1]?.firstElementChild as HTMLElement | null, "selected approval row").click());
   expect(fx.go, "Approvals must hand off the exact joint run ID").toHaveBeenCalledExactlyOnceWith("jointruns", { jointRun:"selected-run" });
-  fx.reviewId = fx.go.mock.calls[0]![1].jointRun;
+  fx.reviewId = need(fx.go.mock.calls[0], "go call")[1].jointRun;
   fx.request.mockImplementation(async (_account, method, path) => {
     expect(method).toBe("GET");
     return path.endsWith("/workspaces") ? { workspaces:[] } : { jointRuns:[other,target] };
@@ -603,7 +658,7 @@ it("keeps the exact selected Joint Run when following its Approvals row", async 
   await vi.waitFor(() => expect(selected()?.textContent).toContain("Reviewed sponsor pays"));
   expect(selected()?.textContent).not.toContain("Original sponsor");
   expect(root.textContent).toContain("Original sponsor pays");
-  expect(root.textContent!.indexOf("Reviewed sponsor pays")).toBeLessThan(root.textContent!.indexOf("Original sponsor pays"));
+  expect(need(root.textContent, "page text").indexOf("Reviewed sponsor pays")).toBeLessThan(need(root.textContent, "page text").indexOf("Original sponsor pays"));
   expect(fx.request.mock.calls.filter(([, , path]) => path.endsWith("/joint-runs"))).toHaveLength(1);
   expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
 });

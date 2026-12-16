@@ -162,6 +162,7 @@ export async function openSettingsTab(page, section, name) {
 export async function openLabsTab(page) {
   await openSettingsTab(page, "Advanced", "Labs");
   await page.locator('.set-layout:visible [data-setting="lab-kin"] [role=switch]:enabled').waitFor();
+  await openLabsMore(page);
 }
 
 /** Mini's own shell at `url`: click the app's button (`name`) in the sidebar, or in All apps when it is not pinned, and return
@@ -330,4 +331,22 @@ export async function startEdge({ target: { host = "127.0.0.1", port }, key, cer
       await new Promise((ok) => server.close(ok));
     },
   };
+}
+
+// The Library sits in the All apps launcher's footer; the sidebar footer keeps only Settings and the account.
+// Opens it through the sidebar's All apps tile, or with ⌘⇧A when no app is installed yet (the tile is then absent).
+export async function openLibrary(page) {
+  const tile = page.locator(".sidebar .sb-allapps").first();
+  if (await tile.isVisible().catch(() => false)) await tile.click();
+  else await page.keyboard.press("ControlOrMeta+Shift+KeyA");
+  await page.getByRole("dialog", { name: "All apps" }).getByRole("button", { name: "Library", exact: true }).click();
+}
+
+// Settings › Labs may keep its less-used switches behind a closed "More…"/"More options" fold (a `<details>`), and Playwright
+// cannot press a switch inside a closed one. Call this after opening Labs: it waits for the page's first lab row, then opens
+// every closed fold on the page. With no fold it does nothing, so a script that calls it works either way.
+export async function openLabsMore(page) {
+  await page.locator('[data-setting^="lab-"]').first().waitFor({ state: "attached", timeout: 10000 });
+  const closed = page.locator("details:not([open]):has([data-setting^='lab-']) > summary");
+  for (let n = await closed.count(); n > 0; n--) await closed.first().click();
 }

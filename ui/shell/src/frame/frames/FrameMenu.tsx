@@ -3,7 +3,9 @@
 // no place for. One button, drawn by each frame with its own class beside its account or tools, opens one kit menu; a frame
 // leaves out what it already shows (`omit`). Each entry presses what the default chrome and the palette press (state/ modules,
 // the shared workspace menu and the layout picker), so nothing here decides anything. Like the rest of frames/, it never
-// imports Frame.tsx, Panes.tsx or `commands` (see registry.ts).
+// imports Frame.tsx, Panes.tsx or `commands` (see registry.ts). When the whole list would pass a menu's budget, the 1 / 2 / 3
+// pane rows (which also have Mod+1 to Mod+3 and sit at the top of "Arrange and saved layouts…") wait behind More… at the end
+// (menuFold.ts).
 import type { ComponentChildren, JSX } from "preact";
 import { useState } from "preact/hooks";
 import { formatShortcut, MenuItem, MenuSep, Popover } from "@mini/kit";
@@ -11,9 +13,11 @@ import { editShortcut, isEditing, toggleEditMode } from "../../state/layoutEdit"
 import { openOnStage } from "../../state/stageMode";
 import { activeLabel, agentPanelOpen, focused, layout, maxPanes, openCore, setMode, tearOff, toggleAgentPanel } from "../../state/store";
 import { LayoutPicker } from "../LayoutPicker";
+import { folds } from "../menuFold";
+import { MoreFold } from "../MoreFold";
 import { WorkspaceMenu } from "../sidebar/WorkspaceMenu";
 
-/** What the menu can hold, in the order it lists them. */
+/** What the menu can hold, in the order it lists them (the pane rows go last, behind More…, when the menu folds). */
 export const FRAME_MENU_ENTRIES = ["workspace", "library", "settings", "panes", "arrange", "editLayout", "popOut", "agent", "widget"] as const;
 export type FrameMenuEntry = (typeof FRAME_MENU_ENTRIES)[number];
 
@@ -49,27 +53,29 @@ function MenuBody({ omit, close, to }: { omit: ReadonlySet<FrameMenuEntry>; clos
   if (has("workspace")) top.push(<MenuItem key="ws" icon="layers" sub={ws ? `Now: ${ws}` : undefined} onClick={() => to("workspace")}>Switch workspace…</MenuItem>);
   if (has("library")) top.push(<MenuItem key="lib" icon="grid" onClick={run(() => openOnStage(() => openCore("library")))}>Library</MenuItem>);
   if (has("settings")) top.push(<MenuItem key="set" icon="gear" onClick={run(() => openOnStage(() => openCore("settings")))}>Settings</MenuItem>);
-  if (top.length) sections.push(top);
-  const panes: JSX.Element[] = [];
+  const counts: JSX.Element[] = [];
   if (has("panes")) {
     for (const m of [1, 2, 3] as const) {
-      panes.push(
+      counts.push(
         <MenuItem key={`p${m}`} icon={m === 1 ? "window" : "columns"} check={mode === m} disabled={m > maxPanes.value} shortcut={formatShortcut(`Mod+${m}`)} onClick={run(() => setMode(m))}>
           {`${m} pane${m > 1 ? "s" : ""}`}
         </MenuItem>,
       );
     }
   }
+  const panes: JSX.Element[] = [];
   if (has("arrange")) panes.push(<MenuItem key="arr" icon="split" onClick={() => to("arrange")}>Arrange and saved layouts…</MenuItem>);
   // The editor covers the window and brings its own bar (Cancel, Edit), so the menu only starts it.
   if (has("editLayout")) panes.push(<MenuItem key="edit" icon="edit" disabled={isEditing.value} shortcut={editShortcut()} onClick={run(toggleEditMode)}>Edit layout</MenuItem>);
   if (has("popOut")) panes.push(<MenuItem key="pop" icon="popout" disabled={!f} sub={f ? undefined : "Nothing open to pop out"} onClick={run(() => { if (f) tearOff([f.id]); })}>Pop pane out</MenuItem>);
-  if (panes.length) sections.push(panes);
   const more: JSX.Element[] = [];
   if (has("agent")) more.push(<MenuItem key="ag" icon="agent" agent check={agent} onClick={run(() => openOnStage(toggleAgentPanel))}>{agent ? "Close agent panel" : "Open agent panel"}</MenuItem>);
   if (has("widget")) more.push(<MenuItem key="wd" icon="plus" onClick={run(() => openCore("widgets"))}>Add a widget…</MenuItem>);
-  if (more.length) sections.push(more);
-  return <>{sections.flatMap((s, i) => (i ? [<MenuSep key={`sep${i}`} />, ...s] : s))}</>;
+  // The pane rows are the rest: in their place while the menu fits its budget, else behind More… at the end.
+  const fold = folds(top.length + panes.length + more.length, counts.length);
+  if (!fold) panes.unshift(...counts);
+  for (const s of [top, panes, more]) if (s.length) sections.push(s);
+  return <>{sections.flatMap((s, i) => (i ? [<MenuSep key={`sep${i}`} />, ...s] : s))}{fold && <MoreFold>{counts}</MoreFold>}</>;
 }
 
 /**

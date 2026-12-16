@@ -1,7 +1,7 @@
 // A2 · Side panel: the chat as a calm transcript (earlier turns folded, the latest whole, one activity line per run), a
 // handoff card when the task waits on the person, and a compact composer to steer it. Its header switches between your
 // bots and recent chats without opening the full Agent.
-import { Button, Empty, EmptyPanel, Icon, IconButton, Pill } from "@mini/kit";
+import { Button, Empty, EmptyPanel, Icon, IconButton, MenuItem, Pill, Popover } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { agentsLaunchParams } from "../core/launch";
 import type { ConversationSummary, Run } from "../core/types";
@@ -22,7 +22,9 @@ import { runEnded } from "./panel/Results";
 import { PanelThread } from "./panel/Thread";
 import { AgentBarDryRun } from "./BarDryRun";
 import { Composer, NoModels, openRun, openView, useCtl } from "./parts";
+import { relayPlaneDrag } from "./planeDrag";
 
+const PANEL_MORE_WIDTH = 220;
 const recent = (a: ConversationSummary, b: ConversationSummary) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt;
 
 /** The header's switcher: the open chat or bot, and a menu of your bots (pinned first) and recent chats. */
@@ -133,19 +135,27 @@ export function Panel({ c }: { c: Controller }) {
   // The shell's panel header already names the app: hosted, the switcher alone says which chat or bot this is.
   const [hosted] = useState(inShell);
   const title = s.conv?.title || "Agent";
+  // As the side column the shell draws no header of its own: this row is the panel's only one and carries its More and Close.
+  const [merged, setMerged] = useState(false);
   // The shell says when this panel sits clear on the plane (the rightmost column, design brief D5); the document then drops its ground.
   useEffect(() => {
     const root = document.documentElement;
     const onMessage = (e: MessageEvent) => {
-      const d = e.data as { type?: unknown; on?: unknown } | null;
+      const d = e.data as { type?: unknown; on?: unknown; merged?: unknown } | null;
       if (e.source !== window.parent || d?.type !== "mini:plane") return;
       if (d.on === true) root.dataset.plane = ""; else delete root.dataset.plane;
+      setMerged(d.merged === true);
     };
     window.addEventListener("message", onMessage);
     // Say the listener is attached: the shell may have spoken before this mounted, and answers with the current state.
     if (window.parent !== window) window.parent.postMessage({ type: "mini:plane-ready" }, "*");
     return () => { window.removeEventListener("message", onMessage); delete root.dataset.plane; };
   }, []);
+  // The header's More menu: Memory, the run's inspector and (merged) the pane's View options. `more` holds the More
+  // button's rect, in this document's coordinates.
+  const [more, setMore] = useState<DOMRect | null>(null);
+  // The pane's View options, opened by the shell under the More button.
+  const viewOptions = (r: DOMRect) => window.parent.postMessage({ type: "mini:plane-menu", x: r.right, y: r.bottom }, "*");
   useEffect(() => {
     if (!s.ready) return;
     try {
@@ -174,7 +184,8 @@ export function Panel({ c }: { c: Controller }) {
 
   return (
     <div class="ag-main ag-panel" style={{ height: "100%" }}>
-      <header class={`ag-head${hosted ? " hosted" : ""}`} data-mini-region="header" data-mini-region-label="Header">
+      {/* Merged, the row's empty part drags the pane, as the shell's header did (planeDrag.ts). */}
+      <header class={`ag-head${hosted ? " hosted" : ""}${merged ? " merged" : ""}`} data-mini-region="header" data-mini-region-label="Header" onPointerDown={merged ? (e) => relayPlaneDrag(e, e.currentTarget as HTMLElement) : undefined}>
         {!hosted && (
           <>
             <span class="crumb"><Icon name="agent" size={14} color="var(--muted)" />Agent</span>
@@ -183,10 +194,18 @@ export function Panel({ c }: { c: Controller }) {
         )}
         <PanelSwitcher c={c} s={s} />
         <span style={{ flex: 1 }} />
-        {run && <IconButton icon="history" label="Open run inspector" onClick={() => openRun(c, run.id)} />}
-        <IconButton icon="note" label="Memory" onClick={() => void c.openMemory()} active={s.memory.open} pressed={s.memory.open} />
         <IconButton icon="popout" label="Open chat" onClick={openFull} />
         <IconButton icon="edit" label="New chat" onClick={() => c.newChat()} />
+        <IconButton icon="more" label="More" haspopup="menu" expanded={!!more} active={s.memory.open}
+          onClick={(e) => setMore(more ? null : (e.currentTarget as HTMLElement).getBoundingClientRect())} />
+        {more && (
+          <Popover x={Math.max(0, more.right - PANEL_MORE_WIDTH)} y={more.bottom + 4} width={PANEL_MORE_WIDTH} label="More" onClose={() => setMore(null)}>
+            <MenuItem icon="note" check={s.memory.open} onClick={() => { setMore(null); void c.openMemory(); }}>Memory</MenuItem>
+            {run && <MenuItem icon="history" onClick={() => { setMore(null); openRun(c, run.id); }}>Open run inspector</MenuItem>}
+            {merged && <MenuItem icon="more" onClick={() => { setMore(null); viewOptions(more); }}>View options…</MenuItem>}
+          </Popover>
+        )}
+        {merged && <IconButton icon="x" label="Close agent panel" onClick={() => c.mini.ui.close()} />}
       </header>
       <div class="ag-scroll" ref={follow.attach} data-mini-region="thread" data-mini-region-label="Conversation">
         <div class="ag-thread">

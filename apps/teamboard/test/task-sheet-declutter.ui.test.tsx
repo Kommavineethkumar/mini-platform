@@ -1,0 +1,109 @@
+// @vitest-environment happy-dom
+// The task sheet at rest: one primary in the footer, the less used actions in a More menu, empty optional fields folded
+// behind "More details", an empty blocker list behind "Add a blocker" and reactions that only show once used.
+import { act } from "preact/test-utils";
+import type { Kv } from "@mini/sdk";
+import { render } from "preact";
+import { afterEach, expect, it, vi } from "vitest";
+import { TaskSheet } from "../src/TaskSheet";
+import type { BoardData, Task } from "../src/core";
+import { boardApi, type PortalClient } from "../src/portal";
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
+
+const sdk = vi.hoisted(() => {
+  const values = new Map<string, unknown>();
+  const device: {host?: Pick<Kv,"get"|"compareExchange">; lastKey?: string} = {};
+  const kv = {
+    get: async (key: string, workspace: string) => device.host
+      ? device.host.get(key,workspace) : values.get(JSON.stringify([workspace,key])),
+    compareExchange: async (key: string, expected: unknown, next: unknown, workspace: string) => {
+      if (device.host) {
+        if (next !== undefined) device.lastKey=key;
+        if (!device.host.compareExchange) throw new Error("host has no compareExchange");
+        return device.host.compareExchange(key,expected,next,workspace);
+      }
+      key = JSON.stringify([workspace,key]);
+      if (JSON.stringify(values.get(key)) !== JSON.stringify(expected)) return false;
+      if (next === undefined) values.delete(key); else values.set(key, structuredClone(next));
+      return true;
+    },
+  };
+  return { values, device, mini: { on: () => () => {}, portal: { request: vi.fn() }, kv,
+    context: { account: "a", org: "a/o", project: "a/p1", workspace: "a/w1" }, ui: { openView: vi.fn() } } };
+});
+vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.mini }));
+const task: Task = {
+  id: "t1", boardId: "b1", workspaceId: "w1", projectId: null, title: "Release checklist", notes: "Old checks",
+  column: "todo", order: 0, assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
+  createdBy: { id: "p", name: "Priya" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0,
+};
+const data = (personal = false): BoardData => ({
+  board: { id: "b1", workspaceId: "w1", workspace: { id: "w1", name: "Engineering" }, project: null, fields: [], cardFields: [], columns: [{ id: "todo", name: "To do" }], ...(personal ? { personal: true } : {}) },
+  can: { write: true, delete: false, columns: false }, tasks: [task], people: [],
+});
+const root = document.createElement("div");
+document.body.append(root);
+afterEach(() => { act(() => render(null, root)); sdk.mini.ui.openView.mockClear(); });
+
+const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text);
+const menuRow = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.trim() === text);
+const request = vi.fn(async (_method: string, path: string) => {
+  if (path.endsWith("/comments")) return { comments: [] };
+  if (path.endsWith("/bots/members")) return { members: [] };
+  if (path === "/tasks/t1") return { task };
+  return {};
+});
+async function show(initial: Task, can: Partial<BoardData["can"]> = {}) {
+  const {account, org, workspace} = sdk.mini.context;
+  const api = boardApi({ request: request as PortalClient["request"] }, { account, org, workspace });
+  const base = data();
+  await act(async () => { render(<TaskSheet task={initial} data={{ ...base, can: { ...base.can, ...can }, tasks: [initial] }} meId="p" api={api} today="2026-12-03" agents={[]}
+    onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root); });
+}
+const details = (summary: string) => [...root.querySelectorAll("details")].find(d => d.querySelector(":scope > summary")?.textContent?.trim() === summary);
+
+it("keeps a quiet task calm: empty optional fields and blockers folded, no More menu until there is something in it", async () => {
+  await show(task);
+  const more = must(details("More details"), "More details fold");
+  expect(more.open).toBe(false);
+  expect(more.querySelector("#ts-labels")).not.toBeNull();
+  expect(more.querySelector("#ts-risk")).not.toBeNull();
+  expect(root.querySelector(".kv")?.textContent).toContain("Created by");
+  const blockers = must(details("Add a blocker"), "Add a blocker fold");
+  expect(blockers.open).toBe(false);
+  expect(blockers.querySelector('[aria-label="Find a task that blocks this one"]')).not.toBeNull();
+  expect(blockers.textContent).toContain("Nothing is holding this task up.");
+  expect(root.querySelector('[aria-label="Blocked by"] .cap')).toBeNull();
+  expect(button("Insert decision template")).toBeUndefined();
+  expect(button("Mark as decision")).toBeDefined();
+  expect(root.querySelector('button[aria-label="More task actions"]')).toBeNull();
+  expect(root.querySelectorAll(".mini-sheet .btn.primary, .btn.primary").length).toBeLessThanOrEqual(1);
+});
+
+it("opens More details by itself when a hidden field holds a value", async () => {
+  await show({ ...task, labels: ["Docs"] });
+  expect(must(details("More details")).open).toBe(true);
+});
+
+it("moves the proposal actions into the footer More menu and still runs them", async () => {
+  await show({ ...task, projectId: "p1" });
+  expect(button("Draft proposal with Agent")).toBeUndefined();
+  const more = must(root.querySelector<HTMLButtonElement>('button[aria-label="More task actions"]'), "More task actions");
+  expect(more.getAttribute("aria-haspopup")).toBe("menu");
+  await act(async () => more.click());
+  expect(more.getAttribute("aria-expanded")).toBe("true");
+  await act(async () => must(menuRow("Draft proposal with Agent")).click());
+  expect(sdk.mini.ui.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.agent", view: "task-proposal", slot: "pane",
+    params: { account: "a", org: "o", project: "p1", taskId: "t1" } });
+  expect(document.querySelector('[role="menu"][aria-label="Task actions"]')).toBeNull();
+});
+
+it("shows Insert decision template only once the task is marked as a decision", async () => {
+  await show(task);
+  await act(async () => must(button("Mark as decision")).click());
+  expect(button("Unmark decision")).toBeDefined();
+  expect(button("Insert decision template")).toBeDefined();
+});

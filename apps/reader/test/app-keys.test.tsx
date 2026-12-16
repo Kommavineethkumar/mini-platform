@@ -13,6 +13,9 @@ import type { PageScrollerHandle } from "../src/view/PageScroller";
 import type { LinkTarget } from "../src/view/links";
 import type { PdfDocument } from "../src/pdf";
 import { buildModel } from "../src/reading/model";
+import * as printEngine from "../src/view/print";
+
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("expected a value"); return x; };
 
 type ViewCommand = { name: string; args?: unknown };
 const h = vi.hoisted(() => ({
@@ -114,8 +117,8 @@ const { App } = await import("../src/App");
 
 const host = document.createElement("div");
 document.body.append(host);
-const session = () => h.sessions[0]!;
-const view = () => host.querySelector(".reader")!.getAttribute("data-view");
+const session = () => must(h.sessions[0]);
+const view = () => must(host.querySelector(".reader")).getAttribute("data-view");
 const key = (k: string, over: KeyboardEventInit = {}) => window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...over }));
 /** Presses with no render in between: inside one `act`, Preact renders only when it ends. */
 const pressAll = async (...keys: string[]) => { await act(async () => { for (const k of keys) key(k); }); };
@@ -208,7 +211,7 @@ it.each(["cancel", "escape", "replacement", "failure then replacement", "current
     vi.doMock("../src/view/PrintDialog", load);
     const failure = new Error("Private fixture print chunk details");
     const failureText = "Couldn’t open print options. Your PDF is still open.";
-    const stage = () => host.querySelector<HTMLElement>("main.stage")!;
+    const stage = () => must(host.querySelector<HTMLElement>("main.stage"));
     const dialog = () => host.querySelector('[role="dialog"][aria-label="Print"]');
     const notice = () => host.querySelector('.notice[role="alert"]')?.textContent ?? "";
     const replace = () => act(() => {
@@ -287,6 +290,87 @@ it.each(["cancel", "escape", "replacement", "failure then replacement", "current
   },
 );
 
+it("does not prepare print pages from a Reader dialog retired by a replacement PDF", async () => {
+  const reader = session(), originalDoc = reader.doc, originalState = reader.state;
+  const oldRead = vi.fn(async () => { throw new Error("Fixture stops before printing"); });
+  const newRead = vi.fn(async () => { throw new Error("Fixture stops before printing"); });
+  const systemPrint = vi.spyOn(window, "print").mockImplementation(() => {});
+  const dialog = () => host.querySelector('[role="dialog"][aria-label="Print"]');
+  const button = () => [...(dialog()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Print");
+  const open = async () => {
+    await act(() => { key("p", { ctrlKey: true }); });
+    return vi.waitFor(() => {
+      const target = button();
+      if (!target) throw new Error("Missing Print control");
+      return target;
+    });
+  };
+  try {
+    reader.doc = { ...originalDoc, getPage:oldRead } as unknown as PdfDocument;
+    const old = await open();
+    await act(() => {
+      reader.doc = { ...originalDoc, getPage:newRead } as unknown as PdfDocument;
+      reader.state = { ...originalState, generation:originalState.generation + 1, title:"Next PDF" };
+      reader.observe(83);
+      old.click();
+    });
+    expect(oldRead).not.toHaveBeenCalled();
+    expect(newRead).not.toHaveBeenCalled();
+    expect(dialog()).toBeNull();
+    expect(host.querySelector("main")?.getAttribute("aria-label")).toBe("Next PDF, pages");
+
+    const current = await open();
+    await act(() => current.click());
+    await vi.waitFor(() => expect(newRead).toHaveBeenCalledExactlyOnceWith(1));
+    expect(oldRead).not.toHaveBeenCalled();
+    expect(systemPrint).not.toHaveBeenCalled();
+  } finally {
+    systemPrint.mockRestore();
+    await act(() => { reader.doc = originalDoc; reader.state = originalState; reader.observe(149); });
+  }
+});
+
+it("does not read or download a retry copy from a Print dialog retired by a replacement PDF", async () => {
+  const reader = session(), originalState = reader.state;
+  const copied = new Uint8Array([37, 80, 68, 70, 45, 49]);
+  const bytes = vi.spyOn(reader, "bytes").mockResolvedValue(copied);
+  const print = vi.spyOn(printEngine, "printPages").mockResolvedValue("unavailable");
+  const dialog = () => host.querySelector('[role="dialog"][aria-label="Print"]');
+  const button = (label: string) => vi.waitFor(() => {
+    const target = [...(dialog()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === label);
+    if (!target) throw new Error(`Missing ${label} in Print dialog`);
+    return target;
+  });
+  const openFallback = async () => {
+    await act(() => { key("p", { ctrlKey: true }); });
+    const submit = await button("Print");
+    await act(() => submit.click());
+    return button("Save a copy");
+  };
+  try {
+    const retired = await openFallback();
+    await act(() => {
+      reader.state = { ...originalState, generation:originalState.generation + 1, name:"replacement.pdf", title:"Replacement" };
+      reader.observe(83);
+      retired.click();
+    });
+    expect(bytes).not.toHaveBeenCalled();
+    expect(h.download).not.toHaveBeenCalled();
+    expect(dialog()).toBeNull();
+    expect(host.querySelector("main")?.getAttribute("aria-label")).toBe("Replacement, pages");
+
+    const current = await openFallback();
+    await act(() => { current.click(); current.click(); });
+    expect(bytes).toHaveBeenCalledTimes(1);
+    expect(h.download).toHaveBeenCalledExactlyOnceWith(copied, "replacement.pdf");
+    expect(dialog()).toBeNull();
+  } finally {
+    bytes.mockRestore();
+    print.mockRestore();
+    await act(() => { reader.state = originalState; reader.observe(149); });
+  }
+});
+
 it.each(["cancel", "escape", "replacement", "current"] as const)(
   "keeps the PDF usable if Reader Properties cannot load (%s)",
   async outcome => {
@@ -303,7 +387,7 @@ it.each(["cancel", "escape", "replacement", "current"] as const)(
     vi.doMock("../src/Properties", load);
     const failure = new Error("Private fixture module details");
     const failed = "Couldn’t open Properties. Your PDF is still open.";
-    const stage = () => host.querySelector<HTMLElement>("main.stage")!;
+    const stage = () => must(host.querySelector<HTMLElement>("main.stage"));
     const sheet = () => host.querySelector('[role="dialog"][aria-label="Properties"]');
     const notice = () => host.querySelector('.notice[role="alert"]')?.textContent ?? "";
     const pressEscape = (isComposing = false) => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", {
@@ -402,8 +486,8 @@ it.each(["cancel", "workspace changed", "different PDF", "retry"] as const)(
     const load = vi.fn(() => held);
     vi.doMock("../src/ReviewPanel", load);
     const failure = new Error("Private fixture review module details");
-    const stage = () => host.querySelector<HTMLElement>("main.stage")!;
-    const moreButton = () => host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
+    const stage = () => must(host.querySelector<HTMLElement>("main.stage"));
+    const moreButton = () => must(host.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
     const pane = () => host.querySelector<HTMLElement>('aside[aria-label="Review"]');
     const changeWorkspace = (workspace: string) => act(() => {
       h.context = { workspace } as Context;
@@ -591,7 +675,7 @@ it.each([false, true])("submits the actual PDF password field without waiting fo
       reader.state = {...reader.state, status:"password"};
       reader.observe(149);
     });
-    const password = host.querySelector<HTMLInputElement>('input[aria-label="PDF password"]')!;
+    const password = must(host.querySelector<HTMLInputElement>('input[aria-label="PDF password"]'));
     expect(password).toBeTruthy();
     await act(() => {
       password.value = "synthetic typed PDF passphrase";
@@ -608,11 +692,42 @@ it.each([false, true])("submits the actual PDF password field without waiting fo
   }
 });
 
+it("waits for the Reader password composition before submitting", async () => {
+  const reader = session(), before = reader.state;
+  const submit = vi.spyOn(reader, "submitPassword").mockResolvedValue(before);
+  try {
+    await act(() => {
+      reader.state = { ...before, status: "password" };
+      reader.observe(149);
+    });
+    const field = must(host.querySelector<HTMLInputElement>('input[aria-label="PDF password"]'));
+    const send = () => field.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => {
+      field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      field.value = "あ";
+      field.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: field.value }));
+      send();
+    });
+    expect(submit).not.toHaveBeenCalled();
+    expect(field.value).toBe("あ");
+    expect(host.querySelector('input[aria-label="PDF password"]')).toBe(field);
+    await act(() => {
+      field.value = "あさ";
+      field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: field.value }));
+      send();
+    });
+    expect(submit).toHaveBeenCalledExactlyOnceWith("あさ");
+  } finally {
+    submit.mockRestore();
+    await act(() => { reader.state = before; reader.observe(149); });
+  }
+});
+
 it.each(["submit", "cancel"] as const)("retires the old Reader password form when another PDF opens (%s)", async action => {
   const reader = session(), before = reader.state;
   const submit = vi.spyOn(reader, "submitPassword").mockResolvedValue(before);
   const close = vi.spyOn(reader, "close").mockResolvedValue(undefined);
-  const field = () => host.querySelector<HTMLInputElement>('input[aria-label="PDF password"]')!;
+  const field = () => must(host.querySelector<HTMLInputElement>('input[aria-label="PDF password"]'));
   const cancel = (input: HTMLInputElement) => [...input.form!.querySelectorAll("button")].find(button => button.textContent?.trim() === "Cancel")!;
   const send = (input: HTMLInputElement) => input.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   try {
@@ -759,8 +874,9 @@ describe("App keys act on the state the previous key left", () => {
   it("uses arrows, Home and End to move between sidebar tabs without moving the PDF", async () => {
     await pressAll("s");
     const tabs = [...host.querySelectorAll<HTMLButtonElement>('.side [role="tab"]')];
+    // With no query the Results tab is not offered, so the arrows run through Contents and Pages.
     const [contents, pages, results] = tabs;
-    if (!contents || !pages || !results) throw new Error("Expected the Reader sidebar tabs");
+    if (!contents || !pages || results) throw new Error(`Expected the tabs Contents and Pages only, got ${tabs.map((t) => t.textContent).join(", ")}`);
     contents.focus();
     const initialPage = session().state.page;
     const press = (k: string) => {
@@ -774,12 +890,14 @@ describe("App keys act on the state the previous key left", () => {
       expect(tabs.filter((tab) => tab.tabIndex === 0)).toEqual([selected]);
     };
     isOnlyStop(pages);
+    await act(() => { press("Home"); });
+    isOnlyStop(contents);
     await act(() => { press("End"); });
-    isOnlyStop(results);
+    isOnlyStop(pages);
     await act(() => { press("ArrowRight"); });
     isOnlyStop(contents);
     await act(() => { press("ArrowLeft"); });
-    isOnlyStop(results);
+    isOnlyStop(pages);
     await act(() => { press("Home"); });
     isOnlyStop(contents);
     expect(session().state.page).toBe(initialPage);
@@ -805,11 +923,33 @@ describe("App keys act on the state the previous key left", () => {
     expect(host.querySelector('input[aria-label="Find in PDF"]')).toBe(field);
   });
 
+  it("opens Find with the field and Close alone; the steps and options come with text", async () => {
+    await act(() => { key("f", { ctrlKey: true }); });
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
+    if (!field) throw new Error("Find did not open");
+    const shown = () => [...host.querySelectorAll<HTMLElement>(".findbar button, .findbar [role=switch]")].map((b) => b.getAttribute("aria-label"));
+    expect(shown()).toEqual(["Close find"]);
+    await act(() => { field.value = "x"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(shown()).toEqual(["Previous match", "Next match", "Close find", "Match case", "Whole words"]);
+    // An option left on keeps the options in view with the field empty; turning it off hands focus back to the field.
+    const matchCase = host.querySelector<HTMLButtonElement>('.findbar [role=switch][aria-label="Match case"]');
+    if (!matchCase) throw new Error("Expected the Match case switch");
+    await act(() => { matchCase.click(); });
+    await act(() => { field.value = ""; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(shown()).toEqual(["Close find", "Match case", "Whole words"]);
+    const again = host.querySelector<HTMLButtonElement>('.findbar [role=switch][aria-label="Match case"]');
+    if (!again) throw new Error("Expected the Match case switch");
+    again.focus();
+    await act(() => { again.click(); });
+    expect(shown()).toEqual(["Close find"]);
+    expect(document.activeElement).toBe(field);
+  });
+
   it("does not cascade through panels when Escape is held", async () => {
     await pressAll("s");
     await act(() => { key("f", {ctrlKey:true}); });
     expect(host.querySelector('[role="search"]')).not.toBeNull();
-    const tab = host.querySelector<HTMLButtonElement>('.side [role="tab"]')!;
+    const tab = must(host.querySelector<HTMLButtonElement>('.side [role="tab"]'));
     expect(tab).toBeTruthy();
     await act(() => { key("Escape"); });
     expect(host.querySelector('[role="search"]')).toBeNull();
@@ -853,7 +993,7 @@ describe("App keys act on the state the previous key left", () => {
 });
 
 describe("the hand tool shortcut", () => {
-  const announced = () => host.querySelector('.sr[role="status"]')!.textContent;
+  const announced = () => must(host.querySelector('.sr[role="status"]')).textContent;
   const shiftH = () => key("H", { shiftKey: true });
 
   it("Shift+H turns the hand tool on and off, and says so", async () => {
@@ -992,7 +1132,7 @@ const prepareNotesPage = async () => {
     session().goto(1);
   });
 };
-const more = () => host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
+const more = () => must(host.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
 const saveToNotes = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.includes("to Notes"))!;
 
 it("does not download a PDF from a just-dismissed Reader Save a copy control", async () => {
@@ -1101,6 +1241,62 @@ it.each(["same page", "next page", "different PDF"])("keeps the reopened menu af
     write.mockRestore();
   }
 });
+
+it.each(["current page", "previous page", "outside stage", "moved outside while open"] as const)(
+  "uses only current-page Reader selection for the Notes handoff (%s)", async route => {
+    const reader = session(), original = reader.state;
+    const selection = window.getSelection()!;
+    const path = "docs/fixture.pdf", currentText = "Current page text", quote = "Exact current quotation";
+    const model = buildModel(["Previous page text", currentText].map((str, index) => ({
+      pageNumber:index + 1, width:612, height:792, items:[{ str, width:90, transform:[12, 0, 0, 12, 20, 700] }],
+    })));
+    const page = (number: number, text: string) => {
+      const pane = document.createElement("div");
+      pane.className = "page";
+      pane.dataset.page = String(number);
+      pane.textContent = text;
+      return pane;
+    };
+    const prior = page(1, "Previous page quotation");
+    const current = page(2, quote);
+    // Even a similarly marked fragment outside the stage is not the open PDF.
+    const outside = page(2, "Text outside the PDF");
+    const select = (node: HTMLElement) => {
+      const range = document.createRange();
+      const text = node.firstChild!;
+      range.setStart(text, 0);
+      range.setEnd(text, text.textContent!.length);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+    };
+    h.send = vi.fn(async () => ({ ok:true }));
+    try {
+      await act(() => { reader.state = { ...original, title:"Long", path, model, pages:2 }; reader.goto(1); });
+      host.querySelector("main .pages")!.append(prior, current);
+      host.append(outside);
+      if (route === "previous page") await act(() => select(prior));
+      await act(() => { reader.goto(2); });
+      if (route !== "previous page") await act(() => select(route === "outside stage" ? outside : current));
+      await act(() => more().click());
+      if (route === "moved outside while open") {
+        expect(saveToNotes().textContent).toContain("Save selection to Notes");
+        await act(() => select(outside));
+      }
+      const wanted = route === "current page" ? quote : currentText;
+      const label = route === "current page" ? "Save selection to Notes" : "Save page to Notes";
+      await vi.waitFor(() => expect(saveToNotes().textContent).toContain(label), { timeout:400 });
+      await act(() => saveToNotes().click());
+      expect(h.send).toHaveBeenCalledExactlyOnceWith({
+        intent:"share.text", data:{ title:"Long", sourceTitle:"Long", app:"Reader", path, page:2, text:wanted },
+      });
+    } finally {
+      selection.removeAllRanges();
+      prior.remove(); current.remove(); outside.remove();
+      await act(() => { reader.state = original; reader.observe(149); });
+    }
+  },
+);
 
 it("sends Save to Notes once and does not close a reopened menu when it finishes", async () => {
   await prepareNotesPage();
@@ -1258,10 +1454,68 @@ describe("a web link", () => {
   });
 });
 
+it("reveals Reader controls when keyboard focus enters the auto-hidden toolbar", async () => {
+  vi.useFakeTimers();
+  const reader = must(host.querySelector<HTMLElement>(".reader"));
+  const toolbar = must(host.querySelector<HTMLElement>('[role="toolbar"][aria-label="Reader controls"]'));
+  const control = must(toolbar.querySelector<HTMLButtonElement>('[aria-label="Contents and search results"]'));
+  const stage = must(reader.querySelector<HTMLElement>("main.stage"));
+  try {
+    await act(() => {
+      stage.focus();
+      reader.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientY: 0 }));
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3300); });
+    expect(reader.dataset.chrome).toBe("away");
+    expect(toolbar.classList.contains("away")).toBe(true);
+    await act(() => control.focus());
+    expect(document.activeElement).toBe(control);
+    expect(reader.dataset.chrome).toBe("shown");
+    expect(toolbar.classList.contains("away")).toBe(false);
+
+    await act(() => stage.focus());
+    await act(async () => { await vi.advanceTimersByTimeAsync(3300); });
+    expect(document.activeElement).toBe(stage);
+    expect(reader.dataset.chrome).toBe("away");
+  } finally {
+    await act(() => render(null, host));
+    vi.useRealTimers();
+  }
+});
+
+it.each(["Enter", "Escape"] as const)("returns Reader focus to the document after page entry (%s)", async finish => {
+  const stage = must(host.querySelector<HTMLElement>("main.stage"));
+  const field = must(host.querySelector<HTMLInputElement>('input[aria-label="Page, of 300"]'));
+  const pageKey = (target: HTMLElement, value: string) =>
+    target.dispatchEvent(new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true }));
+  const before = session().state.page;
+  await act(() => { stage.focus(); pageKey(stage, "g"); });
+  expect(document.activeElement).toBe(field);
+  await act(() => {
+    field.value = "-17";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    pageKey(field, "Enter");
+  });
+  expect(document.activeElement).toBe(field);
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(session().state.page).toBe(before);
+  await act(() => {
+    field.value = "23";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    pageKey(field, finish);
+  });
+  const expected = finish === "Enter" ? 23 : before;
+  expect(session().state.page).toBe(expected);
+  expect(document.activeElement).toBe(stage);
+  expect(field.value).toBe(String(expected));
+  await act(() => { pageKey(stage, "ArrowRight"); });
+  expect(session().state.page).toBe(expected + 1);
+});
+
 it.each(["original", "newer"] as const)("respects %s focus while Reader Find opens", async route => {
   vi.useFakeTimers();
-  const stage = host.querySelector<HTMLElement>("main.stage")!;
-  const newer = host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
+  const stage = must(host.querySelector<HTMLElement>("main.stage"));
+  const newer = must(host.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
   try {
     await act(() => {
       stage.focus();
@@ -1278,12 +1532,12 @@ it.each(["original", "newer"] as const)("respects %s focus while Reader Find ope
 });
 
 it.each(["escape", "close button", "elsewhere"] as const)("returns focus only when Reader Find owned it (%s)", async dismissal => {
-  const opener = host.querySelector<HTMLButtonElement>('button[aria-label="Find in PDF"]')!;
+  const opener = must(host.querySelector<HTMLButtonElement>('button[aria-label="Find in PDF"]'));
   await act(() => { opener.focus(); opener.click(); });
-  const find = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
+  const find = must(host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]'));
   await vi.waitFor(() => expect(document.activeElement).toBe(find));
-  const elsewhere = host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
-  const close = host.querySelector<HTMLButtonElement>('button[aria-label="Close find"]')!;
+  const elsewhere = must(host.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
+  const close = must(host.querySelector<HTMLButtonElement>('button[aria-label="Close find"]'));
   await act(() => {
     if (dismissal === "close button") {
       close.focus();
@@ -1306,7 +1560,7 @@ it("keeps Reader Find open and on the same match for composition or held Enter",
   });
   try {
     await act(() => { key("f", { ctrlKey: true }); });
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
+    const input = must(host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]'));
     await act(() => { input.value = "fixture"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     const count = () => host.querySelector(".findbar .count")?.textContent;
     await vi.waitFor(() => expect(count()).toBe("1 of 2"));
@@ -1357,6 +1611,57 @@ it("does not search or jump to interim IME candidates while the person is compos
   } finally { search.mockRestore(); }
 });
 
+it.each(["Next button", "Enter key"] as const)("does not step a retired Reader Find with its old %s", async trigger => {
+  const reader = session(), previous = reader.state;
+  const search = vi.spyOn(reader, "findInPages");
+  const model = buildModel([1, 2].map(pageNumber => ({ pageNumber, width: 612, height: 792, items: [
+    { str: "Distinct fixture passage", width: 180, transform: [12, 0, 0, 12, 20, 700] },
+  ] })));
+  const openFind = async () => {
+    await act(() => { key("f", { ctrlKey: true }); });
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
+    await act(() => { field.value = "fixture"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await vi.waitFor(() => expect(host.querySelector(".findbar .count")?.textContent).toBe("1 of 2"));
+    return field;
+  };
+  const next = () => host.querySelector<HTMLButtonElement>('button[aria-label="Next match"]')!;
+  const announcement = () => host.querySelector('.sr[role="status"]')?.textContent ?? "";
+  const enter = (field: HTMLInputElement) => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  try {
+    await act(() => {
+      reader.state = { ...previous, model, pages: 2 };
+      reader.goto(1);
+      key("r");
+    });
+    expect(view()).toBe("reflow");
+    const field = await openFind();
+    const close = host.querySelector<HTMLButtonElement>('button[aria-label="Close find"]')!;
+    const retiredNext = next();
+    const reads = search.mock.calls.length, jumpCount = h.jumps.length;
+    await act(() => {
+      close.click();
+      if (trigger === "Next button") retiredNext.click();
+      else enter(field);
+    });
+    expect(host.querySelector(".findbar")).toBeNull();
+    expect(announcement()).not.toContain("Match 2 of 2");
+    expect(reader.state.page).toBe(1);
+    expect(h.jumps).toHaveLength(jumpCount);
+    expect(search).toHaveBeenCalledTimes(reads);
+
+    const fresh = await openFind();
+    await act(() => {
+      if (trigger === "Next button") next().click();
+      else enter(fresh);
+    });
+    expect(host.querySelector(".findbar .count")?.textContent).toBe("2 of 2");
+    expect(reader.state.page).toBe(2);
+  } finally {
+    search.mockRestore();
+    await act(() => { reader.state = previous; reader.observe(149); });
+  }
+});
+
 it("does not show or step through the previous Find results while newer text debounces", async () => {
   const search = vi.spyOn(h.sessions.at(-1)!, "findInPages").mockImplementation((q) => ({
     hits: [{ page: 1, ordinal: 0, snippet: q }, ...(q === "first" ? [{ page: 2, ordinal: 0, snippet: q }] : [])],
@@ -1364,10 +1669,10 @@ it("does not show or step through the previous Find results while newer text deb
   }));
   try {
     await act(() => { key("f", { ctrlKey: true }); });
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
+    const input = must(host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]'));
     const type = (text: string) => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); };
     const count = () => host.querySelector(".findbar .count")?.textContent;
-    const next = () => host.querySelector<HTMLButtonElement>('button[aria-label="Next match"]')!;
+    const next = () => must(host.querySelector<HTMLButtonElement>('button[aria-label="Next match"]'));
     await act(() => { type("first"); });
     await vi.waitFor(() => expect(count()).toBe("1 of 2"));
     await act(() => {
@@ -1387,7 +1692,7 @@ it.each([
   { label: "no pages searched", searched: 0, hits: false, status: "No pages could be searched", panel: "No pages could be searched", tab: "Results" },
   { label: "some pages searched with no matches", searched: 2, hits: false, status: "No matches in the 2 of 5 pages searched", panel: "No matches in the 2 of 5 pages searched", tab: "Results" },
   { label: "some pages searched with matches", searched: 2, hits: true, status: "1 of 1 · 2 of 5 pages searched", panel: "2 of 5 pages searched", tab: "Results" },
-  { label: "a complete search with no matches", searched: 5, hits: false, status: "No matches", panel: "No matches for “fixture”.", tab: "Results (0)" },
+  { label: "a complete search with no matches", searched: 5, hits: false, status: "No matches", panel: "No matches for “fixture”.", tab: "Results" },
 ] as const)("shows truthful PDF search coverage in the Results sidebar: $label", async ({ searched, hits, status, panel, tab }) => {
   const reader = session(), previous = reader.state;
   const search = vi.spyOn(reader, "findInPages").mockReturnValue({
@@ -1401,13 +1706,18 @@ it.each([
       key("f", { ctrlKey: true });
     });
     if (!host.querySelector(".side")) await pressAll("s");
-    const resultsTab = [...host.querySelectorAll<HTMLButtonElement>('.side [role="tab"]')].find(button => button.textContent === "Results");
     const input = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
-    if (!resultsTab || !input) throw new Error("Expected both the Results tab and the Find field");
-    await act(() => { resultsTab.click(); });
+    if (!input) throw new Error("Expected the Find field");
     const results = () => host.querySelector('.side [role="tabpanel"]');
     const type = (value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
     await act(() => { type("fixture"); });
+    // The Results tab is offered once there is a query.
+    const resultsTab = await vi.waitFor(() => {
+      const tab = [...host.querySelectorAll<HTMLButtonElement>('.side [role="tab"]')].find(button => button.textContent?.startsWith("Results"));
+      if (!tab) throw new Error("Expected the Results tab once there is a query");
+      return tab;
+    });
+    await act(() => { resultsTab.click(); });
     if (hits) {
       await vi.waitFor(() => expect(results()?.textContent).toContain("Searching 2 of 5 pages"));
       expect(results()?.querySelector("button")?.textContent).toContain("fixture match");
@@ -1427,6 +1737,132 @@ it.each([
   } finally {
     reader.state = previous;
     search.mockRestore();
+  }
+});
+
+it.each(["page", "reflow"] as const)("does not activate a Reader result from an older query (%s)", async mode => {
+  const reader = session(), original = reader.state;
+  const search = vi.spyOn(reader, "findInPages").mockImplementation(query => ({
+    hits: [query === "oldmatch" ? 2 : 3, 4].map(page => ({ page, ordinal:0, snippet:query })),
+    searched:4, total:4, truncated:false,
+  }));
+  const model = buildModel(["Beginning", "oldmatch", "newmatch", "oldmatch newmatch"].map((str, i) => ({
+    pageNumber:i + 1, width:612, height:792, items:[{ str, width:110, transform:[12, 0, 0, 12, 20, 700] }],
+  })));
+  const sidebar = () => host.querySelector('aside[aria-label="Document navigation"]');
+  const hit = (page: number) => [...(sidebar()?.querySelectorAll<HTMLButtonElement>(".results button") ?? [])]
+    .find(button => button.querySelector(".pg")?.textContent === `p. ${page}`);
+  try {
+    await act(() => {
+      reader.state = { ...original, model, pages:4, extracted:4 };
+      reader.goto(4);
+      if (mode === "reflow") key("r");
+    });
+    expect(view()).toBe(mode);
+    await act(() => { key("f", { ctrlKey:true }); });
+    if (!sidebar()) await pressAll("s");
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
+    const type = (value: string) => {
+      field.value = value;
+      field.dispatchEvent(new Event("input", { bubbles:true }));
+    };
+    await act(() => type("oldmatch"));
+    // The Results tab is offered once there is a query.
+    const results = await vi.waitFor(() => {
+      const tab = [...(sidebar()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find(button => button.textContent?.startsWith("Results"));
+      if (!tab) throw new Error("Missing Reader Results tab once there is a query");
+      return tab;
+    });
+    await act(() => results.click());
+    await vi.waitFor(() => expect(hit(2)?.textContent).toContain("oldmatch"));
+    await act(() => { reader.goto(4); });
+    const retired = hit(2)!;
+    await act(() => { type("newmatch"); retired.click(); });
+    expect(sidebar()).not.toBeNull();
+    expect(reader.state.page).toBe(4);
+
+    await vi.waitFor(() => expect(hit(3)?.textContent).toContain("newmatch"));
+    expect(hit(2)).toBeUndefined();
+    await act(() => hit(3)?.click());
+    await vi.waitFor(() => expect(reader.state.page).toBe(3));
+    expect(sidebar()).toBeNull();
+  } finally {
+    search.mockRestore();
+    await act(() => { reader.state = original; reader.observe(149); });
+  }
+});
+
+it.each(["Contents", "Pages", "outside"] as const)("keeps focus usable when narrow Reader navigation closes after a choice (%s)", async choice => {
+  const reader = session(), original = reader.state;
+  const stage = must(host.querySelector<HTMLElement>("main.stage"));
+  const outside = must(host.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
+  const sidebar = () => host.querySelector<HTMLElement>('aside[aria-label="Document navigation"]');
+  try {
+    await act(() => {
+      reader.state = { ...original, pages: 2, outline: [{ title: "Exact fixture chapter", page: 2, level: 1, source: "pdf" }] };
+      reader.goto(1);
+      key("s");
+    });
+    let target: HTMLElement | null | undefined;
+    if (choice === "Contents") target = sidebar()?.querySelector<HTMLButtonElement>(".outline button");
+    else {
+      const pages = [...(sidebar()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])]
+        .find(tab => tab.textContent === "Pages");
+      if (!pages) throw new Error("Missing Pages tab");
+      await act(() => pages.click());
+      target = sidebar()?.querySelector<HTMLElement>('.thumbs [role="option"][aria-label="Page 2"]');
+    }
+    if (!target) throw new Error("Missing page navigation control");
+    const focused = choice === "outside" ? outside : target;
+    focused.focus();
+    expect(document.activeElement).toBe(focused);
+    await act(() => target.click());
+    expect(reader.state.page).toBe(2);
+    expect(sidebar()).toBeNull();
+    expect(document.activeElement).toBe(choice === "outside" ? outside : stage);
+  } finally {
+    await act(() => { reader.state = original; reader.observe(149); });
+  }
+});
+
+it.each(["Contents", "Pages"] as const)("ignores a Reader sidebar page choice from the retired PDF (%s)", async choice => {
+  const reader = session(), original = reader.state;
+  const sidebar = () => host.querySelector<HTMLElement>('aside[aria-label="Document navigation"]');
+  const control = (page: number) => choice === "Contents"
+    ? sidebar()?.querySelector<HTMLButtonElement>(".outline button")
+    : sidebar()?.querySelector<HTMLButtonElement>(`.thumbs [role="option"][aria-label="Page ${page}"]`);
+  try {
+    await act(() => {
+      reader.state = { ...original, pages:5, outline:[{ title:"Previous chapter", page:2, level:1, source:"pdf" }] };
+      reader.goto(1);
+      key("s");
+    });
+    if (choice === "Pages") {
+      const tab = [...(sidebar()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find(button => button.textContent === "Pages");
+      if (!tab) throw new Error("Missing Pages tab");
+      await act(() => tab.click());
+    }
+    const retired = control(2);
+    if (!retired) throw new Error("Missing original Reader sidebar control");
+    const before = reader.gotoSeq;
+    await act(() => {
+      reader.state = { ...reader.state, generation:original.generation + 1, title:"Replacement PDF",
+        outline:[{ title:"Replacement chapter", page:3, level:1, source:"pdf" }] };
+      reader.observe(4);
+      retired.click();
+    });
+    expect(reader.state.page).toBe(4);
+    expect(reader.gotoSeq).toBe(before);
+    expect(sidebar()).not.toBeNull();
+    const current = control(3);
+    if (!current) throw new Error("Missing current Reader sidebar control");
+    if (choice === "Contents") expect(current.textContent).toContain("Replacement chapter");
+    await act(() => current.click());
+    expect(reader.state.page).toBe(3);
+    expect(reader.gotoSeq).toBe(before + 1);
+    expect(sidebar()).toBeNull();
+  } finally {
+    await act(() => { reader.state = original; reader.observe(149); });
   }
 });
 
@@ -1483,6 +1919,61 @@ it("steps through every quick Reader Find action in reflow", async () => {
   await act(() => { step(true); step(true); });
   expect(count()).toBe("1 of 3");
   expect(session().state.page).toBe(1);
+});
+
+it("continues Reader Reading view Find from the chosen sidebar result", async () => {
+  const reader = session(), original = reader.state;
+  const model = buildModel([1, 2, 3, 4, 5].map(pageNumber => ({ pageNumber, width: 612, height: 792, items: [
+    { str: "Distinct fixture passage", width: 180, transform: [12, 0, 0, 12, 20, 700] },
+  ] })));
+  const sidebar = () => host.querySelector('aside[aria-label="Document navigation"]');
+  const count = () => host.querySelector(".findbar .count")?.textContent;
+  const hit = (page: number) => [...(sidebar()?.querySelectorAll<HTMLButtonElement>(".results button") ?? [])]
+    .find(button => button.querySelector(".pg")?.textContent === `p. ${page}`);
+  try {
+    await act(() => {
+      reader.state = { ...original, model, pages: 5 };
+      reader.goto(1);
+      key("r");
+    });
+    expect(view()).toBe("reflow");
+    await act(() => { key("f", { ctrlKey: true }); });
+    if (!sidebar()) await pressAll("s");
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
+    if (!field) throw new Error("Missing Find field");
+    await act(() => {
+      field.value = "fixture";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    // The Results tab is offered once there is a query.
+    const results = await vi.waitFor(() => {
+      const tab = [...(sidebar()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find(button => button.textContent?.startsWith("Results"));
+      if (!tab) throw new Error("Missing Reader Results tab once there is a query");
+      return tab;
+    });
+    await act(() => results.click());
+    await vi.waitFor(() => expect(hit(4)).toBeDefined());
+    const fourth = hit(4)!;
+    await act(() => fourth.click());
+    expect(reader.state.page).toBe(4);
+    expect(count()).toBe("4 of 5");
+    expect(sidebar()).toBeNull();
+
+    const step = (previous = false) => field.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "Enter", bubbles: true, cancelable: true, shiftKey: previous,
+    }));
+    await act(() => { step(); });
+    expect(reader.state.page).toBe(5);
+    expect(count()).toBe("5 of 5");
+    await act(() => { step(); });
+    expect(reader.state.page).toBe(1);
+    expect(count()).toBe("1 of 5");
+    await act(() => { step(true); step(true); });
+    expect(reader.state.page).toBe(4);
+    expect(count()).toBe("4 of 5");
+  } finally {
+    await act(() => { reader.state = original; reader.observe(149); });
+  }
 });
 
 it("discloses the limit when Reader Find can only step through the first matches in reflow", async () => {
@@ -1569,8 +2060,18 @@ describe("the Keyboard shortcuts sheet in the App (APP-READER-12)", () => {
     } finally { other.remove(); }
   });
 
-  it("More → Keyboard shortcuts opens it, and the query starts empty each time it opens", async () => {
+  it("More → More… → Keyboard shortcuts opens it, and the query starts empty each time it opens", async () => {
     await act(async () => { more().click(); });
+    const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')];
+    // At rest the sheet's row is folded behind More…, which shows it in place and moves focus to the first revealed row.
+    expect(rows().some((b) => b.textContent === "Keyboard shortcuts")).toBe(false);
+    expect(rows().length).toBeLessThanOrEqual(8);
+    expect(rows().at(0)?.textContent).toBe("Open file…");
+    expect(rows().at(-1)?.textContent).toBe("Close PDF");
+    const fold = rows().find((b) => b.textContent === "More…");
+    expect(fold?.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { fold?.click(); });
+    expect(document.activeElement?.textContent).toBe("Print");
     const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')].find((b) => b.textContent === "Keyboard shortcuts");
     expect(item?.getAttribute("aria-keyshortcuts")).toBe("?");
     await act(async () => { item?.click(); });

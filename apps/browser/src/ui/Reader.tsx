@@ -83,8 +83,8 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
         const Tag = b.ordered ? "ol" : "ul";
         const children = [<li key={i} data-b={i}>{text(b, marks, i)}</li>];
         for (let j = i + 1; j < all.length; j++) {
-          const item = all[j]!;
-          if (item.t !== "li" || item.listStart || item.ordered !== b.ordered) break;
+          const item = all[j];
+          if (item?.t !== "li" || item.listStart || item.ordered !== b.ordered) break;
           children.push(<li key={j} data-b={j}>{text(item, marks, j)}</li>);
         }
         return <Tag key={i}>{children}</Tag>;

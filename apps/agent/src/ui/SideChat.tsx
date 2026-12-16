@@ -55,8 +55,8 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
     const out = (e: Event) => {
       const t = e.target as Element | null;
       if (ref.current?.contains(t) || t?.closest?.('[aria-label="Side question"]')) return;
-      // Let someone consult this chat without losing an idle, unsent question.
-      if (!stop.current && (composingNow.current || box.current?.value.trim())) {
+      // Consulting this chat should not discard an unsent question, including a follow-up during an answer.
+      if (composingNow.current || box.current?.value.trim()) {
         const main = ref.current?.closest('[data-mini-region="main"]');
         const thread = t?.closest?.('[data-mini-region="thread"]');
         if (main && thread?.closest('[data-mini-region="main"]') === main) return;
@@ -89,6 +89,15 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
       if (stop.current === ctl) stop.current = null;
     }
   };
+  const editQuestion = (turn: Turn) => {
+    const input = box.current;
+    // The DOM value and composition ref are current even if the rendered button has not updated.
+    if (!input || !turn.error || input.value !== "" || stop.current || composingNow.current) return;
+    input.value = turn.q;
+    setQ(turn.q);
+    pasteCheck.clear();
+    input.focus();
+  };
   return (
     <div ref={ref} class="ag-look-pop ag-aside" role="dialog" aria-label="Side question" onKeyDown={(e) => {
       if (e.key !== "Escape") return;
@@ -106,7 +115,11 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
               <div class="ag-aside-q">{t.q}</div>
               {t.a && <div class="ag-aside-a"><Markdown text={t.a} caret={t.busy} /></div>}
               {t.busy && !t.a && <div class="muted">Thinking…</div>}
-              {t.error && <div class="ag-aside-err" role="alert">{t.error}</div>}
+              {t.error && <>
+                <div class="ag-aside-err" role="alert">{t.error}</div>
+                <button type="button" class="ag-look-reset" disabled={busy || composing || q !== ""}
+                  onClick={() => editQuestion(t)}>Edit question in draft</button>
+              </>}
             </div>
           ))}
         </div>

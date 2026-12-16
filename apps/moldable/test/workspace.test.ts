@@ -3,7 +3,23 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkGit, listFiles, workspaceOver } from "../src/workspace";
+import { readFileSync } from "node:fs";
+import { checkGit, hostGlobals, listFiles, workspaceOver } from "../src/workspace";
+
+describe("git is not offered while it cannot be isolated", () => {
+  const cap = async () => { throw new Error("must not be called"); };
+  it("is not declared as a program the app may run", () => {
+    const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { permissions?: { id: string }[]; capabilities?: { id: string }[] };
+    const ids = [...(manifest.permissions ?? []), ...(manifest.capabilities ?? [])].map((c) => c.id);
+    expect(ids).toContain("host.fs");
+    expect(ids).not.toContain("host.process");
+    expect(workspaceOver(cap).gitAvailable).toBe(false);
+  });
+  it("leaves the git global out of scripts", () => {
+    expect("git" in hostGlobals(workspaceOver(cap))).toBe(false);
+    expect("git" in hostGlobals({ ...workspaceOver(cap), gitAvailable: true })).toBe(true);
+  });
+});
 
 describe("git is read only", () => {
   it("allows history commands and their usual flags", () => {

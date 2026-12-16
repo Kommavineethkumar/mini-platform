@@ -3,6 +3,12 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { App } from "../src/App";
+import { moreAction } from "./menus";
+
+const must = <T,>(v: T | null | undefined, what = "a value"): T => {
+  if (v == null) throw new Error(`expected ${what}`);
+  return v;
+};
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -35,23 +41,69 @@ const listing = (name: string) => ({ path: "", entries: [{ path: name, name, kin
 
 it("retries an unreadable workspace folder without calling it empty", async () => {
   sdk.workspace = "local:a";
-  api.list.mockReset().mockRejectedValueOnce(new Error("Fixture folder read failed"));
+  let fail!: (error: Error) => void;
+  const opening = new Promise<never>((_resolve, reject) => { fail = reject; });
+  api.list.mockReset().mockReturnValueOnce(opening);
   api.read.mockClear();
   const root = document.body.appendChild(document.createElement("div"));
+  const count = () => root.querySelector(".location-count")?.textContent;
   try {
     await act(async () => { render(<App />, root); });
+    expect(root.textContent).toContain("Loading workspace");
+    expect(count()).toBeUndefined();
+    await act(async () => { fail(new Error("Fixture folder read failed")); await opening.catch(() => {}); });
     await vi.waitFor(() => expect(root.textContent).toContain("Fixture folder read failed"));
     expect(root.textContent).not.toContain("Folder is empty");
+    expect(count()).toBeUndefined();
     const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry folder");
     expect(retry).toBeDefined();
     api.list.mockResolvedValueOnce({ path:"", entries:[] });
     await act(() => { retry?.click(); retry?.click(); });
     await vi.waitFor(() => expect(root.textContent).toContain("Folder is empty"));
     expect(root.textContent).not.toContain("Fixture folder read failed");
+    expect(count()).toBe("0 items");
     expect(api.list.mock.calls).toEqual([["",true],["",true]]);
     expect(api.read).not.toHaveBeenCalled();
   } finally {
+    fail(new Error("Fixture cleanup"));
+    await opening.catch(() => {});
     act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each(["owned", "elsewhere"] as const)("keeps keyboard focus usable while retrying the shown Files folder (%s)", async focus => {
+  sdk.workspace = "local:a";
+  let finish!: (reply: { path: string; entries: never[] }) => void;
+  const held = new Promise<{ path: string; entries: never[] }>(resolve => { finish = resolve; });
+  api.list.mockReset().mockRejectedValueOnce(new Error("Fixture folder read failed")).mockReturnValueOnce(held);
+  api.read.mockClear();
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(() => render(<App />, root));
+    const retry = await vi.waitFor(() => {
+      const button = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry folder");
+      if (!button) throw new Error("Missing Retry folder");
+      return button;
+    });
+    const filter = must(root.querySelector<HTMLInputElement>('[aria-label="Filter and search workspace files"]'), "the filter box");
+    const other = must(root.querySelector<HTMLButtonElement>('[aria-label="New file"]'), "the New file button");
+    const startingFocus = focus === "owned" ? retry : other;
+    startingFocus.focus();
+    expect(document.activeElement).toBe(startingFocus);
+    await act(() => { retry.click(); retry.click(); });
+    expect(root.textContent).toContain("Loading workspace");
+    expect(document.activeElement).toBe(focus === "owned" ? filter : other);
+    expect(api.list.mock.calls).toEqual([["", true], ["", true]]);
+
+    other.focus();
+    await act(async () => { finish({ path: "", entries: [] }); await held; });
+    expect(root.textContent).toContain("Folder is empty");
+    expect(document.activeElement).toBe(other);
+    expect(api.read).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => { finish({ path: "", entries: [] }); await held; });
+    await act(() => render(null, root));
     root.remove();
   }
 });
@@ -163,8 +215,9 @@ it.each([
     entries: path ? [] : [{ path: "docs", name: "docs", kind: "dir", size: 0 }],
   }));
   const root = document.body.appendChild(document.createElement("div"));
-  const control = (text: string) => {
-    const button = root.querySelector<HTMLButtonElement>(`button[aria-label="${text}"]`);
+  // New file stays on the bar; Rename folder is a row of the bar's More.
+  const control = async (text: string) => {
+    const button = text === "New file" ? root.querySelector<HTMLButtonElement>(`button[aria-label="${text}"]`) : await moreAction(root, text);
     if (!button) throw new Error(`missing ${text} control`);
     return button;
   };
@@ -192,7 +245,7 @@ it.each([
   try {
     await act(async () => render(<App />, root));
     await enterDocs();
-    const old = control(label);
+    const old = await control(label);
     await act(async () => {
       sdk.workspace = "local:b";
       for (const listener of sdk.contextListeners) listener();
@@ -204,7 +257,8 @@ it.each([
     expect(root.querySelector('input[aria-label="Name"]')).toBeNull();
 
     await enterDocs();
-    await act(() => control(label).click());
+    const fresh = await control(label);
+    await act(() => fresh.click());
     expect(await submitIfOpened()).toBe(true);
     if (action === "Rename") expect(api.rename).toHaveBeenCalledExactlyOnceWith("docs", "renamed");
     else expect(api.create).toHaveBeenCalledExactlyOnceWith("docs/new.txt");

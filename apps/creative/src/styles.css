@@ -40,6 +40,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .session-title { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-weight: var(--fw-semibold); }
 .creative-app .session-title .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .session-meta { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A row at rest: its remove button shows when the row is pointed at or holds focus. */
+.creative-app .row-tools { display: inline-flex; opacity: 0; transition: opacity var(--dur-fast, 120ms) var(--ease, ease); }
+.creative-app .session-row:hover .row-tools, .creative-app .session-row:focus-within .row-tools { opacity: 1; }
+@media (hover: none) { .creative-app .row-tools { opacity: 1; } }
+.creative-app .sessions .more-rows { margin-top: var(--sp-15); }
 
 /* ---------------------------------------------------------------- a session */
 .creative-app .start { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px dashed var(--hair); border-radius: var(--r-md); }
@@ -50,6 +55,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .stage { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-3); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-3) var(--sp-35); border: 1px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--k-wash); }
 .creative-app .stage-text { flex: 1 1 100%; font-size: var(--fs-lead, 15px); font-weight: var(--fw-semibold); white-space: pre-wrap; overflow-wrap: anywhere; }
 .creative-app .stage .muted { flex: 1; font-size: var(--fs-sm); }
+.creative-app .stage-meta { display: inline-flex; align-items: center; gap: var(--sp-1); }
 
 .creative-app .work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-3); }
 .creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) 240px; }
@@ -66,12 +72,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .creative-app .card-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
 .creative-app .card-edit > :first-child { flex: 1 1 100%; min-width: 0; }
-.creative-app .card-foot, .creative-app .card-tools { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.creative-app .card-foot { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .creative-app .card-foot .by { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Kept in the layout and only faded, so a card does not change height under the pointer. */
-.creative-app .card-tools { opacity: 0; transition: opacity var(--dur-fast, 120ms) var(--ease, ease); }
-.creative-app .card:hover .card-tools, .creative-app .card:focus-within .card-tools { opacity: 1; }
-@media (hover: none) { .creative-app .card-tools { opacity: 1; } }
+.creative-app .on-screen { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; color: var(--k-ink); font-size: var(--fs-sm); }
+/* The card's ⋯ stays in the layout and only fades, so a card does not change width under the pointer. Open, it stays shown. */
+.creative-app .card-more { display: inline-flex; opacity: 0; transition: opacity var(--dur-fast, 120ms) var(--ease, ease); }
+.creative-app .card:hover .card-more, .creative-app .card:focus-within .card-more, .creative-app .card.menu-open .card-more { opacity: 1; }
+@media (hover: none) { .creative-app .card-more { opacity: 1; } }
+.creative-app .lane-empty { font-size: var(--fs-sm); }
 
 .creative-app .vote { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 40px; justify-content: center; padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer; }
 .creative-app .vote:hover:not(:disabled) { color: var(--ink); border-color: var(--muted); }
@@ -87,7 +95,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .lanes { grid-template-columns: minmax(0, 1fr); }
   .creative-app .lane > ul, .creative-app .people { overflow: visible; }
 }
-@media (prefers-reduced-motion: reduce) { .creative-app .card-tools { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .creative-app .card-more, .creative-app .row-tools { transition: none; } }
 
 /* Under a look the one-token fallback var(--row, var(--sel)) read the row height as a colour, so these hovers drew no fill; they take the selection tint they were written to take. */
 @media not ((forced-colors: active) or (prefers-contrast: more)) {

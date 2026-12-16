@@ -56,11 +56,15 @@ export function SetupChecklist({ store }: { store: Store }) {
 export function PulseStrip({ store }: { store: Store }) {
   const doc = store.doc.value;
   if (!doc) return null;
-  const metrics = pulseMetrics(doc, store.pulse.value, store.minute.value);
+  // Calm at rest: only counts that are known and above zero, and the widget count only while editing.
+  const editing = store.editing.value;
+  const metrics = pulseMetrics(doc, store.pulse.value, store.minute.value)
+    .filter((m) => typeof m.value === "number" && m.value > 0 && (editing || m.id !== "widgets"));
+  if (!metrics.length) return null;
   return (
     <div class="pulse" role="group" aria-label="Workspace pulse" data-mini-region="pulse" data-mini-region-label="Workspace pulse">
       {metrics.map((m) => (
-        <MetricExplainer key={m.id} compact label={m.label} value={m.value ?? "—"} status={m.status} note={m.note}
+        <MetricExplainer key={m.id} compact label={m.label} value={m.value} status={m.status} note={m.note}
           breakdown={m.parts.length ? m.parts.map((p) => ({ label: p.label, value: p.value, share: p.share })) : undefined} />
       ))}
     </div>

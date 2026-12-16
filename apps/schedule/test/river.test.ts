@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventProblem, type ScheduleEvent } from "../src/model";
+import { eventProblem } from "../src/model";
 import type { OverlayItem } from "../src/overlays";
 import {
   BUOY_MINUTES, DEFAULT_WINDOW, LAYOUT_KEY, NARROW_PX, PLANNED_NOTE, aheadOf, buoyLabel, buoysOf, durationWords, flagLabel, flagReach, flagsOf, freeLabel, isBuoy, islandsWords,

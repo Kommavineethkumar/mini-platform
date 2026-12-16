@@ -103,7 +103,7 @@ export function usePageFind(input: PageFindInput): PageFind {
   if (hits.length > 0) {
     if (!mine) {
       const i = firstFrom(hits, page);
-      index = i >= 0 ? i : 0;
+      index = Math.max(0, i);
     } else {
       index = hits.findIndex((h) => same(h, mine));
       if (index < 0) { const i = firstFrom(hits, mine.page); index = i >= 0 ? i : hits.length - 1; }

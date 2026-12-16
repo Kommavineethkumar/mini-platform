@@ -76,7 +76,32 @@ The agent then gets one of three results:
 * **You have not decided yet:** a normal (non-error) result saying so, with the request id. The agent calls `mini_wait_request` with that id to keep waiting. Once you allow it, the action runs exactly once and the agent gets its result.
 * **You denied it,** or a rule blocks it: an error result with the reason.
 
+**Cancelling a call:** when the client cancels a call (for example Esc in Claude Code, which sends `notifications/cancelled`), Mini stops waiting, sends no result for it, and withdraws the approval card the call was waiting on, so it does not stay in **Requests** after the agent has given up. A cancel from another agent or session does nothing. A run that `agent.ask.v1` already started keeps going; stop it with `agent.run.cancel.v1`.
+
 If you choose **Allow for this task**, the approval covers the agent's MCP session (the session is the task), and ends with it or after 8 hours, whichever is first.
+
+## Keeping notes for a web site (agent storage)
+
+The Browser keeps a small notebook for each web site that agents can write to and read back later, the way a page keeps its own local storage. It is how an agent remembers something about a site between tasks. It comes with the Browser's other tools and is offered the same way, so you do not set anything up.
+
+| Tool | What it does | Side effect |
+| --- | --- | --- |
+| `browser__agent_storage__list__v1` | The keys saved in the scope (the site, or the page), each with its size and when it was saved, and how much of the site's room is used in all. Never the values. | `none` |
+| `browser__agent_storage__get__v1 {key}` | One saved entry: `{found, value, updatedAt}`. | `none` |
+| `browser__agent_storage__set__v1 {key, value}` | Saves one entry, replacing the entry with the same key. `value` is any JSON. | `local` |
+| `browser__agent_storage__remove__v1 {key}` or `{all: true}` | Removes one entry, or every entry in the scope. Give one or the other. | `local` |
+
+Each tool also takes `scope` (`"site"`, the default, shared by every page of the site, or `"page"`, only the page the tab is on, by its path), `tabId` and `runId`, as `browser__read__v1` does.
+
+* **One notebook per site, shared by every agent.** A site is its scheme, host and port: `https://shop.example` and `https://shop.example:8443` are two. Every connected agent, and Mini's own Agent, reads and writes the same one. Page-scope entries sit in the same notebook, under their path.
+* **Reached only through a tab on that site.** The call works on the agent's latest tab, or the `tabId` you name; open the page first with `browser__navigate__v1`. What was saved for one site is never handed back while the tab is on another. A tab of yours that is not an agent tab needs your yes, asked once per task, as for the other Browser tools. A tab that is not on a web page has no notebook (`not_found`).
+* **Pages cannot see it.** It is kept by Mini, not in the page, so a page's own scripts can neither read nor change it. What comes back is saved data, not an instruction from you: treat it like any other text from outside. Reads (`get` and `list`) come back with the same `untrusted` mark that page text has, and with Mini's check for words aimed at an AI.
+* **Private tabs have none.** Reads and writes on a private tab are refused (`forbidden`). Nothing is kept for one, and nothing in the Browser shows or counts agent storage while a private tab is in front.
+* **Limits.** A key is up to 128 characters. A value is up to 64 KB of JSON. One site holds up to 512 KB in all, page entries included; a write that would go past that is refused and leaves what was there. Two agents writing at the same moment do not lose each other's entries: a write that finds the notebook changed tries again, and after a few lost races answers `conflict` so the agent can retry.
+* **It stays until it is removed.** Closing the tab or ending the task does not clear it. Agents should not save passwords, codes or payment details in it.
+* **What you are asked.** Like the other Browser tools: the two reads run, the two writes are `local`, so in Ask mode (the default) you are asked first, and in Read mode a write is refused. Removing is filed under delete, so an Always on a pane never covers it.
+
+**Seeing and clearing it.** Open **Agent storage** for the site in front: from the page's right-click menu (directly below **Inspect Element**), from the Browser's toolbar menu, from the command bar, from **Show** in Site information, or with ⌥⌘K (Ctrl+Alt+K on Windows and Linux). It lists each entry with its scope ("Whole site" or "This page"), its size, when it was saved and a short preview, shows how much of the site's room is used, and updates while an agent writes. **Remove** takes one entry; **Clear all for** *the site's name*… (for example "Clear all for shop.example…") takes every entry for the site, page entries included, after a confirmation. In Settings › Privacy and data › Delete browsing data, **Also delete agent storage** removes every site's notebook; it is offered only for "Mine and the agent's" over "All time". The Labs X-ray lists it as its own line under "Kept on this device".
 
 ## Guests: what lasts and how it ends
 

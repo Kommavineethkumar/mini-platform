@@ -5,7 +5,7 @@
 // (their own address, a send they allowed before) still holds. It only makes fewer values washable; the host still asks.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_PASTED, handedIn, pastedNotTyped, swapChoices, viewStain, washValue, washableBy } from "../src/core/stain-wash";
 import type { StainFlag } from "../src/core/stain";
 import type { Conversation, Run, Step } from "../src/core/types";
@@ -135,7 +135,12 @@ function drop(el: Element, text: string): Event {
 describe("pasted text on the request card (Labs: Stain)", () => {
   it("a paste into the composer keeps the page's address from washing as the person's own words", async () => {
     const c = await setup({ labsStain: true });
-    await act(() => render(<Composer c={c} s={c.state as never} />, root));
+    // The box takes input only once the chat's saved draft has been read (it is read-only until then).
+    await act(async () => {
+      render(<Composer c={c} s={c.state as never} />, root);
+    });
+    // Waited for outside act, which holds repaints back until it ends and so would never show the box open.
+    await vi.waitFor(() => expect(root.querySelector("textarea")?.readOnly).toBe(false));
     const ta = root.querySelector("textarea");
     if (!ta) throw new Error("no textarea");
     const ev = paste(ta, `To change a sailing, email ${PAGE}`);
@@ -154,7 +159,12 @@ describe("pasted text on the request card (Labs: Stain)", () => {
 
   it("a drop counts as a paste, and a paste made after the run started does not reach back into it", async () => {
     const c = await setup({ labsStain: true });
-    await act(() => render(<Composer c={c} s={c.state as never} />, root));
+    // The box takes input only once the chat's saved draft has been read (it is read-only until then).
+    await act(async () => {
+      render(<Composer c={c} s={c.state as never} />, root);
+    });
+    // Waited for outside act, which holds repaints back until it ends and so would never show the box open.
+    await vi.waitFor(() => expect(root.querySelector("textarea")?.readOnly).toBe(false));
     const started = Date.now() - 1;
     const ta = root.querySelector("textarea");
     if (!ta) throw new Error("no textarea");
@@ -177,7 +187,12 @@ describe("pasted text on the request card (Labs: Stain)", () => {
   it("keeps nothing with the lab off, and a typed message still washes", async () => {
     const c = await setup({});
     c.noteHandedIn(PAGE);
-    await act(() => render(<Composer c={c} s={c.state as never} />, root));
+    // The box takes input only once the chat's saved draft has been read (it is read-only until then).
+    await act(async () => {
+      render(<Composer c={c} s={c.state as never} />, root);
+    });
+    // Waited for outside act, which holds repaints back until it ends and so would never show the box open.
+    await vi.waitFor(() => expect(root.querySelector("textarea")?.readOnly).toBe(false));
     const ta = root.querySelector("textarea");
     if (!ta) throw new Error("no textarea");
     paste(ta, PAGE);

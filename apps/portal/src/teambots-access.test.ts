@@ -8,6 +8,7 @@ import { BotCard, BotSheet, TeamBots } from "./sections/TeamBots";
 import type { TeamBot } from "./types";
 
 import { ConfirmHost } from "./kitx";
+import { forgetFolds } from "./fold";
 import { setAccount } from "./portal";
 import { SessionProvider, type Session } from "./session";
 
@@ -81,6 +82,123 @@ it("retires a pending team bot deletion when the Portal switches members on the 
     await act(() => confirm()?.click());
     expect(request.mock.calls.filter(([, method]) => method === "DELETE")).toEqual([["fixture", "DELETE", "/orgs/o/bots/bot_1", undefined]]);
   } finally {
+    await act(() => render(null, root));
+    root.remove(); setAccount(""); request.mockReset();
+  }
+});
+
+it.each([true, false])("retires just the confirmed deleted team bot (accepted: %s)", async accepted => {
+  const account = accepted ? "confirmed-bot-delete" : "refused-bot-delete";
+  const root = document.body.appendChild(document.createElement("div"));
+  const deleted = bot({ id: "exact-deleted", role: "Removed standup role", canEdit: true });
+  const neighbor = bot({ id: "same-name-neighbor", role: "Kept standup role", canEdit: true });
+  const oldList = { bots: [deleted, neighbor], canPublish: true };
+  let release!: (value: unknown) => void;
+  const pending = new Promise(resolve => { release = resolve; });
+  let reads = 0;
+  request.mockImplementation(async (a, method, path) => {
+    expect(a).toBe(account);
+    if (method === "GET" && path.endsWith("/bots")) return ++reads === 1 ? oldList : pending;
+    if (method === "GET" && path.endsWith("/workspaces")) return { workspaces: [] };
+    expect([method, path]).toEqual(["DELETE", "/orgs/o/bots/exact-deleted"]);
+    if (accepted) return {};
+    throw { status: 503, message: "Deletion not confirmed" };
+  });
+  const card = (words: string) => [...root.querySelectorAll<HTMLElement>('ul[aria-label="Team bots"] > li')]
+    .find(row => row.textContent?.includes(words));
+  try {
+    setAccount(account);
+    await act(() => render(h("div", null, h(ConfirmHost, null), h(SessionProvider, {
+      session: { account, me: { user: { id: "member" } }, org: { id: "o", name: "Fixture org" }, role: "admin" } as Session,
+    }, h(TeamBots, null))), root));
+    const oldCard = await vi.waitFor(() => {
+      const row = card("Removed standup role");
+      if (!row) throw new Error("Missing original bot");
+      return row;
+    });
+    const remove = oldCard.querySelector<HTMLButtonElement>('[aria-label="Delete Standup bot"]');
+    const edit = oldCard.querySelector<HTMLButtonElement>('[aria-label="Edit Standup bot"]');
+    await act(() => remove?.click());
+    const confirm = [...root.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(b => b.textContent?.trim() === "Delete bot");
+    expect(confirm).toBeDefined();
+    await act(async () => { confirm?.click(); });
+    await vi.waitFor(() => expect(request.mock.calls.filter(([, method]) => method === "DELETE")).toHaveLength(1));
+    if (!accepted) {
+      expect(card("Removed standup role")).toBeDefined();
+      expect(reads).toBe(1);
+      return;
+    }
+    await vi.waitFor(() => expect(reads).toBe(2));
+    expect(card("Removed standup role"), "Confirmed deletion must retire only that bot").toBeUndefined();
+    expect(card("Kept standup role")).toBeDefined();
+    await act(async () => { release(oldList); await pending; });
+    expect(card("Removed standup role")).toBeUndefined();
+    expect(card("Kept standup role")).toBeDefined();
+    await act(() => { edit?.click(); remove?.click(); });
+    expect(root.querySelector('[role="dialog"]')).toBeNull();
+    expect(request.mock.calls.filter(([, method]) => method === "DELETE")).toEqual([
+      [account, "DELETE", "/orgs/o/bots/exact-deleted", undefined],
+    ]);
+  } finally {
+    release(oldList);
+    await act(() => render(null, root));
+    root.remove(); setAccount(""); request.mockReset();
+  }
+});
+
+it.each([false, true])("retries the team bot workspace list without changing its draft or audience (editing: %s)", async editing => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const account = editing ? "bot-roster-edit" : "bot-roster-new";
+  const org = { id: "roster-org", name: "Roster fixture" };
+  const workspaces = { workspaces: [{ id: "team", name: "Team workspace" }, { id: "other", name: "Other workspace" }] };
+  let finish!: (value: unknown) => void;
+  const held = new Promise(resolve => { finish = resolve; });
+  const rosterPath = "/orgs/roster-org/workspaces";
+  let reads = 0;
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
+    if (!found) throw new Error(`Missing ${label}`);
+    return found;
+  };
+  request.mockImplementation(async (a, method, path) => {
+    expect([a, method]).toEqual([account, "GET"]);
+    if (path === "/orgs/roster-org/bots") return { bots: [bot({ canEdit: true, workspaceId: "team" })], canPublish: true };
+    if (path === rosterPath) {
+      if (++reads === 1) throw { status: 503, message: "Fixture workspace list unavailable" };
+      return held;
+    }
+    throw new Error("Unexpected bot roster request");
+  });
+  try {
+    setAccount(account);
+    await act(() => render(h(SessionProvider, {
+      session: { account, me: { user: { id: "member" } }, org, role: "admin" } as Session,
+    }, h(TeamBots, null)), root));
+    await vi.waitFor(() => button(editing ? "Edit Standup bot" : "New team bot"));
+    await act(() => button(editing ? "Edit Standup bot" : "New team bot").click());
+    const instructions = root.querySelector<HTMLTextAreaElement>('textarea[rows="7"]')!;
+    const audience = root.querySelector<HTMLSelectElement>("select")!;
+    await act(() => { instructions.value = "Keep this team bot draft"; instructions.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.textContent, "Unavailable workspace choices need a visible recovery").toContain("Could not check workspaces");
+    expect(audience.value).toBe(editing ? "team" : "");
+    const retry = button("Retry workspaces");
+    await act(() => { retry.click(); retry.click(); });
+    expect(reads).toBe(2);
+    expect(root.textContent).toContain("Checking workspaces");
+    await act(async () => { finish(workspaces); await held; });
+    await vi.waitFor(() => expect([...audience.options].map(o => o.textContent)).toContain("Team workspace"));
+    expect(audience.value).toBe(editing ? "team" : "");
+    expect(instructions.value).toBe("Keep this team bot draft");
+    await act(() => retry.click());
+    expect(reads).toBe(2);
+
+    await act(() => { button("Cancel").click(); retry.click(); });
+    expect(reads).toBe(2);
+    expect(request.mock.calls.map(([, method, path]) => [method, path]).sort()).toEqual([
+      ["GET", "/orgs/roster-org/bots"], ["GET", rosterPath], ["GET", rosterPath],
+    ].sort());
+  } finally {
+    finish(workspaces);
     await act(() => render(null, root));
     root.remove(); setAccount(""); request.mockReset();
   }
@@ -161,6 +279,37 @@ it("cancels a team bot edit before a stale Save can change the shared bot", asyn
   }
 });
 
+it.each(["", "Prepare a summary for our next meeting."])("saves only the latest valid team bot instructions (%j)", async instructions => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const original = bot({ instructions: "Review our team standup notes." });
+  const onSaved = vi.fn(async () => {});
+  request.mockReset().mockResolvedValue({ bot: original });
+  try {
+    setAccount("exact-bot-save-fixture");
+    await act(() => render(h(BotSheet, { org: "o", bot: original, workspaces: [], onClose: vi.fn(), onSaved }), root));
+    const field = root.querySelector("textarea");
+    const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save bot");
+    if (!field || !save) throw new Error("Missing bot form controls");
+    await act(() => {
+      field.value = instructions;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      save.click(); save.click();
+    });
+    const saves = request.mock.calls.map(([account, method, path, body]) => [account, method, path, body.instructions]);
+    expect(saves, "Team bot Save must use the final field before repaint").toEqual(instructions
+      ? [["exact-bot-save-fixture", "PATCH", "/orgs/o/bots/bot_1", instructions]] : []);
+    if (instructions) {
+      await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    } else {
+      expect(root.textContent).toContain("Write what the bot should do.");
+      expect(onSaved).not.toHaveBeenCalled();
+    }
+  } finally {
+    await act(() => render(null, root));
+    root.remove(); setAccount(""); request.mockReset();
+  }
+});
+
 it("adds a team bot once per deliberate action even before the button repaints", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   let finish = (_value: { conversationId: string } | undefined) => {};
@@ -185,7 +334,7 @@ it("adds a team bot once per deliberate action even before the button repaints",
   }
 });
 
-it.each([true, false])("keeps unsaved bot instructions on incidental close (Escape: %s)", async escape => {
+it.each([true, false])("keeps unsaved bot instructions on incidental close (Escape: %s)", async viaEscape => {
   const root = document.body.appendChild(document.createElement("div"));
   const close = vi.fn();
   const onSaved = vi.fn(async () => {});
@@ -203,7 +352,7 @@ it.each([true, false])("keeps unsaved bot instructions on incidental close (Esca
     await act(() => {
       field.value = text;
       field.dispatchEvent(new Event("input", { bubbles: true }));
-      if (escape) field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      if (viaEscape) field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       else x.click();
     });
     expect(close).not.toHaveBeenCalled();
@@ -220,6 +369,41 @@ it.each([true, false])("keeps unsaved bot instructions on incidental close (Esca
     expect(close).toHaveBeenCalledTimes(2);
     expect(request).not.toHaveBeenCalled();
     expect(onSaved).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("keeps a bot card's Add quiet: no primary button on the card", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(() => render(h(BotCard, { bot: bot(), scope: "Platform", onAdd: async () => undefined, onEdit: () => {}, onDelete: () => {} }), root));
+    expect(root.querySelector('button[aria-label="Add Standup bot to my agent"]')).toBeTruthy();
+    expect(root.querySelectorAll("button.primary").length).toBe(0);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("keeps model, schedule and allowed actions under More options, open by itself when the bot uses one", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const more = () => [...document.querySelectorAll<HTMLButtonElement>(".mini-disc-head")].find(b => b.textContent?.includes("More options"));
+  const label = (text: string) => [...document.querySelectorAll("label")].some(l => l.textContent?.includes(text));
+  try {
+    await act(() => render(h(BotSheet, { org: "o", bot: null, workspaces: [], onClose: vi.fn(), onSaved: async () => {} }), root));
+    expect(more()?.getAttribute("aria-expanded")).toBe("false");
+    // Nothing is removed: the fields stay mounted in the closed fold, and one press shows them.
+    expect(label("Recommended model (optional)")).toBe(true);
+    expect(label("Allowed actions (optional, one per line)")).toBe(true);
+    await act(() => { more()?.click(); });
+    expect(more()?.getAttribute("aria-expanded")).toBe("true");
+    await act(() => render(null, root));
+    forgetFolds(); // the press above is remembered; start from no choice so only the saved model opens it
+
+    await act(() => render(h(BotSheet, { org: "o", bot: bot({ recommendedModel: "claude-sonnet-5-5" }), workspaces: [], onClose: vi.fn(), onSaved: async () => {} }), root));
+    expect(more()?.getAttribute("aria-expanded")).toBe("true");
   } finally {
     await act(() => render(null, root));
     root.remove();

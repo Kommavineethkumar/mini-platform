@@ -11,6 +11,12 @@ import type { Controller, UiState } from "../src/ui/controller";
 import { MemorySheet } from "../src/ui/MemorySheet";
 import { lastAnswerUsed } from "../src/ui/Notebook";
 
+/** The value, or the test fails here saying it was missing. */
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value === null || value === undefined) throw new Error(`Missing: ${what}`);
+  return value;
+}
+
 const T0 = Date.now() - 2 * 86_400_000;
 const item = (o: Partial<MemoryItem>): MemoryItem => ({
   id: "m", type: "preference", text: "", scope: "workspace", author: "agent", source: { kind: "run", at: T0, chatId: "c1" },
@@ -78,7 +84,7 @@ describe("the Notebook tab", () => {
   it("opens first with the lab on, with who said each line and where", async () => {
     await show(make({ labsNotebook: true }).ui);
     expect(tab("Notebook")?.getAttribute("aria-selected")).toBe("true");
-    const known = section("What the agent knows")!;
+    const known = must(section("What the agent knows"), "known section");
     expect(known.textContent).toContain("I prefer short answers");
     expect(line("I prefer short answers")?.textContent).toContain("Your words");
     expect(line("I prefer short answers")?.textContent).toContain("You wrote this");
@@ -89,10 +95,10 @@ describe("the Notebook tab", () => {
   it("holds a line learned from a page under Waiting for you, with Keep and Forget", async () => {
     const { c, ui } = make({ labsNotebook: true });
     await show(ui);
-    const waiting = section("Waiting for you")!;
+    const waiting = must(section("Waiting for you"), "waiting section");
     expect(waiting.textContent).toContain("Invoices are approved by the vendor portal");
     expect(waiting.textContent).toContain("vendor.example");
-    expect(section("What the agent knows")!.textContent).not.toContain("vendor portal");
+    expect(must(section("What the agent knows"), "known section").textContent).not.toContain("vendor portal");
     await click(button("Keep", waiting));
     expect(c.keepHeldMemory).toHaveBeenCalledWith("m_web");
     await click(button("Forget: Invoices are approved by the vendor portal", waiting));
@@ -104,7 +110,7 @@ describe("the Notebook tab", () => {
     await show(ui);
     await click(button("Strike out: The staging server is called Orion"));
     expect(c.strikeMemory).toHaveBeenCalledWith("m_inf", true);
-    const struck = section("Struck out")!;
+    const struck = must(section("Struck out"), "struck section");
     expect(struck.querySelector("s")?.textContent).toBe("I used to like long answers");
     await click(button("Restore", struck));
     expect(c.strikeMemory).toHaveBeenCalledWith("m_old", false);
@@ -114,12 +120,12 @@ describe("the Notebook tab", () => {
     const { c, ui } = make({ labsNotebook: true });
     await show(ui);
     await click(button("Edit: I prefer short answers"));
-    const input = root.querySelector<HTMLInputElement>(".nb-line input")!;
+    const input = must(root.querySelector<HTMLInputElement>(".nb-line input"), "line input");
     await act(() => {
       input.value = "I prefer very short answers";
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await click(button("Save", line("short answers")!));
+    await click(button("Save"));
     expect(c.editMemory).toHaveBeenCalledWith("m_you", "I prefer very short answers");
   });
 
@@ -147,9 +153,9 @@ describe("the Notebook tab", () => {
     const { c, ui } = make({ labsNotebook: true });
     await show(ui);
     await click(button("Edit: I prefer short answers"));
-    const input = root.querySelector<HTMLInputElement>(".nb-line input")!;
+    const input = must(root.querySelector<HTMLInputElement>(".nb-line input"), "line input");
     await act(async () => {
-      const save = button("Save", root)!;
+      const save = must(button("Save", root), "Save");
       input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
       input.value = "簡";
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -170,9 +176,9 @@ describe("the Notebook tab", () => {
   it("keeps Notebook wording on repeated Edit and saves the latest input before repaint", async () => {
     const { c, ui } = make({ labsNotebook: true });
     await show(ui);
-    const edit = button("Edit: I prefer short answers")!;
+    const edit = must(button("Edit: I prefer short answers"), "Edit button");
     await click(edit);
-    const input = root.querySelector<HTMLInputElement>(".nb-line input")!;
+    const input = must(root.querySelector<HTMLInputElement>(".nb-line input"), "line input");
     await act(async () => {
       input.value = "I prefer short examples";
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -182,14 +188,52 @@ describe("the Notebook tab", () => {
     await act(async () => {
       input.value = "I prefer two short examples";
       input.dispatchEvent(new Event("input", { bubbles: true }));
-      button("Save", root)!.click();
+      must(button("Save", root), "Save").click();
     });
     expect(c.editMemory).toHaveBeenCalledExactlyOnceWith("m_you", "I prefer two short examples");
   });
 
+  it.each(["changed wording", "composition", "pending save"] as const)(
+    "protects only the current Notebook line during %s, including before repaint",
+    async (when) => {
+      const { c, ui } = make({ labsNotebook: true });
+      let settle!: (value: boolean) => void;
+      c.editMemory.mockImplementationOnce(() => new Promise(resolve => { settle = resolve; }));
+      await show(ui);
+      await click(button("Edit: I prefer short answers"));
+      const current = root.querySelector<HTMLInputElement>('input[aria-label="Notebook wording"]')!;
+      const strike = button("Strike out: I prefer short answers")!;
+      const forget = button("Forget: I prefer short answers")!;
+      await act(() => {
+        if (when === "composition") {
+          current.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+        } else if (when === "changed wording") {
+          current.value = "Use two short examples";
+          current.dispatchEvent(new Event("input", { bubbles: true }));
+        } else {
+          // Even an unchanged open edit has a pending save until the callback settles.
+          button("Save", root)!.click();
+        }
+        strike.click();
+        forget.click();
+      });
+      expect(c.strikeMemory).not.toHaveBeenCalled();
+      expect(c.forgetMemory).not.toHaveBeenCalled();
+      expect(strike.disabled).toBe(true);
+      expect(forget.disabled).toBe(true);
+      expect(current.value).toBe(when === "changed wording" ? "Use two short examples" : "I prefer short answers");
+      await click(button("Strike out: The staging server is called Orion"));
+      expect(c.strikeMemory).toHaveBeenCalledExactlyOnceWith("m_inf", true);
+      if (when === "pending save") await act(async () => { settle(false); });
+      await click(button("Cancel", root));
+      await click(button("Forget: I prefer short answers"));
+      expect(c.forgetMemory).toHaveBeenCalledExactlyOnceWith("m_you");
+    },
+  );
+
   it("lights up the lines the last answer used", async () => {
     await show(make({ labsNotebook: true }, ["m_inf"]).ui);
-    const toggle = button("Show what the last answer used")!;
+    const toggle = must(button("Show what the last answer used"), "used toggle");
     expect(toggle.disabled).toBe(false);
     expect(root.querySelector(".nb-line.used")).toBeNull();
     await click(toggle);
@@ -201,7 +245,7 @@ describe("the Notebook tab", () => {
   describe("latest Notebook evidence", () => {
     const older = { memory: { used: 1, saved: 0, proposed: 0, ids: ["m_inf"] } };
     const status = () => root.querySelector(".nb-count")?.textContent;
-    const toggle = () => button("Show what the last answer used")!;
+    const toggle = () => must(button("Show what the last answer used"), "used toggle");
     const noActions = ({ mini: _mini, ...actions }: ReturnType<typeof make>["c"]) => {
       for (const action of Object.values(actions)) expect(action).not.toHaveBeenCalled();
     };

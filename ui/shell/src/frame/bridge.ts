@@ -1,7 +1,7 @@
 // Runtime side of the app bridge (CONTRACT § 5): a registry of live app iframes and one global `message` listener.
 // Validation lives in state/bridgeMsg.ts (pure, tested); this file only routes validated messages.
 import type { Context, MiniEvent } from "@mini/types";
-import { parseAppMessage, type AppMessage, type FrameCommandReply, type RawEvent } from "../state/bridgeMsg";
+import { parseAppMessage, rejectedId, type AppMessage, type FrameCommandReply, type RawEvent } from "../state/bridgeMsg";
 import { setRemoteEventInterest, type EventTopics, type EventTopicsSource } from "../state/events";
 import { setLiveFrames } from "../state/liveFrames";
 
@@ -133,9 +133,31 @@ function onMessage(ev: MessageEvent) {
   handle(ctx, { data: ev.data, source: ev.source, origin: ev.origin });
 }
 
+const REFUSED = "The shell could not use this request.";
+/**
+ * Requests whose app promise waits for a reply, each with its own answer in the refused form: a request the shell
+ * could not parse still gets one, or the app's promise hangs until its timer (10 minutes for intent.send).
+ * developerMode.ask is not here: it parses whenever its id does.
+ */
+const REFUSALS = new Map<string, (re: string) => Parameters<typeof post>[1]>([
+  ["intent.send", (re) => ({ type: "intent.result", re, ok: false, handler: null, error: { code: "invalid_input", message: REFUSED } })],
+  ["contextMenu", (re) => ({ type: "commandResult", re, error: { code: "invalid_input", message: REFUSED } })],
+  ["ui/engineAction", (re) => ({ type: "ui/engineAction.result", re, ok: false, error: REFUSED })],
+  ["room.ask", (re) => ({ type: "room.ask.result", re, ok: false, reason: "refused" })],
+]);
+
+function refuseRequest(ctx: FrameCtx, ev: RawEvent) {
+  if (ev.source !== ctx.win || (ev.origin !== "null" && ev.origin !== ctx.hostOrigin)) return;
+  const d = ev.data as { mini?: unknown; type?: unknown } | null;
+  if (!d || typeof d !== "object" || d.mini !== 1 || typeof d.type !== "string") return;
+  const refusal = REFUSALS.get(d.type);
+  const id = rejectedId(d);
+  if (refusal && id) post(ctx, refusal(id));
+}
+
 function handle(ctx: FrameCtx, ev: RawEvent) {
   const msg = parseAppMessage(ev, ctx.win, ctx.hostOrigin);
-  if (!msg) return;
+  if (!msg) { refuseRequest(ctx, ev); return; }
   if (msg.type === "commandResult") {
     const p = pending.get(msg.re);
     if (p && p.ctx === ctx) {

@@ -10,6 +10,8 @@ import { emptyTabs, tabsReducer, type TabAction } from "./core/tabs";
 import type { TabsState } from "./core/types";
 import { createPlaceSpots, RESTORE_PENDING_MS } from "./placeSpot";
 
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 const SPOT: Spot = { x: 0, y: 1200, sel: "Partial failures are listed per item.", at: 1 };
 
 function setup(spot: Spot | null = SPOT) {
@@ -71,7 +73,7 @@ describe("bringing the page back", () => {
     const run = vi.fn().mockResolvedValueOnce({ moved: true }).mockResolvedValueOnce({ moved: false });
     expect(await t.spots.restore("a", SPOT, run, [0, 100, 200])).toBe(false);
     expect(run).toHaveBeenCalledTimes(2);
-    expect(run.mock.calls[0]![0]).toContain("FB=false");
+    expect(must(run.mock.calls[0])[0]).toContain("FB=false");
     expect(t.get().home!.moved).toBeUndefined();
     expect(t.toasts).toEqual([]);
   });

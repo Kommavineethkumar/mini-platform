@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { checkEntryKin } from "@mini/types";
-import { buildEntries, CommandError, diffEntries, planAction, planCommand, tabActions, tabToEntry, wakeEntries, MAX_ENTRIES } from "./sidebar";
+import { buildEntries, CommandError, diffEntries, fitActions, planAction, planCommand, tabActions, tabToEntry, wakeEntries, CLOSE_GROUP_ACTION, MAX_ACTIONS, MAX_ENTRIES, TIDY_ACTION } from "./sidebar";
+import { MAX_GROUP_NAME } from "./groupName";
+import { markdownLink } from "./tabsMarkdown";
+import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW } from "./tabLinks";
 import { emptyTabs, restoreTabs, tabsReducer as r } from "./tabs";
 import type { TabAction } from "./tabs";
 import type { TabsState } from "./types";
@@ -192,6 +195,18 @@ describe("sidebar commands", () => {
     expect(() => planCommand(base(), "sidebar.move", { id: "p", groupId: "g1" }, env)).toThrowError(expect.objectContaining({ code: "conflict" }));
   });
 
+  it("Add to new group names the group after the tab site", () => {
+    expect(planCommand(base(), "sidebar.action", { id: "a", action: "group:new" }, env).actions[0]).toMatchObject({ type: "createGroup", name: "A", tabId: "a" });
+  });
+  it("Add to new group avoids an existing name", () => {
+    const s = apply(base(), { type: "createGroup", id: "g1", name: "A", tabId: "a" }, { type: "open", id: "c", url: "https://a.example/more", now: 4 });
+    expect(planCommand(s, "sidebar.action", { id: "c", action: "group:new" }, env).actions[0]).toMatchObject({ type: "createGroup", name: "A 2", tabId: "c" });
+  });
+  it("Add to new group on an agent tab falls back to Group N", () => {
+    const s = apply(base(), { type: "open", id: "ag", url: "https://agent.example/", agent: true, now: 4, activate: false } as TabAction);
+    expect(planCommand(s, "sidebar.action", { id: "ag", action: "group:new" }, env).actions[0]).toMatchObject({ type: "createGroup", name: "Group 1", tabId: "ag" });
+  });
+
   describe("move (groups and order)", () => {
     const run = (s: TabsState, args: unknown) => apply(s, ...planCommand(s, "sidebar.move", args, env).actions);
     it("into an existing group", () => {
@@ -202,8 +217,32 @@ describe("sidebar commands", () => {
     });
     it("into a group that does not exist yet makes the group (Stacks drops a tab on a new pile)", () => {
       const s = run(base(), { id: "b", groupId: "pile_9" });
-      expect(s.groups).toEqual([expect.objectContaining({ id: "pile_9", name: "Group", collapsed: false })]);
+      expect(s.groups).toEqual([expect.objectContaining({ id: "pile_9", name: "B", collapsed: false })]);
       expect(s.tabs.find((t) => t.id === "b")!.group).toBe("pile_9");
+    });
+    it("moving into a missing group names it from the tab", () => {
+      expect(planCommand(base(), "sidebar.move", { id: "b", groupId: "pile_9" }, env).actions[0]).toMatchObject({ type: "moveTo", groupId: "pile_9", name: "B" });
+    });
+    it("moving into an existing group adds no name", () => {
+      const s = apply(base(), { type: "createGroup", id: "g1", name: "Research", tabId: "a" });
+      expect(planCommand(s, "sidebar.move", { id: "b", groupId: "g1" }, env).actions[0]).not.toHaveProperty("name");
+    });
+    it("the same moveTo action replayed on two bases gives the same group name", () => {
+      const [action] = planCommand(base(), "sidebar.move", { id: "b", groupId: "pile_9" }, env).actions;
+      if (!action) throw new Error("expected a planned action");
+      const other = apply(base(), { type: "createGroup", id: "g1", name: "B", tabId: "a" });
+      expect(apply(base(), action).groups.map((g) => g.name)).toEqual(["B"]);
+      expect(apply(other, action).groups.map((g) => g.name)).toEqual(["B", "B"]);
+    });
+    it("a moveTo into a missing group with a blank name makes a group called Group", () => {
+      const s = apply(base(), { type: "moveTo", id: "b", groupId: "pile_9", name: "   " });
+      expect(s.groups.map((g) => g.name)).toEqual(["Group"]);
+    });
+    it("a moveTo into a missing group cuts an over-long name to the limit, with no trailing space", () => {
+      const long = apply(base(), { type: "moveTo", id: "b", groupId: "pile_9", name: "x".repeat(100) });
+      expect(long.groups.map((g) => g.name)).toEqual(["x".repeat(MAX_GROUP_NAME)]);
+      const spaced = apply(base(), { type: "moveTo", id: "b", groupId: "pile_9", name: `${"x".repeat(MAX_GROUP_NAME - 1)} tail` });
+      expect(spaced.groups.map((g) => g.name)).toEqual(["x".repeat(MAX_GROUP_NAME - 1)]);
     });
     it("groupId null takes the tab out; a pinned tab joining a group is unpinned", () => {
       let s = apply(base(), { type: "createGroup", id: "g1", name: "R", tabId: "a" });
@@ -376,5 +415,432 @@ describe("kin: a tab copy Passing paper opened is `forked` from the tab it copie
     expect(open(emptyTabs(), "c", { forkedFrom: "c" }).tabs[0]).not.toHaveProperty("forkedFrom");
     const s = open(open(emptyTabs(), "q", { private: true }), "b", { forkedFrom: "q" });
     expect(buildEntries(s, { now: 1 }).find((x) => x.id === "b")?.from).toBeUndefined();
+  });
+});
+
+describe("Copy as Markdown link", () => {
+  const tab = (s: TabsState, id: string) => {
+    const found = s.tabs.find((t) => t.id === id);
+    if (!found) throw new Error(`No tab ${id} in the test state`);
+    return found;
+  };
+  const ids = (s: TabsState, id: string) => tabActions(tab(s, id), s).map((a) => a.id);
+  const menu = () => open(open(open(emptyTabs(), "a"), "p", { private: true }), "i", { url: "mini://settings" });
+
+  it("is offered straight after Copy link for a web tab", () => {
+    const s = menu();
+    const all = tabActions(tab(s, "a"), s);
+    const at = all.findIndex((a) => a.id === "copyLink");
+    expect(all[at + 1]).toEqual({ id: "copyMarkdownLink", label: "Copy as Markdown link" });
+  });
+
+  it("is not offered on a private tab or an internal page", () => {
+    const s = menu();
+    expect(ids(s, "p")).not.toContain("copyMarkdownLink");
+    expect(ids(s, "i")).not.toContain("copyMarkdownLink");
+  });
+
+  it("is not offered for a web address the action would refuse for being too long, but is at the limit", () => {
+    const base = "https://l.example/";
+    const s = open(open(menu(), "l", { url: base + "x".repeat(2000 - base.length + 1) }), "k", { url: base + "x".repeat(2000 - base.length) });
+    expect(ids(s, "l")).toContain("copyLink");
+    expect(ids(s, "l")).not.toContain("copyMarkdownLink");
+    expect(ids(s, "k")).toContain("copyMarkdownLink");
+    expect(planCommand(s, "sidebar.action", { id: "k", action: "copyMarkdownLink" }, env).effects).toHaveLength(1);
+  });
+
+  it("plans the copyLink effect with markdown on, and leaves plain Copy link alone", () => {
+    const s = menu();
+    expect(planCommand(s, "sidebar.action", { id: "a", action: "copyMarkdownLink" }, env).effects).toEqual([{ kind: "copyLink", id: "a", markdown: true }]);
+    expect(planCommand(s, "sidebar.action", { id: "a", action: "copyLink" }, env).effects).toEqual([{ kind: "copyLink", id: "a" }]);
+  });
+
+  it("refuses a private tab in plain words and plans no effect", () => {
+    const s = menu();
+    expect(() => planCommand(s, "sidebar.action", { id: "p", action: "copyMarkdownLink" }, env)).toThrowError(
+      expect.objectContaining({ code: "conflict", message: "Private tabs can't be copied as a link." }),
+    );
+  });
+
+  it("refuses a page that is not on the web, or whose address is too long", () => {
+    const s = open(menu(), "l", { url: `https://l.example/${"x".repeat(2000)}` });
+    for (const id of ["i", "l"]) {
+      expect(() => planCommand(s, "sidebar.action", { id, action: "copyMarkdownLink" }, env)).toThrowError(
+        expect.objectContaining({ code: "conflict", message: "This page can't be copied as a Markdown link." }),
+      );
+    }
+  });
+
+  describe("markdownLink", () => {
+    it("escapes every special character of the title", () => {
+      expect(markdownLink("a\\b`c*d_e[f]g<h>i", "https://x.example/")).toBe("[a\\\\b\\`c\\*d\\_e\\[f\\]g\\<h\\>i](https://x.example/)");
+    });
+    it("flattens line breaks and turns invisible characters into plain spaces", () => {
+      expect(markdownLink("one\ntwo\tthree\u200bfour\u202efive", "https://x.example/")).toBe("[one two three four five](https://x.example/)");
+    });
+    it("keeps an address with a space or parentheses as one link", () => {
+      expect(markdownLink("T", "https://x.example/a b(c)")).toBe("[T](https://x.example/a%20b%28c%29)");
+    });
+    it("falls back to the host for an empty or non-string title, and clips a long one", () => {
+      expect(markdownLink("", "https://x.example/p")).toBe("[x.example](https://x.example/p)");
+      expect(markdownLink(42, "https://x.example/p")).toBe("[x.example](https://x.example/p)");
+      const long = markdownLink("y".repeat(300), "https://x.example/");
+      const text = long.slice(1, long.indexOf("]("));
+      expect(text).toHaveLength(200);
+      expect(text.endsWith("…")).toBe(true);
+    });
+    it("gives nothing for a page that is not on the web", () => {
+      for (const u of ["javascript:alert(1)", "about:blank", "", undefined]) expect(markdownLink("T", u)).toBe("");
+    });
+  });
+});
+
+describe("Copy links for a group and for all tabs (tab menu)", () => {
+  const tab = (s: TabsState, id: string) => {
+    const found = s.tabs.find((t) => t.id === id);
+    if (!found) throw new Error(`No tab ${id} in the test state`);
+    return found;
+  };
+  const ids = (s: TabsState, id: string) => tabActions(tab(s, id), s).map((a) => a.id);
+  const entryActions = (s: TabsState, id: string) => {
+    const found = buildEntries(s, { now: 5000 }).find((e) => e.id === id);
+    if (!found) throw new Error(`No entry for ${id} in the test state`);
+    return (found.actions ?? []).map((a) => a.id);
+  };
+  const plan = (s: TabsState, id: string, action: string) => planCommand(s, "sidebar.action", { id, action }, env);
+  /** a, b, c and d on the web; b and c in the group g1. */
+  const trip = () => {
+    let s = open(open(open(open(emptyTabs(), "a"), "b"), "c"), "d");
+    s = r(s, { type: "createGroup", id: "g1", name: "Trip", tabId: "b" });
+    return r(s, { type: "setGroup", id: "c", group: "g1" });
+  };
+
+  it("offers Copy links for this group only for a tab in a group with 2 or more shareable tabs", () => {
+    const s = trip();
+    expect(ids(s, "b")).toContain(COPY_LINKS_GROUP);
+    expect(ids(s, "c")).toContain(COPY_LINKS_GROUP);
+    expect(ids(s, "a")).not.toContain(COPY_LINKS_GROUP);
+    expect(tabActions(tab(s, "b"), s).find((a) => a.id === COPY_LINKS_GROUP)?.label).toBe("Copy links for this group");
+    const alone = r(open(emptyTabs(), "a"), { type: "createGroup", id: "g2", name: "Alone", tabId: "a" });
+    expect(ids(open(alone, "b"), "a")).not.toContain(COPY_LINKS_GROUP);
+    const withPage = r(open(alone, "i", { url: "mini://settings" }), { type: "setGroup", id: "i", group: "g2" });
+    expect(ids(withPage, "a")).not.toContain(COPY_LINKS_GROUP);
+  });
+
+  it("offers Copy all tab links only when 2 or more tabs can be shared, and never on a private or agent tab", () => {
+    expect(ids(open(emptyTabs(), "a"), "a")).not.toContain(COPY_LINKS_WINDOW);
+    const page = open(open(emptyTabs(), "a"), "i", { url: "mini://settings" });
+    expect(ids(page, "a")).not.toContain(COPY_LINKS_WINDOW);
+    let s = open(open(emptyTabs(), "a"), "b");
+    s = open(open(s, "p", { private: true }), "g", { agent: true, activate: false });
+    expect(tabActions(tab(s, "a"), s).find((a) => a.id === COPY_LINKS_WINDOW)?.label).toBe("Copy all tab links");
+    expect(ids(s, "b")).toContain(COPY_LINKS_WINDOW);
+    expect(ids(s, "p")).not.toContain(COPY_LINKS_WINDOW);
+    expect(ids(s, "g")).not.toContain(COPY_LINKS_WINDOW);
+    expect(ids(s, "p")).not.toContain(COPY_LINKS_GROUP);
+    expect(ids(s, "g")).not.toContain(COPY_LINKS_GROUP);
+  });
+
+  it("puts the new rows after Copy as Markdown link and keeps Close tab last", () => {
+    const s = trip();
+    const all = ids(s, "b");
+    const at = all.indexOf("copyMarkdownLink");
+    expect(all.slice(at + 1, at + 3)).toEqual([COPY_LINKS_GROUP, COPY_LINKS_WINDOW]);
+    expect(all[all.length - 1]).toBe("close");
+    expect(all.length).toBeLessThanOrEqual(MAX_ACTIONS);
+  });
+
+  it("fitActions drops the copy-links rows before group moves, engine rows and tidy rows, and keeps Close tab", () => {
+    const filler = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `row${i}`, label: `Row ${i}` }));
+    const tail = [
+      { id: "group:g9", label: "Move to Nine" },
+      { id: TIDY_ACTION, label: "Tidy inactive tabs" },
+      { id: COPY_LINKS_GROUP, label: "Copy links for this group" },
+      { id: COPY_LINKS_WINDOW, label: "Copy all tab links" },
+      { id: "close", label: "Close tab", destructive: true },
+    ];
+    // Two over the limit: the two copy rows are enough to drop.
+    const fit = fitActions([...filler(MAX_ACTIONS - 3), ...tail]).map((a) => a.id);
+    expect(fit).toHaveLength(MAX_ACTIONS);
+    expect(fit).not.toContain(COPY_LINKS_GROUP);
+    expect(fit).not.toContain(COPY_LINKS_WINDOW);
+    expect(fit).toContain("group:g9");
+    expect(fit).toContain(TIDY_ACTION);
+    expect(fit[fit.length - 1]).toBe("close");
+    // Three over: the group move goes next, the tidy row stays.
+    const more = fitActions([...filler(MAX_ACTIONS - 2), ...tail]).map((a) => a.id);
+    expect(more).toHaveLength(MAX_ACTIONS);
+    expect(more).not.toContain(COPY_LINKS_WINDOW);
+    expect(more).not.toContain("group:g9");
+    expect(more).toContain(TIDY_ACTION);
+    expect(more[more.length - 1]).toBe("close");
+  });
+
+  it("refreshes a tab menu when another tab opens, closes or leaves the group (the entry cache)", () => {
+    const one = open(open(emptyTabs(), "a"), "b");
+    let s = r(one, { type: "createGroup", id: "g1", name: "Trip", tabId: "b" });
+    expect(entryActions(s, "b")).not.toContain(COPY_LINKS_GROUP);
+    expect(entryActions(s, "a")).toContain(COPY_LINKS_WINDOW);
+    // Another tab joins the group: the tab that did not change gains the row.
+    s = open(s, "c", { group: "g1" });
+    expect(entryActions(s, "b")).toContain(COPY_LINKS_GROUP);
+    // It leaves again.
+    const before = tab(s, "b");
+    s = r(s, { type: "setGroup", id: "c", group: null });
+    expect(tab(s, "b")).toBe(before);
+    expect(entryActions(s, "b")).not.toContain(COPY_LINKS_GROUP);
+    // It goes to an internal page, and then is closed.
+    s = r(s, { type: "update", id: "c", patch: { url: "mini://settings" } });
+    s = r(s, { type: "close", id: "a" });
+    expect(entryActions(s, "b")).not.toContain(COPY_LINKS_WINDOW);
+    s = open(s, "d");
+    expect(entryActions(s, "b")).toContain(COPY_LINKS_WINDOW);
+    s = r(s, { type: "close", id: "d" });
+    expect(entryActions(s, "b")).not.toContain(COPY_LINKS_WINDOW);
+  });
+
+  it("plans one copyLinks effect with id, the joined text and the count for the group", () => {
+    const s = trip();
+    expect(plan(s, "b", COPY_LINKS_GROUP)).toEqual({ actions: [], effects: [{ kind: "copyLinks", id: "b", text: "https://b.example/page\nhttps://c.example/page", count: 2 }] });
+  });
+
+  it("plans one copyLinks effect for all tabs", () => {
+    const s = trip();
+    expect(plan(s, "a", COPY_LINKS_WINDOW).effects).toEqual([
+      { kind: "copyLinks", id: "a", text: "https://a.example/page\nhttps://b.example/page\nhttps://c.example/page\nhttps://d.example/page", count: 4 },
+    ]);
+  });
+
+  it("refuses from a private tab, an agent tab, a tab with no group, and a group or window with fewer than 2 links, in plain words, with no effect", () => {
+    let s = open(open(trip(), "p", { private: true }), "g", { agent: true, activate: false });
+    for (const action of [COPY_LINKS_GROUP, COPY_LINKS_WINDOW]) {
+      expect(() => plan(s, "p", action)).toThrowError(expect.objectContaining({ code: "conflict", message: "Private tabs can't copy other tabs' links." }));
+      expect(() => plan(s, "g", action)).toThrowError(expect.objectContaining({ code: "conflict", message: "Agent tabs can't copy other tabs' links." }));
+    }
+    expect(() => plan(s, "a", COPY_LINKS_GROUP)).toThrowError(expect.objectContaining({ code: "conflict", message: "This tab isn't in a group." }));
+    s = r(open(emptyTabs(), "a"), { type: "createGroup", id: "g2", name: "Alone", tabId: "a" });
+    expect(() => plan(s, "a", COPY_LINKS_GROUP)).toThrowError(expect.objectContaining({ code: "conflict", message: "There are no other links to copy in this group." }));
+    expect(() => plan(s, "a", COPY_LINKS_WINDOW)).toThrowError(expect.objectContaining({ code: "conflict", message: "There are no other links to copy." }));
+  });
+});
+
+describe("Reopen closed tabs (tab menu)", () => {
+  const tab = (s: TabsState, id: string) => {
+    const found = s.tabs.find((t) => t.id === id);
+    if (!found) throw new Error(`No tab ${id} in the test state`);
+    return found;
+  };
+  const ids = (s: TabsState, id: string, closedCount?: number) => tabActions(tab(s, id), s, undefined, false, undefined, closedCount).map((a) => a.id);
+  const menu = () => open(open(open(emptyTabs(), "a"), "p", { private: true }), "i", { url: "mini://settings" });
+
+  it("is not offered with 0 or 1 closed tabs, and not without a count", () => {
+    const s = menu();
+    expect(ids(s, "a")).not.toContain("reopenClosedAll");
+    expect(ids(s, "a", 0)).not.toContain("reopenClosedAll");
+    expect(ids(s, "a", 1)).not.toContain("reopenClosedAll");
+  });
+
+  it("is offered from two, straight after Put to sleep and before Close tab", () => {
+    const s = menu();
+    const all = tabActions(tab(s, "a"), s, undefined, false, undefined, 2);
+    const at = all.findIndex((a) => a.id === "reopenClosedAll");
+    expect(all[at - 1]).toEqual({ id: "sleep", label: "Put to sleep" });
+    expect(all[at]).toEqual({ id: "reopenClosedAll", label: "Reopen closed tabs" });
+    expect(all[at + 1]?.id).toBe("close");
+  });
+
+  it("is never offered on a private tab", () => {
+    expect(ids(menu(), "p", 20)).not.toContain("reopenClosedAll");
+  });
+
+  it("plans the reopen effect and no tab actions", () => {
+    const plan = planCommand(menu(), "sidebar.action", { id: "a", action: "reopenClosedAll" }, env);
+    expect(plan.effects).toEqual([{ kind: "reopenClosedAll", id: "a" }]);
+    expect(plan.actions).toEqual([]);
+  });
+
+  it("refuses a private tab in plain words and plans no effect", () => {
+    expect(() => planCommand(menu(), "sidebar.action", { id: "p", action: "reopenClosedAll" }, env)).toThrowError(
+      expect.objectContaining({ code: "conflict", message: "Private tabs can't reopen closed tabs." }),
+    );
+  });
+
+  it("shows and hides the row with the count, and reuses the entry while the count's answer is unchanged", () => {
+    const s = menu();
+    const entry = (closedCount: number) => {
+      const found = buildEntries(s, { now: 5000, closedCount }).find((e) => e.id === "a");
+      if (!found) throw new Error("No entry for the test tab.");
+      return found;
+    };
+    const has = (e: ReturnType<typeof entry>) => (e.actions ?? []).some((a) => a.id === "reopenClosedAll");
+    const one = entry(1);
+    const two = entry(2);
+    const twoAgain = entry(2);
+    const back = entry(1);
+    expect(has(one)).toBe(false);
+    expect(has(two)).toBe(true);
+    expect(twoAgain).toBe(two);
+    expect(has(back)).toBe(false);
+  });
+
+  it("keeps the menu within MAX_ACTIONS with many groups, and Close tab stays last", () => {
+    let s = menu();
+    for (let i = 0; i < 40; i++) {
+      s = open(s, `t${i}`);
+      s = r(s, { type: "createGroup", id: `g${i}`, name: `Group ${i}`, tabId: `t${i}` });
+    }
+    const all = tabActions(tab(s, "a"), s, undefined, false, undefined, 5);
+    expect(all.length).toBeLessThanOrEqual(MAX_ACTIONS);
+    expect(all.map((a) => a.id)).toContain("reopenClosedAll");
+    expect(all[all.length - 1]?.id).toBe("close");
+  });
+});
+
+describe("Tidy inactive tabs (tab menu)", () => {
+  const tab = (s: TabsState, id: string) => {
+    const found = s.tabs.find((t) => t.id === id);
+    if (!found) throw new Error(`No tab ${id} in the test state`);
+    return found;
+  };
+  const menu = () => open(open(open(emptyTabs(), "a"), "p", { private: true }), "g", { agent: true });
+  const acts = (s: TabsState, id: string, tidyReady?: boolean) => tabActions(tab(s, id), s, undefined, false, undefined, 0, undefined, tidyReady);
+
+  it("offers Tidy inactive tabs only when tidyReady is true", () => {
+    const s = menu();
+    expect(acts(s, "a").map((a) => a.id)).not.toContain(TIDY_ACTION);
+    expect(acts(s, "a", false).map((a) => a.id)).not.toContain(TIDY_ACTION);
+    const all = acts(s, "a", true);
+    const at = all.findIndex((a) => a.id === TIDY_ACTION);
+    expect(all[at]).toEqual({ id: "tidyInactive", label: "Tidy inactive tabs" });
+    expect(all[at + 1]?.id).toBe("close");
+  });
+
+  it("has no Tidy inactive tabs row on a private or an agent tab even when tidyReady", () => {
+    const s = menu();
+    expect(acts(s, "p", true).map((a) => a.id)).not.toContain(TIDY_ACTION);
+    expect(acts(s, "g", true).map((a) => a.id)).not.toContain(TIDY_ACTION);
+  });
+
+  it("fitActions drops the tidy row first, never the Close row", () => {
+    const rows = [
+      ...Array.from({ length: MAX_ACTIONS - 1 }, (_, i) => ({ id: `row${i}`, label: `Row ${i}` })), // one over the limit with tidy and Close
+      { id: TIDY_ACTION, label: "Tidy inactive tabs" },
+      { id: "close", label: "Close tab", destructive: true },
+    ];
+    const fit = fitActions(rows);
+    expect(fit).toHaveLength(MAX_ACTIONS);
+    expect(fit.map((a) => a.id)).not.toContain(TIDY_ACTION);
+    expect(fit[fit.length - 1]?.id).toBe("close");
+  });
+
+  it("refreshes a tab menu when tidyReady flips (the entry cache)", () => {
+    const s = menu();
+    const entry = (tidyReady: boolean) => {
+      const found = buildEntries(s, { now: 5000, tidyReady }).find((e) => e.id === "a");
+      if (!found) throw new Error("No entry for the test tab.");
+      return found;
+    };
+    const has = (e: ReturnType<typeof entry>) => (e.actions ?? []).some((a) => a.id === TIDY_ACTION);
+    const off = entry(false);
+    const on = entry(true);
+    const onAgain = entry(true);
+    const back = entry(false);
+    expect(has(off)).toBe(false);
+    expect(has(on)).toBe(true);
+    expect(onAgain).toBe(on);
+    expect(has(back)).toBe(false);
+  });
+
+  it("plans one tidyInactive effect and no tab actions", () => {
+    const plan = planCommand(menu(), "sidebar.action", { id: "a", action: "tidyInactive" }, env);
+    expect(plan.effects).toEqual([{ kind: "tidyInactive", id: "a" }]);
+    expect(plan.actions).toEqual([]);
+  });
+
+  it("refuses a private tab and an agent tab in plain words", () => {
+    expect(() => planCommand(menu(), "sidebar.action", { id: "p", action: "tidyInactive" }, env)).toThrowError(
+      expect.objectContaining({ code: "conflict", message: "Private tabs can't tidy other tabs." }),
+    );
+    expect(() => planCommand(menu(), "sidebar.action", { id: "g", action: "tidyInactive" }, env)).toThrowError(
+      expect.objectContaining({ code: "conflict", message: "Agent tabs can't tidy other tabs." }),
+    );
+  });
+});
+
+describe("Close group (tab menu)", () => {
+  /** a, b and c on the web, b and c in the group g1 ("Trip"); the shell says g1 can be closed whole. */
+  const trip = () => {
+    const s = open(open(open(emptyTabs(), "a"), "b"), "c");
+    return r(r(s, { type: "createGroup", id: "g1", name: "Trip", tabId: "b" }), { type: "setGroup", id: "c", group: "g1" });
+  };
+  const entryOf = (s: TabsState, id: string, closeGroups?: ReadonlySet<string>) => {
+    const found = buildEntries(s, { now: 5000, closeGroups }).find((e) => e.id === id);
+    if (!found) throw new Error(`No entry for ${id} in the test state`);
+    return found;
+  };
+  const rows = (s: TabsState, id: string, closeGroups?: ReadonlySet<string>) => entryOf(s, id, closeGroups).actions ?? [];
+  const ids = (s: TabsState, id: string, closeGroups?: ReadonlySet<string>) => rows(s, id, closeGroups).map((a) => a.id);
+  const plan = (s: TabsState, id: string, action: string) => planCommand(s, "sidebar.action", { id, action }, env);
+  const can = new Set(["g1"]);
+
+  it("puts a destructive Close group row just above Close tab, for a tab in a group the shell says can be closed", () => {
+    const s = trip();
+    const list = rows(s, "b", can);
+    expect(list.at(-2)).toEqual({ id: CLOSE_GROUP_ACTION, label: "Close group", destructive: true });
+    expect(list.at(-1)?.id).toBe("close");
+    expect(ids(s, "c", can)).toContain(CLOSE_GROUP_ACTION);
+  });
+
+  it("has no row without the shell's say-so, for an ungrouped tab, or for a group that is not in the set", () => {
+    const s = trip();
+    expect(ids(s, "b")).not.toContain(CLOSE_GROUP_ACTION);
+    expect(ids(s, "b", new Set())).not.toContain(CLOSE_GROUP_ACTION);
+    expect(ids(s, "b", new Set(["g2"]))).not.toContain(CLOSE_GROUP_ACTION);
+    expect(ids(s, "a", can)).not.toContain(CLOSE_GROUP_ACTION);
+    const tabB = s.tabs.find((t) => t.id === "b");
+    if (!tabB) throw new Error("Tab b is missing from the test state");
+    expect(tabActions(tabB, s).map((a) => a.id)).not.toContain(CLOSE_GROUP_ACTION);
+  });
+
+  it("has no row for a private tab or an agent tab, even when its group is in the set", () => {
+    const s = trip();
+    const odd = { ...s, tabs: s.tabs.map((t) => (t.id === "b" ? { ...t, private: true } : t.id === "c" ? { ...t, agent: true } : t)) };
+    expect(ids(odd, "b", can)).not.toContain(CLOSE_GROUP_ACTION);
+    expect(ids(odd, "c", can)).not.toContain(CLOSE_GROUP_ACTION);
+  });
+
+  it("refreshes a sibling's menu when the shell's set changes, and keeps the entry when nothing changed (the entry cache)", () => {
+    const s = trip();
+    const first = entryOf(s, "b", can);
+    expect(first.actions?.map((a) => a.id)).toContain(CLOSE_GROUP_ACTION);
+    // Nothing changed: the same entry comes back.
+    expect(buildEntries(s, { now: 5000, closeGroups: new Set(["g1"]) }).find((e) => e.id === "b")).toBe(first);
+    // The other tab closed, so the group is no longer worth closing whole: the tab that did not change loses the row.
+    const left = r(s, { type: "close", id: "c" });
+    expect(left.tabs.find((t) => t.id === "b")).toBe(s.tabs.find((t) => t.id === "b"));
+    const after = entryOf(left, "b", new Set());
+    expect(after).not.toBe(first);
+    expect(after.actions?.map((a) => a.id)).not.toContain(CLOSE_GROUP_ACTION);
+    // Another tab joins: the row comes back.
+    const joined = open(left, "d", { group: "g1" });
+    expect(buildEntries(joined, { now: 5000, closeGroups: can }).find((e) => e.id === "b")?.actions?.map((a) => a.id)).toContain(CLOSE_GROUP_ACTION);
+  });
+
+  it("plans one closeGroup effect with the tab's group and no tab actions", () => {
+    expect(plan(trip(), "b", CLOSE_GROUP_ACTION)).toEqual({ actions: [], effects: [{ kind: "closeGroup", id: "b", groupId: "g1" }] });
+  });
+
+  it("refuses a private tab, an agent tab and a tab with no group in plain words", () => {
+    const s = trip();
+    const odd = { ...s, tabs: s.tabs.map((t) => (t.id === "b" ? { ...t, private: true } : t.id === "c" ? { ...t, agent: true } : t)) };
+    expect(() => plan(odd, "b", CLOSE_GROUP_ACTION)).toThrowError(
+      expect.objectContaining({ code: "conflict", message: "Private tabs can't be closed as a group." }),
+    );
+    expect(() => plan(odd, "c", CLOSE_GROUP_ACTION)).toThrowError(
+      expect.objectContaining({ code: "conflict", message: "Agent tabs can't be closed as a group." }),
+    );
+    expect(() => plan(s, "a", CLOSE_GROUP_ACTION)).toThrowError(
+      expect.objectContaining({ code: "conflict", message: "This tab isn't in a group." }),
+    );
   });
 });

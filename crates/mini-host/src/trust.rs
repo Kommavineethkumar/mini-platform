@@ -2312,6 +2312,28 @@ mod tests {
         // rule line does, so the shell's "Open the Trust ledger" after an Always finds it (round 259).
         let (_d, h) = host();
         let st = &h.state;
+        // Installed: an Always for an app that is gone writes no grant (dispatch::is_installed).
+        let manifest = mini_contract::Manifest {
+            schema: "mini.app/v1".into(),
+            id: "dev.test.notes".into(),
+            name: "Notes".into(),
+            version: "1.0.0".into(),
+            ..Default::default()
+        };
+        st.store
+            .app_upsert(&mini_contract::InstalledApp {
+                id: "dev.test.notes".into(),
+                version: "1.0.0".into(),
+                manifest,
+                scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
+                enabled: true,
+                required: false,
+                source: "file".into(),
+                sha256: "0".repeat(64),
+                installed_at: mini_contract::now_ms(),
+                dir: std::env::temp_dir().join("mini-trust-test-not-used"),
+            })
+            .unwrap();
         let app = Actor::App { app_id: "dev.test.notes".into() };
         let mut r = dispatch::new_request(
             RequestKind::Capability,

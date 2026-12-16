@@ -77,6 +77,8 @@ export function People() {
   const people = useMemo(() => dir.data ?? [], [dir.data]);
   const chart = useMemo(() => buildChart(people), [people]);
   const visible = (res.data ?? []).filter((m) => m.status !== "removed");
+  // No matches from an earlier read do not settle a pending or failed check.
+  const visibleList = !visible.length && (res.loading || res.error) ? { ...res, data: undefined } : res;
   const hasChart = !guest && dir.data !== null;
   const listCount = (view === "list" || !hasChart) && res.data && !res.loading && !res.error
     ? plural(visible.length, dq || role ? "matching person shown" : "person shown", dq || role ? "matching people shown" : "people shown")
@@ -88,6 +90,9 @@ export function People() {
   const narrow = width > 0 && width < 600;
   // The network loads only while it is open, and follows task and membership changes one reload at a time.
   const net = useResource(() => fetchNetwork(org), [org], view !== "network" || guest);
+  const netEmpty = (data: NetworkData | null | undefined) => !data || (data.people.length === 0 && data.bots.length === 0);
+  // A cached empty or unsupported response is not a verdict about a pending or failed check.
+  const visibleNet = (net.loading || net.error) && netEmpty(net.data) ? { ...net, data: undefined } : net;
   const netReload = useRef(coalesce(() => net.reload())).current;
   useLive(["tasks", "members"], () => (view === "network" ? netReload() : undefined));
   const [selected, setSelected] = useState<Selection>(null);
@@ -138,7 +143,7 @@ export function People() {
       <PageHead title="People" sub={listCount ? `${s.org.name} · ${listCount}` : s.org.name}
         right={hasChart ? <Segmented<View> label="View" value={view} onChange={setView} items={VIEWS} /> : undefined} />
       {view === "network" && hasChart ? (
-        <Async res={net} rows={6} isEmpty={(d) => !d || (d.people.length === 0 && d.bots.length === 0)}
+        <Async res={visibleNet} rows={6} isEmpty={netEmpty}
           empty={net.data === null
             ? <EmptyState icon="users" title="Network isn't available" sub="This portal doesn't have the network yet. Use the list or the org chart." />
             : <EmptyState icon="users" title="Nobody here yet" sub="People and their bots appear here once they join." />}>
@@ -163,7 +168,7 @@ export function People() {
           )}
         </Async>
       ) : (
-        <Async res={res} isEmpty={() => visible.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No people yet"} sub={q || role ? "Try a different search or role." : "People appear here once they join."} />}>
+        <Async res={visibleList} isEmpty={() => visible.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No people yet"} sub={q || role ? "Try a different search or role." : "People appear here once they join."} />}>
           {() => (
             <Table rows={visible} label="People" onRowClick={hasChart ? (m) => setOpenId(m.userId) : undefined} columns={[
               { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={narrow ? m.title || m.email : m.email} /> },

@@ -20,7 +20,8 @@ export function stageInstant(target: "hidden" | "rail" | "full" | null, commit: 
     return target !== null;
   }
   if (!target) return false;
-  const ticket = sequence = (sequence + 1) >>> 0;
+  sequence = (sequence + 1) >>> 0;
+  const ticket = sequence;
   for (const owner of pages) {
     const restore = owner(ticket, target);
     if (!restore) continue;

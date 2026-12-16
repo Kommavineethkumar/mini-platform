@@ -26,7 +26,7 @@ vi.mock("./host", async (original) => ({
     world.fresh(method, path, body, init);
     const route = /^\/api\/v1\/portal\/([^/]+)(\/orgs\/[^/]+\/notifications\/[^/]+\/assigned-plan-[^/]+)$/.exec(path);
     if (!route || method !== "GET" || body !== undefined || init.cache !== "no-store") throw new Error("Unexpected exact notice request");
-    return world.request(decodeURIComponent(route[1]!), method, route[2]!, body);
+    return world.request(decodeURIComponent(need(route[1], "account")), method, need(route[2], "route"), body);
   } },
 }));
 vi.mock("@mini/sdk", async (original) => ({ ...await original<typeof import("@mini/sdk")>(), mini: {
@@ -168,6 +168,53 @@ it("shows an unconfirmed linked review check and lets the teammate retry once", 
   expect(go).not.toHaveBeenCalled();
 });
 
+it.each([true, false])("uses the exact saved linked review while a later Inbox read is unavailable (%s)", async same => {
+  const review: NonNullable<OrgNotification["externalReview"]> = {
+    id: "exact-link", taskId: "task-mirror", projectId: "project",
+    source: { id: "fixture-source", provider: "simulator", scope: "fixture/team", status: "active" },
+    item: { kind: "pull_request", number: 2, title: "Fixture review", url: "https://example.test/review", state: "open", author: "fixture", updatedAt: 1 },
+    state: "current", lastSyncedAt: 1, lastCheckAt: null, lastError: null, mirrored: ["state"], miniOwned: ["notes"],
+  };
+  const data = { ...row("Saved mirror"), externalReview: review };
+  const saved = { ...review, item: { ...review.item, state: "merged", updatedAt: 11 }, lastSyncedAt: 12 };
+  const latest = { ...saved, state: "no_access" as const, lastCheckAt: 21 };
+  let failInbox!: (error: Error) => void;
+  let reads = 0;
+  world.request.mockImplementation(async (_account, method, path) => {
+    if (method === "POST" && path === "/review-links/exact-link/refresh") {
+      return { link: same ? saved : { ...saved, projectId: "other-project" } };
+    }
+    if (method === "GET" && path === "/orgs/mirror-org/notifications") {
+      if (++reads === 2) return new Promise((_ok, reject) => { failInbox = reject; });
+      return { notifications: [reads === 1 ? data : { ...data, externalReview: latest }] };
+    }
+    throw new Error("Unexpected fixture request");
+  });
+  await mount("mirror-account", "mirror-org");
+  const line = () => need(root.querySelector('[aria-label="Linked review outside Mini"]'), "linked review row");
+  const check = need(line().querySelector("button"), "Check now");
+  await act(async () => { check.click(); check.click(); });
+  await vi.waitFor(() => expect(failInbox).toBeTypeOf("function"));
+  if (same) {
+    expect(line().textContent, "The exact saved mirror is available before the inbox reload").toContain(" · merged · ");
+    expect(line().textContent).toContain("Portal saved this review status");
+    expect(line().textContent).not.toContain("Up to date");
+  } else {
+    expect(line().textContent).toContain(" · open · ");
+    expect(line().textContent).not.toContain("Portal saved this review status");
+  }
+  await act(async () => { failInbox(new Error("Synthetic Inbox read failed")); });
+  await flush();
+  expect(line().textContent).toContain(same ? " · merged · " : " · open · ");
+  await act(async () => { publishLive(new Set(["tasks"])); });
+  await vi.waitFor(() => expect(line().textContent).toContain("Mini lost access to fixture/team"));
+  expect(line().textContent).not.toContain("Portal saved this review status");
+  expect(world.request.mock.calls.filter(([, method]) => method === "POST")).toEqual([
+    ["mirror-account", "POST", "/review-links/exact-link/refresh", {}],
+  ]);
+  expect(reads).toBe(3);
+});
+
 it("opens an unread thread and marks it read once while the reply is pending", async () => {
   const data = row("Queued thread");
   let finish!: () => void;
@@ -187,6 +234,82 @@ it("opens an unread thread and marks it read once while the reply is pending", a
     await act(async () => { finish(); });
   }
   await vi.waitFor(() => expect(root.querySelector('[aria-label="Unread"]')).toBeNull());
+});
+
+const groupedNotices = () => {
+  const newest = { ...row("Newest grouped notice"), id: "new-copy", createdAt: 200 };
+  const earlier = { ...newest, id: "old-copy", title: "Earlier grouped notice", createdAt: 100 };
+  return { newest, earlier };
+};
+const openThread = () => need([...root.querySelectorAll("button")].find(button => button.textContent === "Open thread"), "Open thread");
+
+it("reads back a confirmed inbox mark when a grouped copy fails, then retries only the unread copy", async () => {
+  const { newest, earlier } = groupedNotices();
+  world.request
+    .mockResolvedValueOnce({ notifications: [newest, earlier] })
+    .mockResolvedValueOnce({})
+    .mockRejectedValueOnce(new Error("Copy unavailable"))
+    .mockResolvedValueOnce({ notifications: [{ ...newest, readAt: 300 }, earlier] })
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({ notifications: [{ ...newest, readAt: 300 }, { ...earlier, readAt: 400 }] });
+  await mount("alpha", "one");
+  expect(root.textContent).toContain("Newest grouped notice");
+  expect(root.textContent).not.toContain("Earlier grouped notice");
+
+  await act(async () => { openThread().click(); });
+  await flush();
+  expect(world.request.mock.calls, "A partial grouped mark must read back the confirmed copy").toEqual([
+    ["alpha", "GET", "/orgs/one/notifications", undefined],
+    ["alpha", "POST", "/orgs/one/notifications/new-copy/read", {}],
+    ["alpha", "POST", "/orgs/one/notifications/old-copy/read", {}],
+    ["alpha", "GET", "/orgs/one/notifications", undefined],
+  ]);
+  expect(root.textContent).toContain("Could not confirm that every copy");
+  expect(root.textContent).toContain("Earlier grouped notice");
+  expect(root.querySelector('[aria-label="Unread"]')).not.toBeNull();
+  expect(world.openBoard).toHaveBeenCalledTimes(1);
+
+  await act(async () => { openThread().click(); });
+  await flush();
+  expect(world.request.mock.calls.slice(4)).toEqual([
+    ["alpha", "POST", "/orgs/one/notifications/old-copy/read", {}],
+    ["alpha", "GET", "/orgs/one/notifications", undefined],
+  ]);
+  expect(root.querySelector('[aria-label="Unread"]')).toBeNull();
+  expect(world.openBoard).toHaveBeenCalledTimes(2);
+});
+
+it("does not add a readback when the first grouped mark was not confirmed", async () => {
+  const { newest, earlier } = groupedNotices();
+  world.request.mockResolvedValueOnce({ notifications: [newest, earlier] }).mockRejectedValueOnce(new Error("Unavailable"));
+  await mount("alpha", "one");
+  await act(async () => { openThread().click(); });
+  await flush();
+  expect(root.textContent).toContain("Could not mark this item as read");
+  expect(world.request.mock.calls).toEqual([
+    ["alpha", "GET", "/orgs/one/notifications", undefined],
+    ["alpha", "POST", "/orgs/one/notifications/new-copy/read", {}],
+  ]);
+});
+
+it("does not refresh a retired inbox if its older grouped mark fails after a scope change", async () => {
+  const { newest, earlier } = groupedNotices();
+  let fail!: (e: Error) => void;
+  const held = new Promise<never>((_resolve, reject) => { fail = reject; });
+  world.request.mockResolvedValueOnce({ notifications: [newest, earlier] }).mockResolvedValueOnce({}).mockReturnValueOnce(held)
+    .mockResolvedValueOnce({ notifications: [row("Current inbox notice")] });
+  await mount("alpha", "one");
+  await act(async () => { openThread().click(); });
+  await flush();
+  expect(world.request).toHaveBeenCalledTimes(3);
+  await mount("beta", "two");
+  await act(async () => { fail(new Error("Old copy unavailable")); });
+  expect(world.request.mock.calls.filter(([, method]) => method === "GET")).toEqual([
+    ["alpha", "GET", "/orgs/one/notifications", undefined],
+    ["beta", "GET", "/orgs/two/notifications", undefined],
+  ]);
+  expect(root.textContent).not.toContain("Could not confirm that every copy");
+  expect(root.textContent).toContain("Current inbox notice");
 });
 
 it("opens the exact task and marks it read in the inbox's displayed account", async () => {

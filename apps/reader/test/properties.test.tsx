@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-// The Properties sheet, rendered for real: its rows in order, what an absent or still-loading value shows, and every value as text.
+// The Properties sheet, rendered for real: six rows up top and the rest under More details, what an absent or still-loading
+// value shows, and every value as text.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -10,7 +11,9 @@ const host = document.createElement("div");
 document.body.append(host);
 afterEach(() => render(null, host));
 
-const LABELS = ["File name", "File size", "Title", "Author", "Subject", "Keywords", "Creator", "Producer", "Created", "Modified", "PDF version", "Pages", "Page size (page 3)"];
+const MAIN = ["File name", "Title", "Author", "Pages", "Page size (page 3)", "File size"];
+const MORE = ["Subject", "Keywords", "Created", "Modified", "Creator", "Producer", "PDF version"];
+const LABELS = [...MAIN, ...MORE];
 const NONE: DocProperties = { title: "", author: "", subject: "", keywords: "", creator: "", producer: "", created: null, modified: null, pdfVersion: "" };
 const created = new Date("2024-02-29T10:30:00+05:30");
 const FULL: DocProperties = { title: "On Reading", author: "Ann Lee", subject: "Books", keywords: "pdf", creator: "Writer", producer: "pdfTeX", created, modified: null, pdfVersion: "1.7" };
@@ -19,6 +22,13 @@ const base: PropertiesProps = { name: "book.pdf", size: 1536, pages: 12, page: 3
 const show = async (over: Partial<PropertiesProps> = {}) => { await act(async () => { render(<Properties {...base} {...over} />, host); }); };
 const dl = () => host.querySelector("dl")!;
 const labels = () => [...host.querySelectorAll("dl dt")].map((e) => e.textContent);
+/** The labels of one list: the main block (index 0) or the one under More details (index 1). */
+const listed = (i: number) => [...host.querySelectorAll("dl")[i].querySelectorAll("dt")].map((e) => e.textContent);
+const details = () => {
+  const el = host.querySelector("details");
+  if (!el) throw new Error("The More details fold is missing");
+  return el;
+};
 const value = (label: string) => {
   const dt = [...host.querySelectorAll("dl dt")].find((e) => e.textContent === label);
   return dt?.nextElementSibling?.textContent ?? null;
@@ -41,6 +51,26 @@ describe("Properties sheet", () => {
     expect(value("PDF version")).toBe("1.7");
   });
 
+  it("shows six rows up top and folds the rest under a closed More details", async () => {
+    await show();
+    expect(listed(0)).toEqual(MAIN);
+    expect(listed(1)).toEqual(MORE);
+    expect(details().open).toBe(false);
+    expect(details().querySelector("summary")?.textContent).toBe("More details");
+    await act(async () => { details().querySelector("summary")?.click(); });
+    expect(details().open).toBe(true);
+  });
+
+  it("moves an empty Title or Author under More details, shown as —", async () => {
+    await show({ properties: { ...FULL, title: "" } });
+    expect(listed(0)).toEqual(MAIN.filter((l) => l !== "Title"));
+    expect(listed(1)).toEqual(["Title", ...MORE]);
+    expect(value("Title")).toBe("—");
+    await show({ properties: NONE });
+    expect(listed(0)).toEqual(["File name", "Pages", "Page size (page 3)", "File size"]);
+    expect(listed(1).slice(0, 2)).toEqual(["Title", "Author"]);
+  });
+
   it("shows — for an absent value", async () => {
     await show({ properties: NONE, size: null, pageSize: null });
     for (const l of ["File size", "Title", "Author", "Subject", "Keywords", "Creator", "Producer", "Created", "Modified", "PDF version", "Page size (page 3)"]) expect(value(l), l).toBe("—");
@@ -49,7 +79,8 @@ describe("Properties sheet", () => {
 
   it("shows … and is busy while the properties and page size are read; file name, size and pages show at once", async () => {
     await show({ properties: null, pageSize: null, loaded: false });
-    expect(dl().getAttribute("aria-busy")).toBe("true");
+    expect([...host.querySelectorAll("dl")].map((l) => l.getAttribute("aria-busy"))).toEqual(["true", "true"]);
+    expect(listed(0)).toEqual(MAIN);
     for (const l of ["Title", "Author", "Created", "PDF version", "Page size (page 3)"]) expect(value(l), l).toBe("…");
     expect(value("File name")).toBe("book.pdf");
     expect(value("File size")).toBe(`1.5 KB (${(1536).toLocaleString()} bytes)`);

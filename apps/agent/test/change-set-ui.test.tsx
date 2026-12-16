@@ -90,13 +90,14 @@ describe("ChangeSetCard", () => {
     let completed: ChangeSetActionResult | undefined;
     const c = ctl();
     const bridge = vi.fn(async (id: string, choice: "approved" | "rejected", shown?: ChangeSet) => {
-      return completed = await decideRunChangeSet(w1, id, choice, shown);
+      completed = await decideRunChangeSet(w1, id, choice, shown);
+      return completed;
     });
     Object.assign(c, { decideRunChangeSet: bridge });
     show(prior.run.changeSet, c);
     const button = (label: string) => {
       const found = [...root.querySelectorAll("button")].find(b => b.textContent === label);
-      if (!found) throw Error("Missing " + label);
+      if (!found) throw Error(`Missing ${label}`);
       return found;
     };
     const previousChoice = button(action);
@@ -116,7 +117,7 @@ describe("ChangeSetCard", () => {
     expect(root.textContent).toContain("The change set changed. Review the current files before deciding.");
     show(renewed.run.changeSet, c);
     await act(() => button("Approve and write").click());
-    await vi.waitFor(() => expect(writes).toEqual(["A teammate edited the file.\n" + extra]));
+    await vi.waitFor(() => expect(writes).toEqual([`A teammate edited the file.\n${extra}`]));
     await vi.waitFor(async () => expect((await w1.store.getRun("r1"))?.changeSet?.record?.status).toBe("applied"));
   });
 

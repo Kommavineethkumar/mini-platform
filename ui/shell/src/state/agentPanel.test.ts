@@ -1,30 +1,51 @@
-// The Agent as the sidebar panel (flow SHL-07): what the Agent button does, as a pure choice.
+// The Agent button (flow SHL-07): what it does, as a pure choice.
 import { expect, it } from "vitest";
-import { agentPanelStep, agentShown } from "./agentPanel";
+import { agentPanelStep, agentPanelView, agentShown, sidebarViewOf } from "./agentPanel";
 import type { ShellLayout } from "./layout";
 
+const BROWSER = "dev.mini.browser";
 const AG = { id: "dev.mini.agent", views: [{ id: "main", slots: ["full-page", "pane"] }, { id: "panel", slots: ["pane", "sidebar-panel"] }] };
 const L = (items: ShellLayout["items"], mode: 1 | 2 | 3 = 1) => ({ mode, items }) as ShellLayout;
 const notes = { id: "n1", appId: "dev.mini.notes", viewId: "main", slot: "pane" as const };
+const page = { id: "b1", appId: BROWSER, viewId: "main", slot: "pane" as const };
 
-it("opens the panel view as the sidebar panel when the sidebar has room and the panel is free", () => {
-  expect(agentPanelStep(L([notes]), AG, true)).toEqual({ kind: "side", viewId: "panel" });
+it("opens the panel view as a pane on the right, never as the sidebar panel", () => {
+  expect(agentPanelStep(L([notes]), AG, notes, BROWSER)).toEqual({ kind: "pane", viewId: "panel" });
+  expect(agentPanelStep(L([notes]), AG, null, BROWSER)).toEqual({ kind: "pane", viewId: "panel" });
+  expect(agentPanelStep(L([notes]), { id: AG.id, views: [{ id: "main", slots: ["pane"] }] }, notes, BROWSER)).toEqual({ kind: "pane" });
 });
 
-it("opens a pane without room, with another app in the panel, or for an agent app with no panel view", () => {
-  expect(agentPanelStep(L([notes]), AG, false)).toEqual({ kind: "pane" });
-  expect(agentPanelStep(L([notes, { id: "s1", appId: "dev.mini.terminal", viewId: "main", slot: "sidebar-panel" }]), AG, true)).toEqual({ kind: "pane" });
-  expect(agentPanelStep(L([notes]), { id: AG.id, views: [{ id: "main", slots: ["pane"] }] }, true)).toEqual({ kind: "pane" });
+it("in front of a Browser page, the Browser opens it so the page goes along", () => {
+  expect(agentPanelStep(L([page]), AG, page, BROWSER)).toEqual({ kind: "page", itemId: "b1" });
+  // Another Browser view (a pop-out reader, the sidebar list) does not carry a page.
+  expect(agentPanelStep(L([page]), AG, { ...page, viewId: "history" }, BROWSER)).toEqual({ kind: "pane", viewId: "panel" });
+  expect(agentPanelStep(L([page]), AG, { ...page, slot: "sidebar-panel" }, BROWSER)).toEqual({ kind: "pane", viewId: "panel" });
 });
 
 it("closes the Agent wherever it is: the sidebar panel first, else its pane", () => {
-  expect(agentPanelStep(L([notes, { id: "a1", appId: AG.id, viewId: "panel", slot: "sidebar-panel" }]), AG, true)).toEqual({ kind: "close", id: "a1" });
-  expect(agentPanelStep(L([notes, { id: "a2", appId: AG.id, viewId: "main", slot: "pane" }], 2), AG, true)).toEqual({ kind: "close", id: "a2" });
-  expect(agentPanelStep(L([notes, { id: "a2", appId: AG.id, viewId: "main", slot: "pane" }], 2), AG, false)).toEqual({ kind: "close", id: "a2" });
+  expect(agentPanelStep(L([notes, { id: "a1", appId: AG.id, viewId: "panel", slot: "sidebar-panel" }]), AG, notes, BROWSER)).toEqual({ kind: "close", id: "a1" });
+  expect(agentPanelStep(L([page, { id: "a2", appId: AG.id, viewId: "panel", slot: "pane" }], 2), AG, page, BROWSER)).toEqual({ kind: "close", id: "a2" });
+});
+
+it("names the companion view: the one that fits a pane and the sidebar panel", () => {
+  expect(agentPanelView(AG)).toBe("panel");
+  expect(agentPanelView({ id: AG.id, views: [{ id: "main", slots: ["full-page", "pane"] }] })).toBeUndefined();
 });
 
 it("reads as open in the sidebar panel or in a column, not when parked past the columns", () => {
   expect(agentShown(L([notes, { id: "a1", appId: AG.id, viewId: "panel", slot: "sidebar-panel" }]), AG.id)).toBe(true);
   expect(agentShown(L([{ id: "a2", appId: AG.id, viewId: "main", slot: "pane" }]), AG.id)).toBe(true);
   expect(agentShown(L([notes]), AG.id)).toBe(false);
+});
+
+it("keeps the sidebar on the view the Agent pane sits beside while the Agent has focus", () => {
+  const side = { id: "a1", appId: AG.id, viewId: "panel", slot: "pane" as const };
+  const l = L([page, side], 2);
+  expect(sidebarViewOf(l, side, AG.id)).toBe(page);
+  expect(sidebarViewOf(l, page, AG.id)).toBe(page);
+  // The Agent's own full view, or the Agent alone, is followed as itself.
+  const full = { id: "a2", appId: AG.id, viewId: "main", slot: "pane" as const };
+  expect(sidebarViewOf(L([page, full], 2), full, AG.id)).toBe(full);
+  expect(sidebarViewOf(L([side]), side, AG.id)).toBe(side);
+  expect(sidebarViewOf(l, null, AG.id)).toBe(null);
 });

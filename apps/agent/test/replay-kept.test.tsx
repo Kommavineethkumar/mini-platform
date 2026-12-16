@@ -12,6 +12,7 @@ import { contentHash } from "../src/core/snapshots";
 import type { Conversation, ConvItem, FileSnapshot, KvStore, ModelMessage, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
+import { pickMore } from "./headerMore";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -246,7 +247,7 @@ describe("Replay: What this chat keeps, in the world view", () => {
     const { c, data, calls } = await setup();
     const release = vi.spyOn(c, "replayLetGo");
     await act(() => render(<Chat c={c} />, root));
-    await click(btn("Replay"));
+    await pickMore("Replay");
     await vi.waitFor(() => expect(btn("Show what this chat keeps")).toBeDefined());
     await click(btn("Show what this chat keeps"));
     await vi.waitFor(() => expect(btn("Let go of the copies from turn 2…")).toBeDefined());
@@ -287,7 +288,7 @@ describe("Replay: What this chat keeps, in the world view", () => {
     const release = vi.spyOn(c, "replayLetGo");
     try {
       await act(() => render(<Chat c={c} />, root));
-      await click(btn("Replay"));
+      await pickMore("Replay");
       await vi.waitFor(() => expect(btn("Show what this chat keeps")).toBeDefined());
       await click(btn("Show what this chat keeps"));
       await vi.waitFor(() => expect(btn("Let go of the copies from turn 2…")).toBeDefined());
@@ -323,7 +324,7 @@ describe("Replay: What this chat keeps, in the world view", () => {
     });
     try {
       await act(() => render(<Chat c={c} />, root));
-      await click(btn("Replay"));
+      await pickMore("Replay");
       await vi.waitFor(() => expect(btn("Show what this chat keeps")).toBeDefined());
       await click(btn("Show what this chat keeps"));
       await vi.waitFor(() => expect(btn("Let go of the copies from turn 2…")).toBeDefined());
@@ -350,7 +351,7 @@ describe("Replay: What this chat keeps, in the world view", () => {
   it("lists the copies on a press, lets go of one run's only on a second press, and Undo keeps them again", async () => {
     const { c, data, calls } = await setup();
     await act(() => render(<Chat c={c} />, root));
-    await click(btn("Replay"));
+    await pickMore("Replay");
     await settleUntil(() => !!btn("Show what this chat keeps"));
     await click(btn("Show what this chat keeps"));
     await settleUntil(() => keptText().includes("from 2 runs"));
@@ -398,7 +399,7 @@ describe("Replay: What this chat keeps, in the world view", () => {
     let releaseRetry!: () => void;
     const heldRetry = new Promise<void>(resolve => { releaseRetry = resolve; });
     await act(() => render(<Chat c={c} />, root));
-    await click(btn("Replay"));
+    await pickMore("Replay");
     await settleUntil(() => !!btn("Show what this chat keeps"));
 
     const snapshots = Object.fromEntries(data);
@@ -454,7 +455,7 @@ describe("Replay: What this chat keeps, in the world view", () => {
     const { c, data, calls } = await setup(undefined, source);
     for (const key of snapsLeft(data)) data.delete(key);
     await act(() => render(<Chat c={c} />, root));
-    await click(btn("Replay"));
+    await pickMore("Replay");
     await settleUntil(() => !!btn("Show what this chat keeps"));
     await click(btn("Show what this chat keeps"));
     await vi.waitFor(() => expect(keptText()).toContain("No copies are kept in this chat."));
@@ -466,7 +467,7 @@ describe("Replay: What this chat keeps, in the world view", () => {
   it("refuses to let go of a copy it cannot keep for Undo", async () => {
     const { c, data, calls, mini } = await setup();
     await act(() => render(<Chat c={c} />, root));
-    await click(btn("Replay"));
+    await pickMore("Replay");
     await settleUntil(() => !!btn("Show what this chat keeps"));
     await click(btn("Show what this chat keeps"));
     await settleUntil(() => !!btn("Let go of the copies from turn 2…"));
@@ -515,7 +516,7 @@ describe("Replay: What this chat keeps, in the world view", () => {
     });
     const { c, data, calls, mini } = await setup(undefined, source);
     await act(() => render(<Chat c={c} />, root));
-    await click(btn("Replay"));
+    await pickMore("Replay");
     await settleUntil(() => !!btn("Show what this chat keeps"));
     await click(btn("Show what this chat keeps"));
     await settleUntil(() => !!btn("Let go of the copies from turn 2…"));
@@ -586,7 +587,7 @@ describe("Replay: What this chat keeps, in the world view", () => {
   it("Cancel lets nothing go", async () => {
     const { c, data } = await setup();
     await act(() => render(<Chat c={c} />, root));
-    await click(btn("Replay"));
+    await pickMore("Replay");
     await settleUntil(() => !!btn("Show what this chat keeps"));
     await click(btn("Show what this chat keeps"));
     await settleUntil(() => !!btn("Let go of the copies from turn 1…"));

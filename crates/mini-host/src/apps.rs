@@ -612,6 +612,8 @@ mod slim {
         topbar: Option<&'a TopbarBlock>,
         #[serde(skip_serializing_if = "Option::is_none")]
         intro: Option<&'a IntroBlock>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        needs_computer: bool,
     }
 
     #[derive(Serialize)]
@@ -682,6 +684,7 @@ mod slim {
                 surfaces: &m.surfaces,
                 topbar: m.topbar.as_ref(),
                 intro: m.intro.as_ref(),
+                needs_computer: m.needs_computer,
             }
         }
     }
@@ -1693,7 +1696,7 @@ fn uninstall_inner(state: &HostState, id: &str, scope: &Scope, purge: bool, revi
         let swept = stop_owned_work(state, id, &app.manifest.name, Sweep::Report)?;
         still_running = swept["stillRunning"].as_u64().unwrap_or(0) as usize;
         if still_running > 0 {
-            tracing::warn!(app = id, still_running, "uninstall finished with terminals still running after the final sweep");
+            tracing::warn!(app = id, still_running, "uninstall finished with terminals or background commands still running after the final sweep");
         }
     }
     if purge {
@@ -1706,6 +1709,7 @@ fn uninstall_inner(state: &HostState, id: &str, scope: &Scope, purge: bool, revi
         state.store.kv_delete("core:app-settings", id)?;
         crate::stain_origins::settings_changed(state, id);
         crate::sidebar::purge_app(state, id)?;
+        crate::schedule::forget_app(state, id)?;
     }
     if app.source != "dev" {
         remove_dir_if_unused(state, &app.dir);
@@ -1778,8 +1782,9 @@ pub(crate) enum Sweep {
     Report,
 }
 
-/// A hang-up is only a request: a shell that ignores SIGHUP is killed about 1.5 s later. Poll `alive` until it
-/// reaches 0 or `bound` passes; then fail or report the survivors, as `mode` says. Returns the survivors.
+/// A hang-up is only a request: a shell that ignores SIGHUP is killed about 1.5 s later, and a killed background
+/// command counts until its output is drained. Poll `alive` until it reaches 0 or `bound` passes; then fail or
+/// report the survivors, as `mode` says. Returns the survivors.
 fn settle_terminals(mut alive: impl FnMut() -> usize, bound: std::time::Duration, mode: Sweep, name: &str) -> MiniResult<usize> {
     let deadline = std::time::Instant::now() + bound;
     loop {
@@ -1791,7 +1796,7 @@ fn settle_terminals(mut alive: impl FnMut() -> usize, bound: std::time::Duration
             return match mode {
                 Sweep::Fail => Err(MiniError::new(
                     ErrorCode::Conflict,
-                    format!("A terminal of {name} did not close, so the change was not made. Its worker calls were stopped and its terminals were asked to close; try again."),
+                    format!("A terminal or background command of {name} did not close, so the change was not made. Its worker calls were stopped and its terminals and background commands were asked to close; try again."),
                 )),
                 Sweep::Report => Ok(n),
             };
@@ -1824,16 +1829,24 @@ fn owned_terminals_alive(id: &str) -> usize {
         .count()
 }
 
-/// The work an app started, ended: worker calls, terminals, waiting UI calls, tokens, sessions, questions, island.
-/// Shared by Stop, Uninstall (the last install), Disable, and Upgrade and Rollback (before the code is replaced),
-/// so an app whose code is removed, replaced or switched off cannot leave a shell or a call running.
-/// With [`Sweep::Fail`], a terminal that will not close refuses the caller's change after the worker calls have
-/// been stopped and the terminals asked to close; waiting UI calls, tokens and sessions are left as they were.
+/// The work an app started, ended: worker calls, terminals, `host.process` background tasks, waiting UI calls,
+/// tokens, sessions, questions, island. Shared by Stop, Uninstall (the last install), Disable, and Upgrade and
+/// Rollback (before the code is replaced), so an app whose code is removed, replaced or switched off cannot leave a
+/// shell, a background command or a call running. With [`Sweep::Fail`], a terminal or background command that will
+/// not end refuses the caller's change after the worker calls have been stopped and the rest asked to end; waiting
+/// UI calls, tokens and sessions are left as they were.
 pub(crate) fn stop_owned_work(state: &HostState, id: &str, name: &str, mode: Sweep) -> MiniResult<Value> {
     let worker_calls = state.worker.as_ref().map(|w| w.stop(id)).unwrap_or(0);
     let terminals = state.pty.as_ref().map(|p| p.kill_owned(id)).unwrap_or(0);
-    let still_running = if terminals > 0 {
-        settle_terminals(|| owned_terminals_alive(id), std::time::Duration::from_millis(2500), mode, name)?
+    // Process tasks are reached directly, not through `state.pty`: host.process is registered without a terminal backend.
+    let processes = mini_caps::kill_owned_processes(id);
+    let still_running = if terminals + processes > 0 {
+        settle_terminals(
+            || owned_terminals_alive(id) + mini_caps::running_owned_processes(id),
+            std::time::Duration::from_millis(2500),
+            mode,
+            name,
+        )?
     } else {
         0
     };
@@ -1852,6 +1865,8 @@ pub(crate) fn stop_owned_work(state: &HostState, id: &str, name: &str, mode: Swe
     forget_sessions(state, id);
     // Questions its runs asked can no longer be answered into a run that is gone.
     crate::dispatch::expire_questions(state, None, Some(id));
+    // Its own capability and credential asks belonged to calls that were just cancelled: nobody waits for them now.
+    crate::dispatch::expire_app_requests(state, id);
     state.emit(Event::new("island", json!({ "appId": id, "state": "rest", "text": "", "progress": null })).for_app(id));
     state.emit(Event::new("apps.changed", json!({ "appId": id, "change": "stopped" })));
     state.log(
@@ -1861,11 +1876,11 @@ pub(crate) fn stop_owned_work(state: &HostState, id: &str, name: &str, mode: Swe
         None,
         format!("Stopped {}", name),
         "ok",
-        json!({ "workerCalls": worker_calls, "terminals": terminals, "uiInvocations": ui_invocations, "tokens": tokens }),
+        json!({ "workerCalls": worker_calls, "terminals": terminals, "processes": processes, "uiInvocations": ui_invocations, "tokens": tokens }),
         None,
         None,
     );
-    Ok(json!({ "id": id, "stillRunning": still_running, "stopped": { "workerCalls": worker_calls, "terminals": terminals, "uiInvocations": ui_invocations, "tokens": tokens } }))
+    Ok(json!({ "id": id, "stillRunning": still_running, "stopped": { "workerCalls": worker_calls, "terminals": terminals, "processes": processes, "uiInvocations": ui_invocations, "tokens": tokens } }))
 }
 
 /// One lock per app id: uninstall, upgrade, rollback and disable of one app run one after the other, so two

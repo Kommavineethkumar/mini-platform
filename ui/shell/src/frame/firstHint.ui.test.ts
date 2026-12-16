@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // First-run hints (flow ONB-22): the first slow use of the sidebar, a split or search shows its faster key once, beside the
 // control, without taking focus; the key, the close button or time ends it; it never shows again on this device; nothing
-// shows while locked or presenting; Settings › General › Don't show tips turns them all off.
+// shows while locked or presenting; turning off Settings › General › Show tips turns them all off.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -208,7 +208,7 @@ describe("when nothing shows", () => {
     expect(chip()).toBeNull(); // the one waiting does not pop up later
   });
 
-  it("Don't show tips turns them all off and is kept on this device", async () => {
+  it("Show tips off turns them all off and is kept on this device", async () => {
     mount();
     act(() => { slowUse("sidebar", anchorOf(control)); });
     await flush();

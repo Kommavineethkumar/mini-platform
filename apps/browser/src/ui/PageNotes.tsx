@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { Button, EmptyPanel, FailureCard } from "@mini/kit";
-import { pageFailure, type PageFailureButton } from "../core/pageFailure";
+import { CRASHED, pageFailure, type PageFailureButton } from "../core/pageFailure";
 import { policyBlockCard } from "../core/policyBlock";
 import type { Blocked } from "../orgPolicy";
 import { premendedOn } from "../premended";
@@ -62,6 +62,15 @@ export function FailedNote({ failed, engineName, offerBuiltIn, onRetry, onBuiltI
         <FailureCard class="mini-error-card" title={f.title} happened={f.happened} safe={f.safe} todo={f.todo} tone={f.tone} level={2}
           action={f.action && run(f.action)} secondary={f.secondary && run(f.secondary)} details={f.details} />
       </div>
+    );
+  }
+  if (failed === CRASHED) {
+    // A crash is never "could not open": say what happened in the crash card's own words, with its Reload.
+    const f = pageFailure({ failed, url, engineName, crashedAgain });
+    return (
+      <PageNote icon="warn" title={f.title} action={{ label: f.action?.label ?? "Reload", run: onRetry }}>
+        {f.happened}
+      </PageNote>
     );
   }
   return (

@@ -108,11 +108,11 @@ it("does not confirm the earlier share for a changed answer with the same run ID
   const newer: Run = { ...run, endedAt: 2, segments: [{ type: "text", text: "Updated fixture answer, not submitted" }] };
   const original = {
     account: "acct", org: "org", workspace: "ws", project: "proj", author: "author",
-    key: "1740000000000." + "a".repeat(32), contentSha256: sha256Hex("Final displayed answer."),
+    key: `1740000000000.${"a".repeat(32)}`, contentSha256: sha256Hex("Final displayed answer."),
   };
-  const marker = "answer-share/v1/" + sha256Hex(JSON.stringify([
+  const marker = `answer-share/v1/${sha256Hex(JSON.stringify([
     original.account, original.org, original.workspace, original.project, original.author, run.id,
-  ]));
+  ]))}`;
   const requests = vi.fn(async (_account: string, method: string, path: string) => {
     expect(method).toBe("GET");
     if (path === "/me") return { projectAnswerSharing: 1, user: { id: original.author }, orgs: [{
@@ -147,6 +147,60 @@ it("does not confirm the earlier share for a changed answer with the same run ID
     expect(kv.compareExchange).not.toHaveBeenCalled();
     expect(openView).not.toHaveBeenCalled();
   } finally { render(null, root); root.remove(); }
+});
+
+it.each(["ready", "pending"] as const)("retires a %s answer-share review when the same run's displayed reply changes", async stage => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const before = { ...run, endedAt: 1 };
+  const after: Run = { ...before, segments: [{ type: "text", text: "Revised displayed answer." }] };
+  let release = () => {};
+  const held = new Promise<unknown>(resolve => { release = () => resolve({ projectAnswerSharing: 0 }); });
+  const account = { projectAnswerSharing: 1, user: { id: "author", name: "Fixture Author" }, orgs: [{
+    id: "org", workspaces: [{ id: "ws", projects: [{ id: "proj", name: "Fixture project" }] }],
+  }] };
+  const request = vi.fn(async (_account: string, method: string, path: string): Promise<unknown> => {
+    if (method !== "GET" || path !== "/me") throw new Error("Unexpected fixture request");
+    return account;
+  });
+  if (stage === "pending") request.mockReturnValueOnce(held);
+  const compareExchange = vi.fn(async () => true);
+  const openView = vi.fn();
+  const c = { mini: { context, portal: { request }, kv: { get: vi.fn(async () => undefined), compareExchange }, ui: { openView } },
+    state: { conv: chat, runs: { run: before } } } as unknown as Controller;
+  const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")]
+    .find(b => b.getAttribute("aria-label") === label || b.textContent?.trim() === label);
+  const preview = () => root.querySelector('[aria-label="Answer to share"]')?.textContent;
+  const show = (shown: Run) => act(() => {
+    c.state.runs[shown.id] = shown;
+    render(<ChatAnswerShare c={c} run={shown} />, root);
+  });
+  try {
+    await show(before);
+    await act(() => button("Share answer")?.click());
+    if (stage === "ready") await vi.waitFor(() => expect(preview()).toBe("Final displayed answer."));
+    else expect(root.textContent).toContain("Checking the project");
+    await show({ ...before, segments: before.segments.map(s => ({ ...s })) });
+    expect(request).toHaveBeenCalledTimes(1);
+    if (stage === "ready") expect(preview()).toBe("Final displayed answer.");
+    else expect(root.textContent).toContain("Checking the project");
+
+    await show(after);
+    expect(preview()).toBeUndefined();
+    expect(root.textContent).not.toContain("Checking the project");
+    expect(button("Share this answer")).toBeUndefined();
+    await act(() => button("Share answer")?.click());
+    await vi.waitFor(() => expect(preview()).toBe("Revised displayed answer."));
+    await act(async () => { release(); await held; });
+    expect(preview()).toBe("Revised displayed answer.");
+    expect(root.textContent).not.toContain("does not support sharing Agent answers");
+    expect(request.mock.calls).toEqual([["acct", "GET", "/me"], ["acct", "GET", "/me"]]);
+    expect(compareExchange).not.toHaveBeenCalled();
+    expect(openView).not.toHaveBeenCalled();
+  } finally {
+    release();
+    await act(() => render(null, root));
+    root.remove();
+  }
 });
 
 it.skipIf(!process.env.MINI_P426_FIXTURE)("shares one rendered Agent chat answer on a real Portal", async () => {

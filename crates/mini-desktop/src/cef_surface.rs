@@ -84,29 +84,48 @@ pub(crate) const fn macos_vk(kc: u16, ch: u16) -> i32 {
     }
 }
 
+/// What a focused CEF view does with a `Cmd+<char>` chord (see [`classify_cmd_shortcut`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CmdChord {
+    /// Copy, paste, cut, select all, undo and redo. The page gets the keydown first, so a web editor with its own
+    /// clipboard, selection or undo stack can take it; the helper's keyboard handler runs the native edit only when
+    /// the page leaves the key alone.
+    PageFirst,
+    /// Back, forward, reload and hard reload: browser-level keys, sent as `CEF_BIN_NAV` with this sub.
+    Nav(u8),
+}
+
 /// Classify a `Cmd+<char>` key equivalent when a CEF view has focus (zero allocations).
-/// Returns `Some((bin_op, sub))` for in-page shortcuts handled directly by CEF, or `None` to let
-/// AppKit/Mini shell handle browser-level shortcuts (`Cmd+T`, `Cmd+W`, `Cmd+L`, `Cmd+F`, `Cmd+K`, `Cmd+Option+I`, etc.).
+/// Returns `None` to let AppKit/Mini shell handle browser-level shortcuts (`Cmd+T`, `Cmd+W`, `Cmd+L`, `Cmd+F`, `Cmd+K`,
+/// `Cmd+Option+I`, etc.).
 #[inline(always)]
-pub(crate) const fn classify_cmd_shortcut(ch_lower: u16, shift: bool, alt: bool, keycode: u16) -> Option<(u8, u8)> {
-    use mini_host::engines::cef::{CEF_BIN_EDIT, CEF_BIN_NAV};
+pub(crate) const fn classify_cmd_shortcut(ch_lower: u16, shift: bool, alt: bool, keycode: u16) -> Option<CmdChord> {
     if alt {
         return None;
     }
     match ch_lower {
-        0x63 if !shift => Some((CEF_BIN_EDIT, 1)), // Cmd+C -> Copy
-        0x76 if !shift => Some((CEF_BIN_EDIT, 2)), // Cmd+V -> Paste
-        0x78 if !shift => Some((CEF_BIN_EDIT, 3)), // Cmd+X -> Cut
-        0x61 if !shift => Some((CEF_BIN_EDIT, 4)), // Cmd+A -> Select All
-        0x7A if !shift => Some((CEF_BIN_EDIT, 5)), // Cmd+Z -> Undo
-        0x7A if shift => Some((CEF_BIN_EDIT, 6)),  // Cmd+Shift+Z -> Redo
-        0x72 if !shift => Some((CEF_BIN_NAV, 3)),  // Cmd+R -> Reload
-        0x72 if shift => Some((CEF_BIN_NAV, 4)),   // Cmd+Shift+R -> Hard Reload
-        0x5B if !shift => Some((CEF_BIN_NAV, 1)),  // Cmd+[ -> Back
-        0x5D if !shift => Some((CEF_BIN_NAV, 2)),  // Cmd+] -> Forward
-        _ if keycode == 0x33 => None,              // Cmd+Backspace handled in keyDown with full modifiers
+        0x63 | 0x76 | 0x78 | 0x61 if !shift => Some(CmdChord::PageFirst), // Cmd+C, Cmd+V, Cmd+X, Cmd+A
+        0x7A => Some(CmdChord::PageFirst),                                // Cmd+Z, Cmd+Shift+Z
+        0x72 if !shift => Some(CmdChord::Nav(3)),                         // Cmd+R -> Reload
+        0x72 if shift => Some(CmdChord::Nav(4)),                          // Cmd+Shift+R -> Hard Reload
+        0x5B if !shift => Some(CmdChord::Nav(1)),                         // Cmd+[ -> Back
+        0x5D if !shift => Some(CmdChord::Nav(2)),                         // Cmd+] -> Forward
+        _ if keycode == 0x33 => None,                                     // Cmd+Backspace handled in keyDown with full modifiers
         _ => None,
     }
+}
+
+/// The packets that hand a page-first chord to the page: a raw keydown carrying the Command flag, then its keyup,
+/// because AppKit sends no `keyUp:` for a Command key equivalent. There is no edit op: the helper runs the native edit
+/// from `on_key_event`, which CEF calls only for a keydown the page did not handle.
+#[inline(always)]
+pub(crate) const fn page_first_chord_packets(page_key: u64, keycode: u16, ch: u16, modifiers: u32) -> [[u8; 32]; 2] {
+    use mini_host::engines::cef::{encode_bin_cmd, CEF_BIN_KEY};
+    let vk = macos_vk(keycode, ch);
+    [
+        encode_bin_cmd(CEF_BIN_KEY, 0, 0, page_key, vk, keycode as i32, ch as i32, ch as i32, modifiers),
+        encode_bin_cmd(CEF_BIN_KEY, 1, 0, page_key, vk, keycode as i32, 0, 0, modifiers & !EVENTFLAG_IS_REPEAT),
+    ]
 }
 
 /// Main-thread commands for CEF native surfaces.
@@ -134,16 +153,6 @@ pub(crate) enum CefUiCmd {
     Close {
         id: String,
     },
-}
-
-/// Incoming zero-copy GPU frame wake signal delivered to the main thread.
-/// Actual latest `IOSurfaceRef` pointers per `page_key` are coalesced in `LATEST_FRAMES`
-/// so stale frames are released immediately with zero queueing lag.
-#[allow(dead_code)]
-pub(crate) struct CefGpuFrame {
-    pub page_key: u64,
-    pub surface_ptr: usize,
-    pub scale: f64,
 }
 
 /// Thread-safe handle registered with `mini_host::engines::Engines::set_cef_presenter`.
@@ -225,6 +234,13 @@ pub(crate) fn visible_window_rects(win: &str) -> Vec<(f64, f64, f64, f64)> {
     mac_impl::visible_window_rects(win)
 }
 
+/// Hide or restore `win`'s CEF pages while an overlay that could not be lifted shows over hidden pages
+/// (`native/overlays.rs`, `Effect::Hide` / `Effect::Show`). Without this the CEF surfaces stay above the shell.
+#[cfg(target_os = "macos")]
+pub(crate) fn hide_for_overlay(win: &str, hidden: bool) {
+    mac_impl::hide_for_overlay(win, hidden);
+}
+
 // ============================================================================
 // macOS implementation: Mach IOSurface receiver + CALayer + MiniCefView NSView
 // ============================================================================
@@ -235,8 +251,8 @@ mod crop;
 #[cfg(target_os = "macos")]
 pub(crate) mod mac_impl {
     use super::{
-        cef_modifiers, classify_cmd_shortcut, macos_vk, CefGpuFrame, CefTxMsg, CefUiCmd,
-        EVENTFLAG_LEFT_MOUSE_BUTTON, EVENTFLAG_RIGHT_MOUSE_BUTTON,
+        cef_modifiers, classify_cmd_shortcut, macos_vk, page_first_chord_packets, CefTxMsg, CefUiCmd,
+        CmdChord, EVENTFLAG_LEFT_MOUSE_BUTTON, EVENTFLAG_RIGHT_MOUSE_BUTTON,
     };
     use mini_host::engines::cef::{
         encode_bin_cmd, CEF_BIN_EDIT, CEF_BIN_FOCUS, CEF_BIN_INSPECT, CEF_BIN_KEY, CEF_BIN_MOUSE, CEF_BIN_NAV,
@@ -249,7 +265,7 @@ pub(crate) mod mac_impl {
     use objc2_app_kit::{NSEvent, NSUserInterfaceItemIdentification, NSView, NSWindow};
     use objc2_foundation::{ns_string, NSPoint, NSRect, NSSize};
     use std::cell::RefCell;
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
     use std::ffi::{c_char, c_void, CString};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::Sender;
@@ -381,16 +397,41 @@ pub(crate) mod mac_impl {
     // so a queued Mach frame can never dereference a removed view.
     thread_local! {
         static ACTIVE_VIEWS: RefCell<HashMap<u64, ActiveView>> = RefCell::new(HashMap::new());
+        /// Every mounted surface view by pane id (`id -> (window, view)`), so the overlay code can hide a window's
+        /// CEF pages without reaching into the event loop's `CefViews`.
+        static MOUNTED_VIEWS: RefCell<HashMap<String, (String, Retained<NSView>)>> = RefCell::new(HashMap::new());
+        /// Windows whose pages are swapped out for an overlay that could not be lifted (CONTRACT.md § 5).
+        static OVERLAY_HIDDEN: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+    }
+
+    fn hidden_for_overlay(win: &str) -> bool {
+        OVERLAY_HIDDEN.with_borrow(|h| h.contains(win))
+    }
+
+    /// Hide (or restore) every CEF page of `win` while the shell shows an overlay over hidden pages. A restored page
+    /// shows again only if it is still visible in its own right.
+    pub fn hide_for_overlay(win: &str, hidden: bool) {
+        let changed = OVERLAY_HIDDEN.with_borrow_mut(|h| if hidden { h.insert(win.to_owned()) } else { h.remove(win) });
+        if !changed {
+            return;
+        }
+        let visible = visible_rects_map().lock().unwrap_or_else(|e| e.into_inner()).clone();
+        MOUNTED_VIEWS.with_borrow(|views| {
+            for (id, (w, view)) in views.iter().filter(|(_, (w, _))| w == win) {
+                view.setHidden(hidden || !visible.get(id).is_some_and(|(vw, _)| vw == w));
+            }
+        });
     }
     /// Visible window-coordinate rects per CEF page id (`id -> (window, rect)`) for `lift.rs` transparent holes.
-    static VISIBLE_RECTS: OnceLock<Mutex<HashMap<String, (String, (f64, f64, f64, f64))>>> = OnceLock::new();
+    type VisibleRects = HashMap<String, (String, (f64, f64, f64, f64))>;
+    static VISIBLE_RECTS: OnceLock<Mutex<VisibleRects>> = OnceLock::new();
     static WAKE_PENDING: AtomicBool = AtomicBool::new(false);
     static FIRST_FRAME_LOGGED: AtomicBool = AtomicBool::new(false);
 
     fn latest_frames() -> &'static Mutex<HashMap<u64, PendingFrame>> {
         LATEST_FRAMES.get_or_init(|| Mutex::new(HashMap::new()))
     }
-    fn visible_rects_map() -> &'static Mutex<HashMap<String, (String, (f64, f64, f64, f64))>> {
+    fn visible_rects_map() -> &'static Mutex<VisibleRects> {
         VISIBLE_RECTS.get_or_init(|| Mutex::new(HashMap::new()))
     }
 
@@ -564,7 +605,9 @@ pub(crate) mod mac_impl {
         ((pt.x - page_left(this)).round() as i32, y.round() as i32)
     }
 
+    /// Takes the same fields as `encode_bin_cmd` (the 32-byte wire packet), minus the page key it looks up.
     #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
     fn send_bin_for_view(this: *const NSView, op: u8, sub: u8, button: u8, x: i32, y: i32, dx: i32, dy: i32, modifiers: u32) {
         LOCAL_TARGETS.with(|cell| {
             let map = cell.borrow();
@@ -787,11 +830,26 @@ pub(crate) mod mac_impl {
             .map(|s| ns_utf16_at(s, 0))
             .unwrap_or(0);
         let ch_lower = if (b'A' as u16..=b'Z' as u16).contains(&ch_raw) { ch_raw + 32 } else { ch_raw };
-        if let Some((op, sub)) = classify_cmd_shortcut(ch_lower, shift, alt, nk) {
-            send_bin_for_view(this, op, sub, 0, 0, 0, 0, 0, 0);
-            return Bool::YES;
+        // YES either way, so AppKit does not also run the Edit or View menu item for the same chord.
+        match classify_cmd_shortcut(ch_lower, shift, alt, nk) {
+            Some(CmdChord::PageFirst) => {
+                let is_rep: Bool = msg_send![event, isARepeat];
+                let mods = cef_modifiers(flags, is_rep.as_bool());
+                LOCAL_TARGETS.with(|cell| {
+                    if let Some(t) = cell.borrow().get(&((this as *const NSView) as usize)) {
+                        for pkt in page_first_chord_packets(t.page_key, nk, ch_raw, mods) {
+                            let _ = t.tx.send(CefTxMsg::Bin(pkt));
+                        }
+                    }
+                });
+                Bool::YES
+            }
+            Some(CmdChord::Nav(sub)) => {
+                send_bin_for_view(this, CEF_BIN_NAV, sub, 0, 0, 0, 0, 0, 0);
+                Bool::YES
+            }
+            None => Bool::NO,
         }
-        Bool::NO
     }
 
     unsafe extern "C-unwind" fn on_key_down(this: &NSView, _sel: Sel, event: *mut NSEvent) {
@@ -892,6 +950,8 @@ pub(crate) mod mac_impl {
         last_h: i32,
         visible: bool,
         scale: f64,
+        /// The scale the engine was last told; a change alone re-sends the resize.
+        sent_scale: f64,
         input_tx: Sender<CefTxMsg>,
     }
 
@@ -1007,11 +1067,16 @@ pub(crate) mod mac_impl {
                 Self::apply_bounds(s, bounds, radius, phase == PagePlacement::Slide);
                 Self::sync_visible_rect(id, s);
             }
-            let w = bounds.2.round().max(1.0) as i32;
-            let h = bounds.3.round().max(1.0) as i32;
-            if w != s.last_w || h != s.last_h {
+            // A zero or sliver pane (minimized, off-stage) keeps the engine at its last real size.
+            let Some((w, h)) = super::crop::engine_size(bounds.2, bounds.3) else { return };
+            // The window may have moved to a display with another backing scale (Stage Manager, a second monitor).
+            if let Some(scale) = s.view.window().and_then(|win| super::crop::usable_scale(win.backingScaleFactor())) {
+                s.scale = scale;
+            }
+            if super::crop::resize_needed((s.last_w, s.last_h, s.sent_scale), (w, h, s.scale)) {
                 s.last_w = w;
                 s.last_h = h;
+                s.sent_scale = s.scale;
                 let scale_x100 = (s.scale * 100.0).round() as i32;
                 let pkt = encode_bin_cmd(CEF_BIN_RESIZE, 0, 0, s.page_key, w, h, scale_x100, 0, 0);
                 let _ = s.input_tx.send(CefTxMsg::Bin(pkt));
@@ -1022,9 +1087,15 @@ pub(crate) mod mac_impl {
             match cmd {
                 CefUiCmd::ShellPainted { id, ticket } => self.shell_painted(&id, ticket),
                 CefUiCmd::Create { id, page_key, window, bounds, visible, scale, input_tx } => {
-                    let Some(w) = win.as_deref() else { return };
+                    let Some(w) = win.as_deref() else {
+                        tracing::warn!(%id, "cef surface: no window to mount in; not created");
+                        return;
+                    };
                     let Some(ns_win) = ns_window_of(w) else { return };
                     let Some(parent) = ns_win.contentView() else { return };
+                    // A second create for the same pane (a reloaded shell asking again) replaces the view; the old one
+                    // must not stay in the window, nor its layer and tables.
+                    self.remove_surface(&id, Some(page_key));
                     let (x, y, bw, bh) = appkit_rect(bounds, parent.bounds().size.height, parent.isFlipped());
                     let cls = cef_view_class();
                     let view: Retained<NSView> = unsafe {
@@ -1063,7 +1134,8 @@ pub(crate) mod mac_impl {
                         }
                         layer
                     };
-                    view.setHidden(!visible);
+                    view.setHidden(!visible || hidden_for_overlay(&window));
+                    MOUNTED_VIEWS.with_borrow_mut(|views| views.insert(id.clone(), (window.clone(), view.clone())));
                     parent.addSubview(&view);
                     crate::lift::restack_parent(&parent);
                     let view_ptr = (&*view as *const NSView) as usize;
@@ -1086,6 +1158,7 @@ pub(crate) mod mac_impl {
                         last_h: bounds.3.round().max(1.0) as i32,
                         visible,
                         scale,
+                        sent_scale: scale,
                         input_tx,
                     };
                     Self::sync_visible_rect(&id, &surf);
@@ -1095,8 +1168,10 @@ pub(crate) mod mac_impl {
                     let Some(s) = self.by_id.get_mut(&id) else { return };
                     s.reveal.cancel();
                     s.bounds = bounds;
-                    s.last_w = bounds.2.round().max(1.0) as i32;
-                    s.last_h = bounds.3.round().max(1.0) as i32;
+                    if let Some((w, h)) = super::crop::engine_size(bounds.2, bounds.3) {
+                        s.last_w = w;
+                        s.last_h = h;
+                    }
                     Self::apply_bounds(s, bounds, radius, false);
                     Self::sync_visible_rect(&id, s);
                 }
@@ -1111,26 +1186,29 @@ pub(crate) mod mac_impl {
                                 }
                             });
                         }
-                        s.view.setHidden(!visible);
+                        s.view.setHidden(!visible || hidden_for_overlay(&s.window));
                         Self::sync_visible_rect(&id, s);
                     }
                 }
-                CefUiCmd::Close { id } => {
-                    if let Some(s) = self.by_id.remove(&id) {
-                        visible_rects_map().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
-                        ACTIVE_VIEWS.with_borrow_mut(|views| views.remove(&s.page_key));
-                        LOCAL_TARGETS.with(|cell| {
-                            cell.borrow_mut().remove(&((&*s.view as *const NSView) as usize));
-                        });
-                        latest_frames().lock().unwrap_or_else(|e| e.into_inner()).remove(&s.page_key);
-                        s.view.removeFromSuperview();
-                    }
-                }
+                CefUiCmd::Close { id } => self.remove_surface(&id, None),
             }
         }
 
-        pub fn present_frame(&mut self, _wake: CefGpuFrame) {
-            drain_frames_on_main_queue(std::ptr::null_mut());
+        /// Unmount pane `id` and drop every table entry that points at it. `keep_frames_of` is the page key a replacing
+        /// surface will take over: its not-yet-painted frame stays queued for the new view instead of being lost.
+        fn remove_surface(&mut self, id: &str, keep_frames_of: Option<u64>) {
+            if let Some(s) = self.by_id.remove(id) {
+                visible_rects_map().lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+                MOUNTED_VIEWS.with_borrow_mut(|views| views.remove(id));
+                ACTIVE_VIEWS.with_borrow_mut(|views| views.remove(&s.page_key));
+                LOCAL_TARGETS.with(|cell| {
+                    cell.borrow_mut().remove(&((&*s.view as *const NSView) as usize));
+                });
+                if keep_frames_of != Some(s.page_key) {
+                    latest_frames().lock().unwrap_or_else(|e| e.into_inner()).remove(&s.page_key);
+                }
+                s.view.removeFromSuperview();
+            }
         }
     }
 
@@ -1148,7 +1226,7 @@ pub(crate) mod mac_impl {
 
 #[cfg(not(target_os = "macos"))]
 pub(crate) mod mac_impl {
-    use super::{CefGpuFrame, CefUiCmd};
+    use super::CefUiCmd;
     use tao::window::Window;
 
     #[derive(Default)]
@@ -1157,14 +1235,17 @@ pub(crate) mod mac_impl {
     impl CefViews {
         pub fn set_bounds_from_ipc(&mut self, _id: &str, _bounds: (f64, f64, f64, f64), _radius: f64, _phase: crate::ipc::PagePlacement) {}
         pub fn handle_cmd(&mut self, _cmd: CefUiCmd, _win: Option<std::rc::Rc<Window>>) {}
-        pub fn present_frame(&mut self, _frame: CefGpuFrame) {}
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mini_host::engines::cef::{CEF_BIN_EDIT, CEF_BIN_NAV};
+    use mini_host::engines::cef::{CEF_BIN_EDIT, CEF_BIN_KEY, CEF_BIN_MAGIC};
+
+    fn le_i32(p: &[u8; 32], at: usize) -> i32 {
+        i32::from_le_bytes([p[at], p[at + 1], p[at + 2], p[at + 3]])
+    }
 
     #[test]
     fn maps_backspace_delete_arrows_and_repeat_modifiers_in_constant_time() {
@@ -1183,17 +1264,39 @@ mod tests {
 
     #[test]
     fn classifies_cef_shortcuts_and_leaves_shell_shortcuts_free() {
-        assert_eq!(classify_cmd_shortcut(b'c' as u16, false, false, 0x08), Some((CEF_BIN_EDIT, 1)));
-        assert_eq!(classify_cmd_shortcut(b'v' as u16, false, false, 0x09), Some((CEF_BIN_EDIT, 2)));
-        assert_eq!(classify_cmd_shortcut(b'z' as u16, true, false, 0x06), Some((CEF_BIN_EDIT, 6)));
-        assert_eq!(classify_cmd_shortcut(b'r' as u16, false, false, 0x0F), Some((CEF_BIN_NAV, 3)));
-        assert_eq!(classify_cmd_shortcut(b'r' as u16, true, false, 0x0F), Some((CEF_BIN_NAV, 4)));
-        assert_eq!(classify_cmd_shortcut(b'[' as u16, false, false, 0x21), Some((CEF_BIN_NAV, 1)));
-        assert_eq!(classify_cmd_shortcut(b']' as u16, false, false, 0x1E), Some((CEF_BIN_NAV, 2)));
+        // Edit chords go to the page first; no direct edit op is sent from here.
+        for (ch, shift, kc) in [(b'c', false, 0x08), (b'v', false, 0x09), (b'x', false, 0x07), (b'a', false, 0x00), (b'z', false, 0x06), (b'z', true, 0x06)] {
+            assert_eq!(classify_cmd_shortcut(ch as u16, shift, false, kc), Some(CmdChord::PageFirst));
+        }
+        assert_eq!(classify_cmd_shortcut(b'r' as u16, false, false, 0x0F), Some(CmdChord::Nav(3)));
+        assert_eq!(classify_cmd_shortcut(b'r' as u16, true, false, 0x0F), Some(CmdChord::Nav(4)));
+        assert_eq!(classify_cmd_shortcut(b'[' as u16, false, false, 0x21), Some(CmdChord::Nav(1)));
+        assert_eq!(classify_cmd_shortcut(b']' as u16, false, false, 0x1E), Some(CmdChord::Nav(2)));
         // Shell/browser-chrome shortcuts must NOT be swallowed by CEF:
         assert_eq!(classify_cmd_shortcut(b't' as u16, false, false, 0x11), None);
         assert_eq!(classify_cmd_shortcut(b'w' as u16, false, false, 0x0D), None);
         assert_eq!(classify_cmd_shortcut(b'l' as u16, false, false, 0x25), None);
         assert_eq!(classify_cmd_shortcut(b'i' as u16, false, true, 0x22), None);
+    }
+
+    #[test]
+    fn page_first_chord_is_a_raw_keydown_then_keyup_with_command_and_no_edit_op() {
+        let mods = cef_modifiers(1 << 20, true);
+        let [down, up] = page_first_chord_packets(0xAB_CDEF, 0x08, b'c' as u16, mods);
+        for p in [&down, &up] {
+            assert_eq!(p[0], CEF_BIN_MAGIC);
+            assert_eq!(p[1], CEF_BIN_KEY);
+            assert_ne!(p[1], CEF_BIN_EDIT);
+            assert_eq!(u64::from_le_bytes(p[4..12].try_into().unwrap()), 0xAB_CDEF);
+            assert_eq!(le_i32(p, 12), macos_vk(0x08, b'c' as u16));
+            assert_eq!(le_i32(p, 16), 0x08);
+            assert_ne!(u32::from_le_bytes(p[28..32].try_into().unwrap()) & EVENTFLAG_COMMAND_DOWN, 0);
+        }
+        assert_eq!((down[2], up[2]), (0, 1)); // 0 = raw keydown, 1 = keyup
+        assert_eq!(le_i32(&down, 20), b'c' as i32);
+        assert_eq!(le_i32(&up, 20), 0);
+        // A keyup is never a repeat, even when the keydown was.
+        assert_ne!(u32::from_le_bytes(down[28..32].try_into().unwrap()) & EVENTFLAG_IS_REPEAT, 0);
+        assert_eq!(u32::from_le_bytes(up[28..32].try_into().unwrap()) & EVENTFLAG_IS_REPEAT, 0);
     }
 }

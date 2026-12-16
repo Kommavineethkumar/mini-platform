@@ -57,8 +57,7 @@ export function BotWorking({ c, s, conv }: { c: Controller; s: UiState; conv: Co
   useEffect(() => { void c.loadBotStarted(); }, [c, conv.id]);
   useEffect(() => {
     if (!anyGoing) return;
-    const t = setInterval(() => { setNow(Date.now()); void c.loadBotStarted(); }, POLL_MS);
-    return () => clearInterval(t);
+    return c.mini.activeInterval(() => { setNow(Date.now()); void c.loadBotStarted(); }, POLL_MS, { resume: "overdue" });
   }, [c, anyGoing]);
   if (!pieces.length) return null;
   const unfinished = ended.filter((p) => !finished(p)).length;

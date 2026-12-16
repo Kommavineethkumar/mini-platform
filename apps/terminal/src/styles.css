@@ -21,7 +21,7 @@ body { overflow: hidden; }
   background: var(--side);
   border-bottom: 1px solid var(--hair);
 }
-.term .phead { gap: 7px; padding: 0 var(--sp-15) 0 var(--sp-3); font-size: 12.5px; color: var(--muted); }
+.term .phead { gap: 7px; padding: 0 var(--sp-15) 0 var(--sp-3); font-size: calc(12.5px * var(--text-scale)); color: var(--muted); }
 .term .phead .crumb { color: var(--muted); }
 .term .phead .name { font-weight: var(--fw-medium); color: var(--ink); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .term .phead .grow { flex: 1; }
@@ -66,7 +66,7 @@ body { overflow: hidden; }
   border: 0;
   border-radius: var(--c-row-r, var(--r-sm));
   background: transparent;
-  font: 12px var(--mono);
+  font: var(--fs-sm) var(--mono);
   color: var(--muted);
   white-space: nowrap;
   position: relative;
@@ -120,7 +120,6 @@ body { overflow: hidden; }
   color: var(--muted);
   flex: none;
 }
-.term .side .head .ib { width: 26px; height: 26px; min-width: 26px; min-height: 26px; border-radius: var(--c-btn-r, var(--r-sm)); }
 .term .side .head .count {
   min-width: 18px;
   height: 18px;
@@ -129,7 +128,7 @@ body { overflow: hidden; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font: 500 11px/1 var(--mono);
+  font: 500 var(--fs-meta)/1 var(--mono);
   color: var(--muted);
   background: var(--c-badge-c, var(--fill2));
 }
@@ -153,9 +152,8 @@ body { overflow: hidden; }
 .term .srow:hover { background: var(--c-row-hov-c, var(--hover)); }
 .term .srow[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .term .srow .t { flex: 1; min-width: 0; }
-.term .srow .t b { display: block; font-weight: var(--fw-medium); font-size: 12.5px; font-family: var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.term .srow .t span { display: block; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.term .srow-state { flex: none; font-size: var(--fs-meta); color: var(--faint); }
+.term .srow .t b { display: block; font-weight: var(--fw-medium); font-size: calc(12.5px * var(--text-scale)); font-family: var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.term .srow .t span { display: block; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .term .overlay {
   position: absolute;
@@ -193,27 +191,27 @@ body { overflow: hidden; }
   background: var(--c-pop-c, var(--pop));
   box-shadow: var(--c-pop-sh, var(--pop-shadow));
 }
-.term .findbar .findq { width: 180px; min-width: 40px; flex: 1 1 96px; height: 26px; border-radius: var(--c-field-r, var(--r-sm)); font-size: 12.5px; }
-.term .findbar .findn { min-width: 56px; text-align: right; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.term .findbar .findq { width: 180px; min-width: 40px; flex: 1 1 96px; height: 26px; border-radius: var(--c-field-r, var(--r-sm)); font-size: calc(12.5px * var(--text-scale)); }
+.term .findbar .findn { min-width: 56px; text-align: right; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .term .findbar .findn[data-empty="true"] { color: var(--danger-ink, var(--muted)); }
-.term .findbar .fbtn { height: 24px; min-width: 24px; padding: 0 5px; border-radius: var(--c-btn-r, 5px); border: 0; background: transparent; color: var(--muted); font: 600 11.5px var(--mono); cursor: pointer; }
+.term .findbar .fbtn { min-height: 24px; min-width: 24px; padding: 0 5px; border-radius: var(--c-btn-r, 5px); border: 0; background: transparent; color: var(--muted); font: 600 calc(11.5px * var(--text-scale)) var(--mono); cursor: pointer; }
 .term .findbar .fbtn:hover { background: var(--hover); }
 .term .findbar .fbtn[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
 .term .findbar .ib { width: 24px; height: 24px; min-width: 24px; min-height: 24px; border-radius: var(--c-btn-r, 5px); }
 
 /* Command history */
 .term .histpick { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; width: min(520px, calc(100% - 16px)); max-height: calc(100% - 16px); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--sheet)); border: 1px solid var(--hair); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
-.term .histpick .histq { width: 100%; height: 28px; font-size: 12.5px; flex: none; }
-.term .histpick .histn { font-size: 11.5px; color: var(--muted); padding: 0 var(--sp-1); flex: none; }
+.term .histpick .histq { width: 100%; height: 28px; font-size: calc(12.5px * var(--text-scale)); flex: none; }
+.term .histpick .histn { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); padding: 0 var(--sp-1); flex: none; }
 .term .histpick .histlist { overflow: auto; min-height: 0; }
 .term .histpick .hrow { display: flex; align-items: center; gap: var(--sp-2); padding: 3px var(--sp-1) 3px var(--sp-2); border-radius: var(--c-row-r, var(--r-md)); cursor: default; }
 .term .histpick .hrow[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .term .histpick .hrow[aria-disabled="true"] { color: var(--muted); }
-.term .histpick .hrow .cmd { flex: 1; min-width: 0; font: 12px/1.5 var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: transparent; padding: 0; }
+.term .histpick .hrow .cmd { flex: 1; min-width: 0; font: var(--fs-sm)/1.5 var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: transparent; padding: 0; }
 .term .histpick .hrow .cmd b { font-weight: var(--fw-bold); color: var(--agent-ink); }
-.term .histpick .histfoot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); font-size: 11.5px; color: var(--muted); padding: var(--sp-05) var(--sp-1) 0; border-top: 1px solid var(--hair); flex: none; }
+.term .histpick .histfoot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); padding: var(--sp-05) var(--sp-1) 0; border-top: 1px solid var(--hair); flex: none; }
 
-.pastepre { margin: 0; max-height: 240px; overflow: auto; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); background: var(--term-bg); color: var(--term-ink); font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-all; }
+.pastepre { margin: 0; max-height: 240px; overflow: auto; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); background: var(--term-bg); color: var(--term-ink); font: var(--fs-sm)/1.45 var(--mono); white-space: pre-wrap; word-break: break-all; }
 
 @media (prefers-contrast: more) {
   .term :is(.tab[aria-selected="true"], .srow[aria-current="true"]) { box-shadow: inset 0 0 0 1px var(--ink); }
@@ -226,11 +224,11 @@ body { overflow: hidden; }
 /* ---- tabs (always shown), split panes, broadcast, shell-integration marks */
 .term .tabs .tab { cursor: default; user-select: none; padding: 0 var(--sp-1) 0 9px; max-width: 220px; }
 .term .tabs .tab .tlabel { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.term .tabs .tab .tcount { font: 500 10.5px/1 var(--mono); color: var(--faint); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-badge-r, var(--r-xs)); background: var(--c-badge-c, var(--fill2)); }
+.term .tabs .tab .tcount { font: 500 var(--fs-micro)/1 var(--mono); color: var(--faint); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-badge-r, var(--r-xs)); background: var(--c-badge-c, var(--fill2)); }
 .term .tabs .tab .tclose { display: inline-flex; align-items: center; justify-content: center; width: var(--hit-sm); height: var(--hit-sm); border: 0; border-radius: var(--c-btn-r, var(--r-xs)); background: transparent; color: var(--faint); cursor: pointer; opacity: 0; padding: 0; }
 .term .tabs .tab:hover .tclose, .term .tabs .tab[aria-selected="true"] .tclose { opacity: 1; }
 .term .tabs .tab .tclose:hover { background: var(--hover); color: var(--ink); }
-.term .tabs .tab .tabname { font: 12px var(--mono); width: 170px; height: var(--hit-sm); padding: 0 var(--sp-1); border: 1px solid var(--focus-ring); border-radius: var(--c-field-r, var(--r-xs)); background: var(--term-bg); color: var(--ink); }
+.term .tabs .tab .tabname { font: var(--fs-sm) var(--mono); width: 170px; height: var(--hit-sm); padding: 0 var(--sp-1); border: 1px solid var(--focus-ring); border-radius: var(--c-field-r, var(--r-xs)); background: var(--term-bg); color: var(--ink); }
 .term .tabs .tab.bc { box-shadow: inset 0 -2px 0 var(--warn, #e5a00d); }
 .term :is(.tab, .srow).failed .dot { background: var(--bad, #e5484d); }
 .term :is(.tab, .srow).busy .dot { background: var(--accent, #3b82f6); animation: term-pulse 1.2s ease-in-out infinite; }
@@ -239,7 +237,7 @@ body { overflow: hidden; }
 @keyframes term-pulse { 50% { opacity: .35; } }
 /* A coding agent in the tab: its two-letter mark, and a status mark that never relies on colour alone (each has its own
    shape and an accessible name). Waiting is the strongest; a finished turn is a quiet check. */
-.term .tab .tagent { flex: none; font: 600 9.5px/1 var(--mono); letter-spacing: .02em; color: var(--muted); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-chip-r, var(--r-xs)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); }
+.term .tab .tagent { flex: none; font: 600 calc(9.5px * var(--text-scale))/1 var(--mono); letter-spacing: .02em; color: var(--muted); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-chip-r, var(--r-xs)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); }
 .term .tab[aria-selected="true"] .tagent { color: var(--ink2); }
 .term .tab .tstat { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; color: var(--muted); }
 .term .tab .tstat.working::before { content: ""; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--accent, #3b82f6); animation: term-pulse 1.2s ease-in-out infinite; }
@@ -268,21 +266,29 @@ body { overflow: hidden; }
 .term .snippick .snipbar { display: flex; gap: var(--sp-15); align-items: center; }
 .term .snippick .snipbar .histq { flex: 1; }
 .term .snippick .sniprow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name edit" "cmd edit"; gap: var(--sp-05) var(--sp-2); align-items: center; }
-.term .snippick .snipname { grid-area: name; font-size: 12.5px; font-weight: var(--fw-medium); color: var(--ink); display: inline-flex; gap: var(--sp-15); align-items: center; }
+.term .snippick .snipname { grid-area: name; font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-medium); color: var(--ink); display: inline-flex; gap: var(--sp-15); align-items: center; }
 .term .snippick .sniprow .cmd { grid-area: cmd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .term .snippick .snipedit { grid-area: edit; display: inline-flex; gap: var(--sp-15); opacity: 0; }
 .term .snippick .sniprow:hover .snipedit, .term .snippick .sniprow[aria-selected="true"] .snipedit { opacity: 1; }
+.term .snippick .sniprow:focus-within .snipedit { opacity: 1; }
 .term .snipform { display: flex; flex-direction: column; gap: var(--sp-2); }
 .term :is(.snipfield, .pfield) { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
-.term :is(.snipfield, .pfield) .inp { font-family: var(--mono); font-size: 12.5px; }
-.term .snipcheck { font-size: 12.5px; color: var(--ink2); display: inline-flex; gap: var(--sp-15); align-items: center; }
+.term .snipcheck { font-size: calc(12.5px * var(--text-scale)); color: var(--ink2); display: inline-flex; gap: var(--sp-15); align-items: center; }
 .term .snipacts { display: flex; justify-content: flex-end; gap: var(--sp-2); }
 .pform { display: flex; flex-direction: column; gap: var(--sp-25); }
 .pform .pfield { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
-.pform .inp { font-family: var(--mono); font-size: 12.5px; }
+.pform .inp { font-family: var(--mono); font-size: calc(12.5px * var(--text-scale)); }
+.term :is(.snipfield, .pfield) .inp { font-family: var(--mono); font-size: calc(12.5px * var(--text-scale)); }
 .plist { display: flex; flex-direction: column; gap: var(--sp-05); }
-.plist .prow { display: flex; align-items: baseline; gap: var(--sp-25); padding: var(--sp-2) var(--sp-15); border-bottom: 1px solid var(--hair); font-size: 12.5px; }
+.plist .prow { display: flex; align-items: baseline; gap: var(--sp-25); padding: var(--sp-2) var(--sp-15); border-bottom: 1px solid var(--hair); font-size: calc(12.5px * var(--text-scale)); }
 .plist .prow .muted { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* Delete stays a real button in the tab order; it shows on row hover or when focus is inside the row. */
+.plist .prow .pdel { opacity: 0; }
+.plist .prow:is(:hover, :focus-within) .pdel { opacity: 1; }
+/* No hover on a touch screen: tapping a snippet row picks it, so its edit tools and a profile's Delete always show there. */
+@media (hover: none), (prefers-contrast: more), (forced-colors: active) {
+  .term .snippick .snipedit, .plist .prow .pdel { opacity: 1; }
+}
 
 /* Labs: Co-pilot terminal (copilot.ts, copilotOverlay.ts). The ghost sits on the cursor's row in the terminal's own font and
    cell height; the plain line sits on the row below (above at the bottom). Pointer events pass through to the terminal. */

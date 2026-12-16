@@ -46,6 +46,8 @@ beforeEach(() => {
   vi.spyOn(api, "refreshAccount").mockResolvedValue({} as never);
   vi.spyOn(api, "setActive").mockImplementation(async (c) => { srv.active = c as never; return c; });
   vi.spyOn(api, "portal").mockImplementation((async (_a: string, method: string, path: string, body?: { name: string }) => {
+    // Reads (the required-apps check that follows setup) are not part of creating a team, so they are neither recorded nor allowed to change the portal.
+    if (method === "GET") return {};
     srv.calls.push(`${method} ${path}`);
     if (srv.down) throw unreachable();
     if (path === "orgs") {
@@ -215,6 +217,30 @@ describe("onboarding, managed step", () => {
     await settle();
     expect(srv.calls).toEqual(["POST orgs/org1/workspaces"]);
     expect(srv.orgs).toHaveLength(1);
+  });
+
+  it("does not carry an unsubmitted first workspace name into a team that appeared externally", async () => {
+    await openManaged();
+    await type("Team name", "Acme");
+    await type("First workspace", "Internal-only draft");
+    srv.orgs = [{ id: "other-org", name: "Acme", role: "owner", workspaces: [] }];
+    await act(async () => { await refreshContexts(); });
+    await settle();
+    expect(() => field("Team name")).toThrow();
+    expect(field("First workspace").value, "Do not borrow an unsubmitted workspace name for another team").toBe("General");
+    expect(srv.calls).toEqual([]);
+
+    await type("First workspace", "Other team's draft");
+    srv.orgs = [];
+    await act(async () => { await refreshContexts(); });
+    await settle();
+    expect(field("First workspace").value).toBe("Internal-only draft");
+
+    srv.orgs = [{ id: "other-org", name: "Acme", role: "owner", workspaces: [] }];
+    await act(async () => { await refreshContexts(); });
+    await settle();
+    expect(field("First workspace").value).toBe("Other team's draft");
+    expect(srv.calls).toEqual([]);
   });
 
   it("keeps the typed workspace name when a half-made team turns the form into the workspace-only form", async () => {

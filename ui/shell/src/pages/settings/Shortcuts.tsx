@@ -156,13 +156,13 @@ export function Shortcuts(props: PageProps) {
             <span class="sc-col"><Keys chord={key} os={os} /></span>
             {hyper && <span class="sc-col sc-hcol"><Keys chord={hk} os={os} /></span>}
             <Button size="sm" label={`Record a key for ${e.title}`} onClick={() => startRecord(e.cmd, "key")}>Record</Button>
-            {hyper && <Button size="sm" label={`Record a Hyper chord for ${e.title}`} onClick={() => startRecord(e.cmd, "hyper")}>Hyper</Button>}
-            <RowMenu label={`More for ${e.title}`} items={[
+            {/* One button per row: the Hyper chord is recorded from More, and More leaves out "Record a key", which the button already is. */}
+            {(hyper || !!key || changed) && <RowMenu label={`More for ${e.title}`} items={[
+              ...(hyper ? [{ text: "Record a Hyper chord", icon: "plus", run: () => startRecord(e.cmd, "hyper") }] : []),
               ...(key ? [{ text: "Remove key", icon: "x", run: () => removeKey(e.cmd, "key") }] : []),
               ...(hyper && hk ? [{ text: "Remove Hyper chord", icon: "x", run: () => removeKey(e.cmd, "hyper") }] : []),
               ...(changed ? [{ text: "Reset to default", icon: "refresh", run: () => resetOne(e.cmd) }] : []),
-              ...(!key && !(hyper && hk) && !changed ? [{ text: "Record a key", icon: "plus", run: () => startRecord(e.cmd, "key") }] : []),
-            ]} />
+            ]} />}
           </div>
         )}
       </div>

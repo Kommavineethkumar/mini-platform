@@ -9,7 +9,7 @@ import { api, bootstrap } from "../api/client";
 import { apps, layout } from "../state/store";
 import { emptyLayout } from "../state/layout";
 import { FLOWS } from "../pages/onboarding/logic";
-import { TOUR_STEPS, endTour, tourAt } from "../state/welcomeTour";
+import { TOUR_STEPS, endTour, tourAt, tourCount } from "../state/welcomeTour";
 import { General } from "../pages/settings/General";
 import { WelcomeTourMount, anchorBox } from "./WelcomeTour";
 import { PALETTE_COMMANDS, runCommand } from "./commands";
@@ -79,10 +79,15 @@ describe("Settings › General › Welcome tour (ONB-15)", () => {
     replay.focus();
     await press(replay);
     expect(document.activeElement?.textContent).toBe("Next"); // each step's primary button takes focus
+    // Focus stays on Next, so a status line says each new step; the first card is named by the dialog and says nothing more.
+    const status = () => card()?.querySelector('[role="status"]')?.textContent ?? "";
+    expect(status()).toBe("");
     await press(button("Next"));
     expect(card()?.dataset.step).toBe(TOUR_STEPS[1].id);
+    expect(status()).toBe(`${tourCount(1)}. ${TOUR_STEPS[1].title}. ${TOUR_STEPS[1].line}`);
     await press(button("Back"));
     expect(card()?.dataset.step).toBe(TOUR_STEPS[0].id);
+    expect(status()).toBe(`${tourCount(0)}. ${TOUR_STEPS[0].title}. ${TOUR_STEPS[0].line}`);
     expect([...(card()?.querySelectorAll("button") ?? [])].some((b) => b.textContent === "Back")).toBe(false); // none on the first card
     const seen: (string | undefined)[] = [];
     for (let i = 0; i < TOUR_STEPS.length - 1; i++) { seen.push(card()?.dataset.step); await press(button("Next")); }

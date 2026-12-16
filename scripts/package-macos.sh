@@ -14,6 +14,7 @@
 #   --binary PATH                   package this already built `mini` instead of building (any arch)
 #   --skip-ui                       the UI is already built (pnpm build)
 #   --skip-build                    use target/<triple>/release/mini as it is
+#   --local-app                     keep the signed app in --out for the local launcher
 #   --no-dmg                        only package the app as a zip
 #   --no-notarize                   sign but do not notarize, even if credentials are set
 #   --out DIR                       output folder, default dist/
@@ -35,6 +36,7 @@ set -euo pipefail
 # shellcheck source=package-common.sh
 . "$(dirname "$0")/package-common.sh"
 
+local_app=''
 arch=arm64 binary='' skip_ui='' skip_build='' no_dmg='' no_notarize=''
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -42,6 +44,7 @@ while [ $# -gt 0 ]; do
     --binary) binary=${2:?--binary needs a path}; shift 2 ;;
     --skip-ui) skip_ui=1; shift ;;
     --skip-build) skip_build=1; shift ;;
+    --local-app) local_app=1; shift ;;
     --no-dmg) no_dmg=1; shift ;;
     --no-notarize) no_notarize=1; shift ;;
     --out) mkdir -p "${2:?--out needs a folder}"; OUT=$(cd "$2" && pwd); shift 2 ;;
@@ -63,6 +66,15 @@ min_macos=$(meta min-macos); min_macos=${min_macos:-13.0}
 short_version=${version%%[-+]*}
 build_number=${MINI_BUILD_NUMBER:-$short_version}
 identity=${MINI_SIGN_IDENTITY:-}
+if [ -n "$local_app" ]; then
+  # Preserve the designated requirement used by Mini's local Keychain helper.
+  local_hash=$(cd "$ROOT" && node --input-type=module -e 'import { localIdentity } from "./tools/local-sign.mjs"; console.log(localIdentity(process.cwd()) ?? "")')
+  if [ -n "$local_hash" ]; then
+    identity=$local_hash
+    bundle_id=dev.mini.Mini.local.v2
+    MINI_SIGN_KIND=self-signed
+  fi
+fi
 pkgdir=$ROOT/packaging/macos
 stage=$OUT/.stage-macos
 app=$stage/$name.app
@@ -156,6 +168,13 @@ codesign -d -r- "$app" 2>&1 | sed -n 's/^designated => /    /p'
 sig_info=$(codesign -dv "$app" 2>&1 || true)
 if [ "$sign_kind" != adhoc ] && printf '%s\n' "$sig_info" | grep -q 'Signature=adhoc'; then
   die "the identity '$identity' was set but the app came out ad hoc signed"
+fi
+
+if [ -n "$local_app" ]; then
+  [ ! -e "$OUT/$name.app" ] || die "App already exists in $OUT"
+  mv "$app" "$OUT/$name.app"
+  rmdir "$stage"
+  exit 0
 fi
 
 # ---------------------------------------------------------------- 4. notarize

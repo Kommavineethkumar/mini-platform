@@ -7,6 +7,11 @@ import { GoalChangeProposal } from "../src/GoalChangeProposal";
 import { GoalProposalSharing } from "../src/GoalProposalSharing";
 import type { PortfolioData } from "../src/portfolio-model";
 
+const must = <T,>(value: T | null | undefined, what = "value"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 const fx = vi.hoisted(() => ({ request: vi.fn(), readCheck: vi.fn(async () => undefined), saveCheck: vi.fn(async (_key: string, _expected: unknown, _next: unknown, _scope: string) => true) }));
 vi.mock("@mini/sdk", async load => ({
   ...await load<object>(),
@@ -226,7 +231,7 @@ it.each(["wording", "work selection"] as const)("keeps newer goal draft %s when 
   }
 });
 
-it.each(["return", "keep", "empty"] as const)("opens a recorded goal without losing the separate draft: %s", async action => {
+it.each(["return", "keep", "empty", "composing"] as const)("opens a recorded goal without losing the separate draft: %s", async action => {
   const recipient = { id:"peer", name:"Peer team" };
   const orders = ["first-work", "second-work"].map(id => ({ workOrderId:id, label:id, status:"queued", recipient }));
   const rootPath = "portfolios/first";
@@ -260,33 +265,58 @@ it.each(["return", "keep", "empty"] as const)("opens a recorded goal without los
     await vi.waitFor(() => expect(choices()).toHaveLength(2));
     if (action !== "empty") {
       await act(() => {
-        field()!.value = "  My unsent next goal  ";
-        field()!.dispatchEvent(new Event("input", { bubbles:true }));
-        choices()[1]!.click();
+        must(field(), "goal field").value = "  My unsent next goal  ";
+        must(field(), "goal field").dispatchEvent(new Event("input", { bubbles:true }));
+        must(choices()[1], "second work order").click();
       });
     }
-    await act(() => button("Open latest proposal")!.click());
+    const finalized = action === "composing" ? "  設計レビューを完了する  " : "  My unsent next goal  ";
+    if (action === "composing") {
+      const input = must(field(), "goal draft");
+      const open = must(button("Open latest proposal"), "Open latest proposal");
+      const prior = fx.request.mock.calls.length;
+      await act(async () => {
+        input.focus();
+        input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        input.value = "せっけい";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        open.click();
+      });
+      expect.soft(fx.request).toHaveBeenCalledTimes(prior);
+      expect.soft(field() === input, "the current goal composer must stay mounted").toBe(true);
+      expect.soft(open.disabled).toBe(true);
+      if (!input.isConnected || fx.request.mock.calls.length !== prior) return;
+      expect(input.value).toBe("せっけい");
+      await act(() => {
+        input.value = finalized;
+        input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      });
+      expect(field()?.value).toBe(finalized);
+      expect(open.disabled).toBe(false);
+      expect(fx.request).toHaveBeenCalledTimes(prior);
+    }
+    await act(() => must(button("Open latest proposal"), "Open latest proposal button").click());
     await vi.waitFor(() => expect(root.textContent).toContain("Not shared"));
     expect(root.textContent).toContain("Proposal revision 3 recorded: Previously recorded goal");
     expect(field()).toBeNull();
     const before = fx.request.mock.calls.length;
     expect(fx.request.mock.calls.filter(([, , path]) => path === `${proposalPath}/latest`)).toHaveLength(1);
 
-    if (action === "return") {
+    if (action === "return" || action === "composing") {
       expect(button("Return to goal draft")).toBeTruthy();
-      await act(() => button("Return to goal draft")!.click());
+      await act(() => must(button("Return to goal draft"), "Return to goal draft button").click());
     } else {
-      await act(() => button("Close")!.click());
+      await act(() => must(button("Close"), "Close button").click());
       if (action === "keep") {
         expect(onClose).not.toHaveBeenCalled();
         expect(root.textContent).toContain("Discard your unsent goal proposal?");
-        await act(() => button("Keep editing")!.click());
+        await act(() => must(button("Keep editing"), "Keep editing button").click());
       }
     }
     if (action === "empty") expect(onClose).toHaveBeenCalledOnce();
     else {
       expect(onClose).not.toHaveBeenCalled();
-      expect(field()?.value).toBe("  My unsent next goal  ");
+      expect(field()?.value).toBe(finalized);
       expect(choices().map(option => option.checked)).toEqual([false, true]);
       expect(root.textContent).not.toContain("Previously recorded goal");
     }
@@ -455,7 +485,7 @@ it.each(["stays selected", "switches during retry"] as const)("can retry the fir
   const data = (id: string, title: string): PortfolioData => ({
     portfolio: { id, name: "Shared delivery portfolio", leadUserId: "lead" }, view: "limited",
     projects: [{ id: "p", name: "Delivery", workspaceName: "Fixture" }],
-    items: [{ shareId: id + "-share", projectId: "p", kind: "task", itemId: id + "-item", title,
+    items: [{ shareId: `${id}-share`, projectId: "p", kind: "task", itemId: `${id}-item`, title,
       due: null, done: false, late: false }], dependencies: [],
   });
   const first = data("first", "First teammate commitment");
@@ -492,7 +522,7 @@ it.each(["stays selected", "switches during retry"] as const)("can retry the fir
     expect(calls()).toEqual([...initial, retry]);
 
     if (scenario === "switches during retry") {
-      const picker = root.querySelector<HTMLSelectElement>('select[aria-label="Portfolio"]')!;
+      const picker = must(root.querySelector<HTMLSelectElement>('select[aria-label="Portfolio"]'), "portfolio picker");
       await act(() => { picker.value = "second"; picker.dispatchEvent(new Event("change", { bubbles: true })); control?.click(); });
       await vi.waitFor(() => expect(root.textContent).toContain("Second teammate commitment"));
       expect(calls()).toEqual([...initial, retry, ["GET", "portfolios/second"]]);
@@ -553,6 +583,143 @@ it("clears only an unused proposal reservation when the view is left before Port
     root.remove();
   }
 });
+
+it.each(["updates commitments", "confirms the portfolio is unavailable"] as const)(
+  "lets a viewer retry a previously confirmed portfolio and %s", async outcome => {
+    const display = (title: string): PortfolioData => ({
+      portfolio: { id: "shared", name: "Shared delivery portfolio", leadUserId: "lead" }, view: "limited",
+      projects: [{ id: "delivery", name: "Delivery", workspaceName: "Fixture" }],
+      items: [{ shareId: "commitment", kind: "task", projectId: "delivery", itemId: "card", title, due: null, done: false, late: false }],
+      dependencies: [],
+    });
+    const before = display("Old shared commitment");
+    const after = display("New shared commitment");
+    let resolve!: (value: PortfolioData) => void;
+    let reject!: (error: Error) => void;
+    const held = new Promise<PortfolioData>((ready, fail) => { resolve = ready; reject = fail; });
+    let reads = 0;
+    const list = "orgs/org/portfolios", detail = "portfolios/shared";
+    fx.request.mockReset().mockImplementation(async (account, method, path) => {
+      if (account !== "fixture" || method !== "GET") throw new Error("Portfolio recovery should only read this account");
+      if (path === list) return { portfolios: [{ id: "shared", name: before.portfolio.name, role: "viewer" }] };
+      if (path !== detail) throw new Error("Unexpected fixture route");
+      reads++;
+      if (reads === 1) return before;
+      if (reads === 2) throw new Error("Fixture could not refresh existing detail");
+      return held;
+    });
+    const root = document.body.appendChild(document.createElement("div"));
+    const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    const displayed = () => root.querySelector('button[data-share="commitment"]');
+    try {
+      await act(() => render(<Portfolio ctx={{ account: "fixture", org: "fixture/org", workspace: "fixture/ws" }} />, root));
+      await vi.waitFor(() => expect(displayed()?.textContent).toBe("Old shared commitment"));
+      const original = displayed();
+      await act(() => { window.dispatchEvent(new Event("focus")); });
+      await vi.waitFor(() => expect(root.textContent).toContain("Fixture could not refresh existing detail"));
+      expect(reads).toBe(2);
+      expect(displayed()).toBe(original);
+      expect(button("Retry portfolio access")).toBeUndefined();
+
+      const retry = button("Retry portfolio details");
+      expect(retry).toBeDefined();
+      await act(() => { retry?.click(); retry?.click(); });
+      expect(button("Checking portfolio details…")?.disabled).toBe(true);
+      expect(displayed()).toBe(original);
+      expect(reads).toBe(3);
+
+      if (outcome === "updates commitments") {
+        await act(async () => { resolve(after); await held; });
+        expect(displayed()?.textContent).toBe("New shared commitment");
+        expect(root.textContent).not.toContain("Fixture could not refresh existing detail");
+        expect(button("Retry portfolio access")).toBeUndefined();
+      } else {
+        await act(async () => {
+          reject(Object.assign(new Error("Portfolio not found."), { code: "not_found", status: 404 }));
+          await held.catch(() => {});
+        });
+        expect(displayed()).toBeNull();
+        expect(root.textContent).not.toContain(before.portfolio.name);
+        expect(root.textContent).toContain("Portfolio not found.");
+        expect(button("Retry portfolio access")).toBeDefined();
+      }
+      expect(button("Retry portfolio details")).toBeUndefined();
+      expect(button("Mark reviewed")).toBeUndefined();
+      expect(fx.request.mock.calls).toEqual([
+        ["fixture", "GET", list, undefined],
+        ["fixture", "GET", detail, undefined],
+        ["fixture", "GET", detail, undefined],
+        ["fixture", "GET", detail, undefined],
+      ]);
+    } finally {
+      resolve(after);
+      await act(() => render(null, root));
+      root.remove();
+    }
+  },
+);
+
+it.each(["stays empty", "gets a first commitment"] as const)(
+  "does not claim a selected portfolio is empty while a viewer checks whether it %s", async outcome => {
+    const empty: PortfolioData = {
+      portfolio: { id: "shared", name: "Shared delivery portfolio", leadUserId: "lead" }, view: "limited",
+      projects: [{ id: "delivery", name: "Delivery", workspaceName: "Fixture" }], items: [], dependencies: [],
+    };
+    const updated: PortfolioData = { ...empty, items: outcome === "stays empty" ? [] : [
+      { shareId: "first", kind: "task", projectId: "delivery", itemId: "card", title: "First shared commitment", due: null, done: false, late: false },
+    ] };
+    let reject!: (error: Error) => void;
+    const pending = new Promise<PortfolioData>((_, refuse) => { reject = refuse; });
+    let reads = 0;
+    const list = "orgs/org/portfolios", detail = "portfolios/shared";
+    fx.request.mockReset().mockImplementation(async (account, method, path) => {
+      if (account !== "fixture" || method !== "GET") throw new Error("Portfolio check must be read-only");
+      if (path === list) return { portfolios: [{ id: "shared", name: empty.portfolio.name, role: "viewer" }] };
+      if (path === detail) return ++reads === 1 ? empty : reads === 2 ? pending : updated;
+      throw new Error("Unexpected fixture route");
+    });
+    const root = document.body.appendChild(document.createElement("div"));
+    const text = () => root.textContent ?? "";
+    const title = () => root.querySelector(".pf-body .mini-empty-panel-title")?.textContent;
+    const emptyTitle = "Nothing is shared into this portfolio yet.";
+    const checking = "Checking shared commitments…";
+    const unavailable = "Could not confirm current shared commitments.";
+    try {
+      await act(() => render(<Portfolio ctx={{ account: "fixture", org: "fixture/org", workspace: "fixture/ws" }} />, root));
+      await vi.waitFor(() => expect(title()).toBe(emptyTitle));
+      await act(() => { window.dispatchEvent(new Event("focus")); });
+      expect(reads).toBe(2);
+      expect.soft(title()).toBe(checking);
+      expect.soft(text()).not.toContain(emptyTitle);
+
+      await act(async () => { reject(new Error("Fixture commitments unavailable")); await pending.catch(() => {}); });
+      expect(text()).toContain("Fixture commitments unavailable");
+      expect.soft(title()).toBe(unavailable);
+      expect.soft(text()).not.toContain(emptyTitle);
+      const retry = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry portfolio details"), "portfolio details retry");
+      await act(() => { retry.click(); retry.click(); });
+      expect(reads).toBe(3);
+      await vi.waitFor(() => expect(text()).not.toContain("Fixture commitments unavailable"));
+      if (outcome === "stays empty") {
+        expect(title()).toBe(emptyTitle);
+      } else {
+        expect(root.querySelector('button[data-share="first"]')?.textContent).toBe("First shared commitment");
+        expect(text()).not.toContain(emptyTitle);
+      }
+      expect(text()).not.toContain(checking);
+      expect(text()).not.toContain(unavailable);
+      expect(fx.request.mock.calls).toEqual([
+        ["fixture", "GET", list, undefined],
+        ["fixture", "GET", detail, undefined],
+        ["fixture", "GET", detail, undefined],
+        ["fixture", "GET", detail, undefined],
+      ]);
+    } finally {
+      await act(() => render(null, root));
+      root.remove();
+    }
+  },
+);
 
 it("removes previously confirmed portfolio details when Portal confirms access is gone", async () => {
   const data: PortfolioData = { portfolio: { id: "first", name: "Private release review", leadUserId: "lead" },
@@ -643,7 +810,7 @@ it("requires a fresh portfolio read before marking the previous view reviewed af
     if (path === "orgs/org/portfolios") return { portfolios: [{ id:"review", name:"Portfolio with commitments", role:"lead" }] };
     if (path === "portfolios/review" && !eligible) throw Error("Could not confirm current portfolio");
     if (path === "portfolios/review") return data(revision);
-    throw Error("Unexpected request " + path);
+    throw Error(`Unexpected request ${path}`);
   });
   const writes = () => fx.request.mock.calls.filter(([, method]) => method === "POST");
   try {
@@ -704,6 +871,8 @@ it.each(["pending", "failed"] as const)("does not present a cached portfolio sum
     await act(() => render(<Portfolio ctx={{ account: "fixture", org: "fixture/org", workspace: "fixture/ws" }} />, root));
     await vi.waitFor(() => expect(summary()).toContain("Nothing at risk"));
     expect(summary()).toContain("1 changed since review");
+    // Good news is quiet: plain muted words, not a pill.
+    expect([...root.querySelectorAll(".pf-sum .muted")].map((n) => n.textContent)).toContain("Nothing at risk");
     const cached = cachedRow();
     expect(cached?.textContent).toBe("Prepare assets");
 
@@ -720,7 +889,7 @@ it.each(["pending", "failed"] as const)("does not present a cached portfolio sum
     else {
       const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Refresh portfolio");
       expect(retry).toBeTruthy();
-      await act(() => retry!.click());
+      await act(() => must(retry, "refresh button").click());
     }
     await vi.waitFor(() => expect(summary()).toContain("1 at risk"));
     expect(summary()).toContain("1 changed since review");
@@ -749,14 +918,14 @@ it("keeps Mark reviewed inactive through the ordinary portfolio refresh and uses
   fx.request.mockReset().mockImplementation(async (_account, method, path) => {
     if (method === "GET" && path === list) return { portfolios: [{ id: "review", name: info.portfolio.name, role: "lead" }] };
     if (method === "GET" && path === detail) return ++reads === 1 ? info : reads === 2 ? held : updated;
-    if (method === "POST" && path === detail + "/reviews") return { review: { id: "saved" } };
+    if (method === "POST" && path === `${detail}/reviews`) return { review: { id: "saved" } };
     throw new Error("Unexpected fixture request");
   });
   const writes = () => fx.request.mock.calls.filter(([, method]) => method === "POST");
   try {
     await act(() => render(<Portfolio ctx={{ account: "fixture", org: "fixture/org", workspace: "fixture/ws" }} />, root));
     await vi.waitFor(() => expect(mark()?.disabled).toBe(false));
-    const before = mark()!;
+    const before = must(mark(), "mark reviewed button");
     await act(() => { window.dispatchEvent(new Event("focus")); before.click(); });
     expect(reads).toBe(2);
     expect(writes()).toEqual([]);
@@ -767,8 +936,8 @@ it("keeps Mark reviewed inactive through the ordinary portfolio refresh and uses
 
     await act(async () => { finish(updated); await held; });
     await vi.waitFor(() => expect(mark()?.disabled).toBe(false));
-    await act(() => { const button = mark()!; button.click(); button.click(); });
-    expect(writes()).toEqual([["fixture", "POST", detail + "/reviews", { reviewVersion: "current-version" }]]);
+    await act(() => { const button = must(mark(), "mark reviewed button"); button.click(); button.click(); });
+    expect(writes()).toEqual([["fixture", "POST", `${detail}/reviews`, { reviewVersion: "current-version" }]]);
     await vi.waitFor(() => expect(reads).toBe(3)); // Initial view, focus refresh and normal post-review read.
   } finally {
     await act(() => render(null, root));
@@ -776,3 +945,47 @@ it("keeps Mark reviewed inactive through the ordinary portfolio refresh and uses
     root.remove();
   }
 });
+
+it.each(["Not shared", "Awaiting response"] as const)(
+  "keeps last team sharing status from looking current while refreshing: %s", async previous => {
+    const path = "portfolios/first/goal-proposals/requester/3/review-shares";
+    const recipient = { id: "peer", name: "Peer team" };
+    const base = { portfolioId: "first", requestingWorkspaceId: "requester", proposalRevision: 3, currentProposal: true };
+    const shared = { shareId: "existing", reviewBinding: "a".repeat(64) };
+    const before = { ...base, teams: [{ recipient, share: previous === "Awaiting response" ? shared : null, decision: null }] };
+    const current = { ...base, teams: [{ recipient, share: shared, decision: { choice: "acknowledged", reason: null } }] };
+    let deliver = (_status: typeof current) => {};
+    const held = new Promise<typeof current>(resolve => { deliver = resolve; });
+    fx.request.mockReset().mockResolvedValueOnce(before).mockReturnValueOnce(held);
+    const root = document.body.appendChild(document.createElement("div"));
+    const button = (name: string) => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name), `${name} button`);
+    const teams = () => must(root.querySelector('ul[aria-label="Affected teams"]'), "affected teams list");
+    const calls = () => fx.request.mock.calls;
+    try {
+      await act(() => render(<GoalProposalSharing account="fixture" portfolio="first" workspace="requester"
+        revision={3} goal="Ship the pilot" checkScope={() => {}} />, root));
+      await vi.waitFor(() => expect(teams().textContent).toContain(previous));
+      const refresh = button("Refresh team review status");
+      await act(() => { refresh.click(); refresh.click(); });
+      expect(root.textContent).toContain("Checking Portal…");
+      expect(teams().textContent).toContain(recipient.name);
+      expect(teams().textContent).not.toContain(previous);
+      if (previous === "Not shared") {
+        const preview = button("Review share with Peer team");
+        expect(preview.disabled).toBe(true);
+        await act(() => preview.click());
+      }
+      expect(calls()).toEqual(Array.from({ length: 2 }, () => ["fixture", "GET", path, undefined]));
+
+      await act(async () => { deliver(current); await held; });
+      await vi.waitFor(() => expect(teams().textContent).toContain("Shared · Acknowledged"));
+      expect(teams().textContent).not.toContain(previous);
+      expect(root.textContent).not.toContain("Checking Portal…");
+      expect(calls()).toHaveLength(2);
+    } finally {
+      deliver(current);
+      await act(() => render(null, root));
+      root.remove();
+    }
+  },
+);

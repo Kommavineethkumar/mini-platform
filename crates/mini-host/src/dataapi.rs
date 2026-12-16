@@ -89,7 +89,7 @@ async fn unlock(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResul
                 return Err(MiniError::new(ErrorCode::Conflict, "Touch ID can open Mini only after you locked it and while its key is in the keychain.").with_detail(json!({ "reason": "touch_id_unavailable" })));
             }
             let gate = crate::biometric::installed();
-            crate::biometric::require_with(gate.as_deref(), crate::biometric::enabled(&st.store), "unlock Mini")?;
+            crate::biometric::require_with(gate.as_deref(), crate::biometric::enabled(&st.store), "unlock your data")?;
             st.protection.retry_os(&st.store).map(|_| json!({}))
         })
         .await?
@@ -209,7 +209,7 @@ async fn touch_id_put(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> Ap
         if on != was {
             let gate = crate::biometric::installed();
             // `require_with(.., true, ..)`: the setting is not on yet when turning it on, and turning it off must ask too.
-            match crate::biometric::require_with(gate.as_deref(), true, if on { "turn on Touch ID for Mini" } else { "turn off Touch ID for Mini" }) {
+            match crate::biometric::require_with(gate.as_deref(), true, if on { "turn Touch ID on" } else { "turn Touch ID off" }) {
                 Ok(()) => {}
                 // Turning it off when this computer cannot ask any more (restored settings, no fingerprints left):
                 // there is nothing left to protect, and the person must not be stuck with a setting they cannot clear.
@@ -291,16 +291,20 @@ async fn retention_get(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> 
 async fn retention_put(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let obj = b.as_object().ok_or_else(|| err(ErrorCode::InvalidInput, "Send an object such as {\"transcripts\": 30}."))?;
+    // Every class is checked before any is saved, so a body with one bad value changes nothing.
+    let mut chosen = Vec::with_capacity(obj.len());
     for (class, v) in obj {
         if !retention::CLASSES.iter().any(|(c, _)| c == class) {
             return Err(err(ErrorCode::InvalidInput, format!("Unknown class {class}. Use transcripts, audit or history.")));
         }
         let days = v.as_i64().filter(|d| (0..=3650).contains(d)).ok_or_else(|| err(ErrorCode::InvalidInput, format!("{class}: use a number of days from 0 (keep until deleted) to 3650.")))?;
-        s.store.setting_set(&format!("retention.{class}.days"), &json!(days))?;
+        chosen.push((format!("retention.{class}.days"), days));
     }
-    s.emit(Event::new("settings.changed", json!({ "keys": obj.keys().map(|k| format!("retention.{k}.days")).collect::<Vec<_>>() })));
-    let st = s.clone();
-    let _ = dp_blocking(move || retention::sweep(&st, now_ms())).await;
+    for (key, days) in &chosen {
+        s.store.setting_set(key, &json!(days))?;
+    }
+    s.emit(Event::new("settings.changed", json!({ "keys": chosen.iter().map(|(k, _)| k).collect::<Vec<_>>() })));
+    sweep_after_change(&s).await;
     Ok(Json(retention_view(&s)))
 }
 
@@ -309,10 +313,18 @@ async fn retention_answer(State(s): State<S>, c: Caller, Json(b): Json<Value>) -
     let choice = b["choice"].as_str().filter(|c| matches!(*c, "keep" | "delete")).ok_or_else(|| err(ErrorCode::InvalidInput, "choice must be keep or delete."))?;
     retention::answer_preview(&s, choice, now_ms())?;
     if choice == "delete" {
-        let st = s.clone();
-        let _ = dp_blocking(move || retention::sweep(&st, now_ms())).await;
+        sweep_after_change(&s).await;
     }
     Ok(Json(retention_view(&s)))
+}
+
+/// Sweep right after a retention change. The change is saved either way, so a failed sweep does not fail the request: it is
+/// logged, and the failed classes are tried again at the next daily sweep.
+async fn sweep_after_change(s: &S) {
+    let st = s.clone();
+    if let Err(e) = dp_blocking(move || retention::sweep(&st, now_ms())).await {
+        tracing::warn!(error = %e.0.message, "retention sweep failed");
+    }
 }
 
 async fn retention_sweep(State(s): State<S>, c: Caller, body: Option<Json<Value>>) -> ApiResult<Json<Value>> {
@@ -444,11 +456,11 @@ async fn history_list(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<J
 async fn history_delete(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     history_caller(&c)?;
     let n = if let Some(id) = q.get("id") {
-        s.store.history_delete_id(id)?
+        retention::delete_history_visit(&s, id)?
     } else if let Some(p) = q.get("profile") {
         // Clearing one project profile's history (the personal one goes with Delete Browsing Data).
         let p = history_profile(Some(&json!(p)))?.ok_or_else(|| err(ErrorCode::InvalidInput, "profile must be a project profile."))?;
-        s.store.history_delete_profile(&p)?
+        retention::delete_history_profile(&s, &p)?
     } else if let Some(run) = q.get("run") {
         return Ok(Json(retention::clear_history(&s, None, false, Some(run))?));
     } else if q.get("actor").map(String::as_str) == Some("agent") {
@@ -465,7 +477,25 @@ async fn clear_browsing(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> 
     }
     let since = b["since"].as_i64();
     let agent_only = b["agentOnly"].as_bool().unwrap_or(false);
-    let r = retention::clear_history(&s, since, agent_only, b["run"].as_str())?;
+    let run = b["run"].as_str();
+    // Agent storage (what agents saved for web sites) is not browsing history, so it goes only when asked for by name, and
+    // only with a clear of everything: a range, the agent's visits or one run would otherwise leave an answer that is half true.
+    let agent_storage = b["agentStorage"].as_bool().unwrap_or(false);
+    if agent_storage && (since.is_some() || agent_only || run.is_some()) {
+        return Err(err(ErrorCode::InvalidInput, "agentStorage can only be deleted together with all browsing data, not with since, agentOnly or run."));
+    }
+    // A Browser that is updating answers first, before anything is deleted, so the person can simply try again.
+    if agent_storage {
+        retention::ensure_browser_data_writable(&s)?;
+    }
+    // History goes first: if it fails nothing else has been deleted. Agent storage goes second and, because of the check above,
+    // can only fail if the Browser began updating in the few moments between the two; the error then says so.
+    let mut r = retention::clear_history(&s, since, agent_only, run)?;
+    if agent_storage {
+        let sites = retention::clear_agent_storage(&s)
+            .map_err(|e| MiniError { message: format!("Your history was deleted, but agent storage was not: {}", e.message), ..e })?;
+        r["agentStorage"] = json!(sites);
+    }
     Ok(Json(r))
 }
 

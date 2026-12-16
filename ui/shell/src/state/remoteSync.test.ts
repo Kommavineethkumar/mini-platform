@@ -8,7 +8,10 @@ import { buildRemoteState, lastActiveNonRemoteAppId, parseShellRemoteCommand, re
 import { buildPresented } from "./islandActivities";
 
 const effectDisposers = vi.hoisted(() => new Set<() => void>());
-const transport = vi.hoisted(() => ({ req: vi.fn<typeof import("../api/client").req>() }));
+const transport = vi.hoisted(() => ({
+  req: vi.fn<typeof import("../api/client").req>(),
+  HostError: class HostError extends Error { constructor(public status: number) { super(`HTTP ${status}`); } },
+}));
 vi.mock("@preact/signals", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@preact/signals")>();
   return { ...actual, effect: (fn: Parameters<typeof actual.effect>[0]) => {
@@ -115,6 +118,14 @@ describe("wire snapshots", () => {
     expect(hidden.activities).toEqual([]);
     expect(hidden.statusItems).toEqual([]);
   });
+  it("keeps open-view titles home while locked and still lists the views", () => {
+    const base = input({ titles: { editor: { title: "Salary review", subtitle: "Private" } }, locked: true });
+    const locked = buildRemoteState(base, null);
+    expect(locked.openViews[0]).toEqual({ ...view("editor"), title: undefined, subtitle: undefined, focused: true });
+    expect(JSON.stringify(locked)).not.toContain("Salary");
+    expect(buildRemoteState({ ...base, locked: false }, null).openViews[0]).toMatchObject({ title: "Salary review", subtitle: "Private" });
+    expect(remoteStateSignature(buildRemoteState(base, null))).not.toBe(remoteStateSignature(buildRemoteState({ ...base, locked: false }, null)));
+  });
   it("ignores updatedAt for equality but detects content changes", () => {
     const state = buildRemoteState(input(), null);
     expect(remoteStateSignature({ ...state, updatedAt: 1 })).toBe(remoteStateSignature({ ...state, updatedAt: 2 }));
@@ -217,7 +228,7 @@ vi.mock("./runCardStore", async () => {
   const { signal } = await import("@preact/signals");
   return { runCardDigest: signal(null), takeRunCardFromPhone: vi.fn(async () => {}), wireRunCard: vi.fn() };
 });
-vi.mock("../api/client", () => ({ req: transport.req }));
+vi.mock("../api/client", () => ({ req: transport.req, HostError: transport.HostError }));
 vi.mock("../frame/appCommand", () => ({ appCommand: vi.fn(async () => null) }));
 vi.mock("../frame/voice/routeEnv", () => ({ routeEnv: {
   command: vi.fn(async () => null), openRequest: vi.fn(), openRequests: vi.fn(), openApp: vi.fn(),
@@ -284,6 +295,58 @@ describe("reactive bridge", () => {
     (await import("./islandActivities")).activityNow.value++;
     await vi.advanceTimersByTimeAsync(60);
     expect(transport.req).toHaveBeenCalledTimes(2);
+  });
+  it("retries a failed send with a growing wait and the latest state, and resets after a success", async () => {
+    transport.req.mockRejectedValueOnce(new transport.HostError(503)).mockRejectedValueOnce(new transport.HostError(429));
+    const { store } = await setup();
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req).toHaveBeenCalledTimes(1);
+    store.titles.value = { editor: { title: "Newer" } };
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req).toHaveBeenCalledTimes(2);
+    expect(transport.req.mock.calls[1][2]).toMatchObject({ openViews: expect.arrayContaining([expect.objectContaining({ title: "Newer" })]) });
+    await vi.advanceTimersByTimeAsync(499);
+    expect(transport.req).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(transport.req).toHaveBeenCalledTimes(3);
+    store.titles.value = { editor: { title: "After" } };
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req).toHaveBeenCalledTimes(4);
+    transport.req.mockRejectedValueOnce(new transport.HostError(500));
+    store.titles.value = { editor: { title: "Again" } };
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(transport.req).toHaveBeenCalledTimes(6);
+  });
+  it("retries with the state that arrived while the failed send was in flight", async () => {
+    let fail: (error: unknown) => void = () => {};
+    transport.req.mockImplementationOnce(() => new Promise<unknown>((_, reject) => { fail = reject; }));
+    const { store } = await setup();
+    await vi.advanceTimersByTimeAsync(60);
+    store.titles.value = { editor: { title: "Latest" } };
+    await vi.advanceTimersByTimeAsync(60);
+    fail(new transport.HostError(503));
+    await vi.advanceTimersByTimeAsync(250);
+    expect(transport.req).toHaveBeenCalledTimes(2);
+    expect(transport.req.mock.calls[1][2]).toMatchObject({ openViews: expect.arrayContaining([expect.objectContaining({ title: "Latest" })]) });
+  });
+  it("retries a failed idle re-send even though nothing changed", async () => {
+    await setup();
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req).toHaveBeenCalledTimes(1);
+    transport.req.mockRejectedValueOnce(new transport.HostError(503));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(transport.req).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(transport.req).toHaveBeenCalledTimes(3);
+  });
+  it.each([404, 405])("does not retry an older host that answers %i", async (status) => {
+    transport.req.mockRejectedValueOnce(new transport.HostError(status));
+    await setup();
+    await vi.advanceTimersByTimeAsync(60);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(transport.req).toHaveBeenCalledTimes(1);
   });
   it("focuses existing views and opens only as requested", async () => {
     const { store, send } = await setup();
@@ -427,7 +490,7 @@ describe("reactive bridge", () => {
     send({ op: "activity_action", key: "editor/job", action: "invented" });
     expect(routeEnv.command).not.toHaveBeenCalled();
     send({ op: "activity_action", key: "editor/job", action: "stop" });
-    expect(routeEnv.command).toHaveBeenLastCalledWith("editor", "activity.action", { id: "job", action: "stop" }, { open: false });
+    expect(routeEnv.command).toHaveBeenLastCalledWith("editor", "activity.action", { id: "job", action: "stop" }, { open: true, sayIfUnheard: true });
     send({ op: "activity_open", key: "editor/job" });
     expect(routeEnv.command).toHaveBeenLastCalledWith("editor", "activity.open", { id: "job" }, { open: true });
     send({ op: "activity_dismiss", key: "editor/job" });

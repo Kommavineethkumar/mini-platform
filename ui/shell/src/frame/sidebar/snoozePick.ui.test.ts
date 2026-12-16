@@ -23,7 +23,8 @@ const entry = (id: string, extra: Partial<SbEntry> = {}): SbEntry => ({ appId: "
 const must = <T>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
 const items = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
 const item = (text: string) => must(items().find((b) => b.textContent?.includes(text)), `menu item ${text}`);
-const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+/** The time picker: a dialog of its own, not the sidebar sheet (itself a modal dialog over the dimmed page). */
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]:not(.sidebar)');
 const field = (label: string) => {
   const d = must(dialog(), "picker");
   const l = must([...d.querySelectorAll("label")].find((x) => x.textContent === label), `${label} label`);

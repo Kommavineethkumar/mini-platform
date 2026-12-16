@@ -55,7 +55,9 @@ function remoteActivity(a: PresentedActivity): RemoteLiveActivity {
 /** Activities must already have passed through buildPresented with the current audience. */
 export function buildRemoteState(input: RemoteSyncInput, lastActiveAppId: string | null): ShellRemoteStatePayload {
   const openViews = input.items.filter((v) => v.appId !== CORE).map(({ id, appId, viewId, slot }) => ({
-    id, appId, viewId, slot, title: input.titles[id]?.title, subtitle: input.titles[id]?.subtitle,
+    id, appId, viewId, slot,
+    // Titles carry free text (a mail subject, a page name), so a locked screen keeps them home like the status items.
+    title: input.locked ? undefined : input.titles[id]?.title, subtitle: input.locked ? undefined : input.titles[id]?.subtitle,
     focused: id === input.focusedItemId,
   }));
   return {

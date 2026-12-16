@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import worker from "./worker";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 function ctx(initial: Record<string, unknown> = {}) {
   const kv = new Map<string, unknown>(Object.entries(initial));
   return {
@@ -41,6 +43,121 @@ describe("browser.tabs.list.v1", () => {
   it("is empty with nothing stored", async () => {
     expect(await worker["browser.tabs.list.v1"]({}, ctx())).toEqual({ tabs: [] });
   });
+  it("gives every tab a group key: the name, or null when ungrouped or the group is gone", async () => {
+    const state: TabsState = {
+      ...tabsState,
+      tabs: [
+        ...tabsState.tabs,
+        { id: "lost", url: "https://c.example/", title: "C", group: "gone", pinned: false, private: false, agent: false, lastActive: 8 },
+        { id: "z", url: "https://d.example/", title: "D", group: "g1", pinned: false, private: false, agent: false, lastActive: 9, snoozedUntil: 10 },
+      ],
+    };
+    const out = await worker["browser.tabs.list.v1"]({}, ctx({ [KV.tabs]: state }));
+    expect(Object.fromEntries(out.tabs.map((t) => [t.id, t.group]))).toEqual({ a: "Research", ag: null, lost: null, z: "Research" });
+    expect(out.tabs.every((t) => "group" in t)).toBe(true);
+  });
+  it("documents the group key in the manifest's output schema", async () => {
+    const { default: manifest } = await import("../manifest.json");
+    const action = manifest.actions.find((a: { id: string }) => a.id === "browser.tabs.list.v1") as { output: { properties: { tabs: { items: { properties: Record<string, unknown> } } } } };
+    expect(Object.keys(action.output.properties.tabs.items.properties)).toEqual(expect.arrayContaining(["id", "title", "group"]));
+  });
+});
+
+describe("browser.tabs.export.v1", () => {
+  const marks: BookmarksState = {
+    folders: [],
+    items: [
+      { id: "m1", url: "https://kept.example/", title: "Kept", folder: null, addedAt: 1 },
+      { id: "m2", url: "https://hidden.example/", title: "Hidden", folder: null, addedAt: 2, private: true },
+    ],
+  } as BookmarksState;
+  const stored = () => ctx({ [KV.tabs]: tabsState, [KV.bookmarks]: marks });
+  const person = { actor: { kind: "user" } } as const;
+  /** About 50,000 characters of Markdown: over the agent budget (20,000), well under the person's (200,000). */
+  const bulky = () => ctx({
+    [KV.tabs]: {
+      rev: 1, activeId: null, groups: [],
+      tabs: Array.from({ length: 400 }, (_, i) => ({
+        id: `t${i}`, url: `https://bulk.example/page-${i}`, title: `Long page title number ${i} ${"word ".repeat(18)}`,
+        group: null, pinned: false, private: false, agent: false, lastActive: i,
+      })),
+    } as TabsState,
+  });
+
+  it("exports open tabs and bookmarks, never private or agent tabs", async () => {
+    const out = await worker["browser.tabs.export.v1"]({}, { ...stored(), ...person });
+    expect(out).toMatchObject({ tabs: 1, bookmarks: 2, cut: 0 });
+    expect(out.markdown).toContain("(https://a.example/)");
+    expect(out.markdown).toContain("(https://kept.example/)");
+    expect(out.markdown).not.toContain("secret.example");
+    expect(out.markdown).not.toContain("b.example");
+  });
+  const overflowKey = `${KV.tabs}.shard.1`;
+  const overflowTab = { ...must(tabsState.tabs[0], "first tab"), id: "overflow", title: "Overflow research", url: "https://overflow.example/reading" };
+
+  it("includes open tabs from overflow in the Markdown export's saved groups", async () => {
+    const c = ctx({
+      [KV.tabs]: { ...tabsState, shards: 1 },
+      [overflowKey]: { tabs: [overflowTab], groups: [], activeId: null, rev: 2 },
+      [KV.bookmarks]: marks,
+    });
+    const reads: string[] = [];
+    const cap: typeof c.cap = async (capability, op, args) => {
+      expect(op).toBe("get");
+      reads.push(args.key);
+      return c.cap(capability, op, args);
+    };
+    const out = await worker["browser.tabs.export.v1"]({}, { ...c, ...person, cap });
+    expect(out).toMatchObject({ tabs: 2, bookmarks: 2, cut: 0 });
+    expect(out.markdown).toContain("## Research\n\n- [A](https://a.example/)\n- [Overflow research](https://overflow.example/reading)");
+    expect(reads.sort()).toEqual([KV.tabs, overflowKey, KV.bookmarks].sort());
+  });
+
+  it.each(["missing", "malformed", "overlapping", "refused"] as const)("does not claim a complete Markdown export when a declared shard is %s", async problem => {
+    const c = ctx({
+      [KV.tabs]: { ...tabsState, shards: 1 },
+      ...(problem === "missing" ? {} : { [overflowKey]: { tabs: problem === "malformed" ? [overflowTab, null] : problem === "overlapping" ? [tabsState.tabs[0]] : [overflowTab] } }),
+      [KV.bookmarks]: marks,
+    });
+    const cap: typeof c.cap = (capability, op, args) => {
+      expect(op).toBe("get");
+      if (problem === "refused" && args.key === overflowKey) return Promise.reject(new Error("Fixture read unavailable"));
+      return c.cap(capability, op, args);
+    };
+    await expect(worker["browser.tabs.export.v1"]({}, { ...c, ...person, cap })).rejects.toThrow("Couldn’t read all saved tabs for export.");
+  });
+
+  it("leaves a bookmark made in a private tab out for the agent", async () => {
+    const out = await worker["browser.tabs.export.v1"]({}, stored());
+    expect(out).toMatchObject({ tabs: 1, bookmarks: 1 });
+    expect(out.markdown).not.toContain("hidden.example");
+  });
+  it("treats a user call made inside an agent run as the agent: no private bookmark, smaller budget", async () => {
+    const out = await worker["browser.tabs.export.v1"]({}, { ...stored(), actor: { kind: "user" }, task: "run-1" });
+    expect(out.bookmarks).toBe(1);
+    expect(out.markdown).not.toContain("hidden.example");
+    const big = await worker["browser.tabs.export.v1"]({}, { ...bulky(), actor: { kind: "user" }, task: "run-1" });
+    expect(big.cut).toBeGreaterThan(0);
+    expect(big.markdown.length).toBeLessThanOrEqual(20_000);
+  });
+  it("gives the person the large budget and a caller with no actor the small one", async () => {
+    const mine = await worker["browser.tabs.export.v1"]({}, { ...bulky(), ...person });
+    expect(mine.cut).toBe(0);
+    expect(mine.tabs).toBe(400);
+    expect(mine.markdown.length).toBeGreaterThan(20_000);
+    const agent = await worker["browser.tabs.export.v1"]({}, bulky());
+    expect(agent.cut).toBeGreaterThan(0);
+    expect(agent.markdown.length).toBeLessThanOrEqual(20_000);
+  });
+  it("says there is nothing to list with nothing stored", async () => {
+    expect(await worker["browser.tabs.export.v1"]({}, ctx())).toMatchObject({ tabs: 0, bookmarks: 0, cut: 0 });
+  });
+  it("does not change what is stored", async () => {
+    const c = stored();
+    const before = JSON.stringify([...c.kv]);
+    await worker["browser.tabs.export.v1"]({}, c);
+    expect(JSON.stringify([...c.kv])).toBe(before);
+  });
 });
 
 describe("browser.history.search.v1", () => {
@@ -52,6 +169,46 @@ describe("browser.history.search.v1", () => {
   it("defaults the limit and caps it", async () => {
     expect((await worker["browser.history.search.v1"]({}, ctx({ [KV.history]: history }))).entries).toHaveLength(25);
     expect((await worker["browser.history.search.v1"]({ limit: 9999 }, ctx({ [KV.history]: history }))).entries).toHaveLength(60);
+  });
+  it("since and until narrow the answer", async () => {
+    const out = await worker["browser.history.search.v1"]({ since: 10, until: 14 }, ctx({ [KV.history]: history }));
+    expect(out.entries.map((e) => e.visitedAt)).toEqual([14, 13, 12, 11, 10]);
+  });
+  it("a window works together with q and limit", async () => {
+    const out = await worker["browser.history.search.v1"]({ q: "even", since: 10, until: 20, limit: 2 }, ctx({ [KV.history]: history }));
+    expect(out.entries.map((e) => e.visitedAt)).toEqual([20, 18]);
+  });
+  it("null since/until are treated as not given", async () => {
+    const out = await worker["browser.history.search.v1"]({ q: "even", limit: 3, since: null, until: null }, ctx({ [KV.history]: history }));
+    expect(out.entries.map((e) => e.visitedAt)).toEqual([58, 56, 54]);
+  });
+  it.each([["since", "yesterday"], ["since", -1], ["since", NaN], ["since", Infinity], ["until", "tomorrow"], ["until", -5], ["until", NaN], ["until", Infinity]])(
+    "rejects %s = %s with invalid_input",
+    async (field, value) => {
+      const c = ctx({ [KV.history]: history });
+      const err = await worker["browser.history.search.v1"]({ [field]: value }, c).catch((e: unknown) => e);
+      expect(err).toMatchObject({ code: "invalid_input" });
+      expect((err as Error).message).toContain(field);
+    },
+  );
+  it("rejects since later than until with invalid_input and a plain sentence", async () => {
+    const err = await worker["browser.history.search.v1"]({ since: 20, until: 10 }, ctx({ [KV.history]: history })).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: "invalid_input" });
+    expect((err as Error).message).toBe("since must not be later than until.");
+  });
+  it("visits outside the window stay out of the answer, whatever their address", async () => {
+    const outside: HistoryEntry[] = [
+      { url: "https://secret.example/before", title: "Before the window", visitedAt: 5, by: "you" },
+      { url: "https://secret.example/after", title: "After the window", visitedAt: 5000, by: "you" },
+    ];
+    const stored = { [KV.history]: [...history, ...outside] };
+    const windowed = await worker["browser.history.search.v1"]({ since: 10, until: 14, limit: 200 }, ctx(stored));
+    expect(windowed.entries.map((e) => e.visitedAt)).toEqual([14, 13, 12, 11, 10]);
+    expect(JSON.stringify(windowed)).not.toContain("secret.example");
+    // Without the window the same rows do come back, so the check above is about the window.
+    const open = await worker["browser.history.search.v1"]({ limit: 200 }, ctx(stored));
+    expect(JSON.stringify(open)).toContain("secret.example/after");
+    expect(open.entries).toHaveLength(62);
   });
 });
 
@@ -67,7 +224,7 @@ describe("bookmarks", () => {
     expect(list.bookmarks).toHaveLength(1);
     expect(list.bookmarks[0]).toMatchObject({ title: "Docs v2", folder: "Research", url: "https://example.com/docs" });
     const stored = c.kv.get(KV.bookmarks) as BookmarksState;
-    expect(stored.items[0]!.folder).toBe(stored.folders[0]!.id);
+    expect(must(stored.items[0], "first item").folder).toBe(must(stored.folders[0], "first folder").id);
   });
   it("rejects non-web URLs with invalid_input", async () => {
     await expect(worker["browser.bookmark.add.v1"]({ url: "javascript:alert(1)" }, ctx())).rejects.toMatchObject({ code: "invalid_input" });
@@ -121,12 +278,12 @@ describe("browser.snooze.wake.v1", () => {
     const out = await worker["browser.snooze.wake.v1"]({}, c);
     expect(out).toEqual({ woken: 1 });
     const saved = c.kv.get(KV.tabs) as TabsState;
-    expect(saved.tabs.find((t) => t.id === "s")!.snoozedUntil).toBeNull();
-    expect(saved.tabs.find((t) => t.id === "t")!.snoozedUntil).toBeGreaterThan(Date.now());
-    const up = c.calls.find((x) => x.cap === "shell.sidebar" && x.op === "upsert")!;
+    expect(must(saved.tabs.find((t) => t.id === "s"), "tab s").snoozedUntil).toBeNull();
+    expect(must(saved.tabs.find((t) => t.id === "t"), "tab t").snoozedUntil).toBeGreaterThan(Date.now());
+    const up = must(c.calls.find((x) => x.cap === "shell.sidebar" && x.op === "upsert"), "sidebar upsert");
     expect(up.args.entries[0]).toMatchObject({ id: "s", icon: "data:image/png;base64,REAL" });
     expect(up.args.entries[0].snoozedUntil).toBeUndefined();
-    expect(c.calls.find((x) => x.cap === "notify")!.args.text).toBe("Slow read is back");
+    expect(must(c.calls.find((x) => x.cap === "notify"), "notify call").args.text).toBe("Slow read is back");
     expect(c.calls.some((x) => x.cap === "schedule" && x.op === "remove")).toBe(false); // another tab is still snoozed
   });
 
@@ -198,10 +355,23 @@ describe("browser.tabs.group.v1", () => {
     const c = ctx({ [KV.tabs]: many });
     const out = await worker["browser.tabs.group.v1"]({}, c);
     expect(out.tabs.map((t) => t.id)).toEqual(["a", "b", "c"]);
-    expect(out.tabs[0]).toEqual({ id: "a", title: "A", host: "a.example", group: "Research", pinned: false, agent: false });
+    expect(out.tabs[0]).toEqual({ id: "a", title: "A", host: "a.example", group: "Research", pinned: false, agent: false, duplicateOf: null });
     expect(JSON.stringify(out)).not.toMatch(/token=1|secret\.example|s\.example/);
     expect(out.applied).toEqual({ grouped: 0, ungrouped: 0, skipped: [] });
     expect(c.kv.get(KV.tabs)).toBe(many); // nothing written
+  });
+  it("names the twin a duplicate tab could close in favour of, by id only", async () => {
+    const twins: TabsState = {
+      rev: 1, activeId: "b", groups: [],
+      tabs: [
+        { id: "a", url: "https://a.example/doc?token=9&utm_source=x", title: "Doc", group: null, pinned: false, private: false, agent: false, lastActive: 1 },
+        { id: "b", url: "https://a.example/doc?token=9#part", title: "Doc", group: null, pinned: false, private: false, agent: false, lastActive: 2 },
+        { id: "p", url: "https://a.example/doc?token=9", title: "Doc", group: null, pinned: false, private: true, agent: false, lastActive: 3 },
+      ],
+    };
+    const out = await worker["browser.tabs.group.v1"]({}, ctx({ [KV.tabs]: twins }));
+    expect(out.tabs.map((t) => [t.id, t.duplicateOf])).toEqual([["a", "b"], ["b", null]]);
+    expect(JSON.stringify(out)).not.toMatch(/token=9|\/doc/);
   });
   it("files tabs into a new group and an existing one, and says what it skipped", async () => {
     const c = ctx({ [KV.tabs]: many });
@@ -209,15 +379,15 @@ describe("browser.tabs.group.v1", () => {
     expect(out.applied.grouped).toBe(2); // b into Shopping, then b again into the existing Research
     expect(out.applied.skipped).toEqual(expect.arrayContaining([{ id: "c", reason: "pinned" }, { id: "p", reason: "not_found" }, { id: "zz", reason: "not_found" }, { id: "s", reason: "snoozed" }]));
     const saved = c.kv.get(KV.tabs) as TabsState;
-    expect(saved.tabs.find((t) => t.id === "b")!.group).toBe(saved.groups.find((g) => g.name === "Research")!.id);
-    expect(saved.tabs.find((t) => t.id === "p")!.group).toBeNull();
+    expect(must(saved.tabs.find((t) => t.id === "b"), "tab b").group).toBe(must(saved.groups.find((g) => g.name === "Research"), "Research group").id);
+    expect(must(saved.tabs.find((t) => t.id === "p"), "tab p").group).toBeNull();
     expect(saved.groups.map((g) => g.name)).not.toContain("Shopping"); // emptied again by the second request, so removed
   });
   it("creates a group with a valid colour, ungroups, and removes a group nobody is in", async () => {
     const c = ctx({ [KV.tabs]: many });
     const made = await worker["browser.tabs.group.v1"]({ groups: [{ name: "Reading", tabIds: ["b"], color: "#ff0000" }] }, c);
     expect(made.groups.find((g) => g.name === "Reading")).toEqual({ name: "Reading", count: 1 });
-    expect((c.kv.get(KV.tabs) as TabsState).groups.find((g) => g.name === "Reading")!.color).toBe("#ff0000");
+    expect(must((c.kv.get(KV.tabs) as TabsState).groups.find((g) => g.name === "Reading"), "Reading group").color).toBe("#ff0000");
     const gone = await worker["browser.tabs.group.v1"]({ ungroup: ["a", "b", "nope"] }, c);
     expect(gone.applied).toMatchObject({ ungrouped: 2, skipped: [{ id: "nope", reason: "not_found" }] });
     expect((c.kv.get(KV.tabs) as TabsState).groups).toEqual([]);

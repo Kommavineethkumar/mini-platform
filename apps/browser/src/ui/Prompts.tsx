@@ -3,6 +3,7 @@
 // CONTRACT § 3.1.1. Nothing typed here is kept: the sign-in password lives in this component until it is sent.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
+import { MiniApiError } from "@mini/sdk";
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
 import { agentNoesOf, askWhereOn, downloadFroms, dropAgentNoes, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, popupFromOf, popupFroms, taskAnswersOf } from "../askWhere";
 import { agentNoNote } from "../core/agentNo";
@@ -13,9 +14,9 @@ import { keepPageMark, keptPageMark, noteNo, noteYes } from "../askPageMarks";
 import { earlyAnchorOf, pageOriginOf } from "../askEarly";
 import { noteSystemYes, systemNoteFor } from "../askSystem";
 import { authFromFor } from "../askAuth";
-import { dialogFromFor } from "../askDialog";
+import { dialogFromFor, dialogLoopFor, stopPageAsking } from "../askDialog";
 import { authFromLines } from "../core/askAuth";
-import { dialogFromLine } from "../core/askDialog";
+import { PAGE_LOOP_BUTTON, PAGE_LOOP_LINE, dialogFromLine } from "../core/askDialog";
 import { ASK_WHERE_UNKNOWN, FILE_UNDO_CELL, askCostCell, askUndoCell, askWhatCell, fileCostCell, fileKinds, fileWhatCell } from "../core/askCells";
 import { authHost } from "../core/url";
 import { askedFromOf, grantFor, prompts, rememberAnswer, settlePrompt } from "../live";
@@ -28,6 +29,20 @@ import { signedInThrough } from "../signIns";
 const waitingLine = (p: { waiting?: { label: string } }) => (p.waiting ? <span class="muted"> · {p.waiting.label} is waiting for your answer</span> : null);
 
 const failed = (what: string) => (e: unknown) => mini.ui.toastError(`${what} ${(e as Error).message ? `(${(e as Error).message})` : ""}`.trim());
+
+/**
+ * What to do when the engine refuses a dialog answer. "Not found" means the dialog was already finished: the page moved
+ * on, the engine let go of it, or its own timer answered first. The person has nothing to fix, so nothing is shown (the
+ * card is already gone) and the drop is only logged. This holds for every engine, Chromium included. Any other failure
+ * still says the page did not get the answer.
+ */
+const dialogAnswerFailed = (e: unknown) => {
+  if (e instanceof MiniApiError && e.code === "not_found") {
+    console.debug("[browser] a dialog answer arrived after the page stopped waiting; dropped", e.message);
+    return;
+  }
+  failed("The page didn't get your answer.")(e);
+};
 
 /**
  * A page asks for a permission (location, camera, notifications …). Shown as a bar above the page, in the Browser's own UI. With the
@@ -491,7 +506,7 @@ const DIALOG_WORDS: Record<DialogPrompt["dialog"], { title: (h: string) => strin
   alert: { title: (h) => `${h} says`, ok: "Close" },
   confirm: { title: (h) => `${h} asks`, ok: "Continue", cancel: "Cancel" },
   prompt: { title: (h) => `${h} asks`, ok: "Continue", cancel: "Cancel" },
-  beforeunload: { title: () => "Leave this page?", ok: "Leave page", cancel: "Stay on page" },
+  beforeunload: { title: () => "Leave this page?", ok: "Leave", cancel: "Stay" },
 };
 
 /**
@@ -502,6 +517,8 @@ const DIALOG_WORDS: Record<DialogPrompt["dialog"], { title: (h: string) => strin
 export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: string }) {
   const words = DIALOG_WORDS[prompt.dialog];
   const from = prompt.agent ? dialogFromFor(prompt.requestId) : undefined;
+  // Fixed at first paint, so the offer does not vanish while the person reads. Never on an agent's tab or a leave-page question.
+  const [looping] = useState(() => !prompt.agent && prompt.dialog !== "beforeunload" && dialogLoopFor(prompt.requestId));
   const [text, setText] = useState(prompt.defaultText);
   const answer = useRef(text);
   useOcclusion(true, "page-dialog");
@@ -510,7 +527,7 @@ export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: strin
     if (!prompts.peek().some(p => p.kind === "dialog" && p.requestId === prompt.requestId
         && p.wvId === prompt.wvId && p.tabId === prompt.tabId)) return;
     settlePrompt(prompt.requestId, accept ? "accepted" : "dismissed");
-    await wv.answerDialog(prompt.wvId, prompt.requestId, accept, accept && prompt.dialog === "prompt" ? answer.current : undefined).catch(failed("The page didn't get your answer."));
+    await wv.answerDialog(prompt.wvId, prompt.requestId, accept, accept && prompt.dialog === "prompt" ? answer.current : undefined).catch(dialogAnswerFailed);
   };
   const message = prompt.dialog === "beforeunload" ? "Changes you made may not be saved." : prompt.message;
   return (
@@ -518,6 +535,7 @@ export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: strin
       footer={<>{words.cancel && <Button onClick={() => void send(false)}>{words.cancel}</Button>}<Button kind={prompt.dialog === "beforeunload" ? "danger" : "primary"} onClick={() => void send(true)}>{words.ok}</Button></>}>
       {from && <div class="br-dialog-from" data-known={"unknown" in from ? "no" : "yes"}><span class="br-dialog-from-ic"><Icon name="cursor" size={13} /></span><span>{dialogFromLine(from)}</span></div>}
       <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: "var(--fs-body)", maxHeight: 240, overflow: "auto" }}>{message}</div>
+      {looping && <div role="note" style={{ marginTop: "var(--sp-25)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-2)", color: "var(--muted)", fontSize: "var(--fs-sm)" }}><span>{PAGE_LOOP_LINE}</span><Button size="sm" kind="ghost" onClick={() => stopPageAsking(prompt.tabId, failed("The page didn't get your answer."))}>{PAGE_LOOP_BUTTON}</Button></div>}
       {prompt.dialog === "prompt" && <div style={{ marginTop: "var(--sp-25)" }}><Field label="Your answer" value={text} onInput={next => { answer.current = next; setText(next); }} autoFocus onEnter={() => void send(true)} /></div>}
     </Dialog>
   );

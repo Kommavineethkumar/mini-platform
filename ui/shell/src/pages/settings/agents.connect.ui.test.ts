@@ -99,7 +99,7 @@ describe("A connected agent's detail (AGT-55)", () => {
     const btn = (t: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
     await click(btn("Show its calls in Activity"));
     expect(navigate).toHaveBeenCalledWith("activity", { who: "ext:ag_cu" });
-    await click(btn("Disconnect..."));
+    await click(btn("Disconnect…"));
     expect(document.body.textContent).toContain("Disconnect Cursor?");
     expect(revoke).not.toHaveBeenCalled();
   });
@@ -110,6 +110,6 @@ describe("A connected agent's detail (AGT-55)", () => {
     const panel = document.querySelector("[data-testid='agent-detail']") as HTMLElement;
     expect(panel.textContent).toContain("Nothing while it is disconnected");
     expect(document.querySelector("[data-testid='agent-token']")?.textContent).toContain("stopped working");
-    expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Disconnect...")).toBe(false);
+    expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Disconnect…")).toBe(false);
   });
 });

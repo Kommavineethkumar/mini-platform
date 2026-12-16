@@ -10,6 +10,8 @@ import { SessionProvider, useBoot } from "./session";
 import { defaultKind, jointToDecide, listingSub, listingTitle, pendingDevices, reasonError, totalWaiting, waitingLine } from "./approvalsQueue";
 import type { Device } from "./types";
 import type { JointRun } from "./jointRun";
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 
 const state = vi.hoisted(() => ({
   listings: [] as unknown[], devices: [] as unknown[], agent: [] as unknown[], project: [] as unknown[],
@@ -59,7 +61,7 @@ vi.mock("./host", async (orig) => {
   };
   return { ...host, mini: { ...host.mini, request: async (method: string, path: string, body?: unknown) => {
     const [, , , , account, ...route] = path.split("/");
-    return host.mini.portal.request(decodeURIComponent(account), method, "/" + route.join("/"), body);
+    return host.mini.portal.request(decodeURIComponent(account), method, `/${route.join("/")}`, body);
   } } };
 });
 
@@ -140,7 +142,7 @@ describe("Approvals queue", () => {
     press("Send back");
     await findText("Say why, so they know what to change.");
     expect(state.posts).toHaveLength(0);
-    const input = root.querySelector<HTMLInputElement>('input[placeholder="Required when sending back"]')!;
+    const input = must(root.querySelector<HTMLInputElement>('input[placeholder="Required when sending back"]'), "send back reason input");
     act(() => { input.value = "Needs a privacy note"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     press("Send back");
     await vi.waitFor(() => expect(state.posts).toHaveLength(1));
@@ -416,6 +418,23 @@ describe("Approvals queue", () => {
     await findText("Nothing waiting");
     expect(root.textContent).not.toContain("Couldn’t check project access requests.");
     expect(state.posts).toEqual([]);
+  });
+
+  it("folds the filters when one kind waits, keeping the chips and Waiting/Decided in the page, and opens them when several do", async () => {
+    const filters = () => [...root.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find((b) => b.textContent?.trim() === "Filters");
+    state.listings = []; state.devices = [];
+    mount();
+    await findText("Send email");
+    expect(filters()?.getAttribute("aria-expanded")).toBe("false");
+    expect(root.querySelector('[aria-label="Kind of request"]')?.closest("[hidden]")).not.toBeNull();
+    expect(buttons("Decided")).toHaveLength(1);
+    act(() => render(null, root));
+    clearPortalGetCache();
+    state.listings = [listing("l1", "Focus timer")];
+    mount();
+    await findText("Focus timer 0.1.0");
+    await vi.waitFor(() => expect(filters()?.getAttribute("aria-expanded")).toBe("true"));
+    expect(root.querySelector('[aria-label="Kind of request"]')?.closest("[hidden]")).toBeNull();
   });
 
   it("still counts the other kinds when the listings source fails", async () => {

@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Checkbox, ColorField, DateField, FilePicker, NumberField, Range, Select, TextArea, TimeField, rangePercent, stepNumber } from "./index";
+import { Checkbox, ColorField, DateField, FilePicker, NumberField, Radio, Range, Select, SubNav, TextArea, TimeField, rangePercent, stepNumber } from "./index";
 
 /** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
 const present = <T,>(value: T): NonNullable<T> => {
@@ -250,5 +250,71 @@ describe("TextArea", () => {
     expect(seen.at(-1)).not.toBe(false);
     expect(prose.hasAttribute("autocorrect")).toBe(false);
     delete (HTMLTextAreaElement.prototype as { spellcheck?: boolean }).spellcheck;
+  });
+});
+
+describe("Radio group", () => {
+  it("shares one name so the browser gives the group one Tab stop and arrows within it; a disabled radio cannot be chosen", () => {
+    const pick = vi.fn();
+    mount(<div role="radiogroup">
+      <Radio name="size" checked label="Small" onChange={() => pick("s")} />
+      <Radio name="size" checked={false} label="Medium" disabled onChange={() => pick("m")} />
+      <Radio name="size" checked={false} label="Large" onChange={() => pick("l")} />
+    </div>);
+    const inputs = [...root.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    expect(inputs.map((i) => i.name)).toEqual(["size", "size", "size"]);
+    expect(inputs.map((i) => i.disabled)).toEqual([false, true, false]);
+    // Native radios skip a disabled member on arrow keys and when tabbing into the group; what the kit owns is that the
+    // input is really disabled (not just dimmed), so neither a click on it nor on its label chooses it.
+    act(() => { inputs[1].click(); });
+    act(() => { present(inputs[1].closest("label")).click(); });
+    expect(pick).not.toHaveBeenCalled();
+    act(() => { inputs[2].click(); });
+    expect(pick).toHaveBeenCalledWith("l");
+  });
+});
+
+describe("SubNav", () => {
+  const items: ({ group: string } | { value: "a" | "b" | "c"; label: string; icon: string })[] = [
+    { group: "First" }, { value: "a", label: "A", icon: "file" }, { value: "b", label: "B", icon: "file" },
+    { group: "Second" }, { value: "c", label: "C", icon: "file" },
+  ];
+  const rows = () => [...root.querySelectorAll<HTMLButtonElement>(".mini-subnav-items > .row")];
+  const press = (el: Element, key: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+
+  it("with roving on, the selected row is the one Tab stop and arrows move focus past headers without choosing", () => {
+    const onChange = vi.fn();
+    mount(<SubNav items={items} value="b" onChange={onChange} roving />);
+    expect(rows().map((r) => r.tabIndex)).toEqual([-1, 0, -1]);
+    rows()[1].focus();
+    press(rows()[1], "ArrowDown");
+    expect(document.activeElement).toBe(rows()[2]);
+    press(rows()[2], "ArrowDown");
+    expect(document.activeElement).toBe(rows()[0]);
+    press(rows()[0], "End");
+    expect(document.activeElement).toBe(rows()[2]);
+    press(rows()[2], "Home");
+    expect(document.activeElement).toBe(rows()[0]);
+    press(rows()[0], "ArrowUp");
+    expect(document.activeElement).toBe(rows()[2]);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(document.activeElement?.classList.contains("sec")).toBe(false);
+    act(() => { rows()[2].click(); });
+    expect(onChange).toHaveBeenCalledWith("c");
+  });
+
+  it("with roving on and nothing selected, the first row is the Tab stop", () => {
+    mount(<SubNav items={items} value={"z" as "a"} onChange={() => {}} roving />);
+    expect(rows().map((r) => r.tabIndex)).toEqual([0, -1, -1]);
+  });
+
+  it("with roving off, every row stays its own Tab stop and arrows do nothing", () => {
+    const onChange = vi.fn();
+    mount(<SubNav items={items} value="b" onChange={onChange} />);
+    expect(rows().every((r) => !r.hasAttribute("tabindex"))).toBe(true);
+    rows()[1].focus();
+    press(rows()[1], "ArrowDown");
+    expect(document.activeElement).toBe(rows()[1]);
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

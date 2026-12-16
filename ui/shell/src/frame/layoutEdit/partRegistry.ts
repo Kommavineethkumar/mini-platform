@@ -4,6 +4,8 @@
 // a test that every id resolves both read the same table.
 import { ROW_IDS } from "../../pages/settings/search";
 import { TOPBAR_ACTION_PREFIX } from "../../state/layoutEdit";
+import { REMOTE_LABEL } from "../../pages";
+import { LAYOUTS } from "../../state/sidebarModel";
 
 /** One Settings row that styles a part: where it lives, and the words the popover shows for it. */
 export interface PartSetting {
@@ -27,6 +29,9 @@ export interface Part {
 /** The section names the popover's "Open … settings" uses, as the Settings page's list words them. */
 export const SECTION_LABELS: Record<string, string> = { appearance: "Appearance", general: "General", notifications: "Notifications" };
 
+/** "A, B or C." from the current layout names, so the sub-label follows renames in LAYOUTS. */
+const LAYOUT_NAMES = ((names: string[]) => `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}.`)(LAYOUTS.map((l) => l.label));
+
 // The rows, worded once and shared by the parts that use them.
 const S = {
   look: { section: "appearance", row: "look", title: "Look", sub: "Classic, or Liquid Glass for the bars and surfaces." },
@@ -37,7 +42,7 @@ const S = {
   contrast: { section: "appearance", row: "contrast", title: "Increase contrast", sub: "Stronger borders and secondary text." },
   transparency: { section: "appearance", row: "transparency", title: "Reduce transparency", sub: "Glass and menus turn solid." },
   appLooks: { section: "appearance", row: "app-looks", title: "Per-app looks", sub: "An app's own accent on its pane." },
-  sidebarLayout: { section: "appearance", row: "sidebar-layout", title: "Sidebar layout", sub: "Thread, Browser, Day or Stacks." },
+  sidebarLayout: { section: "appearance", row: "sidebar-layout", title: "Sidebar layout", sub: LAYOUT_NAMES },
   sidebar: { section: "appearance", row: "sidebar", title: "Sidebar", sub: "Collapse the sidebar for more room." },
   sidebarHover: { section: "appearance", row: "sidebar-hover", title: "Sidebar hover reveal", sub: "Show it when the pointer rests at the edge. Off while presenting, locked or in Glance-safe." },
   sidebarColor: { section: "appearance", row: "sidebar-color", title: "Sidebar color", sub: "Tint the sidebar's glass." },
@@ -48,7 +53,7 @@ const S = {
   myLayout: { section: "general", row: "my-layout", title: "My layout", sub: "Your spacing, sizes, order and what shows." },
   // What shows in the top bar (the hub's "a band that is too busy"): each changes in place only with Change it in place (labs.pointlive).
   topbarSearch: { section: "appearance", row: "topbar-search", title: "Search entry", sub: "Shows Search in the top bar. It opens the same bar as the shortcut." },
-  topbarRelay: { section: "appearance", row: "topbar-relay", title: "Relay chip", sub: "Connected Mini Relay sessions at a glance. Hidden, Relay stays in Controls." },
+  topbarRelay: { section: "appearance", row: "topbar-relay", title: "Relay chip", sub: `Devices connected to this Mini at a glance. Hidden, ${REMOTE_LABEL} stays in Controls.` },
   topbarVoice: { section: "appearance", row: "topbar-voice", title: "Voice button", sub: "Starts Voice from the top bar. Hidden, the talk shortcut still works." },
   topbarAlerts: { section: "notifications", row: "topbar-alerts", title: "Alerts in the top bar", sub: "Short alerts from apps you allowed." },
 } satisfies Record<string, PartSetting>;

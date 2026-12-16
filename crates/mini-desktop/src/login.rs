@@ -343,6 +343,7 @@ mod sm {
     //! * treats `enabled` and `requiresApproval` as registered (the second is shown as "needs approval", with a link);
     //! * falls back to the LaunchAgent plist when the class does not exist (macOS 12 and older), the app is not in a bundle,
     //!   or the service comes back `notFound`.
+    //!
     //! This was not run on a Mac here: it is compile-checked only (README "Manual checks").
     use super::{LoginBackend, LoginStatus};
     use objc2::rc::Retained;

@@ -3,7 +3,7 @@
 // The Studio itself is a master-detail view: every bot on the left, the picked bot's Profile, Behaviour, Automation,
 // Test and Activity on the right.
 import { Banner, Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, LinkButton, Radio, Segmented, Select, Sheet, Spinner, NumberField, Tabs, Tile, TimeField, Toggle, useFieldId } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from "../core/bot-limits";
 import { personaPrompt } from "../core/prompt";
 import { parseModelKey } from "../core/tools";
@@ -784,6 +784,19 @@ function DeadLetters({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
   const [asking, setAsking] = useState<DeadLetterEntry | undefined>();
   const [review, setReview] = useState<{ id: string; scope: string; evidence: DeadLetterEvidence; run?: { id: string; startedAt: number; status: string } }>();
   const [decision, setDecision] = useState<"resolved" | "pending">();
+  const reviewScopeKey = () => {
+    const { account, org, workspace, project } = c.mini.context ?? {};
+    return JSON.stringify([account, org, workspace, project, conv.id]);
+  };
+  const reviewScope = reviewScopeKey();
+  type PendingReview = { id: string; scope: string; evidence: DeadLetterEvidence };
+  const reviewRead = useRef<PendingReview>();
+  const [readingReview, setReadingReview] = useState<PendingReview>();
+  const readingHere = readingReview?.scope === reviewScope ? readingReview : undefined;
+  useLayoutEffect(() => {
+    setReadingReview(undefined);
+    return () => { reviewRead.current = undefined; };
+  }, [c, reviewScope]);
   const scope = useRef(conv.id);
   scope.current = conv.id;
   useEffect(() => { setReview(undefined); setDecision(undefined); setNote(""); setBusy(""); }, [conv.id]);
@@ -802,23 +815,29 @@ function DeadLetters({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
     }
   };
   const reviewedRow = review?.scope === conv.id ? list.find(d => d.id === review.id && sameDeadLetterEvidence(d, review.evidence)) : undefined;
-  const reviewRetry = (entry: DeadLetterEntry) => {
+  const reviewRetry = async (entry: DeadLetterEntry) => {
     const evidence = deadLetterEvidence(entry);
-    if (!evidence || busy) return;
-    setReview(undefined); setDecision(undefined);
-    void act(entry, async () => {
-      try {
-        const run = await c.inspectDeadLetterRetry(entry.id, entry.conversationId, evidence);
-        if (scope.current === entry.conversationId) setReview({
-          id: entry.id, scope: entry.conversationId, evidence,
-          ...(run ? { run: { id: run.id, startedAt: run.startedAt, status: run.status } } : {}),
-        });
-        return "";
-      } catch (e) {
-        if (scope.current === entry.conversationId) await c.loadDeadLetters(entry.conversationId).catch(() => undefined);
-        throw e;
-      }
-    });
+    if (!evidence || busy || reviewRead.current || reviewScopeKey() !== reviewScope) return;
+    const exact = () => c.state.deadLetters.some(row => !row.legacy && row.id === entry.id &&
+      row.conversationId === entry.conversationId && sameDeadLetterEvidence(row, evidence));
+    if (!exact()) return;
+    const check = { id: entry.id, scope: reviewScope, evidence };
+    reviewRead.current = check;
+    setReadingReview(check);
+    setReview(undefined); setDecision(undefined); setNote("");
+    const current = () => reviewRead.current === check && reviewScopeKey() === check.scope;
+    try {
+      const run = await c.inspectDeadLetterRetry(entry.id, entry.conversationId, evidence);
+      if (current() && exact()) setReview({
+        id: entry.id, scope: entry.conversationId, evidence,
+        ...(run ? { run: { id: run.id, startedAt: run.startedAt, status: run.status } } : {}),
+      });
+    } catch (e) {
+      if (current()) await c.loadDeadLetters(entry.conversationId).catch(() => undefined);
+      if (current()) setNote(errText(e));
+    } finally {
+      if (reviewRead.current === check) { reviewRead.current = undefined; setReadingReview(undefined); }
+    }
   };
   return (
     <section class="bs-card" aria-label="Undelivered runs">
@@ -835,31 +854,34 @@ function DeadLetters({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
           {d.legacy ? null : d.outcomeUnknown ? (
             <>
               <Button size="sm" kind="ghost" label={`Review retry outcome: ${d.prompt.slice(0, 60)}`}
-                disabled={!!busy} onClick={() => reviewRetry(d)}>Review retry outcome</Button>
+                disabled={!!busy || !!readingHere} onClick={() => void reviewRetry(d)}>Review retry outcome</Button>
+              {readingHere?.id === d.id && sameDeadLetterEvidence(d, readingHere.evidence) && (
+                <p role="status">Checking this retry’s saved trace…</p>
+              )}
               {reviewedRow?.id === d.id && review && (review.run
                 ? <div aria-label="Reviewed retry evidence">
                     <p>This retry started {stampText(review.run.startedAt)}. Run status: {review.run.status}. The trace alone may not prove the action completed.</p>
-                    <Button size="sm" kind="ghost" disabled={!!busy} onClick={() => void act(d, async () => {
+                    <Button size="sm" kind="ghost" disabled={!!busy || !!readingHere} onClick={() => void act(d, async () => {
                       const run = await c.inspectDeadLetterRetry(d.id, d.conversationId, review.evidence);
                       if (scope.current === d.conversationId && run && run.id === review.run?.id) openRun(c, run.id);
                       else return "The exact trace is unavailable. Review the retry again.";
                       return "";
                     })}>Inspect retry trace</Button>
-                    <Button size="sm" kind="primary" disabled={!!busy} onClick={() => setDecision("resolved")}>Mark work done…</Button>
-                    <Button size="sm" kind="ghost" disabled={!!busy} onClick={() => setDecision("pending")}>Allow retry later…</Button>
+                    <Button size="sm" kind="primary" disabled={!!busy || !!readingHere} onClick={() => setDecision("resolved")}>Mark work done…</Button>
+                    <Button size="sm" kind="ghost" disabled={!!busy || !!readingHere} onClick={() => setDecision("pending")}>Allow retry later…</Button>
                   </div>
                 : <p role="status">Mini can’t verify a trace for this exact retry. No outcome has been recorded, and Mini won’t retry it.</p>)}
             </>
           ) : d.status === "retrying" ? (
-            <Button size="sm" kind="ghost" label={`Check retry: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, async () => {
+            <Button size="sm" kind="ghost" label={`Check retry: ${d.prompt.slice(0, 60)}`} disabled={!!busy || !!readingHere} onClick={() => void act(d, async () => {
               const how = await c.reconcileDeadLetter(d.id);
               if (how === "unknown") throw new Error("Its run ended without recording what it did. Check it, then choose.");
               return "Given back to retry.";
             })}>Check retry</Button>
           ) : (
-            <Button size="sm" kind="primary" label={`Retry now: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, async () => retryWords(await c.retryDeadLetter(d.id)))}>{busy === d.id ? "Working…" : "Retry now"}</Button>
+            <Button size="sm" kind="primary" label={`Retry now: ${d.prompt.slice(0, 60)}`} disabled={!!busy || !!readingHere} onClick={() => void act(d, async () => retryWords(await c.retryDeadLetter(d.id)))}>{busy === d.id ? "Working…" : "Retry now"}</Button>
           )}
-          {!d.legacy && !d.outcomeUnknown && <Button size="sm" kind="ghost" label={`Discard: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => setAsking(d)}>Discard</Button>}
+          {!d.legacy && !d.outcomeUnknown && <Button size="sm" kind="ghost" label={`Discard: ${d.prompt.slice(0, 60)}`} disabled={!!busy || !!readingHere} onClick={() => setAsking(d)}>Discard</Button>}
         </div>
       )) : <div class="muted">Nothing waiting. Automated runs that fail for good are kept here to retry or discard.</div>}
       {decision && review?.run && reviewedRow && (

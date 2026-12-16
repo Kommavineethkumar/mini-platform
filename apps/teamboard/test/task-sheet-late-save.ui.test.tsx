@@ -6,6 +6,11 @@ import { Board } from "../src/Board";
 import type { BoardData, Comment, Task } from "../src/core";
 import { boardApi, type PortalClient } from "../src/portal";
 
+const must = <T,>(value: T | null | undefined, what = "value"): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 const fx = vi.hoisted(() => ({
   portal: vi.fn(), fresh: vi.fn(), sync: vi.fn(async () => {}), poll: (() => {}) as () => void,
   context: { account:"acct", org:"acct/org", workspace:"acct/ws", project:"acct/prj" },
@@ -29,7 +34,7 @@ const notes = () => root.querySelector<HTMLTextAreaElement>("#ts-notes");
 const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label);
 const row = (task: Task) => root.querySelector<HTMLButtonElement>(`[data-task="${task.id}"]`);
 const writeNotes = (text: string) => act(() => {
-  const input = notes()!;
+  const input = must(notes());
   input.value = text;
   input.dispatchEvent(new Event("input", { bubbles:true }));
 });
@@ -64,10 +69,10 @@ it.each(["still open", "newer teammate edit", "replaced after refresh"] as const
   document.body.append(root);
   await act(async () => render(<Board ctx={fx.context} />, root));
   await vi.waitFor(() => expect(row(original)).not.toBeNull());
-  await act(() => row(original)!.click());
+  await act(() => must(row(original)).click());
   await vi.waitFor(() => expect(notes()?.value).toBe("First task"));
   await writeNotes(saved.notes);
-  await act(() => button("Save")!.click());
+  await act(() => must(button("Save")).click());
 
   const writes = () => fx.portal.mock.calls.filter(([, method]) => method !== "GET");
   expect(writes()).toEqual([["acct", "PATCH", "tasks/original", expect.objectContaining({ notes:saved.notes })]]);
@@ -83,7 +88,7 @@ it.each(["still open", "newer teammate edit", "replaced after refresh"] as const
     await deliver();
     await vi.waitFor(() => expect(notes()).toBeNull());
     expect(fx.sync).toHaveBeenCalledTimes(beforeSync + 1);
-    await act(() => row(saved)!.click());
+    await act(() => must(row(saved)).click());
     expect(notes()?.value).toBe(saved.notes);
   } else if (scenario === "newer teammate edit") {
     // The first save was accepted, but its older acknowledgement is still in flight.
@@ -100,7 +105,7 @@ it.each(["still open", "newer teammate edit", "replaced after refresh"] as const
     expect(title()).toBe(newer.title);
     expect(row(replacement)?.querySelector(".t-title")?.textContent).toBe(replacement.title);
     expect(fx.sync).toHaveBeenCalledTimes(beforeSync + 1);
-    await act(() => row(newer)!.click());
+    await act(() => must(row(newer)).click());
     expect(root.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value).toBe(newer.title);
     expect(notes()?.value).toBe(saved.notes);
   } else {
@@ -109,7 +114,8 @@ it.each(["still open", "newer teammate edit", "replaced after refresh"] as const
     await act(() => fx.poll());
     await vi.waitFor(() => expect(row(original)).toBeNull());
     await vi.waitFor(() => expect(notes()).toBeNull());
-    await act(() => row(replacement)!.click());
+    expect(root.querySelector('textarea[aria-label="Notes draft to copy"]')).toBeNull();
+    await act(() => must(row(replacement)).click());
     await vi.waitFor(() => expect(notes()?.value).toBe("Second task"));
     const draft = notes();
     await writeNotes("Unsent notes on the replacement task");
@@ -174,8 +180,8 @@ it.each(["commit already counted", "refresh before commit", "no competing refres
     document.body.append(root);
     await act(() => render(<Board ctx={fx.context} />, root));
     await vi.waitFor(() => expect(row(original)).not.toBeNull());
-    await act(() => row(original)!.click());
-    const input = () => root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    await act(() => must(row(original)).click());
+    const input = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'));
     const badge = () => row(original)?.querySelector(".cc")?.getAttribute("title");
     await vi.waitFor(() => expect(input()).toBeTruthy());
     await act(() => {
@@ -217,7 +223,7 @@ it.each(["commit already counted", "refresh before commit", "no competing refres
   },
 );
 
-it("keeps private comment wording copyable when the exact teammate task leaves the board", async () => {
+it.each(["comment", "notes", "both"] as const)("keeps the exact private %s draft copyable when a teammate task leaves the board", async kind => {
   let tasks = [original, replacement];
   const board = (): BoardData => ({
     board:{ id:"board", orgId:"org", workspaceId:"ws", projectId:"prj", onboarded:true,
@@ -235,29 +241,42 @@ it("keeps private comment wording copyable when the exact teammate task leaves t
   document.body.append(root);
   await act(() => render(<Board ctx={fx.context} />, root));
   await vi.waitFor(() => expect(row(original)).not.toBeNull());
-  await act(() => row(original)!.click());
+  await act(() => must(row(original)).click());
   const composer = () => root.querySelector<HTMLInputElement>('[aria-label="Write a comment"]');
   await vi.waitFor(() => expect(composer()).not.toBeNull());
-  const exactDraft = "  My private release note, not posted.  ";
+  const exactDraft = "  My private release comment, not posted.  ";
+  const exactNotes = "   Checklist only in my draft.\nKeep the next line too.  ";
+  const noteField = () => root.querySelector<HTMLTextAreaElement>("#ts-notes");
   await act(() => {
-    composer()!.value = exactDraft;
-    composer()!.dispatchEvent(new Event("input", { bubbles:true }));
+    if (kind !== "notes") {
+      must(composer()).value = exactDraft;
+      must(composer()).dispatchEvent(new Event("input", { bubbles:true }));
+    }
+    if (kind !== "comment") {
+      must(noteField()).value = exactNotes;
+      must(noteField()).dispatchEvent(new Event("input", { bubbles:true }));
+    }
   });
 
   tasks = [replacement];
   await act(() => fx.poll());
   await vi.waitFor(() => expect(row(original)).toBeNull());
   expect(composer()).toBeNull();
-  const recovery = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment draft to copy"]');
-  expect(recovery?.value).toBe(exactDraft);
-  expect(recovery?.readOnly).toBe(true);
+  const commentRecovery = () => root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment draft to copy"]');
+  const notesRecovery = () => root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Notes draft to copy"]');
+  expect(commentRecovery()?.value).toBe(kind === "notes" ? undefined : exactDraft);
+  expect(notesRecovery()?.value).toBe(kind === "comment" ? undefined : exactNotes);
+  if (kind !== "notes") expect(commentRecovery()?.readOnly).toBe(true);
+  if (kind !== "comment") expect(notesRecovery()?.readOnly).toBe(true);
   expect(row(replacement)?.querySelector(".t-title")?.textContent).toBe(replacement.title);
   expect(root.textContent).toContain("That task is no longer on this board.");
 
-  await act(() => button("Discard draft")!.click());
-  expect(root.querySelector('textarea[aria-label="Comment draft to copy"]')).toBeNull();
-  await act(() => row(replacement)!.click());
+  await act(() => must(button("Discard draft")).click());
+  expect(commentRecovery()).toBeNull();
+  expect(notesRecovery()).toBeNull();
+  await act(() => must(row(replacement)).click());
   await vi.waitFor(() => expect(composer()?.value).toBe(""));
+  expect(noteField()?.value).toBe(replacement.notes);
   expect(fx.portal.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
   expect(fx.fresh.mock.calls.filter(([method]) => method !== "GET")).toEqual([]);
 });
