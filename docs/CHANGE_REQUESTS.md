@@ -467,7 +467,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** shell (branch `shell/keyboard-layouts-fullscreen`).
 - **Why:** the shell now asks the desktop to enter or leave full screen with `{type:"window", op:"fullscreen", value:true|false}` (`crates/mini-desktop/src/ipc.rs`, `WindowOp::FullScreen`). `value` must be a boolean; anything else is refused. The desktop acts only when the window is not already as asked, and refuses to enter while the window is hidden, minimized or the launcher strip. It then reports the real state through `__MINI_SHELL__.fullScreen(on)`, which is what the shell follows.
 - **Needs:** Integrator (`docs/CONTRACT.md`, the `window` ops table, after `float`): add the `fullscreen` row with the above.
-- **Status:** open
+- **Status:** done (wave 4 open-items pass): the row is in the `window` messages table in `docs/CONTRACT.md` after `showMain` (the table has no `float` row, so it went there).
 
 ## fullscreen-C-KEYS — F11 from app frames and native pages
 
