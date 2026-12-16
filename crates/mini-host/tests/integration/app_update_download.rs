@@ -19,14 +19,14 @@ async fn post(url: String, token: String) -> (u16, Value) {
 }
 
 #[tokio::test]
-async fn only_the_person_can_start_a_download() {
+async fn only_the_shell_can_start_a_download() {
     let dir = tempfile::tempdir().unwrap();
     let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
     let url = format!("{}/api/v1/app-update/download", host.url());
 
-    // The command line run by the person (`mini update`) is answered like the shell.
+    // Not the command line: its token is held by every local script, and a download is the first half of an install.
     let (status, body) = post(url.clone(), host.cli_token.clone()).await;
-    assert_eq!(status, 404, "{body}");
+    assert_eq!(status, 403, "{body}");
     let (status, _) = post(url.clone(), "not-a-token".into()).await;
     assert_eq!(status, 401);
 

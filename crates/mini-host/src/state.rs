@@ -40,9 +40,11 @@ pub struct PendingReview {
     pub update: Option<crate::updates::UpdateInfo>,
     /// Manual Portal updates recheck this exact install and context on confirmation.
     pub portal_update: Option<crate::updates::PortalUpdateReview>,
-    /// What Mini can say about the package's own signature (`apps::release_signature::describe`); `None` for an update,
-    /// which is checked against its catalog instead.
+    /// What Mini can say about the package's own signature (`apps::release_signature::describe`).
     pub signature: Option<serde_json::Value>,
+    /// Set when this package would replace a copy whose signature was verified with a package that is unsigned or
+    /// signed with another key (`apps::release_signature::change`): what changes, and the sentence the review warns with.
+    pub signature_change: Option<(serde_json::Value, String)>,
 }
 
 pub(crate) const FRAME_EVENT: &str = "webview.frame";

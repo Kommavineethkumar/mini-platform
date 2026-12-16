@@ -1,5 +1,6 @@
 // Search providers apps declare in their manifest (`search`, CONTRACT § 3.17): the palette asks each installed app's own
 // read-only worker action, shows a few rows per app, gives each a timeout, and a slow or failing one never holds the rest.
+import { REEL_STOPS } from "../frame/palette/reel";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActionInfo, InvokeRequest, InvokeResponse } from "@mini/types";
 import moldable from "../../../../apps/moldable/manifest.json";
@@ -86,8 +87,8 @@ describe("the rows of a provider", () => {
   it("are read by the declared shape and named after where they came from", () => {
     const hits = hitsFromProvider({ results: [{ page: "Roadmap", excerpt: "ship   the\npalette" }, { page: "Plans" }] }, mold);
     expect(hits).toEqual([
-      { id: `found:${MOLD}:Roadmap`, kind: "found", title: "Roadmap", sub: "Notebook pages · ship the palette", appId: MOLD, ref: "Roadmap", hay: "ship the palette", openParam: "page" },
-      { id: `found:${MOLD}:Plans`, kind: "found", title: "Plans", sub: "Notebook pages", appId: MOLD, ref: "Plans", hay: "", openParam: "page" },
+      { id: `found:${MOLD}:Roadmap`, kind: "found", title: "Roadmap", sub: "Moldable · Notebook pages · ship the palette", appId: MOLD, ref: "Roadmap", hay: "ship the palette", openParam: "page" },
+      { id: `found:${MOLD}:Plans`, kind: "found", title: "Plans", sub: "Moldable · Notebook pages", appId: MOLD, ref: "Plans", hay: "", openParam: "page" },
     ]);
     expect(hitsFromProvider({ pages: [{ id: 42, title: "Home" }] }, acme)[0]).toMatchObject({ id: `found:${ACME}:42`, ref: "42", title: "Home", sub: "Acme Wiki" });
   });
@@ -198,3 +199,33 @@ describe("searching with providers", () => {
     expect(invoke.mock.calls.map((c) => c[0].action)).toEqual(["notes.search.v1"]);
   });
 });
+
+describe("who is asked, and under what name (security review M4)", () => {
+  const outside = (label?: string) => app(ACME, "Acme Wiki", { action: "wiki.find.v1", ...(label ? { label } : {}) });
+
+  it("an app the person switched off in its settings is not asked", () => {
+    expect(searchSources(APPS, ACTIONS, new Set([ACME])).map((x) => x.appId)).toEqual([MOLD, READER]);
+    expect(searchSources(APPS, ACTIONS, new Set()).map((x) => x.appId)).toEqual([MOLD, READER, ACME]);
+  });
+
+  it("until the person's choices are read, only what came with Mini is asked", () => {
+    const apps = APPS.map((a, i) => (i === 0 ? { ...a, firstParty: true } : i === 1 ? { ...a, firstParty: false } : a));
+    expect(searchSources(apps, ACTIONS, null).map((x) => x.appId)).toEqual([MOLD]);
+  });
+
+  it("a label that is the name of one of Mini's own places, or of another installed app, is not used", () => {
+    for (const label of REEL_STOPS.map((x) => x.label).concat(["notes", " FILES ", "Reader", "moldable"])) {
+      const [found] = searchSources([...APPS.slice(0, 2), outside(label)], ACTIONS).filter((x) => x.appId === ACME);
+      expect(found?.label, label).toBe("Acme Wiki");
+    }
+    // Its own name, or a name nobody else has, is kept.
+    expect(searchSources([outside("Acme Wiki")], ACTIONS)[0]?.label).toBe("Acme Wiki");
+    expect(searchSources([outside("Wiki pages")], ACTIONS)[0]?.label).toBe("Wiki pages");
+  });
+
+  it("every row says which app it came from, beside whatever the app calls its rows", () => {
+    const [found] = searchSources([outside("Passwords")], ACTIONS) as [SearchSource];
+    expect(hitsFromProvider({ results: [{ id: "1", title: "Bank" }] }, found)[0]?.sub).toBe("Acme Wiki · Passwords");
+  });
+});
+

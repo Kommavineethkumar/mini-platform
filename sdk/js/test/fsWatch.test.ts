@@ -58,6 +58,16 @@ it("asks for a whole folder tree and says when changes could not be listed", asy
   stop();
 });
 
+it("says when the app's folder allowance ran out, at the start and later", async () => {
+  const { fs, emit } = setup(async () => ({ watchId: "fsw_1", recursive: true, overflow: "folders" }));
+  const over: string[] = [];
+  const stop = await fs.watch(DIR, () => {}, { recursive: true, onOverflow: (r) => over.push(r) });
+  emit("fsw_1", [{ kind: "overflow", reason: "recovered" }]);
+  emit("fsw_1", [{ kind: "overflow", reason: "folders" }]);
+  expect(over).toEqual(["folders", "recovered", "folders"]);
+  stop();
+});
+
 it("sends no tree options for a plain watch", async () => {
   const { fs, cap } = setup();
   await fs.watch(DIR, () => {}, { ignore: ["dist"], maxDepth: 2 });

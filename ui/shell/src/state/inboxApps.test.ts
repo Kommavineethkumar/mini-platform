@@ -29,6 +29,8 @@ beforeEach(async () => {
   applyProactiveSettings({});
   vi.spyOn(api, "coreSettings").mockResolvedValue({});
   prefs({});
+  // The host's app list says which apps came with Mini.
+  store.apps.value = [{ id: "dev.mini.browser", firstParty: true }, { id: "dev.mini.recipes", firstParty: true }, { id: "dev.mini.agent", firstParty: true }, { id: "dev.mini.notes", firstParty: true }, { id: "dev.mini.lookalike", firstParty: false }, { id: "com.other.app", firstParty: false }] as unknown as typeof store.apps.value;
   resetAppNotesForTest();
   wireAppNotes();
   await flush();
@@ -108,6 +110,29 @@ describe("the per-app switches", () => {
     send("com.other.app", "Hello");
     send("com.unknown.app", "Buy now");
     expect(appNotes.value.map((n) => n.appId)).toEqual(["com.other.app"]);
+  });
+
+  it("keeps nothing before the switches have been read, or when they cannot be", async () => {
+    resetAppNotesForTest();
+    vi.spyOn(api, "notifications").mockRejectedValue(new Error("offline"));
+    wireAppNotes();
+    send("com.other.app", "Buy now");
+    send("dev.mini.browser", "Docs is back");
+    await flush();
+    send("com.other.app", "Buy now again");
+    expect(appNotes.value).toEqual([]);
+    // The toast itself is still shown: only the history waits.
+    expect(toasts.value.length).toBeGreaterThan(0);
+    prefs({});
+    await loadAppNotePrefs();
+    send("dev.mini.browser", "Docs is back, later");
+    expect(appNotes.value.map((n) => n.text)).toEqual(["Docs is back, later"]);
+  });
+
+  it("does not take an app for Mini's own because its id says so", async () => {
+    send("dev.mini.lookalike", "Sign in again");
+    send("dev.mini.browser", "Docs is back");
+    expect(appNotes.value.map((n) => n.appId)).toEqual(["dev.mini.browser"]);
   });
 
   it("reads the switches again when they change", async () => {

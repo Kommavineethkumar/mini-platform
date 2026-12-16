@@ -14,7 +14,7 @@ import { inboxOpen } from "./inbox";
 import { addNote, appNotesUnread, clearNote, keepsFrom, markNoteRead, noteOf, noteTarget, parseNotes, serializeNotes, type AppNote, type KeepPrefs } from "./inboxAppsLogic";
 import { notificationsOf } from "./notificationsLogic";
 import { dnd, dndNow, wireProactive } from "./proactive";
-import { eventTaps, openView, setToastGate, type OpenRequest } from "./store";
+import { apps, eventTaps, openView, setToastGate, type OpenRequest } from "./store";
 
 /** Where the list is kept on this device. */
 export const APP_NOTES_KEY = "mini.inbox.apps.v1";
@@ -61,7 +61,12 @@ function change(fn: (notes: AppNote[]) => AppNote[]): void {
 }
 
 let prefs: KeepPrefs | null = null;
-/** Read the per-app switches (Settings > Notifications). A host that cannot say leaves what was last read. */
+/** Did this app come with Mini? The host says so in its app list; an app that is not in the list did not. */
+const cameWithMini = (appId: string): boolean => apps.peek().some((a) => a.id === appId && a.firstParty === true);
+/**
+ * Read the per-app switches (Settings > Notifications). A host that cannot say leaves what was last read; before the
+ * first good read there is nothing to go on, and nothing is kept (`keepsFrom`).
+ */
 export async function loadAppNotePrefs(): Promise<void> {
   try {
     const info = notificationsOf(await api.notifications());
@@ -81,7 +86,7 @@ function hear(ev: MiniEvent): void {
   if (ev.type !== "toast") return;
   const now = Date.now();
   const note = noteOf(ev, now);
-  if (!note || !keepsFrom(prefs, note.appId)) return;
+  if (!note || !keepsFrom(prefs, note.appId, cameWithMini(note.appId))) return;
   if (note.view) views.set(note.id, note.view);
   change((notes) => addNote(notes, note));
   dndNow.value = now;

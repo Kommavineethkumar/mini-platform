@@ -136,11 +136,32 @@ describe("the package signature", () => {
     expect(document.body.textContent).toContain("(not verified)");
   });
 
-  it("a signature the host checked drops the cannot-check warning", () => {
-    show(review({ signature: { state: "verified", line: "Signed by a publisher this Mini knows." } }), false);
-    expect(line()).toBe("Signed by a publisher this Mini knows.");
+  it("a signature checked with the key Mini has for that publisher drops the cannot-check warning", () => {
+    show(review({ signature: { state: "verified", publisherChecked: true, line: "Signed with the key this Mini has for the publisher com.lantern." } }), false);
+    expect(line()).toBe("Signed with the key this Mini has for the publisher com.lantern.");
     expect(document.body.querySelector('[data-testid="file-warning"]')).toBeNull();
     expect(document.body.textContent).not.toContain("(not verified)");
+  });
+
+  it("a verified signature that is not tied to the publisher never makes the publisher look checked", () => {
+    // The bytes match a key Mini knows; who the publisher is was not checked (an older host says no more than `verified`).
+    for (const signature of [
+      { state: "verified" as const, publisherChecked: false, line: "Signed with a key this Mini knows (loose-key). The key is not tied to a publisher, so Mini did not check the publisher named here." },
+      { state: "verified" as const, line: "Signed by a publisher this Mini knows." },
+    ]) {
+      show(review({ signature }), false);
+      expect(line()).toBe(signature.line);
+      expect(document.body.querySelector('[data-testid="file-warning"]')).not.toBeNull();
+      expect(document.body.textContent).toContain("Lantern Tools (not verified)");
+    }
+  });
+
+  it("warns when the package would replace a signed app with one that is not signed the same way", () => {
+    const warning = "The Terminal Buddy you have was signed with a key this Mini knows (acme-key). This package is not signed, so Mini cannot tell that it comes from the same publisher. Install it only if you know where it came from.";
+    show(review({ warning, signatureChange: { from: "verified", to: "unsigned", keyId: "acme-key" }, signature: { state: "unsigned", line: "Not signed. Mini cannot check who made it." } }), false);
+    const banner = must(document.body.querySelector<HTMLElement>('[data-testid="replace-warning"]'), "the warning");
+    expect(banner.textContent).toContain("This package is not signed");
+    expect(banner.textContent).toContain("Read this first.");
   });
 
   it("shows no line when the host sent none (an older host, a catalog install)", () => {
@@ -148,6 +169,23 @@ describe("the package signature", () => {
     expect(line()).toBeUndefined();
     show(review({ signature: { state: "unsigned" } }), false);
     expect(line()).toBeUndefined();
+  });
+});
+
+describe("an app that declares a search provider", () => {
+  const block = () => document.body.querySelector<HTMLElement>('[data-testid="search-review"]');
+
+  it("says in plain words that it sees what is typed in Mini's search, and where to turn that off", () => {
+    show(review({ search: { line: "Sees what you type in Mini's search.", detail: "Each time you search in Mini, what you type is sent to Terminal Buddy so it can show its own results. You can turn this off in the app's settings." } }), false);
+    const b = must(block(), "the search block");
+    expect(b.querySelector("h3")?.textContent).toBe("Search");
+    expect(b.textContent).toContain("Sees what you type in Mini's search.");
+    expect(b.textContent).toContain("You can turn this off in the app's settings.");
+  });
+
+  it("shows nothing for an app without one", () => {
+    show(review(), false);
+    expect(block()).toBeNull();
   });
 });
 

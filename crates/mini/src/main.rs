@@ -11,7 +11,7 @@
 //! mini approve <id> | deny <id>  [--note TEXT] [--json] [--profile DIR]      (the person's; refused with --as-agent)
 //! mini skills [list] [--builtin] | get <name|id> | stub <name> | stub --dir DIR [--force]  [--json] [--profile DIR]
 //! mini backup --out FILE.minibackup [--no-vault] [secret flags] | mini restore FILE.minibackup [secret flags]
-//! mini update [--check] [--json] [--profile DIR]
+//! mini update [--check] [--even-if-off] [--json] [--profile DIR]
 //! mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--profile DIR]
 //! mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST] [--surfaces widget,status] [--script] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
 //! mini app check [<folder>|<file.minipkg>] [--json]
@@ -64,10 +64,11 @@ const USAGE: &str = "Usage:
   mini relay pair [--scope full|read-only] [--json] [--profile DIR]
   mini relay revoke <id> [--json] [--profile DIR]    manage remote access through the local host
   mini accounts list | disconnect <id> [--profile DIR]  connected accounts, managed on this machine
-  mini update [--check] [--json] [--profile DIR]     look for a newer Mini through the running Mini and say what it found.
-                                                     Without --check, install it where Mini can replace itself (the
-                                                     copies that offer Install and restart in Settings > About);
-                                                     elsewhere say how to update this copy
+  mini update [--check] [--even-if-off] [--json] [--profile DIR]
+                                                     look for a newer Mini through the running Mini and say what it found.
+                                                     It never downloads or installs: you do that in Mini, under
+                                                     Settings > About (Install and restart). With Check automatically
+                                                     turned off it does not look; --even-if-off looks once anyway.
   mini open <url> | tabs | snapshot | click <ref> | text  browser shortcuts
   mini ask <prompt...|-> [--chat ID] [--mode ask|read|full] [--plan|--review] [--model M]
                          [--max-steps N] [--dry-run] [--json] [--no-wait]
@@ -960,6 +961,10 @@ fn app_install(mut p: lexopt::Parser) -> Result<()> {
     let app = if r["status"] == "review" {
         let review = &r["review"];
         if let Some(line) = signature_line(&review["signature"]) {
+            println!("{line}");
+        }
+        // What replaces a signed app with something else, and an app that will see what is typed in Mini's search.
+        for line in [review["warning"].as_str(), review["search"]["line"].as_str()].into_iter().flatten().filter(|l| !l.is_empty()) {
             println!("{line}");
         }
         let mut asked = Vec::new();

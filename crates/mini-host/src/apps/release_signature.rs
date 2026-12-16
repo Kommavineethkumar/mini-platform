@@ -10,11 +10,13 @@ use std::io::{Cursor, Read};
 
 use ed25519_dalek::VerifyingKey;
 use mini_contract::{MiniError, MiniResult};
-use mini_trust::package::{PackageSignature, PackageSignatureError, PublisherKeys};
+use mini_contract::{Manifest, Scope};
+use mini_trust::package::{PackageSignature, PackageSignatureError, PublisherBinding, PublisherKeys};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::{bad, parse_package, ParsedPackage, DEV_SOURCE};
+use crate::state::HostState;
 
 const SIGNATURE_FILE: &str = "signature.json";
 const MAX_SIGNATURE_BYTES: u64 = 64 * 1024;
@@ -93,28 +95,40 @@ pub(super) fn inspect_parsed_package_content(
     })
 }
 
-/// The publisher keys compiled into this build: `MINI_PUBLISHER_KEYS`, a comma-separated list of `keyid=hex` (the key id a
-/// signer passes to `mini app sign --key-id`, and the 32-byte Ed25519 public key that command prints). It is set where the
+/// The publisher keys compiled into this build: `MINI_PUBLISHER_KEYS`, a comma-separated list of `keyid=hex@publisher.id`
+/// (the key id a signer passes to `mini app sign --key-id`, the 32-byte Ed25519 public key that command prints, and the
+/// `publisher.id` the key belongs to). The older form `keyid=hex` is still read: such a key verifies a package's bytes
+/// but is tied to no publisher, so the publisher a package names is never said to be checked. It is set where the
 /// release key (`MINI_MINISIGN_PUBKEY`) is set: by whoever builds Mini. A build without it knows no publisher.
 pub fn built_in_publishers() -> PublisherKeys {
     parse_publishers(option_env!("MINI_PUBLISHER_KEYS").unwrap_or_default()).unwrap_or_else(|| {
-        tracing::warn!("MINI_PUBLISHER_KEYS of this build is not a list of keyid=hex; no publisher key is trusted");
+        tracing::warn!("MINI_PUBLISHER_KEYS of this build is not a list of keyid=hex@publisher.id; no publisher key is trusted");
         PublisherKeys::none()
     })
 }
 
-/// `keyid=hex[,keyid=hex...]`. One bad entry voids the list: a half-read list of trusted keys is worse than none.
+/// `keyid=hex[@publisher.id][,...]`. One bad entry voids the list: a half-read list of trusted keys is worse than none.
 pub fn parse_publishers(list: &str) -> Option<PublisherKeys> {
     let mut keys = BTreeMap::new();
+    let mut publishers = BTreeMap::new();
     for item in list.split(',').map(str::trim).filter(|i| !i.is_empty()) {
-        let (id, hex_key) = item.split_once('=')?;
+        let (id, rest) = item.split_once('=')?;
+        let id = id.trim();
+        let (hex_key, publisher) = match rest.split_once('@') {
+            Some((hex_key, publisher)) => (hex_key, Some(publisher.trim())),
+            None => (rest, None),
+        };
         let mut raw = [0u8; 32];
         hex::decode_to_slice(hex_key.trim(), &mut raw).ok()?;
-        if keys.insert(id.trim().to_owned(), VerifyingKey::from_bytes(&raw).ok()?).is_some() {
+        if keys.insert(id.to_owned(), VerifyingKey::from_bytes(&raw).ok()?).is_some() {
             return None;
         }
+        if let Some(publisher) = publisher {
+            // An empty or malformed publisher id is refused by `with_publishers` below.
+            publishers.insert(id.to_owned(), publisher.to_owned());
+        }
     }
-    PublisherKeys::new(keys).ok()
+    PublisherKeys::with_publishers(keys, publishers).ok()
 }
 
 fn refused(reason: &str, message: &str) -> MiniError {
@@ -165,22 +179,144 @@ pub fn judge(keys: &PublisherKeys, checked: &ParsedPackage) -> MiniResult<Packag
     })
 }
 
+/// A judged signature, and whether the key that verified is the one this Mini has for the publisher the package names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Judged {
+    pub signature: PackageSignature,
+    /// `Some(publisher id)` only for a verified signature whose key is tied to exactly the manifest's `publisher.id`.
+    pub publisher: Option<String>,
+}
+
+/// [`judge`], then the publisher: a verified signature says a known key signed these bytes, and nothing about the
+/// publisher the manifest names. A key tied to another publisher on this package is a borrowed name and is refused; a
+/// key tied to no publisher leaves the name unchecked (`publisher: None`), and [`describe`] says so.
+pub fn judge_for(keys: &PublisherKeys, checked: &ParsedPackage) -> MiniResult<Judged> {
+    let signature = judge(keys, checked)?;
+    let publisher = match &signature {
+        PackageSignature::Publisher { key_id } => match keys.binding(key_id, &checked.manifest.publisher.id) {
+            PublisherBinding::Bound => Some(checked.manifest.publisher.id.clone()),
+            PublisherBinding::Unbound => None,
+            PublisherBinding::Other(own) => {
+                return Err(MiniError::invalid(format!(
+                    "This package is signed with the key this Mini has for the publisher {own}, but it names the publisher {} ({}), so it was not installed.",
+                    checked.manifest.publisher.name, checked.manifest.publisher.id
+                ))
+                .with_detail(json!({ "reason": "signature_publisher_mismatch", "keyId": key_id, "keyPublisher": own, "publisher": checked.manifest.publisher.id })));
+            }
+        },
+        _ => None,
+    };
+    Ok(Judged { signature, publisher })
+}
+
 /// What the install review, the install answer and `mini app install` say about the signature: `state` is `verified`,
 /// `unknown` or `unsigned`. `line` is the one plain sentence to show; a package from a catalog or a Portal that is not
 /// signed has none, because its checksum was checked against the catalog instead.
-pub fn describe(signature: &PackageSignature, source: &str) -> Value {
+///
+/// `verified` means the package's bytes match a signature by a key this Mini was given, and no more. Whether that key is
+/// the publisher's is a second fact, `publisherChecked`: true only when the key was given tied to the publisher id the
+/// package names (`publisherId`). The sentence never says more than that.
+pub fn describe(judged: &Judged, source: &str) -> Value {
     let from_a_file = matches!(source, "file" | DEV_SOURCE);
-    match signature {
-        PackageSignature::Publisher { key_id } => json!({ "state": "verified", "keyId": key_id, "line": "Signed by a publisher this Mini knows." }),
-        PackageSignature::UnknownPublisher => json!({ "state": "unknown", "line": "Signed by an unknown publisher. Mini cannot check who made it." }),
-        PackageSignature::Unsigned if from_a_file => json!({ "state": "unsigned", "line": "Not signed. Mini cannot check who made it." }),
-        PackageSignature::Unsigned => json!({ "state": "unsigned" }),
+    match (&judged.signature, &judged.publisher) {
+        (PackageSignature::Publisher { key_id }, Some(publisher)) => json!({
+            "state": "verified", "keyId": key_id, "publisherChecked": true, "publisherId": publisher,
+            "line": format!("Signed with the key this Mini has for the publisher {publisher}."),
+        }),
+        (PackageSignature::Publisher { key_id }, None) => json!({
+            "state": "verified", "keyId": key_id, "publisherChecked": false,
+            "line": format!("Signed with a key this Mini knows ({key_id}). The key is not tied to a publisher, so Mini did not check the publisher named here."),
+        }),
+        (PackageSignature::UnknownPublisher, _) => json!({ "state": "unknown", "line": "Signed by an unknown publisher. Mini cannot check who made it." }),
+        (PackageSignature::Unsigned, _) if from_a_file => json!({ "state": "unsigned", "line": "Not signed. Mini cannot check who made it." }),
+        (PackageSignature::Unsigned, _) => json!({ "state": "unsigned" }),
     }
 }
 
 /// Does this signature make the install wait for the person? Only a signed file whose signer Mini does not know.
 pub fn must_ask(signature: &PackageSignature, source: &str) -> bool {
     matches!(signature, PackageSignature::UnknownPublisher) && matches!(source, "file" | DEV_SOURCE)
+}
+
+// ---------------------------------------------------------------- what an install was, for the next one
+
+/// Host-only storage (apps cannot read or write a `core:` namespace): one record per installed copy.
+const RECORD_NS: &str = "core:app-signatures";
+
+/// What was verified when a copy of an app was installed: `verified` (with the key id), `unknown` or `unsigned`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recorded {
+    pub state: String,
+    pub key_id: Option<String>,
+}
+
+fn state_of(signature: &PackageSignature) -> (&'static str, Option<&str>) {
+    match signature {
+        PackageSignature::Publisher { key_id } => ("verified", Some(key_id.as_str())),
+        PackageSignature::UnknownPublisher => ("unknown", None),
+        PackageSignature::Unsigned => ("unsigned", None),
+    }
+}
+
+fn record_prefix(id: &str, scope: &Scope) -> String {
+    format!("{id}|{}|", serde_json::to_string(scope).unwrap_or_default())
+}
+
+/// Keep what this install's signature was (every install and update passes here: `finish_authorized_install`). The
+/// record is for these exact package bytes (`sha256`), so a copy that is rolled back to is still known for what it was;
+/// records of any other bytes than this copy's and the one it replaced (`keep`) are dropped.
+pub(super) fn record(state: &HostState, id: &str, scope: &Scope, sha256: &str, keep: Option<&str>, judged: &Judged) {
+    let (kind, key_id) = state_of(&judged.signature);
+    let value = json!({ "state": kind, "keyId": key_id, "publisherId": judged.publisher });
+    let prefix = record_prefix(id, scope);
+    if let Err(e) = state.store.kv_set(RECORD_NS, &format!("{prefix}{sha256}"), &value) {
+        tracing::warn!("could not record the signature state of {id}: {}", e.message);
+    }
+    for key in state.store.kv_list(RECORD_NS, &prefix).unwrap_or_default() {
+        let sha = &key[prefix.len().min(key.len())..];
+        if sha != sha256 && Some(sha) != keep {
+            let _ = state.store.kv_delete(RECORD_NS, &key);
+        }
+    }
+}
+
+pub(super) fn forget(state: &HostState, id: &str, scope: &Scope) {
+    for key in state.store.kv_list(RECORD_NS, &record_prefix(id, scope)).unwrap_or_default() {
+        let _ = state.store.kv_delete(RECORD_NS, &key);
+    }
+}
+
+/// What was recorded for the installed copy `app` (these exact package bytes, in its scope). `None` for an install made
+/// before records were kept: nothing is known to have been verified, so nothing can be said to have been lost.
+pub fn recorded(state: &HostState, app: &mini_contract::InstalledApp) -> Option<Recorded> {
+    let v = state.store.kv_get(RECORD_NS, &format!("{}{}", record_prefix(&app.id, &app.scope), app.sha256)).ok().flatten()?;
+    Some(Recorded { state: v["state"].as_str()?.to_owned(), key_id: v["keyId"].as_str().map(str::to_owned) })
+}
+
+/// Would putting a package with signature `next` in place of an installed copy recorded as `prev` drop a verified
+/// signature, or change the key? `Some` is what the review carries: `signatureChange` and the sentence for its warning.
+/// Only a copy that was verified has something to lose; the same key again is no change.
+pub fn change(prev: Option<&Recorded>, next: &PackageSignature, installed: &Manifest) -> Option<(Value, String)> {
+    let prev = prev.filter(|p| p.state == "verified")?;
+    let was = prev.key_id.as_deref().unwrap_or("unknown");
+    let (to, new_key) = state_of(next);
+    if new_key == Some(was) {
+        return None;
+    }
+    let now = match next {
+        PackageSignature::Unsigned => "This package is not signed".to_string(),
+        PackageSignature::UnknownPublisher => "This package is signed with a key this Mini does not know".to_string(),
+        PackageSignature::Publisher { key_id } => format!("This package is signed with a different key ({key_id})"),
+    };
+    let line = format!(
+        "The {} you have was signed with a key this Mini knows ({was}). {now}, so Mini cannot tell that it comes from the same publisher. Install it only if you know where it came from.",
+        installed.name
+    );
+    let mut detail = json!({ "from": "verified", "keyId": was, "to": to });
+    if let Some(k) = new_key {
+        detail["newKeyId"] = json!(k);
+    }
+    Some((detail, line))
 }
 
 #[cfg(test)]
@@ -202,18 +338,24 @@ mod tests {
     #[test]
     fn only_a_file_gets_a_sentence_about_being_unsigned_and_only_a_file_waits_for_an_unknown_signer() {
         let known = PackageSignature::Publisher { key_id: "acme".into() };
+        let of = |signature: &PackageSignature| Judged { signature: signature.clone(), publisher: None };
         for source in ["file", DEV_SOURCE] {
-            assert_eq!(describe(&PackageSignature::Unsigned, source)["line"], "Not signed. Mini cannot check who made it.");
+            assert_eq!(describe(&of(&PackageSignature::Unsigned), source)["line"], "Not signed. Mini cannot check who made it.");
             assert!(must_ask(&PackageSignature::UnknownPublisher, source));
             assert!(!must_ask(&PackageSignature::Unsigned, source) && !must_ask(&known, source));
         }
         // The bundled catalog and a Portal were checked against the catalog's checksum: no sentence, and no extra question.
         for source in ["local", "portal:acct_1"] {
-            assert_eq!(describe(&PackageSignature::Unsigned, source), json!({ "state": "unsigned" }));
-            assert_eq!(describe(&PackageSignature::UnknownPublisher, source)["state"], "unknown");
+            assert_eq!(describe(&of(&PackageSignature::Unsigned), source), json!({ "state": "unsigned" }));
+            assert_eq!(describe(&of(&PackageSignature::UnknownPublisher), source)["state"], "unknown");
             assert!(!must_ask(&PackageSignature::UnknownPublisher, source));
         }
-        assert_eq!(describe(&known, "portal:acct_1"), json!({ "state": "verified", "keyId": "acme", "line": "Signed by a publisher this Mini knows." }));
+        // A verified key says the publisher's name only when it is tied to that publisher.
+        let tied = describe(&Judged { signature: known.clone(), publisher: Some("com.acme".into()) }, "portal:acct_1");
+        assert_eq!(tied, json!({ "state": "verified", "keyId": "acme", "publisherChecked": true, "publisherId": "com.acme", "line": "Signed with the key this Mini has for the publisher com.acme." }));
+        let loose = describe(&of(&known), "file");
+        assert_eq!(loose["publisherChecked"], false);
+        assert!(loose["line"].as_str().unwrap().contains("did not check the publisher"), "{loose}");
     }
 
     #[test]

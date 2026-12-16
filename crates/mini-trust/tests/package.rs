@@ -103,3 +103,29 @@ fn publisher_keys_must_be_distinct_strong_keys_with_plain_ids() {
     }
     assert!(known().knows("acme") && !known().knows("someone") && PublisherKeys::none().is_empty());
 }
+
+/// L1: a verified signature says "one of the keys this Mini was given signed these bytes". It says nothing about the
+/// publisher a manifest names unless the key was given together with the publisher it belongs to.
+#[test]
+fn a_key_can_be_tied_to_the_publisher_it_belongs_to() {
+    use mini_trust::package::PublisherBinding;
+    let keys: BTreeMap<String, VerifyingKey> = [("acme".to_string(), key(1).verifying_key()), ("mini".to_string(), key(2).verifying_key())].into_iter().collect();
+    let tied = PublisherKeys::with_publishers(keys.clone(), [("acme".to_string(), "com.acme".to_string())].into_iter().collect()).unwrap();
+    assert_eq!(tied.publisher_of("acme"), Some("com.acme"));
+    assert_eq!(tied.publisher_of("mini"), None, "a key given without a publisher is tied to none");
+    assert_eq!(tied.publisher_of("someone"), None);
+    assert_eq!(tied.binding("acme", "com.acme"), PublisherBinding::Bound);
+    // Acme's key on a package that names another publisher: the signature is real, the name is borrowed.
+    assert_eq!(tied.binding("acme", "dev.mini"), PublisherBinding::Other("com.acme".into()));
+    assert_eq!(tied.binding("acme", "com.acme.evil"), PublisherBinding::Other("com.acme".into()));
+    assert_eq!(tied.binding("mini", "dev.mini"), PublisherBinding::Unbound);
+    // The signature check itself is unchanged.
+    assert_eq!(tied.check(DIGEST, Some(&list(&[entry("acme", &key(1), DIGEST)]))), Ok(PackageSignature::Publisher { key_id: "acme".into() }));
+    // Keys given the old way are all unbound.
+    assert_eq!(known().binding("acme", "com.acme"), PublisherBinding::Unbound);
+    // A publisher for a key that is not in the list, or one that is not a plain id, voids the configuration.
+    assert!(PublisherKeys::with_publishers(keys.clone(), [("ghost".to_string(), "com.acme".to_string())].into_iter().collect()).is_err());
+    for bad in ["", "com acme", "com.acme\n", "a/b"] {
+        assert!(PublisherKeys::with_publishers(keys.clone(), [("acme".to_string(), bad.to_string())].into_iter().collect()).is_err(), "{bad:?}");
+    }
+}

@@ -157,6 +157,13 @@ pub fn enabled(state: &HostState) -> bool {
     state.store.setting_get(SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(true)
 }
 
+/// Does a check asked for over the API count as the person's own (which the off switch does not stop)? The shell's
+/// Check now does. The command line's does only when it says so (`mini update --even-if-off`): its token is held by
+/// every local script, so a bare check from it respects the switch like the scheduled one.
+pub fn asked_by_person(shell: bool, even_if_off: bool) -> bool {
+    shell || even_if_off
+}
+
 /// Is a scheduled check due? A good attempt is repeated after a day, a failed one after an hour.
 pub fn due(attempt_at: i64, ok: bool, now: i64) -> bool {
     attempt_at <= 0 || now - attempt_at >= if ok { DAY_MS } else { RETRY_MS }
@@ -384,6 +391,16 @@ mod tests {
         }
         assert_eq!(events, 1, "the person hears about a version once");
         assert_eq!(status(&state)["available"]["version"], "99.0.0");
+    }
+
+    #[test]
+    fn the_command_line_respects_the_off_switch_unless_it_says_otherwise() {
+        // The shell's Check now is the person's own press. The command line's token is held by any local script, so
+        // its check is the person's own only with the flag the command documents (`--even-if-off`).
+        assert!(asked_by_person(true, false));
+        assert!(asked_by_person(true, true));
+        assert!(!asked_by_person(false, false));
+        assert!(asked_by_person(false, true));
     }
 
     #[test]

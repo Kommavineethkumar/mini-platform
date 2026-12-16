@@ -1123,8 +1123,11 @@ async fn vault_capability_reports_reused_passwords_by_id_only() {
     let mail = vault.create(login("mail.example", "ava", "Tr0ub4dor-shared")).unwrap().id;
     vault.create(login("bank.example", "ava", "bank-only")).unwrap();
     let shop = vault.create(login("shop.example", "ava", "Tr0ub4dor-shared")).unwrap().id;
-    let report = call_cap(&env, &VaultCap, Some("dev.vault"), "w", "reuseReport", json!({}), json!({})).await.unwrap();
+    let report = call_cap(&env, &VaultCap, Some("dev.mini.vault"), "w", "reuseReport", json!({}), json!({})).await.unwrap();
     assert_eq!(report, json!({ "groups": [[mail, shop]] }));
+    // Which logins share a password is for the Vault app alone: any other app is refused here too, whatever the host let through.
+    let other = call_cap(&env, &VaultCap, Some("dev.vault"), "w", "reuseReport", json!({}), json!({})).await.unwrap_err();
+    assert_eq!(other.code, ErrorCode::Forbidden);
     assert_eq!(VaultCap.op_side_effect("reuseReport"), SideEffect::None);
 
     let as_actor = |actor: Actor, op: &str| {
@@ -1137,7 +1140,7 @@ async fn vault_capability_reports_reused_passwords_by_id_only() {
 
     vault.set_passphrase(Some("a long passphrase")).unwrap();
     vault.lock();
-    let locked = call_cap(&env, &VaultCap, Some("dev.vault"), "w", "reuseReport", json!({}), json!({})).await.unwrap_err();
+    let locked = call_cap(&env, &VaultCap, Some("dev.mini.vault"), "w", "reuseReport", json!({}), json!({})).await.unwrap_err();
     assert_eq!(locked.code, ErrorCode::Forbidden);
 }
 

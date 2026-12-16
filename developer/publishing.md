@@ -44,12 +44,15 @@ Signing is optional. `mini app sign <file.minipkg> --key key.pem` puts your sign
 | The package | What Mini does | What the person reads |
 | --- | --- | --- |
 | Has no signature | Installs it as before | From a file: "Not signed. Mini cannot check who made it." |
-| Is signed by a key this Mini knows, and the files match | Installs it as before | "Signed by a publisher this Mini knows." |
+| Is signed by a key this Mini knows as your publisher id's key, and the files match | Installs it as before | "Signed with the key this Mini has for the publisher your.id." |
+| Is signed by a key this Mini knows, tied to no publisher, and the files match | Installs it as before; the publisher's name stays "not verified" | "Signed with a key this Mini knows (keyid). The key is not tied to a publisher, so Mini did not check the publisher named here." |
+| Is signed by a key this Mini knows as another publisher's key | Refuses it | "This package is signed with the key this Mini has for the publisher their.id, but it names the publisher …, so it was not installed." |
+| Would replace an app that was installed signed, and is unsigned or signed with another key | Always asks first, whatever else is true | "The … you have was signed with a key this Mini knows (keyid). This package is not signed, so Mini cannot tell that it comes from the same publisher. Install it only if you know where it came from." |
 | Is signed by a key this Mini does not know | Always asks first, even when the app needs no permission | "Signed by an unknown publisher. Mini cannot check who made it." |
 | Carries a known key's id, but the files do not match the signature | Refuses it | "This package was changed after it was signed, or was not signed by the publisher it names, so it was not installed." |
 | Has a signature file Mini cannot read, or more than one | Refuses it | "The signature in this package cannot be read…" or "This package has more than one signature file…" |
 
-**Where the keys Mini knows come from.** From the build, and nowhere else. A Mini knows the publisher keys that were compiled into it: the build variable `MINI_PUBLISHER_KEYS`, a comma-separated list of `keyid=publickey` (the key id you sign with and the public key `mini app sign` prints, in hex). It is set where Mini's release key (`MINI_MINISIGN_PUBKEY`) is set, by whoever builds that Mini. A key is never taken from the package, from a catalog entry, from a Portal or from a profile folder, and a key id names exactly one key. The check itself is the one `mini-trust` makes for a catalog key: an Ed25519 signature over the package's content digest.
+**Where the keys Mini knows come from.** From the build, and nowhere else. A Mini knows the publisher keys that were compiled into it: the build variable `MINI_PUBLISHER_KEYS`, a comma-separated list of `keyid=publickey@publisher.id` (the key id you sign with, the public key `mini app sign` prints, in hex, and the `publisher.id` of the manifests that key may sign). The older form `keyid=publickey` is still read: such a key checks a package's files and says nothing about its publisher, and Mini's words say so. It is set where Mini's release key (`MINI_MINISIGN_PUBKEY`) is set, by whoever builds that Mini. A key is never taken from the package, from a catalog entry, from a Portal or from a profile folder, and a key id names exactly one key. The check itself is the one `mini-trust` makes for a catalog key: an Ed25519 signature over the package's content digest.
 
 What this means today:
 

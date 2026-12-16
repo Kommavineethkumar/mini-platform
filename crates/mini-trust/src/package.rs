@@ -6,6 +6,12 @@
 //!
 //! A signature by a key this Mini was not given cannot be checked at all, so it says nothing about who made the
 //! package or whether it was changed: the caller must present it as unknown, never as verified.
+//!
+//! A signature that does verify says one thing: a key this Mini was given signed these bytes. It says nothing about the
+//! publisher the package's manifest names, which is whatever the package wrote. A key can therefore be given together
+//! with the publisher id it belongs to ([`PublisherKeys::with_publishers`]); [`PublisherKeys::binding`] then tells the
+//! caller whether the manifest's publisher is the key's, another one (a borrowed name: refuse it), or not checkable
+//! (the key is tied to no publisher: the caller must not present the publisher name as checked).
 
 use std::collections::BTreeMap;
 
@@ -18,6 +24,24 @@ use crate::{check_keys, parse_detached, VerifyError};
 #[derive(Clone, Default)]
 pub struct PublisherKeys {
     keys: BTreeMap<String, VerifyingKey>,
+    /// The publisher id (a manifest's `publisher.id`) each key belongs to, for the keys that were given with one.
+    publishers: BTreeMap<String, String>,
+}
+
+/// What a verified key says about the publisher id a manifest names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PublisherBinding {
+    /// The key belongs to exactly this publisher.
+    Bound,
+    /// The key was given without a publisher: the name in the manifest was not checked against anything.
+    Unbound,
+    /// The key belongs to this other publisher: the manifest names someone the key is not.
+    Other(String),
+}
+
+/// A publisher id as a manifest writes it: 1 to 128 of letters, digits, `.`, `-` and `_`.
+fn valid_publisher_id(id: &str) -> bool {
+    (1..=128).contains(&id.len()) && id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_'))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,8 +64,17 @@ pub enum PackageSignatureError {
 
 impl PublisherKeys {
     pub fn new(keys: BTreeMap<String, VerifyingKey>) -> Result<Self, VerifyError> {
+        Self::with_publishers(keys, BTreeMap::new())
+    }
+
+    /// Keys, and for some or all of them the publisher id each belongs to (by key id). A publisher for a key id that
+    /// is not among the keys, or a publisher id that is not a plain id, voids the configuration.
+    pub fn with_publishers(keys: BTreeMap<String, VerifyingKey>, publishers: BTreeMap<String, String>) -> Result<Self, VerifyError> {
         check_keys(&keys)?;
-        Ok(Self { keys })
+        if publishers.iter().any(|(key_id, publisher)| !keys.contains_key(key_id) || !valid_publisher_id(publisher)) {
+            return Err(VerifyError::InvalidPolicy);
+        }
+        Ok(Self { keys, publishers })
     }
 
     pub fn none() -> Self {
@@ -54,6 +87,20 @@ impl PublisherKeys {
 
     pub fn knows(&self, key_id: &str) -> bool {
         self.keys.contains_key(key_id)
+    }
+
+    /// The publisher id this key was given with, if any.
+    pub fn publisher_of(&self, key_id: &str) -> Option<&str> {
+        self.publishers.get(key_id).map(String::as_str)
+    }
+
+    /// What the key `key_id` (one whose signature verified) says about a manifest that names `publisher_id`.
+    pub fn binding(&self, key_id: &str, publisher_id: &str) -> PublisherBinding {
+        match self.publisher_of(key_id) {
+            Some(own) if own == publisher_id => PublisherBinding::Bound,
+            Some(own) => PublisherBinding::Other(own.to_owned()),
+            None => PublisherBinding::Unbound,
+        }
     }
 
     /// Judge `detached` (the bytes of `signature.json`, if the package has one) for a package with this content digest.

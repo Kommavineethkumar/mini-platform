@@ -1500,8 +1500,9 @@ async fn listing_file(State(s): State<S>, Path((id, file)): Path<(String, String
 }
 
 /// `GET /api/v1/app-update`: Mini's own version, the newer one if the last check found it, and when it looked.
-/// The four app-update routes are the person's: the shell, or the command line run by the person (`mini update`). An agent
-/// speaking through the command line (`x-mini-as-agent`), an app and an external agent are refused.
+/// Reading the status and asking for a check are the person's: the shell, or the command line run by the person
+/// (`mini update`). Downloading and installing are the shell's alone (below). An agent speaking through the command line
+/// (`x-mini-as-agent`), an app and an external agent are refused on all four.
 async fn app_update_status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_sc()?;
     let shell = c.is_shell();
@@ -1516,23 +1517,30 @@ async fn app_update_status(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
     .await?)
 }
 
-/// `POST /api/v1/app-update/check`: look now (the person asked, so the off switch does not apply). Offline is a normal answer.
-async fn app_update_check(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+/// `POST /api/v1/app-update/check`: look now. Offline is a normal answer. From the shell this is the person pressing
+/// Check now, so the off switch (Settings > About > Check automatically) does not apply. The command line's token is
+/// held by every local script, so its check respects the switch like the scheduled one and answers with the status as
+/// it is, unless it says `?evenIfOff=true` (`mini update --even-if-off`).
+async fn app_update_check(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    ok(app_update::check(&s, true).await?)
+    let even_if_off = q.get("evenIfOff").is_some_and(|v| v == "true");
+    ok(app_update::check(&s, app_update::asked_by_person(c.is_shell(), even_if_off)).await?)
 }
 
 /// `POST /api/v1/app-update/download`: fetch the newer Mini, check it against the release key and hold it ready. Returns at once with
-/// the stage `downloading`; the end arrives as an `app.update.stage` event.
+/// the stage `downloading`; the end arrives as an `app.update.stage` event. The shell only: a download is the first half
+/// of an install, and the command line's token is held by any local process (a script, an agent's shell tool).
 async fn app_update_download(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
-    c.need_sc()?;
+    c.need_shell()?;
     ok(crate::app_update_stage::download(&s).await?)
 }
 
 /// `POST /api/v1/app-update/install`: check the held download against the release key again, put it in place of the installed
 /// Mini (the old one is kept) and answer with the status. The desktop restarts Mini on the `app.update.installed` event.
+/// The shell only: replacing and restarting Mini is answered in Mini's own window (Install and restart), never by
+/// whoever holds the command line's token.
 async fn app_update_install(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
-    c.need_sc()?;
+    c.need_shell()?;
     ok(crate::app_update_install::install(&s).await?)
 }
 

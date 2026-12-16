@@ -14,6 +14,10 @@ pub const MAX_WRITE: usize = 10 * 1024 * 1024;
 pub struct FsCap;
 
 mod watch;
+/// The bounds of `watch` that callers and tests may want by name.
+pub mod watch_limits {
+    pub use super::watch::{MAX_TREE_DEPTH, MAX_TREE_ENTRIES, MAX_TREE_FOLDERS, MAX_TREE_FOLDERS_PER_APP, MAX_WATCHES, POLL_ENTRIES_PER_STEP, POLL_MAX_MS, POLL_MS};
+}
 
 impl Capability for FsCap {
     fn id(&self) -> &'static str {
@@ -51,6 +55,8 @@ fn credential_path(path: &std::path::Path) -> bool {
     let blocked_dirs = [".ssh", ".aws", ".azure", ".gnupg", ".kube"];
     if parts.iter().any(|p| blocked_dirs.contains(&p.as_str())) { return true; }
     if parts.iter().any(|p| matches!(p.as_str(), ".netrc" | ".npmrc" | ".pypirc" | ".git-credentials")) { return true; }
+    // A full vault export (`vault_export::export_logins`): every login with its password, in plain text, in Downloads.
+    if parts.last().is_some_and(|name| name.starts_with("vault-logins-") && name.ends_with(".csv")) { return true; }
     parts.windows(2).any(|w| matches!((w[0].as_str(), w[1].as_str()), (".config", "gcloud" | "gh" | "azure") | (".docker", "config.json")))
 }
 
@@ -122,6 +128,10 @@ fn run(call: CapCall) -> MiniResult<Value> {
             }
             if from == to {
                 return Ok(json!({ "ok": true }));
+            }
+            // What cannot be read is not moved to a name that can.
+            if credential_path(&from) {
+                return Err(MiniError::forbidden("credential files cannot be moved through host.fs"));
             }
             let from_md = std::fs::symlink_metadata(&from).map_err(|e| io_err(e, "path"))?;
             if from_md.is_dir() && to.starts_with(&from) {

@@ -1,6 +1,7 @@
-//! `POST /api/v1/app-update/install` on a real host (port 0): only the person (the shell, or `mini update` on the command
-//! line) may ask Mini to replace itself, never an agent, and with no newer
-//! version known there is nothing to install. (What is refused once a download is held, and the swap itself, are in
+//! `POST /api/v1/app-update/install` on a real host (port 0): only the shell (the person pressing Install and restart in
+//! Mini's own window) may ask Mini to replace itself. The command line may read the status and ask for a check, never
+//! download or install: its token is held by every local script and by an agent's shell tool. With no newer version
+//! known there is nothing to install. (What is refused once a download is held, and the swap itself, are in
 //! `app_update_install.rs` and `app_update_swap.rs`, where the release key and the install folder can be given.)
 
 use mini_host::HostBuilder;
@@ -70,9 +71,15 @@ async fn only_the_person_can_ask_mini_to_replace_itself() {
     let (status, _) = call("GET", format!("{}/api/v1/app-update", host.url()), agent).await;
     assert_eq!(status, 403);
 
-    // The command line run by the person (`mini update`) is answered like the shell.
-    let (status, body) = call("POST", url.clone(), host.cli_token.clone()).await;
-    assert_eq!(status, 404, "{body}");
+    // The command line, even run by the person, never downloads or installs: whoever holds its token (a script, an
+    // agent's shell tool) would otherwise replace Mini and restart it with nobody asked.
+    for path in ["/api/v1/app-update/install", "/api/v1/app-update/download"] {
+        let (status, body) = call("POST", format!("{}{path}", host.url()), host.cli_token.clone()).await;
+        assert_eq!(status, 403, "{path} from the command line: {body}");
+    }
+    // It may still ask what there is (`mini update --check`).
+    let (status, body) = call("POST", format!("{}/api/v1/app-update/check", host.url()), host.cli_token.clone()).await;
+    assert_eq!(status, 200, "{body}");
 
     let (status, body) = call("POST", url, host.shell_token.clone()).await;
     assert_eq!(status, 404, "{body}");

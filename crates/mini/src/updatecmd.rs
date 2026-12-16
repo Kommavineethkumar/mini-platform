@@ -1,24 +1,25 @@
-//! `mini update [--check]`: look for a newer Mini through the running host, and install it where Mini can replace itself.
+//! `mini update [--check]`: look for a newer Mini through the running host and say what it found, and where to
+//! install it.
 //!
-//! Everything is the host's own update API (`/api/v1/app-update`), the one Settings > About uses: the command line checks,
-//! downloads and installs nothing by itself. It installs only where About offers "Install and restart" (`install.supported`
-//! in the status); elsewhere it prints the sentence About shows there.
+//! Everything is the host's own update API (`/api/v1/app-update`), the one Settings > About uses. The command line
+//! reads and asks for a check; it downloads and installs nothing. Replacing Mini and restarting it is answered in
+//! Mini's own window (Settings > About > Install and restart): the host refuses a download or an install asked for with
+//! the command line's token, because every local script and an agent's shell tool hold that token too.
 use crate::{error_text, Client};
 use anyhow::{bail, Result};
 use lexopt::prelude::*;
 use serde_json::Value;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
 
 const USAGE: &str = "Usage:
-  mini update [--check] [--json] [--profile DIR]
+  mini update [--check] [--even-if-off] [--json] [--profile DIR]
 
-Looks at the release page for a newer Mini and says what it found. Without --check it also installs the newer Mini
-where Mini can replace itself (the same copies that offer Install and restart in Settings > About), after checking the
-download against the project's release key. Elsewhere it says how to update this copy. Mini must be running.";
+Looks at the release page for a newer Mini and says what it found. It never downloads or installs: where Mini can
+replace itself it says to open Settings > About in Mini and press Install and restart, and elsewhere how to update
+this copy. --check prints only what was found.
 
-/// How long a download may take before the command stops waiting (the download itself goes on in the host).
-const DOWNLOAD_WAIT: Duration = Duration::from_secs(30 * 60);
+If you turned off Check automatically in Settings > About, this command does not look at the release page either and
+says so. --even-if-off looks once anyway. Mini must be running.";
 
 fn text(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| !s.is_empty())
@@ -64,19 +65,15 @@ pub fn line(s: &Value) -> String {
     }
 }
 
-/// What `mini update` (without `--check`) does next for this status.
+/// What `mini update` (without `--check`) adds to the line for this status.
 #[derive(Debug, PartialEq)]
 pub enum Step {
     /// Nothing newer, or it is already in place: the line said it all.
     Done,
     /// A newer Mini that this copy cannot put in place itself: the line carries the host's sentence; add the release page.
     ByHand,
-    /// Mini can replace itself and the download is not held yet (or failed): start it.
-    Download,
-    /// A download is on its way: wait for it.
-    Wait,
-    /// The checked download is held: install it.
-    Install,
+    /// A newer Mini that this copy can put in place: the person does that in Mini's window. The command line never does.
+    InMini,
 }
 
 pub fn next_step(s: &Value) -> Step {
@@ -87,12 +84,26 @@ pub fn next_step(s: &Value) -> Step {
     if s["install"]["supported"] != true {
         return Step::ByHand;
     }
+    Step::InMini
+}
+
+/// Where the person installs it: the buttons Settings > About shows for this stage (`downloadAction`, `installAction`
+/// in the shell).
+pub fn in_mini(s: &Value) -> &'static str {
     match text(&s["stage"]["state"]).unwrap_or("available") {
-        "ready" => Step::Install,
-        "downloading" => Step::Wait,
-        _ => Step::Download,
+        "ready" => "To install it, open Settings > About in Mini and press Install and restart.",
+        "downloading" => "When the download is done, open Settings > About in Mini and press Install and restart.",
+        "failed" => "To install it, open Settings > About in Mini, press Try the download again, then Install and restart.",
+        _ => "To install it, open Settings > About in Mini, press Download update, then Install and restart.",
     }
 }
+
+/// The check was not made because the person turned checking off, and the command did not say `--even-if-off`.
+pub fn held_by_switch(s: &Value, even_if_off: bool) -> bool {
+    !even_if_off && s["enabled"] == false && s["configured"] == true
+}
+
+pub const SWITCHED_OFF: &str = "Checking for updates is turned off in Settings > About, so Mini did not look at the release page. Run `mini update --even-if-off` to look once anyway.";
 
 fn ask(client: &Client, method: &str, path: &str) -> Result<Value> {
     let (status, body) = client.send(method, path, None)?;
@@ -106,10 +117,11 @@ fn ask(client: &Client, method: &str, path: &str) -> Result<Value> {
 }
 
 pub fn run(mut p: lexopt::Parser) -> Result<()> {
-    let (mut check_only, mut json, mut profile) = (false, false, None::<PathBuf>);
+    let (mut check_only, mut even_if_off, mut json, mut profile) = (false, false, false, None::<PathBuf>);
     while let Some(arg) = p.next()? {
         match arg {
             Long("check") => check_only = true,
+            Long("even-if-off") => even_if_off = true,
             Long("json") => json = true,
             Long("profile") => profile = Some(p.value()?.into()),
             Long("help") | Short('h') => {
@@ -120,63 +132,32 @@ pub fn run(mut p: lexopt::Parser) -> Result<()> {
         }
     }
     let client = Client::from_profile(profile)?;
-    let mut status = ask(&client, "POST", "/api/v1/app-update/check")?;
-    let say = |s: &Value| {
-        if json {
-            crate::print_json(s);
-        } else {
-            println!("{}", line(s));
-        }
-    };
-    if check_only {
-        say(&status);
+    let status = ask(&client, "POST", if even_if_off { "/api/v1/app-update/check?evenIfOff=true" } else { "/api/v1/app-update/check" })?;
+    if json {
+        crate::print_json(&status);
         return Ok(());
     }
-    let started = Instant::now();
-    let mut downloads = 0;
-    loop {
-        match next_step(&status) {
-            Step::Done => {
-                say(&status);
-                return Ok(());
-            }
-            Step::ByHand => {
-                say(&status);
-                if let (false, Some(url)) = (json, text(&status["available"]["url"])) {
-                    println!("Release page: {url}");
-                }
-                return Ok(());
-            }
-            Step::Download if downloads > 0 => {
-                // It was started once and is not held: the status carries why. Never loop on a failing download.
-                say(&status);
-                bail!("the update was not installed");
-            }
-            Step::Download => {
-                if !json {
-                    println!("Mini {} is available. You have {}. Downloading it now.", text(&status["available"]["version"]).unwrap_or("?"), text(&status["current"]).unwrap_or("?"));
-                }
-                downloads += 1;
-                status = ask(&client, "POST", "/api/v1/app-update/download")?;
-            }
-            Step::Wait => {
-                if started.elapsed() > DOWNLOAD_WAIT {
-                    say(&status);
-                    bail!("the download is taking long; it goes on in Mini. Run `mini update` again later");
-                }
-                std::thread::sleep(Duration::from_secs(1));
-                status = ask(&client, "GET", "/api/v1/app-update")?;
-            }
-            Step::Install => {
-                status = ask(&client, "POST", "/api/v1/app-update/install")?;
-                say(&status);
-                if text(&status["install"]["installed"]).is_none() {
-                    bail!("the update was not installed");
-                }
-                return Ok(());
-            }
+    if held_by_switch(&status, even_if_off) {
+        println!("{SWITCHED_OFF}");
+        // What an earlier check found is still worth saying.
+        if text(&status["available"]["version"]).is_none() {
+            return Ok(());
         }
     }
+    println!("{}", line(&status));
+    if check_only {
+        return Ok(());
+    }
+    match next_step(&status) {
+        Step::Done => {}
+        Step::ByHand => {
+            if let Some(url) = text(&status["available"]["url"]) {
+                println!("Release page: {url}");
+            }
+        }
+        Step::InMini => println!("{}", in_mini(&status)),
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -228,19 +209,43 @@ mod tests {
     }
 
     #[test]
-    fn it_installs_only_where_install_and_restart_is_offered() {
+    fn it_never_installs_and_says_where_the_person_does() {
         // Nothing newer, or already in place.
         assert_eq!(next_step(&json!({ "current": "1.2.0", "configured": true })), Step::Done);
         let mut done = status("ready", true, None);
         done["install"]["installed"] = json!("1.3.0");
         assert_eq!(next_step(&done), Step::Done);
-        // A copy the host cannot replace is never downloaded to or installed over, whatever the stage says.
+        // A copy the host cannot replace: the host's sentence and the release page.
         for stage in ["available", "downloading", "ready", "failed"] {
             assert_eq!(next_step(&status(stage, false, Some("Update it the way it was installed."))), Step::ByHand, "{stage}");
         }
-        assert_eq!(next_step(&status("available", true, None)), Step::Download);
-        assert_eq!(next_step(&status("failed", true, None)), Step::Download);
-        assert_eq!(next_step(&status("downloading", true, None)), Step::Wait);
-        assert_eq!(next_step(&status("ready", true, None)), Step::Install);
+        // A copy it can replace: the person presses the button in Mini's window; the command names it and stops.
+        for stage in ["available", "downloading", "ready", "failed"] {
+            assert_eq!(next_step(&status(stage, true, None)), Step::InMini, "{stage}");
+            assert!(in_mini(&status(stage, true, None)).contains("Settings > About in Mini"), "{stage}");
+            assert!(in_mini(&status(stage, true, None)).ends_with("Install and restart."), "{stage}");
+        }
+        assert!(in_mini(&status("available", true, None)).contains("Download update"));
+        assert!(in_mini(&status("failed", true, None)).contains("Try the download again"));
+    }
+
+    #[test]
+    fn it_says_when_the_off_switch_held_the_check_back() {
+        let off = json!({ "current": "1.2.0", "configured": true, "enabled": false });
+        assert!(held_by_switch(&off, false));
+        assert!(!held_by_switch(&off, true), "--even-if-off looked");
+        assert!(!held_by_switch(&json!({ "current": "1.2.0", "configured": true, "enabled": true }), false));
+        // An older host that does not say, or a build with no release page: nothing to add.
+        assert!(!held_by_switch(&json!({ "current": "1.2.0", "configured": true }), false));
+        assert!(!held_by_switch(&json!({ "current": "1.2.0", "configured": false, "enabled": false }), false));
+        assert!(SWITCHED_OFF.contains("--even-if-off"));
+    }
+
+    #[test]
+    fn the_command_has_no_way_to_download_or_install() {
+        // The host refuses both from the command line; the command must not even try.
+        let src = include_str!("updatecmd.rs");
+        let code = src.split("#[cfg(test)]").next().unwrap();
+        assert!(!code.contains("app-update/download\"") && !code.contains("app-update/install\""));
     }
 }

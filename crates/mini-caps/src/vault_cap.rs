@@ -166,10 +166,15 @@ impl Capability for VaultCap {
                     }).await.map(json)?
                 }
                 // Which saved logins share a password: `{groups: [[itemId, …], …]}`. The passwords are compared here;
-                // no password, hash or length is in the answer. Refused while locked, and for agents.
+                // no password, hash or length is in the answer. Refused while locked, and for anyone but the Vault app
+                // itself: the answer is a map for trying one stolen password on other sites (the host also checks that
+                // it is the copy that comes with Mini: `vault_check` in mini-host).
                 "reuseReport" => {
                     if matches!(call.actor, Actor::Agent { .. } | Actor::External { .. }) {
                         return Err(MiniError::forbidden("agents may not read the reused-password report"));
+                    }
+                    if !matches!(&call.actor, Actor::App { app_id } if app_id == VAULT_APP_ID) || call.app_id.as_deref() != Some(VAULT_APP_ID) {
+                        return Err(MiniError::forbidden("only the Vault app can read which logins share a password"));
                     }
                     let dir = call.env.profile_dir();
                     let groups = blocking(move || crate::vault_export::reuse_groups(&Vault::open(&dir)?)).await?;
