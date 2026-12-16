@@ -4,7 +4,7 @@ import { KEY as MEM_KEY } from "./memory/keys";
 import { clearBotRunLedger } from "./bot-ledger";
 import { BOT_CLEARABLE_FIELDS, type BotField } from "./bot-fields";
 import { clampBotIdentity } from "./bot-limits";
-import { ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
+import { botLastActiveAt, ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
 import { botMemoryKey, botStateKey } from "./bot-state";
 import { ISSUES_KEY, RING_KEY, alertBotKey, bookOf, bookWithoutRuns, ringOf, ringWithoutRuns, runStampKey, type Ring } from "./run-health-records";
 import type { IssueBook } from "./run-health-issues";
@@ -702,6 +702,7 @@ export function runSummary(r: Run): RunSummary {
 
 export function convSummary(c: Conversation): ConversationSummary {
   const triggers = c.botTriggers?.filter((t) => t.enabled).length ?? 0;
+  const activeAt = c.bot && !c.mailOf && !c.workOf ? botLastActiveAt(c) : undefined;
   return {
     id: c.id,
     ...(c.bot && !c.mailOf && !c.workOf ? { bot: true } : {}),
@@ -731,7 +732,8 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(c.worktree ? { worktree: { ...c.worktree } } : {}),
     ...(c.botPersona ? { botPersona: c.botPersona } : {}),
     ...(c.botHealth ? { botHealth: withoutCountedRuns(c.botHealth) } : {}),
-    ...(c.freshAt ? { freshAt: c.freshAt } : {}),
+    ...(activeAt !== undefined ? { lastActiveAt: activeAt } : {}),
+    ...(c.freshAt ?{ freshAt: c.freshAt } : {}),
     ...(triggers ? { botTriggersCount: triggers } : {}),
     ...(c.botTriggers?.length && !triggers ? { botTriggersOff: true } : {}),
     ...listIdentity(c.botIdentity),

@@ -231,7 +231,7 @@ export function ToolChips({ c, s }: { c: Controller; s: UiState }) {
   return (
     <>
       {s.research && <Chip icon="book" title="Research: read more sources, cite them, allow more steps" removeLabel="Turn Research off" onRemove={() => c.setResearch(false)}>Research</Chip>}
-      {s.ensemble && <Chip icon="users" title="Ensemble (2×2 verify) for your next message" removeLabel="Turn Ensemble off" onRemove={() => c.setEnsemble?.(false)}>Ensemble</Chip>}
+      {s.ensemble && <Chip icon="users" title="Double-check for your next message: two teams answer and the answers are compared" removeLabel="Turn Double-check off" onRemove={() => c.setEnsemble?.(false)}>Double-check</Chip>}
     </>
   );
 }

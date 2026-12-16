@@ -243,6 +243,19 @@ fn budget_for_ram(bytes: u64) -> MemoryBudget {
     budget
 }
 
+/// macOS's free-memory percentage (`kern.memorystatus_level`, 0..=100), or `None` when it cannot be read.
+#[cfg(target_os = "macos")]
+fn macos_memorystatus_level() -> Option<u32> {
+    let mut level: u32 = 0;
+    let mut len = std::mem::size_of::<u32>();
+    let name = b"kern.memorystatus_level\0";
+    // SAFETY: a NUL-terminated name and a u32 out-buffer whose size is passed in `len`.
+    let rc = unsafe {
+        libc::sysctlbyname(name.as_ptr().cast(), (&mut level as *mut u32).cast(), &mut len, std::ptr::null_mut(), 0)
+    };
+    (rc == 0 && len == std::mem::size_of::<u32>() && level <= 100).then_some(level)
+}
+
 pub fn detect_total_memory_bytes() -> u64 {
     #[cfg(target_os = "linux")]
     {
@@ -505,7 +518,13 @@ pub fn sample_system_resources() -> ResourceSample {
 
         let mut vm = VmStats64::default();
         let mut vm_count = (std::mem::size_of::<VmStats64>() / std::mem::size_of::<u32>()) as u32;
-        let available_mem_bytes = if unsafe {
+        // The kernel's own free percentage (`kern.memorystatus_level`, what `memory_pressure` and Activity Monitor
+        // report) counts compressed and reclaimable memory the way macOS does. Free + inactive pages alone leave out
+        // the compressor, so a healthy Mac with a full compressor read as 88%+ used and tabs were put to sleep for
+        // pressure the system never had. The page count stays as the fallback when the sysctl is missing.
+        let available_mem_bytes = if let Some(free_pct) = macos_memorystatus_level() {
+            total_mem_bytes.saturating_mul(free_pct as u64) / 100
+        } else if unsafe {
             host_statistics64(host, HOST_VM_INFO64, (&mut vm as *mut VmStats64).cast(), &mut vm_count)
         } == 0
         {
@@ -651,6 +670,7 @@ pub trait CefSurfacePresenter: Send + Sync {
     fn mach_service_name(&self) -> Option<String>;
     /// Mount a native GPU-backed view (`MiniCefView`) in `window` at `bounds` `(x, y, w, h)` and forward native input
     /// commands to `input_tx`.
+    #[allow(clippy::too_many_arguments)]
     fn create_surface(
         &self,
         id: &str,
@@ -1370,10 +1390,9 @@ pub fn extract_http_origin(url: &str) -> Option<String> {
     let trimmed = url.trim();
     let (scheme, rest) = if let Some(r) = trimmed.strip_prefix("https://") {
         ("https://", r)
-    } else if let Some(r) = trimmed.strip_prefix("http://") {
-        ("http://", r)
     } else {
-        return None;
+        let r = trimmed.strip_prefix("http://")?;
+        ("http://", r)
     };
     let authority = rest.split(['/', '?', '#']).next()?;
     if authority.is_empty() || authority.contains('@') || authority.chars().any(|c| c.is_whitespace() || c.is_control()) {
@@ -3480,6 +3499,17 @@ impl CefRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// macOS memory is measured with the kernel's own free percentage, so the sample agrees with what the system
+    /// reports instead of counting the memory compressor as used.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_memory_sample_follows_the_kernel_free_percentage() {
+        let free = macos_memorystatus_level().expect("kern.memorystatus_level is readable");
+        let used = sample_system_resources().mem_used_pct;
+        let expected = 100.0 - free as f32;
+        assert!((used - expected).abs() <= 5.0, "used {used} vs kernel {expected}");
+    }
 
     /// A runtime with a fake helper: commands the runtime sends arrive on the returned receiver, and the test plays the
     /// helper by calling `on_helper_event`.

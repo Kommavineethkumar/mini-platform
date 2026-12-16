@@ -412,7 +412,18 @@ fn clean_note(label: &str, v: &str, required: bool) -> MiniResult<String> {
     Ok(v.to_string())
 }
 
-fn action(rec: &RecordRow, st: &Standing, user: &User, version: &VersionRow, items: &[Item], kind: &str, choice: Option<String>, note: String, now: i64) -> MiniResult<ActionRow> {
+#[allow(clippy::too_many_arguments)]
+fn action(
+    rec: &RecordRow,
+    st: &Standing,
+    user: &User,
+    version: &VersionRow,
+    items: &[Item],
+    kind: &str,
+    choice: Option<String>,
+    note: String,
+    now: i64,
+) -> MiniResult<ActionRow> {
     Ok(ActionRow {
         id: new_id("rac"),
         record_id: rec.id.clone(),

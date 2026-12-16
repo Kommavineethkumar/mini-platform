@@ -79,6 +79,7 @@ pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>,
     call_in(state, actor, app_id, ctx, cap, op, args, None, None).await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn call_in(
     state: &S,
     actor: Actor,

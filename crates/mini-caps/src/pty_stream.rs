@@ -352,7 +352,7 @@ impl FlowGate {
             return false;
         }
         let began = Instant::now();
-        if g.last_ack.map_or(true, |t| t < began) {
+        if g.last_ack.is_none_or(|t| t < began) {
             g.last_ack = Some(began);
         }
         loop {

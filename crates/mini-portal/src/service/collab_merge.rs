@@ -50,23 +50,6 @@ pub fn merge(base: &Value, mine: &Value, theirs: &Value) -> Option<Value> {
     }
     Some(Value::Object(out))
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    #[test]
-    fn independent_fields_and_lines_merge_but_overlaps_do_not() {
-        assert_eq!(
-            merge(
-                &json!({"title":"a","body":"one\ntwo\nthree"}),
-                &json!({"title":"a","body":"ONE\ntwo\nthree"}),
-                &json!({"title":"b","body":"one\ntwo\nTHREE"})
-            ),
-            Some(json!({"title":"b","body":"ONE\ntwo\nTHREE"}))
-        );
-        assert_eq!(merge(&json!("a"), &json!("b"), &json!("c")), None);
-    }
-}
 
 pub fn versions(previous: Option<&crate::model::CollabEntryRow>, value: &Value, seq: i64) -> Value {
     let mut versions = previous
@@ -96,4 +79,21 @@ pub fn versions(previous: Option<&crate::model::CollabEntryRow>, value: &Value, 
         versions.retain(|k, _| next_obj.contains_key(k));
     }
     Value::Object(versions)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn independent_fields_and_lines_merge_but_overlaps_do_not() {
+        assert_eq!(
+            merge(
+                &json!({"title":"a","body":"one\ntwo\nthree"}),
+                &json!({"title":"a","body":"ONE\ntwo\nthree"}),
+                &json!({"title":"b","body":"one\ntwo\nTHREE"})
+            ),
+            Some(json!({"title":"b","body":"ONE\ntwo\nTHREE"}))
+        );
+        assert_eq!(merge(&json!("a"), &json!("b"), &json!("c")), None);
+    }
 }

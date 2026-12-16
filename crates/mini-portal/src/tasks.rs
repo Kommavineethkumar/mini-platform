@@ -3437,7 +3437,7 @@ pub(crate) fn move_column_tasks(
     to: &str,
 ) -> MiniResult<()> {
     let rows = tx.tasks_for_board(board_id)?;
-    let mut next = rows
+    let next = rows
         .iter()
         .filter(|t| t.column_id == to)
         .map(|t| t.position + 1)
@@ -3449,9 +3449,8 @@ pub(crate) fn move_column_tasks(
             .cmp(&b.position)
             .then(a.created_at.cmp(&b.created_at))
     });
-    for t in moving {
-        tx.set_task_position(&t.id, to, next)?;
-        next += 1;
+    for (t, position) in moving.into_iter().zip(next..) {
+        tx.set_task_position(&t.id, to, position)?;
     }
     Ok(())
 }

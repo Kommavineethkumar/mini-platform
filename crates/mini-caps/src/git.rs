@@ -1218,7 +1218,7 @@ mod tests {
 
     #[test]
     fn parsers() {
-        let st = parse_status("# branch.oid abc\0# branch.head main\0# branch.upstream origin/main\0# branch.ab +2 -1\01 .M N... 100644 100644 100644 aa bb a.txt\02 R. N... 100644 100644 100644 aa bb R100 new.txt\0old.txt\0? n.txt\0u UU N... 1 1 1 1 a b c c.txt\0");
+        let st = parse_status("# branch.oid abc\0# branch.head main\0# branch.upstream origin/main\0# branch.ab +2 -1\x001 .M N... 100644 100644 100644 aa bb a.txt\x002 R. N... 100644 100644 100644 aa bb R100 new.txt\0old.txt\0? n.txt\0u UU N... 1 1 1 1 a b c c.txt\0");
         assert_eq!(st["branch"], "main");
         assert_eq!(st["ahead"], 2);
         assert_eq!(st["behind"], 1);
@@ -1231,7 +1231,7 @@ mod tests {
         assert_eq!(f[2]["untracked"], true);
         assert_eq!(f[3]["conflicted"], true);
 
-        let ns = parse_numstat("3\t1\ta.txt\0-\t-\timg.png\00\t0\t\0old.rs\0new.rs\0");
+        let ns = parse_numstat("3\t1\ta.txt\0-\t-\timg.png\x000\t0\t\0old.rs\0new.rs\0");
         assert_eq!(ns.len(), 3);
         assert_eq!(ns[0]["additions"], 3);
         assert_eq!(ns[1]["binary"], true);
@@ -1245,7 +1245,7 @@ mod tests {
         assert_eq!(wt[1]["locked"], true);
         assert_eq!(wt[2]["detached"], true);
 
-        let log = parse_log("aaa\0a\0Me\0m@x\01700000000\0p1 p2\0hello\x1e\nbbb\0b\0Me\0m@x\01700000001\0\0second\x1e");
+        let log = parse_log("aaa\0a\0Me\0m@x\x001700000000\0p1 p2\0hello\x1e\nbbb\0b\0Me\0m@x\x001700000001\0\0second\x1e");
         assert_eq!(log.len(), 2);
         assert_eq!(log[0]["parents"].as_array().unwrap().len(), 2);
         assert_eq!(log[1]["subject"], "second");

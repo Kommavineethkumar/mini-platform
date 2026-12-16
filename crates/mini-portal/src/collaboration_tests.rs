@@ -1,4 +1,7 @@
 //! End-to-end tests against a real portal and SQLite database.
+// The shared fixture is also compiled into `relay_tests` and the integration tests; each
+// compilation unit keeps its own copy of the fixture state, so the duplicate load is intended.
+#[allow(clippy::duplicate_mod)]
 #[path = "../tests/common/mod.rs"]
 pub(crate) mod common;
 use common::*;

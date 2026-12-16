@@ -922,6 +922,7 @@ pub fn forgive(state: &HostState, line_id: &str, body: &ForgiveBody) -> MiniResu
 
 /// What striking a rule line does (TRUST-HOST.md Part 6): a strike only ever tightens.
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)] // short-lived result value; boxing would touch every caller for no gain
 pub enum Strike {
     /// The line was widened by the earned leash: the widening ends and the line goes back to asking every time (the rule
     /// kept, as an ask line with no end). The rule as it now is.

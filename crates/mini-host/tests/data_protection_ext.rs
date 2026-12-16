@@ -77,7 +77,11 @@ fn logs_are_clean() {
     let mut all = vec![CANARY.to_string(), VAULT_PW.to_string(), PASSPHRASE.to_string()];
     all.extend(SECRETS.lock().unwrap().iter().cloned());
     for s in all {
-        assert!(!contains(&log, &s), "a secret reached the log: {}...", &s.chars().take(6).collect::<String>());
+        assert!(
+            !contains(&log, &s),
+            "a secret reached the log: {}...",
+            s.chars().take(6).collect::<String>()
+        );
         // a recovery key may be logged in neither the grouped nor the plain form
         let plain = s.replace('-', "");
         if plain.len() >= 24 {

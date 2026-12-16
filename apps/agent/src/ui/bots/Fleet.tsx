@@ -310,7 +310,7 @@ export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiSta
           : <EmptyPanel size="compact" icon={null} title="No bots yet." body="Start with a ready-made one below." />}
       </section>
       <section class="bs-card" aria-label="Ready-made bots">
-        <div class="bs-card-title">Ready-made bots<span class="muted">Triggers, test cases and starter memory included</span></div>
+        <div class="bs-card-title">Ready-made bots<span class="muted">Ready to run: each works on its own and remembers between runs</span></div>
         <ul class="bsx-archetypes">
           {BOT_ARCHETYPES.map((a) => (
             <li class="bsx-archetype" key={a.slug} data-archetype={a.slug}>

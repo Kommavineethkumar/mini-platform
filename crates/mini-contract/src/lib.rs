@@ -343,7 +343,9 @@ pub(crate) fn link_id_ok(id: &str) -> bool {
         && parts.len() >= 2
         && parts.iter().all(|p| {
             let mut c = p.chars();
-            c.next().map_or(false, |f| f.is_ascii_lowercase()) && p.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            c.next().is_some_and(|f| f.is_ascii_lowercase())
+                && p.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
         })
 }
 
@@ -356,8 +358,10 @@ fn comparator_ok(c: &str) -> bool {
     if c == "*" {
         return true;
     }
-    let rest = ["^", "~", ">=", "<=", ">", "<", "="].iter().find_map(|op| c.strip_prefix(op));
-    rest.map_or(false, |v| semver::Version::parse(v).map_or(false, |p| p.build.is_empty()))
+    let rest = ["^", "~", ">=", "<=", ">", "<", "="]
+        .iter()
+        .find_map(|op| c.strip_prefix(op));
+    rest.is_some_and(|v| semver::Version::parse(v).is_ok_and(|p| p.build.is_empty()))
 }
 
 /// Is `range` valid in the grammar above?
@@ -372,8 +376,11 @@ pub fn range_matches(range: &str, version: &str) -> bool {
     if !range_valid(range) {
         return false;
     }
-    let Ok(v) = semver::Version::parse(version) else { return false };
-    semver::VersionReq::parse(&range.split_whitespace().collect::<Vec<_>>().join(", ")).map_or(false, |r| r.matches(&v))
+    let Ok(v) = semver::Version::parse(version) else {
+        return false;
+    };
+    semver::VersionReq::parse(&range.split_whitespace().collect::<Vec<_>>().join(", "))
+        .is_ok_and(|r| r.matches(&v))
 }
 
 /// Longest `skills` path the manifest may name.
@@ -1661,8 +1668,17 @@ pub trait HostEnv: Send + Sync {
 
 /// Runs `worker.js` actions headless. Implemented by `mini-runtime`.
 pub trait WorkerExecutor: Send + Sync {
-    fn run(&self, app: InstalledApp, action: String, input: Value, actor: Actor, context: Context, task: Option<String>, env: Arc<dyn HostEnv>)
-        -> BoxFuture<'static, MiniResult<Value>>;
+    #[allow(clippy::too_many_arguments)]
+    fn run(
+        &self,
+        app: InstalledApp,
+        action: String,
+        input: Value,
+        actor: Actor,
+        context: Context,
+        task: Option<String>,
+        env: Arc<dyn HostEnv>,
+    ) -> BoxFuture<'static, MiniResult<Value>>;
 
     /// Cancel every call of `app_id` that is running now (`POST /api/v1/apps/{id}/stop`, CR F5).
     /// Returns how many calls were told to stop. Executors that cannot cancel keep the default.

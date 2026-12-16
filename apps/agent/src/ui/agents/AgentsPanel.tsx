@@ -1,6 +1,5 @@
 // The Agents list: every sub-agent of a run as a tree, each one openable in place to read what it did.
 import { Button, EmptyPanel, Icon, IconButton, LinkButton, Pill } from "@mini/kit";
-import type { ComponentChildren } from "preact";
 import { useCallback, useContext, useEffect, useMemo, useRef } from "preact/hooks";
 import type { Run } from "../../core/types";
 import { kTokens, openRun } from "../common";
@@ -10,7 +9,7 @@ import { Markdown } from "../markdown";
 import { NumbersMasked, agentMasked, shownMasked } from "../numbersShown";
 import { StepList } from "../parts";
 import { AgentFace } from "./AgentFace";
-import { agentElapsedLabel, agentGoing, agentStateWord, familyCounts, familyLine, roleName, rolePill, sortFamily, type AgentNode } from "./family";
+import { agentGoing, agentStateWord, familyCounts, familyLine, flatFamily, roleName, rolePill, sortFamily, type AgentNode } from "./family";
 import { AgentTime, AgentViewContext, agentElapsed, agentPath, useFamily } from "./view";
 
 const LOST = "The run that started it ended before it reported back.";
@@ -20,24 +19,30 @@ const KIND_WORD: Record<AgentNode["kind"], string> = { "sub-task": "Sub-agent", 
 /** What a piece is, in a word: its role's name, "Bot" for a bot, or the kind of piece it is. */
 const roleWord = (node: AgentNode): string => roleName(node.role) ?? (node.botId ? "Bot" : KIND_WORD[node.kind]);
 
-/** The row's second line: what it is doing now while going, why it failed, otherwise the task it was given. */
+/**
+ * The row's second line: what it is doing now while going, why it failed, otherwise the task it was given. The model's
+ * id is not a word a person reads: it is in the opened piece's technical details, not on every row.
+ */
 function rowLine(node: AgentNode): string {
   const said = node.state === "failed" || agentGoing(node) ? node.preview : undefined;
-  return [node.model, said ?? node.task].filter(Boolean).join(" · ");
+  return said ?? node.task;
 }
 
 interface RowProps { c: Controller; s: UiState; node: AgentNode; onOpen: (id: string) => void }
 
-/** One sub-agent: its face, name, state and time, then its model and task; Stop while it is going, and its trace. */
-function AgentRow({ c, s, node: given, onOpen }: RowProps) {
-  // Where numbers are masked (`NumbersMasked`: the Inspector, where this list sits), its task and its line are too (round
-  // two hundred and forty-two), as the fan-out's child card under the same step shows them; the piece is unchanged. Round two
-  // hundred and sixty: its line while it works is read against its own run, so a number the engine's cut ran through is hidden.
-  // Round two hundred and sixty-three: a piece with no line of its own yet, shown by a parallel step its run is at, has that
-  // step's line read whole through the runs the view holds.
+/**
+ * One sub-agent: its face, name, state and time, then its model and task; Stop while it is going, and its trace. With
+ * `waitSaid` the list's summary already says "1 waiting for you": a row that waits keeps its face's mark and its time,
+ * and its word is read aloud only. Stop and the trace stand beside the state on hover or focus, in room kept for them.
+ */
+function AgentRow({ c, s, node: given, onOpen, waitSaid }: RowProps & { waitSaid?: boolean }) {
+  // Where numbers are masked (`NumbersMasked`: the Inspector, where this list sits), its task and its line are too, as the
+  // fan-out's child card under the same step shows them; the piece is unchanged. Its line while it works is read against
+  // its own run, and a piece with no line yet reads the parallel step's line whole through the runs the view holds.
   const node = useContext(NumbersMasked) ? agentMasked(given, given.runId ? s.runs[given.runId] : undefined, s.runs) : given;
   const going = agentGoing(node);
   const runId = node.runId;
+  const quietWait = !!waitSaid && node.state === "waiting" && !node.queued;
   return (
     <div class="ag-agent-row" data-state={node.state} data-queued={node.queued ? "" : undefined} data-going={going ? "" : undefined}>
       <button type="button" class="ag-agent-open" data-agent-id={node.id} title={node.task} onClick={() => onOpen(node.id)}>
@@ -46,7 +51,7 @@ function AgentRow({ c, s, node: given, onOpen }: RowProps) {
           <span class="ag-agent-l1">
             <span class="ag-agent-name">{node.name}</span>
             <span class="ag-agent-end">
-              <span class="ag-agent-state">{agentStateWord(node)}</span>
+              <span class={quietWait ? "ag-agent-state visually-hidden" : "ag-agent-state"}>{agentStateWord(node)}</span>
               <AgentTime node={node} class="ag-agent-time" />
             </span>
           </span>
@@ -64,7 +69,7 @@ function AgentRow({ c, s, node: given, onOpen }: RowProps) {
 }
 
 /** Rows as a tree: what a sub-agent started sits under it, indented, on a line down from it. */
-function AgentTree({ nodes, label, ...row }: Omit<RowProps, "node"> & { nodes: readonly AgentNode[]; label?: string }) {
+function AgentTree({ nodes, label, ...row }: Omit<RowProps, "node"> & { nodes: readonly AgentNode[]; label?: string; waitSaid?: boolean }) {
   return (
     <ul class="ag-agents-list" aria-label={label}>
       {nodes.map((n) => (
@@ -104,14 +109,13 @@ function AgentDetail({ c, s, node: given, above, onOpen, onBack, stepsUnavailabl
   const report = reply || (going || node.state === "failed" ? "" : node.preview ?? "");
   const runId = node.runId;
   const role = rolePill(node.name, roleWord(node));
-  // The state is the pill beside the name, not a fact as well. Labelled by what the time is: working, waiting on the
-  // person, or taken. A queued piece has no time (its pill says Queued).
-  const facts: [string, ComponentChildren][] = [];
-  if (timed) facts.push([agentElapsedLabel(node), <AgentTime key="t" node={node} />]);
-  // No steps is said once, under Steps ("It took no steps."), not as "Steps 0" above it.
-  if (node.steps) facts.push(["Steps", String(node.steps)]);
-  if (node.tokens) facts.push(["Tokens", kTokens(node.tokens)]);
-  if (node.model) facts.push(["Model", node.model]);
+  // The state is the pill beside the name, with its time right after it ("Waiting for you 5s"; the time's tooltip names
+  // it: "Waiting for 5s"), not a fact as well. A queued piece has no time (its pill says Queued).
+  // How many steps it took is said once, by the Steps heading ("Steps · 2", or "It took no steps.").
+  // Tokens and the model's id are not the words a person reads first: they wait in a closed "Technical details".
+  const tech: [string, string][] = [];
+  if (node.tokens) tech.push(["Tokens", kTokens(node.tokens)]);
+  if (node.model) tech.push(["Model", node.model]);
   return (
     <section class="ag-agent-detail" aria-label={`Sub-agent: ${node.name}`} data-state={node.state} data-queued={node.queued ? "" : undefined} data-going={going ? "" : undefined}
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onBack(); } }}>
@@ -134,16 +138,20 @@ function AgentDetail({ c, s, node: given, above, onOpen, onBack, stepsUnavailabl
           <span class="ag-agent-pills">
             {role && <Pill kind="neutral">{role}</Pill>}
             <Pill kind={STATE_KIND[node.state]} dot={going}>{agentStateWord(node)}</Pill>
+            {timed && <AgentTime node={node} class="ag-agent-time" />}
           </span>
         </span>
       </div>
       <div class="ag-agent-task">{node.task}</div>
       {node.state === "lost" && <div class="ag-agent-note">{LOST}</div>}
       {node.state === "failed" && node.preview && <div class="ag-agent-note" data-tone="danger">{node.preview}</div>}
-      {facts.length > 0 && (
-        <dl class="ag-agent-facts">
-          {facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd class="num">{v}</dd></div>)}
-        </dl>
+      {tech.length > 0 && (
+        <details class="ag-agent-tech">
+          <summary>Technical details</summary>
+          <dl class="ag-agent-facts">
+            {tech.map(([k, v]) => <div key={k}><dt>{k}</dt><dd class="num">{v}</dd></div>)}
+          </dl>
+        </details>
       )}
       {runId && (
         <div class="ag-agent-detail-acts" data-lead={going ? "stop" : "trace"}>
@@ -207,18 +215,25 @@ export function AgentsPanel({ c, s, run }: { c: Controller; s: UiState; run: Run
   if (!run) return <EmptyPanel size="compact" icon="users" title="No run yet." body="Send a message. The sub-agents its run starts are listed here." />;
   const open = (id?: string) => c.set({ agentFocus: { runId: run.id, ...(id ? { id } : {}) } });
   if (!sorted.length) return <EmptyPanel size="compact" icon="users" title="This run started no sub-agents." body="When a run hands part of its work to a sub-agent, a bot or a background helper, each one is listed here." />;
+  const counts = familyCounts(sorted);
+  // A list with a bot in it is not all sub-agents: its heading is the tab's own word, true of both.
+  const everyone = flatFamily(sorted);
+  const heading = everyone.some((n) => !!n.botId) ? "Agents" : "Sub-agents";
+  // Room kept at each row's end for its actions (Stop and the trace while going, the trace after), so they come in
+  // beside the state and the time on hover or focus and nothing moves: the most any row of this list shows.
+  const acts = everyone.some((n) => !!n.runId && agentGoing(n)) ? "2" : everyone.some((n) => !!n.runId) ? "1" : undefined;
   return (
-    <div class="ag-agents" ref={box}>
+    <div class="ag-agents" ref={box} data-acts={acts}>
       {path && opened
         ? <AgentDetail c={c} s={s} node={opened} above={path.slice(0, -1)} onOpen={open} onBack={() => open()}
             stepsUnavailable={!!opened.runId && stepsUnavailable(opened.runId)} onRetrySteps={() => { if (opened.runId) retrySteps(opened.runId); }} />
         : (
           <>
             <div class="ag-agents-head">
-              <span class="cap">Sub-agents</span>
-              <span class="ag-agents-sum num" role="status">{familyLine(familyCounts(sorted))}</span>
+              <span class="cap">{heading}</span>
+              <span class="ag-agents-sum num" role="status">{familyLine(counts)}</span>
             </div>
-            <AgentTree c={c} s={s} nodes={sorted} onOpen={open} label="Sub-agents of this run" />
+            <AgentTree c={c} s={s} nodes={sorted} onOpen={open} label={`${heading} of this run`} waitSaid={counts.waiting > 0} />
           </>
         )}
     </div>
