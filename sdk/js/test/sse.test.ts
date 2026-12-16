@@ -43,6 +43,22 @@ describe("sseEvents", () => {
     for await (const e of sseEvents(stream)) got.push(e.data);
     expect(got).toEqual(['{"t":"héllo ✓"}', "[DONE]"]);
   });
+  it("gives the last event of a stream whose lines end in a lone CR", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) { c.enqueue(new TextEncoder().encode("data: one\r\rdata: two\r\r")); c.close(); },
+    });
+    const got: string[] = [];
+    for await (const e of sseEvents(stream)) got.push(e.data);
+    expect(got).toEqual(["one", "two"]);
+  });
+  it("still discards an event that never got its blank line when the stream ends in a lone CR", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) { c.enqueue(new TextEncoder().encode("data: one\r\rdata: partial\r")); c.close(); },
+    });
+    const got: string[] = [];
+    for await (const e of sseEvents(stream)) got.push(e.data);
+    expect(got).toEqual(["one"]);
+  });
   it("cancels the reader when the consumer stops early", async () => {
     let cancelled = false;
     const stream = new ReadableStream<Uint8Array>({

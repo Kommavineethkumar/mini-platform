@@ -168,8 +168,8 @@ async function digest(i: Input, c: WorkerCtx) {
  const raw=i.days === undefined ? 7 : i.days;
  if (typeof raw !== "number" || !Number.isInteger(raw) || raw<1 || raw>90) throw new Error("Days must be between 1 and 90");
  const log=await digests(c);
- // Step back by calendar days from local noon: a day is 23 or 25 hours when the clocks change, so stepping by 24 hours can skip or repeat one.
- const today=new Date(); const keys:string[]=[]; for (let n=raw-1;n>=0;n--) keys.push(dayKey(new Date(today.getFullYear(),today.getMonth(),today.getDate()-n,12).getTime()));
+ // Step back by calendar days, not by 24 hours: a daylight-saving day is 23 or 25 hours long.
+ const today=new Date(); const keys:string[]=[]; for (let n=raw-1;n>=0;n--) keys.push(dayKey(new Date(today.getFullYear(),today.getMonth(),today.getDate()-n).getTime()));
  const days=keys.map(date=>({date,completed:0,focusedMinutes:0}));
  const byDay=new Map(days.map(d=>[d.date,d]));
  const byCat=new Map<string,{category:string;count:number;minutes:number}>();

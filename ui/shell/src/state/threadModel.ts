@@ -14,7 +14,7 @@
 import { BROWSER_APP_ID } from "./startPage";
 import { columnSlots, dockOf, type ShellLayout, type ViewItem } from "./layout";
 import {
-  colorOf, foldCutoff, hourLabel, keyOf, laterOf, nowLabel, pilesOf, present, startOfDay, timeOf,
+  colorOf, foldCutoff, foldLabel, foldsAwayFlat, hourLabel, keyOf, laterOf, nowLabel, pilesOf, present, startOfDay, timeOf,
   type EntryKind, type Pile, type SbEntry,
 } from "./sidebarModel";
 
@@ -117,7 +117,6 @@ const stamp = (e: SbEntry, now: number) => (e.state?.active ? now : timeOf(e) ??
 const isActive = (e: SbEntry) => !!(e.selected || e.state?.active);
 /** A pile an agent is working in: its row says so (`agent`) and is running or is a run. */
 const isLive = (p: Pile) => p.entries.some((e) => e.state?.agent && (e.state.loading || e.kind === "run"));
-const earlierLabel = (earliest: number, now: number) => (earliest < startOfDay(now) ? "Earlier" : "Earlier today");
 
 // ---------------------------------------------------------------- Day lens ("Thread")
 
@@ -218,7 +217,7 @@ export function buildThread(entries: readonly SbEntry[], now: number, appName: (
   return {
     now: { label: nowLabel(now) },
     beads: fresh,
-    earlier: old.length ? { label: earlierLabel(earliest, now), beads: old } : null,
+    earlier: old.length ? { label: foldLabel(earliest, now), beads: old } : null,
     loose,
     looseActive: loose.some(isActive),
     later: laterOf(entries, now),
@@ -303,9 +302,14 @@ export interface LensTabsModel {
   later: Later;
 }
 
+/** Chats count with their runs: each of these lists keeps at most `SECTION_FRESH_MAX` rows out of the fold. */
+const FOLD_LIST: Partial<Record<EntryKind, string>> = { chat: "chat", run: "chat", task: "task", session: "session" };
+
 /**
  * Every row (tabs, tasks, chats, sessions, items) as one list: the focused app's rows first, then other apps on screen, each by
  * recency. The focused app’s ordered tabs keep their published positions and stay open. Other rows untouched since this part of the day began (and not on screen) fold into "Earlier today".
+ * Chats, tasks and sessions fold by the sidebar's shared rule instead (`foldsAwayFlat`): never while they need the person, and
+ * past the first few of each list.
  */
 export function buildLensTabs(entries: readonly SbEntry[], now: number, _appName: (appId: string) => string = (a) => a, ctx: AppContext = NO_CONTEXT): LensTabsModel {
   const live = listed(entries, now);
@@ -334,15 +338,25 @@ export function buildLensTabs(entries: readonly SbEntry[], now: number, _appName
     else recent.push({ row, time: stamp(entry, now), rank: appRank(ctx, entry.appId) });
   }
   recent.sort((a, b) => a.rank - b.rank || b.time - a.time);
+  const lists = new Map<string, LensRow[]>();
+  for (const { row } of recent) {
+    const list = FOLD_LIST[row.entry.kind];
+    if (!list) continue;
+    let same = lists.get(list);
+    if (!same) { same = []; lists.set(list, same); }
+    same.push(row);
+  }
+  const capped = new Set<LensRow>();
+  for (const list of lists.values()) for (const row of foldsAwayFlat(list, (r) => r.entry, now)) capped.add(row);
   for (const { row, time } of recent) {
-    if (time < cutoff && !isActive(row.entry)) {
+    if (FOLD_LIST[row.entry.kind] ? capped.has(row) : time < cutoff && !isActive(row.entry)) {
       earlier.push(row);
       if (time < earliest) earliest = time;
     } else rows.push(row);
   }
   return {
     rows,
-    earlier: earlier.length ? { label: earlierLabel(earliest, now), rows: earlier } : null,
+    earlier: earlier.length ? { label: foldLabel(earliest, now), rows: earlier } : null,
     later: laterOf(entries, now),
   };
 }

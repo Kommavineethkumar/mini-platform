@@ -299,10 +299,7 @@ export interface IslandsAhead<T> {
   inFirst: boolean;
   /** Minutes from now: until the first island starts, or until it ends when it is running. Null with no island. */
   untilFirst: number | null;
-  /**
-   * Minutes from the end of the first island to the start of the second. Negative when they overlap: then it is how long
-   * both run, so a second island that ends inside the first counts only its own length. Null with fewer than two.
-   */
+  /** Minutes from the end of the first island to the start of the second: negative when they overlap. Null with fewer than two. */
   gap: number | null;
 }
 
@@ -323,6 +320,7 @@ export function nextIslands<T extends { value: { start: number; end: number; tit
     islands,
     inFirst,
     untilFirst: first ? mins((inFirst ? first.value.end : first.value.start) - now) : null,
+    // An island that ends inside the first overlaps it only for its own length, not until the first one ends.
     gap: first && second ? Math.round((second.value.start - Math.min(first.value.end, second.value.end)) / MINUTE) : null,
   };
 }

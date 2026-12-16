@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeSeam, seamPairs, type Seam } from "./seams";
-import { crossedFar, dividerSeams, kindsLine, ledgerLine, ledgerRows, paneNames, quietIn, resolveEnd, rowLine, rowLineBoth, SEAM_QUIET_MS, seamEnds, sessionLine, spanEnds, spanLedgerLine } from "./seamDivider";
+import { actionTitleWords, crossedFar, dividerSeams, kindsLine, ledgerLine, ledgerRows, paneNames, quietIn, resolveEnd, rowLine, rowLineBoth, SEAM_QUIET_MS, seamEnds, sessionLine, spanEnds, spanLedgerLine } from "./seamDivider";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -168,5 +168,17 @@ describe("the ledger's rows (round fifteen)", () => {
     expect(quietIn(1000, 1000 + SEAM_QUIET_MS + 1)).toBe(0);
     expect(sessionLine(1)).toBe("1 crossing between panes in this window this session");
     expect(sessionLine(14)).toBe("14 crossings between panes in this window this session");
+  });
+});
+
+describe("an action's title cut for a row", () => {
+  it("never leaves half an emoji at the cut", () => {
+    const out = actionTitleWords(`${"a".repeat(59)}\u{1F600} and more words after it`);
+    expect(out).toBe(`${"a".repeat(59)}...`);
+    expect(/[\ud800-\udbff](?![\udc00-\udfff])/.test(out)).toBe(false);
+  });
+  it("still cuts a long plain title at a word and keeps a short one whole", () => {
+    expect(actionTitleWords("Update a note")).toBe("Update a note");
+    expect(actionTitleWords(`${"word ".repeat(20)}`)).toBe(`${"word ".repeat(12).trim()}...`);
   });
 });

@@ -39,9 +39,12 @@ export function dueReminders(events: Stored[], now: number, me: readonly string[
     .sort((a, b) => a.start - b.start || (a.o.id < b.o.id ? -1 : a.o.id > b.o.id ? 1 : 0));
 }
 
+/** The first `max` code units of `s`, never ending on half of a character (an emoji is two code units). */
+const cut = (s: string, max: number): string => s.slice(0, max).replace(/[\ud800-\udbff]$/, "");
+
 /** Event text is untrusted: no control or direction-changing characters, one line, a short length. */
 const clean = (s: unknown, max: number): string =>
-  (typeof s === "string" ? s : "").replace(/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, max);
+  cut((typeof s === "string" ? s : "").replace(/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+/gu, " ").replace(/\s+/g, " ").trim(), max);
 
 function namesOf(o: Occurrence, me: readonly string[]): string {
   const seen = new Set<string>();
@@ -68,7 +71,7 @@ export function reminderText(due: Due[], now: number, me: readonly string[]): st
     head = `${clean(first.o.value.title, TITLE_MAX) || "An event"} starts in ${minutes} min${names ? ` · with ${names}` : ""}`;
   }
   const tail = due.length > 1 ? ` · +${due.length - 1} more` : "";
-  return head.length + tail.length > LINE_MAX ? `${head.slice(0, LINE_MAX - tail.length - 1).trimEnd()}…${tail}` : head + tail;
+  return head.length + tail.length > LINE_MAX ? `${cut(head, LINE_MAX - tail.length - 1).trimEnd()}…${tail}` : head + tail;
 }
 
 /** Forget reminders whose event began over two hours ago, and keep at most the newest 200. */

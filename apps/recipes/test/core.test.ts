@@ -162,4 +162,11 @@ describe("schedules", () => {
     expect(formatWhen(MON + 3 * 3_600_000, 330, MON)).toBe("Today 08:30");
     expect(formatWhen(MON + 86_400_000, 0, MON)).toBe("Tomorrow 00:00");
   });
+
+  it("calls the next calendar day Tomorrow on the 25-hour day the clocks go back", () => {
+    // New York, Sunday 1 November 2026: 00:30 EDT now, and a run on Monday at 09:00 EST.
+    const now = Date.UTC(2026, 10, 1, 4, 30);
+    expect(formatWhen(Date.UTC(2026, 10, 2, 14, 0), -240, now, "America/New_York")).toBe("Tomorrow 09:00");
+    expect(formatWhen(Date.UTC(2026, 10, 1, 14, 0), -240, now, "America/New_York")).toBe("Today 09:00");
+  });
 });

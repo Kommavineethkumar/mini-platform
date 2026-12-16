@@ -24,7 +24,8 @@ import { registerFrame } from "../../src/frame/bridge";
 import { FRAMES } from "../../src/frame/frames/registry";
 import type { Mode, ViewItem } from "../../src/state/layout";
 import { lookPref, setGlassSupported } from "../../src/state/glass";
-import type { SbEntry } from "../../src/state/sidebarModel";
+import { foldCutoff, isLayout, type SbEntry } from "../../src/state/sidebarModel";
+import { isLens } from "../../src/state/threadModel";
 import { receiveFullScreen } from "../../src/state/fullScreen";
 import * as sidebar from "../../src/state/sidebar";
 import * as store from "../../src/state/store";
@@ -71,8 +72,38 @@ const PANE_ITEMS: ViewItem[] = [
 const params = new URLSearchParams(location.search);
 const panes = Math.min(3, Math.max(0, Number(params.get("panes") ?? "2") || 0));
 
+// chats=<n>: n more Agent chats, touched from a few minutes to two days ago, so the sidebar's lists have more than they show.
+// A recent one is working (its run nests under it) and an old one waits on the person. The fixture's own tabs and chats get
+// times too, a tab from before this part of the day among them, so the tabs fold as well. Without it the fixture has no times.
+const MIN = 60_000;
+const DAY = 24 * 60 * MIN;
+const TOPICS = ["Sketch the onboarding flow", "Tidy the release notes", "Find the slow query", "Draft the weekly update", "Compare the theme packs", "Trace the crash on wake"];
+const chats = Math.min(200, Math.max(0, Number(params.get("chats")) || 0));
+function timed(now: number): SbEntry[] {
+  const ago: Record<string, number> = { "tab-2": 5 * MIN, "tab-3": now - foldCutoff(now) + 30 * MIN, "tab-4": DAY + 2 * 60 * MIN, "chat-1": 2 * MIN, "chat-2": DAY, "chat-3": 3 * DAY, "chat-4": 7 * DAY };
+  return ENTRIES.map((e) => (ago[e.id] === undefined ? e : { ...e, lastActiveAt: now - ago[e.id] }));
+}
+function manyChats(n: number, now: number): SbEntry[] {
+  const at = (i: number) => now - 3 * MIN - Math.round(((2 * DAY - 3 * MIN) * i) / Math.max(1, n - 1));
+  const rows = Array.from({ length: n }, (_, i) => entry("chat", AGENT, 5 + i, `${TOPICS[i % TOPICS.length]} ${Math.floor(i / TOPICS.length) + 1}`, {
+    lastActiveAt: at(i),
+    ...(i === 1 ? { state: { agent: true, loading: true } } : i === n - 2 ? { state: { unread: true } } : {}),
+  }));
+  return n > 1 ? [...rows, entry("run", AGENT, 1, "Reading the repository", { parentId: "chat-6", lastActiveAt: at(1), state: { agent: true, loading: true } })] : rows;
+}
+
 store.apps.value = APPS;
-sidebar.sidebarEntries.value = ENTRIES;
+const now = Date.now();
+sidebar.sidebarEntries.value = chats ? [...timed(now), ...manyChats(chats, now)] : ENTRIES;
+// sidebar=browser|thread picks the layout and lens=day|stacks|tabs the Classic lens (for every app, as its lens control would),
+// through the same setters as the sidebar's menu. open=<ids> opens those folds: an id kept closed is dropped and the others are
+// kept as `open:<id>`, the convention of the folds that start closed (state/sidebar.ts folded); nothing is saved.
+const layout = params.get("sidebar");
+if (isLayout(layout)) sidebar.setSidebarLayout(layout);
+const lens = params.get("lens");
+if (isLens(lens)) for (const id of [null, ...APPS.map((a) => a.id)]) sidebar.setLens(id, lens);
+const open = params.get("open")?.split(",").filter(Boolean) ?? [];
+if (open.length) sidebar.folded.value = new Set([...[...sidebar.folded.value].filter((k) => !open.includes(k)), ...open.map((id) => `open:${id}`)]);
 store.layout.value = { mode: Math.max(1, panes) as Mode, items: PANE_ITEMS.slice(0, panes) };
 store.focusedId.value = panes > 0 ? "b1" : null;
 // The Browser publishes its page's title, as the real one does, so a pane head can show "Browser / page".

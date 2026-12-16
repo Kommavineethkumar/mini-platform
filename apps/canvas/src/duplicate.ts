@@ -52,7 +52,8 @@ export function copyOps(doc: ReadonlyMap<ShapeId, Shape>): CanvasOp[] {
 export function copyTitle(label: string | undefined): string {
   const name = (label ?? "").replace(/\s+/g, " ").trim();
   const t = name ? `Copy of ${name}` : "Copy of the board";
-  return t.length > TITLE_MAX ? `${t.slice(0, TITLE_MAX - 1).trimEnd()}…` : t;
+  // A cut in the middle of a character outside the basic plane (an emoji) would leave half of it: drop that half.
+  return t.length > TITLE_MAX ? `${t.slice(0, TITLE_MAX - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…` : t;
 }
 
 export interface DuplicateDeps {

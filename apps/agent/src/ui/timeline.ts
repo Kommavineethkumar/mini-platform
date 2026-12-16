@@ -22,7 +22,8 @@ export interface TimelineEvent {
 }
 
 const clip = (s: string, n = 90) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
-const dur = (ms: number) => (ms < 1000 ? `${ms} ms` : ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`);
+// Round to whole seconds first, so 59.6 s reads "1 min 0 s" and 119.7 s "2 min 0 s", never "60 s" or "1 min 60 s".
+const dur = (ms: number) => { if (ms < 1000) return `${ms} ms`; const s = Math.round(ms / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
 const RUN_WORD: Record<string, string> = { running: "Working", waiting: "Waiting for you", done: "Done", stopped: "Stopped", interrupted: "Interrupted", error: "Failed" };
 
 export function chatTimeline(conv: Conversation, runs: Record<string, Run | undefined>): TimelineEvent[] {

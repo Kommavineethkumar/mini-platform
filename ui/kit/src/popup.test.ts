@@ -337,6 +337,25 @@ describe("popup manager: the press that closes a menu does nothing else", () => 
     expect(s.fire("click", {}, s.page).defaultPrevented).toBe(false);
   });
 
+  it("still swallows that click when an earlier menu closed moments before", () => {
+    const s = setup();
+    // Stand in for the browser's click listeners here: one copy of a listener however often it is added, gone once removed.
+    const add = s.win.addEventListener.bind(s.win), remove = s.win.removeEventListener.bind(s.win);
+    const on = new Set<(ev: Event) => void>();
+    add("click", (ev) => { for (const fn of [...on]) fn(ev); }, true);
+    s.win.addEventListener = ((type: string, fn: (ev: Event) => void, o?: boolean) => { if (type === "click") on.add(fn); else add(type, fn, o); }) as typeof s.win.addEventListener;
+    s.win.removeEventListener = ((type: string, fn: (ev: Event) => void, o?: boolean) => { if (type === "click") on.delete(fn); else remove(type, fn, o); }) as typeof s.win.removeEventListener;
+    s.open("first");
+    s.fire("keydown", { key: "Escape" });
+    s.advance(100);
+    s.open("second");
+    s.advance(SWALLOW_CLICK_MS - 60);
+    s.fire("pointerdown", {}, s.page);
+    // The first menu's tidy-up is due between this press and its click.
+    s.advance(40);
+    expect(s.fire("click", {}, s.page).defaultPrevented).toBe(true);
+  });
+
   it("does not touch clicks on the menu itself", () => {
     const s = setup();
     const a = s.open();

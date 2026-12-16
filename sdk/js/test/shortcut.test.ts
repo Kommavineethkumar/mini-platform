@@ -9,6 +9,12 @@ describe("accelerators", () => {
     expect(parseAccelerator(DEFAULT_SHORTCUT, true)).toEqual({ ctrl: false, alt: false, shift: true, meta: true, code: "Space" });
     expect(parseAccelerator(DEFAULT_SHORTCUT, false)).toEqual({ ctrl: true, alt: false, shift: true, meta: false, code: "Space" });
   });
+  it("a name every object carries is not a key or a modifier", () => {
+    for (const s of ["Ctrl+constructor", "Ctrl+toString", "Ctrl+valueOf", "constructor+Space", "toString+KeyM", "__proto__+KeyM"]) {
+      expect(parseAccelerator(s, false), s).toBeNull();
+    }
+    expect(readShortcut("Ctrl+constructor", "linux")).toBe(DEFAULT_SHORTCUT);
+  });
   it("reads aliases, physical codes and the old enum values", () => {
     expect(parseAccelerator("Cmd+Option+m", true)).toMatchObject({ meta: true, alt: true, code: "KeyM" });
     expect(parseAccelerator("Ctrl+Alt+Shift+Super+KeyM", false)).toMatchObject({ ctrl: true, alt: true, shift: true, meta: true, code: "KeyM" });
@@ -95,9 +101,12 @@ describe("how a new talk shortcut reads on each platform (flow VOI-08)", () => {
   });
 });
 
-describe("names that are not keys", () => {
-  it("a key or modifier named like an Object method is not a shortcut", () => {
-    for (const s of ["Ctrl+constructor", "Ctrl+toString", "Shift+valueOf", "constructor+KeyM", "toString+Space"]) expect(parseAccelerator(s, false)).toBeNull();
-    expect(readShortcut("Ctrl+constructor", "linux")).toBe(DEFAULT_SHORTCUT);
+describe("Backspace and Delete are two keys", () => {
+  it("never shows them with the same name", () => {
+    expect(shortcutLabel("Ctrl+Backspace", "windows")).toBe("Ctrl+Backspace");
+    expect(shortcutLabel("Ctrl+Delete", "windows")).toBe("Ctrl+Delete");
+    expect(shortcutLabel("Ctrl+Backspace", "linux")).toBe("Ctrl+Backspace");
+    expect(shortcutLabel("Super+Backspace", "mac")).toBe("⌘Delete");
+    expect(shortcutLabel("Super+Delete", "mac")).toBe("⌘⌦");
   });
 });

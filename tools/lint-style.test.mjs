@@ -241,6 +241,10 @@ test('allowlist entries need a reason; globs match paths', () => {
   assert.ok(globToRegExp('apps/*/src/*.css').test('apps/x/src/a.css'));
   assert.ok(!globToRegExp('apps/*/src/*.css').test('apps/x/src/deep/a.css'));
   assert.ok(globToRegExp('apps/**/a.css').test('apps/x/src/deep/a.css'));
+  assert.ok(globToRegExp('apps/**/a.css').test('apps/a.css'));
+  assert.ok(!globToRegExp('apps/**/a.css').test('apps/x/ba.css'));
+  assert.ok(!globToRegExp('**/tokens.css').test('ui/kit/src/mytokens.css'));
+  assert.ok(globToRegExp('apps/**').test('apps/x/src/a.css'));
 });
 
 function fixtureRepo() {

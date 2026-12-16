@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentHash, fileTone, isPdf, parseDelimited, previewOf, unifiedDiff } from "../src/core";
+import { contentHash, fileTone, formatBytes, isPdf, parseDelimited, previewOf, unifiedDiff } from "../src/core";
 
 describe("safe previews", () => {
   it("extracts CSV and TSV rows while honoring quoted delimiters", () => {
@@ -34,6 +34,14 @@ describe("safe previews", () => {
     expect(previewOf("photo.png", "", 2048)).toMatchObject({ kind: "image", size: 2048 });
     expect(previewOf("blob.bin", "\0data")).toMatchObject({ kind: "binary" });
     expect(previewOf("large.txt", "oversize", 100, 10)).toMatchObject({ kind: "oversize" });
+  });
+
+  it("decodes an HTML entity once, so an escaped entity stays text", () => {
+    expect(previewOf("page.html", "<p>Write &amp;lt; for a less-than sign</p>").content).toBe("Write &lt; for a less-than sign");
+  });
+
+  it("keeps a carriage return out of the outline of a Markdown file with Windows line ends", () => {
+    expect(previewOf("notes.md", "# Title\r\n\r\ntext\r\n## Part\r\n").outline).toEqual(["Title", "Part"]);
   });
 });
 
@@ -76,5 +84,19 @@ describe("file tones", () => {
     expect(fileTone({ kind: "file", name: "README.md" })).toBe("doc");
     expect(fileTone({ kind: "file", name: "logo.svg" })).toBe("image");
     expect(fileTone({ kind: "file", name: "Makefile" })).toBe("file");
+  });
+});
+
+describe("shown text and sizes", () => {
+  it("decodes an HTML entity once, so text that writes out an entity stays as written", () => {
+    expect(previewOf("page.html", "<p>Write &amp;lt;b&amp;gt; for bold, and &amp;amp; for an ampersand</p>").content).toBe("Write &lt;b&gt; for bold, and &amp; for an ampersand");
+    expect(previewOf("page.html", "<p>a &lt; b &amp;&amp; c &gt; d</p>").content).toBe("a < b && c > d");
+  });
+
+  it("never shows a size as 1024.0 KB: what rounds up to it reads in MB", () => {
+    expect(formatBytes(1024 * 1024 - 1)).toBe("1.0 MB");
+    expect(formatBytes(1023.9 * 1024)).toBe("1023.9 KB");
+    expect(formatBytes(1024)).toBe("1.0 KB");
+    expect(formatBytes(1023)).toBe("1023 B");
   });
 });

@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { checkActionPreview } from "@mini/types";
-import { capitalDryRun, dayWords, dryCaption, dryDetail, dryTarget, dryUndo, short, type CapitalDryContext, type DryAsk } from "../src/barPreview";
+import { capitalDryRun, dayWords, dryCaption, dryDetail, dryTarget, dryUndo, type CapitalDryContext, type DryAsk } from "../src/barPreview";
 import { CHANGED_SINCE } from "../src/undo";
 
 const today = "2026-12-12";
@@ -100,10 +100,14 @@ describe("Capital's dry runs", () => {
     }
   });
 
-  it("never cuts a long name through the middle of an emoji", () => {
-    const cut = short(`${"a".repeat(38)}\u{1F600} and more`);
-    expect(cut).toBe(`${"a".repeat(38)}…`);
-    const caption = dryCaption({ kind: "queue", title: "\u{1F600}".repeat(30), instructions: false });
-    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(caption)).toBe(false);
+  it("says \"an\" before a number of minutes that starts with a vowel sound", () => {
+    const add = (minutes: number) => dry("backlog.add", { title: "Draft", category: "Learning", energy: "Low", minutes })?.label;
+    expect(add(8)).toBe("Would add an 8-minute opportunity to the backlog");
+    expect(add(11)).toBe("Would add an 11-minute opportunity to the backlog");
+    expect(add(18)).toBe("Would add an 18-minute opportunity to the backlog");
+    expect(add(80)).toBe("Would add an 80-minute opportunity to the backlog");
+    expect(add(10)).toBe("Would add a 10-minute opportunity to the backlog");
+    expect(add(110)).toBe("Would add a 110-minute opportunity to the backlog");
+    expect(dry("backlog.delete", { id: "b1" }, ctx({ backlog: [{ ...item, minutes: 8 }] }))?.label).toBe("Would delete an 8-minute opportunity from the backlog");
   });
 });

@@ -49,6 +49,9 @@ impl Native {
             .filter(|(id, c)| c.window == win && self.registry.get(id).is_some_and(|e| e.visible))
             .map(|(id, _)| id.clone())
             .collect();
+        // Built-in Chromium pages are views of another kind, kept outside `children`; they get a picture too.
+        #[cfg(target_os = "macos")]
+        visible.extend(crate::cef_surface::visible_page_ids(win));
         visible.sort();
         visible
     }
@@ -141,8 +144,15 @@ impl Native {
     pub fn note(&mut self, note: NativeNote) {
         match note {
             NativeNote::Shot { win, gen, id, data } => {
-                let shot = match (data, self.children.get(&id)) {
-                    (Ok(data), Some(c)) => Some(Shot { id: id.clone(), x: c.bounds.x, y: c.bounds.y, w: c.bounds.w, h: c.bounds.h, data }),
+                // Where the picture goes, in the shell's CSS pixels: a page's last bounds.
+                let bounds = self.children.get(&id).map(|c| c.bounds);
+                #[cfg(target_os = "macos")]
+                let bounds = bounds.or_else(|| {
+                    let (x, y, w, h) = crate::cef_surface::visible_window_rect(&id)?;
+                    Some(self.windows.get(&win)?.viewport.to_css(Bounds { x, y, w, h }))
+                });
+                let shot = match (data, bounds) {
+                    (Ok(data), Some(b)) => Some(Shot { id: id.clone(), x: b.x, y: b.y, w: b.w, h: b.h, data }),
                     (Err(e), _) => {
                         tracing::debug!(page = %id, "snapshot failed: {e}");
                         None
@@ -278,6 +288,14 @@ impl Native {
                 Effect::Snapshot { gen, ids } => {
                     for id in ids {
                         let Some(c) = self.children.get(&id) else {
+                            #[cfg(target_os = "macos")]
+                            {
+                                let notify = self.notify.clone();
+                                let (page, window) = (id.clone(), win.to_string());
+                                if crate::cef_surface::snapshot(&id, Box::new(move |data| notify(NativeNote::Shot { win: window, gen, id: page, data }))) {
+                                    continue;
+                                }
+                            }
                             let more = self.windows.get_mut(win).map(|w| w.occlusion.forget(&id, Instant::now())).unwrap_or_default();
                             self.apply(win, more);
                             continue;

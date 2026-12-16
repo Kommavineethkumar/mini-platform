@@ -303,7 +303,8 @@ export function actionTitleWords(title: unknown): string {
   const plain = [...title].map((c) => { const n = c.codePointAt(0) ?? 32; return n < 32 || n === 127 || n === 0x2028 || n === 0x2029 ? " " : c; }).join("");
   const one = plain.replace(/\s+/g, " ").trim();
   if (one.length <= ACTION_TITLE_MAX) return one;
-  const cut = one.slice(0, ACTION_TITLE_MAX);
+  // By whole characters: a character written as two code units (an emoji) is never left half cut at the limit.
+  const cut = one.slice(0, ACTION_TITLE_MAX).replace(/[\ud800-\udbff]$/, "");
   const at = cut.lastIndexOf(" ");
   return `${(at > 20 ? cut.slice(0, at) : cut).replace(/[\s.,;:]+$/, "")}...`;
 }

@@ -278,6 +278,22 @@ describe("Kin in Thread + Lens, lab on", () => {
     expect(root.querySelector(".th-list")?.firstElementChild).toBe(panel);
   });
 
+  it("lists the thread at the top when its chat sits in a closed Earlier fold", () => {
+    lensByApp.value = { [B]: "stacks" };
+    const chat = (id: string, ago: number, extra: Partial<SbEntry> = {}): SbEntry => ({ appId: B, id, kind: "chat", title: `Chat ${id}`, lastActiveAt: T - ago, ...extra });
+    // Six newer chats fill the stack's rows in sight, so the related one folds away.
+    sidebarEntries.value = [...ROWS, ...Array.from({ length: 6 }, (_, i) => chat(`c${i}`, (i + 1) * 60_000)), chat("old", 3_600_000, { title: "Queue notes", from: [{ rel: "opened", id: "t1" }] })];
+    draw();
+    const head = must([...root.querySelectorAll<HTMLButtonElement>(".th-ghead")].find((b) => b.textContent?.includes("Chats and runs")), "chats stack");
+    if (head.getAttribute("aria-expanded") !== "true") act(() => head.click());
+    expect(findRow("c0")).not.toBeNull();
+    expect(findRow("old")).toBeNull();
+    act(() => { kinShown.value = K("old"); });
+    const panel = must(root.querySelector<HTMLElement>("section.rm-kin"), "kin panel");
+    expect(panel.getAttribute("aria-label")).toBe("Related to Queue notes");
+    expect(root.querySelector(".th-list")?.firstElementChild).toBe(panel);
+  });
+
   it("the palette pulls the thread of the tab in front in the default sidebar, and Hide kin puts it back", () => {
     draw();
     expect(kinTarget()).toBe(K("t1"));
