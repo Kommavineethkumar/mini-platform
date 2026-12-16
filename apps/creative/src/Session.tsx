@@ -24,6 +24,7 @@ import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
 import { SessionTitle, useSaveState } from "./SessionTitle";
 import { LaneSwitch, laneStep, useNarrow, useSwipe } from "./LaneSwitch";
 import { UndoNotice, useUndo } from "./undo";
+import { useKeepFocus } from "./keepFocus";
 
 type Order = "written" | "votes";
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "Oldest first" }, { value: "votes", label: "Most votes first" }];
@@ -580,13 +581,17 @@ function SessionTime({ starts, ends }: { starts: number; ends: number }) {
   const now = useEndsNow(ends);
   const v = endsView(starts, ends, now);
   const at = new Date(ends).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  // Only a change is said: a session joined with little time left shows it, and the status line stays quiet.
+  const firstTone = useRef<string | null>(v.tone);
+  if (firstTone.current !== null && firstTone.current !== v.tone) firstTone.current = null;
+  const say = firstTone.current === null;
   return (
     <div class="session-time" data-tone={v.tone} title={`Planned to end at ${at}`}>
       <span class="session-time-text">{v.tone !== "ok" && <Icon name="clock" size={12} />}{v.text}</span>
       {v.tone !== "up" && (
         <span class="session-time-line" aria-hidden="true"><span style={{ transform: `scaleX(${v.share})` }} /></span>
       )}
-      <span class="sr-only" role="status">{v.tone === "low" ? "Almost out of time" : v.tone === "up" ? "Time is up" : ""}</span>
+      <span class="sr-only" role="status">{!say ? "" : v.tone === "low" ? "Almost out of time" : v.tone === "up" ? "Time is up" : ""}</span>
     </div>
   );
 }
@@ -679,7 +684,7 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
   return (
     <section
       ref={ref} class={`stage${swap ? " swapping" : ""}`} style={swap?.hold ? { minHeight: `${swap.hold}px` } : undefined}
-      aria-label={pending ? "Spotlight update pending" : "On screen for everyone"} aria-live="polite"
+      aria-label={pending ? "Spotlight update pending" : "On screen for everyone"}
     >
       <span class="stage-label"><Icon name="eye" size={12} />Shown to everyone</span>
       <div class="stage-swap">
@@ -942,6 +947,9 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   // The word beside the title follows this person's writes, and the room's own status while offline.
   const waiting = rs.status === "offline" && rs.entries.some((e) => (e as { pending?: boolean }).pending === true);
   const { state: saveState, track } = useSaveState(rs.status === "offline", waiting);
+  // A slow save already says "Saving…" and then "Saved" beside the title; a card's own saved line would say it twice.
+  const saveWord = useRef(saveState);
+  saveWord.current = saveState;
   const peers = useMemo(() => sessionPeople(rs.peers), [rs.peers]);
   const [live, setLive] = useState<LiveSession | null>(null);
   const [, repaintSpotlight] = useState(0);
@@ -1133,7 +1141,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     rewrite(c, text) {
       return patchCard(c, { text }, "The card was not changed").then((ok) => {
         // One polite line for everyone using a screen reader; the card shows the tick.
-        if (ok) setSaid(`Saved ${oneLine(text, 40)}`);
+        if (ok && saveWord.current !== "saving" && saveWord.current !== "saved") setSaid(`Saved ${oneLine(text, 40)}`);
         return ok;
       });
     },
@@ -1315,8 +1323,10 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     heardSpot.current = stageId;
     // What was already on screen when the board loaded is not news, nor is the stage going quiet.
     if (before === undefined || stageId === null || stageId === before || canShow) return;
+    // Full view reads the new card out itself; the stage has no live region, so this line is the one that says it.
+    const text = full ? "" : shownCard ? `${ON_SCREEN_SAID} ${oneLine(shownCard.text, 60)}` : ON_SCREEN_SAID;
     setSaid("");
-    const t = setTimeout(() => setSaid(ON_SCREEN_SAID), 0);
+    const t = setTimeout(() => setSaid(text), 0);
     const el = stageBox.current;
     if (narrow && el) {
       const r = el.getBoundingClientRect();
@@ -1326,13 +1336,27 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   }, [stageId, ready, running]);
 
   const start = useCallback(() => host(ctxRef.current.live?.start({ title: opening.title, kind: opening.kind })), [host, opening.title, opening.kind]);
+  // The keyboard is never left on nothing: when what had it goes (the stage or Full view as the card leaves the screen,
+  // a notice put away, a card deleted), it goes to the card that was on screen, else the lane's card, else its add field.
+  const screen = useRef<HTMLElement | null>(null);
+  const lastStage = useRef<string | null>(null);
+  if (stageId !== null) lastStage.current = stageId;
+  useKeepFocus(screen, (lost) => {
+    const lanes = lanesRef.current;
+    const open = (el: HTMLElement | null | undefined) => (el && !el.closest("[hidden]") ? el : null);
+    const was = lost.closest(".stage, .creative-focus") && lastStage.current;
+    const to = (was ? open(lanes?.querySelector<HTMLElement>(`[data-card="${CSS.escape(was)}"]`)) : null)
+      ?? open(lanes?.querySelector<HTMLElement>('section.lane:not([hidden]) .card[tabindex="0"]'))
+      ?? open(lanes?.querySelector<HTMLElement>("section.lane:not([hidden]) .lane-add textarea"));
+    to?.focus();
+  });
   const focusLabel = useCallback((id: string): string | null => {
     const c = cards.get(id);
     return c ? oneLine(c.card.text, 40) : null;
   }, [cards]);
 
   return (
-    <main class={`creative-app session ${kind}${enter ? " slide-in" : ""}`}>
+    <main ref={screen} class={`creative-app session ${kind}${enter ? " slide-in" : ""}`}>
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         <div class="heading">

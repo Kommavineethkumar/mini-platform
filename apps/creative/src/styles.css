@@ -469,6 +469,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .vote[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   .creative-app .vote[aria-pressed="true"]:focus-visible { outline-offset: 2px; }
   .creative-app .kind-thumb { display: none; }
+  /* The Reconnecting pill floats over the board on a shadow the system drops: it keeps an edge. */
+  .creative-app .creative-reconnect { outline: 1px solid CanvasText; outline-offset: -1px; }
 }
 @media (prefers-contrast: more) {
   .creative-app .kind-chip, .creative-app .lane .count, .creative-app .top-mark, .creative-app .new-mark { box-shadow: inset 0 0 0 1px currentColor; }

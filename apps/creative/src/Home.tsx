@@ -6,6 +6,7 @@ import { defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL,
 import { explain, ME, type Room } from "./rooms";
 import { fadeOutRow } from "./slide";
 import { UndoNotice, useUndo } from "./undo";
+import { useKeepFocus } from "./keepFocus";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -306,6 +307,10 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back, backT
   const { offer: undoOffer, offerUndo, undo, drop: dropUndo, hold: holdUndo } = useUndo<SessionInfo>(room);
   const forget = (row: Listed) => {
     if (!room || rs.readOnly) return;
+    // The keyboard moves on to the row after it (or before it, at the end) once it has gone.
+    const rows = [...(lists.current?.querySelectorAll<HTMLElement>(".session-row[data-session]") ?? [])];
+    const i = rows.findIndex((r) => r.dataset.session === row.session);
+    nextRow.current = i < 0 ? undefined : (rows[i + 1] ?? rows[i - 1])?.dataset.session;
     const entry = rs.entries.find((e) => e.id === row.session);
     const offered = entry ? offerUndo(room, { text: "Session removed from the list", items: [{ id: entry.id, value: entry.value }] }) : null;
     room.remove(row.session).catch((e: unknown) => {
@@ -326,6 +331,20 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back, backT
       }, 0);
     }, (e: unknown) => setNotice(`The session could not be put back on the list: ${explain(e)}`));
   };
+
+  // What had the keyboard went away (a row removed, the undo notice put away): it goes to the next row, else the first
+  // row, else the first start card, else the title field. Focus that is somewhere is left alone.
+  const screen = useRef<HTMLElement | null>(null);
+  const nextRow = useRef<string | undefined>();
+  useKeepFocus(screen, () => {
+    const next = nextRow.current;
+    nextRow.current = undefined;
+    const to = (next ? lists.current?.querySelector<HTMLElement>(`[data-session="${CSS.escape(next)}"] .session-open`) : null)
+      ?? lists.current?.querySelector<HTMLElement>(".session-open")
+      ?? screen.current?.querySelector<HTMLElement>(".kind-start:not(:disabled)")
+      ?? titleInput();
+    to?.focus();
+  });
 
   const showAll = (label: string, from: HTMLElement) => {
     const list = from.closest("section");
@@ -353,7 +372,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back, backT
   };
 
   return (
-    <main class="creative-app home">
+    <main ref={screen} class="creative-app home">
       <header class="bar">
         <div class="heading">
           <h1>Creative</h1>

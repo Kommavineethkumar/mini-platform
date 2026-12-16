@@ -86,6 +86,8 @@ describe("the stylesheet", () => {
     expect(forced).toMatch(/\.vote\[aria-pressed="true"\]:focus-visible \{ outline-offset: 2px/);
     // A lane that can take a drag keeps a quiet edge without hiding the target's own Highlight edge.
     expect(forced).toMatch(/\.lane\.can-drop:not\(\.drop-over\) \{ outline: 1px dashed GrayText/);
+    // The Reconnecting pill floats on a shadow the system drops, so it keeps an edge.
+    expect(forced).toMatch(/\.creative-reconnect \{ outline: 1px solid CanvasText/);
   });
 
   it("gives wash-only chips an edge when more contrast is asked for", () => {
