@@ -505,6 +505,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A card's entrance fills backwards only: once it has played, the card's transform is its own again, so a card can
    slide to a new place when votes reorder its lane (useFlip in LaneColumn) and still lift under the pointer. */
 .creative-app .card { animation: creative-in var(--dur-enter) var(--ease, ease-out) backwards; }
+/* Played once: moving the card in the page (votes reorder the lane) would start it again (CardItem sets data-in). */
+.creative-app .card[data-in]:not(.back) { animation: none; }
 .creative-app .session-row { transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .creative-app .session-row:hover { transform: translateY(-1px); box-shadow: var(--hover-shadow); }
 /* A session that leaves the list: a still picture of its row (slide.ts) fades and sinks a little where it was, while the

@@ -309,6 +309,13 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     }
     onDrag(view);
   };
+  // Once its entrance has played, the card is marked (styles.css, `.card[data-in]`) so a move in the page, as when votes
+  // reorder the lane, does not play it again: the browser restarts a moved element's animations.
+  const onAnimationEnd = (e: AnimationEvent) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.animationName === "creative-in") (e.currentTarget as HTMLElement).dataset.in = "";
+    else if (back && e.animationName === "creative-back") setBack(false);
+  };
   const onEditKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
     e.preventDefault();
@@ -318,7 +325,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   return (
     <li
       ref={el} style={hold !== null ? { minHeight: `${hold}px` } : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}${dragged && lift ? " lifting" : ""}${back ? " back" : ""}`} data-card={view.id} data-flip-key={view.id}
-      onAnimationEnd={back ? (e: AnimationEvent) => { if (e.target === e.currentTarget && e.animationName === "creative-back") setBack(false); } : undefined}
+      onAnimationEnd={onAnimationEnd}
       tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={readonly ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : "ArrowUp ArrowDown ArrowLeft ArrowRight V E"}
       draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => onDrag?.(null)}
       onPointerDown={(e) => { grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
@@ -785,7 +792,24 @@ function useLeaving(on: boolean): boolean {
   return leaving && !on;
 }
 
-interface StageSwap { text: string; pending: boolean }
+interface StageSwap { id: string; text: string; pending: boolean }
+
+/**
+ * The old text fading out under the new one on the stage: only a picture. It goes by itself when the fade is over and
+ * then tells the stage. The stage itself never renders for a swap: each render of its own left a copy of its elements
+ * behind that kept the card that had been on screen in memory after it left (about 6 DOM nodes a swap, measured).
+ */
+function StageGhost({ text, pending, onDone }: { text: string; pending: boolean; onDone: () => void }) {
+  const [on, setOn] = useState(true);
+  const done = useRef(onDone);
+  done.current = onDone;
+  useLayoutEffect(() => {
+    const t = setTimeout(() => setOn(false), STAGE_SWAP_MS);
+    return () => clearTimeout(t);
+  }, []);
+  useLayoutEffect(() => { if (!on) done.current(); }, [on]);
+  return on ? <p class={`stage-text from${pending ? " pending" : ""}`} aria-hidden="true">{text}</p> : null;
+}
 
 /**
  * The card on screen for everyone: the moment the room looks at together. The stage settles in when a card is first
@@ -799,7 +823,12 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
 }) {
   const own = useRef<HTMLElement | null>(null);
   const last = useRef({ view, pending, height: null as number | null });
-  const [swap, setSwap] = useState<StageSwap | null>(null);
+  // The card that was there, chosen as the new one is drawn (StageGhost draws it; `.swapping` is set on the element).
+  const swap = useRef<StageSwap | null>(null);
+  if (last.current.view.id !== view.id) {
+    const was = last.current;
+    swap.current = motionLevel() === "full" ? { id: view.id, text: was.pending ? PENDING_TEXT : was.view.text, pending: was.pending } : null;
+  }
   // The box's height is held and eased here, on the element itself, never through a render: `held` is set while this
   // manages it (a swap playing or its ease), and `settle` is the timer that lets go once the ease is over.
   const held = useRef<number | null>(null);
@@ -827,7 +856,7 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
     const before = last.current;
     if (before.view.id === view.id) return;
     const el = own.current;
-    if (motionLevel() !== "full" || !el) { letGo(); setSwap(null); return; }
+    if (motionLevel() !== "full" || !el) { el?.classList.remove("swapping"); letGo(); return; }
     // Mid-swap or mid-ease, the box is as tall as it looks now; at rest, as tall as it was before this card came.
     const hold = held.current !== null ? el.offsetHeight : before.height;
     if (settle.current !== null) { clearTimeout(settle.current); settle.current = null; }
@@ -840,14 +869,13 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
       // A longer card eases the box open at once, under the cross-fade; a shorter one keeps the box until it is over.
       if (next > hold) { void el.offsetHeight; el.dataset.settling = ""; el.style.height = `${next}px`; }
     }
-    setSwap({ text: before.pending ? PENDING_TEXT : before.view.text, pending: before.pending });
-    const t = setTimeout(() => setSwap(null), STAGE_SWAP_MS);
-    return () => clearTimeout(t);
+    el.classList.add("swapping");
   }, [view.id]);
   // The swap is over: from the height it has now, the box eases to the new text's own height, then lets go of it.
-  useLayoutEffect(() => {
+  const swapOver = () => {
     const el = own.current;
-    if (swap || held.current === null || !el) return;
+    el?.classList.remove("swapping");
+    if (held.current === null || !el) return;
     const from = el.offsetHeight;
     delete el.dataset.settling;
     el.style.height = "";
@@ -858,7 +886,7 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
     el.dataset.settling = "";
     el.style.height = `${to}px`;
     settle.current = setTimeout(letGo, STAGE_SWAP_MS);
-  }, [swap]);
+  };
   // Remembered after every paint at rest, so a swap knows how tall the box was just before it (offsetHeight leaves out
   // the entrance's scale).
   useLayoutEffect(() => {
@@ -868,14 +896,14 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
   const ref = (el: HTMLElement | null) => { own.current = el; if (box) box.current = el; };
   return (
     <section
-      ref={ref} class={`stage${swap ? " swapping" : ""}`}
+      ref={ref} class="stage"
       aria-label={pending ? `${STAGE_LABEL}, edit waiting for confirmation` : STAGE_LABEL}
     >
       <span class="stage-label"><Icon name="eye" size={12} />{STAGE_LABEL}</span>
       <div class="stage-swap">
         {/* Keyed by the card, so the new text fades in over the old one, which fades out and is only a picture. */}
         <p key={view.id} class={`stage-text${pending ? " pending" : ""}`}>{pending ? PENDING_TEXT : view.text}</p>
-        {swap && <p class={`stage-text from${swap.pending ? " pending" : ""}`} aria-hidden="true">{swap.text}</p>}
+        {swap.current?.id === view.id && <StageGhost key={`from-${view.id}`} text={swap.current.text} pending={swap.current.pending} onDone={swapOver} />}
       </div>
       {!pending && <span key={view.id} class="muted stage-meta">{view.lane} · {view.by}</span>}
       <span class="stage-actions">
@@ -884,6 +912,25 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
       </span>
     </section>
   );
+}
+
+/** What Full view shows of a card on screen: the label, its text sized to its length, and its lane and author. */
+function FocusFace({ view, pending }: { view: StageView; pending: boolean }) {
+  return <>
+    <span class="stage-label"><Icon name="eye" size={14} />{STAGE_LABEL}</span>
+    {pending ? <p class="focus-text pending">{PENDING_TEXT}</p> : <p class={`focus-text ${focusSize(view.text)}`}>{view.text}</p>}
+    <span class="muted focus-meta">{view.lane} · {view.by}</span>
+  </>;
+}
+
+/** A picture of the card that was in Full view, fading out under the next one; it goes by itself (see StageGhost). */
+function FocusGhost({ view, pending }: { view: StageView; pending: boolean }) {
+  const [on, setOn] = useState(true);
+  useLayoutEffect(() => {
+    const t = setTimeout(() => setOn(false), STAGE_SWAP_MS);
+    return () => clearTimeout(t);
+  }, []);
+  return on ? <div class="focus-swap from" aria-hidden="true"><FocusFace view={view} pending={pending} /></div> : null;
 }
 
 /**
@@ -897,22 +944,12 @@ function FocusView({ view, card, pending, readonly, onVote, onClose }: {
   const votes = voteCount(card?.votes ?? 0);
   const short = oneLine(view.text, 40);
   // Another card put on screen cross-fades in over the last one, as on the stage, so the big text never blinks out.
+  // As on the stage, the picture of the last one goes by itself (FocusGhost): Full view never renders for a swap.
   const last = useRef({ view, pending });
-  const [from, setFrom] = useState<{ view: StageView; pending: boolean } | null>(null);
-  useLayoutEffect(() => {
-    const before = last.current;
-    if (before.view.id === view.id) return;
-    if (motionLevel() !== "full") { setFrom(null); return; }
-    setFrom(before);
-    const t = setTimeout(() => setFrom(null), STAGE_SWAP_MS);
-    return () => clearTimeout(t);
-  }, [view.id]);
+  const from = useRef<{ id: string; view: StageView; pending: boolean } | null>(null);
+  if (last.current.view.id !== view.id) from.current = motionLevel() === "full" ? { id: view.id, ...last.current } : null;
   useLayoutEffect(() => { last.current = { view, pending }; });
-  const face = (v: StageView, p: boolean) => <>
-    <span class="stage-label"><Icon name="eye" size={14} />{STAGE_LABEL}</span>
-    {p ? <p class="focus-text pending">{PENDING_TEXT}</p> : <p class={`focus-text ${focusSize(v.text)}`}>{v.text}</p>}
-    <span class="muted focus-meta">{v.lane} · {v.by}</span>
-  </>;
+  const swapping = from.current?.id === view.id ? from.current : null;
   return (
     <Dialog
       label="Full view of the card on screen" class="creative-focus" onClose={onClose}
@@ -934,8 +971,8 @@ function FocusView({ view, card, pending, readonly, onVote, onClose }: {
     >
       <div class="focus-body" aria-live="polite">
         {/* Keyed by the card, so another card put on screen fades in afresh over a picture of the last one. */}
-        <div key={view.id} class={`focus-swap${from ? " in" : ""}`}>{face(view, pending)}</div>
-        {from && <div class="focus-swap from" aria-hidden="true">{face(from.view, from.pending)}</div>}
+        <div key={view.id} class={`focus-swap${swapping ? " in" : ""}`}><FocusFace view={view} pending={pending} /></div>
+        {swapping && <FocusGhost key={`from-${view.id}`} view={swapping.view} pending={swapping.pending} />}
       </div>
     </Dialog>
   );
