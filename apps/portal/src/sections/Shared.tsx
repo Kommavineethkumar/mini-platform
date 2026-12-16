@@ -1,5 +1,6 @@
 // Shared snapshots and team skills (PORTAL_API.md § Shared snapshots, § Team skills): what teammates shared with the
 // organisation, and the instructions the organisation gives its members' agents.
+import type { RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
@@ -88,7 +89,7 @@ function ProjectSnapshots({ s, scope, takeLaunch }: { s: Session; scope: Project
   };
   const initialWhere = `p:${scope.project}`;
   return <div ref={region} role="region" aria-label="Project shared evidence" tabIndex={-1}>
-    {project || confirmed ? <Snapshots initialWhere={initialWhere} takeLaunch={takeLaunch}
+    {project || confirmed ? <Snapshots initialWhere={initialWhere} takeLaunch={takeLaunch} returnRegion={region}
       checkedWhere={!project && confirmed ? { value: initialWhere, label: `${confirmed.workspaceName} › ${confirmed.projectName}` } : undefined} />
       : <>
         <div role="status"><Note icon="lock">
@@ -116,7 +117,7 @@ function Partners({ initial }: { initial?: string }) {
 const PAGE = 50;
 type KindFilter = "" | (typeof SNAPSHOT_KINDS)[number];
 
-function Snapshots({ initialWhere, takeLaunch, checkedWhere }: { initialWhere: string; takeLaunch: () => string | undefined; checkedWhere?: { value: string; label: string } }) {
+function Snapshots({ initialWhere, takeLaunch, checkedWhere, returnRegion }: { initialWhere: string; takeLaunch: () => string | undefined; checkedWhere?: { value: string; label: string }; returnRegion?: RefObject<HTMLDivElement> }) {
   const s = useSession();
   const [kind, setKind] = useState<KindFilter>("");
   const [where, setWhere] = useState(initialWhere);
@@ -139,12 +140,12 @@ function Snapshots({ initialWhere, takeLaunch, checkedWhere }: { initialWhere: s
         </div>
       </Fold>
       <SnapshotList key={JSON.stringify([kind, where, mine])} kind={kind} where={where} mine={mine} projectEntry={!!initialWhere} defaultProject={!!initialWhere && where === initialWhere} takeLaunch={takeLaunch}
-        confirmedLocation={checkedWhere?.value === where ? checkedWhere.label : undefined} />
+        returnRegion={where === initialWhere ? returnRegion : undefined} confirmedLocation={checkedWhere?.value === where ? checkedWhere.label : undefined} />
     </div>
   );
 }
 
-function SnapshotList({ kind, where, mine, projectEntry, defaultProject, takeLaunch, confirmedLocation }: { kind: KindFilter; where: string; mine: boolean; projectEntry: boolean; defaultProject: boolean; takeLaunch: () => string | undefined; confirmedLocation?: string }) {
+function SnapshotList({ kind, where, mine, projectEntry, defaultProject, takeLaunch, confirmedLocation, returnRegion }: { kind: KindFilter; where: string; mine: boolean; projectEntry: boolean; defaultProject: boolean; takeLaunch: () => string | undefined; confirmedLocation?: string; returnRegion?: RefObject<HTMLDivElement> }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [older, setOlder] = useState<SnapshotMeta[]>([]);
@@ -158,9 +159,25 @@ function SnapshotList({ kind, where, mine, projectEntry, defaultProject, takeLau
   const mounted = useRef(false);
   const closeDeleteReview = () => { deletion.current?.abort(); deletion.current = undefined; };
   const openSnapshot = (id: string | null) => { closeDeleteReview(); setOpenId(id); };
+  const rowTrigger = useRef<HTMLButtonElement>();
+  const returnAfterClose = useRef(false);
+  const closeSnapshot = () => {
+    returnAfterClose.current = !!returnRegion && !!rowTrigger.current && !rowTrigger.current.isConnected;
+    rowTrigger.current = undefined;
+    openSnapshot(null);
+  };
+  useLayoutEffect(() => {
+    if (openId || !returnAfterClose.current) return;
+    returnAfterClose.current = false;
+    const target = returnRegion?.current;
+    const doc = target?.ownerDocument;
+    // The sheet restores a surviving trigger. Only fill the gap left by a removed trigger in this project.
+    if (target?.isConnected && doc?.hasFocus() && doc.activeElement === doc.body &&
+        api.getAccount() === s.account) target.focus({ preventScroll: true });
+  }, [openId, returnRegion, s.account]);
   useLayoutEffect(() => {
     const launched = takeLaunch();
-    if (launched) openSnapshot(launched);
+    if (launched) { rowTrigger.current = undefined; openSnapshot(launched); }
   }, [takeLaunch]);
   useLayoutEffect(() => {
     mounted.current = true;
@@ -251,7 +268,7 @@ function SnapshotList({ kind, where, mine, projectEntry, defaultProject, takeLau
             <ul class="portal-list" aria-label="Shared snapshots">
               {items.map((m) => (
                 <li key={m.id} class="portal-row">
-                  <button type="button" class="portal-rowbtn" onClick={() => openSnapshot(m.id)} aria-label={`${m.title}, ${snapshotLabel(m.kind)} shared by ${m.authorName ?? s.nameOf(m.authorId)}`}>
+                  <button type="button" class="portal-rowbtn" onClick={event => { rowTrigger.current = event.currentTarget; openSnapshot(m.id); }} aria-label={`${m.title}, ${snapshotLabel(m.kind)} shared by ${m.authorName ?? s.nameOf(m.authorId)}`}>
                     <Tile icon={snapshotIcon(m.kind)} size={28} />
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{m.title}</span>
@@ -273,7 +290,7 @@ function SnapshotList({ kind, where, mine, projectEntry, defaultProject, takeLau
           </>
         )}
       </Async>
-      {openId && <SnapshotSheet key={JSON.stringify([s.account, org, openId])} id={openId} project={scopedProject} confirmedLocation={confirmedLocation} onOpen={openSnapshot} onClose={() => openSnapshot(null)} onDelete={remove} />}
+      {openId && <SnapshotSheet key={JSON.stringify([s.account, org, openId])} id={openId} project={scopedProject} confirmedLocation={confirmedLocation} onOpen={openSnapshot} onClose={closeSnapshot} onDelete={remove} />}
     </>
   );
 }

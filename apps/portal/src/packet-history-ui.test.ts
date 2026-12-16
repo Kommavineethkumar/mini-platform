@@ -1592,6 +1592,48 @@ describe("project Shared entry", () => {
     } finally { complete(true); }
   });
 
+  it.each(["returned", "outside", "background"] as const)("keeps keyboard location after a withdrawn project item closes (%s)", async focusCase => {
+    fx.projectWorkspaces = workspace();
+    fx.navParams = launch();
+    let withdrawn = false;
+    fx.request.mockImplementation(async (_account, method, path) => {
+      expect(method).toBe("GET");
+      if (path === "/snapshots/atlas-packet") {
+        if (withdrawn) throw { code: "not_found", status: 404, message: "The fixture was withdrawn." };
+        return { snapshot: entry("atlas"), content: "Saved Atlas material.", readOnly: true };
+      }
+      return { snapshots: withdrawn ? [entry("orion")] : [entry("atlas"), entry("orion")] };
+    });
+    const oldFocus = vi.spyOn(document, "hasFocus").mockReturnValue(focusCase !== "background");
+    const outside = document.createElement("button");
+    outside.textContent = "Independent control";
+    document.body.append(root, outside);
+    try {
+      await draw();
+      await waitText("Release research");
+      const trigger = need(listed()[0]?.querySelector("button"), "initial project row");
+      await act(() => { trigger.focus(); trigger.click(); });
+      await waitText("Saved Atlas material.");
+      withdrawn = true;
+      await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["snapshots"] } })); });
+      await waitText("This snapshot is gone, has expired, or is not shared with you.");
+      expect(root.textContent).not.toContain("Saved Atlas material.");
+      expect(trigger.isConnected).toBe(false);
+      const listCount = listReads().length;
+      const bodyCount = bodies().length;
+      const close = need(root.querySelector<HTMLButtonElement>('button[aria-label="Close"]'), "reader close");
+      if (focusCase === "outside") outside.focus();
+      else close.focus();
+      await act(() => close.click());
+      await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')).toBeNull());
+      const target = focusCase === "returned" ? root.querySelector('[aria-label="Project shared evidence"]') : focusCase === "outside" ? outside : document.body;
+      expect(document.activeElement).toBe(target);
+      expect(whereSelect()?.value).toBe("p:atlas");
+      expect(listReads()).toHaveLength(listCount);
+      expect(bodies()).toHaveLength(bodyCount);
+    } finally { oldFocus.mockRestore(); outside.remove(); root.remove(); }
+  });
+
   it("replaces the project on a second same-view link without showing older rows or asking Anywhere", async () => {
     fx.projectWorkspaces = workspace();
     let finish!: (r: ReturnType<typeof answer>) => void;
