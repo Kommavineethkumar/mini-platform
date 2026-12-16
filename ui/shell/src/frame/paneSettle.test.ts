@@ -156,3 +156,26 @@ describe("a rearrangement", () => {
     expect(fresh.style.transform).toBe("");
   });
 });
+
+describe("the Agent side column's glide (sideGlide.ts)", () => {
+  it("the side column does not also settle in: it glides from the window's edge", () => {
+    const el = pane("side");
+    el.setAttribute("data-side-col", "");
+    expect(arrivePane(el)).toBe(false);
+    expect(el.style.transform).toBe("");
+  });
+
+  it("the panes beside it are left alone while it glides", () => {
+    const shell = document.createElement("div");
+    shell.className = "shell side-gliding";
+    document.body.appendChild(shell);
+    shell.appendChild(stage);
+    const el = pane("a", { x: 0, y: 0, w: 300, h: 300 });
+    shiftPanes(stage, new Map([["a", { x: 0, y: 0, w: 600, h: 300 }]]));
+    reseatPanes(stage);
+    expect(el.style.transform).toBe("");
+    expect(stage.style.transition).toBe("");
+    document.body.appendChild(stage);
+    shell.remove();
+  });
+});

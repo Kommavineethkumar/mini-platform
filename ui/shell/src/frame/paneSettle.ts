@@ -125,7 +125,8 @@ function flyPane(el: HTMLElement, dx: number, dy: number, rotate: number, scale:
 
 /** A pane that just opened grows into its place from just under full size, fading in. */
 export function arrivePane(el: HTMLElement): boolean {
-  if (!paneMotionOn() || holdsNativePage(el)) return false;
+  // The Agent side column glides in from the window's edge instead (sideGlide.ts).
+  if (!paneMotionOn() || holdsNativePage(el) || el.hasAttribute("data-side-col")) return false;
   return settlePane(el, { scale: tokenScale(el), opacity: 0 });
 }
 
@@ -140,9 +141,12 @@ export function attachPane(el: HTMLElement, side: -1 | 1): boolean {
 const shown = (el: HTMLElement) => el.offsetWidth > 0 && el.offsetHeight > 0;
 const panesOf = (stage: HTMLElement) => [...stage.querySelectorAll<HTMLElement>(":scope > section.pane[data-pane]")];
 
+/** The Agent side column is gliding in or out (sideGlide.ts): the panes beside it already move with its track. */
+const sideGliding = (stage: HTMLElement) => !!stage.closest(".shell.side-gliding");
+
 /** The panes on the stage took another size together (one fills the window, or the window was given back): each sits down again. */
 export function reseatPanes(stage: HTMLElement): void {
-  if (!paneMotionOn()) return;
+  if (!paneMotionOn() || sideGliding(stage)) return;
   // The stage's width changes with the window's chrome, and its tracks would glide to their new widths under the
   // settling panes (resizing every frame on the way): they take their new widths at once, for the two frames in which
   // the stage's own resize arrives.
@@ -185,7 +189,7 @@ export function shiftFrom(was: PaneBox, now: PaneBox): PaneFrom | null {
  * (the one the person dropped).
  */
 export function shiftPanes(stage: HTMLElement, before: ReadonlyMap<string, PaneBox>, skip?: string | null): void {
-  if (!before.size || !paneMotionOn()) return;
+  if (!before.size || !paneMotionOn() || sideGliding(stage)) return;
   const moves: [HTMLElement, PaneFrom][] = [];
   for (const el of panesOf(stage)) {
     const id = el.dataset.pane;
