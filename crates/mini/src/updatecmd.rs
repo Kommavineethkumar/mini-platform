@@ -20,7 +20,7 @@ download against the project's release key. Elsewhere it says how to update this
 /// How long a download may take before the command stops waiting (the download itself goes on in the host).
 const DOWNLOAD_WAIT: Duration = Duration::from_secs(30 * 60);
 
-fn text<'a>(v: &'a Value) -> Option<&'a str> {
+fn text(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| !s.is_empty())
 }
 
