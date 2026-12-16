@@ -482,3 +482,112 @@ fn without_a_portal_address_the_running_mini_publishes_with_its_own_account() {
     assert!(text(&out).contains("account is required"), "{}", text(&out));
     seen.join().unwrap();
 }
+
+// ---------------------------------------------------------------- a signed package at install, and `mini update`
+
+/// A real host on a port the system picks, built knowing the test key under the id `acme-2026`. The command finds it
+/// through the profile's runtime.json, as it finds a running Mini.
+fn host_knowing_the_test_key(rt: &tokio::runtime::Runtime, profile: &Path) -> mini_host::RunningHost {
+    let key = SigningKey::from_bytes(&[7; 32]);
+    let known = mini_trust::package::PublisherKeys::new([("acme-2026".to_string(), key.verifying_key())].into_iter().collect()).unwrap();
+    rt.block_on(async { mini_host::HostBuilder::new(profile).memory_keystore().port(0).ui_dir(None).publishers(known).build().unwrap().serve().await.unwrap() })
+}
+
+/// The same package with one file's bytes changed and everything else, the signature included, as it was.
+fn with_changed_page(package: &Path, out: &Path) {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(package).unwrap()).unwrap();
+    let mut w = zip::ZipWriter::new(std::fs::File::create(out).unwrap());
+    for i in 0..zip.len() {
+        let mut f = zip.by_index(i).unwrap();
+        let name = f.name().unwrap().to_string();
+        let mut bytes = Vec::new();
+        f.read_to_end(&mut bytes).unwrap();
+        if name == "index.html" {
+            bytes = b"<p>not what was signed</p>".to_vec();
+        }
+        w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        w.write_all(&bytes).unwrap();
+    }
+    w.finish().unwrap();
+}
+
+#[test]
+fn an_install_checks_the_signature_mini_app_sign_wrote() {
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let profile = dir.path().join("profile");
+    let host = host_knowing_the_test_key(&rt, &profile);
+    let key = key_file(dir.path());
+    let install = |pkg: &Path, yes: bool| {
+        let mut args = vec!["app", "install", s(pkg), "--profile", s(&profile)];
+        if yes {
+            args.push("--yes");
+        }
+        mini().args(&args).stdin(Stdio::null()).output().unwrap()
+    };
+
+    // Signed by a key this Mini was built with: installs without a question and says so.
+    let known = packed(dir.path(), "1.0.0");
+    let r = run(&["app", "sign", s(&known), "--key", s(&key), "--key-id", "acme-2026"]);
+    assert!(r.status.success(), "{}", text(&r));
+    let r = install(&known, false);
+    let said = text(&r);
+    assert!(r.status.success() && said.contains("Signed by a publisher this Mini knows.") && said.contains("Installed Cli app 1.0.0"), "{said}");
+
+    // The same package with a file changed after signing is refused, in plain words.
+    let changed = dir.path().join("changed.minipkg");
+    with_changed_page(&known, &changed);
+    let r = install(&changed, true);
+    let said = text(&r);
+    assert!(!r.status.success() && said.contains("was changed after it was signed") && said.contains("was not installed"), "{said}");
+
+    // Signed under a key id this Mini does not know: it says unknown publisher and waits for an answer.
+    let stranger = packed(dir.path(), "1.0.1");
+    let r = run(&["app", "sign", s(&stranger), "--key", s(&key), "--key-id", "someone-else"]);
+    assert!(r.status.success(), "{}", text(&r));
+    let r = install(&stranger, false);
+    let said = text(&r);
+    assert!(!r.status.success() && said.contains("Signed by an unknown publisher. Mini cannot check who made it.") && said.contains("needs your answer"), "{said}");
+    let r = install(&stranger, true);
+    let said = text(&r);
+    assert!(r.status.success() && said.contains("Signed by an unknown publisher.") && said.contains("Installed Cli app 1.0.1"), "{said}");
+
+    // Not signed: installs as before, and is called unsigned.
+    let plain = packed(dir.path(), "1.0.2");
+    let r = install(&plain, false);
+    let said = text(&r);
+    assert!(r.status.success() && said.contains("Not signed. Mini cannot check who made it.") && said.contains("Installed Cli app 1.0.2"), "{said}");
+    rt.block_on(host.stop()).unwrap();
+}
+
+#[test]
+fn update_check_reports_through_the_running_mini_and_installs_nothing_it_cannot() {
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let profile = dir.path().join("profile");
+    let host = host_knowing_the_test_key(&rt, &profile);
+    let version = env!("CARGO_PKG_VERSION");
+    // A test build names no release page, so there is nothing to check or install: both forms say the sentence About shows.
+    for args in [vec!["update", "--check"], vec!["update"]] {
+        let mut all = args.clone();
+        all.extend(["--profile", s(&profile)]);
+        let r = run(&all);
+        let said = text(&r);
+        assert!(r.status.success(), "{said}");
+        if mini_host::app_update::release_repo().is_none() {
+            assert_eq!(said.trim(), format!("You have Mini {version}. This build has no release page to check."), "{args:?}");
+        }
+    }
+    let r = run(&["update", "--check", "--json", "--profile", s(&profile)]);
+    let status: Value = serde_json::from_slice(&r.stdout).unwrap_or_else(|_| panic!("{}", text(&r)));
+    assert_eq!(status["current"], version);
+    assert_eq!(status["install"]["supported"], false, "a host without a window never replaces itself: {status}");
+    let r = run(&["update", "--bogus"]);
+    assert!(!r.status.success(), "{}", text(&r));
+    // No running Mini: a plain refusal, nothing else.
+    rt.block_on(host.stop()).unwrap();
+    let empty = dir.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let r = run(&["update", "--check", "--profile", s(&empty)]);
+    assert!(!r.status.success() && text(&r).contains("Mini is not running"), "{}", text(&r));
+}
