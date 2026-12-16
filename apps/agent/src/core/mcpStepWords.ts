@@ -14,7 +14,8 @@ export function stoppedServer(error: string | undefined): string | undefined {
 }
 
 const HTTP_ANSWER = /^MCP server ([^:\s]+): answered HTTP (\d{3})\.?$/;
-const UNREACHABLE = /^MCP server ([^:\s]+): could not be reached\b/;
+const TIMEOUT = /^MCP server (\S+) did not answer \S+ within \d+ s\.?$/;
+const UNREACHABLE =/^MCP server ([^:\s]+): could not be reached\b/;
 
 /** One calm sentence for the row, or undefined to keep the raw message. */
 export function mcpFailureWords(error: string | undefined): string | undefined {
@@ -31,5 +32,7 @@ export function mcpFailureWords(error: string | undefined): string | undefined {
   }
   const unreachable = UNREACHABLE.exec(text);
   if (unreachable) return `Mini could not reach the ${unreachable[1]} tool. Check your connection and that the tool is still running, then ask again.`;
+  const slow = TIMEOUT.exec(text);
+  if (slow) return `The ${slow[1]} tool took too long to answer, so this step may not have finished. Check that it is still running in Settings › Tools for the agent, then ask again.`;
   return undefined;
 }

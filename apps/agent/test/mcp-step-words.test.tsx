@@ -41,10 +41,13 @@ describe("the words (pure)", () => {
     }
     expect(mcpFailureWords("MCP server notes: could not be reached: connection refused")).toContain("could not reach the notes tool");
     expect(mcpFailureWords("MCP server notes: answered HTTP 500.")).toBeUndefined();
+    const slow = mcpFailureWords("MCP server notes did not answer tools/call within 30 s.") ?? "";
+    expect(slow).toContain("The notes tool took too long to answer");
+    expect(slow).toContain("may not have finished");
   });
   it("leaves every other failure alone", () => {
     expect(mcpFailureWords("MCP server github: reported: bad token")).toBeUndefined();
-    expect(mcpFailureWords("MCP server github did not answer tools/call within 30 s.")).toBeUndefined();
+    expect(mcpFailureWords("MCP server github did not answer tools/call within 30 s. Extra.")).toBeUndefined();
     expect(mcpFailureWords(undefined)).toBeUndefined();
   });
 });
