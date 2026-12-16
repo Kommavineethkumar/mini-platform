@@ -20,7 +20,8 @@ const item = { id: "vit_1", kind: "login", name: "example.com", site: "example.c
 describe("vault.login.save.v1", () => {
   it("is declared as a local write that takes a site, a sign-in name and a password", () => {
     expect(checkManifest(manifest)).toEqual([]);
-    const a = manifest.actions.find((x) => x.id === ACTION)!;
+    const a = manifest.actions.find((x) => x.id === ACTION);
+    if (!a) throw new Error("the action is not in the manifest");
     expect([a.sideEffect, a.handler]).toEqual(["local", "worker"]);
     expect((a.input as { required?: string[] }).required).toEqual(["site", "password"]);
     expect(Object.keys((a.input as { properties: object }).properties).sort()).toEqual(["password", "site", "username"]);
@@ -47,7 +48,7 @@ describe("vault.login.save.v1", () => {
   it("keeps a password as typed: spaces at its ends are part of it", async () => {
     const calls: Call[] = [];
     await worker[ACTION]({ site: "example.com", password: "  spaced  " }, ctx({ status: "created", item }, calls));
-    expect(calls[0]!.args).toEqual({ site: "example.com", username: "", password: "  spaced  " });
+    expect(calls[0]?.args).toEqual({ site: "example.com", username: "", password: "  spaced  " });
   });
 
   it("refuses bad input in plain words before the vault is touched, and never repeats the password", async () => {

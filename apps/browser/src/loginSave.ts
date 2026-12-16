@@ -166,9 +166,11 @@ export function startLoginSave(d: LoginSaveDeps = live, every: (fn: () => void, 
   let armed = false;
   let count = 0;
   const current = () => !stopped;
-  void loadLoginSave(d);
+  // No page is asked before the never list is read: a site on it must not be asked even once.
+  let loaded = false;
+  void loadLoginSave(d).finally(() => { loaded = true; });
   const tick = () => {
-    if (busy || stopped) return;
+    if (busy || stopped || !loaded) return;
     if (!armed && count++ % SAVE_IDLE_TICKS !== SAVE_IDLE_TICKS - 1) return;
     busy = true;
     void checkSubmit(d, current).then((filling) => { armed = filling; }, () => { armed = false; }).finally(() => { busy = false; });

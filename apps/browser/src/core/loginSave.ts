@@ -106,7 +106,7 @@ export function readSubmit(raw: unknown): SubmitRead {
   const s = o.sent && typeof o.sent === "object" ? (o.sent as Record<string, unknown>) : null;
   const ok = !!s && typeof s.username === "string" && typeof s.password === "string" && s.password.length > 0
     && s.password.length <= MAX_PASSWORD && s.username.length <= MAX_USERNAME;
-  return { filling: o.filling === true, retyped: o.retyped === true, sent: ok ? { username: (s!.username as string).trim(), password: s!.password as string } : null };
+  return { filling: o.filling === true, retyped: o.retyped === true, sent: ok && s ? { username: String(s.username).trim(), password: String(s.password) } : null };
 }
 
 export interface SaveTab extends LoginOfferTab { private?: boolean }
@@ -129,11 +129,14 @@ export interface SaveOffer { tabId: string; host: string; username: string; kind
 /** Sign-in names the Browser knows Vault holds, by site: learned from Vault's own answers to a save, never read from Vault. */
 export type KnownLogins = Readonly<Record<string, readonly string[]>>;
 
+/** The names known for a site. Only the list's own entries count: a site called "constructor" has none. */
+const namesFor = (known: KnownLogins, host: string): readonly string[] => (Object.hasOwn(known, host) ? known[host] ?? [] : []);
+
 /** The offer for a form that was just sent, or null. "update" when Vault is known to hold a login for this site and name. */
 export function saveOfferFor(tab: SaveTab | null | undefined, page: LoginOfferPage | undefined, sent: SentLogin | null, known: KnownLogins, never: readonly string[]): SaveOffer | null {
-  if (!tab || !sent || !sent.password || !canReadSubmit(tab, page, never)) return null;
+  if (!tab || !sent?.password || !canReadSubmit(tab, page, never)) return null;
   const host = hostOf(tab.url);
-  const names = Object.prototype.hasOwnProperty.call(known, host) ? known[host]! : [];
+  const names = namesFor(known, host);
   return { tabId: tab.id, host, username: sent.username, kind: names.includes(sent.username) ? "update" : "save" };
 }
 
@@ -173,7 +176,7 @@ export function knowLogin(known: KnownLogins, host: string, username: string): R
   const out: Record<string, string[]> = {};
   for (const [k, v] of Object.entries(known)) if (k !== h) out[k] = [...v];
   if (!h) return out;
-  const before = Object.prototype.hasOwnProperty.call(known, h) ? known[h]! : [];
+  const before = namesFor(known, h);
   out[h] = [...before.filter((n) => n !== username), username].slice(-MAX_KNOWN_NAMES);
   const keys = Object.keys(out);
   for (const k of keys.slice(0, Math.max(0, keys.length - MAX_KNOWN_SITES))) delete out[k];

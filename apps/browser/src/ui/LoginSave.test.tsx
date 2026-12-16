@@ -22,7 +22,8 @@ const offer: SaveOffer = { tabId: "t1", host: "northwind.example", username: "av
 
 let root: HTMLDivElement;
 const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-const button = (name: string) => [...document.body.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === name);
+const find = (name: string) => [...document.body.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === name);
+const button = (name: string): HTMLElement => { const b = find(name); if (!b) throw new Error(`no "${name}" button`); return b; };
 const panel = (o = offer, onClose = vi.fn()) => act(async () => { render(h(LoginSavePanel, { offer: o, x: 10, y: 10, onClose }), root); });
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); for (const f of [acceptSave, declineSave, neverSave, offerSaveAgain, toast]) f.mockReset(); });
 afterEach(() => { render(null, root); root.remove(); });
@@ -48,7 +49,7 @@ describe("offer to save a login", () => {
     await panel();
     expect(document.body.textContent).toContain("Save the login ava for northwind.example to Vault?");
     expect(document.body.querySelector("input")).toBeNull();
-    expect(["Save login", "Not now", "Never for this site"].map((n) => !!button(n))).toEqual([true, true, true]);
+    expect(["Save login", "Not now", "Never for this site"].map((n) => !!find(n))).toEqual([true, true, true]);
     expect(document.body.querySelectorAll(".btn.primary, .btn-primary, [data-kind=primary]").length).toBeLessThanOrEqual(1);
   });
 
@@ -56,7 +57,7 @@ describe("offer to save a login", () => {
     acceptSave.mockResolvedValue("created");
     const onClose = vi.fn();
     await panel(offer, onClose);
-    button("Save login")!.click();
+    button("Save login").click();
     await settle();
     expect(acceptSave).toHaveBeenCalledTimes(1);
     expect(toast).toHaveBeenCalledWith("Login saved to Vault");
@@ -67,7 +68,7 @@ describe("offer to save a login", () => {
     for (const [status, words] of [["updated", "Password updated in Vault"], ["unchanged", "Vault already has this login. Nothing changed."]] as const) {
       acceptSave.mockResolvedValue(status);
       await panel({ ...offer, kind: "update" });
-      button("Update saved login")!.click();
+      button("Update saved login").click();
       await settle();
       expect(toast).toHaveBeenLastCalledWith(words);
       render(null, root);
@@ -78,10 +79,10 @@ describe("offer to save a login", () => {
     let done!: (v: string) => void;
     acceptSave.mockReturnValue(new Promise((r) => { done = r; }));
     await panel();
-    button("Save login")!.click();
+    button("Save login").click();
     await settle();
     expect(document.body.textContent).toContain("Waiting for your approval…");
-    button("Save login")?.click();
+    find("Save login")?.click();
     expect(acceptSave).toHaveBeenCalledTimes(1);
     done("created");
     await settle();
@@ -91,7 +92,7 @@ describe("offer to save a login", () => {
     acceptSave.mockRejectedValue(new Error("the vault is locked"));
     const onClose = vi.fn();
     await panel(offer, onClose);
-    button("Save login")!.click();
+    button("Save login").click();
     await settle();
     expect(document.body.querySelector("[role=alert]")?.textContent).toContain("the vault is locked");
     expect(onClose).not.toHaveBeenCalled();
@@ -101,7 +102,7 @@ describe("offer to save a login", () => {
   it("Not now forgets the login and closes", async () => {
     const onClose = vi.fn();
     await panel(offer, onClose);
-    button("Not now")!.click();
+    button("Not now").click();
     expect(declineSave).toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
     expect(acceptSave).not.toHaveBeenCalled();
@@ -111,7 +112,7 @@ describe("offer to save a login", () => {
     neverSave.mockResolvedValue("northwind.example");
     const onClose = vi.fn();
     await panel(offer, onClose);
-    button("Never for this site")!.click();
+    button("Never for this site").click();
     await settle();
     expect(neverSave).toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
@@ -124,7 +125,7 @@ describe("offer to save a login", () => {
     expect(root.textContent).toBe("");
     await act(async () => { neverSites.value = ["northwind.example"]; });
     expect(root.textContent).toContain("Mini does not offer to save logins for this site.");
-    button("Offer again")!.click();
+    button("Offer again").click();
     expect(offerSaveAgain).toHaveBeenCalledWith("northwind.example");
   });
 });

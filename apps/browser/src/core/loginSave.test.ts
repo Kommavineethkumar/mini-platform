@@ -120,7 +120,8 @@ function type(id: string, value: string, byPerson = true): void {
   el.value = value;
   el.dispatchEvent(byPerson ? trusted("input") : new Event("input", { bubbles: true }));
 }
-const send = (formId = "form") => { (document.getElementById(formId) as HTMLElement).dispatchEvent(trusted("submit")); };
+const el = (id: string) => document.getElementById(id) as HTMLElement;
+const send = (formId = "form") => { el(formId).dispatchEvent(trusted("submit")); };
 const SIGN_IN = `<form id="form"><input id="u" type="email" name="email"><input id="p" type="password"><button id="go">Sign in</button></form>`;
 
 describe("the page script", () => {
@@ -152,10 +153,10 @@ describe("the page script", () => {
     document.body.innerHTML = SIGN_IN;
     run();
     type("u", "ava"); type("p", "by-enter");
-    document.getElementById("p")!.dispatchEvent(trusted("keydown", { key: "Enter" }));
+    el("p").dispatchEvent(trusted("keydown", { key: "Enter" }));
     expect(readSubmit(run()).sent).toEqual({ username: "ava", password: "by-enter" });
     type("p", "by-button");
-    document.getElementById("go")!.dispatchEvent(trusted("click"));
+    el("go").dispatchEvent(trusted("click"));
     expect(readSubmit(run()).sent).toEqual({ username: "ava", password: "by-button" });
   });
 
@@ -171,7 +172,7 @@ describe("the page script", () => {
     document.body.innerHTML = SIGN_IN;
     run();
     type("u", "ava"); type("p", "typed");
-    document.getElementById("form")!.dispatchEvent(new Event("submit", { bubbles: true }));
+    el("form").dispatchEvent(new Event("submit", { bubbles: true }));
     expect(readSubmit(run()).sent).toBeNull();
   });
 
@@ -204,7 +205,7 @@ describe("the page script", () => {
     document.body.innerHTML = SIGN_IN;
     run();
     type("u", "ava"); type("p", "half");
-    document.getElementById("go")!.dispatchEvent(trusted("click"));
+    el("go").dispatchEvent(trusted("click"));
     type("p", "half-and-more");
     expect(readSubmit(run())).toEqual({ filling: true, retyped: true, sent: null });
   });
@@ -213,7 +214,7 @@ describe("the page script", () => {
     document.body.innerHTML = `<div><input id="u" type="email"><input id="p" type="password"><button id="go" type="button">Continue</button></div>`;
     run();
     type("u", "ava@northwind.example"); type("p", "no-form");
-    document.getElementById("go")!.dispatchEvent(trusted("click"));
+    el("go").dispatchEvent(trusted("click"));
     expect(readSubmit(run()).sent).toEqual({ username: "ava@northwind.example", password: "no-form" });
   });
 });

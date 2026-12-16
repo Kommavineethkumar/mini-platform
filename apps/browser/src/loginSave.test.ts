@@ -208,21 +208,41 @@ describe("offer to save a login, live", () => {
     await expect(S.acceptSave(deps())).rejects.toThrow("Vault did not say whether the login was saved.");
   });
 
+  it("asks no page until the never list has been read", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const ticks: (() => void)[] = [];
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    const stop = S.startLoginSave({ ...deps(), get: async (key: string) => { await gate; return kv[key]; } }, (fn) => { ticks.push(fn); return () => {}; });
+    for (let i = 0; i < S.SAVE_IDLE_TICKS * 2; i++) { for (const fn of ticks) fn(); await settle(); }
+    expect(ask).not.toHaveBeenCalled();
+    release();
+    await settle();
+    for (let i = 0; i < S.SAVE_IDLE_TICKS; i++) { for (const fn of ticks) fn(); await settle(); }
+    expect(ask).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
   it("looks more often while a password is being typed, and stops when told to", async () => {
     const ticks: (() => void)[] = [];
     const stop = S.startLoginSave(deps(), (fn) => { ticks.push(fn); return () => { ticks.length = 0; }; });
     const settle = () => new Promise((r) => setTimeout(r, 0));
-    for (let i = 0; i < S.SAVE_IDLE_TICKS * 2; i++) { ticks[0]!(); await settle(); }
+    const tick = () => { for (const fn of ticks.slice(0, 1)) fn(); };
+    // Nothing is asked before the never list is read.
+    tick();
+    expect(ask).not.toHaveBeenCalled();
+    await settle();
+    for (let i = 0; i < S.SAVE_IDLE_TICKS * 2; i++) { tick(); await settle(); }
     expect(ask).toHaveBeenCalledTimes(2);
     answer = JSON.stringify({ filling: true, retyped: true, sent: null });
     ask.mockClear();
-    for (let i = 0; i < S.SAVE_IDLE_TICKS; i++) { ticks[0]!(); await settle(); }
+    for (let i = 0; i < S.SAVE_IDLE_TICKS; i++) { tick(); await settle(); }
     expect(ask).toHaveBeenCalledTimes(1);
     ask.mockClear();
-    for (let i = 0; i < 4; i++) { ticks[0]!(); await settle(); }
+    for (let i = 0; i < 4; i++) { tick(); await settle(); }
     expect(ask).toHaveBeenCalledTimes(4);
     answer = sentForm();
-    ticks[0]!(); await settle();
+    tick(); await settle();
     expect(S.saveOffer.value).not.toBeNull();
     stop();
     expect(S.saveOffer.value).toBeNull();

@@ -19,7 +19,7 @@ function loginToSave(input: unknown): { site: string; username: string; password
   const i = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   const site = typeof i.site === "string" ? i.site.trim().toLowerCase() : "";
   if (!site) throw new Error("Give the site this login is for.");
-  if (site.length > 253 || /[\s\u0000-\u001f\u007f]/.test(site)) throw new Error("Give the site as a web address, such as example.com.");
+  if (site.length > 253 || [...site].some((c) => /\s/.test(c) || c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) throw new Error("Give the site as a web address, such as example.com.");
   if (i.username !== undefined && i.username !== null && typeof i.username !== "string") throw new Error("The sign-in name must be text.");
   const username = typeof i.username === "string" ? i.username.trim() : "";
   if (username.length > 500) throw new Error("The sign-in name is too long (500 characters at most).");
