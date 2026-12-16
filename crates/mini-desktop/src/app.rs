@@ -1034,6 +1034,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             if id.starts_with("cef_") {
                                 let wb = native.to_window_bounds(&win, bounds);
                                 cef_views.set_bounds_from_ipc(&id, wb, radius.unwrap_or(0.0), phase);
+                                native.cef_pages_changed();
                                 #[cfg(target_os = "macos")]
                                 if let crate::ipc::PagePlacement::Preflight(ticket) = phase {
                                     let tx = proxy.clone();
@@ -1494,9 +1495,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         *bounds = native.to_window_bounds(window, b);
                         native.window_rc(window)
                     }
-                    crate::cef_surface::CefUiCmd::SetBounds { bounds, .. } => {
+                    crate::cef_surface::CefUiCmd::SetBounds { id, bounds, .. } => {
                         let b = crate::ops::Bounds { x: bounds.0, y: bounds.1, w: bounds.2, h: bounds.3 };
-                        *bounds = native.to_window_bounds("main", b);
+                        // The page's own window: a page in a pop-out is placed by that window's zoom and title bar,
+                        // not the main window's.
+                        let window = crate::cef_surface::window_of(id).unwrap_or_else(|| "main".to_string());
+                        *bounds = native.to_window_bounds(&window, b);
                         None
                     }
                     _ => None,

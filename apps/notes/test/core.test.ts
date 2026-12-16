@@ -97,6 +97,8 @@ describe("action items", () => {
     const markdown = ["- [ ] Before", "````ts", "- [ ] Hidden", "```", "- [ ] Still hidden", "````", "  ~~~markdown", "* [ ] Hidden too", "  ~~~", "1. [ ] After", "~~~", "- [ ] Unclosed"].join("\n");
     expect(extractActionItems(markdown)).toEqual(["Before", "After"]);
     expect(extractActionItems("  \n- [x] Done\r\n")).toEqual([]);
+    // Every list marker the preview draws a box for (TASK_LINE) is an action item too.
+    expect(extractActionItems("+ [ ] Plus\n1) [ ] Paren\n+ [x] Done")).toEqual(["Plus", "Paren"]);
   });
   it("builds a reviewable prompt for local notes", () => {
     const prompt = buildAgentActionPrompt("Meeting", ["Call Sam", "Write summary"]);

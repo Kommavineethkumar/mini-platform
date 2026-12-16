@@ -40,7 +40,8 @@ export function formatRelativeTime(epochMs: number, nowMs = Date.now()): string 
   if (!epochMs) return "";
   const deltaSec = Math.max(0, Math.floor((nowMs - epochMs) / 1000));
   if (deltaSec < 45) return "Just now";
-  const mins = Math.floor(deltaSec / 60);
+  // 45 to 59 seconds is no longer "Just now": it reads as one minute, not "0m ago".
+  const mins = Math.max(1, Math.floor(deltaSec / 60));
   if (mins < 60) return `${mins}m ago`;
   const hrs = Math.floor(mins / 60);
   if (hrs < 24) return `${hrs}h ago`;

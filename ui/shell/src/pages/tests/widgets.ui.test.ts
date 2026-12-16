@@ -39,7 +39,7 @@ const CATALOG: CatalogEntry = {
   installed: false, updateAvailable: false, source: "local",
   widgets: [{ id: "now", title: "Weather now", description: "The temperature outside.", sizes: ["s"], defaultSize: "s", placements: ["sidebar", "dashboard"], preview: metric("18", "degrees and clear") }],
 } as CatalogEntry;
-const listed = () => [NOTES, SYS, BOARD].map((a) => info(a, a.manifest.widgets![0] as never, (a.manifest.widgets![0] as { preview: unknown }).preview));
+const listed = () => [NOTES, SYS, BOARD].map((a) => info(a, must(a.manifest.widgets)[0] as never, (must(a.manifest.widgets)[0] as { preview: unknown }).preview));
 
 beforeAll(async () => {
   (window as unknown as Record<string, unknown>).__MINI__ = Object.freeze({ token: "shell-token", hostUrl: "http://127.0.0.1:7410", desktop: false, platform: "linux" });
@@ -236,7 +236,7 @@ describe("the Widget Gallery", () => {
   it("adds one widget to the sidebar and another to the Dashboard", async () => {
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
-    await act(async () => { button(card("dev.test.notes/recent"), "Add to sidebar")!.click(); });
+    await act(async () => { must(button(card("dev.test.notes/recent"), "Add to sidebar")).click(); });
     await settle();
     expect(sidebarWidgets.value.map((w) => `${w.app}/${w.widget}`)).toEqual(["dev.test.notes/recent"]);
     // Its row in "In your sidebar": the theme and Remove rest until the row is hovered or focused.
@@ -245,7 +245,7 @@ describe("the Widget Gallery", () => {
     expect(row.querySelector('button[aria-label$=" from the sidebar"]')?.closest('[data-rest="hover"]')).not.toBeNull();
     expect(row.querySelector('[aria-label^="Theme of "]')?.closest('[data-rest="hover"]')).not.toBeNull();
     expect(save).toHaveBeenCalledWith({ "sidebar.widgets": expect.objectContaining({ items: [expect.objectContaining({ app: "dev.test.notes", widget: "recent" })] }) });
-    await act(async () => { button(card("dev.test.sysmon/cpu"), "Add to Dashboard")!.click(); });
+    await act(async () => { must(button(card("dev.test.sysmon/cpu"), "Add to Dashboard")).click(); });
     await settle();
     expect(invoke).toHaveBeenCalledWith({ action: "dashboard.tile.add.v1", input: { kind: "widget", app: "dev.test.sysmon", widget: "cpu", size: "s" } });
   });
@@ -253,7 +253,7 @@ describe("the Widget Gallery", () => {
   it("draws twenty widgets of one app with zero iframes and no action run", async () => {
     const many = app("dev.test.many", "Many", Array.from({ length: 20 }, (_, i) => def(`w${i}`, `Widget ${i}`, { placements: ["sidebar", "dashboard"], preview: metric(String(i), "sample") })));
     apps.value = [many];
-    vi.mocked(api.widgets).mockResolvedValue(Array.from({ length: 20 }, (_, i) => info(many, many.manifest.widgets![i] as never, metric(String(i), "sample"))));
+    vi.mocked(api.widgets).mockResolvedValue(Array.from({ length: 20 }, (_, i) => info(many, must(many.manifest.widgets)[i] as never, metric(String(i), "sample"))));
     vi.mocked(api.catalog).mockResolvedValue([]);
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
@@ -266,17 +266,17 @@ describe("the Widget Gallery", () => {
   it("does not let a widget go where it lists no placement", async () => {
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
-    const b = button(card("dev.test.board/due"), "Add to sidebar")!;
+    const b = must(button(card("dev.test.board/due"), "Add to sidebar"));
     expect(b.disabled).toBe(true);
     expect(card("dev.test.board/due").textContent).toContain("cannot be placed in the sidebar");
-    expect(button(card("dev.test.board/due"), "Add to Dashboard")!.disabled).toBe(false);
+    expect(must(button(card("dev.test.board/due"), "Add to Dashboard")).disabled).toBe(false);
   });
 
   it("asks to install an app that is not installed before it places its widget", async () => {
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
     expect(card("dev.test.weather/now").textContent).toContain("Install Weather to use");
-    await act(async () => { button(card("dev.test.weather/now"), "Add to sidebar")!.click(); });
+    await act(async () => { must(button(card("dev.test.weather/now"), "Add to sidebar")).click(); });
     await settle();
     expect(document.body.textContent).toContain("Weather");
     expect(sidebarWidgets.value).toHaveLength(0);
@@ -337,7 +337,7 @@ describe("the sidebar widget block", () => {
     await act(async () => { fail(new Error("read failed")); });
     await settle();
     expect(root.textContent).toContain("read failed");
-    await act(async () => { button(root, "Open Notes")!.click(); });
+    await act(async () => { must(button(root, "Open Notes")).click(); });
     expect(layout.value.items.some((item) => item.appId === NOTES.id)).toBe(true);
   });
 
@@ -373,7 +373,7 @@ describe("the sidebar widget block", () => {
       expect(button(root, "Details")).toBeUndefined();
       expect(detail).not.toHaveBeenCalled();
       await act(async () => { protection.value = null; });
-      await act(async () => { button(root, "Details")!.click(); });
+      await act(async () => { must(button(root, "Details")).click(); });
       expect(detail).toHaveBeenCalledWith(NOTES.id, "recent", undefined);
     } finally { presenting.value = false; orgAudience.value = {}; protection.value = null; widgetsWhenLocked.value = "redact"; }
   });
@@ -501,7 +501,7 @@ describe("the sidebar widget block", () => {
     const resume = vi.spyOn(api, "widgetResume").mockResolvedValue(st({}));
     await mountBlock(st({ status: "paused", reason: "Paused: used too much" }));
     expect(root.textContent).toContain("Paused: used too much");
-    await act(async () => { button(root, "Resume")!.click(); });
+    await act(async () => { must(button(root, "Resume")).click(); });
     await settle();
     expect(resume).toHaveBeenCalledWith(NOTES.id, "recent", undefined);
   });
@@ -552,15 +552,15 @@ describe("widget themes and the catalog visuals (docs/design/liquid-glass-and-wi
     await act(async () => { render(h(SidebarWidgets, {}), root); });
     await settle();
     const [a, b] = Array.from(root.querySelectorAll<HTMLElement>(".sw"));
-    expect([a!.dataset.wmode, a!.classList.contains("dark"), a!.dataset.wpreset]).toEqual(["dark", true, "glass"]);
-    expect(b!.dataset.wmode).toBe("auto");
-    expect(a!.style.getPropertyValue("--wgd-fill")).not.toBe("");
-    await act(async () => { b!.querySelector<HTMLButtonElement>(".sw-more")!.click(); });
-    await act(async () => { button(document.body, "Theme: Light")!.click(); });
+    expect([must(a).dataset.wmode, must(a).classList.contains("dark"), must(a).dataset.wpreset]).toEqual(["dark", true, "glass"]);
+    expect(must(b).dataset.wmode).toBe("auto");
+    expect(must(a).style.getPropertyValue("--wgd-fill")).not.toBe("");
+    await act(async () => { must(b).querySelector<HTMLButtonElement>(".sw-more")!.click(); });
+    await act(async () => { must(button(document.body, "Theme: Light")).click(); });
     await settle();
     expect(save).toHaveBeenCalled();
-    expect(sidebarWidgets.value.find((w) => w.id === "b")!.style).toMatchObject({ mode: "light" });
-    expect(sidebarWidgets.value.find((w) => w.id === "a")!.style).toMatchObject({ mode: "dark" });
+    expect(must(sidebarWidgets.value.find((w) => w.id === "b")).style).toMatchObject({ mode: "light" });
+    expect(must(sidebarWidgets.value.find((w) => w.id === "a")).style).toMatchObject({ mode: "dark" });
   });
 
   it("draws gallery previews in the shared card with a size switcher limited to the declared sizes", async () => {
@@ -609,8 +609,8 @@ describe("widget themes and the catalog visuals (docs/design/liquid-glass-and-wi
     await settle();
     const shelf = root.querySelector<HTMLElement>('[aria-label="In your sidebar"]')!;
     expect(shelf.textContent).toContain("1 of 6");
-    await act(async () => { button(shelf, "Dark")!.click(); });
-    expect(sidebarWidgets.value[0]!.style).toMatchObject({ mode: "dark" });
+    await act(async () => { must(button(shelf, "Dark")).click(); });
+    expect(must(sidebarWidgets.value[0]).style).toMatchObject({ mode: "dark" });
   });
 
   it("takes a dropped gallery card in the sidebar, and refuses one that lists no sidebar placement", async () => {

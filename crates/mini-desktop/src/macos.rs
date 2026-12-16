@@ -1494,6 +1494,64 @@ pub fn snapshot(wk: &WKWebView, format: SnapFormat, done: SnapDone) {
 
 type SnapDone = Box<dyn FnOnce(Result<String, String>) + 'static>;
 
+/// An `IOSurface` (`IOSurfaceRef`), opaque, as Core Image's method signature encodes it.
+#[repr(C)]
+struct IoSurface {
+    _private: [u8; 0],
+}
+
+// SAFETY: `IOSurfaceRef` is a pointer to the `__IOSurface` struct.
+unsafe impl objc2::encode::RefEncode for IoSurface {
+    const ENCODING_REF: objc2::encode::Encoding = objc2::encode::Encoding::Pointer(&objc2::encode::Encoding::Struct("__IOSurface", &[]));
+}
+
+thread_local! {
+    /// The Core Image context that reads surfaces back (making one is slow; it is made once, on the main thread).
+    static SURFACE_READER: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+}
+
+/// The part of a surface that is on screen, in Core Image's pixels (origin bottom left). `shown` is the layer's
+/// `contentsRect`: unit coordinates of the surface with the origin top left. `None` when there is nothing to read.
+fn shown_pixels((width, height): (f64, f64), [x, y, w, h]: [f64; 4]) -> Option<[f64; 4]> {
+    if ![width, height, x, y, w, h].iter().all(|v| v.is_finite()) || width < 1.0 || height < 1.0 {
+        return None;
+    }
+    let (x0, x1) = (x.clamp(0.0, 1.0), (x + w).clamp(0.0, 1.0));
+    let (y0, y1) = (y.clamp(0.0, 1.0), (y + h).clamp(0.0, 1.0));
+    let (pw, ph) = (((x1 - x0) * width).round(), ((y1 - y0) * height).round());
+    (pw >= 1.0 && ph >= 1.0).then(|| [(x0 * width).round(), ((1.0 - y1) * height).round(), pw, ph])
+}
+
+/// Take a JPEG snapshot of what a layer shows of an `IOSurface` (a built-in Chromium page's frame): the `shown` part
+/// (the layer's `contentsRect`), at `scale` pixels per point. Main thread; `done` runs later on the main thread, like
+/// [`snapshot`]'s. The caller keeps the surface alive for the length of the call.
+pub fn snapshot_surface(surface: *mut std::ffi::c_void, shown: [f64; 4], scale: f64, done: SnapDone) {
+    // SAFETY: `surface` is a live `IOSurfaceRef`. Core Image reads it into an image of its own before this returns.
+    let image = unsafe {
+        let ci: *mut AnyObject = msg_send![objc2::class!(CIImage), imageWithIOSurface: surface.cast::<IoSurface>()];
+        ci.as_ref().and_then(|ci| {
+            let extent: NSRect = msg_send![ci, extent];
+            let [x, y, w, h] = shown_pixels((extent.size.width, extent.size.height), shown)?;
+            let rect = NSRect::new(NSPoint::new(extent.origin.x + x, extent.origin.y + y), NSSize::new(w, h));
+            let reader = SURFACE_READER.with_borrow_mut(|slot| {
+                if slot.is_none() {
+                    let made: Option<Retained<AnyObject>> = msg_send![objc2::class!(CIContext), context];
+                    *slot = made;
+                }
+                slot.clone()
+            })?;
+            // `createCGImage:fromRect:` returns an image the caller owns; `CgImage` releases it.
+            let cg: *mut CGImage = msg_send![&*reader, createCGImage: ci, fromRect: rect];
+            let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+            std::ptr::NonNull::new(cg).map(|cg| CgImage(cg, NSSize::new(w / scale, h / scale)))
+        })
+    };
+    match image {
+        Some(cg) => encode_elsewhere(SnapSource::Image(cg), SnapFormat::Jpeg, done),
+        None => done(Err("could not read the page's frame".into())),
+    }
+}
+
 thread_local! {
     /// Snapshots being encoded elsewhere, by ticket: their (main-thread) callbacks.
     static ENCODING: RefCell<std::collections::HashMap<u64, SnapDone>> = RefCell::new(std::collections::HashMap::new());
@@ -1891,6 +1949,20 @@ pub fn switch_off_script_clipboard(view: &wry::WebView) -> EngineClipboard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_picture_is_the_part_of_its_frame_that_is_on_screen() {
+        // The whole frame.
+        assert_eq!(shown_pixels((2000.0, 1000.0), [0.0, 0.0, 1.0, 1.0]), Some([0.0, 0.0, 2000.0, 1000.0]));
+        // The top left 3/4 x 1/2 of a frame larger than the pane: Core Image counts rows from the bottom.
+        assert_eq!(shown_pixels((2000.0, 1000.0), [0.0, 0.0, 0.75, 0.5]), Some([0.0, 500.0, 1500.0, 500.0]));
+        // A layer may ask past the frame's edge (it repeats edge pixels there); the picture stops at the edge.
+        assert_eq!(shown_pixels((2000.0, 1000.0), [-0.1, 0.0, 1.2, 1.0]), Some([0.0, 0.0, 2000.0, 1000.0]));
+        // Nothing to read.
+        assert_eq!(shown_pixels((0.0, 1000.0), [0.0, 0.0, 1.0, 1.0]), None);
+        assert_eq!(shown_pixels((2000.0, 1000.0), [0.0, 0.0, 0.0, 1.0]), None);
+        assert_eq!(shown_pixels((2000.0, 1000.0), [f64::NAN, 0.0, 1.0, 1.0]), None);
+    }
     use objc2::AnyThread as _;
 
     #[test]

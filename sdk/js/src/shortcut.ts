@@ -27,7 +27,8 @@ function toCode(k: string): string | null {
   if (/^\d$/.test(k)) return `Digit${k}`;
   if (/^f\d{1,2}$/i.test(k)) { const c = k.toUpperCase(); return FKEY.test(c) ? c : null; }
   const alias: Record<string, string> = { space: "Space", enter: "Enter", return: "Enter", esc: "Escape", escape: "Escape", tab: "Tab", up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight" };
-  return alias[k.toLowerCase()] ?? null;
+  const name = k.toLowerCase();
+  return Object.hasOwn(alias, name) ? alias[name]! : null; // own names only: "constructor" is not a key
 }
 
 /** Parse an accelerator; null when it is not one. `mac` decides what `Mod` means. */
@@ -38,7 +39,8 @@ export function parseAccelerator(s: unknown, mac = detectPlatform() === "mac"): 
   const key = parts[parts.length - 1]!;
   const out: Parsed = { ctrl: false, alt: false, shift: false, meta: false, code: "" };
   for (const m of parts.slice(0, -1)) {
-    const k = MODS[m.toLowerCase()];
+    const name = m.toLowerCase();
+    const k = Object.hasOwn(MODS, name) ? MODS[name] : undefined;
     if (!k) return null;
     if (k === "mod") { if (mac) out.meta = true; else out.ctrl = true; } else out[k] = true;
   }
@@ -105,14 +107,16 @@ export function recordKey(e: KeyLike): Parsed | null {
 }
 
 const KEYNAME: Record<string, string> = { Space: "Space", Enter: "Return", Escape: "Esc", Backspace: "Delete", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Minus: "-", Equal: "=", Comma: ",", Period: ".", Slash: "/", Backslash: "\\", Semicolon: ";", Quote: "'", Backquote: "`", BracketLeft: "[", BracketRight: "]" };
-const keyName = (code: string) => KEYNAME[code] ?? code.replace(/^Key/, "").replace(/^Digit/, "");
+// macOS prints "delete" on the Backspace key, so there the forward Delete key is ⌦; elsewhere Backspace keeps its own name.
+// Either way the two keys never read the same.
+const keyName = (code: string, mac = false) => (code === "Backspace" && !mac ? "Backspace" : code === "Delete" && mac ? "⌦" : KEYNAME[code] ?? code.replace(/^Key/, "").replace(/^Digit/, ""));
 
 /** How to show it: `⇧⌘Space` on macOS, `Ctrl+Shift+Space` elsewhere, and `✦M` when all four modifiers are held. */
 export function shortcutLabel(s: Shortcut, platform: Platform | boolean = detectPlatform()): string {
   const plat: Platform = platform === true ? "mac" : platform === false ? "linux" : platform;
   const p = parseAccelerator(s, plat === "mac");
   if (!p) return String(s);
-  const k = keyName(p.code);
+  const k = keyName(p.code, plat === "mac");
   if (p.ctrl && p.alt && p.shift && p.meta) return `✦${plat === "mac" ? "" : " "}${k}`;
   if (plat === "mac") return `${p.ctrl ? "⌃" : ""}${p.alt ? "⌥" : ""}${p.shift ? "⇧" : ""}${p.meta ? "⌘" : ""}${k}`;
   return [p.ctrl && "Ctrl", p.alt && "Alt", p.shift && "Shift", p.meta && (plat === "windows" ? "Win" : "Super"), k].filter(Boolean).join("+");

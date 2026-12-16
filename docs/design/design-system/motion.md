@@ -76,6 +76,7 @@ must be in its final state. The ways the kit guarantees that:
 | `--dur-enter` | 170 ms | larger arrivals (onboarding steps, the palette) |
 | `--dur-slow` | 240 ms | a slow settle: the window cross-fade, a count pop |
 | `--dur-settle` | 320 ms | a surface settling into place (90 ms under reduced: a fade) |
+| `--dur-overlay` | 220 ms | a dialog, a sheet, the palette, the launcher, the Look panel arriving, on `--ease-settle` (90 ms under reduced) |
 | `--t-press` | 90 ms | how fast a pressed button, icon button or tab (`.btn`, `.ib`, `[role="tab"]`) shrinks or changes colour; coming back takes `--t-release` (= `--dur-base`). Chips, rows and switches ease their press colour over `--dur-fast` or `--dur-base` instead |
 | `--press-scale` | `.97` | the scale a pressed button shrinks to; `1` under reduced and off |
 | `--t-stagger` | 14 ms | the gap between rows that arrive one after another |
@@ -182,10 +183,10 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 
 | Surface | Enter | Exit | Notes |
 | --- | --- | --- | --- |
-| Menus, popovers | fade and grow from the opening point, `--dur-fast` | fade, `--dur-exit` | origin follows the anchor |
-| Dialog and its scrim | fade and grow, `--dur-layout`; scrim fades | fade and shrink to `--motion-pop`; scrim fades | |
+| Menus, popovers | fade and grow from the opening point, `--dur-layout` on `--ease-settle` | fade, `--dur-exit` | origin follows the anchor |
+| Dialog and its scrim | fade and grow, `--dur-overlay` on `--ease-settle`; scrim fades with it | fade and shrink to `--motion-pop`; scrim fades | |
 | Sheet and its scrim | slides in from the right (bottom on a phone) | slides back out, `--dur-layout` | |
-| Command palette, launcher | fade and grow | fade, shrink a little, move up `--motion-shift` | no exit in the palette's own window |
+| Command palette, launcher | fade and grow, `--dur-overlay` on `--ease-settle` | fade, shrink a little, move up `--motion-shift` | no exit in the palette's own window |
 | Palette results | none | none | text under the cursor must not move while typing |
 | Pages (Library, Themes, Settings, Requests, Widgets, Moving) | none when the page opens with its pane; another page in the same pane, a section, a tab's panel or a picked item's detail settles (the small step) | none | never while typing in a search or filter, never for a request that arrives by itself |
 | Apps (Agent, Notes, Files, Portal, Capital, Check-in, Recipes, Team Board, Moldable) | the panel under a tab or section switch, another note, another previewed file, a wizard step settle (the small step) | none | never on first paint or a refresh |

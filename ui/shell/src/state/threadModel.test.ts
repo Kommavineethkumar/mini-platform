@@ -253,6 +253,37 @@ describe("Tabs lens", () => {
     expect(buildLensTabs([tab("new", { lastActiveAt: t(15) })], NOW).earlier).toBeNull();
     expect(buildLensTabs([], NOW).rows).toEqual([]);
   });
+  const chat = (id: string, o: Partial<SbEntry> = {}): SbEntry => ({ appId: AGENT, id, kind: "chat", title: id, ...o });
+  const ids = (list: readonly { entry: SbEntry }[] = []) => list.map((r) => r.entry.id);
+  it("never folds an old chat that waits on the person, nor its waiting run", () => {
+    const m = buildLensTabs([chat("asks", { lastActiveAt: t(9), state: { unread: true } }), { ...chat("run", { parentId: "asks", lastActiveAt: t(9), state: { agent: true } }), kind: "run" }, chat("quiet", { lastActiveAt: t(9) })], NOW);
+    expect(ids(m.rows)).toEqual(["asks", "run"]);
+    expect(ids(m.earlier?.rows)).toEqual(["quiet"]);
+  });
+  it("keeps the chat its live run works in on the list, past the five slots, as the Browser layout nests it", () => {
+    const recent = [1, 2, 3, 4].map((i) => chat(`c${i}`, { lastActiveAt: t(15, i) }));
+    const run: SbEntry = { appId: AGENT, id: "r", kind: "run", title: "r", parentId: "c0", lastActiveAt: t(15, 30), state: { agent: true, loading: true } };
+    const m = buildLensTabs([run, ...recent, chat("c0", { lastActiveAt: t(15) })], NOW);
+    expect(ids(m.rows)).toEqual(["r", "c4", "c3", "c2", "c1", "c0"]);
+    expect(m.earlier).toBeNull();
+  });
+  it("keeps five recent chats and runs on the list and folds the sixth, by app rank then recency, leaving tabs alone", () => {
+    const chats = [15, 14, 13, 12, 12.5].map((h, i) => chat(`c${i}`, { lastActiveAt: t(Math.floor(h), (h % 1) * 60) }));
+    const run: SbEntry = { appId: AGENT, id: "r", kind: "run", title: "r", lastActiveAt: t(14, 30) };
+    const tabs = Array.from({ length: 7 }, (_, i) => tab(`T${i}`, { id: `T${i}`, lastActiveAt: t(13, i) }));
+    const m = buildLensTabs([...chats, run, ...tabs, chat("old", { lastActiveAt: t(9, 0, 23) })], NOW);
+    expect(ids(m.rows).filter((id) => !id.startsWith("T"))).toEqual(["c0", "r", "c1", "c2", "c4"]);
+    expect(ids(m.rows).filter((id) => id.startsWith("T"))).toHaveLength(7);
+    expect(ids(m.earlier?.rows)).toEqual(["c3", "old"]);
+    expect(m.earlier?.label).toBe("Earlier");
+  });
+  it("caps tasks and sessions on their own and labels a fold of only recent rows Earlier today", () => {
+    const tasks = Array.from({ length: 6 }, (_, i): SbEntry => ({ appId: NOTES, id: `k${i}`, kind: "task", title: `k${i}`, lastActiveAt: t(15, i) }));
+    const m = buildLensTabs([...tasks, { appId: NOTES, id: "s", kind: "session", title: "s", lastActiveAt: t(13) }], NOW);
+    expect(ids(m.earlier?.rows)).toEqual(["k0"]);
+    expect(m.earlier?.label).toBe("Earlier today");
+    expect(ids(m.rows)).toContain("s");
+  });
 });
 
 // ---------------------------------------------------------------- split panes

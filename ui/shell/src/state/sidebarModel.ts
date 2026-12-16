@@ -298,11 +298,100 @@ const allBeforeCutoff = (n: Node, cutoff: number): boolean => {
   return true;
 };
 
+// ---------------------------------------------------------------- Earlier fold
+
+/** The fold's name: "Earlier" once its oldest row is from before today. */
+export const foldLabel = (earliest: number, now: number): string => (earliest < startOfDay(now) ? "Earlier" : "Earlier today");
+
+/**
+ * A row that must stay in sight: open, the agent's (so a live or waiting run, state/agentRow.ts), working, unread or badged,
+ * or a run (its chat's live line). A fold never hides something that needs the person.
+ */
+export const holdsOpen = (e: SbEntry): boolean =>
+  !!(e.selected || e.state?.active || e.state?.agent || e.state?.loading || e.state?.unread || e.state?.badge) || e.kind === "run";
+
+/** How many chats, tasks or sessions a list shows before the rest fold away (docs/dev/SIMPLE_FIRST.md: near ten rows). */
+export const SECTION_FRESH_MAX = 5;
+
+/**
+ * The rows of a list of chats, tasks or sessions that fold into "Earlier": held rows never fold and take the first of the
+ * `max` slots, a row without a time never folds, and every other row folds when it is older than `foldCutoff` or when the
+ * slots are taken by held or newer rows (ties keep list order). `newest` is undefined for a row with no time.
+ */
+function foldsAway<T>(rows: readonly T[], held: (r: T) => boolean, newest: (r: T) => number | undefined, now: number, max = SECTION_FRESH_MAX): Set<T> {
+  const cutoff = foldCutoff(now);
+  const away = new Set<T>();
+  const recent: { r: T; t: number }[] = [];
+  let slots = max;
+  for (const r of rows) {
+    if (held(r)) { slots--; continue; }
+    const t = newest(r);
+    if (t === undefined) continue;
+    if (t < cutoff) away.add(r);
+    else recent.push({ r, t });
+  }
+  recent.sort((a, b) => b.t - a.t);
+  for (const { r } of recent.slice(Math.max(0, slots))) away.add(r);
+  return away;
+}
+
+const holdsOpenNode = (n: Node): boolean => holdsOpen(n.entry) || n.children.some(holdsOpenNode);
+/** The newest time in a subtree; undefined when any node of it has none (as strict as `allBeforeCutoff`). */
+const newestNode = (n: Node): number | undefined => {
+  let newest = timeOf(n.entry);
+  for (const child of n.children) {
+    const t = newestNode(child);
+    if (newest === undefined || t === undefined) return undefined;
+    newest = Math.max(newest, t);
+  }
+  return newest;
+};
+const oldestNode = (n: Node): number => n.children.reduce((min, child) => Math.min(min, oldestNode(child)), timeOf(n.entry) ?? Infinity);
+
+function splitBy<T>(rows: readonly T[], away: Set<T>, oldest: (r: T) => number, now: number): { fresh: T[]; earlier: T[]; label: string } {
+  const fresh: T[] = [], earlier: T[] = [];
+  let earliest = Infinity;
+  for (const r of rows) {
+    if (!away.has(r)) { fresh.push(r); continue; }
+    earlier.push(r);
+    earliest = Math.min(earliest, oldest(r));
+  }
+  return { fresh, earlier, label: foldLabel(earliest, now) };
+}
+
+/** `foldsAway` over top-level nodes: a row is held, or has no time, through anything in its subtree. */
+export const splitEarlierNodes = (nodes: readonly Node[], now: number, max = SECTION_FRESH_MAX) =>
+  splitBy(nodes, foldsAway(nodes, holdsOpenNode, newestNode, now, max), oldestNode, now);
+
+/**
+ * `foldsAway` over a flat list, where a run is a row of its own beside its chat (Day's and Stacks' piles, the Tabs lens): as
+ * when `tree` nests it, a held run keeps the chat it names in sight and shares that chat's slot (as `floatWaitingEntries` floats
+ * a waiting run's chat with it), so the chat the agent works or waits in never folds away from its run.
+ */
+export function foldsAwayFlat<T>(rows: readonly T[], entryOf: (r: T) => SbEntry, now: number, max = SECTION_FRESH_MAX): Set<T> {
+  const idOf = (e: SbEntry, id = e.id) => `${e.appId}\u001f${id}`;
+  const listed = new Set(rows.map((r) => idOf(entryOf(r))));
+  const parents = new Set<string>();
+  const own: T[] = [];
+  for (const r of rows) {
+    const e = entryOf(r);
+    if (e.parentId && holdsOpen(e) && listed.has(idOf(e, e.parentId))) parents.add(idOf(e, e.parentId));
+    else own.push(r);
+  }
+  const held = (r: T) => { const e = entryOf(r); return holdsOpen(e) || parents.has(idOf(e)); };
+  return foldsAway(own, held, (r) => timeOf(entryOf(r)), now, max);
+}
+
+/** `foldsAwayFlat` over a pile's entries (Day's and Stacks' piles). */
+export const splitEarlierEntries = (entries: readonly SbEntry[], now: number, max = SECTION_FRESH_MAX) =>
+  splitBy(entries, foldsAwayFlat(entries, (e) => e, now, max), (e) => timeOf(e) ?? Infinity, now);
+
 // ---------------------------------------------------------------- Arc-style
 
 export interface Folder { id: string; title: string; color?: string; nodes: Node[]; count: number }
 export type TabRow = { type: "tab"; node: Node } | { type: "folder"; folder: Folder };
-export interface Section { id: string; title: string; nodes: Node[]; count: number }
+/** `earlier`: chats, tasks and sessions past the fold (`splitEarlierNodes`), counted in `count`; never an app's items. */
+export interface Section { id: string; title: string; nodes: Node[]; count: number; earlier: Node[]; earlierLabel: string }
 export interface ArcModel {
   /** Pinned entries: the favourites grid. */
   pins: SbEntry[];
@@ -387,27 +476,22 @@ export function buildArc(entries: readonly SbEntry[], now: number, appName: (app
   const earlier: Node[] = [];
   const fresh: Node[] = [];
   let earliest = Infinity;
-  const minTime = (n: Node) => {
-    const t = timeOf(n.entry) ?? now;
-    if (t < earliest) earliest = t;
-    for (const child of n.children) minTime(child);
-  };
   for (const n of roots) {
     if (!n.entry.group && !anyActiveNode(n) && allBeforeCutoff(n, cutoff)) {
       earlier.push(n);
-      minTime(n);
+      earliest = Math.min(earliest, oldestNode(n));
     } else {
       fresh.push(n);
     }
   }
-  const earlierLabel = earlier.length && earliest < startOfDay(now) ? "Earlier" : "Earlier today";
 
   const sections: Section[] = [];
-  const push = (id: string, title: string, nodes: Node[]) => {
-    if (!nodes.length) return;
+  const push = (id: string, title: string, all: Node[], folds = true) => {
+    if (!all.length) return;
     let count = 0;
-    for (const node of nodes) count += countNodes(node);
-    sections.push({ id, title, nodes, count });
+    for (const node of all) count += countNodes(node);
+    const split = folds ? splitEarlierNodes(all, now) : { fresh: all, earlier: [], label: "" };
+    sections.push({ id, title, nodes: split.fresh, count, earlier: split.earlier, earlierLabel: split.label });
   };
   if (tasks.length) push("task", SECTION_TITLE_BY_KIND.task, tree(tasks));
   if (sessions.length) push("session", SECTION_TITLE_BY_KIND.session, tree(sessions));
@@ -416,8 +500,8 @@ export function buildArc(entries: readonly SbEntry[], now: number, appName: (app
     const combined = chatKids.length ? [...chatsAndRuns, ...chatKids] : chatsAndRuns;
     push("chat", SECTION_TITLE_BY_KIND.chat, tree(combined, combined));
   }
-  for (const [appId, appItems] of itemsByApp) push(`item:${appId}`, appName(appId), tree(appItems));
-  return { pins, tabs: folderRows(fresh), earlier, earlierLabel, sections };
+  for (const [appId, appItems] of itemsByApp) push(`item:${appId}`, appName(appId), tree(appItems), false);
+  return { pins, tabs: folderRows(fresh), earlier, earlierLabel: foldLabel(earliest, now), sections };
 }
 
 // ---------------------------------------------------------------- Day
@@ -908,5 +992,5 @@ export function weighLens<R extends { entry: SbEntry }>(
   const rows = base.map((r) => (r.entry.pinned ? r : moving[next++]));
   if (!rest.length) return { rows, earlier: null, sunk };
   const earliest = Math.min(...rest.map((r) => timeOf(r.entry) ?? now));
-  return { rows, earlier: { label: earliest < startOfDay(now) ? "Earlier" : "Earlier today", rows: rest }, sunk };
+  return { rows, earlier: { label: foldLabel(earliest, now), rows: rest }, sunk };
 }

@@ -160,6 +160,25 @@ describe("aggregate digest", () => {
     });
     expect(gap.streakDays).toBe(1);
   });
+  it("counts the day the clocks went forward when the summary is read just after midnight", async () => {
+    const prior = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      const r = await withTime(async () => {
+        const f = fake();
+        vi.setSystemTime(new Date("2026-03-08T19:00:00Z")); // Sunday afternoon, a 23-hour day
+        await finishBlock(f, 25);
+        vi.setSystemTime(new Date("2026-03-09T04:30:00Z")); // Monday 00:30
+        return f.call("focus.session.digest.v1", { days: 3 });
+      });
+      expect(r.days.map((d: { date: string }) => d.date)).toEqual(["2026-03-07", "2026-03-08", "2026-03-09"]);
+      expect(r.totals.completed).toBe(1);
+      expect(r.streakDays).toBe(1);
+    } finally {
+      if (prior === undefined) delete process.env.TZ;
+      else process.env.TZ = prior;
+    }
+  });
   it("ignores records older than the requested window", async () => {
     const r = await withTime(async () => {
       const f = fake();

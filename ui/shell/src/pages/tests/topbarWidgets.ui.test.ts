@@ -53,7 +53,7 @@ beforeEach(() => {
   topbarWidgets.value = []; sidebarWidgets.value = []; widgetStates.value = {};
   protection.value = null; presenting.value = false; widgetsWhenLocked.value = "redact"; orgAudience.value = {};
   save = vi.fn(async () => ({}));
-  vi.spyOn(api, "widgets").mockResolvedValue([info(SYS, SYS.manifest.widgets![0] as never), info(SYS, SYS.manifest.widgets![1] as never)]);
+  vi.spyOn(api, "widgets").mockResolvedValue([info(SYS, must(SYS.manifest.widgets)[0] as never), info(SYS, must(SYS.manifest.widgets)[1] as never)]);
   vi.spyOn(api, "catalog").mockResolvedValue([]);
   vi.spyOn(api, "saveCoreSettings").mockImplementation(save as never);
   vi.spyOn(api, "widgetWatch").mockResolvedValue({ watching: 1 });
@@ -89,7 +89,7 @@ describe("Add to top bar in the Widget Gallery", () => {
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
     expect(button(card("dev.test.sysmon/groups"), "Add to top bar")).toBeUndefined();
-    const b = button(card("dev.test.sysmon/summary"), "Add to top bar")!;
+    const b = must(button(card("dev.test.sysmon/summary"), "Add to top bar"));
     expect(b.disabled).toBe(false);
     await act(async () => { b.click(); });
     await settle();
@@ -97,7 +97,7 @@ describe("Add to top bar in the Widget Gallery", () => {
     expect(save).toHaveBeenCalledWith({ "topbar.widgets": { items: [expect.objectContaining({ app: "dev.test.sysmon", widget: "summary" })] } });
     // Once added, the button is gone and "Remove from top bar" takes its place.
     expect(button(card("dev.test.sysmon/summary"), "Add to top bar")?.disabled ?? true).toBe(true);
-    await act(async () => { button(card("dev.test.sysmon/summary"), "Remove from top bar")!.click(); });
+    await act(async () => { must(button(card("dev.test.sysmon/summary"), "Remove from top bar")).click(); });
     expect(topbarWidgets.value).toHaveLength(0);
   });
 
@@ -114,8 +114,8 @@ describe("the top bar widget chips", () => {
   it("draws the glance only: an icon and the short text, never the chart or the subtitle", async () => {
     await mountBar();
     expect(chips()).toHaveLength(1);
-    expect(chips()[0]!.getAttribute("aria-label")).toBe("System use: CPU 12%");
-    expect(chips()[0]!.textContent).toBe("CPU 12%");
+    expect(must(chips()[0]).getAttribute("aria-label")).toBe("System use: CPU 12%");
+    expect(must(chips()[0]).textContent).toBe("CPU 12%");
     expect(root.textContent).not.toContain("640 MB");
     expect(root.querySelectorAll("iframe, svg path[stroke]")).toHaveLength(0);
   });
@@ -123,7 +123,7 @@ describe("the top bar widget chips", () => {
   it("stays a glance while presenting and under an organisation ceiling of hidden", async () => {
     await mountBar();
     await act(async () => { presenting.value = true; });
-    expect(chips()[0]!.textContent).toBe("CPU 12%");
+    expect(must(chips()[0]).textContent).toBe("CPU 12%");
     await act(async () => { orgAudience.value = { presenting: "hidden" }; });
     expect(chips()).toHaveLength(0);
   });
@@ -138,8 +138,8 @@ describe("the top bar widget chips", () => {
 
   it("shows the widget's icon alone when it sent no glance (never a guess), and nothing for an app that is off", async () => {
     await mountBar([{ id: "t1", app: SYS.id, widget: "summary" }], st({ data: { kind: "chart", title: "System use", subtitle: "private-looking text" } as never }));
-    expect(chips()[0]!.textContent).toBe("");
-    expect(chips()[0]!.getAttribute("aria-label")).toBe("System use");
+    expect(must(chips()[0]).textContent).toBe("");
+    expect(must(chips()[0]).getAttribute("aria-label")).toBe("System use");
     await act(async () => { widgetStates.value = { [instanceKey(SYS.id, "summary")]: st({ status: "off", data: null }) }; });
     expect(chips()).toHaveLength(0);
   });
@@ -174,11 +174,11 @@ describe("the top bar widget chips", () => {
     await settle();
     expect(chips().map((c) => c.tabIndex)).toEqual([0, -1]);
     expect(root.textContent).not.toContain("Secret plan");
-    chips()[0]!.focus();
-    await act(async () => { chips()[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+    must(chips()[0]).focus();
+    await act(async () => { must(chips()[0]).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
     expect(document.activeElement).toBe(chips()[1]);
-    await act(async () => { chips()[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true })); });
-    const remove = Array.from(document.querySelectorAll<HTMLElement>("[role=menuitem]")).find((m) => m.textContent?.includes("Remove from top bar"))!;
+    await act(async () => { must(chips()[1]).dispatchEvent(new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true })); });
+    const remove = must(Array.from(document.querySelectorAll<HTMLElement>("[role=menuitem]")).find((m) => m.textContent?.includes("Remove from top bar")));
     expect(remove).toBeTruthy();
     await act(async () => { remove.click(); });
     expect(topbarWidgets.value.map((w) => w.id)).toEqual(["t1"]);

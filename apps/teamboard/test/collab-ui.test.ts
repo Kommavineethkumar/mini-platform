@@ -9,6 +9,7 @@ import { coverageHostFixture } from "./coverage-host-fixture";
 import { act } from "preact/test-utils";
 import type { Milestone, ReviewWorkflow, Task } from "../src/core";
 import { shortDay } from "../src/plan";
+import { resetSidebarState } from "../src/sidebar";
 const must = <T>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
@@ -3295,6 +3296,9 @@ it.each([
 ])("labels the previous results while Team Board settles a replacement search for $next", async ({ next, shown, count }) => {
   tasks.push(mk("teammate-release", "Release acceptance", "todo", 9));
   tasks.push(...Array.from({ length: 95 }, (_, i) => mk(`fill-${i}`, `Fixture task ${i}`, "todo", i + 10)));
+  // Opening the board publishes My tasks to the shell sidebar with one throttled background read. Its throttle is
+  // module state, so an earlier test can push that read into the search below: start it fresh and let it finish first.
+  resetSidebarState();
   await mount();
   const search = must(host.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]'));
   search.focus();
@@ -3302,6 +3306,8 @@ it.each([
   const tally = () => host.querySelector(".tb-count")?.textContent;
   await vi.waitFor(() => expect(tally()).toBe("1 of 100 tasks"));
   expect(titles()).toEqual(["Fix login redirect"]);
+  await vi.waitFor(() => expect(sdk.mini.portal.request.mock.calls.map(([, method, path]) => `${method} ${path}`))
+    .toContain("GET orgs/org_1/tasks?assignee=me"));
   const previousReads = sdk.mini.portal.request.mock.calls.length;
 
   await type(search, next);

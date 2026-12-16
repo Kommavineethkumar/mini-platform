@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildArc, buildDay, buildStacks, dateLabel, domainOf, flatten, foldCutoff, hourLabel, isLayout, nowLabel, pileSubtitle, prettySite, snoozeChoices, snoozeLabel, tidyPrompt, tree,
+  SECTION_FRESH_MAX, buildArc, buildDay, buildStacks, dateLabel, domainOf, flatten, foldCutoff, holdsOpen, hourLabel, isLayout, nowLabel, pileSubtitle, prettySite,
+  snoozeChoices, snoozeLabel, splitEarlierEntries, splitEarlierNodes, tidyPrompt, tree,
   type SbEntry,
 } from "./sidebarModel";
 
@@ -185,6 +186,105 @@ describe("Arc-style", () => {
     expect(chats.nodes.map((x) => x.entry.title)).toEqual(["Summarise PRs", "Find flights"]);
     expect(chats.nodes[1]!.children.map((c) => c.entry.title)).toEqual(["Searching fares", "Flights to SFO"]);
     expect(buildArc([tab("x", { lastActiveAt: t(15) })], NOW).sections).toEqual([]);
+  });
+});
+
+describe("Earlier fold for chats, tasks and sessions", () => {
+  const chat = (id: string, o: Partial<SbEntry> = {}): SbEntry => ({ appId: "dev.mini.agent", id, kind: "chat", title: id, ...o });
+  const ids = (list: readonly SbEntry[]) => list.map((e) => e.id);
+  it("folds rows untouched since this part of the day began", () => {
+    const s = splitEarlierEntries([chat("new", { lastActiveAt: t(15) }), chat("old", { lastActiveAt: t(9) })], NOW);
+    expect(ids(s.fresh)).toEqual(["new"]);
+    expect(ids(s.earlier)).toEqual(["old"]);
+    expect(s.label).toBe("Earlier today");
+  });
+  it.each<[string, Partial<SbEntry>]>([
+    ["selected", { selected: true }],
+    ["active", { state: { active: true } }],
+    ["the agent's", { state: { agent: true } }],
+    ["loading", { state: { loading: true } }],
+    ["unread", { state: { unread: true } }],
+    ["badged", { state: { badge: 2 } }],
+    ["a run", { kind: "run" }],
+  ])("never folds a row that is %s, however old", (_, o) => {
+    const held = chat("held", { lastActiveAt: t(9, 0, 20), ...o });
+    expect(holdsOpen(held)).toBe(true);
+    expect(ids(splitEarlierEntries([held], NOW).fresh)).toEqual(["held"]);
+  });
+  it("does not hold a row for a zero badge", () => {
+    expect(holdsOpen(chat("c", { state: { badge: 0 } }))).toBe(false);
+  });
+  it("never folds a row with no time, nor a tree with an untimed node", () => {
+    expect(ids(splitEarlierEntries([chat("untimed")], NOW).earlier)).toEqual([]);
+    const roots = tree([chat("c", { lastActiveAt: t(8) }), chat("k", { parentId: "c" })]);
+    expect(splitEarlierNodes(roots, NOW).earlier).toEqual([]);
+  });
+  it(`keeps the ${SECTION_FRESH_MAX} newest recent rows and folds the rest, keeping the list order on both sides`, () => {
+    const list = [13, 15, 12, 14, 13.5, 12.5, 15.5].map((h, i) => chat(`c${i}`, { lastActiveAt: t(Math.floor(h), (h % 1) * 60) }));
+    const s = splitEarlierEntries(list, NOW);
+    expect(ids(s.fresh)).toEqual(["c0", "c1", "c3", "c4", "c6"]);
+    expect(ids(s.earlier)).toEqual(["c2", "c5"]);
+    expect(s.label).toBe("Earlier today");
+  });
+  it("gives the slots to held rows first, then the newest; ties keep list order", () => {
+    const held = [1, 2, 3, 4].map((i) => chat(`h${i}`, { lastActiveAt: t(8), state: { unread: true } }));
+    const s = splitEarlierEntries([...held, chat("a", { lastActiveAt: t(14) }), chat("b", { lastActiveAt: t(15) }), chat("c", { lastActiveAt: t(15) })], NOW);
+    expect(ids(s.fresh)).toEqual(["h1", "h2", "h3", "h4", "b"]);
+    expect(ids(s.earlier)).toEqual(["a", "c"]);
+    expect(ids(splitEarlierEntries(held, NOW, 2).fresh)).toEqual(["h1", "h2", "h3", "h4"]);
+  });
+  it("folds every recent row once held rows take more than the slots", () => {
+    const held = [1, 2, 3, 4, 5, 6].map((i) => chat(`h${i}`, { lastActiveAt: t(8), state: { unread: true } }));
+    const s = splitEarlierEntries([...held, chat("a", { lastActiveAt: t(14) }), chat("b", { lastActiveAt: t(13) })], NOW);
+    expect(ids(s.earlier)).toEqual(["a", "b"]);
+  });
+  it("keeps the chat a held run names in a flat list in sight, and gives the two one slot", () => {
+    const run = (id: string, parentId: string, state: SbEntry["state"]): SbEntry => ({ ...chat(id, { parentId, state }), kind: "run" });
+    const recent = [1, 2, 3, 4].map((i) => chat(`c${i}`, { lastActiveAt: t(15, i) }));
+    const s = splitEarlierEntries([run("r", "c0", { agent: true, loading: true }), ...recent, chat("c0", { lastActiveAt: t(15) })], NOW);
+    expect(ids(s.fresh)).toEqual(["r", "c1", "c2", "c3", "c4", "c0"]);
+    expect(s.earlier).toEqual([]);
+    const waiting = splitEarlierEntries([run("w", "old", { agent: true }), chat("old", { lastActiveAt: t(9, 0, 20) })], NOW);
+    expect(ids(waiting.fresh)).toEqual(["w", "old"]);
+    const elsewhere = splitEarlierEntries([run("x", "c0", { agent: true }), { ...chat("c0", { lastActiveAt: t(9) }), appId: "dev.mini.other" }], NOW);
+    expect(ids(elsewhere.earlier)).toEqual(["c0"]);
+  });
+  it("labels the fold Earlier when its oldest row is from before today", () => {
+    expect(splitEarlierEntries([chat("y", { lastActiveAt: t(9, 0, 23) }), chat("o", { lastActiveAt: t(9) })], NOW).label).toBe("Earlier");
+    const roots = tree([chat("c", { lastActiveAt: t(10) }), chat("k", { parentId: "c", lastActiveAt: t(9, 0, 23) })]);
+    expect(splitEarlierNodes(roots, NOW).label).toBe("Earlier");
+  });
+  it("keeps a chat whose nested run or tab is live or fresh", () => {
+    const roots = tree([
+      chat("run-parent", { lastActiveAt: t(8) }), { ...chat("r", { parentId: "run-parent" }), kind: "run", lastActiveAt: t(8) },
+      chat("tab-parent", { lastActiveAt: t(8) }), tab("fresh", { appId: "dev.mini.agent", parentId: "tab-parent", lastActiveAt: t(15) }),
+      chat("old", { lastActiveAt: t(8) }), tab("stale", { appId: "dev.mini.agent", parentId: "old", lastActiveAt: t(9) }),
+    ]);
+    const s = splitEarlierNodes(roots, NOW);
+    expect(s.fresh.map((x) => x.entry.id)).toEqual(["run-parent", "tab-parent"]);
+    expect(s.earlier.map((x) => x.entry.id)).toEqual(["old"]);
+  });
+  it("splits Tasks, Sessions and Chats and runs into rows and an Earlier fold, counting both", () => {
+    const old = (kind: "task" | "session" | "chat", id: string): SbEntry => ({ appId: "dev.mini.agent", id, kind, title: id, lastActiveAt: t(9) });
+    const m = buildArc([
+      old("task", "k1"), old("session", "s1"), old("chat", "c1"), chat("c2", { lastActiveAt: t(15) }),
+      { appId: "dev.mini.notes", id: "n1", kind: "item", title: "Old note", lastActiveAt: t(9) },
+      tab("Old tab", { lastActiveAt: t(9) }), tab("New tab", { lastActiveAt: t(15) }),
+    ], NOW);
+    expect(m.sections.map((s) => [s.id, s.nodes.map((x) => x.entry.id), s.earlier.map((x) => x.entry.id), s.count])).toEqual([
+      ["task", [], ["k1"], 1],
+      ["session", [], ["s1"], 1],
+      ["chat", ["c2"], ["c1"], 2],
+      ["item:dev.mini.notes", ["n1"], [], 1],
+    ]);
+    expect(m.sections.find((s) => s.id === "chat")?.earlierLabel).toBe("Earlier today");
+    expect(m.earlier.map((x) => x.entry.title)).toEqual(["Old tab"]);
+    expect(m.tabs.map((r) => r.type === "tab" && r.node.entry.title)).toEqual(["New tab"]);
+  });
+  it("leaves tabs to their own fold however many there are", () => {
+    const many = Array.from({ length: 8 }, (_, i) => tab(`T${i}`, { lastActiveAt: t(13, i) }));
+    expect(buildArc(many, NOW).tabs).toHaveLength(8);
+    expect(buildArc(many, NOW).earlier).toEqual([]);
   });
 });
 

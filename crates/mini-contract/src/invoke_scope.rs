@@ -95,11 +95,13 @@ pub fn allows_call(constraints: &Map<String, Value>, action: &str, reads_only: b
     }
 }
 
-/// Whether pattern `wide` covers everything pattern `narrow` matches.
+/// Whether pattern `wide` covers everything pattern `narrow` reaches.
 fn covers(wide: &str, narrow: &str) -> bool {
     match (wide.strip_prefix('*'), narrow.strip_prefix('*')) {
         (Some(w), Some(n)) => n.ends_with(w),
-        (Some(_), None) => matches(wide, narrow),
+        // A `*.` pattern reaches only actions that change nothing ([`allows_call`]); an exact id also reaches one that
+        // changes something, so it is wider and needs a review.
+        (Some(_), None) => false,
         (None, Some(_)) => false,
         (None, None) => wide == narrow,
     }
@@ -197,7 +199,8 @@ mod tests {
         assert!(within(None, l(json!(["*.kept.list.v1"])).as_ref()), "narrowing needs no review");
         assert!(!within(l(json!(["*.kept.list.v1"])).as_ref(), None), "dropping the list widens");
         assert!(within(l(json!(["*.kept.list.v1", "*.kept.about.v1"])).as_ref(), l(json!(["*.kept.list.v1"])).as_ref()));
-        assert!(within(l(json!(["*.kept.list.v1"])).as_ref(), l(json!(["agent.kept.list.v1"])).as_ref()));
+        assert!(!within(l(json!(["*.kept.list.v1"])).as_ref(), l(json!(["agent.kept.list.v1"])).as_ref()), "an exact id reaches actions that change something; a tail does not");
+        assert!(within(l(json!(["agent.kept.list.v1"])).as_ref(), l(json!(["agent.kept.list.v1"])).as_ref()));
         assert!(within(l(json!(["*.list.v1"])).as_ref(), l(json!(["*.kept.list.v1"])).as_ref()));
         assert!(!within(l(json!(["*.kept.list.v1"])).as_ref(), l(json!(["*.kept.about.v1"])).as_ref()));
         assert!(!within(l(json!(["agent.kept.list.v1"])).as_ref(), l(json!(["*.kept.list.v1"])).as_ref()));
