@@ -448,6 +448,8 @@ export function beginPaneDrag(e: PointerEvent, src: { appId: string; viewId?: st
     window.removeEventListener("keydown", key, true);
     window.removeEventListener("blur", blur);
     const d = externalPaneDrag.value, k = externalPaneHover.value, pairWith = pairTarget.value;
+    // The workspace may have moved under a stationary pointer. Hit-test before clearing the drop zones.
+    const drop = release && d && k && slotUnder(release.clientX, release.clientY) === k;
     clearPaneDrag();
     pairTarget.value = null;
     if (!moved) return;
@@ -455,7 +457,7 @@ export function beginPaneDrag(e: PointerEvent, src: { appId: string; viewId?: st
     const eat = (ev: Event) => { ev.stopPropagation(); ev.preventDefault(); };
     window.addEventListener("click", eat, { capture: true, once: true });
     setTimeout(() => window.removeEventListener("click", eat, true), 0);
-    if (release && d && k) placeExternal(d, k);
+    if (drop) placeExternal(d, k);
     // The last hover may no longer be under the pointer at the actual drop.
     else if (release && pairWith && labPair.value && release.clientX <= sidebarRight() - 12
       && appButtonUnder(release.clientX, release.clientY) === pairWith) pairApps(src.appId, pairWith);
