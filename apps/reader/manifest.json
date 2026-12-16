@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -27,6 +27,15 @@
     }
   ],
   "actions": [
+    {
+      "id": "reader.library.search.v1",
+      "title": "Search recent PDFs",
+      "description": "Finds the PDFs opened in the Reader whose title or path has every word of the query, newest first, with the page where the person stopped. Never document text. For Mini's search and the person; another app or an agent run gets no results.",
+      "input": { "type": "object", "properties": { "query": { "type": "string", "maxLength": 200 }, "limit": { "type": "integer", "minimum": 1, "maximum": 20 } }, "required": ["query"] },
+      "output": { "type": "object", "properties": { "results": { "type": "array", "items": { "type": "object", "properties": { "path": { "type": "string" }, "title": { "type": "string" }, "where": { "type": "string" } }, "required": ["path", "title", "where"] } } }, "required": ["results"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
     {
       "id": "reader.library.list.v1",
       "title": "List recent PDFs",
@@ -560,6 +569,13 @@
     }
   ],
   "provides": [{ "id": "kept.items", "version": "1.0.0", "features": ["list", "about"] }],
+  "search": {
+    "action": "reader.library.search.v1",
+    "label": "Recent PDFs",
+    "limit": "limit",
+    "fields": { "id": "path", "title": "title", "snippet": "where" },
+    "open": { "view": "main", "param": "path" }
+  },
   "capabilities": [
     {
       "id": "host.fs",

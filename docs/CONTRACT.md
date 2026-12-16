@@ -61,6 +61,7 @@ README.md            optional
   "minHost": "0.1.0",                    // optional, with "maxHost": the Mini versions it works with (inclusive); refused outside them
   "dataVersion": 2,                      // optional, default 0: shape of the storage.kv data; raising it above the version the app's data is recorded in (one record per app id, shared by every scope) runs the worker's migrateData({from, to}) once per workspace before the new version opens; an install whose dataVersion is below it does not open (developer/manifest.md)
   "skills": "skills/",                   // optional folder of SKILL.md skills for the Agent, see § 3.9
+  "search": { "action": "notes.search.v1" },   // optional search provider for Mini's search, see § 3.17
   "provides": [ { "id": "voice.session", "version": "1.0.0", "features": ["level-signal"] } ],   // optional, see "Links" below
   "consumes": [ { "id": "voice.session", "range": "^1.0.0", "optional": true } ],               // optional
   "retention": [ { "prefix": "conv:", "class": "transcripts", "days": 14 } ],                    // optional, see "Retention" below
@@ -1081,6 +1082,32 @@ Reads one window of a declared program as text and presses a control or sets a f
 **Reading and acting are different.** For an agent actor, a rule or a yes for the task can cover `windows` and `snapshot`. `press` and `setValue` are asked every time, offer only "Allow once", and the card names the control as it is at that moment. A snapshot is kept for two minutes (the host holds the 16 newest) and is used up by one `press` or `setValue`. An agent in read-only mode is refused with `denied_by_rule`.
 
 **Errors.** `forbidden` with `detail.reason` `lab_off`, `permission_denied`, `app_not_declared`, `app_blocked` or `secure_field`; `conflict` with `screen_locked`, `snapshot_stale`, `snapshot_expiring` or `element_not_enabled`; `rate_limited` above 60 calls per 10 seconds per app. `snapshot_expiring` (with `detail.expiresInMs`) answers a `press` or `setValue` whose snapshot has under 16 seconds left: the person would not have time to read the request, so none is made. Take a new snapshot and ask again.
+
+### 3.17 Search providers (`search`, decided 2026-12-16; implemented in `mini-contract/src/search.rs`, `sdk/types` `SearchProvider` and the shell's `state/crossSearch.ts`)
+
+An app can be searched from Mini's search (the command palette) by declaring one **search provider** in its manifest. The block is optional and additive: a package without it is unchanged, a host that does not know it ignores it, and it grants nothing.
+
+```jsonc
+"search": {
+  "action": "pages.search.v1",          // required: one of the app's own actions, sideEffect "none", handler "worker"
+  "label": "Notebook pages",            // what the results are called, plural, 1 to 40 characters; absent: the app's name
+  "query": "query",                     // the input property that takes the typed text; absent: "query"
+  "limit": "limit",                     // the input property that takes the most rows wanted; absent: no limit is sent
+  "results": "results",                 // the output property that holds the rows (an array of objects); absent: "results"
+  "fields": { "id": "id", "title": "title", "snippet": "excerpt" },   // the result shape; absent: id "id", title "title", no second line
+  "open": { "view": "main", "param": "page" }                         // how a row opens; absent: the app's main view, no params
+}
+```
+
+**Install checks** (`Manifest::validate`, `search::validate`). `action` is one of the app's own actions with `sideEffect: "none"` and `handler: "worker"` (a UI-handled action would mount the app's view, hidden, for every search a person types). `label` is 1 to 40 characters without control characters. `query`, `limit`, `results`, `fields.id`, `fields.title`, `fields.snippet` and `open.param` are plain property names: a letter, then letters, digits or `_`, at most 40, so nothing is read through a path. `limit` and `query` name different properties. When the action's `input.properties` lists properties, the `query` property (and `limit`, when given) must be among them. `open.view` is one of the app's views. The JSON Schema (`sdk/types/manifest.schema.json`) carries the same shape.
+
+**What the shell does.** As the person types (two characters or more, after a short pause) the shell invokes the action through the dispatcher as the person, with `{ <query>: text }` and, when `limit` is named, `<limit>: 8`, in the context of the workspace in front. So rules apply as for any press, and the worker sees `ctx.actor.kind === "user"` with no task. It reads `output[<results>]`; anything that is not an array of objects is no rows. Of the first 50 rows it keeps at most 5 that have a non-empty string title (clipped to 80 characters); the id is the row's string or finite number at `fields.id` (a row without one is named by its title); the second line is the label, then the snippet (clipped). Text is shown as text, never as markup. Selecting a row opens the app's view (`open.view`, else its main view) with `params: { <open.param>: <id as a string> }`, through `openView` as in § 5; the app reads it from `mini.view.params` or the `view.params` command.
+
+**Bounds.** Every provider has 2.5 s to answer (`SEARCH_SOURCE_TIMEOUT_MS`); one that is slower, fails or is refused is left out and named in one small line ("Couldn't search Moldable just now, so its results are missing."), and never holds the others: rows are shown as each provider answers. At most 12 declared providers are asked per search, in app order. A provider whose app is switched off, or whose action is not in the catalog for this context, is not asked. An answer for a workspace the person has since left is dropped.
+
+**Built-in sources.** The shell keeps its table of the sources that existed before this block (Browser tabs, bookmarks and history, the files open in the Editor, Agent chats and bots, Notes, Files, board tasks, Recipes), keyed by action id, so those apps are searched whether or not they declare `search`. A declared provider that names one of those action ids is not asked a second time.
+
+**Write the action for it.** It runs on every pause in typing, so keep it cheap and bounded: cap the query length and the rows, read only what the app already keeps, and answer nothing for an empty query. Return only what the person may see in a list on their own screen; an action that must not answer agents or other apps checks `ctx.actor` itself (the Reader's `reader.library.search.v1` answers the person and the Reader only). Bundled examples: Reader (recent PDFs, opens `{ path }`) and Moldable (notebook pages, opens `{ page }`).
 
 ## 4. Actors, invocation and requests
 

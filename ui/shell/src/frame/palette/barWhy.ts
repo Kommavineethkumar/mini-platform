@@ -39,7 +39,7 @@ const quote = (w: string) => `"${[...w].length > WORD_MAX ? `${[...w].slice(0, W
 /** Rows that come from searching another app's things (tabs, notes, chats …), worded as where Mini looked. */
 const FOUND_IN: Partial<Record<PaletteKind, string>> = {
   tab: "your open tabs", bookmark: "your bookmarks", history: "your history", recent: "the files open in the Editor",
-  chat: "your agent chats", note: "your notes", file: "your files", task: "your board tasks", recipe: "your recipes", bot: "your bots",
+  chat: "your agent chats", note: "your notes", file: "your files", task: "your board tasks", recipe: "your recipes", bot: "your bots", found: "your apps",
 };
 
 /** Why one typed word matches the row: where it matched (its name, a keyword, the line under it) and how well. */

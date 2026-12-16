@@ -21,7 +21,7 @@ export type Actions = {
   "moldable.page.read.v1": { input: { title: string }; output: { title: string; markdown: string } };
   "moldable.page.write.v1": { input: { title: string; markdown: string }; output: { id: string; created: boolean } };
   "moldable.examples.run.v1": { input: { page?: string }; output: { pass: number; fail: number; results: { name: string; status: string; ms?: number; error?: string }[] } };
-  "moldable.search.v1": { input: { query: string }; output: { results: { page: string; excerpt: string }[] } };
+  "moldable.search.v1": { input: { query: string }; output: { results: { id: string; page: string; excerpt: string }[] } };
   "moldable.widget.recent.v1": { input: Record<string, never> | undefined; output: MoldableWidget };
   "moldable.notebook.run.v1": { input: { text: string; noteId: string; runKey?: string }; output: NotebookRunView };
   "moldable.notebook.stop.v1": { input: { runKey: string }; output: { stopping: boolean } };
@@ -166,6 +166,7 @@ export default defineWorker<Actions>({
   "moldable.examples.run.v1": runExamples,
   async "moldable.search.v1"({ query }, ctx) {
     const hits = searchPages(await listPages(kvOver(ctx.cap)), String(query ?? "")).slice(0, 20);
-    return { results: hits.map((h) => ({ page: h.page.title, excerpt: h.excerpt })) };
+    // `id` is what the view opens as `{ page }`; Mini's search reads it (the manifest's `search` provider).
+    return { results: hits.map((h) => ({ id: h.page.id, page: h.page.title, excerpt: h.excerpt })) };
   },
 });

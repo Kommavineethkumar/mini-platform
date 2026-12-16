@@ -1,13 +1,14 @@
 // Command palette ranking. Pure.
 /**
- * `calc` and `quicklink` lead the list; `tab` … `bot` come from other apps (P3, P5, P6) and are never ranked here;
+ * `calc` and `quicklink` lead the list; `tab` … `bot` come from other apps (P3, P5, P6) and are never ranked here, and so
+ * does `found` (a row from a search provider an app declares in its manifest, CONTRACT § 3.17);
  * `verb` rows do something with the typed text (save it as a note, add a task), `agent` asks the agent and `web` searches
  * the web for it (the bar's no-results rows, labs.bar).
  */
 export type PaletteKind =
   | "calc" | "quicklink" | "action" | "app" | "view" | "setting"
   | "clipboard" | "tiling" | "sysapp" | "system"
-  | "tab" | "bookmark" | "history" | "recent" | "chat" | "note" | "file" | "task" | "recipe" | "bot" | "verb" | "agent" | "web";
+  | "tab" | "bookmark" | "history" | "recent" | "chat" | "note" | "file" | "task" | "recipe" | "bot" | "found" | "verb" | "agent" | "web";
 export type Scope = "all" | "actions" | "apps" | "views" | "settings";
 
 export interface PaletteItem {
@@ -32,18 +33,18 @@ export const SCOPE_KINDS: Record<Scope, PaletteKind[] | null> = {
 export const KIND_ORDER: PaletteKind[] = [
   "calc", "quicklink", "action", "app", "view", "setting",
   "clipboard", "tiling", "sysapp", "system",
-  "tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", "verb", "agent", "web",
+  "tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", "found", "verb", "agent", "web",
 ];
 export const KIND_TITLE: Record<PaletteKind, string> = {
   calc: "Calculator", quicklink: "Quicklinks", action: "Actions", app: "Apps", view: "Views", setting: "Settings",
   clipboard: "Clipboard history", tiling: "Window management", sysapp: "Applications", system: "System commands",
   tab: "Open tabs", bookmark: "Bookmarks", history: "History", recent: "Open in the Editor",
-  chat: "Agent chats", note: "Notes", file: "Files", task: "Board tasks", recipe: "Recipes", bot: "Bots", verb: "Quick actions", agent: "Agent", web: "Web",
+  chat: "Agent chats", note: "Notes", file: "Files", task: "Board tasks", recipe: "Recipes", bot: "Bots", found: "In your apps", verb: "Quick actions", agent: "Agent", web: "Web",
 };
 const KIND_BONUS: Record<PaletteKind, number> = {
   calc: 0, quicklink: 0, action: 3, app: 2, view: 1, setting: 0,
   clipboard: 0, tiling: 0, sysapp: 0, system: 0,
-  tab: 0, bookmark: 0, history: 0, recent: 0, chat: 0, note: 0, file: 0, task: 0, recipe: 0, bot: 0, verb: -1, agent: -1, web: -1,
+  tab: 0, bookmark: 0, history: 0, recent: 0, chat: 0, note: 0, file: 0, task: 0, recipe: 0, bot: 0, found: 0, verb: -1, agent: -1, web: -1,
 };
 
 // ---------------------------------------------------------------- frecency (AK10 counts, this device only)

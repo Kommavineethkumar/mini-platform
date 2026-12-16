@@ -1,7 +1,7 @@
 // Reel (Labs: labs.reel): the pure parts. Which places the reel can stop on, how it rolls, what the pill says, and who
 // a found card is labelled with.
 import { describe, expect, it } from "vitest";
-import { REEL_STAGGER_MAX, REEL_STAGGER_MS, reelDelay, reelKinds, reelOwner, reelPhase, reelPillText, reelStops, reelWindow, rollReel } from "./reel";
+import { REEL_APP_STOPS_MAX, REEL_STAGGER_MAX, REEL_STAGGER_MS, reelApp, reelDelay, reelKeeps, reelKinds, reelOwner, reelPhase, reelPillText, reelStops, reelWindow, rollReel } from "./reel";
 
 const A = (id: string, appId = "dev.mini.x", appName = "") => ({ id, appId, appName });
 
@@ -10,6 +10,24 @@ describe("reel stops", () => {
     expect(reelStops([]).map((s) => s.id)).toEqual(["everywhere", "themes"]);
     const ids = reelStops([A("notes.search.v1"), A("browser.history.search.v1"), A("agent.chats.search.v2"), A("recipes.list.v1")]).map((s) => s.id);
     expect(ids).toEqual(["everywhere", "tabs", "notes", "chats", "recipes", "themes"]);
+  });
+
+  it("adds a stop for each app that declares a search provider, after the built-in places and before Themes", () => {
+    const sources = [{ appId: "dev.mini.moldable", label: "Notebook pages", action: "moldable.search.v1" }, { appId: "com.acme.wiki", label: "Acme Wiki", action: "wiki.find.v1" }];
+    const stops = reelStops([A("notes.search.v1")], sources);
+    expect(stops.map((s) => [s.id, s.label])).toEqual([["everywhere", "Everywhere"], ["notes", "Notes"], ["app:dev.mini.moldable", "Notebook pages"], ["app:com.acme.wiki", "Acme Wiki"], ["themes", "Themes"]]);
+    expect(reelApp(stops, "app:com.acme.wiki")).toBe("com.acme.wiki");
+    expect(reelApp(stops, "notes")).toBeUndefined();
+    expect([...reelKinds(stops, "app:com.acme.wiki") ?? []]).toEqual(["found"]);
+    // An app's stop keeps only that app's finds; a built-in stop keeps its kinds; Everywhere keeps all.
+    expect(reelKeeps(stops, "app:com.acme.wiki", { kind: "found", appId: "com.acme.wiki" })).toBe(true);
+    expect(reelKeeps(stops, "app:com.acme.wiki", { kind: "found", appId: "dev.mini.moldable" })).toBe(false);
+    expect(reelKeeps(stops, "notes", { kind: "found", appId: "com.acme.wiki" })).toBe(false);
+    expect(reelKeeps(stops, "notes", { kind: "note", appId: "dev.mini.notes" })).toBe(true);
+    expect(reelKeeps(stops, "everywhere", { kind: "found", appId: "com.acme.wiki" })).toBe(true);
+    // Many providers: a bounded number of stops (the rest are still searched from Everywhere).
+    const many = Array.from({ length: 20 }, (_, i) => ({ appId: `a.b${i}`, label: `App ${i}`, action: `b${i}.find.v1` }));
+    expect(reelStops([], many)).toHaveLength(REEL_APP_STOPS_MAX + 2);
   });
 
   it("rolls forward and back, wrapping, and from Everywhere when the current stop is gone", () => {

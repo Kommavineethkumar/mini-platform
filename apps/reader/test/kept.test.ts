@@ -87,6 +87,41 @@ describe("who may list the library through reader.library.list.v1", () => {
   });
 });
 
+describe("reader.library.search.v1 (Mini's search)", () => {
+  const search = (input: unknown, c = ctxOf({ actor: { kind: "user" } })) => worker["reader.library.search.v1"](input as never, c.ctx);
+  it("finds recent PDFs by words in the title or the path, newest first, with where the person stopped", async () => {
+    expect((await search({ query: "attention" })).results).toEqual([{ path: "papers/attention.pdf", title: "Attention is all you need", where: "Page 12 of 15 · papers" }]);
+    expect((await search({ query: "PDF" })).results.map((r) => r.title)).toEqual(["SICP", "Attention is all you need", "Q3 report"]);
+    expect((await search({ query: "reports q3" })).results.map((r) => r.path)).toEqual(["reports/q3.pdf"]);
+    expect((await search({ query: "nothing like it" })).results).toEqual([]);
+  });
+  it("is bounded: an empty query finds nothing, a long one is cut, and the limit is kept small", async () => {
+    expect((await search({ query: "  " })).results).toEqual([]);
+    expect((await search(undefined)).results).toEqual([]);
+    expect((await search({ query: 7 })).results).toEqual([]);
+    expect((await search({ query: "pdf", limit: 1 })).results).toHaveLength(1);
+    const many = Array.from({ length: 60 }, (_, i) => rec(`lib/paper-${i}.pdf`, { updatedAt: T - i }));
+    expect((await search({ query: "paper", limit: 5000 }, ctxOf({ actor: { kind: "user" }, records: many }))).results).toHaveLength(20);
+    expect((await search({ query: `${"x".repeat(5000)} paper` }, ctxOf({ actor: { kind: "user" }, records: many }))).results).toEqual([]);
+  });
+  it("answers the person and the Reader only: an agent, a run or another app hears nothing and storage is not read", async () => {
+    for (const c of [{ actor: { kind: "agent", appId: "dev.mini.agent", runId: "r" }, task: "r" }, { actor: { kind: "external" } }, { actor: NOTES }, { actor: { kind: "app", appId: "dev.mini.browser" } }, { actor: { kind: "user" }, task: "run_3" }]) {
+      const f = ctxOf(c);
+      expect(await search({ query: "pdf" }, f)).toEqual({ results: [] });
+      expect(f.calls).toEqual([]);
+    }
+  });
+  it("never lists a blocked path or a damaged record, and writes nothing", async () => {
+    const f = ctxOf({ actor: { kind: "user" }, records: [rec("a/ok.pdf"), rec(".ssh/keys.pdf"), { title: "no path" }, rec("b/ok2.pdf", { title: 7 })] });
+    expect((await search({ query: "pdf" }, f)).results.map((r) => r.path)).toEqual(["a/ok.pdf", "b/ok2.pdf"]);
+    expect(f.calls.every((c) => c.op === "get" || c.op === "getMany")).toBe(true);
+  });
+  it("is declared as the Reader's search provider", () => {
+    expect((manifest as { search?: unknown }).search).toEqual({ action: "reader.library.search.v1", label: "Recent PDFs", limit: "limit", fields: { id: "path", title: "title", snippet: "where" }, open: { view: "main", param: "path" } });
+    expect(manifest.actions.find((a) => a.id === "reader.library.search.v1")).toMatchObject({ sideEffect: "none", handler: "worker" });
+  });
+});
+
 describe("reader.kept.list.v1", () => {
   it("lists the recent PDFs, newest first, as a private source, opening the Reader at the page reached", async () => {
     const out = await list({}, ctxOf().ctx);

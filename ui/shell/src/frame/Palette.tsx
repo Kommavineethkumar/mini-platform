@@ -47,7 +47,7 @@ import { galleryList } from "../pages/themes/themesModel";
 import { wipeToTarget } from "../state/themeWipe";
 import { shellThemeHooks } from "../state/themeWipeShell";
 import { BUILTIN_PACKS, applyThemePack, installedPacks, isUserPack, packById, themePackPref, userPacks } from "../state/themePack";
-import { reelDelay, reelKinds, reelOwner, reelPhase, reelPillText, reelStops, reelWindow, rollReel, type ReelSource, type ReelStop } from "./palette/reel";
+import { reelApp, reelDelay, reelKeeps, reelKinds, reelOwner, reelPhase, reelPillText, reelStops, reelWindow, rollReel, type ReelSource, type ReelStop } from "./palette/reel";
 import { ghostLineBox, rowAppPreview, type AppPreview } from "./palette/appPreview";
 import { askPanePreview, endPanePreview, panePreviewAsk, panePreviewShown, undoPanePreviewAsk } from "./palette/panePreview";
 import { BAR_DETAIL_MIN_W, applyPaneFill, askPaneFill, endPaneFill, filledFromPane, paneFillAsk, paneFillLine, paneFillShown } from "./palette/paneFill";
@@ -72,7 +72,7 @@ import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { calculate, type CalcResult } from "../state/calc";
 import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type QuicklinkMatch } from "../state/quicklinks";
 import { botPictures, clearBotPictures, loadBotPictures } from "../state/botPictures";
-import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, failureNotice, hitTarget, matches, searchWorkspace, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
+import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, failureNotice, hitTarget, matches, searchSources, searchWorkspace, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
 import { openLink, openUrl } from "../state/openUrl";
 import { LINK_GROUP_KEY, LINK_GROUP_TITLE, LINK_MISS_ID, LINK_ROW_ID, linkRow } from "./palette/linkRow";
 import { readSetting, paletteScoped, peerWindows } from "../state/store";
@@ -130,11 +130,11 @@ const SCOPES: { value: PaletteScope; label: string }[] = [
 export function settingsSectionItems(flags: NavFlags): PaletteItem[] {
   return sectionEntries(flags).map((e) => ({ id: `page:settings/${e.section}`, kind: "setting", title: `Settings · ${e.path}`, sub: `settings › ${e.section}`, keywords: [...e.names, ...e.keywords], icon: e.icon, data: { route: `settings/${e.section}` } }));
 }
-const CROSS_ICON: Record<CrossKind, string> = { tab: "globe", bookmark: "bookmark", history: "history", recent: "code", chat: "agent", note: "note", file: "file", task: "kanban", recipe: "wand", bot: "cpu" };
+const CROSS_ICON: Record<CrossKind, string> = { tab: "globe", bookmark: "bookmark", history: "history", recent: "code", chat: "agent", note: "note", file: "file", task: "kanban", recipe: "wand", bot: "cpu", found: "search" };
 /** Kinds whose app did the searching (body text, file contents): its answer for the current query is shown as it is. */
-const APP_SEARCHED: ReadonlySet<CrossKind> = new Set<CrossKind>(["note", "file", "task"]);
+const APP_SEARCHED: ReadonlySet<CrossKind> = new Set<CrossKind>(["note", "file", "task", "found"]);
 const CALC_ICON: Record<CalcResult["kind"], string> = { math: "plus", unit: "move", base: "code", tz: "clock", date: "cal" };
-const OPEN_KINDS: ReadonlySet<string> = new Set(["quicklink", "web", "tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot"]);
+const OPEN_KINDS: ReadonlySet<string> = new Set(["quicklink", "web", "tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", "found"]);
 const NOTE_CREATE = "notes.create.v1", TASK_CREATE = "teamboard.task.create.v1", RECIPE_RUN = "recipes.run.v1", BOT_TRIGGER = "agent.bot.trigger.v1";
 const NO_ANSWERS: BarAnswer[] = [];
 // The bar switched off: its one undo goes with it.
@@ -498,7 +498,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Reel: on only in the "All" scope and while Mini is unlocked; a stop whose app has gone reads as Everywhere.
   const reelOn = labReel.value && scope === "all" && !locked && !scopedOn;
   // The Themes stop paints this window, so the floating palette (a window of its own) leaves it out.
-  const stops = useMemo(() => (reelOn ? reelStops(actions).filter((st) => !(standalone && st.id === "themes")) : []), [reelOn, actions, standalone]);
+  // Search providers installed apps declare in their manifests (CONTRACT § 3.17), asked beside the built-in sources.
+  const sources = useMemo(() => searchSources(apps.value, actions), [apps.value, actions]);
+  const stops = useMemo(() => (reelOn ? reelStops(actions, sources).filter((st) => !(standalone && st.id === "themes")) : []), [reelOn, actions, sources, standalone]);
   const source: ReelSource = reelOn && stops.some((st) => st.id === reel) ? reel : "everywhere";
   const reelFocus = source !== "everywhere";
   useEffect(() => { void loadUsage(); }, []);
@@ -516,9 +518,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       if (!follow.current) follow.current = searchSelection.current;
       setCross({ ...r, q: query, source });
     };
-    const t = setTimeout(() => { void searchWorkspace(query, actions, api.invoke, contexts.value?.active, kinds, accept).then(accept); }, 180);
+    const t = setTimeout(() => { void searchWorkspace(query, actions, api.invoke, contexts.value?.active, kinds, accept, { sources, app: reelApp(stops, source) }).then(accept); }, 180);
     return () => { live = false; clearTimeout(t); };
-  }, [q, scope, actions, locked, ws, source, stops]);
+  }, [q, scope, actions, locked, ws, source, stops, sources]);
   // Bots' own pictures, once their rows are shown. They are kept while the palette is open (a picture is asked for once, not
   // per keystroke) and forgotten when it closes or the workspace changes.
   useEffect(() => {
@@ -697,8 +699,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
     // Reel on a stop: only what that place found, as cards (and the ask, as ever). An answer for another stop waits.
     if (reelFocus) {
-      const keep = reelKinds(stops, source);
-      const found = (cross.source ?? "everywhere") === source ? shownCross.filter((h) => !keep || keep.has(h.kind)) : [];
+      const found = (cross.source ?? "everywhere") === source ? shownCross.filter((h) => reelKeeps(stops, source, h)) : [];
       const r = crossItems(found);
       if (query && agent) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? `${q.slice(0, 40)}…` : q}"`, sub: "agent.session.create.v1", icon: "agent", data: { text: q } });
       return { items: r, own: undefined, found: found.length };
@@ -1440,13 +1441,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         }
         return;
       }
-      case "note": case "file": case "task": case "recipe": case "bot": {
+      case "note": case "file": case "task": case "recipe": case "bot": case "found": {
         const h = item.data as CrossHit;
         const t = hitTarget(h, installed);
         close();
         if (t) {
-          if (standalone) dispatchPalettePayload({ kind: "view", appId: t.appId, params: t.params });
-          else { openView({ appId: t.appId, params: t.params }); focusFrontView(); }
+          if (standalone) dispatchPalettePayload({ kind: "view", appId: t.appId, ...(t.viewId ? { viewId: t.viewId } : {}), params: t.params });
+          else { openView({ appId: t.appId, ...(t.viewId ? { viewId: t.viewId } : {}), params: t.params }); focusFrontView(); }
         }
         return;
       }
@@ -1746,6 +1747,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         );
       })()}
       {cur.kind === "task" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens this task on the board.</div>}
+      {cur.kind === "found" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{(cur.data as CrossHit).openParam ? `Opens this in ${reelOwner(cur.data as CrossHit, actions)}.` : `Opens ${reelOwner(cur.data as CrossHit, actions)}, where this was found.`}</div>}
       {cur.kind === "recipe" && (() => {
         const h = cur.data as CrossHit;
         return (
