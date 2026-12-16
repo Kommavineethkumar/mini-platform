@@ -129,7 +129,9 @@ pub(crate) async fn call_in(
     // Vault use by an app or agent is asked per use (CONTRACT § 3): accepting `vault` at install
     // only lets the app ask. It is silent only under an explicit allow rule or an "always allow"
     // the person gave on an earlier request; a deny rule blocks it.
-    let per_use_vault = cap == "vault" && matches!(op, "fill" | "list" | "totpCode" | "create" | "saveLogin" | "delete") && !matches!(actor, Actor::User | Actor::System);
+    // A full export goes through `vault_check` whoever calls: it is for the bundled Vault app alone, asked every time.
+    let per_use_vault = cap == "vault"
+        && (op == "exportLogins" || (matches!(op, "fill" | "list" | "totpCode" | "create" | "saveLogin" | "delete" | "reuseReport") && !matches!(actor, Actor::User | Actor::System)));
     let constraints = match dispatch::grant_constraints(state, &app, cap) {
         Ok(c) => c,
         // Opening its own views needs no declaration (shell_views checks the target).
@@ -269,6 +271,12 @@ pub(crate) async fn call_in(
     if let (Some(fetch_args), Ok(CapOutput::Json(out))) = (&fetch_args, &result) {
         crate::stain_origins::note_fetch(state, &actor, fetch_args, out);
     }
+    // A full export is always in the activity log: how many logins and the file's name, never anything from the file.
+    if let ("vault", "exportLogins", Ok(CapOutput::Json(out))) = (cap, op, &result) {
+        let (count, file) = (out["count"].as_u64().unwrap_or(0), out["fileName"].as_str().unwrap_or_default());
+        let summary = format!("Exported {count} {} with passwords to {file} (not encrypted)", if count == 1 { "login" } else { "logins" });
+        state.log(&actor, Some(&app.id), "vault.exported", Some(&rule_id), summary, "ok", json!({ "count": count, "fileName": file }), None, Some(&ctx));
+    }
     if cap == "host.pty" && op == "spawn" && result.is_ok() {
         state.emit(Event::new("sessions.changed", json!({ "appId": app.id })));
     }
@@ -322,7 +330,90 @@ fn vault_manages_own_items(actor: &Actor, app: &mini_contract::InstalledApp, op:
         && crate::apps::is_first_party(app)
         && crate::apps::is_bundled_package(&app.sha256)
         && app.manifest.declares("vault").is_some()
-        && matches!(op, "list" | "create" | "delete" | "totpCode")
+        && matches!(op, "list" | "create" | "delete" | "totpCode" | "reuseReport")
+}
+
+/// The request id of the full export (`vault/exportLogins`): every login with its password, into a file that is not encrypted.
+const VAULT_EXPORT_RULE: &str = "cap:vault.exportLogins";
+
+/// Is this the question about a full vault export? It takes Allow once or Don't allow and nothing that lasts
+/// ([`dispatch::decide`] refuses the rest), whoever answers and wherever.
+pub fn vault_export_once_only(r: &mini_contract::ApprovalRequest) -> bool {
+    r.kind == RequestKind::Credential && r.capability.as_deref() == Some("vault") && r.action.as_deref() == Some(VAULT_EXPORT_RULE)
+}
+
+/// What the card for a full export says: how many logins, where the file goes, and that it is not encrypted.
+fn vault_export_summary(who: &str, logins: usize, folder: &str) -> String {
+    let n = if logins == 1 { "1 login with its password".to_string() } else { format!("{logins} logins with their passwords") };
+    format!("{who} wants to export {n} to a file in {folder}. The file is not encrypted: anyone who can open it can read every password.")
+}
+
+/// The full export (`vault/exportLogins`, CONTRACT § 3) is decided here and nowhere else:
+/// - only the Vault app that comes with Mini, acting for itself, may ask ([`vault_manages_own_items`]'s identity test).
+///   The Agent, an external agent, any other app, another app reaching the op through one of Vault's actions, and a
+///   developer-linked or sideloaded package that names itself `dev.mini.vault` are refused before anyone is asked;
+/// - a deny rule blocks it. Nothing lets it through without a question: not an allow rule, not an "always allow" grant,
+///   not a yes for a task. Only an `allow_once` for exactly this call covers it, and it is spent by that call;
+/// - a locked vault, or one with no login, is refused before the person is asked about something that could not happen;
+/// - the card names how many logins and where the file goes, says it is not encrypted, and offers Allow once and
+///   Don't allow only.
+async fn vault_export_check(state: &S, actor: &Actor, app: &mini_contract::InstalledApp, args: &Value, ctx: &Context) -> MiniResult<()> {
+    if !vault_manages_own_items(actor, app, "list") {
+        return Err(MiniError::forbidden("Only the Vault app that comes with Mini can export logins with their passwords."));
+    }
+    let rules = dispatch::live_rules(state)?;
+    if let Some(r) = dispatch::matching_rule(&rules, &["app", "any"], VAULT_EXPORT_RULE, None, ctx) {
+        if r.decision == mini_contract::RuleDecision::Deny {
+            return Err(MiniError::new(ErrorCode::DeniedByRule, format!("A rule blocks {VAULT_EXPORT_RULE}.")).with_detail(json!({ "rule": r.id })));
+        }
+    }
+    let profile = state.profile.clone();
+    let logins = tokio::task::spawn_blocking(move || {
+        let vault = mini_caps::vault::Vault::open(&profile)?;
+        if vault.status().locked {
+            return Err(MiniError::forbidden("the vault is locked"));
+        }
+        Ok(mini_caps::vault_export::login_count(&vault))
+    })
+    .await
+    .map_err(|e| MiniError::internal(e.to_string()))??;
+    if logins == 0 {
+        return Err(MiniError::not_found("there are no logins to export"));
+    }
+    let hash = dispatch::input_hash(args);
+    if dispatch::has_once_allowance(state, actor, VAULT_EXPORT_RULE, None, &hash)? {
+        return Ok(());
+    }
+    let folder = mini_caps::vault_export::downloads_dir()?;
+    let folder: String = folder.to_string_lossy().chars().filter(|c| !c.is_control()).collect();
+    let mut req = dispatch::new_request(
+        RequestKind::Credential,
+        actor,
+        Some(&app.id),
+        Some(VAULT_EXPORT_RULE),
+        Some("vault"),
+        vault_export_summary(&app.manifest.name, logins, &folder),
+        json!({ "op": "exportLogins", "args": {}, "appName": app.manifest.name, "logins": logins, "folder": folder }),
+        mini_contract::Risk::High,
+        None,
+    );
+    req.capability = Some("vault".to_string());
+    crate::card::attach(&mut req, &crate::card::CardInputs::default());
+    if let Some(mut card) = crate::card::of(&req) {
+        card.offers.retain(|o| matches!(o.id, mini_contract::card::OfferId::Once | mini_contract::card::OfferId::Deny));
+        card.note = Some("The file is not encrypted. Delete it when you are done.".into());
+        req.detail["card"] = serde_json::to_value(card).map_err(|e| MiniError::internal(e.to_string()))?;
+    }
+    let req = dispatch::create_request_bound(state, req, Some(&hash))?;
+    let _withdraw = dispatch::WithdrawOnDrop::new(state, &req.id);
+    let decided = dispatch::wait_request(state, &req.id, CAP_WAIT_MS).await?;
+    match (decided.status, decided.decision) {
+        (RequestStatus::Allowed, Some(mini_contract::Decision::AllowOnce)) => dispatch::use_decided(state, &decided),
+        // `decide` refuses a lasting yes for this request; one that got here some other way still exports nothing.
+        (RequestStatus::Allowed, _) => Err(MiniError::forbidden("A full export can only be allowed once.")),
+        (RequestStatus::Denied, _) => Err(MiniError::new(ErrorCode::RequestDenied, "The request was denied.").with_detail(json!({ "request": decided.id }))),
+        _ => Err(MiniError::new(ErrorCode::RequestExpired, "Nobody answered the request in time.").with_detail(json!({ "request": decided.id }))),
+    }
 }
 
 /// Per-use vault check: a matching rule decides; an "always allow" grant from an earlier request
@@ -330,6 +421,9 @@ fn vault_manages_own_items(actor: &Actor, app: &mini_contract::InstalledApp, op:
 /// question unless the person set a rule that says to ask; otherwise the person is asked (or an
 /// `allow_once`/`allow_task` for exactly this call is used).
 async fn vault_check(state: &S, actor: &Actor, app: &mini_contract::InstalledApp, op: &str, args: &Value, ctx: &Context) -> MiniResult<()> {
+    if op == "exportLogins" {
+        return vault_export_check(state, actor, app, args, ctx).await;
+    }
     let rule_id = format!("cap:vault.{op}");
     let rules = dispatch::live_rules(state)?;
     let kinds: &[&str] = match actor {
@@ -543,6 +637,7 @@ async fn ask_for_capability(
         }
         ("vault", "delete") => format!("{who} wants to permanently delete a saved item from your vault"),
         ("vault", "totpCode") => format!("{who} wants to read a current 2FA code from your vault"),
+        ("vault", "reuseReport") => format!("{who} wants to check which of your saved logins share a password"),
         _ => format!("{who} wants to use {cap} ({op})"),
     };
     // Never put secret-looking args into the request detail.
@@ -1431,11 +1526,11 @@ mod tests {
     #[test]
     fn vault_exemption_is_only_for_the_bundled_vault_managing_items() {
         let vault = bundled_vault();
-        for op in ["list", "create", "delete", "totpCode"] {
+        for op in ["list", "create", "delete", "totpCode", "reuseReport"] {
             assert!(vault_manages_own_items(&as_app(&vault), &vault, op), "{op}");
         }
-        // Not management of items: a secret handed to a web page, and `use`.
-        for op in ["fill", "use", "generatePassword"] {
+        // Not management of items: a secret handed to a web page, `use`, and every password written to a file.
+        for op in ["fill", "use", "generatePassword", "exportLogins", "saveLogin"] {
             assert!(!vault_manages_own_items(&as_app(&vault), &vault, op), "{op}");
         }
         // Same id and bytes, but not installed from Mini: a developer link, a file, a portal.
@@ -1538,6 +1633,156 @@ mod tests {
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].action.as_deref(), Some("cap:vault.saveLogin"));
         assert!(!serde_json::to_string(&pending[0]).unwrap().contains("pw-not-on-the-card"));
+    }
+
+    fn save_login(h: &crate::Host, site: &str, password: &str) {
+        let item = serde_json::from_value(json!({ "kind": "login", "site": site, "username": "ava", "password": password })).unwrap();
+        mini_caps::vault::Vault::open(&h.state.profile).unwrap().create(item).unwrap();
+    }
+
+    fn export_requests(h: &crate::Host) -> Vec<mini_contract::ApprovalRequest> {
+        h.state.store.request_list(None, 10).unwrap().into_iter().filter(|r| r.action.as_deref() == Some(VAULT_EXPORT_RULE)).collect()
+    }
+
+    /// Everyday basics round 2, lane 12. A full export is asked every time, even of the Vault that comes with Mini and
+    /// even when a rule or an "always allow" grant would cover any other vault call. The card names how many logins,
+    /// says the file is not encrypted, holds no password, and takes Allow once or Don't allow only.
+    #[tokio::test]
+    async fn a_full_export_is_asked_every_time_and_can_only_be_allowed_once() {
+        let (_d, h) = host();
+        let vault = bundled_vault();
+        save_login(&h, "mail.example", "export-pw-1");
+        save_login(&h, "bank.example", "export-pw-2");
+        h.state.store.grant_insert(&always_vault_grant(&vault.id)).unwrap();
+        let rule = mini_contract::Rule {
+            id: "rule_allow_export".into(), actor_kind: "any".into(), action_pattern: "cap:vault.*".into(),
+            r#where: "*".into(), decision: mini_contract::RuleDecision::Allow, scope: None, source: "local".into(), created_at: 1,
+            expires_at: None, created_from: None, kind: None, risk: None, constraints: None,
+        };
+        h.state.store.rule_insert(&rule).unwrap();
+
+        let state = h.state.clone();
+        let (app, actor) = (vault.clone(), as_app(&vault));
+        let call = tokio::spawn(async move { vault_check(&state, &actor, &app, "exportLogins", &json!({}), &here()).await });
+        let asked = async {
+            loop {
+                if let Some(r) = export_requests(&h).into_iter().next() {
+                    return r;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let req = tokio::time::timeout(Duration::from_secs(5), asked).await.expect("the export was not asked about");
+        assert!(!call.is_finished(), "the export went through without an answer");
+        assert_eq!(req.kind, RequestKind::Credential);
+        assert_eq!(req.risk, mini_contract::Risk::High);
+        assert!(req.summary.starts_with("Vault wants to export 2 logins with their passwords to a file in "), "{}", req.summary);
+        assert!(req.summary.ends_with("The file is not encrypted: anyone who can open it can read every password."), "{}", req.summary);
+        assert!(!serde_json::to_string(&req).unwrap().contains("export-pw"));
+        let card = crate::card::of(&req).expect("the export request has a card");
+        let offers: Vec<_> = card.offers.iter().map(|o| o.id).collect();
+        assert_eq!(offers, [mini_contract::card::OfferId::Deny, mini_contract::card::OfferId::Once]);
+        assert_eq!(card.note.as_deref(), Some("The file is not encrypted. Delete it when you are done."));
+
+        // Nothing that lasts: the answer itself is refused, and the call keeps waiting.
+        for lasting in [mini_contract::Decision::AllowAlways, mini_contract::Decision::AllowTask] {
+            let e = dispatch::decide(&h.state, &req.id, lasting, None, None).unwrap_err();
+            assert_eq!(e.detail.as_ref().and_then(|d| d["reason"].as_str()), Some("once_only_here"), "{lasting:?}: {e:?}");
+        }
+        assert!(!call.is_finished());
+        dispatch::decide(&h.state, &req.id, mini_contract::Decision::AllowOnce, None, None).unwrap();
+        let done = tokio::time::timeout(Duration::from_secs(5), call).await.unwrap().unwrap();
+        assert!(done.is_ok(), "{done:?}");
+
+        // The yes was for that one file: the next export is asked again.
+        let again = tokio::time::timeout(Duration::from_millis(400), vault_check(&h.state, &as_app(&vault), &vault, "exportLogins", &json!({}), &here())).await;
+        assert!(again.is_err(), "a second export rode on the first yes: {again:?}");
+        assert_eq!(export_requests(&h).len(), 2);
+    }
+
+    #[test]
+    fn the_export_card_counts_one_login_in_plain_words() {
+        assert_eq!(
+            vault_export_summary("Vault", 1, "/home/ava/Downloads"),
+            "Vault wants to export 1 login with its password to a file in /home/ava/Downloads. The file is not encrypted: anyone who can open it can read every password."
+        );
+    }
+
+    /// A full export is refused, with no question raised, for the Agent, an external agent, another app, another app
+    /// reaching the op through Vault (a forwarded call), and a package that only names itself `dev.mini.vault`.
+    #[tokio::test]
+    async fn a_full_export_is_refused_for_agents_other_apps_and_forwarded_calls() {
+        let (_d, h) = host();
+        let vault = bundled_vault();
+        save_login(&h, "mail.example", "export-pw-1");
+        let notes = crate::apps::parse_package(crate::apps::local_package_bytes("dev.mini.notes").unwrap()).unwrap();
+        let notes = mini_contract::InstalledApp { id: notes.manifest.id.clone(), manifest: notes.manifest, sha256: notes.sha256, ..bundled_vault() };
+        let dev = mini_contract::InstalledApp { source: "dev".into(), ..bundled_vault() };
+        let forged = mini_contract::InstalledApp { sha256: "0".repeat(64), ..bundled_vault() };
+        let keys = plain_app("dev.test.keys", "Keys");
+        // Even a lasting yes and an allow rule change nothing for them.
+        for app in [&vault, &notes, &keys] {
+            h.state.store.grant_insert(&always_vault_grant(&app.id)).unwrap();
+        }
+        let cases: Vec<(&str, Actor, &mini_contract::InstalledApp)> = vec![
+            ("the Agent acting as Vault", Actor::Agent { run_id: "run_1".into(), app_id: vault.id.clone() }, &vault),
+            ("an external agent", Actor::External { agent_id: "ext_1".into(), name: "cli".into() }, &vault),
+            ("a person's proxy", Actor::User, &vault),
+            ("another first-party app", as_app(&notes), &notes),
+            ("another app", as_app(&keys), &keys),
+            ("another app through Vault", as_app(&keys), &vault),
+            ("a developer-linked Vault", as_app(&dev), &dev),
+            ("a package that names itself Vault", as_app(&forged), &forged),
+        ];
+        for (what, actor, app) in cases {
+            let done = tokio::time::timeout(Duration::from_secs(2), vault_check(&h.state, &actor, app, "exportLogins", &json!({}), &here())).await;
+            let Ok(Err(e)) = done else { panic!("{what}: not refused at once: {done:?}") };
+            assert_eq!(e.code, ErrorCode::Forbidden, "{what}");
+        }
+        assert!(h.state.store.request_list(None, 10).unwrap().is_empty());
+    }
+
+    /// A locked vault, or one with no login, is refused before anyone is asked; a deny rule blocks the export.
+    #[tokio::test]
+    async fn a_full_export_of_a_locked_or_empty_vault_is_refused_without_a_question() {
+        let (_d, h) = host();
+        let vault = bundled_vault();
+        let check = || async { vault_check(&h.state, &as_app(&vault), &vault, "exportLogins", &json!({}), &here()).await };
+        let empty = tokio::time::timeout(Duration::from_secs(2), check()).await.unwrap().unwrap_err();
+        assert_eq!(empty.code, ErrorCode::NotFound);
+
+        save_login(&h, "mail.example", "export-pw-1");
+        let store = mini_caps::vault::Vault::open(&h.state.profile).unwrap();
+        store.set_passphrase(Some("a long passphrase")).unwrap();
+        store.lock();
+        let locked = tokio::time::timeout(Duration::from_secs(2), check()).await.unwrap().unwrap_err();
+        assert_eq!(locked.code, ErrorCode::Forbidden);
+        assert!(locked.message.contains("locked"), "{}", locked.message);
+        assert!(h.state.store.request_list(None, 10).unwrap().is_empty());
+
+        store.unlock(Some("a long passphrase")).unwrap();
+        let rule = mini_contract::Rule {
+            id: "rule_deny_export".into(), actor_kind: "app".into(), action_pattern: VAULT_EXPORT_RULE.into(),
+            r#where: "*".into(), decision: mini_contract::RuleDecision::Deny, scope: None, source: "local".into(), created_at: 1,
+            expires_at: None, created_from: None, kind: None, risk: None, constraints: None,
+        };
+        h.state.store.rule_insert(&rule).unwrap();
+        let denied = tokio::time::timeout(Duration::from_secs(2), check()).await.unwrap().unwrap_err();
+        assert_eq!(denied.code, ErrorCode::DeniedByRule);
+        assert!(h.state.store.request_list(None, 10).unwrap().is_empty());
+    }
+
+    /// The reuse report is Vault's own reading of its items: the bundled Vault is not asked, any other app is.
+    #[tokio::test]
+    async fn the_reuse_report_is_asked_of_other_apps_and_not_of_the_bundled_vault() {
+        let (_d, h) = host();
+        let vault = bundled_vault();
+        let done = tokio::time::timeout(Duration::from_secs(2), vault_check(&h.state, &as_app(&vault), &vault, "reuseReport", &json!({}), &here())).await;
+        assert!(matches!(done, Ok(Ok(()))), "{done:?}");
+        let keys = plain_app("dev.test.keys", "Keys");
+        let asked = tokio::time::timeout(Duration::from_millis(400), vault_check(&h.state, &as_app(&keys), &keys, "reuseReport", &json!({}), &here())).await;
+        assert!(asked.is_err(), "another app read the reuse report unasked: {asked:?}");
+        assert_eq!(h.state.store.request_list(None, 10).unwrap()[0].action.as_deref(), Some("cap:vault.reuseReport"));
     }
 
     /// Another app saves a login through Vault's own action (the Browser's "Save login"): the card names the app that
