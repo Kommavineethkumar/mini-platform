@@ -32,7 +32,7 @@ export function matchRanges(text: string, query: string): [number, number][] {
 export function historyStatus(count: number, query: string): string {
   if (count > 0) return `${count} command${count === 1 ? "" : "s"}`;
   if (query.trim()) return `No commands match “${query.trim()}”.`;
-  return "Nothing recorded yet. Commands you run here are listed for this session; lines that look like secrets are never kept.";
+  return "Nothing recorded yet. Commands you run here are listed for this session; lines that start with a space or look like secrets are never kept.";
 }
 
 function Marked({ text, query }: { text: string; query: string }) {

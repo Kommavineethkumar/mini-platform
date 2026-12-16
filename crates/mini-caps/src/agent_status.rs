@@ -36,6 +36,9 @@ pub enum Mark {
     CommandText(String),
     /// OSC 7771;alias: what that line's first word expands to.
     Alias(String),
+    /// OSC 7771;nokeep: the shell's own history did not keep the line just named (a leading space, history turned
+    /// off), so nothing that keeps a history may keep it either.
+    NoKeep,
     /// OSC 133;C.
     CommandStart,
     /// OSC 133;D.
@@ -127,9 +130,12 @@ impl Payload {
     }
 }
 
-/// The mark in the body of an OSC 7771 (`cmd;<b64>`, `alias;<b64>`, `agent;<b64>`), if it is a valid one.
+/// The mark in the body of an OSC 7771 (`cmd;<b64>`, `alias;<b64>`, `agent;<b64>`, `nokeep;`), if it is a valid one.
 pub fn private_mark(rest: &str) -> Option<Mark> {
     let (kind, data) = rest.split_once(';')?;
+    if kind == "nokeep" {
+        return data.trim_end_matches('\u{1b}').is_empty().then_some(Mark::NoKeep);
+    }
     let bytes = unbase64(data)?;
     match kind {
         "cmd" | "alias" => {
@@ -345,6 +351,8 @@ impl Tracker {
                     }
                 },
                 Mark::Agent(p) => self.protocol(p, now),
+                // Only the command history reads it (`pty::CommandLog`).
+                Mark::NoKeep => {}
                 Mark::Notify(text) => {
                     if let Some(s) = self.session.as_mut().filter(|s| !s.rich) {
                         s.set(Status::Done, None, now);
@@ -566,6 +574,11 @@ mod tests {
         assert_eq!(private_mark(&format!("cmd;{}", b64("a \\\n\tb\u{7}"))), Some(Mark::CommandText("a \\  b".into())));
         let long = private_mark(&format!("cmd;{}", b64(&"x".repeat(COMMAND_MAX + 50)))).unwrap();
         assert_eq!(long, Mark::CommandText("x".repeat(COMMAND_MAX)));
+        // The shell's history did not keep the line: no payload, and nothing else is read as one.
+        assert_eq!(private_mark("nokeep;"), Some(Mark::NoKeep));
+        assert_eq!(private_mark("nokeep;\u{1b}"), Some(Mark::NoKeep));
+        assert_eq!(private_mark("nokeep;bHM="), None);
+        assert_eq!(private_mark("nokeep"), None);
         for bad in ["", "cmd", "cmd;", "cmd;!!!", "other;bHM=", &format!("cmd;{}", b64("   "))] {
             assert_eq!(private_mark(bad), None, "{bad}");
         }

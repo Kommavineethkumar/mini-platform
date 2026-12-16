@@ -3,6 +3,9 @@
 // filter, and a file of past commands outliving the session would be a leak. With the `persistHistory` setting (off unless the
 // person turns it on) the same filtered list is kept in this app's own storage (storage.kv) and restored on the next start;
 // lines that look like secrets are never added, and `restore` filters again so a stricter filter also cleans old entries.
+// Lines come from two places (`HistoryFeed`): what was typed at a prompt, and, with shell integration, the commands the
+// shell itself reports finished (the host's `pty.command`). A line typed with a leading space is never kept (the shells'
+// own habit), nor is one the shell's history left out.
 
 export const HISTORY_LIMIT = 200;
 const MAX_LINE = 2000;
@@ -28,13 +31,15 @@ export function isSecretPrompt(line: string): boolean {
 export class CommandHistory {
   private items: string[] = []; // oldest → newest
 
-  add(line: string): void {
+  /** Keep a line (trimmed); false when it was left out (empty, too long, several lines, looks like a secret). */
+  add(line: string): boolean {
     const t = line.trim();
-    if (!t || t.length > MAX_LINE || /[\r\n]/.test(t) || isSecretLine(t)) return;
+    if (!t || t.length > MAX_LINE || /[\r\n]/.test(t) || isSecretLine(t)) return false;
     const i = this.items.indexOf(t);
     if (i >= 0) this.items.splice(i, 1);
     this.items.push(t);
     if (this.items.length > HISTORY_LIMIT) this.items.splice(0, this.items.length - HISTORY_LIMIT);
+    return true;
   }
 
   list(): string[] { return [...this.items].reverse(); }
@@ -61,3 +66,30 @@ export class CommandHistory {
 
 /** The storage.kv key of the kept history. */
 export const HISTORY_KEY = "history/v1";
+
+/**
+ * Where the history's lines come from. A session whose shell reports its commands (shell integration, `pty.command`) is
+ * trusted for what is run at its prompt: the shell knows the line after Tab completion or arrow-key edits, and says when
+ * its own history left a line out. Lines typed at that prompt are then not taken from the keystrokes too; lines typed
+ * inside a program it runs (ssh, a REPL) still are, as in a session without integration.
+ */
+export class HistoryFeed {
+  private readonly reporting = new Set<string>();
+  constructor(private readonly history: CommandHistory) {}
+
+  /** A line typed and submitted in session `id`; `atPrompt` when that session's shell was at its prompt (not running a command). */
+  typed(line: string, id: string, atPrompt: boolean): boolean {
+    if (atPrompt && this.reporting.has(id)) return false;
+    if (/^\s/.test(line)) return false; // a leading space: the person asked for it not to be kept
+    return this.history.add(line);
+  }
+
+  /** The host's `pty.command {id, command}`: a finished command, `command` null when the shell's history left it out. */
+  finished(id: string, command: unknown): boolean {
+    this.reporting.add(id);
+    return typeof command === "string" && this.history.add(command);
+  }
+
+  /** The session is gone from this view. */
+  forget(id: string): void { this.reporting.delete(id); }
+}

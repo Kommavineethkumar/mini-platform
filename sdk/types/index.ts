@@ -762,6 +762,12 @@ export interface HostEventMap {
   "schedule.paused": { id: string; reason: string; failures: number };
   "service.exited": { appId: string; id: string; code: number | null; signal: string | null; expected: boolean };
   "pty.exit": { id: string; exitCode: number | null };
+  /**
+   * With shell integration, a command the shell in terminal `id` finished: its line (null when the shell's own history left
+   * it out, such as a line typed with a leading space), exit code and the folder it started in. Terminal text: keep it only
+   * where the person asked for it.
+   */
+  "pty.command": { id: string; command: string | null; exitCode: number | null; cwd: string };
   /** A terminal's coding agent started, changed status or ended (`agent: null`). Same shape as `info().agent`. */
   "pty.agent": {
     id: string;
