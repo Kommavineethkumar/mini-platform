@@ -42,7 +42,10 @@ describe("built-in recipes", () => {
     // Every action the prompt names is one the recipe may use, and the note title carries the date.
     for (const id of r?.prompt.match(/\b[a-z]+(?:\.[a-z]+)+\.v\d+\b/g) ?? []) expect(r?.actions).toContain(id);
     expect(r?.prompt).toContain("{{today}}");
-    expect(r?.prompt).toContain("{{now}}");
+    // The window start reaches the model as a ready time in milliseconds, so it never has to work it out.
+    const asked = render(r?.prompt ?? "", dateVars(MON, 0));
+    expect(asked).toContain(`since ${MON - 7 * 86_400_000}`);
+    expect(asked).toContain("2026-11-02 00:00");
   });
   it("cover Notes, Browser, Terminal, Editor and the Board", () => {
     const apps = new Set(BUILTIN.flatMap((b) => b.apps));
@@ -101,6 +104,7 @@ describe("inputs and templates", () => {
     expect(render("{{url}} {{ steps.0.output.text }} {{steps.0.output.n}} {{missing}}", vars)).toBe("u hello 2 ");
     expect(render("{{steps.0.output.list}}", vars)).toBe("a\nb");
     expect(render("{{today}} {{weekday}}", vars)).toBe("2026-11-02 Monday");
+    expect(render("{{nowMs}} {{weekAgoMs}}", vars)).toBe(`${MON + 3_600_000} ${MON + 3_600_000 - 7 * 86_400_000}`);
     expect(renderDeep({ a: ["{{url}}", 3], b: { c: "{{yesterday}}" } }, vars)).toEqual({ a: ["u", 3], b: { c: "2026-11-01" } });
   });
   it("composes the agent prompt with the recipe's limits", () => {
