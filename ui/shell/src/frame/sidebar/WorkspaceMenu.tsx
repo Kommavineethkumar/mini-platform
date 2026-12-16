@@ -18,10 +18,33 @@ export const WORKSPACE_ROWS = 5;
 /** A command's key as the shortcuts sheet writes it, or nothing when the person removed it. */
 const keyOf = (cmd: string): string | undefined => { const k = keyFor(cmd); return k ? formatChord(k, shortcutOs) : undefined; };
 
+const readableName = (value: string): string => value.trim().normalize("NFC").toLowerCase();
+
+/** Only add a scope to a repeated project name; choose the shortest qualifier that distinguishes its row. */
+function projectQualifier(scope: readonly string[], matches: readonly (readonly string[])[] | undefined): string | undefined {
+  if (!matches || matches.length < 2) return;
+  const keys = scope.map(readableName);
+  for (let length = 1; length <= keys.length; length++) {
+    const prefix = keys.slice(0, length);
+    if (prefix.some((key) => !key)) continue;
+    if (matches.filter((peer) => prefix.every((key, i) => key === readableName(peer[i]))).length === 1) {
+      return scope.slice(0, length).join(" · ");
+    }
+  }
+}
+
 /** `up`: (x, y) is the menu's bottom-left corner, for a button low in the window. */
 export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?: boolean; onClose: () => void }) {
   const t = contexts.value;
   const act = t?.active;
+  // Compare all known choices, including the ones behind More…, so a row keeps its name when expanded.
+  const projectScopes = new Map<string, string[][]>();
+  for (const a of t?.accounts ?? []) for (const o of a.orgs) for (const w of o.workspaces) for (const p of w.projects) {
+    const key = readableName(p.name);
+    const peers = projectScopes.get(key) ?? [];
+    peers.push([w.name, o.name, a.user.email]);
+    projectScopes.set(key, peers);
+  }
   const go = (c: Parameters<typeof contextFor>[0]) => () => { onClose(); if (c.workspace !== act?.workspace || c.project !== act?.project) void switchContext(contextFor(c)); };
   const [all, showAll] = useMoreFold();
   const keepPlace = useRevealFocus();
@@ -46,7 +69,11 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
               {o.workspaces.filter((w) => shows(w.id)).map((w) => (
                 <div key={w.id}>
                   <WorkspaceMenuItem seed={w.id} indent={10} check={act?.workspace === w.id && !act?.project} onClick={go({ account: a.id, org: o.id, workspace: w.id })}>{w.name}</WorkspaceMenuItem>
-                  {w.projects.map((p) => <MenuItem key={p.id} icon="flag" indent={26} check={act?.workspace === w.id && act?.project === p.id} onClick={go({ account: a.id, org: o.id, workspace: w.id, project: p.id })}>{p.name}</MenuItem>)}
+                  {w.projects.map((p) => (
+                    <MenuItem key={p.id} icon="flag" indent={26} check={act?.workspace === w.id && act?.project === p.id}
+                      sub={projectQualifier([w.name, o.name, a.user.email], projectScopes.get(readableName(p.name)))}
+                      onClick={go({ account: a.id, org: o.id, workspace: w.id, project: p.id })}>{p.name}</MenuItem>
+                  ))}
                 </div>
               ))}
             </div>
