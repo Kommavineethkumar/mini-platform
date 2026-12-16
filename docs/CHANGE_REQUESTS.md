@@ -465,3 +465,10 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Why:** a native page that has the keyboard does not pass Ctrl+Tab to the Browser: `PAGE_SHELL_KEYS` in `crates/mini-desktop/src/autostate.rs` has no Tab combo. This was read from the code and not confirmed by running the app, so the recent tabs list may not open while a page has focus.
 - **Needs:** Desktop: add Ctrl+Tab and Ctrl+Shift+Tab to the keys a focused page hands to the shell, and also hand over the Control key release, so the Browser can land the switch.
 - **Status:** open
+
+## tab-tools-B3b — the parity row for the agent's tab group tools
+
+- **From:** browser (branch `agent/tab-tools`).
+- **Why:** Chat can now rename, recolour and dissolve tab groups through `browser.tabs.group.v1` (`edit`, `dissolve`), and `browser.tabs.list.v1` and `browser.tabs.export.v1` carry project names. Row B3b in `docs/PARITY_PLAN.md` still says the action only groups by titles and hosts. Collapse and expand were left out on purpose: `Group.collapsed` has no reader yet.
+- **Needs:** Integrator: update the B3b status text in `docs/PARITY_PLAN.md`. Whoever publishes collapsed state (`group-header-menu`) needs an `sdk/types` change first.
+- **Status:** open
