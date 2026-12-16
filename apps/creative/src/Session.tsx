@@ -396,7 +396,8 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
         setNotice((current) => {
           // A newer attempt may succeed silently; only a newer notice can supersede this failure.
           if (current?.decision && current.decision.order > decision.order) return current;
-          if (current && !current.decision && current !== previous) return current;
+          // Keep a newer error, but a copy confirmation must not hide a rejected decision.
+          if (current?.tone === "error" && !current.decision && current !== previous) return current;
           return { text, tone: "error", decision };
         });
       };
@@ -453,6 +454,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
 
   const copy = async () => {
     if (!room || room !== ctxRef.current.room || room.name !== roomName || !room.capabilities.canRead) return;
+    const before = ctxRef.current.notice;
     // A numbered decision is copyable; the card shown while its save is pending is not.
     const entries = room.entries();
     const confirmed = entries.filter(entry => !entry.pending && Number.isSafeInteger(entry.seq) && entry.seq > 0);
@@ -461,7 +463,11 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
     const copied = confirmed.length === entries.length
       ? "Summary copied. Paste it into a note or a message."
       : "Summary copied without changes still awaiting confirmation.";
-    setNotice(ok ? { text: copied, tone: "ok" } : { text: "The summary could not be copied: Mini was not allowed to use the clipboard.", tone: "error" });
+    setNotice(current => {
+      // Clipboard permission can settle after a decision was refused (or another error arrived).
+      if (ok && current?.tone === "error" && current !== before) return current;
+      return ok ? { text: copied, tone: "ok" } : { text: "The summary could not be copied: Mini was not allowed to use the clipboard.", tone: "error" };
+    });
   };
 
   const start = useCallback(() => host(ctxRef.current.live?.start({ title: opening.title, kind: opening.kind })), [host, opening.title, opening.kind]);

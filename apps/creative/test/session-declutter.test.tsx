@@ -646,3 +646,50 @@ it("does not copy from a session menu that is still painted but no longer readab
     expect(fx.clipboard).not.toHaveBeenCalled();
   } finally { if (clip) Object.defineProperty(navigator, "clipboard", clip); else Reflect.deleteProperty(navigator, "clipboard"); }
 });
+
+it.each([false, true])("keeps a refused decision visible when Copy summary overlaps (late clipboard: %s)", async (late) => {
+  const clip = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  let finishCopy = () => {};
+  const writeText = vi.fn(() => late
+    ? new Promise<void>(resolve => { finishCopy = resolve; })
+    : Promise.resolve());
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  try {
+    const room = await open(shortlisted(), true);
+    let refuse!: (error: Error) => void;
+    room.update.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }));
+    const liveAlert = () => root.querySelector('.creative-notice [aria-live="assertive"]');
+    await click(named(cardOf("Customer day"), "More for Customer day"));
+    await click(item("Move to Decided"));
+    await click(named(header(), "More"));
+    await click(item("Copy summary"));
+    await act(async () => { await Promise.resolve(); });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    if (!late) expect(root.querySelector('.creative-notice [aria-live="polite"]')?.textContent).toContain("Summary copied");
+    await act(async () => { refuse(new Error("Synthetic refusal")); });
+    expect(liveAlert()?.textContent ?? "").toContain("couldn’t confirm this decision");
+    if (late) await act(async () => { finishCopy(); await new Promise<void>(resolve => setTimeout(resolve, 0)); });
+    expect(liveAlert()?.textContent ?? "").toContain("couldn’t confirm this decision");
+    expect(liveAlert()?.getAttribute("aria-atomic")).toBe("true");
+    expect(lane("Shortlist").textContent).toContain("Customer day");
+    expect(briefButton("Customer day")).toBeUndefined();
+    expect(room.update).toHaveBeenCalledExactlyOnceWith("c2", expect.objectContaining({ lane: "decided" }), { ifSeq: 1 });
+    expect(room.patch).not.toHaveBeenCalled();
+  } finally { if (clip) Object.defineProperty(navigator, "clipboard", clip); else Reflect.deleteProperty(navigator, "clipboard"); }
+});
+
+it("keeps a newer real vote error when an older decision attempt is refused", async () => {
+  const room = await open(shortlisted(), true);
+  let refuse!: (error: Error) => void;
+  room.update.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }));
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  await click(item("Move to Decided"));
+  room.update.mockRejectedValueOnce(new Error("Synthetic vote failure"));
+  await click(named(cardOf("Hack week"), "Vote for Hack week, 1 vote"));
+  await act(async () => { await Promise.resolve(); });
+  const text = () => root.querySelector('.creative-notice [aria-live="assertive"]')?.textContent;
+  expect(text()).toContain("Your vote was not counted");
+  await act(async () => { refuse(new Error("Synthetic older refusal")); });
+  expect(text()).toContain("Your vote was not counted");
+  expect(room.update).toHaveBeenCalledTimes(2);
+});
