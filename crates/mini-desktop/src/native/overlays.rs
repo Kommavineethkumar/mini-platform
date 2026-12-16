@@ -122,6 +122,16 @@ impl Native {
         let _ = win;
     }
 
+    /// A built-in Chromium page opened, moved, closed or changed visibility. These pages are not in `children`, so
+    /// nothing else redraws a lifted shell's cut-outs around them; without this the shell would keep covering the
+    /// place a page moved to, or leave a hole where one was.
+    pub fn cef_pages_changed(&mut self) {
+        let lifted: Vec<String> = self.windows.iter().filter(|(_, w)| w.occlusion.lifted()).map(|(id, _)| id.clone()).collect();
+        for win in lifted {
+            self.refresh_lift(&win);
+        }
+    }
+
     pub fn occlusion_painted(&mut self, win: &str, seq: u64) {
         let Some(w) = self.windows.get_mut(win) else { return };
         let fx = w.occlusion.painted(seq);

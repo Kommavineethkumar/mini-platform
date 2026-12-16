@@ -52,7 +52,7 @@ zbus = { version = "5.19", default-features = false, features = ["blocking-api",
 libc = "0.2"
 objc2 = "0.6.5"
 block2 = "0.6.2"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSObject", "NSURL", "NSThread", "NSGeometry", "NSData", "NSDictionary", "NSError", "NSArray", "NSDate", "NSHTTPCookie", "NSProcessInfo", "NSUUID", "NSEnumerator", "NSValue", "NSBundle", "NSKeyValueCoding", "NSUserDefaults", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSObject", "NSURL", "NSThread", "NSGeometry", "NSData", "NSDictionary", "NSError", "NSArray", "NSDate", "NSHTTPCookie", "NSProcessInfo", "NSUUID", "NSEnumerator", "NSValue", "NSBundle", "NSKeyValueCoding", "NSUserDefaults", "NSRange", "objc2-core-foundation"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
 # Native notifications (P3d): already in Cargo.lock through objc2-app-kit; Zlib OR Apache-2.0 OR MIT.
 objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "bitflags", "UNError", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }

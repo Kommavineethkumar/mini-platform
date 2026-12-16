@@ -143,6 +143,124 @@ pub(crate) const fn modifier_vk(kc: u16) -> Option<i32> {
     }
 }
 
+/// What the system's text input (an input method, a dead key, the emoji picker) asked of the view while it looked at
+/// one key press, in the order it asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ImeEvent {
+    /// `setMarkedText:`: the text being composed, shown in place but not yet final, with the selection inside it
+    /// (UTF-16 offsets). Empty text means the composition was dropped.
+    Marked { text: String, sel_start: u32, sel_end: u32 },
+    /// `unmarkText`: keep what was composed as it is.
+    Unmark,
+    /// `insertText:`: final text. `replace` is how many characters before the caret it takes the place of (the accent
+    /// menu shown by holding a letter replaces the letter already typed).
+    Insert { text: String, replace: u32 },
+    /// `doCommandBySelector:`: the key is not text (Return, Tab, an arrow, Backspace, Escape): the page gets the key.
+    Command,
+}
+
+/// One message to the engine about composed text (the helper's `ime` op).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ImeSend {
+    Compose { text: String, sel_start: u32, sel_end: u32 },
+    Commit(String),
+    Cancel,
+    Finish,
+    /// Delete this many characters before the caret, as Backspace would.
+    Backspaces(u32),
+}
+
+/// What the page is told about the key itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum KeyAs {
+    /// Nothing: the input method took the key (the page gets composed text, or the key moved through candidates).
+    Nothing,
+    /// The key, with no text: the input system swallowed its text (a letter repeating under the accent menu).
+    Key,
+    /// The key, with the characters the event carries (Return and Tab type; arrows and Escape do not).
+    KeyAndChars,
+    /// The key, then this text as characters: ordinary typing.
+    Typed(String),
+}
+
+/// What to send for one key press once the text input system has looked at it: composed text first, then the key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct KeyPlan {
+    pub sends: Vec<ImeSend>,
+    pub key: KeyAs,
+    /// Whether a composition is under way afterwards.
+    pub composing: bool,
+}
+
+/// Decide what to send for one key press. `was_composing`: a composition was already under way when the key came.
+pub(crate) fn plan_key(was_composing: bool, events: Vec<ImeEvent>) -> KeyPlan {
+    if !was_composing {
+        let key = match events.as_slice() {
+            [] => Some(KeyAs::Key),
+            [ImeEvent::Insert { text, replace: 0 }] => Some(KeyAs::Typed(text.clone())),
+            all if all.iter().all(|e| *e == ImeEvent::Command) => Some(KeyAs::KeyAndChars),
+            _ => None,
+        };
+        if let Some(key) = key {
+            return KeyPlan { sends: Vec::new(), key, composing: false };
+        }
+    }
+    let mut composing = was_composing;
+    let mut command = false;
+    let mut sends = Vec::with_capacity(events.len() + 1);
+    for ev in events {
+        match ev {
+            ImeEvent::Marked { text, sel_start, sel_end } => {
+                if text.is_empty() {
+                    if composing {
+                        sends.push(ImeSend::Cancel);
+                    }
+                    composing = false;
+                } else {
+                    sends.push(ImeSend::Compose { text, sel_start, sel_end });
+                    composing = true;
+                }
+            }
+            ImeEvent::Unmark => {
+                if composing {
+                    sends.push(ImeSend::Finish);
+                }
+                composing = false;
+            }
+            ImeEvent::Insert { text, replace } => {
+                // Final text takes the place of the composition; with none, of the characters it names.
+                if !composing && replace > 0 {
+                    sends.push(ImeSend::Backspaces(replace));
+                }
+                sends.push(ImeSend::Commit(text));
+                composing = false;
+            }
+            ImeEvent::Command => command = true,
+        }
+    }
+    // A key the input method handed back once its composition was over (an arrow after a dead key) still reaches the
+    // page; one it used itself does not.
+    let key = if command && !composing { KeyAs::KeyAndChars } else { KeyAs::Nothing };
+    KeyPlan { sends, key, composing }
+}
+
+/// The helper command for one [`ImeSend`] on page `id` (one JSON line); `None` for [`ImeSend::Backspaces`], which is
+/// sent as keys.
+pub(crate) fn ime_json(id: &str, send: &ImeSend) -> Option<String> {
+    let v = match send {
+        ImeSend::Compose { text, sel_start, sel_end } => {
+            serde_json::json!({ "op": "ime", "id": id, "kind": "compose", "text": text, "selStart": sel_start, "selEnd": sel_end })
+        }
+        ImeSend::Commit(text) => serde_json::json!({ "op": "ime", "id": id, "kind": "commit", "text": text }),
+        ImeSend::Cancel => serde_json::json!({ "op": "ime", "id": id, "kind": "cancel" }),
+        ImeSend::Finish => serde_json::json!({ "op": "ime", "id": id, "kind": "finish" }),
+        ImeSend::Backspaces(_) => return None,
+    };
+    let mut s = v.to_string();
+    s.push('\n');
+    Some(s)
+}
+
 /// What a focused CEF view does with a `Cmd+<char>` chord (see [`classify_cmd_shortcut`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CmdChord {
@@ -339,8 +457,8 @@ mod sleeping;
 #[cfg(target_os = "macos")]
 pub(crate) mod mac_impl {
     use super::{
-        cef_modifiers, classify_cmd_shortcut, key_chars, macos_vk, modifier_vk, page_first_chord_packets, CefTxMsg, CefUiCmd,
-        CmdChord, EVENTFLAG_LEFT_MOUSE_BUTTON, EVENTFLAG_RIGHT_MOUSE_BUTTON,
+        cef_modifiers, classify_cmd_shortcut, ime_json, key_chars, macos_vk, modifier_vk, page_first_chord_packets, plan_key,
+        CefTxMsg, CefUiCmd, CmdChord, ImeEvent, ImeSend, KeyAs, EVENTFLAG_LEFT_MOUSE_BUTTON, EVENTFLAG_RIGHT_MOUSE_BUTTON,
     };
     use mini_host::engines::cef::{
         encode_bin_cmd, CEF_BIN_EDIT, CEF_BIN_FOCUS, CEF_BIN_INSPECT, CEF_BIN_KEY, CEF_BIN_MOUSE, CEF_BIN_NAV,
@@ -348,10 +466,10 @@ pub(crate) mod mac_impl {
     };
     use crate::app::UserEvent;
     use objc2::rc::Retained;
-    use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
+    use objc2::runtime::{AnyClass, AnyObject, AnyProtocol, Bool, ClassBuilder, Sel};
     use objc2::{class, msg_send, sel};
     use objc2_app_kit::{NSEvent, NSUserInterfaceItemIdentification, NSView, NSWindow};
-    use objc2_foundation::{ns_string, NSPoint, NSRect, NSSize};
+    use objc2_foundation::{ns_string, NSPoint, NSRange, NSRect, NSSize};
     use std::cell::RefCell;
     use std::collections::{HashMap, HashSet};
     use std::ffi::{c_char, c_void, CString};
@@ -661,6 +779,8 @@ pub(crate) mod mac_impl {
     // ---- MiniCefView NSView subclass (lock-free main-thread 120Hz zero-alloc NSEvent forwarding + DevTools) ----
 
     struct ViewTarget {
+        /// The page's id, as the helper knows it (JSON commands name the page by it).
+        id: String,
         page_key: u64,
         tx: Sender<CefTxMsg>,
         left: f64,
@@ -674,6 +794,9 @@ pub(crate) mod mac_impl {
     // All AppKit NSView callbacks run strictly on the main thread: thread_local RefCell eliminates per-event mutexes!
     thread_local! {
         static LOCAL_TARGETS: RefCell<HashMap<usize, ViewTarget>> = RefCell::new(HashMap::new());
+        /// Text input state per view. Kept apart from `LOCAL_TARGETS` because AppKit calls the text input methods back
+        /// in the middle of `keyDown:`.
+        static IME: RefCell<HashMap<usize, ImeState>> = RefCell::new(HashMap::new());
     }
     static CEF_VIEW_CLASS: OnceLock<&'static AnyClass> = OnceLock::new();
 
@@ -732,6 +855,7 @@ pub(crate) mod mac_impl {
     }
 
     unsafe extern "C-unwind" fn resign_first_responder(this: &NSView, _sel: Sel) -> Bool {
+        end_composition(this);
         send_bin_for_view(this, CEF_BIN_FOCUS, 0, 0, 0, 0, 0, 0, 0);
         Bool::YES
     }
@@ -780,6 +904,10 @@ pub(crate) mod mac_impl {
         if let Some(win) = this.window() {
             let _: Bool = msg_send![&*win, makeFirstResponder: this];
         }
+        // A click ends a composition where it stands, and is where the input method's candidate list is anchored.
+        end_composition(this);
+        let at: NSPoint = msg_send![event, locationInWindow];
+        ime_with(this, |st| st.anchor = Some((at.x, at.y)));
         send_mouse(this, event, 1, 0, EVENTFLAG_LEFT_MOUSE_BUTTON);
     }
     unsafe extern "C-unwind" fn on_mouse_up(this: &NSView, _sel: Sel, event: *mut NSEvent) {
@@ -949,6 +1077,169 @@ pub(crate) mod mac_impl {
         }
     }
 
+    // ---- Text input: dead keys, accents, input methods, the emoji picker (NSTextInputClient) ----
+    //
+    // `keyDown:` hands the key to AppKit's text input system first. It calls back with composed ("marked") text, final
+    // text, or a command; `plan_key` turns that into what the page is sent. The page's own text is not known here, so
+    // the view answers the system's questions about it with a made-up caret position that only has to be consistent.
+
+    #[derive(Default)]
+    struct ImeState {
+        /// A composition is under way in the page.
+        composing: bool,
+        /// UTF-16 length of the composed text.
+        marked_len: usize,
+        /// Inside `keyDown:`: callbacks are collected in `events` and acted on when the key has been looked at.
+        handling: bool,
+        events: Vec<ImeEvent>,
+        /// The key whose keydown the input method took, so its keyup is not sent either.
+        swallowed: Option<u16>,
+        /// Where the last click landed (window coordinates): the candidate list opens there.
+        anchor: Option<(f64, f64)>,
+    }
+
+    const NS_NOT_FOUND: usize = isize::MAX as usize;
+    /// The made-up caret position (see above). Far from zero, so "the character before the caret" is a valid range.
+    const IME_CARET: usize = 1 << 16;
+
+    fn ime_with<R>(this: *const NSView, f: impl FnOnce(&mut ImeState) -> R) -> R {
+        IME.with_borrow_mut(|m| f(m.entry(this as usize).or_default()))
+    }
+
+    fn send_ime(this: *const NSView, sends: &[ImeSend]) {
+        LOCAL_TARGETS.with_borrow(|map| {
+            let Some(t) = map.get(&(this as usize)) else { return };
+            for send in sends {
+                if let ImeSend::Backspaces(n) = send {
+                    let (ch, uch) = key_chars(0x33, 0, 0);
+                    let vk = macos_vk(0x33, uch);
+                    for _ in 0..(*n).min(16) {
+                        for sub in [0u8, 1] {
+                            let pkt = encode_bin_cmd(CEF_BIN_KEY, sub, 0, t.page_key, vk, 0x33, ch as i32, uch as i32, 0);
+                            let _ = t.tx.send(CefTxMsg::Bin(pkt));
+                        }
+                    }
+                } else if let Some(line) = ime_json(&t.id, send) {
+                    let _ = t.tx.send(CefTxMsg::Json(line));
+                }
+            }
+        });
+    }
+
+    /// The text of an `NSString` or `NSAttributedString` argument.
+    unsafe fn ime_text(obj: *mut AnyObject) -> String {
+        let Some(obj_ref) = obj.as_ref() else { return String::new() };
+        let attributed: Bool = msg_send![obj_ref, isKindOfClass: class!(NSAttributedString)];
+        let s: *mut objc2_foundation::NSString = if attributed.as_bool() { msg_send![obj_ref, string] } else { obj.cast() };
+        s.as_ref().map(|s| s.to_string()).unwrap_or_default()
+    }
+
+    /// One callback from the text input system. Inside `keyDown:` it is kept for `plan_key`; outside (the emoji picker,
+    /// a click in the accent menu, dictation) it is acted on at once.
+    fn ime_event(this: *const NSView, ev: ImeEvent) {
+        let now = ime_with(this, |st| {
+            match &ev {
+                ImeEvent::Marked { text, .. } => st.marked_len = text.encode_utf16().count(),
+                ImeEvent::Unmark | ImeEvent::Insert { .. } => st.marked_len = 0,
+                ImeEvent::Command => {}
+            }
+            if st.handling {
+                st.events.push(ev);
+                None
+            } else {
+                let plan = plan_key(st.composing, vec![ev]);
+                st.composing = plan.composing;
+                Some(plan)
+            }
+        });
+        if let Some(plan) = now {
+            let mut sends = plan.sends;
+            if let KeyAs::Typed(text) = plan.key {
+                sends.push(ImeSend::Commit(text));
+            }
+            send_ime(this, &sends);
+        }
+    }
+
+    /// Ends a composition where it stands (the page keeps the text) and tells the input method to forget it.
+    unsafe fn end_composition(this: &NSView) {
+        let was = ime_with(this, |st| {
+            let was = st.composing;
+            st.composing = false;
+            st.marked_len = 0;
+            was
+        });
+        if was {
+            send_ime(this, &[ImeSend::Finish]);
+            let ctx: *mut AnyObject = msg_send![this, inputContext];
+            if !ctx.is_null() {
+                let _: () = msg_send![ctx, discardMarkedText];
+            }
+        }
+    }
+
+    unsafe extern "C-unwind" fn ime_insert_text(this: &NSView, _sel: Sel, string: *mut AnyObject, replacement: NSRange) {
+        let replace = if replacement.location == NS_NOT_FOUND { 0 } else { replacement.length.min(16) as u32 };
+        ime_event(this, ImeEvent::Insert { text: ime_text(string), replace });
+    }
+
+    unsafe extern "C-unwind" fn ime_set_marked_text(this: &NSView, _sel: Sel, string: *mut AnyObject, selected: NSRange, _replacement: NSRange) {
+        let text = ime_text(string);
+        let len = text.encode_utf16().count();
+        let start = if selected.location == NS_NOT_FOUND { len } else { selected.location.min(len) };
+        let end = start.saturating_add(selected.length).min(len);
+        ime_event(this, ImeEvent::Marked { text, sel_start: start as u32, sel_end: end as u32 });
+    }
+
+    unsafe extern "C-unwind" fn ime_unmark_text(this: &NSView, _sel: Sel) {
+        ime_event(this, ImeEvent::Unmark);
+    }
+
+    unsafe extern "C-unwind" fn ime_do_command(this: &NSView, _sel: Sel, _command: Sel) {
+        ime_event(this, ImeEvent::Command);
+    }
+
+    unsafe extern "C-unwind" fn ime_has_marked_text(this: &NSView, _sel: Sel) -> Bool {
+        Bool::new(ime_with(this, |st| st.marked_len > 0))
+    }
+
+    unsafe extern "C-unwind" fn ime_marked_range(this: &NSView, _sel: Sel) -> NSRange {
+        match ime_with(this, |st| st.marked_len) {
+            0 => NSRange { location: NS_NOT_FOUND, length: 0 },
+            len => NSRange { location: IME_CARET, length: len },
+        }
+    }
+
+    unsafe extern "C-unwind" fn ime_selected_range(this: &NSView, _sel: Sel) -> NSRange {
+        NSRange { location: IME_CARET + ime_with(this, |st| st.marked_len), length: 0 }
+    }
+
+    unsafe extern "C-unwind" fn ime_attributed_substring(_this: &NSView, _sel: Sel, _range: NSRange, _actual: *mut NSRange) -> *mut AnyObject {
+        std::ptr::null_mut()
+    }
+
+    unsafe extern "C-unwind" fn ime_valid_attributes(_this: &NSView, _sel: Sel) -> *mut AnyObject {
+        msg_send![class!(NSArray), array]
+    }
+
+    /// Where the candidate list goes (screen coordinates): just under the last click in the page, or near the page's
+    /// top left corner when there was none.
+    unsafe extern "C-unwind" fn ime_first_rect(this: &NSView, _sel: Sel, _range: NSRange, _actual: *mut NSRange) -> NSRect {
+        let (x, y) = ime_with(this, |st| st.anchor).unwrap_or_else(|| {
+            let f: NSRect = msg_send![this, convertRect: this.bounds(), toView: std::ptr::null::<AnyObject>()];
+            (f.origin.x + page_left(this) + 24.0, f.origin.y + f.size.height - 48.0)
+        });
+        let rect = NSRect::new(NSPoint::new(x, y - 20.0), NSSize::new(1.0, 20.0));
+        match this.window() {
+            Some(win) => msg_send![&*win, convertRectToScreen: rect],
+            None => rect,
+        }
+    }
+
+    unsafe extern "C-unwind" fn ime_character_index(_this: &NSView, _sel: Sel, _point: NSPoint) -> usize {
+        NS_NOT_FOUND
+    }
+
     unsafe extern "C-unwind" fn on_key_down(this: &NSView, _sel: Sel, event: *mut NSEvent) {
         let Some(event) = event.as_ref() else { return };
         let nk: u16 = msg_send![event, keyCode];
@@ -967,27 +1258,61 @@ pub(crate) mod mac_impl {
             .unwrap_or(ch0);
         let vk = macos_vk(nk, uch0);
         let cmd_or_ctrl = (flags & ((1 << 20) | (1 << 18))) != 0;
-        // A dead key (an accent waiting for its letter) has no character yet but does have an unmodified one; a key
-        // with neither would be read as a modifier (see `key_chars`).
+        // The text input system looks at the key first (not at Command chords, which are never text): it may compose
+        // (a dead key, an input method), type, or leave the key to the page.
+        let key = if flags & (1 << 20) != 0 {
+            KeyAs::KeyAndChars
+        } else {
+            let was_composing = ime_with(this, |st| {
+                st.handling = true;
+                st.events.clear();
+                st.composing
+            });
+            let events_arr: *mut AnyObject = msg_send![class!(NSArray), arrayWithObject: event];
+            let _: () = msg_send![this, interpretKeyEvents: events_arr];
+            let events = ime_with(this, |st| {
+                st.handling = false;
+                std::mem::take(&mut st.events)
+            });
+            let plan = plan_key(was_composing, events);
+            ime_with(this, |st| {
+                st.composing = plan.composing;
+                st.swallowed = (plan.key == KeyAs::Nothing).then_some(nk);
+            });
+            send_ime(this, &plan.sends);
+            plan.key
+        };
+        if key == KeyAs::Nothing {
+            return;
+        }
+        // A key with neither character would be read as a modifier (see `key_chars`).
         let (ch0, uch0) = key_chars(nk, ch0, uch0);
+        // Printable characters, Enter (0x0D), Tab (0x09), and UTF-16 surrogates (emoji); skip Backspace 0x7F & PUA arrows.
+        let types = |ch: u16| (ch >= 0x20 && ch != 0x7F && !(0xF700..=0xF8FF).contains(&ch)) || ch == 0x0D || ch == 0x09;
 
-        // Single thread-local borrow sends RAWKEYDOWN + all UTF-16 CHAR units with zero allocations and zero locks.
+        // Single thread-local borrow sends RAWKEYDOWN + all UTF-16 CHAR units with zero locks.
         LOCAL_TARGETS.with(|cell| {
             let map = cell.borrow();
             let Some(t) = map.get(&((this as *const NSView) as usize)) else { return };
             let raw_pkt = encode_bin_cmd(CEF_BIN_KEY, 0, 0, t.page_key, vk, nk as i32, ch0 as i32, uch0 as i32, mods);
             let _ = t.tx.send(CefTxMsg::Bin(raw_pkt));
-            if !cmd_or_ctrl {
-                if let Some(s) = chars_ref {
-                    for i in 0..c_len {
-                        let ch = ns_utf16_at(s, i);
-                        // Printable characters, Enter (0x0D), Tab (0x09), and UTF-16 surrogates (emoji); skip Backspace 0x7F & PUA arrows.
-                        if (ch >= 0x20 && ch != 0x7F && !(0xF700..=0xF8FF).contains(&ch)) || ch == 0x0D || ch == 0x09 {
-                            let char_pkt = encode_bin_cmd(CEF_BIN_KEY, 2, 0, t.page_key, ch as i32, nk as i32, ch as i32, uch0 as i32, mods);
-                            let _ = t.tx.send(CefTxMsg::Bin(char_pkt));
-                        }
+            if cmd_or_ctrl {
+                return;
+            }
+            let send_char = |ch: u16| {
+                if types(ch) {
+                    let char_pkt = encode_bin_cmd(CEF_BIN_KEY, 2, 0, t.page_key, ch as i32, nk as i32, ch as i32, uch0 as i32, mods);
+                    let _ = t.tx.send(CefTxMsg::Bin(char_pkt));
+                }
+            };
+            match &key {
+                KeyAs::Typed(text) => text.encode_utf16().for_each(send_char),
+                KeyAs::KeyAndChars => {
+                    if let Some(s) = chars_ref {
+                        (0..c_len).for_each(|i| send_char(ns_utf16_at(s, i)));
                     }
                 }
+                KeyAs::Key | KeyAs::Nothing => {}
             }
         });
     }
@@ -995,6 +1320,10 @@ pub(crate) mod mac_impl {
     unsafe extern "C-unwind" fn on_key_up(this: &NSView, _sel: Sel, event: *mut NSEvent) {
         let Some(event) = event.as_ref() else { return };
         let nk: u16 = msg_send![event, keyCode];
+        // The input method took this key's keydown: the page never saw it go down.
+        if ime_with(this, |st| st.swallowed.take_if(|k| *k == nk)).is_some() {
+            return;
+        }
         let flags: usize = msg_send![event, modifierFlags];
         let mods = cef_modifiers(flags, false);
         let chars: Option<Retained<objc2_foundation::NSString>> = msg_send![event, characters];
@@ -1047,6 +1376,30 @@ pub(crate) mod mac_impl {
                 b.add_method(sel!(keyDown:), on_key_down as unsafe extern "C-unwind" fn(_, _, _));
                 b.add_method(sel!(keyUp:), on_key_up as unsafe extern "C-unwind" fn(_, _, _));
                 b.add_method(sel!(flagsChanged:), on_flags_changed as unsafe extern "C-unwind" fn(_, _, _));
+                // Text input (dead keys, accents, input methods): see `ImeState`.
+                if let Some(proto) = AnyProtocol::get(c"NSTextInputClient") {
+                    b.add_protocol(proto);
+                }
+                b.add_method(sel!(insertText:replacementRange:), ime_insert_text as unsafe extern "C-unwind" fn(_, _, _, _));
+                b.add_method(
+                    sel!(setMarkedText:selectedRange:replacementRange:),
+                    ime_set_marked_text as unsafe extern "C-unwind" fn(_, _, _, _, _),
+                );
+                b.add_method(sel!(unmarkText), ime_unmark_text as unsafe extern "C-unwind" fn(_, _));
+                b.add_method(sel!(doCommandBySelector:), ime_do_command as unsafe extern "C-unwind" fn(_, _, _));
+                b.add_method(sel!(hasMarkedText), ime_has_marked_text as unsafe extern "C-unwind" fn(_, _) -> _);
+                b.add_method(sel!(markedRange), ime_marked_range as unsafe extern "C-unwind" fn(_, _) -> _);
+                b.add_method(sel!(selectedRange), ime_selected_range as unsafe extern "C-unwind" fn(_, _) -> _);
+                b.add_method(
+                    sel!(attributedSubstringForProposedRange:actualRange:),
+                    ime_attributed_substring as unsafe extern "C-unwind" fn(_, _, _, _) -> _,
+                );
+                b.add_method(sel!(validAttributesForMarkedText), ime_valid_attributes as unsafe extern "C-unwind" fn(_, _) -> _);
+                b.add_method(
+                    sel!(firstRectForCharacterRange:actualRange:),
+                    ime_first_rect as unsafe extern "C-unwind" fn(_, _, _, _) -> _,
+                );
+                b.add_method(sel!(characterIndexForPoint:), ime_character_index as unsafe extern "C-unwind" fn(_, _, _) -> _);
                 b.add_method(sel!(miniCefBack:), act_back as unsafe extern "C-unwind" fn(_, _, _));
                 b.add_method(sel!(miniCefForward:), act_forward as unsafe extern "C-unwind" fn(_, _, _));
                 b.add_method(sel!(miniCefReload:), act_reload as unsafe extern "C-unwind" fn(_, _, _));
@@ -1262,7 +1615,7 @@ pub(crate) mod mac_impl {
                     LOCAL_TARGETS.with(|cell| {
                         cell.borrow_mut().insert(
                             view_ptr,
-                            ViewTarget { page_key, left: x - view.frame().origin.x, hovering: false, tx: input_tx.clone(), rem_x: 0.0, rem_y: 0.0, last_ctx_x: 0, last_ctx_y: 0 },
+                            ViewTarget { id: id.clone(), page_key, left: x - view.frame().origin.x, hovering: false, tx: input_tx.clone(), rem_x: 0.0, rem_y: 0.0, last_ctx_x: 0, last_ctx_y: 0 },
                         );
                     });
                     ACTIVE_VIEWS.with_borrow_mut(|views| {
@@ -1345,6 +1698,7 @@ pub(crate) mod mac_impl {
                 ACTIVE_VIEWS.with_borrow_mut(|views| views.remove(&s.page_key));
                 LOCAL_TARGETS.with(|cell| {
                     cell.borrow_mut().remove(&((&*s.view as *const NSView) as usize));
+                    IME.with_borrow_mut(|m| m.remove(&((&*s.view as *const NSView) as usize)));
                 });
                 if keep_frames_of != Some(s.page_key) {
                     latest_frames().lock().unwrap_or_else(|e| e.into_inner()).remove(&s.page_key);
@@ -1420,6 +1774,55 @@ mod tests {
             let (ch, uch) = key_chars(kc, 0, 0);
             assert!(ch != 0 && uch != 0, "key code {kc:#x} would be read as a modifier");
         }
+    }
+
+    #[test]
+    fn an_ordinary_key_stays_a_key_and_an_input_method_gets_composed_text_instead() {
+        let ins = |t: &str, replace| ImeEvent::Insert { text: t.into(), replace };
+        let marked = |t: &str| ImeEvent::Marked { text: t.into(), sel_start: t.len() as u32, sel_end: t.len() as u32 };
+        let compose = |t: &str| ImeSend::Compose { text: t.into(), sel_start: t.len() as u32, sel_end: t.len() as u32 };
+        let commit = |t: &str| ImeSend::Commit(t.into());
+        let plan = |sends: Vec<ImeSend>, key, composing| KeyPlan { sends, key, composing };
+        // Plain typing; Return, arrows, Backspace and Escape are commands and stay keys.
+        assert_eq!(plan_key(false, vec![ins("a", 0)]), plan(vec![], KeyAs::Typed("a".into()), false));
+        assert_eq!(plan_key(false, vec![ImeEvent::Command]), plan(vec![], KeyAs::KeyAndChars, false));
+        // A letter repeating while the accent menu is up: the system swallows its text, so it types nothing more.
+        assert_eq!(plan_key(false, vec![]), plan(vec![], KeyAs::Key, false));
+        // A dead key starts a composition; the next letter ends it with the accented one. The page gets no raw keys.
+        assert_eq!(plan_key(false, vec![marked("\u{b4}")]), plan(vec![compose("\u{b4}")], KeyAs::Nothing, true));
+        assert_eq!(plan_key(true, vec![ins("\u{e9}", 0)]), plan(vec![commit("\u{e9}")], KeyAs::Nothing, false));
+        // An input method: letters update the composition, a key it uses for itself sends nothing, Return commits.
+        assert_eq!(plan_key(true, vec![marked("ni")]), plan(vec![compose("ni")], KeyAs::Nothing, true));
+        assert_eq!(plan_key(true, vec![]), plan(vec![], KeyAs::Nothing, true));
+        assert_eq!(plan_key(true, vec![ImeEvent::Command]), plan(vec![], KeyAs::Nothing, true));
+        assert_eq!(
+            plan_key(true, vec![marked("\u{4f60}"), ins("\u{4f60}", 0)]),
+            plan(vec![compose("\u{4f60}"), commit("\u{4f60}")], KeyAs::Nothing, false)
+        );
+        // Escape drops the composition; losing the field keeps it.
+        assert_eq!(plan_key(true, vec![marked("")]), plan(vec![ImeSend::Cancel], KeyAs::Nothing, false));
+        assert_eq!(plan_key(true, vec![ImeEvent::Unmark]), plan(vec![ImeSend::Finish], KeyAs::Nothing, false));
+        assert_eq!(plan_key(false, vec![ImeEvent::Unmark]), plan(vec![], KeyAs::Nothing, false));
+        // The accent menu replaces the letter already typed.
+        assert_eq!(plan_key(false, vec![ins("\u{e0}", 1)]), plan(vec![ImeSend::Backspaces(1), commit("\u{e0}")], KeyAs::Nothing, false));
+        // Committing one word and starting the next in the same key press.
+        assert_eq!(plan_key(true, vec![ins("\u{4f60}", 0), marked("h")]), plan(vec![commit("\u{4f60}"), compose("h")], KeyAs::Nothing, true));
+        // An arrow after a dead key: the accent is kept and the arrow still moves the caret.
+        assert_eq!(plan_key(true, vec![ins("\u{b4}", 0), ImeEvent::Command]), plan(vec![commit("\u{b4}")], KeyAs::KeyAndChars, false));
+    }
+
+    #[test]
+    fn composed_text_goes_to_the_helper_as_one_json_line_per_message() {
+        let line = ime_json("cef_1", &ImeSend::Compose { text: "a\"b\n".into(), sel_start: 1, sel_end: 2 }).unwrap();
+        assert!(line.ends_with('\n') && line.matches('\n').count() == 1, "one line: the text's own newline is escaped");
+        let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!((v["op"].as_str(), v["id"].as_str(), v["kind"].as_str(), v["text"].as_str()), (Some("ime"), Some("cef_1"), Some("compose"), Some("a\"b\n")));
+        assert_eq!((v["selStart"].as_u64(), v["selEnd"].as_u64()), (Some(1), Some(2)));
+        for (send, kind) in [(ImeSend::Commit("x".into()), "commit"), (ImeSend::Cancel, "cancel"), (ImeSend::Finish, "finish")] {
+            let v: serde_json::Value = serde_json::from_str(&ime_json("cef_1", &send).unwrap()).unwrap();
+            assert_eq!(v["kind"].as_str(), Some(kind));
+        }
+        assert_eq!(ime_json("cef_1", &ImeSend::Backspaces(2)), None);
     }
 
     #[test]
