@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Card, Dialog, Field, Icon, Pill, Stat, Table } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import * as api from "../portal";
@@ -291,7 +291,7 @@ function DiagnosticExport({ account }: { account: string }) {
   const [status, setStatus] = useState<{ message: string; error?: boolean }>();
   const live = useRef(false);
   const exporting = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     live.current = true;
     return () => { live.current = false; };
   }, [account]);
@@ -307,7 +307,12 @@ function DiagnosticExport({ account }: { account: string }) {
       }
       const started = downloadText(`portal-health-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(report, null, 2), "application/json");
       if (!started) throw new Error("Could not start the diagnostic download. Check whether this view allows downloads.");
-      setStatus({ message: "Diagnostic download started." });
+      const version = report.portalVersion;
+      const reported = typeof version === "string" && version.length <= 64 &&
+        /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(version);
+      setStatus({ message: reported
+        ? `Diagnostic download started. Portal server version in this report: ${version}.`
+        : "Diagnostic download started." });
     } catch (e) {
       if (current()) setStatus({ message: toPortalError(e).message, error: true });
     } finally { exporting.current = false; if (current()) setBusy(false); }
@@ -508,7 +513,7 @@ function OperatorServer({ session: s }: { session: Session }) {
       </Async>
       <OrganisationDirectory account={s.account} />
       <Fold id="server-advanced" title="Advanced" sub="Diagnostic report, blocked versions and the private catalog" autoOpen={s.nav.params.open === "advanced"}>
-        <DiagnosticExport account={s.account} />
+        <DiagnosticExport key={JSON.stringify([s.account, s.me.user.id, s.org.id])} account={s.account} />
         <VersionBlock />
         <PrivateCatalogStatus account={s.account} email={s.me.user.email} />
       </Fold>

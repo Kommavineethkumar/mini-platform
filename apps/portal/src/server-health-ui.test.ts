@@ -10,7 +10,7 @@ const shellViews = vi.hoisted(() => ({ cbs: new Set<(v: boolean) => void>(), dri
 /** What the shell does when it parks or shows this frame: tells `mini.on("visibility")` listeners and the SDK's own frame state. */
 const setShown = (visible: boolean) => { shellViews.drive(visible); for (const cb of [...shellViews.cbs]) cb(visible); };
 const fixture = vi.hoisted(() => ({
-  account: "first", operator: true, health: vi.fn(), stats: vi.fn(), orgs: vi.fn(), bundle: vi.fn(), export: vi.fn(), record: vi.fn(), download: vi.fn(),
+  account: "first", org: "org-one", operator: true, health: vi.fn(), stats: vi.fn(), orgs: vi.fn(), bundle: vi.fn(), export: vi.fn(), record: vi.fn(), download: vi.fn(),
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const real = await orig<typeof import("@mini/sdk")>();
@@ -43,7 +43,7 @@ vi.mock("@mini/sdk", async (orig) => {
 });
 vi.mock("./session", async (orig) => ({
   ...(await orig<typeof import("./session")>()),
-  useSession: () => ({ account: fixture.account, me: { user: { id: "operator" } }, portalHost: "Fixture Portal", isOperator: fixture.operator, nav: { section: "server", params: {} } }),
+  useSession: () => ({ account: fixture.account, org: { id: fixture.org }, me: { user: { id: "operator" } }, portalHost: "Fixture Portal", isOperator: fixture.operator, nav: { section: "server", params: {} } }),
 }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
@@ -65,7 +65,7 @@ const sample = (label: string, ttl = 60_000): HealthReport => ({
 });
 beforeEach(() => {
   shellViews.cbs.clear();
-  fixture.account = "first"; fixture.operator = true;
+  fixture.account = "first"; fixture.org = "org-one"; fixture.operator = true;
   fixture.bundle.mockReset().mockResolvedValue({ origins: {}, lastImport: null, highestBundleVersion: null });
   fixture.health.mockReset(); fixture.stats.mockResolvedValue({}); fixture.orgs.mockReset().mockResolvedValue({ orgs: [] }); fixture.export.mockReset(); fixture.record.mockReset(); fixture.download.mockReset().mockReturnValue(true);
 });
@@ -440,7 +440,7 @@ const clickNamed = async (name: string) => {
 };
 const diagnostic = (label: string) => ({ ...sample(label), kind: "portal-health-export", redacted: true });
 
-it.each(["account", "operator role"])("discards a held diagnostic export when the %s changes", async (switching) => {
+it.each(["account", "organisation", "operator role"])("discards a held diagnostic export when the %s changes", async (switching) => {
   fixture.health.mockResolvedValue(sample("Visible health"));
   let finish!: (v: ReturnType<typeof diagnostic>) => void;
   fixture.export.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
@@ -448,17 +448,49 @@ it.each(["account", "operator role"])("discards a held diagnostic export when th
   await open();
   await clickNamed("Save diagnostic report");
   expect(fixture.export).toHaveBeenCalledExactlyOnceWith("first");
-  if (switching === "account") fixture.account = "second"; else fixture.operator = false;
+  if (switching === "account") fixture.account = "second";
+  else if (switching === "organisation") fixture.org = "org-two";
+  else fixture.operator = false;
   await open();
-  await act(async () => { finish(diagnostic("First Portal")); });
+  const staleReport = { ...diagnostic("First Portal"), portalVersion: "9.1.0" };
+  await act(async () => { finish(staleReport); });
   await settle();
   expect(fixture.download).not.toHaveBeenCalled();
+  expect(root.textContent).not.toContain("Portal server version in this report");
 
   if (switching === "account") {
     await clickNamed("Save diagnostic report");
     expect(fixture.export.mock.calls).toEqual([["first"], ["second"]]);
     expect(fixture.download).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^portal-health-.*\.json$/), expect.stringContaining("Second Portal"), "application/json");
   }
+});
+
+it("shows only the version from an existing confirmed diagnostic download receipt", async () => {
+  fixture.health.mockResolvedValue(sample("Visible health"));
+  const report = { ...diagnostic("Safe report"), portalVersion: "1.23.4-beta.2+build.5" };
+  fixture.export.mockResolvedValueOnce(report)
+    .mockRejectedValueOnce(new Error("Fixture diagnostics are offline."))
+    .mockResolvedValueOnce({ ...report, portalVersion: "1.2.3\nuntested" })
+    .mockResolvedValueOnce(report);
+  await open();
+  expect(fixture.export).not.toHaveBeenCalled();
+  expect(fixture.download).not.toHaveBeenCalled();
+  expect(root.textContent).not.toContain("Portal server version in this report");
+  await clickNamed("Save diagnostic report");
+  expect(root.textContent).toContain("Portal server version in this report: 1.23.4-beta.2+build.5.");
+  expect(fixture.download).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^portal-health-.*\.json$/), JSON.stringify(report, null, 2), "application/json");
+  await clickNamed("Save diagnostic report");
+  expect(root.textContent).toContain("Fixture diagnostics are offline.");
+  expect(root.textContent).not.toContain("Portal server version in this report");
+  await clickNamed("Save diagnostic report");
+  expect(root.textContent).toContain("Diagnostic download started.");
+  expect(root.textContent).not.toContain("Portal server version in this report");
+  fixture.download.mockReturnValueOnce(false);
+  await clickNamed("Save diagnostic report");
+  expect(root.textContent).toContain("Could not start the diagnostic download");
+  expect(root.textContent).not.toContain("Portal server version in this report");
+  expect(fixture.export.mock.calls).toEqual([["first"], ["first"], ["first"], ["first"]]);
+  expect(fixture.download).toHaveBeenCalledTimes(3);
 });
 
 it("does not save an unmarked report or claim that a refused download was saved", async () => {
