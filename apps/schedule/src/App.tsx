@@ -21,7 +21,7 @@ import { draftOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
 import {
   KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
-  monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOfMonth, statusOf, upNext, validEvent, weekDays,
+  monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOfMonth, statusOf, upNext, validEvent, weekDays, zoneSaid,
   type Occurrence, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart,
 } from "./model";
 import {
@@ -115,11 +115,14 @@ const matches = (e: ScheduleEvent, q: string): boolean =>
   [e.title, e.host.name, e.notes ?? "", KIND_LABEL[e.kind], ...e.attendees.map((p) => p.name)].some((s) => s.toLowerCase().includes(q));
 
 /** What is special about an occurrence, in icons and in words: a repeat, "Only me", a live session. */
-function Marks({ occ }: { occ: Occurrence }) {
+function Marks({ occ, hour12 }: { occ: Occurrence; hour12: boolean }) {
   const repeat = repeatSaid(occ.value);
-  if (!repeat && !occ.private && !occ.value.live) return null;
+  // Only when a clock in the event's own zone reads differently from this device's.
+  const zone = zoneSaid(occ.value, hour12);
+  if (!repeat && !occ.private && !occ.value.live && !zone) return null;
   return (
     <span class="marks-text">
+      {zone && <span class="mark"><Icon name="globe" size={11} />{zone}</span>}
       {repeat && <span class="mark"><Icon name="sync" size={11} />{repeat}</span>}
       {occ.private && <span class="mark"><Icon name="lock" size={11} />Only me</span>}
       {occ.value.live && <span class="mark"><Icon name="play" size={11} />Live in Mini</span>}
@@ -1104,7 +1107,7 @@ export function App() {
                 <button type="button" class="card-open" onClick={() => openOccurrence(o)}>
                   <span class="card-title"><span class="card-kind" title={KIND_LABEL[v.kind]}><Icon name={KIND_ICON[v.kind]} size={13} /></span><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span></span>
                   <span class="card-when">{dayWord(v.start, now)} · {rangeLabel(v.start, v.end, hour12)}</span>
-                  <Marks occ={o} />
+                  <Marks occ={o} hour12={hour12} />
                 </button>
                 <div class="card-foot">
                   {status === "live" ? <Pill kind="ok" dot>Live now</Pill>
@@ -1175,7 +1178,7 @@ export function App() {
                     <li key={o.id} class={`row ${v.kind} ${status}`}>
                       <button type="button" class="row-open" onClick={() => openOccurrence(o)}>
                         <span class="row-time">{agendaTime(v, g.day, hour12)}</span>
-                        <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="t">{v.title}</span><Marks occ={o} /></span>
+                        <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="t">{v.title}</span><Marks occ={o} hour12={hour12} /></span>
                         <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>
                       </button>
                       {status === "live" && <Pill kind="ok" dot>Live now</Pill>}

@@ -8,7 +8,7 @@ const rico: Person = { id: "u1", name: "Rico" };
 const nova: Person = { id: "u2", name: "Nova" };
 
 const draft = (o: Partial<Draft> = {}): Draft => ({
-  title: "Daily check-in", kind: "meeting", date: "2024-02-05", start: "09:00", end: "10:00", people: "", link: "", notes: "", repeat: "none", every: "1", until: "", count: "", live: false, visibility: "everyone", ...o,
+  title: "Daily check-in", kind: "meeting", date: "2024-02-05", start: "09:00", end: "10:00", people: "", link: "", notes: "", repeat: "none", every: "1", until: "", count: "", live: false, zone: "", visibility: "everyone", ...o,
 });
 
 describe("date and time inputs", () => {

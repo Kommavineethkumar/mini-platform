@@ -7,7 +7,8 @@ import { Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, Segmented
 import { countProblem, endsNextDay, eventOf, everyProblem, minuteOfInput, untilProblem, type Draft, type Visibility } from "./form";
 import { meetingLinks, type MeetingLinks } from "./meetingLinks";
 import { openLinksMessage, type OpenedLinks } from "./openLinks";
-import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
+import { zoneChoices, zoneLabel } from "./zones";
+import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, dayKeyIn, daysBetween, eventProblem, isJoinLink, minuteOfDay, rangeLabel, timeIn, zoneSaid, type Person, type ScheduleEvent, type Span } from "./model";
 
 export type SavedTiming = { before: Span; after: Span } | "unavailable";
 export type QueuedEditCheck = { observe: () => (() => boolean) | undefined };
@@ -77,6 +78,12 @@ const linksSaid = (r: OpenedLinks, name: string): string | null =>
 const hasExtras = (d: Draft): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
+/** The zones to choose from. An event that names none can stay that way; a new one starts in this device's zone. */
+const zoneOptions = (initial: string, current: string): { value: string; label: string }[] => {
+  const names = zoneChoices();
+  const extra = [...new Set([initial, current])].filter((z) => z && !names.includes(z));
+  return [...(initial === "" ? [{ value: "", label: "Not set" }] : []), ...[...extra, ...names].map((z) => ({ value: z, label: zoneLabel(z) }))];
+};
 
 export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks }: EventDialogProps) {
   const [draft, setDraft] = useState(initial);
@@ -175,13 +182,17 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     } else dismiss();
   };
 
-  const keepsTimes = (d: Draft) => d.start === initial.start && d.end === initial.end &&
+  // The fields are clock times in the draft's zone. When that is not this device's own, or the zone itself was changed,
+  // the event is worked out in that zone and the checks below, which are about this device's clock, do not apply.
+  const otherZone = (d: Draft) => d.zone !== initial.zone || timeIn(d.zone || undefined).zone !== undefined;
+  const keepsTimes = (d: Draft) => d.zone === initial.zone && d.start === initial.start && d.end === initial.end &&
     (d.date === initial.date || (!!base && initial.repeat === "none" && d.repeat === "none" && dayKey(base.start) !== dayKey(base.end)));
-  const keepsClockDates = (d: Draft) => !!base && mode === "edit" && preserveProjectClockDates &&
+  const keepsClockDates = (d: Draft) => !!base && mode === "edit" && preserveProjectClockDates && !otherZone(d) &&
     initial.visibility === "everyone" && d.visibility === initial.visibility &&
     initial.repeat === "none" && d.repeat === "none" &&
     (initial.start !== "00:00" || initial.end !== "00:00") && daysBetween(base.start, base.end) > 1;
   const clockProblem = (d: Draft, value: Span) => {
+    if (otherZone(d)) return undefined;
     const movedDate = sharedEvent && d.visibility === initial.visibility && d.date !== initial.date && keepsTimes(d);
     if ((movedDate || keepsClockDates(d)) &&
         (minuteOfInput(d.start) !== minuteOfDay(value.start) || minuteOfInput(d.end) !== minuteOfDay(value.end))) {
@@ -193,6 +204,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const eventFor = (d: Draft) => {
     const value = eventOf(d, host, known, base);
     if (!value || !base) return value;
+    if (otherZone(d) && (d.date !== initial.date || d.zone !== initial.zone)) return value;
     const useSavedDates = keepsClockDates(d);
     if (!useSavedDates && !keepsTimes(d)) return value;
     // Move saved endpoints by calendar days; apply deliberate clock edits on their own shifted dates.
@@ -222,7 +234,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const problem = clockError || (value ? eventProblem(value) : "Choose a date, a start and an end time.");
   const series = mode === "edit" && initial.repeat !== "none";
   const draftDay = dayFromKey(draft.date);
-  const leavesSkippedDates = sharedEvent && !readOnly && series && draft.visibility === "everyone" &&
+  const leavesSkippedDates = sharedEvent && !otherZone(draft) && !readOnly && series && draft.visibility === "everyone" &&
     draft.repeat === "weekly" && base?.repeat === "weekly" && draftDay !== null && daysBetween(base.start, draftDay) % 7 !== 0 &&
     base.skipped?.some(key => {
       const day = dayFromKey(key);
@@ -295,10 +307,19 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   };
 
   const title = readOnly ? draft.title || "Event" : mode === "new" ? "New event" : series ? "Edit repeating event" : "Edit event";
-  const when = value && !clockError ? rangeLabel(value.start, value.end, hour12) : null;
-  const endHint = value && (keepsTimes(draft) || keepsClockDates(draft)) && dayKey(value.end) !== dayKey(value.start)
-    ? `Ends on ${new Date(value.end).toLocaleDateString(undefined, DAY_WORDS)}`
+  const own = timeIn(draft.zone || undefined);
+  const there = value && !clockError ? zoneSaid({ start: value.start, end: value.end, zone: draft.zone }, hour12) : null;
+  // The fields hold the clock time in the event's zone; this line says when that is for the person reading.
+  const when = value && !clockError
+    ? there ? `For you: ${new Date(value.start).toLocaleDateString(undefined, DAY_WORDS)}, ${rangeLabel(value.start, value.end, hour12)}. Entered as ${there}.`
+      : rangeLabel(value.start, value.end, hour12)
+    : null;
+  const endHint = value && (keepsTimes(draft) || keepsClockDates(draft)) && dayKeyIn(own.cal, own.toOwn(value.end)) !== dayKeyIn(own.cal, own.toOwn(value.start))
+    ? `Ends on ${new Date(value.end).toLocaleDateString(undefined, own.zone ? { ...DAY_WORDS, timeZone: own.zone } : DAY_WORDS)}`
     : endsNextDay(draft) ? "The next day" : undefined;
+  const zoneHint = !draft.zone ? (draft.repeat !== "none" ? "Without a zone it keeps the clock time each person's own device shows. Choose a zone to keep its clock time there." : undefined)
+    : draft.repeat !== "none" ? `It keeps its clock time in ${zoneLabel(draft.zone)} when clocks change.`
+      : there ? "The date and times above are clock times in this zone." : undefined;
 
   return (
     <Dialog
@@ -392,7 +413,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
               {draft.visibility === "me" && <p class="when-said">Stays on this device. It is not shared and not synced to anyone.</p>}
             </div>
           )}
-          <Disclosure title="More options" sub={moreOpen ? undefined : "Repeat, people, join link, live session, notes"} open={moreOpen} onToggle={setMoreOpen}>
+          <Disclosure title="More options" sub={moreOpen ? undefined : "Repeat, time zone, people, join link, live session, notes"} open={moreOpen} onToggle={setMoreOpen}>
             <div class="repeat-row">
               <Select label="Repeat" value={draft.repeat} options={REPEAT_OPTIONS} onChange={(repeat) => patch({ repeat })} disabled={readOnly} />
               {everyUnit && (
@@ -413,6 +434,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
             {leavesSkippedDates && <p class="when-said" role="status" aria-label="Weekly cancellations">
               Previously skipped dates stay on their original dates. They won’t move to the new weekday.
             </p>}
+            <Select label="Time zone" value={draft.zone} options={zoneOptions(initial.zone, draft.zone)} onChange={(zone) => patch({ zone })} disabled={readOnly} hint={zoneHint} />
             <Field label="People" name="schedule-people" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly} />
             <Field label="Join link" name="schedule-link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
             <div class="live-row">

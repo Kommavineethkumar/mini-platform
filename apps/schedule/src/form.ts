@@ -1,6 +1,8 @@
 // The event form as text fields, and its way back to an event. Pure: the dialog only holds a Draft and shows what
-// these functions say. Dates and times are the viewer's local ones, the way the date and time inputs give them.
-import { DAY_MINUTES, LIMITS, MINUTE, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, minuteOfDay, startOfDay, type EventKind, type Person, type Repeat, type ScheduleEvent } from "./model";
+// these functions say. Dates and times are clock times in the draft's time zone: the viewer's own for an event that
+// names none (as before zones existed) and for a new one, the event's own zone otherwise.
+import { DAY_MINUTES, LIMITS, MINUTE, REPEAT_UNIT, atMinute, dayFromKey, dayFromKeyIn, dayKey, dayKeyIn, minuteOfDay, startOfDay, timeIn, type EventKind, type Person, type Repeat, type ScheduleEvent } from "./model";
+import { deviceZone } from "./zones";
 
 /** Who can see an event. "me" is the personal room: it never leaves this device. */
 export type Visibility = "everyone" | "me";
@@ -26,6 +28,11 @@ export interface Draft {
   count: string;
   /** Held as a live session in Mini. Whether it is kept depends on `visibility`: see `eventOf`. */
   live: boolean;
+  /**
+   * The IANA name of the zone `date`, `start` and `end` are clock times in. Empty for an event that names none: then
+   * they are this device's clock times and the event is saved without a zone, as it was.
+   */
+  zone: string;
   /** Where the event is kept. Not part of the event itself: the room it lives in is what makes it private. */
   visibility: Visibility;
 }
@@ -53,12 +60,14 @@ export function minuteOfInput(time: string): number | null {
 const attendeeNames = (people: Person[]) => people.map((p) => p.name).join(", ");
 
 /**
- * The draft of an event. The form holds one end time, so an event longer than a day (which only another client
+ * The draft of an event, in the clock time of its own zone when it names one this device knows. The form holds one end time, so an event longer than a day (which only another client
  * could have written) is shown ending at the same clock time and would be shortened to under a day on save.
  */
 export function draftOf(e: ScheduleEvent, visibility: Visibility = "everyone"): Draft {
+  const { cal, toOwn } = timeIn(e.zone);
+  const clockOf = (ts: number) => { const m = cal.minuteOfDay(toOwn(ts)); return `${two(Math.floor(m / 60))}:${two(m % 60)}`; };
   return {
-    title: e.title, kind: e.kind, date: dateInput(e.start), start: timeInput(e.start), end: timeInput(e.end),
+    title: e.title, kind: e.kind, date: dayKeyIn(cal, toOwn(e.start)), start: clockOf(e.start), end: clockOf(e.end), zone: typeof e.zone === "string" ? e.zone : "",
     people: attendeeNames(e.attendees), link: e.link ?? "", notes: e.notes ?? "",
     repeat: e.repeat ?? "none", every: String(e.every ?? 1), until: e.until ?? "", count: e.count === undefined ? "" : String(e.count), live: e.live === true, visibility,
   };
@@ -119,10 +128,11 @@ export function parsePeople(text: string, known: Person[]): Person[] {
  * An "Only me" event is never live: nobody else could join it, and the dialog says so.
  */
 export function eventOf(d: Draft, host: Person, known: Person[], base?: ScheduleEvent): ScheduleEvent | null {
-  const [day, from, to] = [dayOfInput(d.date), minuteOfInput(d.start), minuteOfInput(d.end)];
+  const { cal, toReal } = timeIn(d.zone || undefined);
+  const [day, from, to] = [dayFromKeyIn(cal, d.date), minuteOfInput(d.start), minuteOfInput(d.end)];
   if (day === null || from === null || to === null) return null;
-  const start = atMinute(day, from);
-  const end = to > from ? atMinute(day, to) : atMinute(addDays(day, 1), to);
+  const start = toReal(cal.atMinute(day, from));
+  const end = toReal(to > from ? cal.atMinute(day, to) : cal.atMinute(cal.addDays(day, 1), to));
   const [link, notes] = [d.link.trim(), d.notes.trim()];
   const repeating = d.repeat !== "none";
   const until = repeating ? d.until.trim() : "";
@@ -145,6 +155,7 @@ export function eventOf(d: Draft, host: Person, known: Person[], base?: Schedule
     ...(notes ? { notes } : {}), ...(link ? { link } : {}),
     ...(repeating ? { repeat: d.repeat } : {}), ...(every !== undefined ? { every } : {}), ...(until ? { until } : {}), ...(count !== undefined ? { count } : {}), ...(skipped ? { skipped } : {}),
     ...(d.live && d.visibility !== "me" ? { live: true } : {}),
+    ...(d.zone ? { zone: d.zone } : {}),
   };
 }
 
@@ -153,5 +164,5 @@ export function newDraft(now: number, span?: { start: number; end: number }, vis
   const next = Math.min(DAY_MINUTES - 60, Math.ceil((minuteOfDay(now) + 1) / 30) * 30);
   const start = span?.start ?? atMinute(day, next);
   const end = span?.end ?? start + 60 * MINUTE;
-  return { title: "", kind: "meeting", date: dateInput(start), start: timeInput(start), end: timeInput(end), people: "", link: "", notes: "", repeat: "none", every: "1", until: "", count: "", live: false, visibility };
+  return { title: "", kind: "meeting", date: dateInput(start), start: timeInput(start), end: timeInput(end), people: "", link: "", notes: "", repeat: "none", every: "1", until: "", count: "", live: false, zone: deviceZone() ?? "", visibility };
 }
