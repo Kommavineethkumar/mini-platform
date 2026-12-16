@@ -29,6 +29,51 @@ describe("composer focus", () => {
     expect(document.activeElement).toBe(root.querySelector("textarea"));
   });
 
+  it.each(["Mode", "Add to this message"])("returns Escape focus to the exact %s opener only when its menu owns focus", async label => {
+    const { c, s } = props();
+    const draft = "A private agenda draft";
+    const controls = { ...c as object, draftOf: async () => draft, saveDraft: vi.fn(), setMode: vi.fn(), attach: vi.fn(), send: vi.fn() };
+    await act(async () => render(<Composer c={controls as never} s={s} />, root));
+    await vi.waitFor(() => expect(textarea().value).toBe(draft));
+    const opener = [...root.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]')].find(button =>
+      label === "Mode" ? button.getAttribute("aria-label")?.startsWith("Mode:") : button.textContent?.trim() === "Add");
+    assert(opener, "Missing composer menu opener");
+    const menu = () => root.querySelector(`[role="menu"][aria-label="${label}"]`);
+    const open = async () => {
+      await act(() => { opener.focus(); opener.click(); });
+      expect(menu()?.contains(document.activeElement)).toBe(true);
+    };
+    const escape = () => act(() => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    controls.saveDraft.mockClear();
+
+    await open();
+    await escape();
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(opener);
+
+    await open();
+    textarea().focus();
+    await escape();
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(textarea());
+
+    await open();
+    textarea().focus();
+    const backdrop = menu()?.previousElementSibling;
+    assert(backdrop instanceof HTMLElement, "Missing composer menu backdrop");
+    await act(() => backdrop.click());
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(textarea());
+
+    expect(textarea().value).toBe(draft);
+    expect(controls.saveDraft).not.toHaveBeenCalled();
+    expect(controls.setMode).not.toHaveBeenCalled();
+    expect(controls.attach).not.toHaveBeenCalled();
+    expect(controls.send).not.toHaveBeenCalled();
+  });
+
   it("leaves focus alone when something else in the view already has it", async () => {
     const other = document.createElement("button");
     document.body.append(other);
