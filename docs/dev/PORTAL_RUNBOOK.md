@@ -51,9 +51,26 @@ was verified by those tests.
 
 1. Operator creates an org (`POST /orgs`), a workspace (`POST /orgs/{id}/workspaces`), optionally a template (apps installed on join).
 2. `POST /orgs/{id}/invites {email, role, workspaceIds}` returns a `token` **once** (lists never show it).
-3. Teammate opens Mini → Onboarding → "My org" → pastes portal URL and invite token → registers with the same email.
-   Accepting also works for an existing account (`POST /invites/accept`).
-4. Verified outcomes: membership with the invited role, workspace access, template apps listed under `installs`.
+3. Share the returned invitation link privately with the intended teammate. If Portal
+   returned only a code, give them the address of that same Portal separately.
+
+   - **Not enrolled yet:** At **Working with a team?** during first run, choose
+     **Join my organisation** and **Continue**. If Mini is already set up, go to
+     **Settings → Accounts and organisations → Connect a portal → I have an invite**.
+     Paste the link or code into **Invite link or token**. The link fills in the
+     **Portal address**; for a bare code, enter the address separately. Use the invited
+     email and choose **Join and register**.
+   - **Already enrolled in a browser:** Use the **Portal address** shown on the
+     invitation success page. In Mini, go to **Settings → Accounts and organisations →
+     Connect a portal → Sign in**, then sign in with the same account. Do not paste
+     the invitation link or code again.
+
+4. Open the invited team workspace and verify the member's role, workspace access
+   and any template apps listed under `installs`.
+   The opt-in [Shell invite rehearsal](../../tools/e2e/onboarding-template-first-use.e2e.mjs)
+   and [browser enrollment and Shell sign-in rehearsal](../../tools/e2e/org-enrollment-browser.e2e.mjs)
+   exercise the two paths separately on disposable test setups. The public-route
+   preflight above does not verify either path.
 
 ### Recover a lost invitation reply (Portal API)
 
