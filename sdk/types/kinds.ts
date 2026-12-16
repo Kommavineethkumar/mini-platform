@@ -1,4 +1,5 @@
-// App kinds, the `pack` block and `extends` (docs/design/app-kinds.md § 3; AK1, AK13). Pure functions, no imports.
+// App kinds, the `pack` block and `extends` (docs/design/app-kinds.md § 3; AK1, AK13). Pure functions; the only import is the
+// languagePack checker, which is pure too.
 //
 // Mirror of crates/mini-contract/src/kinds.rs: same rules, same messages. Both are tested against the one shared fixture,
 // sdk/js/contract/kinds.cases.json. Change the Rust side, this file and the fixture together.
@@ -8,6 +9,8 @@
 //   4 extends and a top-level view -> install error   5 a top-level view -> app   6 worker, actions or background -> service
 //   7 nothing -> install error
 // A declared `kind` is optional and must agree with the derived one.
+
+import { languagePackProblem } from "./languagePack";
 
 export type AppKind = "app" | "plugin" | "service" | "pack" | "extension";
 export const APP_KINDS: readonly AppKind[] = ["app", "plugin", "service", "pack", "extension"];
@@ -181,6 +184,10 @@ function packProblem(m: Json): string | null {
   }
   const blocks: [string, unknown][] = [["engine", has(p, "engine") ? p.engine : m.engine], ["languagePack", p.languagePack], ["theme", p.theme]];
   for (const [name, v] of blocks) if (v !== undefined && v !== null && !isObj(v)) return `pack.${name} must be an object`;
+  if (isObj(p.languagePack)) {
+    const bad = languagePackProblem(p.languagePack, m.capabilities);
+    if (bad) return bad;
+  }
   if (t === "skills" && !has(m, "skills")) return 'pack.type is skills, so the pack needs a skills folder ("skills": "skills/")';
   return null;
 }

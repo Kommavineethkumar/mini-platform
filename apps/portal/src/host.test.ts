@@ -55,7 +55,8 @@ describe("package upload", () => {
     await H.boot();
     const file = new File([new Uint8Array([1, 2, 3])], "notes.minipkg");
     await H.uploadPackage("acme", file, { scopeKind: "org", scopeId: "o_1", availability: "all" }).catch(() => {});
-    const call = calls.at(-1)!;
+    const call = calls.at(-1);
+    if (!call) throw new Error("no request was sent");
     expect(call.url).toBe("http://127.0.0.1:7410/api/v1/portal/acme/packages");
     expect(call.init.method).toBe("POST");
     const headers = new Headers(call.init.headers as HeadersInit);

@@ -8,6 +8,8 @@ export * from "./agent-rehearsal";
 // App kinds, the `pack` block and `extends` (docs/design/app-kinds.md; AK1, AK13): derivation and validation in ./kinds.
 import type { AppKind, Extends, PackBlock } from "./kinds";
 export * from "./kinds";
+// Language packs (CR IDE4): the `pack.languagePack` block and its checker, in ./languagePack.
+export * from "./languagePack";
 import type { CatalogWidget, WidgetExt } from "./widgets";
 export * from "./widgets";
 // Surfaces and `system.read` (AK7, AK7b): the `surfaces` block, per-surface needs, StatusData. Rules in ./surfaces.
