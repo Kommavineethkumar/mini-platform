@@ -755,10 +755,16 @@ fn with_download_hooks<'a>(
     let on_start = {
         let target = target.clone();
         move |url: String, path: &mut PathBuf| {
+            let cleaned = hides_characters(path);
             *path = download_path(&downloads, path);
             if let Some(em) = target() {
                 let filename = path.file_name().map(|n| n.to_string_lossy().to_string());
-                em.emit("download", json!({ "state": "started", "url": url, "path": path.to_string_lossy(), "filename": filename }));
+                let mut event = json!({ "state": "started", "url": url, "path": path.to_string_lossy(), "filename": filename });
+                // The name saved has no hidden characters; the row says the page's suggestion had some.
+                if cleaned {
+                    event["nameCleaned"] = json!(true);
+                }
+                em.emit("download", event);
             }
             true
         }

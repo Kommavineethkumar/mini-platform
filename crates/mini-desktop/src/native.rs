@@ -35,6 +35,7 @@ use crate::magnet;
 use crate::memory_pressure::PressureLevel;
 use crate::registry::{WindowInfo, MAIN_WINDOW};
 use crate::binding::{notice_request, rebind_steps, restore_may_switch, settle, Binding, NoticeClick, RebindStep, Environments, Generation, OpenFor, Remembered, Settle, SwitchReply, Ticket};
+use mini_host::engines::clean_download_name;
 use mini_host::environments::BindError;
 use mini_host::os::Os;
 use crate::window_state::{full_stage_width, grown_width, place_pop, plan_restore, pop_key, strip_width, EnvironmentId, MonitorRect, OpenPop, OpenPops, PopStates, POP_WORKSPACE, WindowState, MAX_POP_WINDOWS, MIN_HEIGHT, MIN_WIDTH, POP_MIN_HEIGHT, POP_MIN_WIDTH, STRIP_MIN_WIDTH};
@@ -972,17 +973,30 @@ pub fn download_path(downloads: &Path, wanted: &Path) -> PathBuf {
     (1u32..).map(|n| downloads.join(format!("{stem} ({n}){ext}"))).find(|p| !taken(p)).unwrap_or(path)
 }
 
-/// Keep a download inside the downloads folder, whatever name the page suggested.
+/// Keep a download inside the downloads folder, whatever name the page suggested, and without hidden characters in that name.
 fn confine_download(downloads: &Path, wanted: &Path) -> PathBuf {
+    let name = wanted.file_name().and_then(|n| n.to_str());
     if wanted.parent() == Some(downloads) && wanted.file_name().is_some() {
-        return wanted.to_path_buf();
+        return match name {
+            Some(n) if clean_download_name(n) != n => downloads.join(named_or_default(clean_download_name(n))),
+            _ => wanted.to_path_buf(),
+        };
     }
-    let name = wanted
-        .file_name()
-        .and_then(|n| n.to_str())
-        .filter(|n| !n.is_empty() && *n != "." && *n != "..")
-        .unwrap_or("download");
-    downloads.join(name)
+    downloads.join(named_or_default(name.map(clean_download_name).unwrap_or_default()))
+}
+
+/// Whether the name the engine suggested has hidden characters that [`confine_download`] takes out.
+fn hides_characters(wanted: &Path) -> bool {
+    wanted.file_name().and_then(|n| n.to_str()).is_some_and(|n| clean_download_name(n) != n)
+}
+
+/// The name itself, or "download" when nothing usable is left of it.
+fn named_or_default(name: String) -> String {
+    if name.is_empty() || name == "." || name == ".." {
+        "download".to_string()
+    } else {
+        name
+    }
 }
 
 impl Native {
@@ -3121,6 +3135,27 @@ mod tests {
         assert_eq!(confine_download(dl, Path::new("/home/me/Downloads/sub/x.zip")), PathBuf::from("/home/me/Downloads/x.zip"));
         assert_eq!(confine_download(dl, Path::new("/")), PathBuf::from("/home/me/Downloads/download"));
         assert_eq!(confine_download(dl, Path::new("..")), PathBuf::from("/home/me/Downloads/download"));
+
+        // Hidden and right-to-left characters never reach the disk: the saved name is the one a person is shown.
+        assert_eq!(
+            confine_download(dl, Path::new("/home/me/Downloads/photo\u{202E}gpj.exe")),
+            PathBuf::from("/home/me/Downloads/photogpj.exe")
+        );
+        assert_eq!(
+            confine_download(dl, Path::new("/etc/in\u{200B}voice\u{FEFF}.pdf")),
+            PathBuf::from("/home/me/Downloads/invoice.pdf")
+        );
+        assert_eq!(confine_download(dl, Path::new("/home/me/Downloads/\u{202E}\u{2066}")), PathBuf::from("/home/me/Downloads/download"));
+        // The page's suggestion is told apart from a clean one, so the row can say characters were taken out.
+        assert!(hides_characters(Path::new("/home/me/Downloads/photo\u{202E}gpj.exe")));
+        assert!(!hides_characters(Path::new("/home/me/Downloads/photo.jpg")));
+        assert!(!hides_characters(Path::new("/home/me/Downloads/👨\u{200D}👩.png")));
+        // Letters of other scripts and emoji, including ones built with a joiner, are left alone.
+        assert_eq!(confine_download(dl, Path::new("/home/me/Downloads/résumé 📄.pdf")), PathBuf::from("/home/me/Downloads/résumé 📄.pdf"));
+        assert_eq!(
+            confine_download(dl, Path::new("/home/me/Downloads/👨\u{200D}👩.png")),
+            PathBuf::from("/home/me/Downloads/👨\u{200D}👩.png")
+        );
 
         // A name already in the folder is never reused, so a second save never replaces (or fails on) the first.
         let dir = tempfile::tempdir().unwrap();

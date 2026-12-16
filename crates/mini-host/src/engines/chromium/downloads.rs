@@ -20,7 +20,7 @@ pub(super) fn directory(root: &std::path::Path) -> PathBuf {
 
 fn filename(name: &str) -> String {
     let name = name.rsplit(['/', '\\']).next().unwrap_or("");
-    let name: String = name.chars().filter(|c| !c.is_control() && !"<>:\"|?*".contains(*c)).collect();
+    let name: String = crate::engines::clean_download_name(name).chars().filter(|c| !"<>:\"|?*".contains(*c)).collect();
     let name = name.trim_matches(['.', ' ']);
     if name.is_empty() {
         "download".into()
@@ -158,5 +158,13 @@ mod tests {
         assert_eq!(path, dir.path().join("a (1).txt"));
         assert_eq!(std::fs::read_to_string(dir.path().join("a.txt")).unwrap(), "old");
         assert_eq!(std::fs::read_to_string(path).unwrap(), "new");
+    }
+
+    #[test]
+    fn saved_names_have_no_hidden_or_right_to_left_characters() {
+        assert_eq!(filename("photo\u{202E}gpj.exe"), "photogpj.exe");
+        assert_eq!(filename("in\u{200B}voice\u{FEFF}.pdf"), "invoice.pdf");
+        assert_eq!(filename("\u{202E}\u{2066}"), "download");
+        assert_eq!(filename("résumé 📄.pdf"), "résumé 📄.pdf");
     }
 }

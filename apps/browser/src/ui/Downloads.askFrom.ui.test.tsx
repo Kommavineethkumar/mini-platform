@@ -103,7 +103,7 @@ describe("a from line in the Downloads list", () => {
     expect(W.downloadOrigins.value).toEqual([]);
   });
 
-  it("shows nothing for a private download or with the switch off, and never stores where it came from", async () => {
+  it("shows nothing for a private download, only the plain host with the switch off, and never stores where it came from", async () => {
     await startDownload("secret.pdf", "Download", { private: true });
     await mount();
     expect(fromLines()).toEqual([]);
@@ -112,7 +112,8 @@ describe("a from line in the Downloads list", () => {
     await startDownload("report.pdf", "Download");
     settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: false };
     await mount();
-    expect(fromLines()).toEqual([]);
+    // The Lab's wording is gone; the plain host of the page stays, as for every download.
+    expect(fromLines()).toEqual(["From files.example"]);
     // Kept beside the list, never on the row the list stores.
     for (const d of live.downloads.value) expect(JSON.stringify(d)).not.toMatch(/from|Download”/i);
     expect(JSON.stringify(kvSet.mock.calls)).not.toMatch(/Mini couldn't tell|Download”/);
