@@ -2,7 +2,7 @@
 // pressing a name, or swiping the lane sideways with a finger, shows the next one.
 //
 // Wider windows keep all the lanes side by side and never see this row.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 
 /** The width at and under which lanes show one at a time (the same width styles.css stacks the session at). */
@@ -80,12 +80,35 @@ export function useSwipe(el: { current: HTMLElement | null }, on: boolean, onSte
 
 export interface LaneTab { id: string; title: string; count: number; panel: string }
 
+/** Where the shown tab sits in the row, in CSS px from the row's edge: what the gliding indicator covers. */
+export interface TabBox { x: number; y: number; w: number; h: number }
+
 /**
  * The lane names as tabs: each says its name and how many cards it holds; the one shown is also marked with a tick and
  * bold text, not by colour alone. Arrow keys, Home and End move between them, as in any row of tabs.
+ * The raised pill behind the shown tab glides to the next one (transform only, instant under reduced motion); it takes its
+ * first place without moving, and until it is measured the shown tab draws its own pill.
  */
 export function LaneSwitch({ lanes, active, onPick }: { lanes: LaneTab[]; active: number; onPick: (index: number) => void }) {
   const row = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState<TabBox>();
+  const [ready, setReady] = useState(false);
+  useLayoutEffect(() => {
+    const node = row.current;
+    if (!node) return;
+    const measure = () => {
+      const on = node.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      if (!on || on.offsetWidth === 0) { setBox(undefined); return; }
+      const next = { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight };
+      setBox((b) => (b && b.x === next.x && b.y === next.y && b.w === next.w && b.h === next.h ? b : next));
+    };
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(node);
+    return () => ro.disconnect();
+  }, [active, lanes.length]);
+  useEffect(() => { if (box && !ready) { const r = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(r); } }, [box, ready]);
   const pick = (i: number, focus: boolean) => {
     onPick(i);
     if (focus) row.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[i]?.focus();
@@ -100,7 +123,8 @@ export function LaneSwitch({ lanes, active, onPick }: { lanes: LaneTab[]; active
     pick(to, true);
   };
   return (
-    <div ref={row} class="lane-switch" role="tablist" aria-label="Lanes" onKeyDown={onKeyDown}>
+    <div ref={row} class={`lane-switch${box ? " measured" : ""}${ready ? " ready" : ""}`} role="tablist" aria-label="Lanes" onKeyDown={onKeyDown}>
+      {box && <span class="lane-thumb" aria-hidden="true" style={{ width: box.w, height: box.h, transform: `translate(${box.x}px, ${box.y}px)` }} />}
       {lanes.map((l, i) => {
         const on = i === active;
         return (
