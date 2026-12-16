@@ -3,8 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { draftOf } from "../src/core/blueprints";
 import { patchCapability, setFile, toggleCapability, toggleSurface } from "../src/core/edit";
 import { buildPreviewDoc, previewConfig, previewTabs } from "../src/core/preview";
-import { previewRuntime, type PreviewConfig } from "../src/core/previewRuntime";
+import { createPreviewRuntime, previewRuntime, type PreviewConfig } from "../src/core/previewRuntime";
 import type { Draft } from "../src/core/types";
+import { applyVisual, block, visualOf } from "../src/core/visual";
 import { connectPreview } from "../src/ui/usePreview";
 
 /** Run a draft's worker in the pretend SDK, with no iframe: everything it posts is collected. */
@@ -97,6 +98,43 @@ describe("the preview document", () => {
     expect(cfg.handlers["focus.widget.today.v1"]).toBe("worker");
     expect(cfg.viewCode).toBe(d.files.view);
   });
+
+  it("shows a plain sample for a generated view without changing other simulation results", async () => {
+    const action = "canvas.widget.boards.v1";
+    const message = "Sample result only. Preview doesn’t check if the action is available.";
+    const d = draftOf("focus");
+    const generated = applyVisual(d, { ...visualOf(d), blocks: [{ ...block("Button"), action }] });
+    const options = { theme: "light", endpointUp: true } as const;
+    const cfgOf = (draft: Draft): PreviewConfig => {
+      const doc = new DOMParser().parseFromString(buildPreviewDoc(draft, options), "text/html");
+      return JSON.parse(doc.getElementById("cfg")!.textContent!);
+    };
+    const generatedCfg = cfgOf(generated);
+    expect(generatedCfg.viewCode).toBe(generated.files.view);
+    const custom = setFile(generated, "view", "// Hand-edited view\n" + generated.files.view);
+    const samples = { sample: true, message };
+    for (const [cfg, shown] of [
+      [generatedCfg, message],
+      [cfgOf(custom), samples],
+      [previewConfig(generated, options), samples], // Workshop uses the ordinary runtime config.
+    ] as const) {
+      const posted: Record<string, unknown>[] = [];
+      let call!: (id: string) => Promise<unknown>;
+      const api = createPreviewRuntime(cfg, {
+        post: (m) => posted.push(m), document: { getElementById: () => null }, globals: {}, onMessage: () => {},
+      }, (_body, scope) => { call = (scope.mini as { call: typeof call }).call; });
+      await expect(call(action)).resolves.toEqual(shown);
+      await expect(api.run(action, {})).resolves.toEqual(samples);
+      await expect(call("canvas.different.action")).rejects.toMatchObject({ code: "not_found" });
+      expect(posted).toEqual([
+        { type: "ready" },
+        { type: "call", kind: "ui", what: "Simulated connected action: " + action, detail: {} },
+        { type: "call", kind: "ui", what: "Simulated connected action: " + action, detail: {} },
+      ]);
+      expect(api.state.kv.size).toBe(0);
+    }
+  });
+
   it("cannot be broken out of by the code it shows", () => {
     let d = setFile(draftOf("focus"), "view", 'const x = "</script><script>alert(1)</script>";');
     d = setFile(d, "styles", "</style><script>alert(2)</script>");

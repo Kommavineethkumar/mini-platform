@@ -1,6 +1,7 @@
 // The sandboxed preview: a document for an `<iframe sandbox="allow-scripts" srcdoc=…>`. Opaque origin, no network, no access to the real
 // `mini`: the person's code talks to the pretend SDK of previewRuntime.ts.
 import { blueprint, partsOf } from "./blueprints";
+import { canReplaceVisualLayout } from "./draftCreate";
 import { draftToManifest } from "./generate";
 import { createPreviewRuntime, type PreviewConfig, type PreviewEnv } from "./previewRuntime";
 import type { Draft } from "./types";
@@ -49,7 +50,12 @@ const inStyle = (s: string) => s.replace(/<\/(style)/gi, "<\\/$1");
 const asJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
 export function buildPreviewDoc(d: Draft, o: PreviewOptions, channel = ""): string {
-  return buildFixtureDoc(previewConfig(d, o), channel, d.files.styles, o.suggestionEscape);
+  const cfg = previewConfig(d, o);
+  // Only a proven generated app renders the result as text. Handwritten views and Workshop keep the structured sample.
+  if (cfg.externalActions?.length && d.visual?.intent === "app" && d.surfaces.includes("main") && canReplaceVisualLayout(d)) {
+    cfg.plainVisualActionResult = true;
+  }
+  return buildFixtureDoc(cfg, channel, d.files.styles, o.suggestionEscape);
 }
 
 /** Serialized into srcdoc alongside the runtime. Draft source is assigned as script text inside that document. */
