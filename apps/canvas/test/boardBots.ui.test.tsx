@@ -26,12 +26,17 @@ const must = <V,>(v: V | null | undefined): V => { if (v == null) throw new Erro
 const reviewer: BoardBot = { key: "k1", botId: "bot_rev", title: "Reviewer", added: 1 };
 
 function fakeRoom(entries: { id: string; value: Note; seq: number }[]) {
+  let stored = 1000;
   return {
     scope: { kind: "workspace", key: "ws", self: ME },
     status: "live", readOnly: false,
     entries: () => [...entries],
     get: (id: string) => entries.find((e) => e.id === id),
-    update: vi.fn(async () => ({ pending: false })),
+    // Like a live room: a stored write answers with the numbered entry, the receipt Comments waits for before it clears a draft.
+    update: vi.fn(async (id: string, value: Note) => {
+      stored += 1;
+      return { id, value, seq: stored, by: ME.id, at: stored };
+    }),
     subscribe: () => () => {},
   } as unknown as FeedbackRoom;
 }
@@ -470,7 +475,8 @@ describe("Tag a bot on the board, in Comments", () => {
     entry.value = { ...open, ...resolution(null, 3) };
     entry.seq++;
     await act(async () => { submit(); });
-    expect(room.update).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ thread: T, text: draft }));
+    // A new reply is written only if no entry holds its id yet (ifSeq: 0), so a retry never overwrites another note.
+    expect(room.update).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ thread: T, text: draft }), { ifSeq: 0 });
     expect(el.textContent).not.toContain("This thread is no longer open for replies.");
   });
 
@@ -712,7 +718,8 @@ it("sends only completed Canvas feedback, without tagging or posting during comp
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   });
   expect(room.update).toHaveBeenCalledTimes(1);
-  expect(room.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ text: "Completed review comment" }));
+  // A new frame comment is created only where no entry exists yet (ifSeq: 0).
+  expect(room.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ text: "Completed review comment" }), { ifSeq: 0 });
 });
 
 it("retires Canvas feedback content while loading or after room access ends", async () => {

@@ -232,7 +232,8 @@ describe("usePointerInput", () => {
   it("finishText writes a changed label once and leaves the text edit", () => {
     api.dispatch({ type: "edit", id: R });
     api.finishText(R, "hello");
-    expect(host.commit).toHaveBeenCalledWith([{ op: "update", id: R, patch: { text: "hello" } }]);
+    // A label edit never extends the step that created its shape, so it is its own undo step (extend: false).
+    expect(host.commit).toHaveBeenCalledExactlyOnceWith([{ op: "update", id: R, patch: { text: "hello" } }], false);
     expect(host.setEditing).toHaveBeenLastCalledWith(null);
     expect(host.mode.current).toEqual({ kind: "idle" });
   });

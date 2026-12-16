@@ -786,7 +786,7 @@ describe("the first press after the switch is turned on", () => {
     await tick(40);
     expect(wait.signal()?.aborted).toBe(true);
     expect(panel()).toBeNull();
-    expect(wand()).not.toBeNull();
+    expect(await moreOffers("Describe a diagram", el)).toBe(true);
     expect(await shapes()).toHaveLength(0);
     expect(call).toHaveBeenCalledTimes(1);
     await pressAtOnce();
