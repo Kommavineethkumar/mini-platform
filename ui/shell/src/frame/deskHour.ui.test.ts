@@ -85,7 +85,7 @@ describe("in the shell's start page", () => {
     act(() => render(h(Panes, {}), root));
     const slot = root.querySelector(".slot-empty");
     expect(slot?.classList.contains("desk-hour")).toBe(false);
-    expect(root.querySelector(".dh")).toBeNull();
+    expect(root.querySelector(".dh-room")).toBeNull();
     expect(slot?.textContent).toContain("Open something here");
     expect(deskScene.value).toBeNull();
   });
@@ -96,7 +96,7 @@ describe("in the shell's start page", () => {
     act(() => render(h(Panes, {}), root));
     const slot = root.querySelector(".slot-empty");
     expect(slot?.classList.contains("desk-hour")).toBe(true);
-    expect(slot?.querySelector(".dh")?.getAttribute("data-phase")).toBe("morning");
+    expect(slot?.querySelector(".dh-room")?.getAttribute("data-phase")).toBe("morning");
     expect(slot?.querySelector(".dh-wall")?.textContent).toContain("Open something here");
     expect(slot?.querySelector(".dh-wall .apps")).not.toBeNull();
     expect(slot?.querySelector(".dh-backdrop")?.getAttribute("aria-hidden")).toBe("true");
@@ -119,7 +119,7 @@ describe("the light of the hour", () => {
 
   it("follows the device's clock through the four phases", () => {
     renderDesk();
-    const dh = () => root.querySelector<HTMLElement>(".dh");
+    const dh = () => root.querySelector<HTMLElement>(".dh-room");
     expect(dh()?.dataset.phase).toBe("morning");
     expect(dh()?.dataset.body).toBe("sun");
     setClock(day(14, 30));
@@ -134,7 +134,7 @@ describe("the light of the hour", () => {
 
   it("carries a still light beside the drifting one, so reduced motion can keep it from moving", () => {
     renderDesk();
-    const dh = () => root.querySelector<HTMLElement>(".dh");
+    const dh = () => root.querySelector<HTMLElement>(".dh-room");
     const still = dh()?.style.getPropertyValue("--dh-sx");
     const x = dh()?.style.getPropertyValue("--dh-x");
     setClock(day(10, 40));
@@ -229,7 +229,7 @@ describe("the things on the desk", () => {
     expect(root.querySelectorAll(".dh-objects li").length).toBeGreaterThan(0);
     act(() => { presenting.value = true; });
     expect(root.querySelector(".dh-objects")).toBeNull();
-    expect(root.querySelector(".dh")).not.toBeNull(); // the scene stays, quiet
+    expect(root.querySelector(".dh-room")).not.toBeNull(); // the scene stays, quiet
     expect(root.textContent).not.toContain("Retro");
     expect(root.textContent).not.toContain("Launch plan");
   });

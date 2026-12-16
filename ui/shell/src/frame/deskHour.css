@@ -2,14 +2,16 @@
    theme's tokens, so a light theme gets a light room and a dark theme a dark one; only the sky has colours of its own.
    The wall holds the start page's own content; the desk at the bottom holds the real things, each a button. */
 .slot-empty.desk-hour { padding: 0; overflow: hidden; isolation: isolate; justify-content: flex-start; align-items: stretch; }
-.dh { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; border-radius: inherit; overflow: hidden;
+/* The room is .dh-room, not .dh: the kit's dialog header is .dh, and a bare .dh here stacked every dialog's close button
+   under its title once Desk Hour had loaded. */
+.dh-room { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; border-radius: inherit; overflow: hidden;
   --dh-wall: var(--wash); --dh-wood: color-mix(in oklab, var(--warn) 24%, var(--raised2)); --dh-edge: color-mix(in oklab, var(--warn) 30%, var(--hair3));
   --dh-beam: 0.45; --dh-glow: 0; --dh-dusk: 0; --dh-stars: 0;
   --dh-sky-top: color-mix(in oklab, var(--info) 35%, var(--raised)); --dh-sky-low: color-mix(in oklab, var(--warn) 30%, var(--raised)); }
-.dh[data-phase="afternoon"] { --dh-beam: 0.3; --dh-sky-top: color-mix(in oklab, var(--info) 55%, var(--raised)); --dh-sky-low: color-mix(in oklab, var(--info) 18%, var(--raised)); }
-.dh[data-phase="evening"] { --dh-beam: 0.1; --dh-glow: 0.75; --dh-dusk: 0.35; --dh-stars: 0.4;
+.dh-room[data-phase="afternoon"] { --dh-beam: 0.3; --dh-sky-top: color-mix(in oklab, var(--info) 55%, var(--raised)); --dh-sky-low: color-mix(in oklab, var(--info) 18%, var(--raised)); }
+.dh-room[data-phase="evening"] { --dh-beam: 0.1; --dh-glow: 0.75; --dh-dusk: 0.35; --dh-stars: 0.4;
   --dh-sky-top: color-mix(in oklab, var(--private) 55%, var(--raised)); --dh-sky-low: color-mix(in oklab, var(--agent) 50%, var(--raised)); }
-.dh[data-phase="night"] { --dh-beam: 0; --dh-glow: 1; --dh-dusk: 0.6; --dh-stars: 1;
+.dh-room[data-phase="night"] { --dh-beam: 0; --dh-glow: 1; --dh-dusk: 0.6; --dh-stars: 1;
   --dh-sky-top: #0e1330; /* style-ok: the night sky is dark in every theme */
   --dh-sky-low: #252b57; /* style-ok: the night sky is dark in every theme */ }
 
@@ -25,7 +27,7 @@
 .dh-sun, .dh-moon { transform: translate(calc(var(--dh-x) * 1px), calc(var(--dh-y) * 1px)); transition: transform 60s linear; opacity: 0; }
 .dh-sun { fill: color-mix(in oklab, var(--warn) 55%, var(--raised)); }
 .dh-moon { fill: var(--raised2); }
-.dh[data-body="sun"] .dh-sun, .dh[data-body="moon"] .dh-moon { opacity: 1; }
+.dh-room[data-body="sun"] .dh-sun, .dh-room[data-body="moon"] .dh-moon { opacity: 1; }
 /* The light falling from the window onto the desk; it leans with the sun as the day goes. */
 .dh-beam { position: absolute; top: var(--sp-8); left: var(--sp-5); width: 60%; height: 100%; opacity: var(--dh-beam);
   background: linear-gradient(to bottom, color-mix(in oklab, var(--warn) 30%, transparent), transparent 85%);
@@ -120,7 +122,7 @@
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .dh-sun, :root:not([data-motion="full"]) .dh-moon { transform: translate(calc(var(--dh-sx) * 1px), calc(var(--dh-sy) * 1px)); transition: none; }
   :root:not([data-motion="full"]) .dh-sun, :root:not([data-motion="full"]) .dh-moon { opacity: 0; }
-  :root:not([data-motion="full"]) .dh[data-still-body="sun"] .dh-sun, :root:not([data-motion="full"]) .dh[data-still-body="moon"] .dh-moon { opacity: 1; }
+  :root:not([data-motion="full"]) .dh-room[data-still-body="sun"] .dh-sun, :root:not([data-motion="full"]) .dh-room[data-still-body="moon"] .dh-moon { opacity: 1; }
   :root:not([data-motion="full"]) .dh-beam { transform: skewX(calc((var(--dh-sx) - 100) * -0.25deg)); transition: none; }
   :root:not([data-motion="full"]) :is(.dh-glow, .dh-dusk, .dh-thing) { transition: none; }
   :root:not([data-motion="full"]) .dh-thing:hover { transform: none; }
@@ -129,7 +131,7 @@
   :root:not([data-motion="full"]) .dh-sticky:hover { transform: rotate(-2deg); }
 }
 :root[data-motion="reduced"] :is(.dh-sun, .dh-moon) { transform: translate(calc(var(--dh-sx) * 1px), calc(var(--dh-sy) * 1px)); transition: none; opacity: 0; }
-:root[data-motion="reduced"] .dh[data-still-body="sun"] .dh-sun, :root[data-motion="reduced"] .dh[data-still-body="moon"] .dh-moon { opacity: 1; }
+:root[data-motion="reduced"] .dh-room[data-still-body="sun"] .dh-sun, :root[data-motion="reduced"] .dh-room[data-still-body="moon"] .dh-moon { opacity: 1; }
 :root[data-motion="reduced"] .dh-beam { transform: skewX(calc((var(--dh-sx) - 100) * -0.25deg)); transition: none; }
 :root[data-motion="reduced"] :is(.dh-glow, .dh-dusk, .dh-thing) { transition: none; }
 :root[data-motion="reduced"] .dh-thing:hover { transform: none; }
@@ -139,7 +141,7 @@
 
 /* Increased contrast: a flat room (no beam, glow or dusk), solid edges, full ink. */
 @media (prefers-contrast: more) {
-  .dh { --dh-beam: 0; --dh-glow: 0; --dh-dusk: 0; --dh-wall: var(--ground); --dh-wood: var(--raised); --dh-edge: var(--ink); }
+  .dh-room { --dh-beam: 0; --dh-glow: 0; --dh-dusk: 0; --dh-wall: var(--ground); --dh-wood: var(--raised); --dh-edge: var(--ink); }
   .dh-window, .dh-lamp { opacity: 0.5; }
   .dh-thing, .dh-note-main { border: var(--bw-strong) solid var(--ink); background: var(--raised); box-shadow: none; }
   .dh-laptop { border: none; }
@@ -147,7 +149,7 @@
   .dh-kicker, .dh-sub, .dh-caption, .dh-wall { color: var(--ink); }
   .dh-wall > :not(.season-card, .mise-card, .season-line) { background: var(--raised); }
 }
-:root[data-contrast="more"] .dh { --dh-beam: 0; --dh-glow: 0; --dh-dusk: 0; --dh-wall: var(--ground); --dh-wood: var(--raised); --dh-edge: var(--ink); }
+:root[data-contrast="more"] .dh-room { --dh-beam: 0; --dh-glow: 0; --dh-dusk: 0; --dh-wall: var(--ground); --dh-wood: var(--raised); --dh-edge: var(--ink); }
 :root[data-contrast="more"] :is(.dh-window, .dh-lamp) { opacity: 0.5; }
 :root[data-contrast="more"] :is(.dh-thing, .dh-note-main) { border: var(--bw-strong) solid var(--ink); background: var(--raised); box-shadow: none; }
 :root[data-contrast="more"] .dh-laptop { border: none; }

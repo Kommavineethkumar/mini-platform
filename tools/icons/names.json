@@ -96,5 +96,8 @@
   "usercopy": "users-round",
   "sliders": "sliders-horizontal",
   "rotate-left": "rotate-ccw",
-  "rotate-right": "rotate-cw"
+  "rotate-right": "rotate-cw",
+  "sun": "sun",
+  "moon": "moon",
+  "sunmoon": "sun-moon"
 }

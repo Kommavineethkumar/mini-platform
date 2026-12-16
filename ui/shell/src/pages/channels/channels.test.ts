@@ -274,8 +274,8 @@ describe("Channels settings", () => {
     channels = [slack()];
     await mount();
     expect(root.querySelectorAll('input[type="password"]').length).toBe(2);
-    expect(root.textContent).toContain("1. Create a Slack app.");
-    expect(root.textContent).toContain("2. Turn on Socket Mode.");
+    // Several setup lines are a numbered list: the list draws the numbers, the steps keep their words.
+    expect([...root.querySelectorAll("ol.hint li")].map((li) => li.textContent)).toEqual(["Create a Slack app.", "Turn on Socket Mode."]);
     expect(root.textContent).toContain("Starts with xapp-.");
     expect(root.textContent).toContain("Starts with xoxb-.");
     expect(root.textContent).not.toContain("BotFather");
@@ -314,7 +314,7 @@ describe("Channels settings", () => {
     channels = [slack({ hasToken: true, enabled: true, state: "error", error: "Slack rejected the credentials. Save new ones in Settings." })];
     await mount();
     expect(root.querySelectorAll('input[type="password"]').length).toBe(2);
-    expect(root.textContent).toContain("1. Create a Slack app.");
+    expect(root.querySelector("ol.hint li")?.textContent).toBe("Create a Slack app.");
   });
 
   it("turns on a platform that needs no credential without asking for one", async () => {

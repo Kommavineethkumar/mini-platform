@@ -344,7 +344,7 @@ export function SiteRulesGroup({ io, engines, toast }: { io: SiteRulesIo; engine
           {rows.map((r) => (
             <li key={r.host} data-site-rule={r.host}>
               <Setting title={r.host} sub={siteRuleText(r)}
-                control={<Button size="sm" onClick={() => void drop(r.host)} disabled={remove.busy} label={`Remove the rule for ${r.host}`}>Remove</Button>} />
+                control={<Button onClick={() => void drop(r.host)} disabled={remove.busy} label={`Remove the rule for ${r.host}`}>Remove</Button>} />
             </li>
           ))}
         </ul>

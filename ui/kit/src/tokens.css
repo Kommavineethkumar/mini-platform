@@ -657,6 +657,15 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mi .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mi .mi-ic { display: flex; width: 14px; flex: none; color: var(--muted); justify-content: center; }
 .mi .mi-sub { color: var(--muted); font-size: var(--fs-sm); margin-left: 6px; }
+/* A sub that is a sentence ("Hide private details while you share your screen") sits on its own line under the title, whole:
+   beside it, a menu's width cut it to "Hide private details…". Icon, check and shortcut stay level with the title. */
+.mi.mi-stack { white-space: normal; align-items: flex-start; padding-block: var(--sp-1); }
+.mi.mi-stack > .mi-ic, .mi.mi-stack > .mi-k { min-height: calc(var(--fs-body) * var(--lh-tight, 1.25)); display: flex; align-items: center; }
+.mi.mi-stack .mi-sub { display: block; margin-left: 0; }
+/* In a menu where one row's sub is a sentence, every sub goes under its title, so the rows read as one list. */
+.mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub) { white-space: normal; align-items: flex-start; padding-block: var(--sp-1); }
+.mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub) > :is(.mi-ic, .mi-k) { min-height: calc(var(--fs-body) * var(--lh-tight, 1.25)); display: flex; align-items: center; }
+.mini-menu-rows:has(.mi-stack) .mi .mi-sub { display: block; margin-left: 0; }
 .mi .mi-k { margin-left: 16px; color: var(--muted); font-size: var(--fs-sm); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 .mi.sel { background: var(--sel); }
 /* One row is lit at a time. The pointer moving over a row gives it focus (components.tsx, PopoverBody), so the row the keys

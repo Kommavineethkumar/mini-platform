@@ -1352,8 +1352,13 @@ pub fn has_once_allowance(state: &HostState, actor: &Actor, id: &str, task: Opti
 }
 
 /// After a waiting call's request was allowed: use it. An `allow_once` approval is consumed
-/// compare-and-set, so if another caller already used it this call is refused.
+/// compare-and-set, so if another caller already used it this call is refused. A task yes (`allow_task`,
+/// `allow_task_site`, `allow_task_where`) is not consumed: it covers the rest of its task, and the allowance lookup
+/// reads only unconsumed rows (`request_take_allowance_opts`, store migration v10).
 pub fn use_decided(state: &HostState, decided: &ApprovalRequest) -> MiniResult<()> {
+    if mini_store::task_yes_end(decided).is_some() {
+        return Ok(());
+    }
     let first = state.store.request_consume(&decided.id)?;
     if !first && decided.decision == Some(Decision::AllowOnce) {
         return Err(MiniError::new(ErrorCode::Conflict, "That approval was already used.").with_detail(json!({ "request": decided.id })));

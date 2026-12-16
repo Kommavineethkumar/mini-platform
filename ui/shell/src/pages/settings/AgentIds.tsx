@@ -75,16 +75,16 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
       {step && <div class="muted" role="note" style={{ fontSize: textPx(12.5), padding: "var(--sp-1) 0" }}>Next: {step}</div>}
       <Setting id="agent-ids-issuer" title="Issuer address" sub="Where you publish Mini's public keys for the servers' sign-in services to read."
         help="A server's sign-in service trusts this address once. Mini can't serve it from this computer, so publish the two documents below there, on any https site you control."
-        control={<Button size="sm" disabled={act.busy || !!problem || value.trim() === (data.issuer ?? "")} onClick={save}>Save</Button>} />
+        control={<Button disabled={act.busy || !!problem || value.trim() === (data.issuer ?? "")} onClick={save}>Save</Button>} />
       <Field label="Issuer address" value={value} onInput={setDraft} placeholder="https://ids.example.com/mini" mono error={problem} />
       {data.discovery !== undefined && data.discoveryUrl && (
         <Setting id="agent-ids-discovery" title="Discovery document" sub={<span class="mono">{data.discoveryUrl}</span>}
-          control={<Button size="sm" icon="copy" onClick={() => void copy("Discovery document", docText(data.discovery))}>Copy</Button>} />
+          control={<Button icon="copy" onClick={() => void copy("Discovery document", docText(data.discovery))}>Copy</Button>} />
       )}
       {data.jwks !== undefined && (
         <Setting id="agent-ids-keys" title="Public keys" sub={data.jwksUrl ? <span class="mono">{data.jwksUrl}</span> : "Publish these next to the discovery document."}
           help="Only the public half. The private key stays on this computer."
-          control={<Button size="sm" icon="copy" onClick={() => void copy("Public keys", docText(data.jwks))}>Copy</Button>} />
+          control={<Button icon="copy" onClick={() => void copy("Public keys", docText(data.jwks))}>Copy</Button>} />
       )}
       {data.kid && (
         <Setting id="agent-ids-rotate" title="Signing key" sub={keyLine(data.kid, data.previous, now, when, data.next)}

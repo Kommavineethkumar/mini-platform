@@ -26,10 +26,26 @@ export const KIND_HINT: Record<Kind, string> = {
   review: "Say what works, ask questions and list what to change.",
 };
 
+const formats = new Map<string, Intl.DateTimeFormat>();
+/**
+ * `at` as `toLocaleString(locale, options)` writes it, with one formatter kept per locale and options: making a
+ * formatter is the slow part, and the list writes a date on every row each time it is drawn.
+ */
+export function dateText(at: number, options: Intl.DateTimeFormatOptions, locale?: string): string {
+  if (!Number.isFinite(at)) return new Date(at).toLocaleString(locale, options);
+  const key = `${locale ?? ""}\u0001${JSON.stringify(options)}`;
+  let f = formats.get(key);
+  if (!f) {
+    try { f = new Intl.DateTimeFormat(locale, options); } catch { return new Date(at).toLocaleString(locale, options); }
+    formats.set(key, f);
+  }
+  return f.format(at);
+}
+
 /** The title a session gets when someone starts it in one click, without naming it: its kind and the short date, such
  *  as "Brainstorm · Dec 16". The date follows the person's locale (or `locale`), so the words stay translatable. */
 export function defaultTitle(kind: Kind, now: number, locale?: string): string {
-  const day = new Date(now).toLocaleDateString(locale, { month: "short", day: "numeric" });
+  const day = dateText(now, { month: "short", day: "numeric" }, locale);
   return `${KIND_LABEL[kind]} · ${day}`;
 }
 
@@ -177,8 +193,17 @@ export const SEARCH_FROM = 8;
 
 /** Text folded for matching: lower case, accents and extra spaces gone, so "Cafe" finds "Café". */
 function fold(text: string): string {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase().replace(/\s+/g, " ").trim();
+  let f = folded.get(text);
+  if (f === undefined) {
+    f = text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase().replace(/\s+/g, " ").trim();
+    // Each key typed in the search folds every title again: they are kept, up to a bound, so a long list stays quick.
+    if (folded.size >= FOLDED_MAX) folded.clear();
+    folded.set(text, f);
+  }
+  return f;
 }
+const FOLDED_MAX = 2000;
+const folded = new Map<string, string>();
 
 /**
  * The sessions whose title holds every word of the query, in any order, kept in their sections and in the order
@@ -274,6 +299,44 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
     map.set(cacheKey, result);
   }
   return result;
+}
+
+/** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
+const viewSigs = new WeakMap<CardView, string>();
+const sigOf = (c: CardView): string =>
+  [c.card.text, c.card.lane, c.card.at, c.card.by.id, c.card.by.name, c.votes, c.mine ? 1 : 0, ...c.voters].join("\u0001");
+const signed = (c: CardView): string => {
+  let s = viewSigs.get(c);
+  if (s === undefined) { s = sigOf(c); viewSigs.set(c, s); }
+  return s;
+};
+
+/**
+ * `next` with every card and lane that reads the same as in `prev` kept as the very object it was there, so a change
+ * to one card (a vote, an edit, a new card) re-renders that card and its lane only, not the whole board. The board
+ * itself is new whenever anything in it changed; `prev` is returned when nothing did.
+ */
+export function keepViews(prev: Board | null, next: Board): Board {
+  // Each view is read as it comes, so a card value later changed in place is not taken for the one shown.
+  for (const l of next.lanes) for (const c of l.cards) signed(c);
+  if (!prev || prev === next) return next;
+  const old = new Map<string, CardView>();
+  for (const l of prev.lanes) for (const c of l.cards) old.set(c.id, c);
+  let same = prev.lanes.length === next.lanes.length && prev.cards === next.cards && prev.votes === next.votes;
+  const lanes = next.lanes.map((l, i): LaneView => {
+    const was = prev.lanes[i];
+    let laneSame = was !== undefined && was.lane === l.lane && was.cards.length === l.cards.length;
+    const cards = l.cards.map((c, j) => {
+      const o = old.get(c.id);
+      const kept = o !== undefined && signed(o) === signed(c) ? o : c;
+      if (laneSame && was!.cards[j] !== kept) laneSame = false;
+      return kept;
+    });
+    if (laneSame) return was!;
+    same = false;
+    return { lane: l.lane, cards };
+  });
+  return same ? prev : { lanes, cards: next.cards, votes: next.votes };
 }
 
 /** A lane needs this many cards before one of them is marked as its top card. */

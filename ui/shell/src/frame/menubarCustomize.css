@@ -4,4 +4,6 @@
 .mbc-n { font-weight: var(--fw-regular); text-transform: none; letter-spacing: 0; }
 .mbc-none { margin: 0; padding: var(--sp-1) var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
 .mbc-app { gap: var(--sp-4); }
-.mbc-page { padding: var(--sp-3) var(--sp-35); }
+.mbc-ico-gap { width: 15px; flex: none; } /* style-ok: matches the 15px action icon beside it */
+/* In Settings the card already holds the side inset; rows keep their own small inset so the hover fill has room. */
+.mbc-page { padding: var(--sp-3) 0; }

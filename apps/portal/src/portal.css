@@ -810,3 +810,7 @@
 
 /* ShowMore (fold.tsx): the hidden rest of a long list and its "Show all (N)" link. */
 .portal-showmore { padding-top: var(--sp-2); }
+
+/* A fold in a page's text column (the "not in an organisation" page): the kit insets its row by --sp-2 for the hover wash,
+   so pull it back out and its chevron lines up with the heading and paragraphs above it. */
+.pt-flush-disc { margin-inline: calc(-1 * var(--sp-2)); }

@@ -36,8 +36,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .save-state { flex: none; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .save-state[data-state="failed"], .creative-app .save-state[data-state="offline"] { color: var(--warn-ink); }
 .creative-app .kind-item { display: inline-flex; align-items: center; gap: var(--sp-1); }
-/* Raised hands, in words, beside the people in the header. */
-.creative-app .hands-up { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); padding: 1px var(--sp-15); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); color: var(--ink); font-size: var(--fs-sm); white-space: nowrap; }
 /* Who is here: the kit's chips in one row that runs right to left from the controls beside it, so a newcomer takes the
    free left end and nobody already there moves. Joining eases in; leaving fades out in place, then the face goes. */
 .creative-app .people-here { flex: none; flex-direction: row-reverse; }
@@ -63,13 +61,16 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-offline { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
 .creative-offline-slot { flex: none; display: grid; grid-template-rows: minmax(0, 1fr); animation: creative-slot-open var(--dur-enter) var(--ease, ease-out) backwards; }
 .creative-offline-slot > .creative-offline { align-self: start; }
+/* A failed change, or a card draft to review, comes a moment after the change was shown: its slot opens the same way. */
+.creative-error-slot { flex: none; display: grid; grid-template-rows: minmax(0, 1fr); animation: creative-slot-open var(--dur-enter) var(--ease, ease-out) backwards; }
+.creative-error-slot > .creative-notice { align-self: start; }
 /* A notice put away (Undo, Dismiss, back online): a still picture of it (slide.ts closeNotice) fades and lifts a little
    as its slot closes, in the kit's exit time, so what is below eases up. It takes no presses. */
 @keyframes creative-notice-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(calc(var(--sp-1) * -1)); } }
 .creative-notice-exit { flex: none; display: grid; grid-template-rows: minmax(0, 0fr); pointer-events: none; animation: creative-slot-close var(--dur-exit) var(--ease-exit, ease-in) both; }
 .creative-notice-exit > * { align-self: start; min-height: 0; margin: var(--sp-2) var(--sp-3) 0; animation: creative-notice-out var(--dur-exit) var(--ease-exit, ease-in) both; }
-@media (prefers-reduced-motion: reduce) { .creative-undo, .creative-undo-slot, .creative-offline, .creative-offline-slot { animation: none; } .creative-notice-exit { display: none; animation: none; } }
-:root[data-motion="reduced"] .creative-undo, :root[data-motion="reduced"] .creative-undo-slot, :root[data-motion="reduced"] .creative-offline, :root[data-motion="reduced"] .creative-offline-slot { animation: none; }
+@media (prefers-reduced-motion: reduce) { .creative-undo, .creative-undo-slot, .creative-offline, .creative-offline-slot, .creative-error-slot { animation: none; } .creative-notice-exit { display: none; animation: none; } }
+:root[data-motion="reduced"] .creative-undo, :root[data-motion="reduced"] .creative-undo-slot, :root[data-motion="reduced"] .creative-offline, :root[data-motion="reduced"] .creative-offline-slot, :root[data-motion="reduced"] .creative-error-slot { animation: none; }
 :root[data-motion="reduced"] .creative-notice-exit { display: none; animation: none; }
 .creative-app .hint { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
 
@@ -239,13 +240,23 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .creative-app .creative-focus .focus-swap.from { display: none; }
 
 .creative-app .work { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-3); }
-/* "Reconnecting" or "Back online" at the top of the board: over it, never pushing the lanes down, and it takes no
-   presses. It fades with opacity only; the words say the state, so colour is never the only signal. */
+/* "Reconnecting" or "Back online" at the top of the board: over it, never pushing the lanes down (on a narrow screen the
+   board makes room for it above the lane tabs instead, below), and it takes no presses. It fades with opacity only; the words say the state, so colour is never the only signal. */
 .creative-app .creative-reconnect { position: absolute; top: var(--sp-1); inset-inline: 0; z-index: 2; /* style-ok: local stacking, the pill sits over the top of the board */ width: fit-content; margin-inline: auto; display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--muted); font-size: var(--fs-sm); pointer-events: none; opacity: 0; transition: opacity var(--dur-base) var(--ease); }
 .creative-app .creative-reconnect[data-shown="true"] { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .creative-app .creative-reconnect { transition: none; animation: none; } }
 :root[data-motion="reduced"] .creative-app .creative-reconnect { transition: none; animation: none; }
-.creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) 288px; }
+/* Beside the board on a wide window, the people column opens from nothing when it is shown (a session starts, or Show
+   people) and closes when it goes, so the lanes ease narrower and wider instead of jumping. The board keeps a second
+   track at zero width for it; the list takes its full width from the first frame (no squeezed names) and is clipped to
+   the opening track as it fades in from the side. Under reduced motion it is simply there. */
+@media not all and (max-width: 760px) {
+  .creative-app .work { grid-template-columns: minmax(0, 1fr) 0px; column-gap: 0; overflow-x: clip; transition: grid-template-columns var(--dur-slow) var(--ease); }
+  .creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) calc(288px + var(--sp-3)); }
+  .creative-app .work > .people { box-sizing: border-box; width: 288px; justify-self: start; margin-inline-start: var(--sp-3); }
+}
+@media (prefers-reduced-motion: reduce) { .creative-app .work { transition: none; } }
+:root[data-motion="reduced"] .creative-app .work { transition: none; }
 .creative-app .lanes { position: relative; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
 /* Someone's reaction, near the bottom of the board: the mark rises a little and fades. It sits in the board's bottom
    margin, over the add fields at most and never over a card, and it takes no presses. Under reduced motion a still
@@ -334,6 +345,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .voted-by { display: flex; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-1) var(--sp-25) var(--sp-1) var(--sp-2); color: var(--ink); font-size: var(--fs-body); cursor: default; }
 .voted-by-ic { display: flex; flex: none; margin-top: var(--sp-05); color: var(--muted); }
 .creative-app .card-edit > :first-child { flex: 1 1 100%; min-width: 0; }
+/* On a phone: where a card someone moved while it was being edited here has gone. One quiet line under the field. */
+.creative-app .card-edit .card-away { flex: 1 1 100%; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .creative-app .card-foot { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .creative-app .card-acts { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); }
 .creative-app .card-foot .by { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -381,12 +394,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .vote { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 40px; justify-content: center; padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer; }
 .creative-app .vote:hover:not(:disabled) { color: var(--ink); border-color: var(--muted); }
 .creative-app .vote[aria-pressed="true"] { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); font-weight: var(--fw-semibold); }
+/* Under the pointer, a vote already given keeps its colour and only deepens its edge, as an ungiven one does. */
+.creative-app .vote[aria-pressed="true"]:hover:not(:disabled) { border-color: var(--k-ink); color: var(--k-ink); }
 .creative-app .vote:disabled { cursor: default; }
+/* Someone who can only look sees the count without a button's edge, so it does not invite a press that does nothing. */
+.creative-app .vote:disabled:not([aria-pressed="true"]) { border-color: transparent; }
 /* The vote count rolls one line the way it changed: clipped, so only the number moves. */
 .creative-app .vote-n { display: inline-flex; overflow: hidden; }
 .creative-app .vote-n > span { display: inline-block; }
 
 .creative-app .people { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
+/* When the session goes live the people column fades in beside the board rather than snapping into place. */
+.creative-app .people { animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .creative-app .people { animation: none; } }
+:root[data-motion="reduced"] .creative-app .people { animation: none; }
 /* Long names take a second line before they are cut, and a "Make host" that wraps under a raised hand keeps to the row's end. */
 .creative-app .people .live-person-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: break-word; }
 .creative-app .people .live-people > li > button:last-child { margin-inline-start: auto; }
@@ -394,6 +415,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The recap: folded under the board, one quiet row until it is opened. It never takes the board's place: open, it
    keeps to a share of the height and scrolls on its own. */
 .creative-app .recap { flex: none; margin: 0 var(--sp-3) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
+/* With the board's first card, the recap row eases in under it: the lanes give it room over the same moment instead of
+   their add fields jumping up. A board that opens with cards shows it as it is. */
+.creative-app .recap.arrive { overflow: hidden; animation: creative-recap-in var(--dur-enter) var(--ease, ease-out) backwards; }
+@keyframes creative-recap-in { from { max-height: 0; margin-bottom: 0; opacity: 0; } to { max-height: calc(var(--sp-15) * 2 + var(--fs-sm) * 2); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .creative-app .recap.arrive { animation: none; } }
+:root[data-motion="reduced"] .creative-app .recap.arrive { animation: none; }
 .creative-app .recap-toggle { display: flex; align-items: center; gap: var(--sp-15); width: 100%; padding: var(--sp-15) var(--sp-25); border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
 .creative-app .recap-toggle:hover { background: var(--sel); }
 .creative-app .recap-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -446,7 +473,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .work, .creative-app .work.with-people { flex: none; grid-template-columns: minmax(0, 1fr); }
   .creative-app .lanes { grid-template-columns: minmax(0, 1fr); }
   .creative-app .lane > ul, .creative-app .people { overflow: visible; }
+  /* The live bar keeps its own line for what is running, and Raise hand and React stay where the finger left them: a
+     raised-hands count, the countdown and the reaction chips come after them, the chips on that one line (clipped at
+     its end rather than starting another), so none of them moves a button or squeezes the line above. */
+  .creative-app .live-bar-what { flex-basis: 100%; }
+  .creative-app .live-bar > :is(.live-timer, .live-hands, .live-bursts) { order: 1; }
+  .creative-app .live-bar > .live-bar-note { order: 2; }
+  .creative-app .live-bar > .live-bursts { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; overflow: hidden; }
+  /* The lane tabs sit at the very top of the board here, so "Reconnecting" or "Back online" would cover them: while the
+     pill shows, the board opens a band above them for it (easing, and closing only once the pill has faded). */
+  .creative-app .work { transition: padding-top var(--dur-enter) var(--ease) var(--dur-base); }
+  .creative-app .work:has(> .creative-reconnect[data-shown]) { padding-top: calc(var(--sp-3) + var(--fs-sm) * 2); transition-delay: 0s; }
 }
+@media (prefers-reduced-motion: reduce) { .creative-app .work, .creative-app .work:has(> .creative-reconnect[data-shown]) { transition: none; } }
+:root[data-motion="reduced"] .creative-app .work, :root[data-motion="reduced"] .creative-app .work:has(> .creative-reconnect[data-shown]) { transition: none; }
 /* A short window (a phone turned on its side): the lanes keep their columns, but the page scrolls as one, so the header,
    the stage and each lane's cards and add field all have room instead of being squeezed into what is left. */
 @media (max-height: 560px) {

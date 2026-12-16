@@ -85,14 +85,14 @@ export function Models(props: PageProps) {
       <SettingGroup id="providers" title="Providers" sub="Keys are stored in the vault. The agent never sees them.">
         <Setting id="add-provider" title="Add provider" sub="Connect a model so the agent can think."
           help="You can use several providers and route tasks between them. Gateways set by an organisation appear here, locked, when you join one."
-          control={<Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add provider</Button>} />
+          control={<Button icon="plus" onClick={() => setAdding(true)}>Add provider</Button>} />
         <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
           {labPremended.value && connectFix && <ErrorState title="No model is connected" error={connectFix.message} safe="Apps that do not need a model keep working." fix={connectFix} />}
           {providers.error && !providers.data ? <ErrorState error={providers.error} cause={providers.cause} onRetry={providers.reload} title="Mini cannot load providers" safe="Your providers and keys were not changed." />
             : providers.loading && !providers.data ? <Loading rows={3} />
             : (
               <Table<ModelProvider> rows={providers.data ?? []}
-                empty={<Empty icon="cpu" title="No model connected" sub="Add a provider so the agent can think. You can use several and route tasks between them." action={<Button kind="primary" onClick={() => setAdding(true)}>Add provider</Button>} />}
+                empty={<Empty icon="cpu" title="No model connected" sub="Add a provider so the agent can think. You can use several and route tasks between them." />}
                 columns={[
                   { key: "p", title: "Provider", render: (p) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{kindLabel(p.kind)}</b> },
                   { key: "s", title: "Sign-in", render: (p) => p.kind === "ollama" ? <span>Local <span class="muted">{p.baseUrl?.replace(/^https?:\/\//, "")}</span></span>
@@ -207,7 +207,7 @@ export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "o
 
   return <SettingGroup id="detected" title="Found on this computer" sub="Coding assistants you're signed in to, and API keys in your environment (detected agents). Nothing is copied into the vault.">
     <Setting id="detected-rescan" title="Look again" sub={view?.locked ? "Mini is locked. Unlock it to use detected agents." : "Finds newly installed or signed-in agents."}
-      control={<Button size="sm" icon="refresh" disabled={action.busy || view?.locked} onClick={async () => apply(await action.run(api.rescanDetected))}>Rescan</Button>} />
+      control={<Button icon="refresh" disabled={action.busy || view?.locked} onClick={async () => apply(await action.run(api.rescanDetected))}>Rescan</Button>} />
     {detected.error && !view ? <ErrorState error={detected.error} cause={detected.cause} onRetry={detected.reload} title="Mini cannot look for agents" safe="Nothing was connected or changed." />
       : detected.loading && !view ? <Loading rows={2} />
       : !view?.agents.length && !view?.envProviders.length ? <p class="muted" style={{ margin: "var(--sp-1) 0 var(--sp-3)" }}>No coding agents or API keys found.</p>

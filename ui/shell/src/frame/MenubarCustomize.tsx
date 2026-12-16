@@ -25,6 +25,8 @@ export function MenubarCustomizeBody() {
           <ul class="tb-cust">
             {rows.widgets.map((w) => (
               <li key={`${w.app}/${w.widget}`} class="tb-cust-row">
+                {/* An icon-wide gap, so the widget checkboxes line up with the quick actions' below. */}
+                <span class="mbc-ico-gap" aria-hidden="true" />
                 <span class="tb-cust-t">
                   <Checkbox checked={w.on} disabled={!w.on && wFull} label={w.title} sub={w.appName}
                     onChange={(on) => void saveMenubar(on ? addMenubarWidget(menubarPrefs.peek(), w) : removeMenubarWidget(menubarPrefs.peek(), w))} />
