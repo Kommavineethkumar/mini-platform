@@ -22,7 +22,13 @@ function fake() {
   } as unknown as WorkerCtx;
   // biome-ignore lint/suspicious/noExplicitAny: results are read loosely here; each test asserts the shape it expects
   const w = worker as unknown as Record<string, (i: Record<string, unknown>, c: WorkerCtx) => Promise<any>>;
-  return { call: (n: string, i: Record<string, unknown> = {}) => w[n]!(i, ctx) };
+  return {
+    call: (n: string, i: Record<string, unknown> = {}) => {
+      const fn = w[n];
+      if (!fn) throw new Error(`no worker function named ${n}`);
+      return fn(i, ctx);
+    },
+  };
 }
 
 describe("digest across a clock change", () => {

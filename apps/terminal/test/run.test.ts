@@ -34,10 +34,10 @@ describe("runTail", () => {
   });
   it("does not cut an emoji in half at the character bound", () => {
     // Each emoji is two UTF-16 units; the trailing "b" puts the cut in the middle of one.
-    const t = runTail("😀".repeat(RUN_TAIL_CHARS) + "b");
+    const t = runTail(`${"😀".repeat(RUN_TAIL_CHARS)}b`);
     expect(t.truncated).toBe(true);
     expect(t.text.charCodeAt(0)).toBe(0xd83d);
-    expect(t.text === "😀".repeat(RUN_TAIL_CHARS / 2 - 1) + "b").toBe(true);
+    expect(t.text === `${"😀".repeat(RUN_TAIL_CHARS / 2 - 1)}b`).toBe(true);
   });
 });
 
