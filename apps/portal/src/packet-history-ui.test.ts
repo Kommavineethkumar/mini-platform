@@ -1579,7 +1579,7 @@ describe("project Shared entry", () => {
     fx.navParams = why === "incomplete" ? { tab: "snapshots", snapshotProject: "atlas" } : params;
     show();
     await draw();
-    expect(root.textContent).toContain("This project is no longer available here.");
+    expect(root.textContent).toContain(why === "missing" || why === "wrong workspace" ? "This project isn’t in your current Portal list yet." : "This project is no longer available here.");
     expect(listReads()).toEqual([]);
     expect(bodies()).toEqual([]);
   });
@@ -1593,7 +1593,7 @@ describe("project Shared entry", () => {
     if (changed === "account") { fx.account = "current-account"; setAccount(fx.account); }
     else fx.projectWorkspaces = workspace(["orion"]);
     await draw();
-    expect(root.textContent).toContain("This project is no longer available here.");
+    expect(root.textContent).toContain(changed === "revoked" ? "This project isn’t in your current Portal list yet." : "This project is no longer available here.");
     expect(listed()).toEqual([]);
     expect(listReads()).toHaveLength(1);
     expect(bodies()).toEqual([]);
@@ -1602,6 +1602,77 @@ describe("project Shared entry", () => {
     await waitText("Release research");
     expect(listed()).toHaveLength(changed === "revoked" ? 1 : 2);
     expect(listReads().map(([, , path]) => query(path).get("project"))).toEqual(["atlas", null]);
+  });
+
+
+  it("checks the exact project after joining before any snapshot read, even when a sibling has the same name", async () => {
+    const wrong = { id: "sibling", name: "Design", role: "member", projects: [{ id: "orion", name: "Atlas", role: "viewer" }] };
+    fx.projectWorkspaces = [wrong];
+    fx.navParams = launch();
+    const read = vi.fn().mockRejectedValueOnce({ status: 503, message: "Fixture offline" })
+      .mockResolvedValueOnce({ user: { id: "reader" }, orgs: [{ id: "org", workspaces: [wrong] }] })
+      .mockResolvedValueOnce({ user: { id: "reader" }, orgs: [{ id: "org", workspaces: [wrong, ...workspace(["atlas"])] }] });
+    fx.request.mockImplementation(async (account, method, path) => {
+      expect(account).toBe("reader-account");
+      expect(method).toBe("GET");
+      if (path === "/me") return read();
+      if (path === "/snapshots/atlas-packet") return { snapshot: entry("atlas"), content: "Exact Atlas material", readOnly: true };
+      if (path.startsWith("/orgs/org/snapshots?")) return { snapshots: [entry("orion"), entry("atlas")] };
+      throw new Error(path);
+    });
+    await draw();
+    expect(listReads()).toEqual([]);
+    expect(fx.fresh).not.toHaveBeenCalled();
+    await click("Check project access");
+    await waitText("Could not check project access.");
+    expect(listReads()).toEqual([]);
+    await click("Check project access");
+    await waitText("This project is no longer available here.");
+    expect(listReads()).toEqual([]);
+    expect(bodies()).toEqual([]);
+    await act(() => {
+      const check = need(button("Check project access"), "recovery control");
+      check.click(); check.click();
+    });
+    await waitText("Release research");
+    expect(whereSelect()?.value).toBe("p:atlas");
+    expect(whereSelect()?.selectedOptions[0]?.textContent).toBe("Design › Atlas");
+    expect(listed()).toHaveLength(1);
+    expect(listReads().map(([, , path]) => query(path).get("project"))).toEqual(["atlas"]);
+    expect(read).toHaveBeenCalledTimes(3);
+    const scopes = fx.fresh.mock.calls.filter(([, path]) => path.endsWith("/me"));
+    expect(scopes).toHaveLength(3);
+    for (const call of scopes) expect(call).toEqual(["GET", "/api/v1/portal/reader-account/me", undefined, { cache: "no-store", signal: expect.any(AbortSignal) }]);
+    expect(bodies()).toEqual([]);
+    await act(() => need(listed()[0]?.querySelector("button"), "atlas evidence").click());
+    await waitText("Exact Atlas material");
+    expect(root.querySelector('[role="dialog"]')?.textContent).toContain("Design › Atlas");
+    expect(bodies()).toHaveLength(1);
+    expect(button("Share with a partner")).toBeUndefined();
+  });
+
+  it("does not accept a different viewer or a confirmation returned after the project changes", async () => {
+    fx.projectWorkspaces = [];
+    fx.navParams = launch();
+    const response = { user: { id: "reader" }, orgs: [{ id: "org", workspaces: workspace(["atlas"]) }] };
+    let deliver!: (value: typeof response) => void;
+    const late = new Promise<typeof response>(resolve => { deliver = resolve; });
+    fx.fresh.mockResolvedValueOnce({ ...response, user: { id: "other-reader" } }).mockReturnValueOnce(late);
+    try {
+      await draw();
+      await click("Check project access");
+      await waitText("Could not check project access.");
+      expect(listReads()).toEqual([]);
+      await click("Check project access");
+      await waitText("Checking project access…");
+      fx.navParams = launch("orion");
+      await draw();
+      expect(fx.fresh.mock.calls[1]?.[3]?.signal.aborted).toBe(true);
+      await act(async () => { deliver(response); await late; });
+      expect(listReads()).toEqual([]);
+      expect(bodies()).toEqual([]);
+      expect(root.textContent).toContain("This project isn’t in your current Portal list yet.");
+    } finally { deliver(response); await late; }
   });
 
   it("excludes unscoped rows and derives the older cursor only from the selected project's last row", async () => {

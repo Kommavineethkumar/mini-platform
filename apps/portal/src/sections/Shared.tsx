@@ -14,6 +14,7 @@ import { PacketHistory } from "./PacketHistory";
 import { PacketCorrections } from "./PacketCorrections";
 import { mini, PortalError } from "../host";
 import { ofProject } from "../projectHome";
+import { checkProjectReadScope, type ProjectReadReceipt, type ProjectReadScope } from "../projectScope";
 import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./PartnerReview";
 import { PartnerWorkOrders } from "./PartnerWorkOrders";
 import { Fold } from "../fold";
@@ -29,13 +30,11 @@ export function Shared() {
   const params = s.nav.params;
   const { snapshotAccount, snapshotOrg, snapshotWorkspace, snapshotProject } = params;
   const projectEntry = [snapshotAccount, snapshotOrg, snapshotWorkspace, snapshotProject].some(value => value !== undefined);
-  // Project Home already knows which project's evidence the person asked to see. Validate against this
-  // account's current org tree before mounting the list; a retired or partial link is not "Anywhere".
-  const project = snapshotWorkspace && snapshotProject && snapshotAccount === s.account &&
-    api.getAccount() === s.account && snapshotOrg === bare(s.org.id)
-    ? s.org.workspaces.find(w => bare(w.id) === snapshotWorkspace)?.projects.find(p => bare(p.id) === snapshotProject)
-    : undefined;
-  const initialWhere = project ? `p:${bare(project.id)}` : "";
+  // A retired or partial project link must never silently open the organization-wide snapshot list.
+  const org = bare(s.org.id), viewer = bare(s.me.user.id);
+  const scope = snapshotWorkspace && snapshotProject && viewer && snapshotAccount === s.account &&
+    api.getAccount() === s.account && snapshotOrg === org
+    ? { account: s.account, viewer, org, workspace: snapshotWorkspace, project: snapshotProject } : null;
   const takeSnapshotLaunch = useCallback(() => {
     if (projectEntry || !params.snapshot || consumed.current === params) return;
     consumed.current = params;
@@ -46,12 +45,59 @@ export function Shared() {
       <PageHead title="Shared" sub="Snapshots, partner reviews and team skills." />
       {/* Library's page tabs sit above this section (nav.ts), so its own views are a Segmented control, one level down. */}
       <div class="portal-subtabs"><Segmented<Tab> label="Shared views" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} /></div>
-      {tab === "snapshots" ? projectEntry && !project
-        ? <div role="status"><Note icon="lock">This project is no longer available here.</Note></div>
-        : <Snapshots key={JSON.stringify([s.account, s.org.id, snapshotWorkspace, initialWhere])} initialWhere={initialWhere} takeLaunch={takeSnapshotLaunch} />
+      {tab === "snapshots" ? projectEntry
+        ? scope
+          ? <ProjectSnapshots key={JSON.stringify(scope)} s={s} scope={scope} takeLaunch={takeSnapshotLaunch} />
+          : <div role="status"><Note icon="lock">This project is no longer available here.</Note></div>
+        : <Snapshots key={JSON.stringify([s.account, s.org.id, s.me.user.id])} initialWhere="" takeLaunch={takeSnapshotLaunch} />
         : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
     </Page>
   );
+}
+
+type AccessCheck = "checking" | "unavailable" | "absent" | ProjectReadReceipt;
+
+function ProjectSnapshots({ s, scope, takeLaunch }: { s: Session; scope: ProjectReadScope; takeLaunch: () => string | undefined }) {
+  const roster = s.org.workspaces;
+  const rosterNow = useRef(roster);
+  rosterNow.current = roster;
+  const ws = roster.find(w => bare(w.id) === scope.workspace);
+  const project = ws?.projects.find(p => bare(p.id) === scope.project);
+  const [checked, setChecked] = useState<{ roster: typeof roster; result: AccessCheck }>();
+  const flight = useRef<AbortController>();
+  const region = useRef<HTMLDivElement>(null);
+  const abort = () => { flight.current?.abort(); flight.current = undefined; };
+  useLayoutEffect(() => abort, [roster]);
+  useLive(["members", "tree"], () => { abort(); setChecked(undefined); });
+  const result = checked?.roster === roster ? checked.result : undefined;
+  const confirmed = result && typeof result === "object" ? result : undefined;
+  const retry = async (source: EventTarget | null) => {
+    if (flight.current || rosterNow.current !== roster || api.getAccount() !== scope.account) return;
+    const read = new AbortController();
+    flight.current = read;
+    const target = region.current;
+    if (target && source === target.ownerDocument.activeElement) target.focus({ preventScroll: true });
+    const current = () => flight.current === read && !read.signal.aborted && rosterNow.current === roster && api.getAccount() === scope.account;
+    setChecked({ roster, result: "checking" });
+    try {
+      const receipt = await checkProjectReadScope(scope, read.signal);
+      if (current()) setChecked({ roster, result: receipt ?? "absent" });
+    } catch {
+      if (current()) setChecked({ roster, result: "unavailable" });
+    } finally { if (flight.current === read) flight.current = undefined; }
+  };
+  const initialWhere = `p:${scope.project}`;
+  return <div ref={region} role="region" aria-label="Project shared evidence" tabIndex={-1}>
+    {project || confirmed ? <Snapshots initialWhere={initialWhere} takeLaunch={takeLaunch}
+      checkedWhere={!project && confirmed ? { value: initialWhere, label: `${confirmed.workspaceName} › ${confirmed.projectName}` } : undefined} />
+      : <>
+        <div role="status"><Note icon="lock">
+          {result === "checking" ? "Checking project access…" : result === "unavailable" ? "Could not check project access." :
+            result === "absent" ? "This project is no longer available here." : "This project isn’t in your current Portal list yet."}
+        </Note></div>
+        <Button size="sm" disabled={result === "checking"} onClick={e => void retry(e.currentTarget)}>Check project access</Button>
+      </>}
+  </div>;
 }
 
 /** Partner review: what this organisation shared and its record, and opening what a partner shared with you. */
@@ -70,7 +116,7 @@ function Partners({ initial }: { initial?: string }) {
 const PAGE = 50;
 type KindFilter = "" | (typeof SNAPSHOT_KINDS)[number];
 
-function Snapshots({ initialWhere, takeLaunch }: { initialWhere: string; takeLaunch: () => string | undefined }) {
+function Snapshots({ initialWhere, takeLaunch, checkedWhere }: { initialWhere: string; takeLaunch: () => string | undefined; checkedWhere?: { value: string; label: string } }) {
   const s = useSession();
   const [kind, setKind] = useState<KindFilter>("");
   const [where, setWhere] = useState(initialWhere);
@@ -79,6 +125,7 @@ function Snapshots({ initialWhere, takeLaunch }: { initialWhere: string; takeLau
     { value: `ws:${bare(w.id)}`, label: w.name },
     ...w.projects.map((p) => ({ value: `p:${bare(p.id)}`, label: `${w.name} › ${p.name}` })),
   ])];
+  if (checkedWhere && !whereOptions.some(item => item.value === checkedWhere.value)) whereOptions.push(checkedWhere);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
@@ -91,12 +138,13 @@ function Snapshots({ initialWhere, takeLaunch }: { initialWhere: string; takeLau
           <Checkbox checked={mine} onChange={setMine} label="Only mine" />
         </div>
       </Fold>
-      <SnapshotList key={JSON.stringify([kind, where, mine])} kind={kind} where={where} mine={mine} projectEntry={!!initialWhere} takeLaunch={takeLaunch} />
+      <SnapshotList key={JSON.stringify([kind, where, mine])} kind={kind} where={where} mine={mine} projectEntry={!!initialWhere} takeLaunch={takeLaunch}
+        confirmedLocation={checkedWhere?.value === where ? checkedWhere.label : undefined} />
     </div>
   );
 }
 
-function SnapshotList({ kind, where, mine, projectEntry, takeLaunch }: { kind: KindFilter; where: string; mine: boolean; projectEntry: boolean; takeLaunch: () => string | undefined }) {
+function SnapshotList({ kind, where, mine, projectEntry, takeLaunch, confirmedLocation }: { kind: KindFilter; where: string; mine: boolean; projectEntry: boolean; takeLaunch: () => string | undefined; confirmedLocation?: string }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [older, setOlder] = useState<SnapshotMeta[]>([]);
@@ -204,7 +252,7 @@ function SnapshotList({ kind, where, mine, projectEntry, takeLaunch }: { kind: K
                     <Tile icon={snapshotIcon(m.kind)} size={28} />
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{m.title}</span>
-                      <span class="muted ell" style={{ display: "block", fontSize: 11.5 }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {snapshotWhere(m, s.org)} · {ago(m.createdAt)}</span>
+                      <span class="muted ell" style={{ display: "block", fontSize: 11.5 }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {confirmedLocation ?? snapshotWhere(m, s.org)} · {ago(m.createdAt)}</span>
                     </span>
                     {m.size ? <span class="num muted portal-hide-narrow" style={{ fontSize: 11.5 }}>{fmtBytes(m.size)}</span> : null}
                   </button>
@@ -222,17 +270,17 @@ function SnapshotList({ kind, where, mine, projectEntry, takeLaunch }: { kind: K
           </>
         )}
       </Async>
-      {openId && <SnapshotSheet key={JSON.stringify([s.account, org, openId])} id={openId} project={scopedProject} onOpen={openSnapshot} onClose={() => openSnapshot(null)} onDelete={remove} />}
+      {openId && <SnapshotSheet key={JSON.stringify([s.account, org, openId])} id={openId} project={scopedProject} confirmedLocation={confirmedLocation} onOpen={openSnapshot} onClose={() => openSnapshot(null)} onDelete={remove} />}
     </>
   );
 }
 
-type SnapshotSheetProps = { id: string; project?: string; onOpen: (id: string) => void; onClose: () => void; onDelete: (m: SnapshotMeta) => Promise<boolean> };
+type SnapshotSheetProps = { id: string; project?: string; confirmedLocation?: string; onOpen: (id: string) => void; onClose: () => void; onDelete: (m: SnapshotMeta) => Promise<boolean> };
 export function SnapshotSheet(props: SnapshotSheetProps) {
   const s = useSession();
   return <ScopedSnapshotSheet key={JSON.stringify([s.account, s.portalOrigin ?? s.portalHost, s.org.id, s.me.user.id, props.project, props.id])} {...props} />;
 }
-function ScopedSnapshotSheet({ id, project, onOpen, onClose, onDelete }: SnapshotSheetProps) {
+function ScopedSnapshotSheet({ id, project, confirmedLocation, onOpen, onClose, onDelete }: SnapshotSheetProps) {
   const s = useSession();
   const res = useResource(async () => {
     const snap = await api.freshSnapshot(id, s.account);
@@ -272,7 +320,7 @@ function ScopedSnapshotSheet({ id, project, onOpen, onClose, onDelete }: Snapsho
           <>
             <KV keyWidth={110} rows={[
               ["Kind", snapshotLabel(snap.kind)],
-              ["Shared with", snapshotWhere(snap, s.org)],
+              ["Shared with", confirmedLocation ?? snapshotWhere(snap, s.org)],
               ["Shared by", snap.authorName ?? s.nameOf(snap.authorId)],
               ...(snap.expiresAt ? [["Expires", fmtTime(snap.expiresAt)] as [string, string]] : []),
               ...(snap.size ? [["Size", <span class="num">{fmtBytes(snap.size)}</span>] as [string, any]] : []),
