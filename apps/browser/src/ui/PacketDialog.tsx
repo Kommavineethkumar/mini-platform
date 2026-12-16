@@ -797,7 +797,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
           <Button size="sm" disabled={editingDisabled} onClick={() => editPacket(() => removePage(page))}>Remove {page.title || "changed page"} from packet</Button>
         </div>)}
       </section>}
-      <fieldset aria-label="Pages to include" style={{ maxHeight: 220, overflow: "auto", margin: "var(--sp-2) 0", padding: 0, border: 0, minWidth: 0 }}>
+      <fieldset aria-label="Pages to include" style={{ flexShrink: 0, maxHeight: 220, overflow: "auto", margin: "var(--sp-2) 0", padding: 0, border: 0, minWidth: 0 }}>
         {rows.filter((r) => r.url).map((r) => (
           <div key={pageKey(r)} style={{ padding: "3px 0" }}>
             <Checkbox checked={isPicked(r)} disabled={editingDisabled} onChange={checked => editPacket(() => choosePage(r, checked))} label={`${r.title || r.url}`} sub={`${r.source === "tab" ? (r.private ? "Private tab" : "Open tab") : r.source === "saved" ? "From the saved packet" : "Bookmark"} · ${r.url}`} />
