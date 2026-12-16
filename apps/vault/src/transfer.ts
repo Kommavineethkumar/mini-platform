@@ -88,17 +88,17 @@ export function readLoginCsv(text: string, existing: Item[]): ReadResult {
     : "other";
   if (csv.rows.length < 2 && !csv.unclosedAt) return { ok: false, error: "This file has column names but no logins under them." };
 
-  const taken = new Set(existing.filter(item => item.kind === "login" && item.site).map(item => loginKey(item.site!, item.username ?? "")));
+  const taken = new Set(existing.flatMap(item => (item.kind === "login" && item.site ? [loginKey(item.site, item.username ?? "")] : [])));
   const seen = new Set<string>();
   const logins: ImportLogin[] = [];
   const skipped: Skipped[] = [];
-  for (let r = 1; r < csv.rows.length; r++) {
-    const row = csv.rows[r]!;
-    const line = csv.lines[r]!;
+  for (const [r, row] of csv.rows.entries()) {
+    if (r === 0) continue;
+    const line = csv.lines[r] ?? r + 1;
     const cell = (column: Column) => (at[column] >= 0 ? row[at[column]] ?? "" : "");
     let site = cell("site").trim();
     // Bitwarden writes every address of a login into one cell, separated by commas. The first is the main one.
-    if (format === "bitwarden") site = site.split(",")[0]!.trim();
+    if (format === "bitwarden") site = (site.split(",")[0] ?? "").trim();
     const username = cell("username").trim();
     const password = cell("password");
     const name = cell("name").trim() || hostOf(site) || site;
@@ -138,7 +138,7 @@ export function skipSummary(skipped: Skipped[]): { reason: SkipReason; count: nu
       : reason === "repeat" ? rows(n, "is repeated in this file", "are repeated in this file")
       : reason === "in_vault" ? loginsWord(n, "is already in your vault (same site and username)", "are already in your vault (same site and username)")
       : reason === "too_long" ? rows(n, "has a field that is too long for the vault", "have a field that is too long for the vault")
-      : reason === "unreadable" ? `The file could not be read from line ${of[0]!.line} on: a quoted field never closes`
+      : reason === "unreadable" ? `The file could not be read from line ${of[0]?.line} on: a quoted field never closes`
       : reason === "refused" ? rows(n, "was not accepted by Mini", "were not accepted by Mini")
       : loginsWord(n, "was not added because the import stopped", "were not added because the import stopped");
     return [{ reason, count: n, text }];
@@ -167,8 +167,8 @@ const isInvalid = (error: unknown) => typeof error === "object" && error !== nul
  */
 export async function runImport(plan: ImportPlan, create: (item: NewLogin) => Promise<{ id: string }>, onProgress?: (done: number, of: number) => void): Promise<ImportOutcome> {
   const out: ImportOutcome = { total: plan.total, added: 0, skipped: [...plan.skipped], withoutTotp: [], created: [] };
-  for (let i = 0; i < plan.logins.length; i++) {
-    const { line, name, site, username, password, totpSecret, notes } = plan.logins[i]!;
+  for (const [i, login] of plan.logins.entries()) {
+    const { line, name, site, username, password, totpSecret, notes } = login;
     const base: NewLogin = { kind: "login", name, site, username, password, ...(notes ? { notes } : {}) };
     try {
       let made: { id: string };

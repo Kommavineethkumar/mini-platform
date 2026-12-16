@@ -1,0 +1,255 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { App } from "../src/main";
+
+type Meta = { id: string; kind: string; name: string; site?: string; username?: string; hasTotp: boolean };
+type Sent = { kind: string; name: string; site?: string; username?: string; totpSecret?: string };
+const mock = vi.hoisted(() => ({
+  locked: false,
+  items: [] as Meta[],
+  create: vi.fn(),
+  remove: vi.fn(),
+  listStatus: vi.fn(),
+  handlers: {} as Record<string, (value?: unknown) => void>,
+}));
+vi.mock("@mini/sdk", () => ({ mini: {
+  ready: () => Promise.resolve(),
+  on: (name: string, cb: (value?: unknown) => void) => { mock.handlers[name] = cb; return () => {}; },
+  ui: { setTitle: () => {} },
+  vault: {
+    listStatus: (...args: unknown[]) => mock.listStatus(...args),
+    create: (...args: unknown[]) => mock.create(...args),
+    delete: (...args: unknown[]) => mock.remove(...args),
+    totpCode: () => Promise.reject(new Error("unused")),
+  },
+} }));
+
+const host = document.createElement("div");
+document.body.append(host);
+const flush = async () => act(async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); });
+const found = <T,>(what: string, value: T | null | undefined): T => { if (value === null || value === undefined) throw new Error(`no ${what}`); return value; };
+const card = () => found("card", host.querySelector(".transfer-card"));
+const cardText = () => card().textContent ?? "";
+const alertText = () => found("alert", host.querySelector('.transfer-card [role="alert"]')).textContent;
+const row = (name: string) => found(`${name} row`, [...host.querySelectorAll<HTMLButtonElement>(".item")].find(r => r.textContent?.includes(name)));
+const button = (name: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === name) as HTMLButtonElement | undefined;
+const press = async (name: string) => { const b = button(name); if (!b) throw new Error(`no "${name}" button`); await act(async () => b.click()); await flush(); };
+const menuRow = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find(b => b.textContent?.trim() === name);
+const openMenu = () => act(async () => found("More", document.querySelector<HTMLElement>('[aria-label="More"]')).click());
+const closeMenu = () => act(async () => { document.querySelector('[role="menu"]')?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+const choose = async (name: string) => { await openMenu(); const row = menuRow(name); if (!row) throw new Error(`no "${name}" menu row`); await act(async () => row.click()); await flush(); };
+async function pick(text: string, name = "passwords.csv", size?: number) {
+  const file = new File([text], name, { type: "text/csv" });
+  const read = vi.spyOn(file, "text");
+  if (size !== undefined) Object.defineProperty(file, "size", { value: size });
+  const input = found("file control", host.querySelector<HTMLInputElement>('input[type="file"]'));
+  Object.defineProperty(input, "files", { value: [file], configurable: true });
+  await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  await flush(); await flush();
+  return read;
+}
+const start = async () => { await act(async () => render(<App />, host)); await flush(); };
+const SECRET = "Tr0ub4dor-shared";
+const logged: unknown[][] = [];
+
+beforeEach(() => {
+  localStorage.clear();
+  logged.length = 0;
+  for (const level of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, level).mockImplementation((...args: unknown[]) => { logged.push(args); });
+  mock.locked = false;
+  mock.items = [];
+  mock.create.mockReset(); mock.remove.mockReset(); mock.listStatus.mockReset();
+  mock.listStatus.mockImplementation(() => Promise.resolve({ items: mock.items, locked: mock.locked }));
+  let n = 0;
+  mock.create.mockImplementation(async (item: Sent) => {
+    const created = { id: `new-${++n}`, kind: item.kind, name: item.name, site: item.site, username: item.username, hasTotp: !!item.totpSecret };
+    mock.items = [...mock.items, created];
+    return created;
+  });
+  mock.remove.mockImplementation(async (id: string) => { mock.items = mock.items.filter(item => item.id !== id); return { ok: true, id }; });
+});
+afterEach(() => {
+  render(null, host);
+  vi.restoreAllMocks();
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+});
+
+const file = `name,url,username,password\nMail,https://mail.example,ava,${SECRET}\nBank,https://bank.example,ava,bank-only-pass\nShop,https://shop.example,ava,${SECRET}\nOld,https://old.example,ava,old-pass\nEmpty,https://empty.example,ava,\n`;
+const existing = () => [{ id: "v-old", kind: "login", name: "Old", site: "https://old.example", username: "ava", hasTotp: false }];
+
+it("shows what a chosen file holds before anything is saved, then imports and reports taken and skipped counts", async () => {
+  mock.items = existing();
+  await start();
+  await choose("Import logins…");
+  expect(host.textContent).toContain("Chrome, Firefox, Bitwarden or 1Password");
+  await pick(file);
+  expect(mock.create).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("3 logins to add, from Chrome");
+  expect(host.textContent).toContain("1 row has no password");
+  expect(host.textContent).toContain("1 login is already in your vault (same site and username)");
+  await press("Import 3 logins");
+  expect(mock.create.mock.calls.map(c => c[0])).toEqual([
+    { kind: "login", name: "Mail", site: "https://mail.example", username: "ava", password: SECRET },
+    { kind: "login", name: "Bank", site: "https://bank.example", username: "ava", password: "bank-only-pass" },
+    { kind: "login", name: "Shop", site: "https://shop.example", username: "ava", password: SECRET },
+  ]);
+  const report = cardText();
+  expect(report).toContain("Added 3 of 5 rows");
+  expect(report).toContain("Skipped 2");
+  expect(report).toContain("1 row has no password");
+  expect(report).toContain("still holds your passwords");
+  // The list behind the report shows the new logins.
+  expect(host.querySelectorAll(".item")).toHaveLength(4);
+  await press("Done");
+  expect(host.querySelector(".transfer-card")).toBeNull();
+});
+
+it("marks logins that reuse a password, and never shows or logs the password", async () => {
+  mock.items = existing();
+  await start();
+  await choose("Import logins…");
+  await pick(file);
+  await press("Import 3 logins");
+  const report = cardText();
+  expect(report).toContain("2 of the added logins share a password with another one");
+  expect(report).toContain("Mini never hands saved passwords back");
+  await press("Done");
+  const marked = [...host.querySelectorAll(".item")].filter(row => row.textContent?.includes("Reused password")).map(row => row.querySelector("strong")?.textContent);
+  expect(marked).toEqual(["Mail", "Shop"]);
+  await act(async () => row("Mail").click());
+  expect(found("details", host.querySelector(".detail")).textContent).toContain("Uses the same password as Shop.");
+  // Deleting the twin clears the mark.
+  await act(async () => row("Shop").click());
+  await press("Delete");
+  await press("Confirm delete");
+  expect(host.textContent).not.toContain("Reused password");
+
+  for (const text of [document.body.innerHTML, JSON.stringify(logged), JSON.stringify({ ...localStorage })]) {
+    expect(text).not.toContain(SECRET);
+    expect(text).not.toContain("bank-only-pass");
+  }
+  for (const control of document.querySelectorAll<HTMLInputElement>("input,textarea")) expect(control.value).not.toContain(SECRET);
+});
+
+it("marks a login typed into the form with a password another new login already uses", async () => {
+  await start();
+  for (const name of ["One", "Two"]) {
+    await press("New item");
+    const set = async (label: string, value: string) => act(async () => {
+      const control = found(label, [...host.querySelectorAll<HTMLLabelElement>("label.field")].find(l => l.textContent?.startsWith(label))?.querySelector("input"));
+      control.value = value;
+      control.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await set("Name", name); await set("Site", `https://${name.toLowerCase()}.example`); await set("Password", SECRET);
+    await press("Save item");
+  }
+  expect([...host.querySelectorAll(".item")].filter(row => row.textContent?.includes("Reused password"))).toHaveLength(2);
+  expect(document.body.innerHTML).not.toContain(SECRET);
+});
+
+it("refuses a 50 MB file without reading it, and a file that is not a password export without saving anything", async () => {
+  await start();
+  await press("Import logins");
+  const read = await pick("name,url,username,password\n", "passwords.csv", 50 * 1024 * 1024);
+  expect(read).not.toHaveBeenCalled();
+  expect(alertText()).toBe("This file is too large to import (over 10 MB). A password export is usually much smaller.");
+  await pick("date,amount\n2026-01-01,12\n");
+  expect(alertText()).toContain("This does not look like a password export.");
+  await pick("");
+  expect(alertText()).toBe("This file is empty.");
+  expect(button("Import 0 logins")).toBeUndefined();
+  expect(mock.create).not.toHaveBeenCalled();
+});
+
+it("says so when a file holds nothing new, and offers no import", async () => {
+  mock.items = existing();
+  await start();
+  await choose("Import logins…");
+  await pick("name,url,username,password\nOld,https://old.example/,ava,whatever\n");
+  expect(host.textContent).toContain("Nothing to add from this file");
+  expect(host.textContent).toContain("1 login is already in your vault");
+  expect([...host.querySelectorAll("button")].some(b => /^Import \d/.test(b.textContent ?? ""))).toBe(false);
+});
+
+it("when the import is stopped part way, says how many were added and how many were not", async () => {
+  let n = 0;
+  mock.create.mockImplementation(async (item: Sent) => {
+    if (++n === 2) throw Object.assign(new Error("denied"), { code: "request_denied" });
+    const created = { id: `new-${n}`, kind: "login", name: item.name, site: item.site, username: item.username, hasTotp: false };
+    mock.items = [...mock.items, created];
+    return created;
+  });
+  await start();
+  await press("Import logins");
+  await pick(file);
+  await press("Import 4 logins");
+  const report = cardText();
+  expect(mock.create).toHaveBeenCalledTimes(2);
+  expect(report).toContain("Added 1 of 5 rows");
+  expect(report).toContain("The import stopped early.");
+  expect(report).toContain("You didn't allow that in Mini.");
+  expect(report).toContain("3 logins were not added because the import stopped");
+  expect(report).toContain("Import the same file again to add the rest");
+  expect(host.querySelectorAll(".item")).toHaveLength(1);
+});
+
+it("drops a file that is waiting for review when the app is hidden", async () => {
+  await start();
+  await press("Import logins");
+  await pick(file);
+  expect(button("Import 4 logins")).toBeDefined();
+  await act(async () => mock.handlers.visibility?.(false));
+  await act(async () => mock.handlers.visibility?.(true));
+  await flush();
+  expect(button("Import 4 logins")).toBeUndefined();
+  expect(mock.create).not.toHaveBeenCalled();
+});
+
+it("exports to CSV only after a warning that the file is not encrypted", async () => {
+  mock.items = [...existing(), { id: "v-key", kind: "api_key", name: "Model", site: "OpenAI", hasTotp: false }];
+  const blobs: Blob[] = [];
+  const createUrl = vi.fn((blob: Blob) => { blobs.push(blob); return "blob:vault-test"; });
+  Object.defineProperty(URL, "createObjectURL", { value: createUrl, configurable: true });
+  Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });
+  const clicks: string[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { clicks.push(this.download); });
+  await start();
+  await choose("Export list…");
+  expect(cardText()).toContain("This file is not encrypted");
+  expect(cardText()).toContain("It does not hold passwords");
+  expect(createUrl).not.toHaveBeenCalled();
+  await press("Cancel");
+  expect(host.querySelector(".transfer-card")).toBeNull();
+  expect(createUrl).not.toHaveBeenCalled();
+
+  await choose("Export list…");
+  await press("Export unencrypted file");
+  expect(createUrl).toHaveBeenCalledTimes(1);
+  expect(clicks).toHaveLength(1);
+  expect(clicks[0]).toMatch(/^vault-list-\d{4}-\d{2}-\d{2}\.csv$/);
+  const text = await found("file", blobs[0]).text();
+  expect(text).toContain("name,kind,site,username,two_factor");
+  expect(text).toContain("Old,Login,https://old.example,ava,no");
+  expect(text).toContain("Model,API key,OpenAI,,no");
+  expect(text).not.toContain("v-old");
+  expect(cardText()).toContain("is not encrypted");
+  await press("Done");
+});
+
+it("offers import and export only when they apply", async () => {
+  await start();
+  await openMenu();
+  expect(menuRow("Import logins…")).toBeDefined();
+  expect(menuRow("Export list…")).toBeUndefined();
+  await closeMenu();
+  render(null, host);
+  mock.locked = true;
+  await start();
+  await openMenu();
+  expect(menuRow("Refresh")).toBeDefined();
+  expect(menuRow("Import logins…")).toBeUndefined();
+  expect(menuRow("Export list…")).toBeUndefined();
+  await closeMenu();
+});

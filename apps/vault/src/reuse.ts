@@ -15,6 +15,9 @@ const K = new Uint32Array([
 ]);
 const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n));
 
+// Typed arrays never hold a hole, so an index read inside the bounds is a number.
+const at = (words: Uint32Array, i: number) => words[i] as number;
+
 export function sha256Hex(data: Uint8Array): string {
   const h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
   const padded = new Uint8Array(Math.ceil((data.length + 9) / 64) * 64);
@@ -27,16 +30,16 @@ export function sha256Hex(data: Uint8Array): string {
   for (let block = 0; block < padded.length; block += 64) {
     for (let t = 0; t < 16; t++) w[t] = view.getUint32(block + t * 4);
     for (let t = 16; t < 64; t++) {
-      const a = w[t - 15]!, b = w[t - 2]!;
-      w[t] = (w[t - 16]! + (rotr(a, 7) ^ rotr(a, 18) ^ (a >>> 3)) + w[t - 7]! + (rotr(b, 17) ^ rotr(b, 19) ^ (b >>> 10))) >>> 0;
+      const x = at(w, t - 15), y = at(w, t - 2);
+      w[t] = (at(w, t - 16) + (rotr(x, 7) ^ rotr(x, 18) ^ (x >>> 3)) + at(w, t - 7) + (rotr(y, 17) ^ rotr(y, 19) ^ (y >>> 10))) >>> 0;
     }
-    let [a, b, c, d, e, f, g, hh] = h as unknown as number[];
+    let a = at(h, 0), b = at(h, 1), c = at(h, 2), d = at(h, 3), e = at(h, 4), f = at(h, 5), g = at(h, 6), hh = at(h, 7);
     for (let t = 0; t < 64; t++) {
-      const t1 = (hh! + (rotr(e!, 6) ^ rotr(e!, 11) ^ rotr(e!, 25)) + ((e! & f!) ^ (~e! & g!)) + K[t]! + w[t]!) >>> 0;
-      const t2 = ((rotr(a!, 2) ^ rotr(a!, 13) ^ rotr(a!, 22)) + ((a! & b!) ^ (a! & c!) ^ (b! & c!))) >>> 0;
-      hh = g; g = f; f = e; e = (d! + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+      const t1 = (hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + at(K, t) + at(w, t)) >>> 0;
+      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+      hh = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
     }
-    h[0]! += a!; h[1]! += b!; h[2]! += c!; h[3]! += d!; h[4]! += e!; h[5]! += f!; h[6]! += g!; h[7]! += hh!;
+    [a, b, c, d, e, f, g, hh].forEach((value, k) => { h[k] = at(h, k) + value; });
   }
   let hex = "";
   for (const word of h) hex += word.toString(16).padStart(8, "0");

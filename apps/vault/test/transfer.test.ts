@@ -88,14 +88,14 @@ describe("reading a password export", () => {
     const p = plan(`name,url,username,password\nLong,https://a.example,ava,${"x".repeat(16 * 1024 + 1)}\n${"n".repeat(501)},https://b.example,ava,ok\nFine,https://c.example,ava,ok\n`);
     expect(p.logins.map(l => l.name)).toEqual(["Fine"]);
     expect(p.skipped.map(s => s.reason)).toEqual(["too_long", "too_long"]);
-    expect(p.skipped[1]!.label.length).toBeLessThanOrEqual(81);
+    expect(p.skipped[1]?.label.length).toBeLessThanOrEqual(81);
   });
 
   it("reads the rows before a quote that never closes and reports the rest as unread", () => {
     const p = plan('name,url,username,password\nA,https://a.example,ava,one\nB,https://b.example,ava,"never closed\nC,https://c.example,ava,three\n');
     expect(p.logins.map(l => l.name)).toEqual(["A"]);
     expect(p.skipped).toEqual([{ line: 3, label: "", reason: "unreadable" }]);
-    expect(skipSummary(p.skipped)[0]!.text).toBe("The file could not be read from line 3 on: a quoted field never closes");
+    expect(skipSummary(p.skipped)[0]?.text).toBe("The file could not be read from line 3 on: a quoted field never closes");
   });
 
   it("refuses an empty file, a file with only a header, and a file that is not a password export, in plain words", () => {
@@ -203,8 +203,8 @@ describe("exporting", () => {
 
   it("keeps a spreadsheet from running a cell as a formula", () => {
     const rows = parseCsv(exportCsv(items)).rows;
-    expect(rows[3]![0]).toBe("'=HYPERLINK(\"http://evil.example\")");
-    expect(rows[4]![3]).toBe("'+15550100");
+    expect(rows[3]?.[0]).toBe("'=HYPERLINK(\"http://evil.example\")");
+    expect(rows[4]?.[3]).toBe("'+15550100");
   });
 
   it("names the file by date", () => {

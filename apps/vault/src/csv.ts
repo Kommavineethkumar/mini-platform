@@ -22,10 +22,10 @@ function pickSeparator(text: string, from: number): number {
     const c = text.charCodeAt(i);
     if (c === QUOTE) quoted = !quoted;
     else if (!quoted && (c === LF || c === CR)) break;
-    else if (!quoted && counts.has(c)) counts.set(c, counts.get(c)! + 1);
+    else if (!quoted && counts.has(c)) counts.set(c, (counts.get(c) ?? 0) + 1);
   }
-  let best = COMMA;
-  for (const [sep, n] of counts) if (n > counts.get(best)!) best = sep;
+  let best = COMMA, most = counts.get(COMMA) ?? 0;
+  for (const [sep, n] of counts) if (n > most) { best = sep; most = n; }
   return best;
 }
 
