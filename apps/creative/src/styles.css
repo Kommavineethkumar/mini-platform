@@ -36,6 +36,16 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .kind-item { display: inline-flex; align-items: center; gap: var(--sp-1); }
 /* Raised hands, in words, beside the people in the header. */
 .creative-app .hands-up { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); padding: 1px var(--sp-15); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); color: var(--ink); font-size: var(--fs-sm); white-space: nowrap; }
+/* Who is here: the kit's chips in one row that runs right to left from the controls beside it, so a newcomer takes the
+   free left end and nobody already there moves. Joining eases in; leaving fades out in place, then the face goes. */
+.creative-app .people-here { flex: none; flex-direction: row-reverse; }
+.creative-app .people-here > li { transition: opacity var(--dur-exit) var(--ease-exit), transform var(--dur-exit) var(--ease-exit); }
+.creative-app .people-here > li[data-here="arriving"] { animation: creative-people-in var(--dur-enter) var(--ease) both; }
+.creative-app .people-here > li[data-here="leaving"] { opacity: 0; transform: scale(.8); pointer-events: none; }
+.creative-app .people-here .presence-more { margin-left: 0; margin-right: var(--sp-2); }
+@keyframes creative-people-in { from { opacity: 0; transform: scale(.8); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .creative-app .people-here > li, .creative-app .people-here > li[data-here="arriving"] { transition: none; animation: none; } }
+:root[data-motion="reduced"] .creative-app .people-here > li, :root[data-motion="reduced"] .creative-app .people-here > li[data-here="arriving"] { transition: none; animation: none; }
 .creative-app.session .heading .kind-item { color: var(--k-ink); }
 
 .creative-notice { flex: none; margin: var(--sp-2) var(--sp-3) 0; }
