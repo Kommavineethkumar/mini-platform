@@ -23,12 +23,13 @@ const RULE: Record<Box["kind"], string> = {
 
 export function MovingPage(props: PageProps) {
   const ws = activeWorkspaceId.value;
-  useEffect(() => { if (labMoving.value) openMoving(); }, [ws, labMoving.value]);
+  const enabled = labMoving.value;
+  useEffect(() => enabled ? openMoving() : undefined, [ws, enabled]);
   // Another browser or file picked to move in from: its boxes settle into place (never on the page's first paint).
   const boxes = useRef<HTMLUListElement>(null);
   useSettleSm(boxes, move.value.source);
 
-  if (!labMoving.value) {
+  if (!enabled) {
     return (
       <Page><Body max={760}>
         <PageHead icon="box" title="Move in from another browser" />

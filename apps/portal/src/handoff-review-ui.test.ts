@@ -655,7 +655,7 @@ it("distinguishes same-title run handoffs using only the current unambiguous pro
 
   // The same active view receives a directory that no longer resolves the selected project uniquely.
   fx.workspaces = [fx.workspaces[0]!, ...[1, 2].map(index => ({
-    id: "different-workspace-" + index, name: "Do not guess " + index, role: "viewer",
+    id: `different-workspace-${index}`, name: `Do not guess ${index}`, role: "viewer",
     projects: [{ id: index === 1 ? "peer-project" : "acct/peer-project", name: "Review", role: "viewer" }],
   }))];
   await open();

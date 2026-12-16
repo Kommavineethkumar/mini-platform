@@ -153,6 +153,37 @@ describe("Go to where it came from, in the Canvas", () => {
   });
 
 
+  it("does not save an in-progress shape edit when a seam returns to a different shape", async () => {
+    await act(() => {
+      canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 190, clientY: 190, bubbles: true }));
+    });
+    const editing = () => host.querySelector<HTMLTextAreaElement>("textarea.text-edit");
+    const field = must(editing(), "editing field");
+    expect(field.dataset.shape).toBe(LEFT);
+    expect(document.activeElement).toBe(field);
+    await act(() => {
+      field.value = "My unsent draft";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const snapshot = JSON.stringify([...roomKv.store.entries()]);
+
+    await handBack({ shape: "abc.2" });
+    expect(JSON.stringify([...roomKv.store.entries()])).toBe(snapshot);
+    expect(editing()).toBe(field);
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe("My unsent draft");
+    expect(mocks.toast).toHaveBeenLastCalledWith("Finish editing this shape, then go to where it came from again.");
+
+    await act(() => { field.blur(); });
+    await vi.waitFor(() => expect(editing()).toBeNull());
+    await vi.waitFor(() => expect(JSON.stringify([...roomKv.store.entries()])).toContain("My unsent draft"));
+    const saved = JSON.stringify([...roomKv.store.entries()]);
+    await handBack({ shape: "abc.2" });
+    expect(document.activeElement).toBe(canvas());
+    expect(seam().placeNow()).toEqual({ shape: "abc.2" });
+    expect(JSON.stringify([...roomKv.store.entries()])).toBe(saved);
+  });
+
   it("does not change the hidden live selection when returning from the seam to an earlier History moment", async () => {
     await act(() => { render(null, host); });
     const collab = mocks.collab as MiniCollab;
