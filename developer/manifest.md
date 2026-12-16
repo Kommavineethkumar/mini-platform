@@ -211,8 +211,9 @@ What the person sees:
   data version 1, but its data has already been moved to version 3, so 2.4.0 stays"). Publish a new version instead. An install
   elsewhere that is still on an older version does not open ("…cannot open its data: a newer copy … has moved the data") until
   it is updated there too. A rollback is refused while such a newer install elsewhere reads the moved data.
-- **Too much data:** over 16 MB the update is refused before anything changes ("…needs to move 17 MB of stored data, but an
-  update can keep a copy of at most 16 MB, so 2.4.0 stays"). The person can remove some of the app's data and try again.
+- **Too much data:** over 16 MiB, counted across all workspaces, the update is refused before anything changes ("…needs a
+  rollback copy of 17825792 bytes across all workspaces. This exceeds the 16 MiB limit by 1048576 bytes. Version 2.4.0
+  stays installed."). The person can remove some of the app's data and try again.
 - **Backups:** restoring a backup leaves out an app's data when the backup's copy is in another shape than the data here; the
   restore report names the app and why. The retention sweep skips an app while its data is being moved.
 
