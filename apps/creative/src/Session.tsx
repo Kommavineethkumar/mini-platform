@@ -6,7 +6,7 @@
 // a countdown, raised hands, reactions, and one card put on screen for everyone. All of that is the SDK's live layer.
 import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { liveSession, mini, type LiveSession } from "@mini/sdk";
+import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
   AutoChunkSentinel, Banner, Button, CollabStatusPill, DoorwayStack, doorwayLab, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, Popover, PresenceStack, Spinner,
   useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
@@ -357,11 +357,41 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
     },
   }), [failed, host, patchCard]);
 
+  // Keep failed adds apart from both the next draft and ordinary notices. The room can
+  // regain access, or be replaced in place, before an earlier write settles.
+  const addEpoch = useRef(0);
+  const [drafts, setDrafts] = useState<{ id: string; text: string; reason: string }[]>([]);
+  useLayoutEffect(() => {
+    const retire = () => { addEpoch.current++; setDrafts([]); };
+    const off = [
+      room?.subscribe("replaced", retire),
+      room?.subscribe("access", ({ readOnly }) => { if (readOnly) retire(); }),
+      room?.subscribe("status", ({ status }) => { if (status === "closed" || status === "access-removed") retire(); }),
+    ];
+    return () => { for (const remove of off) remove?.(); retire(); };
+  }, [room, opening.session, me.id]);
+
   const add = useCallback((lane: string, text: string) => {
-    const { room: r, me: self } = ctxRef.current;
+    const { room: r, me: self, session } = ctxRef.current;
+    if (!r) return;
+    const epoch = addEpoch.current, scope = r.scope.key, id = crypto.randomUUID();
     const card: Card = { t: "card", text, lane, by: self, at: Date.now() };
-    r?.update(crypto.randomUUID(), card).catch(failed("The card was not added"));
-  }, [failed]);
+    void r.update(id, card).catch((e: unknown) => {
+      if (addEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
+        ctxRef.current.me.id !== self.id || r.readOnly || !r.capabilities.canRead ||
+        (r.status !== "live" && r.status !== "offline") || mini.collab.scope().key !== scope) return;
+      if ((e instanceof MiniApiError && [403, 404, 410].includes(e.status)) ||
+        r.unsent?.().some(w => w.id === id && (w.code === "room_changed" || w.code === "room_replaced"))) {
+        setNotice({ tone: "error", text: "The card could not be confirmed. Check your access to this session." });
+        return;
+      }
+      const reason = e instanceof CollabError && e.collabCode === "collab_too_large"
+        ? "This card was too large to add. Copy the draft before dismissing it."
+        : "Could not confirm this card was added. Check the board before adding it again.";
+      setDrafts(previous => [...previous, { id, text, reason }]);
+    });
+  }, []);
+  const draft = drafts[0];
 
   const copy = async () => {
     if (!room || !canCopy()) return;
@@ -427,6 +457,13 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
       {/* One message at a time: a room that failed to open says so before anything else. */}
       {error ? <ErrorNote error={error} /> : notice && (
         <Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner>
+      )}
+      {draft && !rs.readOnly && canCopy() && (
+        <Banner key={draft.id} class="creative-notice" tone="danger" role="alert" title={draft.reason}
+          dismissLabel="Dismiss card draft" onDismiss={() => setDrafts(previous => previous.filter(d => d.id !== draft.id))}>
+          <input class="inp" aria-label="Card draft" readOnly value={draft.text} />
+          {drafts.length > 1 && <span>{drafts.length - 1} more to review</span>}
+        </Banner>
       )}
       {!room && !error && <p class="hint"><Spinner /> Opening the session…</p>}
 
