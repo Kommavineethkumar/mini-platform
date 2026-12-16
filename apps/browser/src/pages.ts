@@ -518,6 +518,21 @@ const transferPending = (id: string) => uncommitted.has(id) && pages.value[id]?.
 
 type Placement = "acquired" | "elsewhere" | "unconfirmed";
 
+/**
+ * `entry` when it is a ghost: another view's fresh lease on `tabId` that names a page the host no longer has. The host
+ * lists every page this app has open, in every view and engine, so a named page that is not listed is gone, and with it
+ * the view that held it (a view that closes its page says so in the same entry). Looked at twice, so an entry its holder
+ * is rewriting just now (a new page id after an engine switch) is never taken for one. Undefined when the holder may
+ * be alive: no page named yet, a move under way, or the host did not answer.
+ */
+async function ghostHolder(tabId: string, entry: Owners[string] | undefined): Promise<Owners[string] | undefined> {
+  if (!entry?.wvId || entry.transferring || mode.value === "iframe") return undefined;
+  const res = await Promise.resolve().then(() => wv.list()).catch(() => undefined);
+  if (!res?.webviews || res.webviews.some((w) => w.id === entry.wvId)) return undefined;
+  const again = (await storedOwners().catch(() => undefined))?.[tabId];
+  return again && again.instance === entry.instance && again.wvId === entry.wvId && !again.transferring ? again : undefined;
+}
+
 /** Only a live foreign entry justifies offering to move the page. A missing
  * confirmation can also mean a concurrent cleanup or an unavailable store. */
 function acquire(tabId: string): Promise<Placement> {
@@ -525,21 +540,27 @@ function acquire(tabId: string): Promise<Placement> {
     const me = viewInstance();
     for (let attempt = 0; attempt < 2; attempt++) {
       const o = await storedOwners();
-      if (!canPlace(o, tabId, me, Date.now())) return "elsewhere";
+      // A lease that is still fresh may be all that is left of a view that is gone (Mini was closed and opened again
+      // within the lease time, and this view came back under a new id): its page no longer exists, so nothing holds the tab.
+      const ghost = canPlace(o, tabId, me, Date.now()) ? undefined : await ghostHolder(tabId, o[tabId]);
+      if (!ghost && !canPlace(o, tabId, me, Date.now())) return "elsewhere";
+      const free = (cur: Owners, now: number) => canPlace(cur, tabId, me, now) || (!!ghost && cur[tabId]?.instance === ghost.instance && cur[tabId]?.wvId === ghost.wvId);
       if (fencing === "on" && uncommitted.has(tabId)) {
         // Only this document's transaction may place a replacement.
         const rec = await readRecord(hostKv, tabId);
         if (!rec || rec === "corrupt" || !ownTxn(rec.txn, me)) return "unconfirmed";
       } else if (fencing === "on") {
         // Recheck the fence even on retry. A concurrent take may have won.
-        const ok = await claimHolder(hostKv, tabId, me, { allow: (rec) => !rec?.holder || ownerOf(o, tabId, Date.now()) !== rec.holder })
+        const ok = await claimHolder(hostKv, tabId, me, { allow: (rec) => !rec?.holder || ownerOf(o, tabId, Date.now()) !== rec.holder || rec.holder === ghost?.instance })
           .catch((e) => legacyHost(e));
         if (!ok) return "unconfirmed";
       }
       // A competing owner may have appeared since the first read or during a CAS retry.
       const written = await updateOwners((cur) => {
         const now = Date.now();
-        return canPlace(cur, tabId, me, now) ? claim(cur, tabId, me, now) : undefined;
+        if (!free(cur, now)) return undefined;
+        // A ghost's entry is replaced whole: its page id, engine and epoch describe a page that is gone.
+        return canPlace(cur, tabId, me, now) ? claim(cur, tabId, me, now) : { ...cur, [tabId]: { instance: me, at: now } };
       });
       if (written) await sleep(80);
       const confirmed = ownerOf(await storedOwners(), tabId, Date.now());
@@ -1093,10 +1114,18 @@ async function reattachOwnPage(tab: Tab): Promise<boolean> {
   const wvId = owner.wvId;
   if (wvToTab.has(wvId) && wvToTab.get(wvId) !== tab.id) return false;
   const res = await Promise.resolve().then(() => wv.list()).catch(() => undefined);
-  if (!res?.webviews?.some((w) => w.id === wvId)) return false;
+  const row = res?.webviews?.find((w) => w.id === wvId) as { id: string; loading?: boolean; engine?: string; nativeCef?: boolean } | undefined;
+  if (!row) return false;
   let adopted: Awaited<ReturnType<typeof wv.adopt>> | undefined;
   wv.onEvent(onEvent);
-  try { adopted = await wv.adopt(wvId); afterAdopt(wvId, adopted); } catch { return false; }
+  if (row.nativeCef && owner.instance === viewInstance()) {
+    // The built-in Chromium engine keeps a page under the view that made it and has no adoption to ask for (the host
+    // refuses it). This view is that view, started again: the page is still its own, so it is bound as it is. Asking
+    // to adopt would be refused, and a second page would be made and loaded while the first stayed open unseen.
+    adopted = { adopted: true, kind: owner.adapter ?? "native", engine: row.engine ?? owner.engine ?? "cef", loading: row.loading ?? false } as Awaited<ReturnType<typeof wv.adopt>>;
+  } else {
+    try { adopted = await wv.adopt(wvId); afterAdopt(wvId, adopted); } catch { return false; }
+  }
   if (adopted?.adopted !== true) return false;
   if (held(tab.id) || !tabs.value.tabs.some((x) => x.id === tab.id)) return true;
   const kind = adopted.kind === "offscreen" || adopted.kind === "native" ? adopted.kind : owner.adapter;
