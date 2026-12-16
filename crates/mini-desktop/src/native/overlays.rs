@@ -291,6 +291,9 @@ impl Native {
                             hidden = false;
                         }
                     }
+                    // CEF pages are layer-backed views outside `children`; they would otherwise stay above the shell.
+                    #[cfg(target_os = "macos")]
+                    crate::cef_surface::hide_for_overlay(win, true);
                     // The same confirmation follows either the shell's paint acknowledgement or the native deadline.
                     if hidden {
                         if let Some(gen) = self.windows[win].occlusion.generation() {
@@ -304,6 +307,8 @@ impl Native {
                             let _ = c.set_visible(true);
                         }
                     }
+                    #[cfg(target_os = "macos")]
+                    crate::cef_surface::hide_for_overlay(win, false);
                 }
                 Effect::Clear { gen } => self.run_in_shell_of(win, &scripts::occlusion_script(&json!({ "seq": gen, "pages": [], "done": true }))),
                 Effect::Lift { gen } => {

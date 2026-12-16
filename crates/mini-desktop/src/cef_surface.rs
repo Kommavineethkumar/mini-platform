@@ -234,6 +234,13 @@ pub(crate) fn visible_window_rects(win: &str) -> Vec<(f64, f64, f64, f64)> {
     mac_impl::visible_window_rects(win)
 }
 
+/// Hide or restore `win`'s CEF pages while an overlay that could not be lifted shows over hidden pages
+/// (`native/overlays.rs`, `Effect::Hide` / `Effect::Show`). Without this the CEF surfaces stay above the shell.
+#[cfg(target_os = "macos")]
+pub(crate) fn hide_for_overlay(win: &str, hidden: bool) {
+    mac_impl::hide_for_overlay(win, hidden);
+}
+
 // ============================================================================
 // macOS implementation: Mach IOSurface receiver + CALayer + MiniCefView NSView
 // ============================================================================
@@ -258,7 +265,7 @@ pub(crate) mod mac_impl {
     use objc2_app_kit::{NSEvent, NSUserInterfaceItemIdentification, NSView, NSWindow};
     use objc2_foundation::{ns_string, NSPoint, NSRect, NSSize};
     use std::cell::RefCell;
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
     use std::ffi::{c_char, c_void, CString};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::Sender;
@@ -390,6 +397,30 @@ pub(crate) mod mac_impl {
     // so a queued Mach frame can never dereference a removed view.
     thread_local! {
         static ACTIVE_VIEWS: RefCell<HashMap<u64, ActiveView>> = RefCell::new(HashMap::new());
+        /// Every mounted surface view by pane id (`id -> (window, view)`), so the overlay code can hide a window's
+        /// CEF pages without reaching into the event loop's `CefViews`.
+        static MOUNTED_VIEWS: RefCell<HashMap<String, (String, Retained<NSView>)>> = RefCell::new(HashMap::new());
+        /// Windows whose pages are swapped out for an overlay that could not be lifted (CONTRACT.md § 5).
+        static OVERLAY_HIDDEN: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+    }
+
+    fn hidden_for_overlay(win: &str) -> bool {
+        OVERLAY_HIDDEN.with_borrow(|h| h.contains(win))
+    }
+
+    /// Hide (or restore) every CEF page of `win` while the shell shows an overlay over hidden pages. A restored page
+    /// shows again only if it is still visible in its own right.
+    pub fn hide_for_overlay(win: &str, hidden: bool) {
+        let changed = OVERLAY_HIDDEN.with_borrow_mut(|h| if hidden { h.insert(win.to_owned()) } else { h.remove(win) });
+        if !changed {
+            return;
+        }
+        let visible = visible_rects_map().lock().unwrap_or_else(|e| e.into_inner()).clone();
+        MOUNTED_VIEWS.with_borrow(|views| {
+            for (id, (w, view)) in views.iter().filter(|(_, (w, _))| w == win) {
+                view.setHidden(hidden || !visible.get(id).is_some_and(|(vw, _)| vw == w));
+            }
+        });
     }
     /// Visible window-coordinate rects per CEF page id (`id -> (window, rect)`) for `lift.rs` transparent holes.
     static VISIBLE_RECTS: OnceLock<Mutex<HashMap<String, (String, (f64, f64, f64, f64))>>> = OnceLock::new();
@@ -1100,7 +1131,8 @@ pub(crate) mod mac_impl {
                         }
                         layer
                     };
-                    view.setHidden(!visible);
+                    view.setHidden(!visible || hidden_for_overlay(&window));
+                    MOUNTED_VIEWS.with_borrow_mut(|views| views.insert(id.clone(), (window.clone(), view.clone())));
                     parent.addSubview(&view);
                     crate::lift::restack_parent(&parent);
                     let view_ptr = (&*view as *const NSView) as usize;
@@ -1151,7 +1183,7 @@ pub(crate) mod mac_impl {
                                 }
                             });
                         }
-                        s.view.setHidden(!visible);
+                        s.view.setHidden(!visible || hidden_for_overlay(&s.window));
                         Self::sync_visible_rect(&id, s);
                     }
                 }
@@ -1164,6 +1196,7 @@ pub(crate) mod mac_impl {
         fn remove_surface(&mut self, id: &str, keep_frames_of: Option<u64>) {
             if let Some(s) = self.by_id.remove(id) {
                 visible_rects_map().lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+                MOUNTED_VIEWS.with_borrow_mut(|views| views.remove(id));
                 ACTIVE_VIEWS.with_borrow_mut(|views| views.remove(&s.page_key));
                 LOCAL_TARGETS.with(|cell| {
                     cell.borrow_mut().remove(&((&*s.view as *const NSView) as usize));
