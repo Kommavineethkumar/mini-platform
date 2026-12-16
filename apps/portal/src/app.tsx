@@ -52,7 +52,7 @@ function NoOrganisation() {
       <div style={{ maxWidth: 460, display: "flex", flexDirection: "column", gap: "var(--sp-4)" }}>
         <Tile icon="org" size={44} radius={12} />
         <div>
-          <h1 style={{ margin: 0, fontSize: "var(--fs-head)", fontWeight: 650 }}>You are not in an organisation yet</h1>
+          <h1 style={{ margin: 0, fontSize: "var(--fs-head)", fontWeight: 650 }}>This workspace isn’t connected to a Portal</h1>
           <p class="muted" style={{ fontSize: 13.5, margin: "var(--sp-2) 0 0" }}>
             An organisation is a team on a Mini portal. It gives you shared workspaces and projects, the apps your team needs, and policies set by your admins. Your personal workspaces stay on this computer and are never shared.
           </p>
@@ -62,6 +62,7 @@ function NoOrganisation() {
           <Button size="lg" onClick={open}>Set up a portal</Button>
         </div>
         <div style={{ fontSize: 12.5, color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+          <div>Already joined? Switch to your team workspace.</div>
           <div><b style={{ color: "var(--ink)" }}>Join:</b> open the invitation link you were sent, or enter the address your organisation gave you, in Settings › Accounts › Add account.</div>
           <div><b style={{ color: "var(--ink)" }}>Set up a portal:</b> start one for your team, then add its address under Settings › Accounts.</div>
           {tried && <div style={{ color: "var(--ink)" }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</div>}
@@ -105,7 +106,7 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
     setPending("knowledge");
   }), []);
 
-  if (boot.state === "loading") return <div style={{ padding: 26 }}><LoadingRows rows={5} /></div>;
+  if (boot.state === "loading") return <p class="muted" role="status" style={{ padding: 26 }}>Checking your Portal connection…</p>;
   if (boot.state === "error" && boot.signedOut) return <SessionEnded onRetry={reload} />;
   // Loading who you are is a read; with Pre-mended on, the failure itself (not only its words) gives the three-part card.
   if (boot.state === "error") return <div style={{ padding: 26 }}><ErrorState error={boot.error ?? boot.message} onRetry={reload} read /></div>;
@@ -195,12 +196,11 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
             <AdminFold open={adminOpen} onToggle={toggleAdmin} admin={inGroup("admin")} operator={inGroup("operator")} current={item?.id}
               badge={itemBadge} onOpen={openItem} />
           ) : undefined}
-          footer={s.liveOn ? (
-            <div class="muted portal-navfoot" title={s.portalHost ? `Connected to ${s.portalHost}` : undefined}>
-              <span title="Changes from your team appear as they happen" class="portal-navfoot-live"><span key={s.liveAt} class="portal-live-dot" aria-hidden="true" />Up to date</span>
-              <LiveUpdated at={s.liveAt} />
-            </div>
-          ) : undefined} />
+          footer={
+            <div class="muted portal-navfoot" title={s.portalHost ? `Signed in to ${s.portalHost}` : undefined}>
+              <span class="portal-navfoot-live"><span class="portal-live-dot" aria-hidden="true" />Signed in</span>
+              {s.liveOn && (s.liveAt > 0 ? <LiveUpdated at={s.liveAt} /> : <span class="ell">No updates yet</span>)}
+            </div>} />
       )}
       {narrow && picking && (
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto" }}>

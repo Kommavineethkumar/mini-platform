@@ -165,13 +165,23 @@ it("the side nav opens an item at its first section and leaves the open item's t
   expect(go).toHaveBeenCalledWith("shared");
 });
 
-it("the footer says the view is up to date, with the server only as a tooltip", async () => {
+it("confirms sign-in without implying team data is up to date, with the server only as a tooltip", async () => {
   width.px = 900;
   await mount(session(vi.fn(), "home", { liveOn: true, portalHost: "portal.example.test" } as Partial<Session>));
   const foot = need(root.querySelector(".portal-navfoot"), "footer");
-  expect(foot.textContent).toContain("Up to date");
+  expect(foot.textContent).toContain("Signed in");
+  expect(foot.textContent).toContain("No updates yet");
+  expect(foot.textContent).not.toContain("Up to date");
   expect(foot.textContent).not.toContain("portal.example.test");
-  expect(foot.getAttribute("title")).toBe("Connected to portal.example.test");
+  expect(foot.getAttribute("title")).toBe("Signed in to portal.example.test");
+});
+
+it("does not require a live update listener to show a confirmed sign-in", async () => {
+  width.px = 900;
+  await mount(session(vi.fn(), "home", { liveOn: false, liveAt: 0 }));
+  const foot = need(root.querySelector(".portal-navfoot"), "footer");
+  expect(foot.textContent).toBe("Signed in");
+  expect(foot.textContent).not.toContain("No updates yet");
 });
 
 // ---- the folded Admin row and "Find a page" (wide pane).
