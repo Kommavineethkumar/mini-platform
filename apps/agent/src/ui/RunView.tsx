@@ -3,7 +3,7 @@ import { costLabel } from "../core/pricing";
 // it can touch, and the receipt (Reversible or not, a short table, then the Activity rows).
 import type { ActivityEvent } from "@mini/types";
 import { isMiniError } from "@mini/sdk";
-import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, IconSwapButton, LinkButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
+import { Banner, Button, Chip, Disclosure, Empty, EmptyPanel, ErrorNote, IconSwapButton, LinkButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
@@ -30,7 +30,7 @@ import { runEnd } from "./run/summary";
 import { InterruptedRunActions, RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
 import { preciseDur, toastError } from "./common";
 import { ReplayTraceActions, useTraceReplay } from "./ReplayStepEntry";
-import { NumbersMasked, shownMasked, stepTitleMasked } from "./numbersShown";
+import { NumbersMasked, shownMasked, stepTitleMasked, summaryMasked } from "./numbersShown";
 import { CustomsCarrying } from "./CustomsCarrying";
 
 function fmtTime(ms: number) {
@@ -248,6 +248,20 @@ function RunSkills({ c, run }: { c: Controller; run: Run }) {
   );
 }
 
+function SavedReplyPreview({ reply, partial, available, checking, current }: {
+  reply: string; partial: boolean; available: boolean; checking: boolean; current: () => boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!available) return checking ? <p class="muted" role="status">Checking saved reply…</p> : null;
+  return <Disclosure title={partial ? "Saved reply" : "Reply"} open={open} onToggle={next => {
+    if (current()) setOpen(next);
+  }}>
+    {open && current() && (
+      <div dir="auto" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{summaryMasked(reply, partial)}</div>
+    )}
+  </Disclosure>;
+}
+
 function RunReplyCopy({ reply, interrupted, current }: { reply: string; interrupted: boolean; current: () => boolean }) {
   const mounted = useRef(false);
   useLayoutEffect(() => {
@@ -278,6 +292,9 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const [readIssue, setReadIssue] = useState<"failed" | "retrying">();
   const readFailed = readIssue !== undefined;
   const retryRead = useRef<() => void>(() => {});
+  // A catch-up read must not let an already painted disclosure open the previous receipt.
+  const verifiedReply = useRef<Run>();
+  const [checkingReply, setCheckingReply] = useState(false);
   const retryRegion = useRef<HTMLDivElement>(null);
   const recoveredHeading = useRef<HTMLElement>(null);
   const moveRetryFocus = useRef<HTMLDivElement>();
@@ -334,6 +351,9 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
     const load = async () => {
       if (!alive || reading) return;
       reading = true;
+      const hadReply = !!verifiedReply.current;
+      verifiedReply.current = undefined;
+      if (hadReply) setCheckingReply(true);
       clearTimeout(timer);
       timer = undefined;
       let r: Run | null | undefined;
@@ -342,13 +362,16 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         const own = Object.values(c.state.sessions).some((session) => session.running && session.runId === runId);
         r = (own ? before : undefined) ?? (await c.store.getRun(runId));
       } catch {
-        if (alive) { failed = true; setReadIssue("failed"); }
+        if (alive) { failed = true; setReadIssue("failed"); setCheckingReply(false); }
         return;
       } finally { reading = false; }
       if (!alive) return;
       // A decision can update the open run without changing its status while this saved record is being read.
       const newer = c.state.runs[runId];
       if (newer?.id === runId && newer !== before && runActivityScope(c, runId) === activityScope) r = newer;
+      // Only the existing completed read (or its newer exact run update) can make the text available.
+      if (r?.id === runId && r.status !== "running" && r.status !== "waiting") verifiedReply.current = r;
+      setCheckingReply(false);
       const region = retryRegion.current;
       if (failed && region && region.ownerDocument.activeElement === region && (!r || r.id === runId)) {
         moveRetryFocus.current = region;
@@ -391,6 +414,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
     window.addEventListener("focus", back);
     return () => {
       alive = false;
+      verifiedReply.current = undefined;
       if (retryRead.current === retry) retryRead.current = () => {};
       clearTimeout(timer);
       offActive();
@@ -576,6 +600,13 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
     return !latest || latest === run || (latest.id === run.id && latest.conversationId === run.conversationId &&
       latest.status !== "running" && latest.status !== "waiting" && replyText(latest) === reply);
   };
+  const partialReply = !live && run.status !== "done";
+  const mayReadReply = () => {
+    const checked = verifiedReply.current, latest = c.state.runs[run.id];
+    return !!checked && mayCopy() && (!latest || latest.status === run.status)
+      && checked.id === run.id && checked.conversationId === run.conversationId && checked.status === run.status
+      && (checked === run || replyText(checked) === reply);
+  };
   // Where the steps reached (ui/runReach.ts), and whether that can be undone.
   const reach = runReach(run.steps, s.actions);
   const reversible = runReversibility(run, reach);
@@ -625,7 +656,12 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           {run.escalatedAt && <Pill kind="agent" icon="zap">Escalated</Pill>}
           <StatusPill status={run.status} />
         </div>
-        {interrupted && reply && <Banner role="note">This run was interrupted. The saved reply may be incomplete.</Banner>}
+        {reply && mayCopy() && <SavedReplyPreview
+          key={`${run.status}:${reply}`} reply={reply} partial={partialReply}
+          available={mayReadReply()} checking={checkingReply} current={mayReadReply} />}
+        {partialReply && reply && <Banner role="note">{interrupted
+          ? "This run was interrupted. The saved reply may be incomplete."
+          : "This run did not finish. The saved reply may be incomplete."}</Banner>}
         {run.dryRun && <div class="muted" style={{ fontSize: 12.5 }}>A dry run: actions that change things were recorded, not carried out.</div>}
 
         {!from && visibleTrigger?.retry && <div>

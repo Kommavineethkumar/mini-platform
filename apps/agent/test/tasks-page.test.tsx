@@ -8,6 +8,7 @@ import { K, runSummary } from "../src/core/store";
 import type { Conversation, Run } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
 import { Tasks } from "../src/ui/Tasks";
+import { RunView } from "../src/ui/RunView";
 import { sevenDayUse, type DayUsage, type QueuedTask } from "../src/ui/uiState";
 
 type KvCapArg = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } };
@@ -662,4 +663,180 @@ describe("AGT-11 · open a task's run in a pane", () => {
     await click(btn("Trace", row));
     expect(views.at(-1)).toEqual({ view: "run", params: { runId: "r_done" }, slot: "pane", undoName: "Tidy Downloads" });
   });
+});
+
+describe("Read the saved reply beside its task trace", () => {
+  it("opens the exact interrupted and completed replies without leaving Tasks or copying them", async () => {
+    const { c, views, mini, streams } = await setup();
+    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const tabs = [document.createElement("div"), document.createElement("div")];
+    document.body.append(...tabs);
+    const startedAt = Date.now() - 60_000;
+    const first = run("first-trace", {
+      title: "Interrupted launch notes", status: "interrupted", grantsUsed: [], sources: [], startedAt, endedAt: startedAt + 5_000,
+      steps: [{ id: "read-brief", kind: "tool", title: "Read launch brief", action: "notes.get.v1", risk: "read",
+        status: "ok", startedAt: startedAt + 500, endedAt: startedAt + 1500 }],
+      segments: [{ type: "text", text: "Release needs QA.\nSecond line: <em>plain text</em>.\nTest card 4242 4242 4242 4242." }],
+    });
+    const second = run("second-trace", {
+      title: "Completed review", status: "done", grantsUsed: [], sources: [],
+      segments: [{ type: "text", text: "Design is ready." }],
+    });
+    const review = (pane: HTMLElement, label: string) => need(
+      [...pane.querySelectorAll("button[aria-expanded]")].find(el => el.textContent?.trim() === label) as HTMLButtonElement | undefined, label);
+    const body = (button: HTMLButtonElement) => need(document.getElementById(button.getAttribute("aria-controls") ?? ""), "reply disclosure body");
+    const Render = ({ id }: { id: string }) => <RunView c={c} runId={id} />;
+    const bind = async (run: Run, pane: HTMLElement, label: string) => {
+      await click(btn("Trace", rowWith(run.title)));
+      expect(views.at(-1)).toEqual({ view: "run", params: { runId: run.id }, slot: "pane", undoName: run.title });
+      const params = (views.at(-1) as { params: { runId: string } }).params;
+      await act(() => render(<Render id={params.runId} />, pane));
+      await until(() => expect(pane.querySelector("h1")?.textContent).toBe(run.title));
+      const toggle = review(pane, label);
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(body(toggle).hidden).toBe(true);
+      await click(toggle);
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      expect(body(toggle).hidden).toBe(false);
+      return body(toggle);
+    };
+    try {
+      await c.store.saveRun(first);
+      await c.store.saveRun(second);
+      const onOpenChat = vi.fn();
+      await act(() => render(<Tasks c={c} onOpenChat={onOpenChat} />, root));
+      await until(() => expect(root.textContent).toContain(first.title));
+      const reply1 = await bind(first, tabs[0], "Saved reply");
+      const reply2 = await bind(second, tabs[1], "Reply");
+      expect(tabs[0].textContent).toContain("This run was interrupted. The saved reply may be incomplete.");
+      expect(tabs[0].querySelector('[role="table"][aria-label="Trace"]')?.textContent).toContain("Read launch brief");
+      expect(tabs[1].textContent).not.toContain("Read launch brief");
+      expect(tabs[1].textContent).not.toContain("saved reply may be incomplete");
+      expect(reply1.textContent).toContain("Release needs QA.\nSecond line: <em>plain text</em>.");
+      expect(reply1.querySelector("em")).toBeNull();
+      expect(reply1.textContent).not.toContain("4242 4242 4242 4242");
+      expect(reply1.textContent).not.toContain("Design is ready.");
+      expect(reply2.textContent).toBe("Design is ready.");
+      expect(root.textContent).toContain("Needs attention");
+      expect(onOpenChat).not.toHaveBeenCalled();
+      expect(streams()).toBe(0);
+      expect(copy).not.toHaveBeenCalled();
+      const old = review(tabs[0], "Saved reply");
+      await act(() => {
+        mini.context.workspace = "other-workspace";
+        render(<Render id={first.id} />, tabs[0]);
+        old.click();
+      });
+      expect(tabs[0].textContent).not.toContain("Release needs QA.");
+      await act(() => {
+        mini.context.workspace = "test";
+        render(<Render id={first.id} />, tabs[0]);
+        old.click();
+      });
+      expect(tabs[0].textContent).not.toContain("Release needs QA.");
+      expect(views).toHaveLength(2);
+      expect(streams()).toBe(0);
+      expect(copy).not.toHaveBeenCalled();
+    } finally {
+      await act(() => { for (const pane of tabs) { render(null, pane); pane.remove(); } });
+      copy.mockRestore();
+    }
+  });
+});
+
+it.each(["done", "interrupted", "stopped", "error"] as const)("shows saved text only on a deliberate open and masks the exact %s reply boundary", async status => {
+  const { c, streams } = await setup();
+  const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const fixture = run("reply-boundary", { status, grantsUsed: [], sources: [],
+    segments: [{ type: "text", text: "Synthetic incomplete card 4242 4242 42" }] });
+  const label = status === "done" ? "Reply" : "Saved reply";
+  try {
+    await c.store.saveRun(fixture);
+    await act(() => render(<RunView c={c} runId={fixture.id} />, root));
+    await until(() => expect(root.querySelector("h1")).not.toBeNull());
+    const disclosure = need(btn(label, root) ?? btn("Reply", root), label);
+    const body = need(document.getElementById(disclosure.getAttribute("aria-controls") ?? ""), "saved reply body");
+    expect(body.hidden).toBe(true);
+    const closedContent = body.textContent;
+    await click(disclosure);
+    expect(body.hidden).toBe(false);
+    expect(body.textContent).toBe(status === "done"
+      ? "Synthetic incomplete card 4242 4242 42" : "Synthetic incomplete card •••• •••• ••");
+    expect(closedContent).toBe("");
+    expect(disclosure.textContent).toBe(label);
+    expect(root.textContent?.includes("The saved reply may be incomplete.")).toBe(status !== "done");
+    await click(disclosure);
+    expect(body.hidden).toBe(true);
+    expect(body.textContent).toBe("");
+    expect(copy).not.toHaveBeenCalled();
+    // Copy remains an explicit, unchanged operation on the already reviewed exact reply.
+    const copyLabel = status === "interrupted" ? "Copy saved reply" : "Copy reply";
+    await click(root.querySelector(`button[aria-label="${copyLabel}"]`));
+    expect(copy).toHaveBeenCalledExactlyOnceWith("Synthetic incomplete card 4242 4242 42");
+    expect(streams()).toBe(0);
+  } finally { copy.mockRestore(); }
+});
+
+it("does not carry a pressed disclosure into a newer status of the same run and text", async () => {
+  const { c, streams } = await setup();
+  const original = run("status-superseded", { status: "done", grantsUsed: [], sources: [],
+    segments: [{ type: "text", text: "Saved fixture suffix 4242 4242 42" }] });
+  const latest = { ...original, status: "stopped" as const };
+  await c.store.saveRun(original);
+  await act(() => render(<RunView c={c} runId={original.id} />, root));
+  await until(() => expect(btn("Reply", root)).toBeDefined());
+  const old = need(btn("Reply", root), "completed reply disclosure");
+  await act(async () => {
+    await c.store.saveRun(latest);
+    c.set({ runs: { [latest.id]: latest } });
+    // Deliver the old click before the refreshed stopped view can repaint.
+    old.click();
+  });
+  await until(() => expect(btn("Saved reply", root)).toBeDefined());
+  const replacement = need(btn("Saved reply", root), "stopped reply disclosure");
+  expect(replacement.getAttribute("aria-expanded")).toBe("false");
+  expect(root.textContent).not.toContain("Saved fixture suffix");
+  await click(replacement);
+  expect(root.textContent).toContain("Saved fixture suffix •••• •••• ••");
+  expect(streams()).toBe(0);
+});
+
+it.each(["new reply", "same reply"] as const)("waits for the existing catch-up read on returning to a trace (%s)", async kind => {
+  const { c, streams } = await setup();
+  const original = run("catch-up", { grantsUsed: [], sources: [], segments: [{ type: "text", text: "Original saved snapshot." }] });
+  const latest = kind === "new reply"
+    ? { ...original, segments: [{ type: "text" as const, text: "Current saved snapshot." }] } : original;
+  await c.store.saveRun(original);
+  await act(() => render(<RunView c={c} runId={original.id} />, root));
+  await until(() => expect(btn("Reply", root)).toBeDefined());
+  const stale = need(btn("Reply", root), "saved reply button");
+  if (kind === "same reply") {
+    await click(stale);
+    expect(stale.getAttribute("aria-expanded")).toBe("true");
+  }
+  await c.store.saveRun(latest);
+  let finish!: (r: Run) => void;
+  const pending = new Promise<Run>(resolve => { finish = resolve; });
+  const read = vi.spyOn(c.store, "getRun").mockReturnValueOnce(pending);
+  try {
+    await act(() => {
+      window.dispatchEvent(new Event("focus"));
+      stale.click();
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(read).toHaveBeenCalledExactlyOnceWith(original.id);
+    expect(btn("Reply", root)).toBeUndefined();
+    expect(root.textContent).toContain("Checking saved reply");
+    expect(root.textContent).not.toContain("Original saved snapshot.");
+    expect(root.textContent).not.toContain("Current saved snapshot.");
+  } finally { await act(async () => { finish(latest); await pending; }); }
+  const fresh = need(btn("Reply", root), "verified saved reply button");
+  expect(fresh.getAttribute("aria-expanded")).toBe(kind === "same reply" ? "true" : "false");
+  if (kind === "new reply") {
+    expect(root.textContent).not.toContain("Original saved snapshot.");
+    await click(fresh);
+    expect(root.textContent).toContain("Current saved snapshot.");
+  } else expect(root.textContent).toContain("Original saved snapshot.");
+  expect(read).toHaveBeenCalledExactlyOnceWith(original.id);
+  expect(streams()).toBe(0);
 });
