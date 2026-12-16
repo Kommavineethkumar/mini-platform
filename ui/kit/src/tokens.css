@@ -38,8 +38,6 @@
   --hover-shadow:0 0 0 .5px rgba(0,0,0,.16),0 2px 6px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);
   --card-shadow:0 0 0 .5px rgba(0,0,0,.16),0 1px 2px rgba(0,0,0,.06);
   --card-lift:0 0 0 .5px rgba(0,0,0,.10),0 1px 2px rgba(0,0,0,.06),0 2px 10px rgba(0,0,0,.10);
-  /* The short shadow under a free-standing app icon (the Jelly pack): a hairline at its edge, and the fall below it. */
-  --icon-edge:rgb(18 22 38 / 0.26); --icon-fall:rgb(18 22 38 / 0.24);
   --pop:#ffffff;
   --pop-shadow:0 0 0 .5px rgba(0,0,0,.15),0 2px 6px rgba(0,0,0,.05),0 22px 56px -16px rgba(0,0,0,.26);
   --win-shadow:0 0 0 .5px rgba(0,0,0,.15),0 4px 12px rgba(0,0,0,.05),0 30px 70px -20px rgba(0,0,0,.28);
@@ -108,7 +106,6 @@
   --hover-shadow:0 0 0 1px rgba(255,255,255,.145),0 2px 8px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.08);
   --card-shadow:0 0 0 1px rgba(255,255,255,.09),inset 0 1px 0 rgba(255,255,255,.045);
   --card-lift:0 0 0 .5px rgba(0,0,0,.5),0 2px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.04);
-  --icon-edge:rgb(0 0 0 / 0.55); --icon-fall:rgb(0 0 0 / 0.5);
   --pop:#1c1c20;
   --pop-shadow:0 0 0 1px rgba(255,255,255,.11),0 0 0 1.5px rgba(0,0,0,.55),inset 0 1px 0 var(--highlight),0 22px 56px -16px rgba(0,0,0,.8);
   --win-shadow:0 0 0 1px rgba(255,255,255,.11),0 0 0 1.5px rgba(0,0,0,.6),inset 0 1px 0 var(--highlight),0 30px 70px -18px rgba(0,0,0,.85);
@@ -162,6 +159,10 @@
   --material-linen-plane:#25221d; --material-linen-head:#2e2b25; --material-linen-ink:#f2ecdf; --material-linen-ink2:#e1d9c9; --material-linen-muted:#b9b09e; --material-linen-faint:#a39a88;
   --material-linen-hair:rgba(255,240,210,.10); --material-linen-sel:rgba(255,240,210,.09); --material-linen-grain:rgba(255,235,200,.045);
 }
+/* The short shadow under a free-standing app icon (the Jelly pack): a hairline at its edge, and the fall below it.
+   In rules of their own so the token blocks above stay as lookGolden.json records them (lookZero.test.ts). */
+:root, .mini { --icon-edge: rgb(18 22 38 / 0.26); --icon-fall: rgb(18 22 38 / 0.24); }
+.dark, .mini.dark { --icon-edge: rgb(0 0 0 / 0.55); --icon-fall: rgb(0 0 0 / 0.5); }
 :root[data-chrome-material="paper"] { --chrome-plane:var(--material-paper-plane); --chrome-head:var(--material-paper-head); --chrome-ink:var(--material-paper-ink); --chrome-ink2:var(--material-paper-ink2); --chrome-muted:var(--material-paper-muted); --chrome-faint:var(--material-paper-faint); --chrome-hair:var(--material-paper-hair); --chrome-sel:var(--material-paper-sel); --chrome-grain:var(--material-paper-grain); --chrome-accent:var(--sys-accent); }
 :root[data-chrome-material="slate"] { --chrome-plane:var(--material-slate-plane); --chrome-head:var(--material-slate-head); --chrome-ink:var(--material-slate-ink); --chrome-ink2:var(--material-slate-ink2); --chrome-muted:var(--material-slate-muted); --chrome-faint:var(--material-slate-faint); --chrome-hair:var(--material-slate-hair); --chrome-sel:var(--material-slate-sel); --chrome-grain:var(--material-slate-grain); --chrome-accent:var(--sys-accent); }
 :root[data-chrome-material="linen"] { --chrome-plane:var(--material-linen-plane); --chrome-head:var(--material-linen-head); --chrome-ink:var(--material-linen-ink); --chrome-ink2:var(--material-linen-ink2); --chrome-muted:var(--material-linen-muted); --chrome-faint:var(--material-linen-faint); --chrome-hair:var(--material-linen-hair); --chrome-sel:var(--material-linen-sel); --chrome-grain:var(--material-linen-grain); --chrome-accent:var(--sys-accent); }
@@ -337,10 +338,6 @@ button, input, textarea, select {
   --t-swap: 0ms; --t-quick: var(--dur-fast); --t-move: var(--dur-layout); --t-exit: var(--dur-exit); --t-glide: 950ms; --t-settle: var(--dur-base); --t-stagger: 14ms;
   --e-quick: var(--ease); --e-move: var(--ease); --e-exit: var(--ease-exit); --e-glide: cubic-bezier(.45,0,.15,1); --e-settle: var(--ease);
   --t-press: 90ms; --t-release: var(--dur-base); --e-press: var(--ease);
-  /* The spring a layered app icon makes once as its app opens (iconStack.tsx). */
-  --t-icon-open: 420ms;
-  /* One blink of the eyes on Mini's own mark (the shell's About page). */
-  --t-icon-blink: 260ms;
   /* One press scale (spec D3): every control that shrinks while pressed reads this, so they all shrink by the same amount. */
   --press-scale: .97;
   /* Flow components (flow.css): a symmetric curve for the code input error shake. */
@@ -1178,6 +1175,9 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 /* ---------------------------------------------------------------- shared app surfaces (Linear / Raycast / Agent restraint)
    Calm neutral planes, crisp 1 px hairlines, zero neon background spotlights, and understated controls. */
 .mini-app-icon { display: block; flex: none; user-select: none; -webkit-user-drag: none; }
+/* The spring a layered app icon makes once as its app opens, and one blink of the eyes on Mini's own mark (About).
+   In a rule of its own so the token rules above stay as lookGolden.json records them (lookZero.test.ts). */
+:root { --t-icon-open: 420ms; --t-icon-blink: 260ms; }
 /* An app icon of 28 px or more (iconStack.tsx). At rest it is one image. While the pointer or the keyboard is on the
    button or link around it, its layers take the image's place: each has a depth --d from its place in the pile (--i of
    --n, back is 0), and deeper layers rise, grow and lean toward the pointer (--lean-x, --lean-y, -1 to 1) a little
@@ -1191,7 +1191,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
     translate(calc(var(--lean-x, 0) * var(--d) * var(--icon-lean)), calc(var(--lean-y, 0) * var(--d) * var(--icon-lean) - var(--d) * var(--icon-lift)))
     scale(calc(1 + var(--d) * var(--icon-grow)));
 }
-.mini-icon-stack.is-pressed { transform: scale(calc(var(--press-scale) - .03)); transition-duration: var(--t-press); }
+.mini-icon-stack.is-pressed { transform: scale(var(--press-scale)); transition-duration: var(--t-press); }
 .mini-icon-stack.is-pressed > .mini-icon-layer { transform: translateY(calc(var(--d) * 2%)) scale(calc(1 - var(--d) * .04)); transition-duration: var(--t-press); transition-delay: 0ms; }
 .mini-icon-stack.is-opening > .mini-icon-layer { animation: mini-icon-open var(--t-icon-open) var(--ease-pop) both; animation-delay: calc(var(--i) * var(--t-stagger)); }
 @keyframes mini-icon-open {
@@ -1201,11 +1201,14 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 }
 /* An icon with no layers makes the same three moves as one piece. */
 :is(button, a, [data-icon-host]):is(:hover, :focus-visible) .mini-icon-stack.is-lively { transform: scale(1.04); }
-:is(button, a, [data-icon-host]):active .mini-icon-stack.is-lively { transform: scale(calc(var(--press-scale) - .03)); transition-duration: var(--t-press); }
+:is(button, a, [data-icon-host]):active .mini-icon-stack.is-lively { transform: scale(var(--press-scale)); transition-duration: var(--t-press); }
 .mini-icon-stack.is-lively.is-opening { animation: mini-icon-pop var(--t-icon-open) var(--ease-pop) both; }
 @keyframes mini-icon-pop { 0% { transform: scale(.9); } 50% { transform: scale(1.06); } 100% { transform: none; } }
 /* Reduced motion: the icon is marked still (it has no layers mounted and nothing above matches), and only brightens. */
 :is(button, a, [data-icon-host]):is(:hover, :focus-visible) .mini-icon-stack.is-still > .mini-app-icon { filter: brightness(1.08); }
+/* And should a stack ever be drawn live while motion is reduced, it still does not travel. */
+:root[data-motion="reduced"] :is(.mini-icon-stack, .mini-icon-layer) { transition: none; animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.mini-icon-stack, .mini-icon-layer) { transition: none; animation: none; } }
 .ns-stage, .dark .ns-stage, .dark.ns-stage { background-color: var(--ground); background-image: none; }
 .ns-glass-card { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); }
 .ns-composer { background: var(--raised); border-radius: var(--r-2xl); box-shadow: var(--pill-shadow); transition: box-shadow var(--dur-fast) var(--ease); }
