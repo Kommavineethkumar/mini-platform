@@ -19,6 +19,7 @@ import {
 import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
 import { HandsUp, ReactionFloat } from "./liveSignals";
 import { PeopleHere } from "./PeopleHere";
+import { Reconnecting } from "./Reconnecting";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
 import { SessionTitle, useSaveState } from "./SessionTitle";
 import { LaneSwitch, laneStep, useNarrow, useSwipe } from "./LaneSwitch";
@@ -1215,6 +1216,8 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   const showDraft = !!draft && !rs.readOnly && canCopy();
   // Being offline is one calm line at the top, yielding to anything that needs the person's attention more.
   const offlineLine = !error && rs.status === "offline" && rs.room === room && !showDraft && notice?.tone !== "error";
+  // The pill at the top of the board waits the same short moment as the skeleton, so a blip shows nothing.
+  const reconnecting = useLate(!error && rs.status === "offline" && rs.room === room, SKELETON_DELAY_MS);
 
   // The menu's Copy summary and the recap's Copy as text copy the same outline. Says whether it got to the clipboard,
   // or null when the copy was overtaken (another copy, another room) and should say nothing.
@@ -1392,6 +1395,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
 
       {(room || loading) && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
+          {room && <Reconnecting reconnecting={reconnecting} />}
           {narrow && !loading && (
             <LaneSwitch
               lanes={board.lanes.map((l) => ({ id: l.lane.id, title: l.lane.title, count: l.cards.length, panel: `${laneUid}-${l.lane.id}` }))}

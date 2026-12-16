@@ -81,6 +81,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .start-go-words > span, .creative-app .start-go-words::after { grid-area: 1 / 1; }
 .creative-app .start-go-words::after { content: attr(data-alt); visibility: hidden; }
 .creative-app .start-failed { flex: 1 1 100%; display: flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); }
+/* A known cause, in a second plain sentence under the first. */
+.creative-app .start-failed-why { display: block; color: var(--muted); }
 @media (forced-colors: active) { .creative-app .kind-seg { border: 1px solid ButtonText; } .creative-app .kind-seg > button[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 @media (prefers-reduced-motion: reduce) { .creative-app .kind-seg.ready .kind-thumb, .creative-app .kind-pick-hint > span { transition: none; } }
 :root[data-motion="reduced"] .creative-app .kind-seg.ready .kind-thumb, :root[data-motion="reduced"] .creative-app .kind-pick-hint > span { transition: none; }
@@ -180,7 +182,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (prefers-reduced-motion: reduce) { .creative-app .mini-dialog.creative-focus, .creative-app .creative-focus .focus-swap { animation: none !important; } }
 :root[data-motion="reduced"] .creative-app .mini-dialog.creative-focus, :root[data-motion="reduced"] .creative-app .creative-focus .focus-swap { animation: none !important; }
 
-.creative-app .work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-3); }
+.creative-app .work { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-3); }
+/* "Reconnecting" or "Back online" at the top of the board: over it, never pushing the lanes down, and it takes no
+   presses. It fades with opacity only; the words say the state, so colour is never the only signal. */
+.creative-app .creative-reconnect { position: absolute; top: var(--sp-1); inset-inline: 0; z-index: 2; /* style-ok: local stacking, the pill sits over the top of the board */ width: fit-content; margin-inline: auto; display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--muted); font-size: var(--fs-sm); pointer-events: none; opacity: 0; transition: opacity var(--dur-base) var(--ease); }
+.creative-app .creative-reconnect[data-shown="true"] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .creative-app .creative-reconnect { transition: none; animation: none; } }
+:root[data-motion="reduced"] .creative-app .creative-reconnect { transition: none; animation: none; }
 .creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) 240px; }
 .creative-app .lanes { position: relative; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-25); }
 /* Someone's reaction, near the bottom of the board: the mark rises a little and fades. It sits in the board's bottom

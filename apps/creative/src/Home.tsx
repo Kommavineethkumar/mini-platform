@@ -1,10 +1,22 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, motionLevel, rovingNext, Spinner, useFieldId, useFlip, type CollabRoomState } from "@mini/kit";
+import { MiniApiError } from "@mini/sdk";
 import { defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
 import { explain, ME, type Room } from "./rooms";
 import { fadeOutRow } from "./slide";
 import { UndoNotice, useUndo } from "./undo";
+
+/** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
+ *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
+export function startFailedWhy(e: unknown): string | null {
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  if (!(e instanceof MiniApiError)) return offline ? "You seem to be offline." : null;
+  if (e.code === "network_error" || offline) return "You seem to be offline.";
+  if (e.code === "forbidden" || e.code === "unauthenticated" || e.status === 401 || e.status === 403) return "You do not have access to start a session here.";
+  if (e.status === 410 || e.status === 413) return "This list cannot take new sessions any more.";
+  return null;
+}
 
 const KIND_ITEMS = KINDS.map((k) => ({ value: k }));
 /** Where this device remembers the kind the person last chose for a new session. */
@@ -150,6 +162,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back, backT
   const busy = !!room && room === startingRoom;
   /** The last start from this screen failed: said beside the form until the person tries again or edits the title. */
   const [failed, setFailed] = useState(false);
+  const [failedWhy, setFailedWhy] = useState<string | null>(null);
   const failedId = useFieldId("start-failed");
   useLayoutEffect(() => {
     setStartingRoom(undefined);
@@ -274,9 +287,10 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back, backT
       reveal.current = session;
       const opening = { session, title: named, kind: of };
       if (fromForm) onOpen(opening, "form"); else onOpen(opening);
-    } catch {
+    } catch (e) {
       // Said in a few words beside the form; what was typed stays, and the keyboard goes back to it for another try.
       if (pending.current === request) {
+        setFailedWhy(startFailedWhy(e));
         setFailed(true);
         titleInput()?.focus();
       }
@@ -368,7 +382,8 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back, backT
             <span class="start-go-icon" aria-hidden="true">{busy ? <Spinner size={14} color="currentColor" /> : <Icon name="plus" size={14} />}</span>
             <span class="start-go-words" data-alt={busy ? "Open session" : "Starting…"}><span>{busy ? "Starting…" : "Open session"}</span></span>
           </Button>
-          {failed && <p id={failedId} class="start-failed" role="alert"><Icon name="warn" size={14} />Could not start. Try again.</p>}
+          {failed && <p id={failedId} class="start-failed" role="alert"><Icon name="warn" size={14} />
+            <span class="start-failed-words">Could not start. Try again.{failedWhy && <> <span class="start-failed-why">{failedWhy}</span></>}</span></p>}
           <KindChoice value={kind} onChange={chooseKind} back={() => titleInput()?.focus()} />
         </form>
       ))}
