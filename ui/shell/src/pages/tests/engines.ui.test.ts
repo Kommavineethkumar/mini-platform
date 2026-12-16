@@ -10,6 +10,7 @@ import { Engine, EngineRow, SwitchDialog } from "../settings/engine";
 import { EngineChoice } from "../onboarding/EngineStep";
 import { BrowserEngine } from "../onboarding";
 import { onboardingCards } from "../settings/engineLogic";
+import { must } from "../../testSupport";
 
 const MB = 1024 * 1024;
 const system = (o: Partial<EngineInfo> = {}): EngineInfo => ({ id: "system", family: "webkit", label: "System", builtIn: true, installed: true, downloaded: true, available: true, features: { devtools: true }, ...o });
@@ -48,8 +49,8 @@ describe("Settings › Browser engine", () => {
     mockApi([system(), chromium()]);
     await act(() => { render(h(Engine, page()), root); });
     await settle();
-    expect(root.querySelector('[data-testid="engine-current"]')!.textContent).toContain("Built-in · WebKit (Safari's engine)");
-    const row = root.querySelector('[data-engine="dev.mini.engine.chromium"]')!;
+    expect(must(root.querySelector('[data-testid="engine-current"]')).textContent).toContain("Built-in · WebKit (Safari's engine)");
+    const row = must(root.querySelector('[data-engine="dev.mini.engine.chromium"]'));
     expect(row.getAttribute("data-status")).toBe("not-downloaded");
     expect(row.textContent).toContain("Version 157.0.8103.38");
     expect(row.textContent).toContain("Extensions: Chrome extensions");
@@ -58,8 +59,8 @@ describe("Settings › Browser engine", () => {
     expect(row.textContent).toContain("Intended for developers. A testing build (Chrome for Testing); updates come through Mini.");
     expect(row.textContent).toContain("DRM video: Protected video plays in Built-in");
     expect(row.textContent).toContain("Download 203 MB");
-    expect(root.querySelector('[data-engine="system"]')!.getAttribute("data-status")).toBe("current");
-    expect(root.querySelector('[role="switch"]')!.getAttribute("aria-checked")).toBe("true");
+    expect(must(root.querySelector('[data-engine="system"]')).getAttribute("data-status")).toBe("current");
+    expect(must(root.querySelector('[role="switch"]')).getAttribute("aria-checked")).toBe("true");
   });
 
   it.each(["dev.mini.engine.chromium", "cef"])("shows download progress and offers to switch when %s is ready", async (id) => {
@@ -70,11 +71,11 @@ describe("Settings › Browser engine", () => {
     await click(button(/^Download/));
     expect(dl).toHaveBeenCalledWith(id);
     await settle();
-    expect(root.querySelector(`[data-engine="${id}"]`)!.getAttribute("data-status")).toBe("downloading");
+    expect(must(root.querySelector(`[data-engine="${id}"]`)).getAttribute("data-status")).toBe("downloading");
     // the page's own event socket
-    const sock = sockets[0]!;
+    const sock = must(sockets[0]);
     await act(async () => { sock.onmessage!({ data: JSON.stringify({ type: "engine.progress", at: 1, id, phase: "downloading", received: 50 * MB, total: 200 * MB }) }); });
-    const bar = root.querySelector('[role="progressbar"]')!;
+    const bar = must(root.querySelector('[role="progressbar"]'));
     expect(bar.getAttribute("aria-valuenow")).toBe("25");
     expect(text()).toContain("Downloading 50 MB of 200 MB · 25%");
     expect(button("Cancel")).toBeDefined();
@@ -82,7 +83,7 @@ describe("Settings › Browser engine", () => {
     vi.mocked(api.engines).mockResolvedValue([system(), chromium({ id, downloaded: true, diskBytes: 409 * MB })]);
     await act(async () => { sock.onmessage!({ data: JSON.stringify({ type: "engine.progress", at: 2, id, phase: "ready" }) }); });
     await settle();
-    expect(root.querySelector(`[data-engine="${id}"]`)!.getAttribute("data-status")).toBe("ready");
+    expect(must(root.querySelector(`[data-engine="${id}"]`)).getAttribute("data-status")).toBe("ready");
     expect(button("Switch to Chromium")).toBeDefined();
     expect(text()).toContain("409 MB on disk");
   });
@@ -94,7 +95,7 @@ describe("Settings › Browser engine", () => {
     await settle();
     expect(text()).toContain("Switch to Built-in?");
     expect(switchEngine).not.toHaveBeenCalled();
-    const dialog = document.querySelector('[role="dialog"]')!;
+    const dialog = must(document.querySelector('[role="dialog"]'));
     await click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "Switch to Built-in"));
     expect(switchEngine).toHaveBeenCalledWith("system", true);
   });
@@ -112,7 +113,7 @@ describe("Settings › Browser engine", () => {
     await settle();
     expect(drop).toHaveBeenCalledWith("dev.mini.engine.chromium");
     expect(remove).not.toHaveBeenCalled();
-    expect(root.querySelector('[data-engine="dev.mini.engine.chromium"]')!.getAttribute("data-status")).toBe("not-downloaded");
+    expect(must(root.querySelector('[data-engine="dev.mini.engine.chromium"]')).getAttribute("data-status")).toBe("not-downloaded");
   });
 
   it("confirms a switch with what carries over and the sign-out warning, then toasts the result", async () => {
@@ -123,7 +124,7 @@ describe("Settings › Browser engine", () => {
     await act(() => { render(h(Engine, page(toast)), root); });
     await settle();
     await click(button("Switch to Chromium"));
-    const dialog = document.querySelector('[role="dialog"]')!;
+    const dialog = must(document.querySelector('[role="dialog"]'));
     expect(dialog.textContent).toContain("Switch to Chromium?");
     for (const t of ["Open tabs", "History", "Bookmarks", "Saved passwords", "Cookies", "Site storage", "Some sites may sign you out"]) expect(dialog.textContent).toContain(t);
     expect(sw).not.toHaveBeenCalled();
@@ -204,7 +205,7 @@ describe("Settings › Browser engine", () => {
     await click(button("Switch to Chromium"));
     await click([...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "Switch to Chromium"));
     await settle();
-    expect(document.querySelector('[role="dialog"]')!.textContent).toContain("The engine did not start.");
+    expect(must(document.querySelector('[role="dialog"]')).textContent).toContain("The engine did not start.");
     expect(toast).not.toHaveBeenCalled();
   });
 
@@ -216,8 +217,8 @@ describe("Settings › Browser engine", () => {
       mockApi([system(), broken()]);
       await act(() => { render(h(Engine, page()), root); });
       await settle();
-      const row = root.querySelector('[data-engine="dev.mini.engine.chromium"]')!;
-      expect(row.querySelector('[data-testid="engine-start-problem"]')!.textContent).toContain(`Chromium could not start. ${refusal}`);
+      const row = must(root.querySelector('[data-engine="dev.mini.engine.chromium"]'));
+      expect(must(row.querySelector('[data-testid="engine-start-problem"]')).textContent).toContain(`Chromium could not start. ${refusal}`);
       expect([...row.querySelectorAll("button")].map((b) => b.textContent)).toContain("Try again");
       expect([...row.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Use Built-in");
       expect(root.querySelector('[data-testid="engine-current-problem"]')).toBeNull();
@@ -226,10 +227,10 @@ describe("Settings › Browser engine", () => {
       await act(() => { render(null, root); });
       await act(() => { render(h(Engine, page()), root); });
       await settle();
-      const now = root.querySelector('[data-testid="engine-current-problem"]')!;
+      const now = must(root.querySelector('[data-testid="engine-current-problem"]'));
       expect(now.textContent).toContain("Chromium is selected, but it cannot start.");
       expect(now.textContent).toContain(refusal);
-      expect(root.querySelector('[data-testid="engine-current"]')!.textContent).toContain("Cannot start");
+      expect(must(root.querySelector('[data-testid="engine-current"]')).textContent).toContain("Cannot start");
       expect([...now.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Try again", "Use Built-in"]);
     });
 
@@ -273,7 +274,7 @@ describe("Settings › Browser engine", () => {
       await click(button("Switch to Chromium"));
       await click([...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "Switch to Chromium"));
       await settle();
-      expect(document.querySelector('[role="dialog"]')!.textContent).toContain(`Mini did not switch: ${refusal}`);
+      expect(must(document.querySelector('[role="dialog"]')).textContent).toContain(`Mini did not switch: ${refusal}`);
     });
 
     it("shows nothing for an engine that is not downloaded, not available, or built in", async () => {
@@ -288,7 +289,7 @@ describe("Settings › Browser engine", () => {
     mockApi([system(), chromium({ available: false, reason: "Chromium is not built for this computer yet." })]);
     await act(() => { render(h(Engine, page()), root); });
     await settle();
-    const row = root.querySelector('[data-engine="dev.mini.engine.chromium"]')!;
+    const row = must(root.querySelector('[data-engine="dev.mini.engine.chromium"]'));
     expect(row.getAttribute("data-status")).toBe("unavailable");
     expect(row.textContent).toContain("Chromium is not built for this computer yet.");
     expect(row.textContent).not.toContain("Switch to");
@@ -338,8 +339,8 @@ describe("rows and cards", () => {
   it("renders a first-run card greyed out with its reason and ignores clicks", async () => {
     const [, card] = onboardingCards([system(), chromium({ available: false, reason: "Not offered on this computer." })], "mac");
     const pick = vi.fn();
-    await act(() => { render(h(EngineChoice, { card: card!, selected: false, onPick: pick }), root); });
-    const b = root.querySelector("button")!;
+    await act(() => { render(h(EngineChoice, { card: must(card), selected: false, onPick: pick }), root); });
+    const b = must(root.querySelector("button"));
     expect(b.getAttribute("aria-disabled")).toBe("true");
     expect(text()).toContain("Not offered on this computer.");
     await click(b);
@@ -363,16 +364,16 @@ describe("first-run step: How should Mini browse?", () => {
     expect(text()).toContain("How should Mini browse?");
     const cards = [...root.querySelectorAll('[role="radio"]')];
     expect(cards.map((c) => c.getAttribute("data-engine"))).toEqual(["system", "dev.mini.engine.chromium"]);
-    expect(cards[0]!.getAttribute("aria-checked")).toBe("true");
-    expect(cards[0]!.textContent).toContain("Built-in · WebKit (Safari's engine)");
-    expect(cards[0]!.textContent).toContain("Recommended");
-    expect(cards[0]!.textContent).toContain("0 MB");
-    expect(cards[1]!.textContent).toContain("203 MB");
-    expect(cards[1]!.textContent).toContain("Downloads in the background");
-    expect(cards[1]!.textContent).toContain("Chrome extensions, DevTools");
-    expect(cards[1]!.textContent).toContain("Chromium · developer preview");
-    expect(cards[1]!.textContent).toContain("A testing build (Chrome for Testing); updates come through Mini.");
-    expect(cards[0]!.textContent).not.toContain("Chrome for Testing");
+    expect(must(cards[0]).getAttribute("aria-checked")).toBe("true");
+    expect(must(cards[0]).textContent).toContain("Built-in · WebKit (Safari's engine)");
+    expect(must(cards[0]).textContent).toContain("Recommended");
+    expect(must(cards[0]).textContent).toContain("0 MB");
+    expect(must(cards[1]).textContent).toContain("203 MB");
+    expect(must(cards[1]).textContent).toContain("Downloads in the background");
+    expect(must(cards[1]).textContent).toContain("Chrome extensions, DevTools");
+    expect(must(cards[1]).textContent).toContain("Chromium · developer preview");
+    expect(must(cards[1]).textContent).toContain("A testing build (Chrome for Testing); updates come through Mini.");
+    expect(must(cards[0]).textContent).not.toContain("Chrome for Testing");
     expect(button("Continue")).toBeDefined();
   });
 
@@ -436,7 +437,7 @@ describe("first-run step: How should Mini browse?", () => {
     await settle();
     expect(dl).toHaveBeenCalledWith("dev.mini.engine.chromium");
     expect(c.next).toHaveBeenCalled();
-    expect(c.toast.mock.calls[0]![0]).toContain("Downloading Chromium in the background");
+    expect(must(c.toast.mock.calls[0])[0]).toContain("Downloading Chromium in the background");
   });
 
   it("installs a pack the catalog offers, then switches at once when the host already has the engine, without downloading", async () => {
@@ -449,7 +450,7 @@ describe("first-run step: How should Mini browse?", () => {
     const c = ctx();
     await act(() => { render(h(BrowserEngine, c), root); });
     await settle();
-    expect(root.querySelector('[data-engine="dev.mini.engine.chromium"]')!.textContent).toContain("about 200 MB");
+    expect(must(root.querySelector('[data-engine="dev.mini.engine.chromium"]')).textContent).toContain("about 200 MB");
     await click(root.querySelector('[data-engine="dev.mini.engine.chromium"]') ?? undefined);
     await click(button("Download Chromium and continue"));
     await settle();
@@ -466,7 +467,7 @@ describe("first-run step: How should Mini browse?", () => {
     await settle();
     await click(root.querySelector('[data-engine="dev.mini.engine.chromium"]') ?? undefined);
     expect(text()).toContain("Chromium needs a 64-bit computer.");
-    expect(root.querySelector('[data-engine="system"]')!.getAttribute("aria-checked")).toBe("true");
+    expect(must(root.querySelector('[data-engine="system"]')).getAttribute("aria-checked")).toBe("true");
   });
 
   it("shows WebKit only when it is offered", async () => {
@@ -476,6 +477,6 @@ describe("first-run step: How should Mini browse?", () => {
     await act(() => { render(h(BrowserEngine, ctx()), root); });
     await settle();
     expect([...root.querySelectorAll('[role="radio"]')].map((c) => c.getAttribute("data-engine"))).toEqual(["system", "dev.mini.engine.webkit", "dev.mini.engine.chromium"]);
-    expect(root.querySelector('[data-engine="system"]')!.textContent).toContain("WebView2");
+    expect(must(root.querySelector('[data-engine="system"]')).textContent).toContain("WebView2");
   });
 });

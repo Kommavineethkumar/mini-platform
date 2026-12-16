@@ -89,7 +89,11 @@ export function AppSettings(props: {
   // line, `grant:<id>`) is struck through the ledger as the map strikes it (`revokeOneGrant`), so it can be restored from the
   // Trust ledger for 30 days; an install grant, a host without the ledger, and every grant with the lab off are deleted as before.
   const revokeRow = async (g: Pick<Grant, "id" | "grantedBy">) => {
-    const done = await revoke.run(async () => ({ line: labTouch.peek() ? await revokeOneGrant(api, g) : (await api.revokeGrant(g.id), undefined) }));
+    const done = await revoke.run(async () => {
+      if (labTouch.peek()) return { line: await revokeOneGrant(api, g) };
+      await api.revokeGrant(g.id);
+      return { line: undefined };
+    });
     if (done === undefined) return;
     props.toast(done.line ? REVOKED_RESTORABLE : "Permission revoked");
     void app.reload();

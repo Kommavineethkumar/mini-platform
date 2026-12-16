@@ -4,7 +4,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 const mocks = vi.hoisted(() => ({ store: new Map<string, unknown>(), fail: new Set<string>(), empty: new Set<string>() }));
 vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: () => () => {}, ui: { setTitle: vi.fn(), openView: vi.fn() },
-  cap: async (_c: string, op: string, a: any) => op === "get" ? { value: mocks.store.get(a.key) } : (mocks.store.set(a.key, a.value), {}),
+  cap: async (_c: string, op: string, a: { key: string; value?: unknown }) => {
+    if (op === "get") return { value: mocks.store.get(a.key) };
+    mocks.store.set(a.key, a.value);
+    return {};
+  },
   call: async (action: string) => {
     if (mocks.fail.has(action)) throw new Error("not installed");
     if (mocks.empty.has(action) && action === "focus.digest.list.v1") return { digests: [] };
@@ -13,7 +17,7 @@ vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (
     if (action === "agent.runs.list.v1") return { runs: [{ id: "r1", title: "Agent refactor", status: "done", endedAt: Date.now() }] };
     if (action === "focus.digest.list.v1") return { digests: [{ id: "f1", title: "Focus deep work", startedAt: "", completedAt: "", plannedMin: 25, focusedMin: 24, summary: "" }] };
     if (action === "notes.list.v1") return { notes: [{ id: "n1", title: "Note plan", text: "Note plan" }] };
-    throw new Error("unknown " + action);
+    throw new Error(`unknown ${action}`);
   } } }));
 import { App } from "../src/App";
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as typeof ResizeObserver;

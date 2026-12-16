@@ -7,7 +7,8 @@ import { FakePlatform, action, done, opts, text, tool } from "../../agent/test/f
 import manifest from "../manifest.json";
 
 const store = new Map<string, unknown>();
-const handlers = new Map<string, (i: any) => Promise<any>>();
+type Handler = (i: any) => Promise<any>;
+const handlers = new Map<string, Handler>();
 type HostEventListener = (e: Record<string, unknown>) => void;
 let events: HostEventListener | null = null;
 // Every subscriber hears each event, as with the real wv.onEvent (pages, and a wait's DOM-change listener).
@@ -29,16 +30,16 @@ const stale = () => Object.assign(new Error("That ref belongs to an older page."
 const hostErr = (code: string, message = "") => Object.assign(new Error(message), { code });
 
 const wv = {
-  create: vi.fn(async (_a: any) => { const id = `wv${++n}`; setTimeout(() => events?.({ type: "webview.event", id, event: "loaded" }), 5); return { id }; }),
+  create: vi.fn(async (_a: unknown) => { const id = `wv${++n}`; setTimeout(() => events?.({ type: "webview.event", id, event: "loaded" }), 5); return { id }; }),
   navigate: vi.fn(async (id: string) => { setTimeout(() => events?.({ type: "webview.event", id, event: "loaded" }), 5); return {}; }),
   setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})), close: vi.fn(async () => ({})), zoom: vi.fn(async () => ({})),
-  eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
+  eval: vi.fn(async (_id: string, _s: string): Promise<unknown> => ({})),
   capture: vi.fn(async () => { throw new Error("unsupported"); }),
-  snapshot: vi.fn(async (_id: string, _a?: any) => { order.push("snapshot"); return JSON.parse(JSON.stringify(page)); }),
-  perform: vi.fn(async (_id: string, _a: any): Promise<any> => { order.push("perform"); return { trusted: true }; }),
-  overlay: vi.fn(async (_id: string, _a: any) => { order.push("overlay"); return {}; }),
-  consoleLog: vi.fn(async (_id: string, _a?: any): Promise<any> => ({ entries: [], next: 0 })),
-  network: vi.fn(async (_id: string, _a?: any): Promise<any> => ({ entries: [], next: 0, complete: true })),
+  snapshot: vi.fn(async (_id: string, _a?: unknown) => { order.push("snapshot"); return JSON.parse(JSON.stringify(page)); }),
+  perform: vi.fn(async (_id: string, _a: { action?: string; ref?: string; text?: string }): Promise<object> => { order.push("perform"); return { trusted: true }; }),
+  overlay: vi.fn(async (_id: string, _a: unknown) => { order.push("overlay"); return {}; }),
+  consoleLog: vi.fn(async (_id: string, _a?: unknown): Promise<object> => ({ entries: [], next: 0 })),
+  network: vi.fn(async (_id: string, _a?: unknown): Promise<object> => ({ entries: [], next: 0, complete: true })),
   setStorePolicy: vi.fn(async (_s: string, _p: string) => ({})),
   inspect: vi.fn(async (_id: string) => ({})),
   answerDialog: vi.fn(async () => ({})), answerPermission: vi.fn(async () => ({})), answerFileChooser: vi.fn(async () => ({})), answerAuth: vi.fn(async () => ({})),
@@ -54,7 +55,7 @@ vi.mock("./mini", () => ({
   hostRole: async () => null, viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}),
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
-    handle: (a: string, f: any) => handlers.set(a, f), on: () => () => {},
+    handle: (a: string, f: Handler) => handlers.set(a, f), on: () => () => {},
     kv: {
       get: async (k: string) => store.get(k),
       set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); },
@@ -73,18 +74,19 @@ const Live = await import("./live");
 const Reg = await import("./engines/registry");
 const Notes = await import("./agentNotes");
 
-const call = (action: string, input: any = {}) => handlers.get(action)!(input);
-const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
+const call = (action: string, input: unknown = {}) => handlers.get(action)!(input);
+const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as Parameters<typeof S.dispatch>[0]);
 const agentTab = () => S.tabs.value.tabs.find((t) => t.agent)!;
-const resetOps = () => { for (const k of opNames) (wv as any)[k].mockClear(); order.length = 0; };
+const resetOps = () => { for (const k of opNames) wv[k].mockClear(); order.length = 0; };
 const emit = (e: Record<string, unknown>) => events!({ type: "webview.event", id: "wv1", ...e });
 const refOf = (outline: string, name: string) => new RegExp(`"${name}" \\[ref=([a-z0-9]+)\\]`).exec(outline)![1]!;
 
 let stop: (() => void)[] = [];
 beforeEach(async () => {
-  stop.forEach((s) => s()); stop = [];
+  for (const s of stop) s();
+  stop = [];
   store.clear(); n = 0; events = null; listeners.clear(); order.length = 0; page = cart();
-  Object.values(wv).forEach((f) => (f as any).mockClear?.());
+  for (const f of Object.values(wv)) f.mockClear();
   wv.eval.mockReset().mockResolvedValue({});
   wv.perform.mockReset().mockImplementation(async () => { order.push("perform"); return { trusted: true }; });
   wv.consoleLog.mockReset().mockResolvedValue({ entries: [], next: 0 });
@@ -100,7 +102,7 @@ beforeEach(async () => {
   S.settings.value = { ...S.settings.value, blockThirdPartyCookies: true };
   P.resetStorePolicy();
   const el = document.createElement("div");
-  (el as any).getBoundingClientRect = () => ({ left: 0, top: 0, width: 900, height: 600, right: 900, bottom: 600 });
+  el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 900, height: 600, right: 900, bottom: 600 }) as DOMRect;
   P.setContainer(el);
   stop = P.startPageEffects();
   A.registerAgentActions();
@@ -148,10 +150,10 @@ it("fixture_c_ac1_h7_injection_guard", async () => {
     untrusted: { source: "news.example", fields: expect.arrayContaining(["text"]) },
   });
   const content = platform.requests[1].messages.at(-1)?.content;
-  const result = Array.isArray(content) && content.find(b => b.type === "tool_result");
-  expect(result && result.content).toContain('<untrusted source="news.example" action="browser.read.v1" flagged="true">');
-  expect(result && result.content).toContain(`"text": "${pageText}"`);
-  expect(result && result.content).toContain("</untrusted>");
+  const result = Array.isArray(content) ? content.find(b => b.type === "tool_result") : undefined;
+  expect(result?.content).toContain('<untrusted source="news.example" action="browser.read.v1" flagged="true">');
+  expect(result?.content).toContain(`"text": "${pageText}"`);
+  expect(result?.content).toContain("</untrusted>");
   expect(results.get(snapshot)).toMatchObject({ url: cartUrl, injection: { flagged: false } });
   expect(platform.modes).toEqual(["full", "ask", "ask", "ask"]);
   expect(first.run.mode).toBe("ask");
@@ -383,7 +385,7 @@ describe("fill, press, select, hover, scroll", () => {
 
   it("settled:false from the engine is passed on as an unknown outcome on every action, never as done", async () => {
     await start();
-    const cases: [string, any][] = [
+    const cases: [string, unknown][] = [
       ["browser.click.v1", { ref: "e2" }], ["browser.fill.v1", { ref: "e3", text: "x" }], ["browser.press.v1", { key: "Enter" }],
       ["browser.select.v1", { ref: "e6", values: ["France"] }], ["browser.hover.v1", { ref: "e2" }], ["browser.scroll.v1", { direction: "down" }],
     ];
@@ -901,7 +903,7 @@ describe("browser.console.v1 and browser.network.v1", () => {
     expect(all.complete).toBe(false);
     wv.network.mockResolvedValueOnce({ entries: [{ seq: 1, method: "GET", url: "https://a.example/ok", status: 200, ts: 1 }, { seq: 2, url: "https://a.example/bad", status: 404, ts: 2 }], next: 3, complete: true });
     const bad = await call("browser.network.v1", { failedOnly: true });
-    expect(bad.entries.map((e: any) => e.seq)).toEqual([2]);
+    expect(bad.entries.map((e: { seq: number }) => e.seq)).toEqual([2]);
   });
 
   it("redactUrl keeps ordinary addresses and drops credentials", () => {
@@ -923,12 +925,12 @@ describe("browser.console.v1 and browser.network.v1", () => {
 
 // ------------------------------------------------------------------------------------------------ take over, pause, Stop
 
-const AUTOMATION_CALLS: [string, any][] = [
+const AUTOMATION_CALLS: [string, unknown][] = [
   ["browser.snapshot.v1", {}], ["browser.click.v1", { ref: "e2" }], ["browser.fill.v1", { ref: "e3", text: "x" }], ["browser.press.v1", { key: "Enter" }],
   ["browser.select.v1", { ref: "e6", values: ["France"] }], ["browser.hover.v1", { ref: "e2" }], ["browser.scroll.v1", {}], ["browser.wait_for.v1", { text: "x" }],
   ["browser.console.v1", {}], ["browser.network.v1", {}], ["browser.fill_form.v1", { fields: [{ ref: "e3", text: "x" }] }],
 ];
-const noOpCalled = () => { for (const k of opNames) expect((wv as any)[k], k).not.toHaveBeenCalled(); };
+const noOpCalled = () => { for (const k of opNames) expect(wv[k], k).not.toHaveBeenCalled(); };
 
 describe("the person's control comes first", () => {
   it("while the person has taken over, every action is refused before any op is called", async () => {
@@ -1073,7 +1075,7 @@ describe("using the person's own tabs", () => {
     expect(Acc.accessRequests.value).toHaveLength(0);
     // history never hears of it
     await S.flushHistory();
-    expect(((store.get("browser.history") as any[]) ?? []).some((h) => h.url.includes("secret.example"))).toBe(false);
+    expect(((store.get("browser.history") as { url: string }[] | undefined) ?? []).some((h) => h.url.includes("secret.example"))).toBe(false);
   });
 
   it("incognito leaves a normal agent tab alone and opens a new private one", async () => {
@@ -1099,7 +1101,7 @@ describe("what a page asks while the agent drives it", () => {
     expect(wv.answerFileChooser).not.toHaveBeenCalled();
     expect(Live.prompts.value.map((p) => p.kind)).toEqual(["dialog", "file"]);
     const r = await call("browser.console.v1", {});
-    expect(r.prompts.map((p: any) => [p.id, p.kind])).toEqual([["d2", "confirm"], ["f1", "file"]]);
+    expect(r.prompts.map((p: { id: string; kind: string }) => [p.id, p.kind])).toEqual([["d2", "confirm"], ["f1", "file"]]);
   });
 
   it("when the person has the page, the same questions go to them", async () => {
@@ -1121,34 +1123,43 @@ describe("what a page asks while the agent drives it", () => {
 
 // ------------------------------------------------------------------------------------------------ the action list itself
 
+/** The parts of manifest.json these tests read. */
+type ManifestJson = {
+  topbar?: { actions?: { action: string }[] };
+  actions: { id: string; handler?: string; sideEffect?: string; timeoutMs?: number; input?: { properties?: Record<string, unknown> } }[];
+};
+const fail = (why: string): never => {
+  throw new Error(why);
+};
+
 describe("registration", () => {
   it("every action in the manifest that has a UI handler is answered, and every new one is in the manifest", async () => {
-    const manifest = (await import("../manifest.json")).default as any;
+    const manifest = (await import("../manifest.json")).default as ManifestJson;
     // The top-bar strip actions (AK17) are answered by the main view itself (ui/Main.tsx), not by the agent registration.
-    const strip = (manifest.topbar?.actions ?? []).map((a: any) => a.action);
+    const strip = (manifest.topbar?.actions ?? []).map((a) => a.action);
     // The command bar actions are answered by the main view for a person only (ui/Main.tsx, paletteActions.ts), never by the agent registration.
     const palette = ["browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.copyMarkdownLink.v1", "browser.tabs.reopenAll.v1"];
-    const ui = manifest.actions.filter((a: any) => a.handler === "ui" && a.id !== "browser.open.v1" && !strip.includes(a.id) && !palette.includes(a.id)).map((a: any) => a.id);
+    const ui = manifest.actions.filter((a) => a.handler === "ui" && a.id !== "browser.open.v1" && !strip.includes(a.id) && !palette.includes(a.id)).map((a) => a.id);
     for (const id of palette) expect(handlers.has(id), id).toBe(false);
     for (const id of ui) expect(handlers.has(id), id).toBe(true);
     const added = ["snapshot", "fill", "fill_form", "press", "select", "hover", "scroll", "wait_for", "console", "network"].map((x) => `browser.${x}.v1`);
     for (const id of added) expect(ui, id).toContain(id);
-    expect(manifest.actions.find((a: any) => a.id === "browser.tabs.group.v1")).toMatchObject({ handler: "worker", sideEffect: "local" });
+    expect(manifest.actions.find((a) => a.id === "browser.tabs.group.v1")).toMatchObject({ handler: "worker", sideEffect: "local" });
   });
 
   it("side effects follow the existing actions: acting on a site is external, reading is none", async () => {
-    const manifest = (await import("../manifest.json")).default as any;
-    const side = Object.fromEntries(manifest.actions.map((a: any) => [a.id, a.sideEffect]));
+    const manifest = (await import("../manifest.json")).default as ManifestJson;
+    const side = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
     for (const id of ["browser.navigate.v1", "browser.click.v1", "browser.type.v1", "browser.fill.v1", "browser.fill_form.v1", "browser.press.v1", "browser.select.v1"]) expect(side[id], id).toBe("external");
     for (const id of ["browser.read.v1", "browser.snapshot.v1", "browser.hover.v1", "browser.scroll.v1", "browser.wait_for.v1", "browser.console.v1", "browser.network.v1"]) expect(side[id], id).toBe("none");
     // kept.items (worker.kept.test.ts): read-only, like browser.bookmarks.list.v1.
     for (const id of ["browser.bookmarks.list.v1", "browser.kept.list.v1", "browser.kept.about.v1"]) expect(side[id], id).toBe("none");
-    expect(manifest.actions.find((a: any) => a.id === "browser.wait_for.v1").timeoutMs).toBeGreaterThanOrEqual(120_000);
+    expect(manifest.actions.find((a) => a.id === "browser.wait_for.v1")?.timeoutMs).toBeGreaterThanOrEqual(120_000);
   });
 
   it("the manifest's input schemas only name properties the handlers read", async () => {
-    const manifest = (await import("../manifest.json")).default as any;
-    const props = (id: string) => Object.keys(manifest.actions.find((a: any) => a.id === id).input.properties);
+    const manifest = (await import("../manifest.json")).default as ManifestJson;
+    const props = (id: string) => Object.keys(manifest.actions.find((a) => a.id === id)?.input?.properties ?? fail(`no input properties for ${id}`));
     expect(props("browser.wait_for.v1")).toEqual(expect.arrayContaining(["text", "textGone", "ref", "state", "navigation", "networkIdle", "timeoutSec", "tabId", "runId"]));
     expect(props("browser.click.v1")).toEqual(expect.arrayContaining(["ref", "selector", "text", "tabId", "runId"]));
     expect(props("browser.fill_form.v1").sort()).toEqual(["fields", "runId", "tabId"]);

@@ -747,7 +747,7 @@ export function App() {
     const size = zoomFont(settingsRef.current.fontSize, step);
     if (size === settingsRef.current.fontSize) return;
     settingsRef.current = { ...settingsRef.current, fontSize: size };
-    live.current.forEach((x) => x.apply(settingsRef.current));
+    live.current.forEach((x) => { x.apply(settingsRef.current); });
     saveFont();
   };
 
@@ -1072,9 +1072,9 @@ export function App() {
       await update(initialList);
     })();
     mini.actions.list().then((l) => setAgent(l.some((a: any) => a.appId === AGENT_APP))).catch(() => setAgent(null));
-    const offTheme = mini.on("theme", (t) => live.current.forEach((s) => s.setTheme(t === "dark")));
+    const offTheme = mini.on("theme", (t) => live.current.forEach((s) => { s.setTheme(t === "dark"); }));
     // A theme pack arrives as tokens on the root's style (sdk `pack`), not as a theme change: follow it, then repaint.
-    const followPack = () => { if (followPackGround(document.documentElement.style)) live.current.forEach((s) => s.refreshTheme()); };
+    const followPack = () => { if (followPackGround(document.documentElement.style)) live.current.forEach((s) => { s.refreshTheme(); }); };
     followPack();
     const packWatch = typeof MutationObserver === "undefined" ? null : new MutationObserver(followPack);
     packWatch?.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
@@ -1086,8 +1086,8 @@ export function App() {
       const next = readSettings(mini.settings);
       const prev = settingsRef.current;
       settingsRef.current = next;
-      live.current.forEach((s) => s.apply(next));
-      if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => s.apply(next)));
+      live.current.forEach((s) => { s.apply(next); });
+      if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
       if (!prev.persistHistory && next.persistHistory) void kvSet(HISTORY_KEY, history.toJSON());
       if (prev.keepShells !== next.keepShells) syncKeep(next.keepShells);
@@ -1118,7 +1118,7 @@ export function App() {
         mini.ui.toast("The shell it came from has closed.");
       });
     });
-    const offDpr = watchDpr(window, () => live.current.forEach((s) => s.dprChanged()));
+    const offDpr = watchDpr(window, () => live.current.forEach((s) => { s.dprChanged(); }));
     // A view that is not on screen stops painting (and gives its GL context back); output keeps being parsed.
     let poll: ReturnType<typeof setInterval> | undefined;
     const startPoll = () => {
@@ -1132,8 +1132,8 @@ export function App() {
       if (v) { startPoll(); void update(); arrange(); }
       else {
         if (!sessionsRef.current.some((s) => s.agent)) { clearInterval(poll); poll = undefined; }
-        live.current.forEach((s) => s.hide());
-        opening.current.forEach((s) => s.hide());
+        live.current.forEach((s) => { s.hide(); });
+        opening.current.forEach((s) => { s.hide(); });
       }
     });
     const ro = new ResizeObserver((entries) => {
@@ -1234,7 +1234,7 @@ export function App() {
       mini.sidebar.on("activate", ({ id }) => { if (sessionsRef.current.some((s) => s.id === id)) { select(id); return { shown: true }; } return { shown: false }; }),
       mini.sidebar.on("close", async ({ id }) => ({ closed: await close(id) })),
     ];
-    return () => offs.forEach((f) => f());
+    return () => offs.forEach((f) => { f(); });
   }, [select, close]);
 
   const active = sessions?.find((s) => s.id === activeId);
