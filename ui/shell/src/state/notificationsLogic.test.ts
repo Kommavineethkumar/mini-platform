@@ -37,10 +37,14 @@ describe("platformLine", () => {
 });
 
 describe("appRows", () => {
-  const apps = [{ id: "com.acme.crm", name: "CRM" }, { id: "dev.mini.notes", name: "Notes" }, { id: "dev.mini.agent", name: "Agent" }];
+  const apps = [{ id: "com.acme.crm", name: "CRM" }, { id: "dev.mini.notes", name: "Notes", firstParty: true }, { id: "dev.mini.agent", name: "Agent", firstParty: true }];
   it("lists Mini's own apps first, on; other apps off until allowed", () => {
     const rows = appRows(apps, notificationsOf(base));
     expect(rows.map((r) => [r.name, r.enabled])).toEqual([["Agent", true], ["Notes", true], ["CRM", false]]);
+  });
+  it("takes what came with Mini from the host, never from the app's id", () => {
+    const rows = appRows([{ id: "dev.mini.lookalike", name: "Lookalike" }, { id: "dev.mini.notes", name: "Notes", firstParty: true }], notificationsOf(base));
+    expect(rows.map((r) => [r.name, r.enabled, r.firstParty])).toEqual([["Notes", true, true], ["Lookalike", false, false]]);
   });
   it("follows the saved choice and the global details switch, and the organisation's lock", () => {
     const i = notificationsOf({ ...base, details: true, apps: { "dev.mini.notes": { enabled: false }, "com.acme.crm": { enabled: true, details: false } } });

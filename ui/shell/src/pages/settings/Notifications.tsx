@@ -28,7 +28,7 @@ export function Notifications(props: PageProps) {
   }, []);
   const info = load.data;
   const line = info ? platformLine(info) : undefined;
-  const rows = info ? appRows(apps.value.map((a) => ({ id: a.manifest.id, name: a.manifest.name })), info) : [];
+  const rows = info ? appRows(apps.value.map((a) => ({ id: a.manifest.id, name: a.manifest.name, firstParty: a.firstParty === true })), info) : [];
 
   const save = async (patch: Record<string, unknown>, done?: string) => {
     const ok = await act.run(() => api.saveCoreSettings(patch));

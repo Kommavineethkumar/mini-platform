@@ -74,14 +74,16 @@ export function platformLine(info: NotificationsInfo): Line | undefined {
 
 export interface AppRow { appId: string; name: string; enabled: boolean; details: boolean; firstParty: boolean }
 
-const firstParty = (id: string) => id.startsWith("dev.mini.");
-
-/** One row per installed app: on by default for Mini's own apps, off until allowed for any other (the host's rule, `Prefs::app_enabled`). */
-export function appRows(apps: { id: string; name: string }[], info: NotificationsInfo): AppRow[] {
+/**
+ * One row per installed app: on by default for the apps that came with Mini, off until allowed for any other (the host's
+ * rule, `Prefs::app_enabled`). `firstParty` is the host's word about the app (its app list), never read from the id.
+ */
+export function appRows(apps: { id: string; name: string; firstParty?: boolean }[], info: NotificationsInfo): AppRow[] {
   return apps
     .map((a) => {
       const c = info.apps[a.id] ?? {};
-      return { appId: a.id, name: a.name, enabled: c.enabled ?? firstParty(a.id), details: !info.detailsLocked && (c.details ?? info.details), firstParty: firstParty(a.id) };
+      const firstParty = a.firstParty === true;
+      return { appId: a.id, name: a.name, enabled: c.enabled ?? firstParty, details: !info.detailsLocked && (c.details ?? info.details), firstParty };
     })
     .sort((x, y) => Number(y.firstParty) - Number(x.firstParty) || x.name.localeCompare(y.name));
 }

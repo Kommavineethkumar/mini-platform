@@ -70,15 +70,20 @@ export interface KeepPrefs { supported: boolean; apps: Record<string, { enabled?
 
 /**
  * Whether an app's notifications are kept, by Settings > Notifications > "Notifications from each app": the person's
- * choice when there is one; with none, Mini's own apps are kept and any other app only once it is allowed (the host's
- * rule, `Prefs::app_enabled`). Where the switches are not offered (a Mini without a window) or could not be read
- * (`null`), nobody could have allowed an app, so every app is kept.
+ * choice when there is one; with none, an app that came with Mini is kept and any other app only once it is allowed
+ * (the host's rule, `Prefs::app_enabled`). `firstParty` is the host's word about the installed app (`firstParty` in
+ * its app list), never a guess from the id: a sideloaded app can name itself `dev.mini.anything`.
+ *
+ * Until the switches have been read (`null`: the first read is still on its way, or it failed) nothing is kept: a
+ * notification that arrives in that gap is still shown as a toast, it is only not stored. Where the host says the
+ * switches are not offered (a Mini without a window), nobody could have allowed an app, so every app is kept.
  */
-export function keepsFrom(prefs: KeepPrefs | null, appId: string): boolean {
-  const choice = prefs?.apps[appId]?.enabled;
+export function keepsFrom(prefs: KeepPrefs | null, appId: string, firstParty: boolean): boolean {
+  if (!prefs) return false;
+  const choice = prefs.apps[appId]?.enabled;
   if (choice !== undefined) return choice;
-  if (!prefs?.supported) return true;
-  return appId.startsWith("dev.mini.");
+  if (!prefs.supported) return true;
+  return firstParty;
 }
 
 const newestFirst = (a: AppNote, b: AppNote) => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);

@@ -46,17 +46,25 @@ describe("which toasts are notifications", () => {
 describe("the per-app switches", () => {
   const prefs = (apps: KeepPrefs["apps"], supported = true): KeepPrefs => ({ supported, apps });
   it("follows the person's choice for an app, in both directions", () => {
-    expect(keepsFrom(prefs({ "dev.mini.browser": { enabled: false } }), "dev.mini.browser")).toBe(false);
-    expect(keepsFrom(prefs({ "com.other.app": { enabled: true } }), "com.other.app")).toBe(true);
+    expect(keepsFrom(prefs({ "dev.mini.browser": { enabled: false } }), "dev.mini.browser", true)).toBe(false);
+    expect(keepsFrom(prefs({ "com.other.app": { enabled: true } }), "com.other.app", false)).toBe(true);
   });
-  it("with no choice: Mini's own apps are kept, another app only once it is allowed (the host's rule)", () => {
-    expect(keepsFrom(prefs({}), "dev.mini.browser")).toBe(true);
-    expect(keepsFrom(prefs({}), "com.other.app")).toBe(false);
+  it("with no choice: an app that came with Mini is kept, another app only once it is allowed (the host's rule)", () => {
+    expect(keepsFrom(prefs({}), "dev.mini.browser", true)).toBe(true);
+    expect(keepsFrom(prefs({}), "com.other.app", false)).toBe(false);
   });
-  it("keeps every app where the switches do not exist: a Mini without a window, or a host that could not be read", () => {
-    expect(keepsFrom(prefs({}, false), "com.other.app")).toBe(true);
-    expect(keepsFrom(null, "com.other.app")).toBe(true);
-    expect(keepsFrom(prefs({ "com.other.app": { enabled: false } }, false), "com.other.app")).toBe(false);
+  it("takes what came with Mini from the host, never from the app's id", () => {
+    // A sideloaded app that names itself in Mini's namespace is not Mini's own.
+    expect(keepsFrom(prefs({}), "dev.mini.lookalike", false)).toBe(false);
+    expect(keepsFrom(prefs({}), "com.partner.bundled", true)).toBe(true);
+  });
+  it("keeps nothing until the switches have been read, or when they could not be", () => {
+    expect(keepsFrom(null, "com.other.app", false)).toBe(false);
+    expect(keepsFrom(null, "dev.mini.browser", true)).toBe(false);
+  });
+  it("keeps every app where the switches do not exist (a Mini without a window), unless the person said no", () => {
+    expect(keepsFrom(prefs({}, false), "com.other.app", false)).toBe(true);
+    expect(keepsFrom(prefs({ "com.other.app": { enabled: false } }, false), "com.other.app", false)).toBe(false);
   });
 });
 
