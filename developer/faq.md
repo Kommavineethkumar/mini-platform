@@ -33,7 +33,7 @@ Your page can only connect to the local host and to hosts in your `net.fetch` de
 
 ## Why does `schedule` say "Only the app itself can manage its schedules"?
 
-You called an action that uses `schedule` from `mini call`, an agent or the person's UI, so the caller was not your app. Set schedules from a **view** (with the app token) or from an action your app invoked itself. See [`schedule`](capabilities.md#schedule).
+Something other than your app's own code called the `schedule` capability: a shell or agent token over HTTP, with no view or worker of yours behind it. Set schedules from a **view** (with the app token) or from your **worker** while it runs one of your actions; the worker may do so whoever called the action, another app included. See [`schedule`](capabilities.md#schedule).
 
 ## Why did my worker action time out?
 

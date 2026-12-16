@@ -270,7 +270,7 @@ The view-side helpers (`mini.ui.toast`, `mini.ui.island`, `mini.status`) wrap th
 
 Run one of your own **worker** actions on a timer while Mini is open: `every` (`"15m"`, `"2h"`, `"1d"`), `daily: "HH:MM"` with `days` or `weekdays`, or a `cron` expression. Up to 50 per app per workspace. The host wakes at each minute boundary and invokes due entries through the normal dispatcher as your app; runs that need a decision raise a request, and every run is written to activity. Runs missed while Mini was closed fire once at the next tick.
 
-Only the app itself may manage its schedules. That means a **view** (with its app token), or a worker action that your app invoked; a person or an agent calling your action directly gets `forbidden` ("Only the app itself can manage its schedules."). The usual pattern is a view that sets the schedule when the person turns a feature on.
+Only your app's own code manages its schedules: a **view** (with its app token), or your **worker** while it runs any of your actions, whoever called the action (your app, the person, an agent, or another app the person uses, such as Notes asking Recipes to put a recipe note on a schedule). The entries are always your app's and always fire as your app, so a caller gains nothing it could not already ask your action for. Decide in the action who may cause a schedule. A shell or agent token calling the `schedule` capability over HTTP, with no app code behind it, gets `forbidden` ("Only the app itself can manage its schedules."). The usual pattern is a view that sets the schedule when the person turns a feature on.
 
 ```ts file=examples/cap-tour/src/views.ts region=schedule
 // schedule: ask the host to run one of your own worker actions on a timer. Call it from your view (the app itself).
