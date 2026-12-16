@@ -131,7 +131,8 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `surfaces?` | `SurfaceDef[]` | Where the app shows up (status line, settings page, ...) and what each place may use (AK7; `./surfaces`). |
 | `topbar?` | `TopbarBlock` | Fixed top-bar actions shown while the app is focused (AK17; `./topbar`). |
 | `intro?` | `IntroBlock` | A short note shown once to each person the first time they open this version (Labs: First look; plain text only). |
-| `engine?` | `Record<string, unknown>` | Engine packs, the older way: the engine block at the top level. New packs use `pack.engine`; read it with `engineBlock(manifest)`. |
+| `search?` | `SearchProvider` | The app's search provider: one of its own read-only worker actions that the shell's search asks as a person types (CONTRACT § 3.17). |
+| `engine?` | `EngineBlock` | Engine packs, the older way: the engine block at the top level (CONTRACT § 3.6). New packs use `pack.engine`; read it with `engineBlock(manifest)`. |
 <!-- sdk:end -->
 
 | Field | Required | Rules |
@@ -491,6 +492,49 @@ description: Write this week's report from the tracker.
 
 The path must stay inside the package (no `..`, no absolute or drive path, no backslashes); the host re-checks every file it reads and skips symlinks, files over 64 KB and anything that is not UTF-8. A skill is guidance only: the Agent still asks Mini before every action it takes, so a skill cannot grant anything. The person's own skills live in `<profile>/skills/<name>/SKILL.md` and win a clashing name.
 
+## search
+
+**New** (CONTRACT § 3.17). `search` makes your app's things findable from Mini's search (the command palette). You name one of your own actions; Mini calls it as the person types and lists a few of its rows beside what the other apps found.
+
+```json
+"search": {
+  "action": "tracker.search.v1",
+  "label": "Tracker entries",
+  "limit": "limit",
+  "fields": { "id": "id", "title": "title", "snippet": "note" },
+  "open": { "view": "main", "param": "entryId" }
+}
+```
+
+| Field | What it is | When left out |
+| --- | --- | --- |
+| `action` | One of your own actions with `sideEffect: "none"` and `handler: "worker"` | Required |
+| `label` | What the results are called, plural, 1 to 40 characters | Your app's name |
+| `query` | The input property that takes the typed text | `"query"` |
+| `limit` | The input property that takes the most rows wanted (Mini sends 8) | No limit is sent |
+| `results` | The output property that holds the rows, an array of objects | `"results"` |
+| `fields.id`, `fields.title`, `fields.snippet` | Which property of a row is its id (a string or number), its title and its second line | `"id"`, `"title"`, no second line |
+| `open.view`, `open.param` | The view that opens a row, and the view param that takes the row's id (as a string) | Your main view opens with no params |
+
+```ts
+// worker.ts
+async "tracker.search.v1"({ query, limit }, ctx) {
+  const words = String(query ?? "").slice(0, 200).toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return { results: [] };
+  const entries = await allEntries(ctx);
+  return { results: entries.filter((e) => words.every((w) => e.title.toLowerCase().includes(w))).slice(0, Math.min(20, limit ?? 8)) };
+}
+```
+
+What to know:
+
+- The action runs each time the person pauses typing, as the person (`ctx.actor.kind === "user"`), in the workspace in front. Keep it cheap: cap the query and the rows, and answer nothing for an empty query.
+- Mini shows at most 5 rows per app, reads only the first 50 you return, and clips long text. A row needs a title. Text is shown as text.
+- You have 2.5 seconds. A slower or failing search is left out with one small line naming your app; the other apps' results still show.
+- Your view opens with `{ [open.param]: id }` in `mini.view.params` (and as a `view.params` command when it is already open). Handle an id that no longer exists.
+- It must be a worker action: Mini never opens your view just to search it.
+- The block grants nothing, and packages without it keep working. An older Mini ignores it only for bundled apps; for a third-party package set `minHost` to a Mini that knows `search`, because an unknown top-level field is refused at install.
+
 ## kind, extends, pack (see [Kinds of packages](kinds.md))
 
 | Field | Rules |
@@ -520,6 +564,7 @@ Browser engine packs carry an engine block (protocol `mini.webview/1`, per-platf
 | An action `view` that is not one of your views, or set on a worker action | Install |
 | An unknown capability id | Install |
 | An `intro` with no notes or more than 3, an empty or too long title, text or badge, a control character in one, or a note `view` that is not one of your views | Install |
+| A `search` whose action is not your own, is not `sideEffect: "none"` with `handler: "worker"`, or names an input property the action does not list; a `search` name that is not a plain property name; an `open.view` that is not one of your views | Install |
 | A kind problem: a plugin with a view, nothing contributed, a declared `kind` that disagrees, a pack with a worker, a bad `pack` or `extends` | Build, `mini app check` and install |
 | A `skills` path that leaves the package (`..`, absolute, drive or backslash) | Install |
 | `minHost` newer than this Mini, or `maxHost` older than it | Install, update and developer-mode link |
