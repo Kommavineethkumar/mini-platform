@@ -439,6 +439,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** shell (Moving day page) and browser app (`core/bookmarkImport.ts`).
 - **Why:** the Chrome, Firefox and Safari tabs on Moving day now take a bookmarks file the person chooses (Chrome `Bookmarks`, a Firefox `.json` backup, or an HTML export). Mini still never opens a live browser profile, so no host code, no `/api/v1/import/*` endpoints and no `host.fs` were added.
 - **Needs:** integrator (`docs/`): in `docs/design/mini-vision/MOVING-BUILT.md`, the "What is not built" paragraph should say bookmarks now come from a chosen file for every browser, while the profile reader and the three `/api/v1/import/*` endpoints stay unbuilt, and history, passwords and cookies still wait on the desktop reader and Vault. In `docs/PARITY.md`, the B13 note stays "missing" for profile reading, and gains "bookmark files from Chrome, Firefox and Safari export: partial". `HOST_API.md` and `CONTRACT.md`: no change.
+- **Status:** done (wave 4 open-items pass): `docs/design/mini-vision/MOVING-BUILT.md` and the B13 row in `docs/PARITY.md` now say it.
 
 ## recent-tabs-C-SHELL — Ctrl+Tab from the shell frame needs a release signal
 
