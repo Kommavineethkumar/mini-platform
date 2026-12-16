@@ -41,7 +41,7 @@ An engine pack is a tiny `.minipkg` with an `engine` block (§ 4.1). The host do
 
 ## 2. What exists today
 
-The Browser app (`apps/browser`) calls `host.webview` (`create`, `navigate`, `setBounds`, `show`/`hide`, `back`/`forward`/`reload`/`stop`, `close`, `eval`, `find`, `zoom`, `list`, plus `webview.event`). `mini-desktop` places native child views over the app iframe's rectangle: `WKWebView` children on macOS, and `WebKitGTK` views in a `GtkOverlay` on Linux (`crates/mini-desktop/README.md`). In `mini serve` the SDK falls back to an iframe. The shell already handles native views drawn above HTML: it snapshots and hides them while an overlay is open (CONTRACT § 5, "Pop-ups over native pages"). Any new engine must take part in that occlusion protocol. On Windows, the snapshot is WebView2's `CapturePreview` (§ 10.1).
+The Browser app (`apps/browser`) calls `host.webview` (`create`, `navigate`, `setBounds`, `show`/`hide`, `back`/`forward`/`reload`/`stop`, `close`, `eval`, `find`, `zoom`, `list`, plus `webview.event`). `mini-desktop` places native child views over the app iframe's rectangle: `WKWebView` children on macOS, and `WebKitGTK` views in a `GtkOverlay` on Linux (`crates/mini-desktop/README.md`). In `mini serve` there is no window, so the built-in engine is `available: false` in `GET /api/v1/engines` and a `create` on it answers `unsupported_role`; the Browser (`apps/browser/src/pages.ts`) and the SDK's webview helper then fall back to an iframe (CONTRACT § 3.6). The shell already handles native views drawn above HTML: it snapshots and hides them while an overlay is open (CONTRACT § 5, "Pop-ups over native pages"). Any new engine must take part in that occlusion protocol. On Windows, the snapshot is WebView2's `CapturePreview` (§ 10.1).
 
 ## 3. The engine options
 
@@ -113,7 +113,7 @@ An engine pack is a normal `.minipkg` (marketplace, portal approval, install rev
 
 `host.webview/create` takes `engine?: "system" | <pack id>`, defaulting to the core setting `browser.engine`. The person chooses in onboarding or in Settings › Browser engine. Per-tab "Reopen in …" and per-site rules ("always open `meet.google.com` in Chromium") use the same argument.
 
-The op mapping is unchanged from the spike (`apps/browser-chromium/src/engine.ts`):
+The op mapping is the spike's, now done by the host's Chromium provider (`crates/mini-host/src/engines/chromium.rs` over `cdp.rs`):
 
 | `host.webview` op / event | CDP (Chromium) | WebKit (WKWebView / WebKitGTK / WPE) | WebView2 |
 | --- | --- | --- | --- |
@@ -161,6 +161,8 @@ Under CONTRACT § 3.6, the **host** owns engine helpers. `host.service` (§ 3.5)
 ## 7. The spike (done)
 
 `crates/mini-host/src/service.rs` adds `host.service` with its proxy and lifecycle. `apps/browser-chromium` is a CfT 157 engine over CDP with screencast, tabs, back/forward and input. All 20 end-to-end checks passed against the real `mini serve`: install, sandbox explanation, form typing, scrolling, three tabs, and uninstall with purge (screenshots in `/tmp/engines-e2e/shots/`). Known gaps: no IME, no accessibility tree, no file chooser, downloads, permission prompts or `<select>` popups; alerts are auto-accepted; not yet routed through `host.webview`; no host-side artifact download.
+
+Since the spike, the app in `apps/browser-chromium` has become the engine pack `dev.mini.engine.chromium`. The host runs the engine itself (`crates/mini-host/src/engines/`, CONTRACT § 3.6), and the pack's own view only shows the engine's status (`src/Runtime.tsx`, `src/status.ts`; the spike's DOM input conversion in `src/input.ts` is still there with its tests, but the view does not use it). The spike's `src/engine.ts`, `src/cdp.ts` and `src/stats.ts` are gone, and the old id `dev.mini.browser-chromium` with its `dev.mini.browser-chromium.minipkg` is replaced by `packages/.local/dev.mini.engine.chromium.minipkg` (built by `tools/pack-apps.mjs`, not in git).
 
 ## 8. Signing our own engine builds vs shipping Google's Chrome for Testing
 

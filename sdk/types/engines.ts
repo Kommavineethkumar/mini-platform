@@ -139,6 +139,34 @@ export interface WebviewInputArgs {
 }
 export interface WebviewInputResult { sent: number }
 
+/**
+ * `data.clear` (CONTRACT § 3.1.1, PAR10; `crates/mini-contract/src/webview_data.rs`). `storage` is what sites keep themselves
+ * (local storage, IndexedDB, service workers, the Cache API, file systems); `cache` is the engine's own HTTP cache.
+ */
+export type WebviewDataKind = "cookies" | "cache" | "storage";
+export const WEBVIEW_DATA_KINDS: readonly WebviewDataKind[] = ["cookies", "cache", "storage"];
+
+/** Browser only, never an agent. One store, in one engine (`engine` absent: the core setting `browser.engine`). */
+export interface WebviewDataClearArgs {
+  store: "personal" | "agent" | "private" | `project-${string}`;
+  /** http(s) origins such as `https://example.com`, at most 100; absent means every site. An empty list is refused. */
+  origins?: string[];
+  /** Milliseconds since the epoch; absent (or 0) means all time. */
+  since?: number;
+  /** At least one. */
+  kinds: WebviewDataKind[];
+  engine?: string;
+}
+
+/** `cleared: false` when that engine never held the store (nothing to clear). */
+export interface WebviewDataClearResult { cleared: boolean; engine: string; store: string; kinds: WebviewDataKind[] }
+
+/**
+ * `detail.reason` of an `unsupported` refusal (`detail.code: "unsupported"`): the engine cannot clear at all yet, cannot clear
+ * from a time on, cannot clear one site's part of its cache, or can clear site storage only for named sites.
+ */
+export type WebviewDataClearRefusal = "unsupported" | "since" | "cache_by_site" | "storage_all_sites";
+
 // ---------------------------------------------------------------- events
 
 /**

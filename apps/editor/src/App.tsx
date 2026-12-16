@@ -22,6 +22,7 @@ import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import { GHOST_REDRAW_MS, ghostDraw, ghostDrawnText } from "./rewindGhost";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
+import { RecentStore } from "./recent";
 import { wrapLinesOn } from "./settings";
 import { gravityLab, lightPlace, placeLights } from "./placeLight";
 import { stainLab, stainLineOf, type StainMark } from "./stainMarks";
@@ -251,6 +252,8 @@ export function App() {
   const saver = useMemo(() => new DraftSaver(store), [store]);
   const flights = useMemo(() => new Flights(), []);
   const openTabs = useMemo(() => new SessionStore(mini.kv, browserStorage()), []);
+  /** The files the person opens, per workspace, for the "Recent files" widget (recent.ts). Best effort: never fails an open. */
+  const recentFiles = useMemo(() => new RecentStore(mini.kv), []);
   const [restored, setRestored] = useState(0);
   /** True until this workspace's remembered tabs are back: the empty tab list in between must not overwrite them. */
   const restoring = useRef(true);
@@ -507,7 +510,9 @@ export function App() {
     let path: string;
     try { path = relPath(input); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
     setQuick(false); setFind(null);
-    if (tabsRef.current.some((t) => t.path === path)) { activate(path, at); return path; }
+    // Recent files (recent.ts): only the path, and not while the person has taken the Editor's storage back on Mini's map.
+    const noteOpened = () => { if (!takenRef.current.includes(STORAGE_CAP)) void recentFiles.opened(wsRef.current, path); };
+    if (tabsRef.current.some((t) => t.path === path)) { activate(path, at); noteOpened(); return path; }
     if (folderTaken()) { setHeld({ kind: "open", name: basename(path) }); throw new Error(`${basename(path)} can't be opened until access comes back.`); }
     const pick = ++picks.current;
     try {
@@ -525,9 +530,10 @@ export function App() {
       else if (activeRef.current === null) activate(path, at, true);
       setError(null);
       revealInTree(path);
+      if (tab) noteOpened();
       return path;
     } catch (e) { if (live(seq)) setError(explain(e)); throw e; }
-  }, [activate, loadTabRecord, owed, revealInTree]);
+  }, [activate, loadTabRecord, owed, recentFiles, revealInTree]);
 
   /**
    * Reopen the tabs remembered for the current workspace (a newer unsaved draft still comes back as a draft). A file

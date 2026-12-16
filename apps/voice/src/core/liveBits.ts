@@ -29,7 +29,8 @@ export function replayMessage(r: { spoken?: boolean; reason?: string } | undefin
 }
 
 // ---------------------------------------------------------------- Keep in Notes
-// Voice keeps nothing of what was said. "Keep in Notes" on a history row is the person's own choice to keep one transcription:
+// Voice keeps no transcript beyond the last 5 it keeps for its widget while "Keep my last 5 transcripts" is on (core/recent.ts).
+// "Keep in Notes" on a history row is the person's own choice to keep one transcription:
 // Notes' "Save to Notes" sheet opens with it as a transcript, and nothing is saved until they press Save there. Only the words
 // heard go along: no recording, no answer, no session or device.
 

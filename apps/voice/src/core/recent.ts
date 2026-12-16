@@ -1,0 +1,73 @@
+// The last few things the person said to Voice (WG-VOICE1), kept so a widget can show them. Only while the setting "Keep my last 5
+// transcripts" is on; turning it off deletes them. One `storage.kv` key, `voice.recent`: at most RECENT_MAX entries, newest first, each
+// the first RECENT_TEXT_MAX characters of a final transcript, when it was said and the bot it went to ("" for the main agent). Never a
+// partial transcript, never audio. storage.kv is sealed at rest, and the manifest's `retention` puts the key in the transcripts class,
+// so the host's sweep deletes it after the person's transcript period (30 days by default) without a new one.
+// Pure, apart from `rememberTranscript` and `forgetRecent`, which take the store they write to.
+
+export const RECENT_KEY = "voice.recent";
+export const RECENT_MAX = 5;
+export const RECENT_TEXT_MAX = 200;
+/** A bot id longer than this is not one the Agent made; it is dropped rather than kept. */
+const BOT_ID_MAX = 200;
+
+export interface RecentTranscript {
+  /** What was said, at most RECENT_TEXT_MAX characters. */
+  text: string;
+  /** When it was said (ms since the epoch). */
+  at: number;
+  /** The bot it went to, or "" for the main agent. */
+  botId: string;
+}
+
+/** The first `max` characters of `s`, never cutting a character in half (an emoji is one character, not two). */
+export function firstChars(s: string, max = RECENT_TEXT_MAX): string {
+  const chars = Array.from(s);
+  return chars.length <= max ? s : chars.slice(0, max).join("");
+}
+
+/** One stored entry, checked (storage holds whatever was written by any version), or null. */
+function entryOf(v: unknown): RecentTranscript | null {
+  if (!v || typeof v !== "object") return null;
+  const e = v as { text?: unknown; at?: unknown; botId?: unknown };
+  if (typeof e.text !== "string" || typeof e.at !== "number" || !Number.isFinite(e.at) || e.at < 0) return null;
+  const text = firstChars(e.text.trim());
+  if (!text) return null;
+  const botId = typeof e.botId === "string" && e.botId.length <= BOT_ID_MAX ? e.botId : "";
+  return { text, at: e.at, botId };
+}
+
+/** What `voice.recent` holds, checked: at most RECENT_MAX entries, newest first. Anything else reads as none. */
+export function readRecent(raw: unknown): RecentTranscript[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map(entryOf).filter((e): e is RecentTranscript => e !== null).sort((a, b) => b.at - a.at).slice(0, RECENT_MAX);
+}
+
+/** The list with `entry` added: newest first, at most RECENT_MAX, its text cut to RECENT_TEXT_MAX. An empty text changes nothing. */
+export function addRecent(list: unknown, entry: RecentTranscript): RecentTranscript[] {
+  const e = entryOf(entry);
+  const before = readRecent(list);
+  return e ? [e, ...before].slice(0, RECENT_MAX) : before;
+}
+
+/** The part of `storage.kv` these need (the SDK's `mini.kv` fits). */
+export interface RecentStore {
+  get<T = unknown>(key: string): Promise<T | null | undefined>;
+  set(key: string, value: unknown): Promise<unknown>;
+  delete(key: string): Promise<unknown>;
+}
+
+/** Add one final transcript. Best effort: a failed read or write is swallowed, so keeping never breaks voice. */
+export async function rememberTranscript(store: RecentStore, entry: RecentTranscript): Promise<void> {
+  try {
+    const before = await store.get(RECENT_KEY).catch(() => null);
+    await store.set(RECENT_KEY, addRecent(before, entry));
+  } catch {
+    /* keeping is a nicety: voice carries on without it */
+  }
+}
+
+/** Delete what is kept (the setting was turned off, or is off). Best effort, like `rememberTranscript`. */
+export async function forgetRecent(store: RecentStore): Promise<void> {
+  try { await store.delete(RECENT_KEY); } catch { /* nothing to undo; the widget shows nothing while the setting is off */ }
+}

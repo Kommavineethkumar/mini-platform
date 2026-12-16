@@ -117,11 +117,13 @@ it("keeps each workspace's tabs apart across a switch", async () => {
 });
 
 it("remembers in host kv, per workspace, not in localStorage", async () => {
+  // Only the open-tabs key: opening a file also writes the recent files list (recent.ts), which is not debounced.
+  const sessionSets = () => kvHost.set.mock.calls.filter((c) => c[0] === sessionKey("ws-a"));
   await click('.trow[title="a.txt"]');
-  expect(kvHost.set).not.toHaveBeenCalled(); // debounced: nothing yet
+  expect(sessionSets()).toHaveLength(0); // debounced: nothing yet
   hide(); await flush();
-  expect(kvHost.set).toHaveBeenCalledTimes(1);
-  expect(kvHost.set.mock.calls[0]![2]).toBe("ws-a");
+  expect(sessionSets()).toHaveLength(1);
+  expect(sessionSets()[0]![2]).toBe("ws-a");
   expect(kvHost.data.get(slot("ws-a"))).toMatchObject({ paths: ["a.txt"], active: "a.txt" });
   expect(localStorage.getItem(sessionKey("ws-a"))).toBeNull();
 });

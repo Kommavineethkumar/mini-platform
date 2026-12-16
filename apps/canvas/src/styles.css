@@ -42,7 +42,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .hint { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-body); pointer-events: none; text-align: center; }
 
 /* The empty board's first-run card: a plain next step and a quiet line of keys, on a raised card so it reads over the dot grid. */
-.canvas-app .hint.first-run { flex-direction: column; gap: var(--sp-1); max-width: min(360px, calc(100% - 32px)); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); }
+/* `width: max-content` because a box placed at `left: 50%` would otherwise shrink to the half of the stage right of its
+   centre, folding the card into a narrow column on a phone; max-width still caps it, keeping 16 px of board each side
+   (the cap is the text's width, so the card's own padding is taken off it too). */
+.canvas-app .hint.first-run { flex-direction: column; gap: var(--sp-1); width: max-content; max-width: min(360px, calc(100% - 32px - 2 * var(--sp-4))); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); }
 .canvas-app .first-run p { margin: 0; }
 .canvas-app .first-run-title { color: var(--ink); font-weight: var(--fw-semibold); }
 .canvas-app .first-run-step { color: var(--muted); font-size: var(--fs-sm); }
@@ -58,7 +61,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .text-edit::placeholder { color: var(--muted); opacity: .7; }
 
 .canvas-app .layers-pane { flex: none; display: flex; flex-direction: column; width: 220px; max-width: 45%; min-height: 0; border-left: 1px solid var(--hair); background: var(--side); }
-.canvas-app .layers-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+/* The title starts where a top-level row's name does (the row's 8 px indent plus its own padding). */
+.canvas-app .layers-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) 0 var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
 .canvas-app .layers { flex: 1; min-height: 0; margin: 0; padding: var(--sp-15) 0; overflow: auto; list-style: none; }
 .canvas-app .layers button { display: block; width: calc(100% - 8px); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .canvas-app .layers button:hover { background: var(--c-row-hov-c, var(--hover)); }
@@ -137,10 +141,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .fb-pin:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .canvas-app .fb-thread { padding: var(--sp-1) 0 var(--sp-2); border-bottom: 1px solid var(--hair); }
 .canvas-app .fb-thread[data-resolved] .chat-body { color: var(--muted); }
-.canvas-app .fb-frame { padding: var(--sp-05) var(--sp-2) 0; }
+/* The frame name and the thread's actions are flush text buttons: their words line up with the comment text (12 px in). */
+.canvas-app .fb-frame { padding: var(--sp-05) var(--sp-3) 0; }
 .canvas-app .chat-log ol.fb-replies { flex: none; overflow: visible; margin: 0 0 0 var(--sp-4); padding: 0; border-left: 2px solid var(--hair); }
 .canvas-app .fb-resolved { margin: var(--sp-05) var(--sp-3); }
-.canvas-app .fb-actions { display: flex; gap: var(--sp-1); padding: 0 var(--sp-2); }
+.canvas-app .fb-actions { display: flex; gap: var(--sp-1); padding: 0 var(--sp-3); }
+/* Only the first action is pulled back to the text edge; a later one keeps its gap instead of sliding under its neighbour. */
+.canvas-app .fb-actions > .btn:first-child { margin-inline-start: calc(-1 * var(--sp-2)); }
+.canvas-app .fb-actions > .btn.flush:not(:first-child) { margin-inline-start: 0; }
 .canvas-app .fb-thread .chat-compose { border-top: 0; padding-bottom: var(--sp-2); }
 /* A narrow pane has no room beside the board: the chat covers it. */
 @media (max-width: 560px) {
@@ -183,6 +191,18 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .wk-form .chat-note { padding-inline: 0; }
 /* A narrow pane: the action groups give their buttons to the bar, so they wrap one by one and the status pills share the last row. */
 @media (max-width: 560px) { .canvas-app .bar .group:not(:first-child) { display: contents; } .canvas-app .workshop { width: auto; } }
+/* A narrow bar: closer columns so the everyday row (Undo, zoom, Export, Comments, the workspace) keeps More beside it, and
+   More always ends its row on the right instead of starting a row of its own on the left. */
+@media (max-width: 560px) {
+  .canvas-app .bar { column-gap: var(--sp-15); }
+  .canvas-app .bar > .grow { display: none; }
+  .canvas-app .bar > .ib[aria-label="More"] { margin-inline-start: auto; }
+}
+/* A narrow board: the notice at the bottom (Undo after a delete, an export note) would sit on the overview in the corner,
+   so the overview steps aside, fading, while a notice is up. */
+@media (max-width: 760px) {
+  .canvas-app:has(> .toast-wrap) .canvas-overview[data-shown] { opacity: 0; pointer-events: none; }
+}
 /* A composer grows with what is typed (up to six rows) instead of cutting the third line in half. */
 .canvas-app .chat-input textarea, .canvas-app .wk-field textarea { field-sizing: content; max-height: calc(6 * var(--row)); overflow-y: auto; }
 /* Tag a bot on the board (Labs, `labsTagBots`) */

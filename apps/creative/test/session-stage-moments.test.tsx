@@ -169,6 +169,10 @@ describe("the stage taking another card", () => {
     expect(stage?.classList.contains("swapping")).toBe(false);
     expect(stage?.querySelector(".stage-text.from")).toBeNull();
     expect(stage?.style.minHeight).toBe("");
+    // Then it eases to the new height and lets go of it.
+    await act(() => { vi.advanceTimersByTime(STAGE_SWAP_MS); });
+    expect(stage?.style.height).toBe("");
+    expect(stage?.hasAttribute("data-settling")).toBe(false);
   });
 
   it("swaps at once under reduced motion", async () => {
@@ -237,9 +241,14 @@ describe("reduced motion in styles.css", () => {
     for (const block of [sys, own]) {
       expect(block).toContain(".creative-app .on-screen");
       expect(block).toContain(".creative-app .stage.swapping .stage-text:not(.from)");
-      expect(block).toContain(".creative-app .stage:not(.swapping)");
+      expect(block).toContain(".creative-app .stage[data-settling]");
       expect(block).toContain(".creative-app .stage-text.from");
+      // The stage's slot opening and closing, and the undo notice's, are still too.
+      expect(block).toContain(".creative-app .stage-slot");
+      expect(block).toContain(".creative-app .stage-slot.closing");
+      expect(block).toContain(".creative-undo-slot");
+      expect(block).toContain(".creative-app .creative-focus .focus-swap.from { display: none; }");
     }
-    expect(css).toContain(".creative-app .stage:not(.swapping) { transition: min-height var(--dur-enter) var(--ease); }");
+    expect(css).toContain(".creative-app .stage[data-settling] { transition: height var(--dur-enter) var(--ease); }");
   });
 });

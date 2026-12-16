@@ -14,7 +14,7 @@ const app = (id: string, category?: string, enabled = true) => ({ id, enabled, s
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   winW.value = 1400; sidebarCollapsed.value = false; layoutMode.value = "shell";
-  apps.value = [app("dev.mini.browser", "browser"), app("dev.mini.browser-chromium", "browser"), app("dev.mini.agent", "agent"), app("dev.mini.terminal", "developer"), app("dev.mini.editor", "developer", false)];
+  apps.value = [app("dev.mini.browser", "browser"), app("dev.mini.engine.chromium", "browser"), app("dev.mini.agent", "agent"), app("dev.mini.terminal", "developer"), app("dev.mini.editor", "developer", false)];
 });
 afterEach(() => { layoutMode.value = "shell"; vi.unstubAllGlobals(); });
 

@@ -202,6 +202,10 @@ describe("the card on screen", () => {
     expect(leaving?.getAttribute("aria-hidden")).toBe("true");
     expect(leaving?.textContent).toContain("Hack week");
     expect(leaving?.querySelector("button")).toBeNull();
+    // Drawn at the height the stage had, its buttons as pictures, in a slot that closes under it.
+    expect(leaving?.querySelector(".stage-actions")?.textContent).toContain("Full view");
+    expect(leaving?.parentElement?.classList.contains("stage-slot")).toBe(true);
+    expect(leaving?.parentElement?.classList.contains("closing")).toBe(true);
     expect(root.querySelectorAll("section.stage")).toHaveLength(1);
     await act(() => { vi.advanceTimersByTime(STAGE_EXIT_MS); });
     expect(root.querySelector("section.stage")).toBeNull();

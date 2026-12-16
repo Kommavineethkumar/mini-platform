@@ -175,6 +175,28 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "voice.widget.recent.v1",
+      "title": "Recent transcripts widget",
+      "description": "The last things you said to Voice, with when and which bot they went to, as a widget. Empty while Keep my last 5 transcripts is off.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "capabilities": [
@@ -192,7 +214,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember the bot selected for voice requests across Voice views."
+      "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so the Voice widget can show them. No recording is kept."
     },
     {
       "id": "actions.invoke",
@@ -317,6 +339,19 @@
       "title": "Ignore noise and echo",
       "description": "Learn the room's noise and skip Mini's own voice when deciding whether you are talking.",
       "default": true
+    },
+    {
+      "key": "keepRecent",
+      "type": "boolean",
+      "title": "Keep my last 5 transcripts",
+      "description": "Keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so the Voice widget can show them. They stay in Mini and no recording is kept. Turning this off deletes them at once.",
+      "default": true
+    }
+  ],
+  "retention": [
+    {
+      "prefix": "voice.recent",
+      "class": "transcripts"
     }
   ],
   "roles": [
@@ -416,6 +451,81 @@
         },
         "glance": {
           "text": "⌘/Ctrl+Shift+Space",
+          "icon": "mic"
+        }
+      }
+    },
+    {
+      "id": "recent",
+      "title": "Recent transcripts",
+      "description": "The last things you said to Voice, with when and which bot they went to. Only while Keep my last 5 transcripts is on.",
+      "action": "voice.widget.recent.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "needs": [
+        "storage.kv",
+        "actions.invoke"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Recent transcripts",
+        "items": [
+          {
+            "id": "t0",
+            "title": "What is on my calendar this afternoon?",
+            "subtitle": "To your main agent",
+            "icon": "mic",
+            "time": 1763640000000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.voice",
+              "view": "main"
+            }
+          },
+          {
+            "id": "t1",
+            "title": "Draft a reply to the design review thread",
+            "subtitle": "To Writer",
+            "icon": "mic",
+            "time": 1763636400000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.voice",
+              "view": "main"
+            }
+          },
+          {
+            "id": "t2",
+            "title": "Rerun the failing shard on CI",
+            "subtitle": "To Helper",
+            "icon": "mic",
+            "time": 1763632800000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.voice",
+              "view": "main"
+            }
+          }
+        ],
+        "footer": {
+          "text": "Open Voice",
+          "open": {
+            "app": "dev.mini.voice",
+            "view": "main"
+          }
+        },
+        "glance": {
+          "text": "3 recent requests",
           "icon": "mic"
         }
       }

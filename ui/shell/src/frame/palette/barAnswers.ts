@@ -42,7 +42,10 @@ export interface BarAnswer {
 
 // The Browser can act on a private tab while another tab has focus. The invocation response does
 // not identify the target's privacy. Keep its immediate answer, but do not retain it in this Lab.
-const canKeepAppAnswer = (appId: string) => !!appId && !BROWSER_APPS.includes(appId);
+// The retired Chromium spike (`dev.mini.browser-chromium`, now the engine pack `dev.mini.engine.chromium`,
+// which has no actions) had tabs of its own and may still be installed on a computer, so its answers stay unkept too.
+const UNKEPT_ANSWER_APPS: readonly string[] = [...BROWSER_APPS, "dev.mini.browser-chromium"];
+const canKeepAppAnswer = (appId: string) => !!appId && !UNKEPT_ANSWER_APPS.includes(appId);
 const canUseAnswer = (answer: BarAnswer) => answer.appId === answer.action.appId && canKeepAppAnswer(answer.appId);
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);

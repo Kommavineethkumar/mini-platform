@@ -23,6 +23,35 @@ export function shapeName(s: { kind: string; text?: unknown } | undefined): stri
   return line ? `Text: ${line}` : kindName(s.kind);
 }
 
+/** A shape's first line of words, spaces folded; empty when it has none. */
+const firstLine = (s: { kind: string; text?: unknown } | undefined): string =>
+  (textOf(s) ?? "").split("\n").map((l) => l.replace(/\s+/g, " ").trim()).find(Boolean) ?? "";
+
+/**
+ * A frame as Comments names it: its own title (first line), as Present does, or `fallback` ("Frame 2") when it has none
+ * or is gone. When `shared` says another frame has the same title, the number follows it ("Plan (Frame 2)"), so a
+ * person can still tell which frame a thread is on.
+ */
+export function frameTitle(s: { kind: string; text?: unknown } | undefined, fallback: string, shared = false): string {
+  const line = s?.kind === "frame" ? firstLine(s) : "";
+  return !line ? fallback : shared ? `${line} (${fallback})` : line;
+}
+
+/** How long a layer row's text snippet may be before it is cut with an ellipsis. */
+export const LAYER_SNIPPET = 24;
+/**
+ * A layer row: the kind first, so rows still read as "Sticky note", "Frame", then a short snippet of the shape's own
+ * words (a sticky's text, a frame's title, a connector's label) so look-alike rows can be told apart.
+ * A kind this build does not know is named by its stored kind and never shows its text.
+ */
+export function layerName(s: { kind: string; text?: unknown }): string {
+  const line = firstLine(s);
+  if (!line) return kindName(s.kind);
+  const chars = [...line];
+  const snippet = chars.length > LAYER_SNIPPET ? `${chars.slice(0, LAYER_SNIPPET).join("").trimEnd()}…` : line;
+  return `${kindName(s.kind)}: ${snippet}`;
+}
+
 // ------------------------------------------------------------------ Inspect
 
 export type NumberField = "x" | "y" | "w" | "h" | "rot";

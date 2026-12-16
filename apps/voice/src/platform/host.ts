@@ -10,6 +10,7 @@ import { createPlayer, createRoutedTts } from "./servertts";
 import { createTts } from "./tts";
 import { toWav } from "./wav";
 import { readPacks, type SpeechPacks } from "../core/installs";
+import { forgetRecent, rememberTranscript } from "../core/recent";
 import { recognitionCtor, startWebSpeech } from "./webspeech";
 
 export interface Host {
@@ -25,6 +26,8 @@ export interface Host {
   pack(op: "install" | "cancel" | "remove", id: string): Promise<SpeechPacks>;
   /** True when this browser has a voice of its own (speechSynthesis). */
   browserVoice: boolean;
+  /** Delete the kept transcripts (`voice.recent`) after any write still on its way. Best effort; never rejects. */
+  forgetRecent(): Promise<void>;
 }
 
 export interface SpeechCatalog {
@@ -59,6 +62,11 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
     })().finally(() => { agentInflight = null; });
     return agentInflight;
   };
+
+  // Kept transcripts are written one at a time, in order, and a delete waits for a write still on its way, so turning the setting
+  // off cannot be undone by a write that started just before. The setting is read again when a write's turn comes.
+  let recentChain: Promise<void> = Promise.resolve();
+  const inTurn = (fn: () => Promise<void>) => (recentChain = recentChain.then(fn, fn));
 
   const platform: Platform = {
     settings: getSettings,
@@ -132,6 +140,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       if (agent === false) throw new Error("The Agent app is not installed. Install it from the Library, then try again.");
       mini.ui.openView({ app: launch.app, view: launch.view, slot: launch.slot, ...(launch.instance ? { instance: launch.instance } : {}), params: launch.params });
     },
+    remember(entry) { void inTurn(() => (getSettings().keepRecent ? rememberTranscript(mini.kv, entry) : Promise.resolve())); },
     notify: (text) => mini.ui.toast(text),
     allowMic: () => mini.ui.openView({ app: "core", view: "library", params: { appId: "dev.mini.voice", section: "granted" } }),
     tts: createRoutedTts({
@@ -148,5 +157,5 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
   };
   const packs = async () => readPacks(await mini.cap("speech", "catalog", {}));
   const pack = async (op: "install" | "cancel" | "remove", id: string) => readPacks(await mini.cap("speech", op, { id }));
-  return { platform, agentInstalled: () => agent, refreshAgent, speech, packs, pack, browserVoice: !!browserTts };
+  return { platform, agentInstalled: () => agent, refreshAgent, speech, packs, pack, browserVoice: !!browserTts, forgetRecent: () => inTurn(() => forgetRecent(mini.kv)) };
 }

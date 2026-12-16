@@ -21,6 +21,7 @@ import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clea
 import { Popup, SiteBadge, SiteTile, anchorBelow } from "./common";
 import { copyText } from "../clipboard";
 import { StartWidgets } from "./StartWidgets";
+import { ClearDataPanel } from "./ClearData";
 import { LookAgainForget } from "./LookAgainForget";
 import { LookAgainRowAsk, LookAgainRowForget } from "./LookAgainHistoryForget";
 import { lookAgainOn, snapshots } from "../lookAgain";
@@ -619,6 +620,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer }
   // BRW-18: Clear history asks which range (the last hour, today, everything), then a confirm that names the count.
   type HistoryClearReview = { workspace: string | undefined; range: HistoryRange; since: number; count: number; more: boolean };
   const [choosing, setChoosing] = useState(false);
+  const [clearingData, setClearingData] = useState(false);
   const [confirm, paintConfirm] = useState<HistoryClearReview>();
   const activeConfirm = useRef<HistoryClearReview>();
   const clearActions = useRef<HTMLDivElement>(null);
@@ -834,7 +836,13 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer }
   return (
     <div class="int"><div class="int-in">
       <PageHead icon="history" title={<span ref={historyHeading} tabIndex={-1}>History</span>} sub={status ? undefined : `${allHistory.value.length.toLocaleString()} ${allHistory.value.length === 1 ? "page" : "pages"}`}
-        right={<div ref={clearActions} style={{ display: "contents" }}>{headRight}</div>} />
+        right={<>
+          <div ref={clearActions} style={{ display: "contents" }}>{headRight}</div>
+          {/* PAR10: cookies, cached files and site data, by time and site; a private or Agent tab offers none of it. */}
+          {!viewer?.private && !viewer?.agent && !confirm && !choosing &&
+            <Button size="sm" kind="ghost" expanded={clearingData} onClick={() => setClearingData((open) => !open)}>Clear browsing data</Button>}
+        </>} />
+      {clearingData && <ClearDataPanel onClose={() => setClearingData(false)} />}
       <LookAgainForget />
       {busy && !restoring && <p role="status">Deleting history…</p>}
       {done && (!busy || restoring) && <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>

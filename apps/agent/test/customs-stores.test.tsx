@@ -78,6 +78,11 @@ describe("walls on other apps' stores (pure)", () => {
     expect(isStoreAction({ id: "x.list.v1" })).toBe(false);
   });
 
+  it("walls the retired Chromium spike's id and the Chromium engine pack like any other app: neither has a wall of its own", () => {
+    expect(isStoreAction({ id: "x.list.v1", appId: "dev.mini.browser-chromium" })).toBe(true);
+    expect(isStoreAction({ id: "x.list.v1", appId: "dev.mini.engine.chromium" })).toBe(true);
+  });
+
   it("counts a call as a write only with a side effect and a writing word", () => {
     expect(isStoreWrite(board)).toBe(true);
     expect(isStoreWrite({ id: "capital.hour.close.v1", sideEffect: "local" })).toBe(true);
