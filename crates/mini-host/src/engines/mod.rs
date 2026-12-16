@@ -319,6 +319,15 @@ fn create_route(wants_cef: bool, cef_enabled: bool, args: &Value) -> MiniResult<
     Ok(if cef_serves(store_of(args)?) { CreateRoute::Cef } else { CreateRoute::BuiltIn })
 }
 
+/// The desktop window a view instance is in: a pop-out's frames are named `pop_<window>` or `pop_<window>.<item>` (the
+/// desktop's `registry::window_of_instance`); every other view is in the main window.
+fn window_of_view(view_instance: &str) -> &str {
+    match view_instance.strip_prefix("pop_") {
+        Some(rest) => rest.split_once('.').map_or(rest, |(window, _)| window),
+        None => "main",
+    }
+}
+
 /// Serves one op on an open page of the CEF engine. The caller has already checked that the page belongs to `app`.
 ///
 /// An op CEF does not serve yet is refused as `unsupported` and never answered with a made-up success: a made-up
@@ -2201,7 +2210,9 @@ impl WebviewRouter {
                     let y = b.get("y").and_then(Value::as_f64).unwrap_or(0.0);
                     let w = b.get("w").and_then(Value::as_f64).unwrap_or(size.0 as f64);
                     let h = b.get("h").and_then(Value::as_f64).unwrap_or(size.1 as f64);
-                    let window = args.get("window").and_then(Value::as_str).unwrap_or("main");
+                    // The page lives in its view's window: a pop-out's page must mount there and follow that window's
+                    // occlusion, not the main window's (which would throttle it whenever the main window is minimised).
+                    let window = args.get("window").and_then(Value::as_str).unwrap_or_else(|| window_of_view(vi));
                     let id = eng.cef.create(CEF_ENGINE_ID, &app, vi, window, &url, (x, y, w, h), scale, visible).await?;
                     if opt_bool(&args, "agent")?.unwrap_or(false) {
                         eng.cef.set_agent(&id, true)?;
@@ -3193,6 +3204,14 @@ mod tests {
         }
         assert_eq!(eng.cef.ids_for_instance("vi-2"), vec![kept], "another view's page stays open");
         assert_eq!(eng.close_view_pages("").await, 0, "an empty instance closes nothing");
+    }
+
+    #[test]
+    fn a_page_is_filed_under_the_window_its_view_is_in() {
+        assert_eq!(window_of_view("v_abc123"), "main");
+        assert_eq!(window_of_view("main"), "main");
+        assert_eq!(window_of_view("pop_win_2"), "win_2");
+        assert_eq!(window_of_view("pop_win_2.v_abc123"), "win_2");
     }
 
     /// A minimised window's page is hidden, so the system's critical sweep would sleep it and it would reload when the

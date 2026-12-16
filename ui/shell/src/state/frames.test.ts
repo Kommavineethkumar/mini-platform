@@ -147,6 +147,25 @@ describe("native pages when a view or an app is closed", () => {
     d.done();
   });
 
+  it("a hidden frame dropped to stay within the keep-alive limit has its native pages closed too", async () => {
+    const names = ["k.1", "k.2", "k.3", "k.4"];
+    const { s, f, frame } = await setup(names);
+    const d = withDesktop();
+    f.keepAliveLimit.value = 2;
+    const ids: string[] = [];
+    for (const n of names) {
+      vi.advanceTimersByTime(10);
+      const id = s.openView({ appId: n })!;
+      ids.push(id);
+      frame(id, n);
+    }
+    expect(d.sent.filter((m) => m.type === "view.closed" && m.viewInstance === ids[0])).toEqual([]);
+    vi.advanceTimersByTime(300);
+    expect(f.mountedFrames.value.has(ids[0]!)).toBe(false);
+    expect(d.sent.filter((m) => m.type === "view.closed" && m.viewInstance === ids[0])).toEqual([{ type: "view.closed", viewInstance: ids[0] }]);
+    d.done();
+  });
+
   it("'Close and stop the app' also has the desktop close every native page the app still has, once it can make no more", async () => {
     const { s } = await setup(["d.1"]);
     const d = withDesktop();
