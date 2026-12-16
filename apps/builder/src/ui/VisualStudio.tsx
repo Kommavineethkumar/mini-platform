@@ -67,7 +67,7 @@ export function VisualStudio({
   const [wideEditor, setWideEditor] = useState(() =>
     typeof matchMedia === "function" && matchMedia(EDITOR_PREVIEW_WIDTH).matches);
   const [editingPreviewKey, setEditingPreviewKey] = useState<string>();
-  const editingPreviewButton = useRef<HTMLButtonElement>(null);
+  const editingPreviewSwitch = useRef<HTMLDivElement>(null);
   const regularPreviewButton = useRef<HTMLButtonElement>(null);
   const editingPreviewRegion = useRef<HTMLElement>(null);
   const restoreNarrowPreviewFocus = useRef(false);
@@ -79,7 +79,7 @@ export function VisualStudio({
       if (!width.matches) {
         const active = document.activeElement;
         restoreNarrowPreviewFocus.current = !!active &&
-          (active === editingPreviewButton.current || !!editingPreviewRegion.current?.contains(active));
+          (!!editingPreviewSwitch.current?.contains(active) || !!editingPreviewRegion.current?.contains(active));
         setEditingPreviewKey(undefined);
       }
     };
@@ -384,74 +384,89 @@ export function VisualStudio({
         </div>
       </Dialog>}
       {error && <p role="alert">{error}</p>}
-      <div class="studio-panes">
-        <aside class="studio-left" aria-label="Layers and blocks">
-          <h3>Templates</h3>
-          {["Team dashboard", "Personal tracker", "Welcome screen"].map(
-            (title, i) => (
-              <button type="button"
-                class="studio-layer"
-                disabled={!editable}
-                onClick={() => reviewLayout(() => {
-                  const blocks = [
-                    block("Hero"),
-                    block(i === 0 ? "Metric" : i === 1 ? "List" : "Card"),
-                    block("Button"),
-                  ];
-                  blocks[0]!.text = title;
-                  return blocks;
-                })}
-              >
-                <Icon name="grid" size={14} />
-                {title}
-              </button>
-            ),
-          )}
-          <h3>Blocks</h3>
-          <div class="block-grid">
-            {BLOCKS.map((kind) => (
-              <button type="button"
-                draggable={editable}
-                disabled={!editable}
-                onDragStart={(e) => {
-                  if (!canCommit()) return;
-                  e.dataTransfer?.setData("text/mini-block", kind);
-                  drag.current = null;
-                }}
-                onClick={() => add(kind)}
-              >
-                {kind}
-              </button>
-            ))}
-          </div>
-          <h3>Project layers</h3>
-          <ol class="layer-tree">
-            {visual.blocks.map((b, i) => (
-              <li key={b.id}>
+      <div class={`studio-panes${editingPreview ? " with-left-preview" : ""}`}>
+        <aside class="studio-left" aria-label={editingPreview ? "Preview rail" : "Layers and blocks"}>
+          {offerEditingPreview && <div class="studio-left-mode" ref={editingPreviewSwitch}>
+            <Segmented
+              label="Left rail"
+              value={editingPreview ? "preview" : "blocks"}
+              items={[{ value: "blocks", label: "Blocks" }, { value: "preview", label: "Live view" }]}
+              onChange={mode => {
+                if (!projectPending.current) setEditingPreviewKey(mode === "preview" ? previewKey : undefined);
+              }}
+            />
+          </div>}
+          {editingPreview ? (!pending && <section class="studio-edit-preview" aria-label="Editing preview" ref={editingPreviewRegion}>
+            <p class="muted">Simulated preview of the current draft. Connected actions do not run.</p>
+            {renderEditingPreview?.(draft)}
+          </section>) : <>
+            <h3>Templates</h3>
+            {["Team dashboard", "Personal tracker", "Welcome screen"].map(
+              (title, i) => (
+                <button type="button"
+                  class="studio-layer"
+                  disabled={!editable}
+                  onClick={() => reviewLayout(() => {
+                    const blocks = [
+                      block("Hero"),
+                      block(i === 0 ? "Metric" : i === 1 ? "List" : "Card"),
+                      block("Button"),
+                    ];
+                    blocks[0]!.text = title;
+                    return blocks;
+                  })}
+                >
+                  <Icon name="grid" size={14} />
+                  {title}
+                </button>
+              ),
+            )}
+            <h3>Blocks</h3>
+            <div class="block-grid">
+              {BLOCKS.map((kind) => (
                 <button type="button"
                   draggable={editable}
-                  aria-pressed={selected === b.id}
-                  onDragStart={() => {
-                    if (canCommit()) drag.current = b.id;
-                  }}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    if (drag.current) move(drag.current, i);
+                  disabled={!editable}
+                  onDragStart={(e) => {
+                    if (!canCommit()) return;
+                    e.dataTransfer?.setData("text/mini-block", kind);
                     drag.current = null;
                   }}
-                  onClick={() => select(b.id)}
+                  onClick={() => add(kind)}
                 >
-                  {i + 1}. {b.kind} · {b.text.slice(0, 24)}
+                  {kind}
                 </button>
-              </li>
-            ))}
-          </ol>
+              ))}
+            </div>
+            <h3>Project layers</h3>
+            <ol class="layer-tree">
+              {visual.blocks.map((b, i) => (
+                <li key={b.id}>
+                  <button type="button"
+                    draggable={editable}
+                    aria-pressed={selected === b.id}
+                    onDragStart={() => {
+                      if (canCommit()) drag.current = b.id;
+                    }}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (drag.current) move(drag.current, i);
+                      drag.current = null;
+                    }}
+                    onClick={() => select(b.id)}
+                  >
+                    {i + 1}. {b.kind} · {b.text.slice(0, 24)}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </>}
         </aside>
         <div class="studio-center">
           <Toolbar roving={false} class="canvas-toolbar">
             <b>
-              {editingPreview ? "App preview" : visual.intent === "bot"
+              {visual.intent === "bot"
                 ? "Flow canvas"
                 : visual.intent === "skill"
                   ? "Skill steps"
@@ -460,30 +475,30 @@ export function VisualStudio({
                     : "App screen"}
             </b>
             <span class="grow" />
-            {!editingPreview && <>
-              <ToolbarButton kind="plain" onClick={() => setPan(!pan)} pressed={pan}>
-                Pan
-              </ToolbarButton>
-              <ToolbarButton kind="plain" onClick={() => setShowCode(!showCode)} pressed={showCode}>
-                Code
-              </ToolbarButton>
-              <ToolbarButton
-                kind="plain"
-                label="Zoom out"
-                onClick={() => setZoom(Math.max(25, zoom - 10))}
-              >
-                −
-              </ToolbarButton>
-              <ToolbarButton kind="plain" onClick={() => setZoom(100)}>
-                {zoom}%
-              </ToolbarButton>
-              <ToolbarButton
-                kind="plain"
-                label="Zoom in"
-                onClick={() => setZoom(Math.min(200, zoom + 10))}
-              >
-                +
-              </ToolbarButton>
+            <ToolbarButton kind="plain" onClick={() => setPan(!pan)} pressed={pan}>
+              Pan
+            </ToolbarButton>
+            <ToolbarButton kind="plain" onClick={() => setShowCode(!showCode)} pressed={showCode}>
+              Code
+            </ToolbarButton>
+            <ToolbarButton
+              kind="plain"
+              label="Zoom out"
+              onClick={() => setZoom(Math.max(25, zoom - 10))}
+            >
+              −
+            </ToolbarButton>
+            <ToolbarButton kind="plain" onClick={() => setZoom(100)}>
+              {zoom}%
+            </ToolbarButton>
+            <ToolbarButton
+              kind="plain"
+              label="Zoom in"
+              onClick={() => setZoom(Math.min(200, zoom + 10))}
+            >
+              +
+            </ToolbarButton>
+            {!editingPreview && (
               <ToolbarButton
                 kind="primary"
                 buttonRef={regularPreviewButton}
@@ -494,21 +509,12 @@ export function VisualStudio({
               >
                 Live interactive preview
               </ToolbarButton>
-            </>}
-            {offerEditingPreview && <ToolbarButton kind="plain" buttonRef={editingPreviewButton}
-              onClick={() => setEditingPreviewKey(editingPreview ? undefined : previewKey)}>
-              {editingPreview ? "Back to canvas" : "Preview beside editor"}
-            </ToolbarButton>}
+            )}
           </Toolbar>
-          {editingPreview && <section class="studio-edit-preview" aria-label="Editing preview" ref={editingPreviewRegion}>
-            <p class="muted">Simulated preview. Visual edits appear here; connected actions are not live.</p>
-            {renderEditingPreview?.(draft)}
-          </section>}
           {/* biome-ignore lint/a11y/useSemanticElements: a test pins the region role on this div; the label names it */}
           <div
             class={`canvas-viewport${pan ? " panning" : ""}`}
             ref={viewport}
-            hidden={editingPreview}
             role="region"
             aria-label="Canvas, scrolls sideways"
             // biome-ignore lint/a11y/noNoninteractiveTabindex: a keyboard-scrollable region must be focusable so the canvas can be scrolled sideways without a pointer
@@ -690,7 +696,7 @@ export function VisualStudio({
               </div>
             )}
           </div>
-          {showCode && !editingPreview && (
+          {showCode && (
             <GeneratedCode
               draft={draft}
               visual={visual}

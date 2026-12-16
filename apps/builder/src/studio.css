@@ -135,7 +135,10 @@
   flex-wrap: wrap;
   font-size: var(--fs-sm);
 }
-.studio-edit-preview { padding: var(--sp-4); }
+.studio-panes.with-left-preview {
+  grid-template-columns: minmax(300px, 320px) minmax(300px, 1fr) 240px;
+}
+.studio-left-mode { margin-bottom: var(--sp-3); }
 .studio-edit-preview > p { margin: 0 0 var(--sp-25); }
 .canvas-viewport {
   height: 560px;
