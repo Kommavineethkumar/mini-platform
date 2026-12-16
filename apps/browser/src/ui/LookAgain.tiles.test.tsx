@@ -21,6 +21,7 @@ vi.mock("../state", () => ({
   clearHistory: async () => true, loadHostHistory: async () => {}, hostHistoryStatus: signal(undefined), loadBookmarks: async () => {}, bookmarksRead: signal(undefined), mutateBookmarks: async () => {}, uid: (p: string) => `${p}1`,
 }));
 vi.mock("../mini", () => ({ mini: { on: () => () => {}, kv: { get: async () => true, set: async () => {} } } }));
+vi.mock("../peekLink", () => ({ peekFromIntent: async () => false }));
 vi.mock("./common", () => ({ SiteTile: () => null, SiteBadge: () => null }));
 
 const { StartPage, BookmarksPage } = await import("./Pages");
