@@ -318,10 +318,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (error) notes.push({ key: "error", node: <><ErrorNote error={error} />{retryOpen && <Button size="sm" onClick={retryOpen}>Retry canvas</Button>}</> });
   if (incomplete) notes.push({ key: "incomplete", node: (
     <div class="cap-note" role="alert" data-mini-region="save-note" data-mini-region-label="Incomplete edit">
-      <span>Confirmed {incomplete.confirmed} of {incomplete.confirmed + incomplete.missing.length} changes. Only confirmed changes are in the undo history. Check the board before continuing.</span>
+      <span>Confirmed {incomplete.confirmed} of {incomplete.confirmed + incomplete.missing.length} changes during this edit. Undo includes only changes confirmed then. Other changes can sync later; check the board before retrying.</span>
       <Button size="sm" kind="ghost" onClick={() => setIncomplete(null)}>Dismiss</Button>
       <details>
-        <summary>Unconfirmed shapes ({incomplete.missing.length})</summary>
+        <summary>Not confirmed during this edit ({incomplete.missing.length})</summary>
         <div style={{ maxHeight: "6rem", overflow: "auto" }}>
           {incomplete.missing.map((id, i) => <Fragment key={id}>{i > 0 && ", "}<span title={id}>{shapeName(store.current.doc.get(id))}</span></Fragment>)}
         </div>
