@@ -822,7 +822,8 @@ it.each([false, true])("edits a new sample or already generated text and keeps p
   try {
     await act(async () => render(<App initial={initial} host={host} />, root));
     await click("Visual");
-    expect(hero().getAttribute("contenteditable")).toBe("true");
+    const inline = hero();
+    expect(inline.getAttribute("contenteditable")).toBe("true");
     await act(async () => { hero().focus(); hero().blur(); });
     await act(async () => { await vi.advanceTimersByTimeAsync(650); });
     expect(save).not.toHaveBeenCalled();
@@ -842,9 +843,54 @@ it.each([false, true])("edits a new sample or already generated text and keeps p
     expect(button("Undo").disabled).toBe(true);
     expect(root.querySelector('[aria-label="Hero: Make something useful"]')).not.toBeNull();
     expect(save.mock.calls.at(-1)?.[0]).toEqual(initial);
-    await click("Code");
-    await click("Visual");
     expect(hero().textContent).toBe("Make something useful");
+    if (materialized) expect(hero()).toBe(inline);
+    const savedAfterUndo = save.mock.calls.length;
+    await act(async () => { hero().focus(); hero().blur(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(650); });
+    expect(save).toHaveBeenCalledTimes(savedAfterUndo);
+    expect(button("Undo").disabled).toBe(true);
+    expect(button("Redo").disabled).toBe(false);
+  } finally {
+    act(() => render(null, root));
+    vi.useRealTimers();
+    root.remove();
+  }
+});
+
+it("leaves a focused inline edit and composition alone while selection changes", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const base = draftOf("focus");
+  const initial = applyVisual(base, { ...visualOf(base), blocks: [block("Hero")] });
+  const store = new Store(null), save = vi.spyOn(store, "save").mockResolvedValue(undefined);
+  const host: Host = { store, fs: null, fsState: Promise.resolve("standalone"),
+    theme: () => "light", onTheme: () => {}, setTitle: () => {} };
+  const hero = () => root.querySelector<HTMLElement>('[aria-label="Edit Hero text"]')!;
+  const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await act(async () => render(<App initial={initial} host={host} />, root));
+    await act(async () => button("Visual").click());
+    const originalNode = hero();
+    await act(async () => {
+      originalNode.focus();
+      originalNode.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      originalNode.textContent = "日本";
+      originalNode.dispatchEvent(new CompositionEvent("compositionupdate", { data: "日本", bubbles: true }));
+      originalNode.closest<HTMLElement>(".canvas-block")!.click();
+    });
+    expect(hero()).toBe(originalNode);
+    expect(document.activeElement).toBe(originalNode);
+    expect(originalNode.textContent).toBe("日本");
+    await act(async () => { await vi.advanceTimersByTimeAsync(650); });
+    expect(save).not.toHaveBeenCalled();
+    await act(async () => {
+      originalNode.dispatchEvent(new CompositionEvent("compositionend", { data: "日本", bubbles: true }));
+      originalNode.blur();
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(650); });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]![0].visual?.blocks[0]?.text).toBe("日本");
   } finally {
     act(() => render(null, root));
     vi.useRealTimers();

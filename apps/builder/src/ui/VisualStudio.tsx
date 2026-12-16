@@ -125,6 +125,16 @@ export function VisualStudio({
   const [codeFile, setCodeFile] = useState(0);
   const drag = useRef<string | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  const inlineStartedAt = useRef(new WeakMap<HTMLSpanElement, string>());
+  // The browser owns the editable text node while someone types. After a
+  // draft change (including Undo), paint the committed text before refocus.
+  useLayoutEffect(() => {
+    for (const editor of viewport.current?.querySelectorAll<HTMLSpanElement>("[data-inline-block-text]") ?? []) {
+      if (editable && editor === editor.ownerDocument.activeElement) continue;
+      const text = visual.blocks[Number(editor.dataset.inlineBlockText)]?.text;
+      if (text !== undefined && editor.textContent !== text) editor.textContent = text;
+    }
+  }, [visual.blocks, editable]);
   const panCleanup = useRef<() => void>(() => {});
   useEdgeCue(viewport);
   useEffect(() => () => panCleanup.current(), []);
@@ -623,19 +633,23 @@ export function VisualStudio({
                   >
                     {visual.intent === "bot" && <small>{b.kind}</small>}
                     <span
+                      data-inline-block-text={i}
                       contentEditable={editable}
                       role={editable ? "textbox" : undefined}
                       aria-label={editable ? `Edit ${b.kind} text` : undefined}
+                      onFocus={(e) => { inlineStartedAt.current.set(e.currentTarget, b.text); }}
                       onBlur={(e) => {
-                        const text = e.currentTarget.textContent ?? "";
-                        if (!editable || text === b.text) return;
-                        if (!change({
+                        const editor = e.currentTarget;
+                        const startedAt = inlineStartedAt.current.get(editor);
+                        inlineStartedAt.current.delete(editor);
+                        if (!editable) return;
+                        const text = editor.textContent ?? "";
+                        if (text === b.text) return;
+                        if ((startedAt !== undefined && startedAt !== b.text) || !change({
                           blocks: visual.blocks.map((item) => item.id === b.id ? { ...item, text } : item),
-                        })) e.currentTarget.textContent = b.text;
+                        })) editor.textContent = b.text;
                       }}
-                    >
-                      {b.text}
-                    </span>
+                    />
                     {b.kind === "Chart" && (
                       <div class="mini-chart">
                         {[40, 70, 55, 90].map((h) => (
