@@ -62,6 +62,8 @@ describe("saved-login offer (BRW-31)", () => {
     const choice = button("Example login") as HTMLElement;
     await act(() => { choice.click(); choice.click(); });
     const attempts = fill.mock.calls.length;
+    // PL-25: Vault waits for the person's approval, so the list says so, politely, until the fill settles.
+    expect(document.body.querySelector("[role=status][aria-live=polite]")?.textContent).toBe("Waiting for your approval…");
     await act(async () => { finish(); });
     expect(attempts).toBe(1);
     expect(onClose).toHaveBeenCalledOnce();
@@ -102,6 +104,7 @@ describe("saved-login offer (BRW-31)", () => {
       await act(async () => { button("Northwind")?.click(); });
       await settle();
       expect(heard).toEqual([]);
+      expect(document.body.querySelector("[role=status]")?.textContent).toBe("");
       fill.mockResolvedValue(undefined);
       await act(async () => { button("Northwind")?.click(); });
       await settle();
@@ -110,9 +113,13 @@ describe("saved-login offer (BRW-31)", () => {
   });
 
   it("says when there is no saved login, or when the Vault refused", async () => {
-    list.mockResolvedValueOnce([]);
+    let listed!: (v: unknown[]) => void;
+    list.mockReturnValueOnce(new Promise<unknown[]>((r) => { listed = r; }));
     await act(async () => { render(h(LoginOfferPanel, { offer, x: 0, y: 0, onClose: vi.fn() }), root); });
+    expect(document.body.querySelector("[role=status][aria-live=polite]")?.textContent).toBe("Looking in Vault. Waiting for your approval…");
+    await act(async () => { listed([]); });
     await settle();
+    expect(document.body.querySelector("[role=status]")?.textContent).toBe("");
     expect(document.body.textContent).toContain("No saved login for northwind.example");
     render(null, root);
     list.mockRejectedValueOnce(Object.assign(new Error("no"), { code: "capability_not_granted" }));
