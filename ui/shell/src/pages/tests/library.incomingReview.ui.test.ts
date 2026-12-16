@@ -124,6 +124,33 @@ describe("the warnings", () => {
   });
 });
 
+describe("the package signature", () => {
+  const line = () => document.body.querySelector<HTMLElement>('[data-testid="package-signature"]')?.textContent;
+
+  it("says in one line what the host found, and keeps the file warning for an unknown publisher or no signature", () => {
+    show(review({ signature: { state: "unknown", line: "Signed by an unknown publisher. Mini cannot check who made it." } }), false);
+    expect(line()).toBe("Signed by an unknown publisher. Mini cannot check who made it.");
+    expect(document.body.querySelector('[data-testid="file-warning"]')).not.toBeNull();
+    show(review({ signature: { state: "unsigned", line: "Not signed. Mini cannot check who made it." } }), false);
+    expect(line()).toBe("Not signed. Mini cannot check who made it.");
+    expect(document.body.textContent).toContain("(not verified)");
+  });
+
+  it("a signature the host checked drops the cannot-check warning", () => {
+    show(review({ signature: { state: "verified", line: "Signed by a publisher this Mini knows." } }), false);
+    expect(line()).toBe("Signed by a publisher this Mini knows.");
+    expect(document.body.querySelector('[data-testid="file-warning"]')).toBeNull();
+    expect(document.body.textContent).not.toContain("(not verified)");
+  });
+
+  it("shows no line when the host sent none (an older host, a catalog install)", () => {
+    show(review(), false);
+    expect(line()).toBeUndefined();
+    show(review({ signature: { state: "unsigned" } }), false);
+    expect(line()).toBeUndefined();
+  });
+});
+
 describe("a stale offer", () => {
   it("leaves one default button: Check for updates, with the accept button plain and disabled", () => {
     act(() => render(h(ReviewDialog, {

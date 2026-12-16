@@ -170,6 +170,8 @@ export interface InstallReview {
   update?: UpdateInfo;
   /** Set when the package works in the background (AK11): what that means in plain words, and whether the person must turn it on. */
   background?: { lines: string[]; needsEnable: boolean };
+  /** What the host can say about the package's own signature: checked against a publisher key Mini knows (`verified`), signed by a key it does not know (`unknown`), or not signed. `line` is the host's one sentence, when it has one. */
+  signature?: { state: "verified" | "unknown" | "unsigned"; line?: string };
 }
 /** What the host says an update changes. `added` lists the permissions this version asks for that the installed one did not. */
 export interface UpdateInfo { from: string; to?: string; via?: string; added: AddedPermission[] }
@@ -198,6 +200,8 @@ export function normalizeReview(raw: any): InstallReview {
     ...(typeof raw?.warning === "string" && raw.warning ? { warning: raw.warning } : {}),
     ...(raw?.update && typeof raw.update === "object" ? { update: normalizeUpdate(raw.update) } : {}),
     ...(Array.isArray(raw?.background?.lines) && raw.background.lines.length ? { background: { lines: raw.background.lines.map(String), needsEnable: raw.background.needsEnable === true } } : {}),
+    ...(raw?.signature?.state === "verified" || raw?.signature?.state === "unknown" || raw?.signature?.state === "unsigned"
+      ? { signature: { state: raw.signature.state, ...(typeof raw.signature.line === "string" && raw.signature.line ? { line: raw.signature.line } : {}) } } : {}),
   };
 }
 export type UpdatePolicyValue = "click" | "auto-safe" | "off";

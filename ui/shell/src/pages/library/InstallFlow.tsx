@@ -314,10 +314,11 @@ export function ReviewDialog(props: {
   const replaces = review.replaces;
   // "What it can touch" lab: the map and the update's diff in words. The LIB-09 words (needs more, Keep current, Accept and
   // update) and the LIB-05 warning for a file are the core flow's, so they show with the lab off too. A file is not checked
-  // against a signed catalogue (the review carries no signature), so Mini can't say who made it.
+  // against a signed catalogue, so Mini can't say who made it, unless the file carries a signature that the host checked
+  // against a publisher key it knows (`review.signature`, shown as one line under the source).
   const lab = labTouch.value;
   const needsMore = props.updating && hasNew;
-  const fromFile = !props.updating && !replaces && review.source === "file";
+  const fromFile = !props.updating && !replaces && review.source === "file" && review.signature?.state !== "verified";
   const from = props.updating ? target.updating?.version || review.update?.from || undefined : undefined;
   const mapLines = props.updating ? withDropped(touchLines(lines), props.previous) : touchLines(lines);
   const diff = lab && props.updating ? diffSentences(updateDiff(mapLines), review.app.version, from) : [];
@@ -364,6 +365,7 @@ export function ReviewDialog(props: {
         </div>
       </div>
       {review.source && <div class="muted" data-testid="install-source" style={{ fontSize: textPx(12) }}>Comes from {sourceText(review.source)}.</div>}
+      {review.signature?.line && <div class="muted" role="status" data-testid="package-signature" style={{ fontSize: textPx(12) }}>{review.signature.line}</div>}
       {review.sha256 && <div class="muted mono" data-testid="package-sha256" title={review.sha256} style={{ fontSize: textPx(11.5), userSelect: "text" }}>Package fingerprint (SHA-256) {review.sha256.slice(0, 16)}…</div>}
       {diff.length > 0 && <p data-testid="update-diff" style={{ margin: 0, fontSize: textPx(12.5) }}>{diff.join(" ")}</p>}
       {lines.length > 0 && (
