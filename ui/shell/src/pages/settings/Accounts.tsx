@@ -34,9 +34,10 @@ export function Accounts(props: PageProps) {
           help="A portal is where your organisation's workspaces and apps live. You get its shared workspaces and apps, and it can manage settings like agent rules."
           control={<Button icon="plus" onClick={() => setConnect({})}>Connect a portal</Button>} />
       </SettingGroup>
+      {/* With no portal yet, the empty card only says so: the Connect a portal button right above is the one way in. */}
       {!t ? <Loading rows={3} /> : t.accounts.length === 0 ? (
         <SettingGroup id="no-accounts">
-          <div style={{ padding: "var(--sp-35) 0" }}><Empty icon="org" title="Just you, on this computer" sub="Connect a portal to join an organisation. You get its shared workspaces and apps, and it can manage settings like agent rules." action={<Button kind="primary" onClick={() => setConnect({})}>Connect a portal</Button>} /></div>
+          <div style={{ padding: "var(--sp-35) 0" }}><Empty icon="org" title="Just you, on this computer" sub="Connect a portal to join an organisation. You get its shared workspaces and apps, and it can manage settings like agent rules." /></div>
         </SettingGroup>
       ) : t.accounts.map((a, i) => <AccountCard first={i === 0} acct={a} tree={t} orgRules={(rules.data ?? []).filter((r) => r.source !== "local")} onLeave={() => { act.setError(undefined); setLeaving(a); }} onOpen={(ws) => void switchContext(ws)} onToast={props.toast} />)}
 
