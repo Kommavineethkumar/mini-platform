@@ -138,13 +138,13 @@ function Snapshots({ initialWhere, takeLaunch, checkedWhere }: { initialWhere: s
           <Checkbox checked={mine} onChange={setMine} label="Only mine" />
         </div>
       </Fold>
-      <SnapshotList key={JSON.stringify([kind, where, mine])} kind={kind} where={where} mine={mine} projectEntry={!!initialWhere} takeLaunch={takeLaunch}
+      <SnapshotList key={JSON.stringify([kind, where, mine])} kind={kind} where={where} mine={mine} projectEntry={!!initialWhere} defaultProject={!!initialWhere && where === initialWhere} takeLaunch={takeLaunch}
         confirmedLocation={checkedWhere?.value === where ? checkedWhere.label : undefined} />
     </div>
   );
 }
 
-function SnapshotList({ kind, where, mine, projectEntry, takeLaunch, confirmedLocation }: { kind: KindFilter; where: string; mine: boolean; projectEntry: boolean; takeLaunch: () => string | undefined; confirmedLocation?: string }) {
+function SnapshotList({ kind, where, mine, projectEntry, defaultProject, takeLaunch, confirmedLocation }: { kind: KindFilter; where: string; mine: boolean; projectEntry: boolean; defaultProject: boolean; takeLaunch: () => string | undefined; confirmedLocation?: string }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [older, setOlder] = useState<SnapshotMeta[]>([]);
@@ -242,7 +242,10 @@ function SnapshotList({ kind, where, mine, projectEntry, takeLaunch, confirmedLo
   return (
     <>
       <Async res={res} rows={4} isEmpty={(d) => d.length === 0}
-        empty={<EmptyState icon="link" title={mine || kind || where ? "Nothing matches" : "Nothing shared yet"} sub={mine || kind || where ? "Clear the filters to see everything shared with you." : "When a teammate shares a board, an agent run, a note or a dashboard, it shows up here, read-only."} />}>
+        empty={defaultProject && !mine && !kind
+          ? <>{res.loading ? <LoadingRows rows={4} /> : !res.error &&
+            <EmptyState icon="link" title="No shared items to show for this project" sub="When a teammate shares a Browser packet, an agent result or other evidence with this project, it appears here if you have access." />}</>
+          : <EmptyState icon="link" title={mine || kind || where ? "Nothing matches" : "Nothing shared yet"} sub={mine || kind || where ? "Clear the filters to see everything shared with you." : "When a teammate shares a board, an agent run, a note or a dashboard, it shows up here, read-only."} />}>
         {() => (
           <>
             <ul class="portal-list" aria-label="Shared snapshots">

@@ -1544,6 +1544,54 @@ describe("project Shared entry", () => {
     expect(fx.openView).not.toHaveBeenCalled();
   });
 
+  it("explains a confirmed project Shared empty state without widening the invitee's scope", async () => {
+    fx.projectWorkspaces = workspace();
+    fx.navParams = launch();
+    fx.request.mockImplementation(async (_account, method) => {
+      expect(method).toBe("GET");
+      return { snapshots: [entry("orion")] };
+    });
+    await draw();
+    await waitText("No shared items to show for this project");
+    expect(root.textContent).not.toContain("Clear the filters");
+    expect(listed()).toEqual([]);
+    expect(whereSelect()?.value).toBe("p:atlas");
+    expect(listReads().map(([, , path]) => query(path).get("project"))).toEqual(["atlas"]);
+    expect(bodies()).toEqual([]);
+
+    const onlyMine = need(root.querySelector<HTMLInputElement>('input[type="checkbox"]'), "Only mine");
+    await act(() => { onlyMine.checked = true; onlyMine.dispatchEvent(new Event("change", { bubbles: true })); });
+    await waitText("Nothing matches");
+    expect(root.textContent).not.toContain("No shared items to show for this project");
+    expect(whereSelect()?.value).toBe("p:atlas");
+    expect(listReads().map(([, , path]) => [query(path).get("project"), query(path).get("mine")])).toEqual([["atlas", null], ["atlas", "1"]]);
+    expect(bodies()).toEqual([]);
+  });
+
+  it("does not present a pending or failed project Shared list as a confirmed empty state", async () => {
+    fx.projectWorkspaces = workspace();
+    fx.navParams = launch();
+    let complete!: (ok: boolean) => void;
+    const hold = new Promise<boolean>(resolve => { complete = resolve; });
+    fx.request.mockImplementationOnce(async (_account, method) => {
+      expect(method).toBe("GET");
+      if (!await hold) throw { code: "unavailable", status: 503, message: "Test share list unavailable." };
+      return { snapshots: [] };
+    }).mockResolvedValue({ snapshots: [] });
+    try {
+      await draw();
+      expect(root.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+      expect(root.textContent).not.toContain("No shared items to show for this project");
+      complete(false);
+      await waitText("Test share list unavailable.");
+      expect(root.textContent).not.toContain("No shared items to show for this project");
+      await click("Try again");
+      await waitText("No shared items to show for this project");
+      expect(listReads().map(([, , path]) => query(path).get("project"))).toEqual(["atlas", "atlas"]);
+      expect(bodies()).toEqual([]);
+    } finally { complete(true); }
+  });
+
   it("replaces the project on a second same-view link without showing older rows or asking Anywhere", async () => {
     fx.projectWorkspaces = workspace();
     let finish!: (r: ReturnType<typeof answer>) => void;
