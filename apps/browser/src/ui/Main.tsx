@@ -445,7 +445,7 @@ export function Main() {
       let b: string;
       if (!t) {
         a = "Browser";
-        b = `${s.tabs.length} tabs`;
+        b = s.tabs.length === 1 ? "1 tab" : `${s.tabs.length} tabs`;
       } else {
         const g = t.group ? s.groups.find((x) => x.id === t.group) : undefined;
         let openCount = 0;
@@ -453,7 +453,7 @@ export function Main() {
           if (!x.private && !x.snoozedUntil) openCount++;
         }
         a = t.private ? "Private tab" : titleOf(t);
-        b = `${t.private ? "Private" : g?.name ?? "Browser"} · ${openCount} tabs`;
+        b = `${t.private ? "Private" : g?.name ?? "Browser"} · ${openCount === 1 ? "1 tab" : `${openCount} tabs`}`;
       }
       if (a === lastTitle && b === lastSub) return;
       lastTitle = a;
