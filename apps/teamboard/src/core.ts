@@ -73,12 +73,23 @@ export interface Task extends TaskAssignee {
   parentId?: string | null;
   /** A personal board's task only: how it repeats (src/repeat.ts). Finishing it adds the next one and takes the rule off this one. */
   repeat?: import("./repeat").TaskRepeat | null;
+  /**
+   * A personal board's finished task of a series only: the rule finishing it took off, and the next task that added. Moving it
+   * back out of the last column while the next task is untouched takes that one away and gives the rule back (src/personal.ts).
+   */
+  repeated?: { rule: import("./repeat").TaskRepeat; nextId: string };
   /** Only in the answer to the change that finished a repeating task, never stored: the next task that change added. */
   repeatNext?: Task;
+  /** Only in the answer to the change that moved a finished task of a series back, never stored: the next task it took away. */
+  repeatUndone?: string;
 }
 export type WorkState = "queued" | "claimed" | "running" | "waiting_owner" | "done" | "failed";
 /** `error`: why it failed or waits, as the portal says it to every board reader (a fixed message for `errorCode` or `wait`). */
-export interface TaskWork { state: WorkState; wait?: "start" | "approval" | "result" | null; host?: string | null; claimedAt?: number | null; error?: string | null; errorCode?: string | null }
+export interface TaskWork {
+  state: WorkState; wait?: "start" | "approval" | "result" | null; host?: string | null; claimedAt?: number | null; error?: string | null; errorCode?: string | null;
+  /** A personal board only, with `waiting_owner` and `start`: the bot starts on the day the task is due (a series' next task). */
+  whenDue?: boolean;
+}
 /** A bot its owner registered to take work (`GET /orgs/{org}/bots/members`). */
 export interface BotMember { address: Address; name: string; role?: string; acceptsFrom: "owner" | "team" | "org"; mine: boolean; owner?: { id: string; name: string } }
 
@@ -91,7 +102,7 @@ export function workLabel(w: TaskWork | null | undefined): string | null {
     case "running": return "Working";
     case "done": return "Bot done";
     case "failed": return "Bot failed";
-    case "waiting_owner": return w.wait === "result" ? "Report waits for its owner" : w.wait === "approval" ? "Needs its owner's approval" : "Waits for its owner";
+    case "waiting_owner": return w.wait === "start" && w.whenDue ? "Starts when due" : w.wait === "result" ? "Report waits for its owner" : w.wait === "approval" ? "Needs its owner's approval" : "Waits for its owner";
   }
 }
 export const workTone = (w: TaskWork): "ok" | "warn" | "danger" | "agent" | "neutral" =>

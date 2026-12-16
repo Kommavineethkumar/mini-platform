@@ -93,8 +93,30 @@ describe("Board: Calendar view and repeating tasks", () => {
     await vi.waitFor(() => expect(stored().map((t) => [t.column, t.due, t.repeat?.every])).toEqual([["done", today, undefined], ["todo", next, "weekly"]]));
     // the next one is on the board without a reload, and the person is told
     await vi.waitFor(() => expect([...host.querySelectorAll(".col [data-task] .t-title")].filter((n) => n.textContent === "Water the plants")).toHaveLength(2));
-    expect(sdk.mini.ui.toast).toHaveBeenCalledWith(`Water the plants repeats: the next one is in To Do, due ${shortDay(next)}.`);
+    expect(sdk.mini.ui.toast).toHaveBeenCalledWith(`Water the plants repeats: the next one is in To do, due ${shortDay(next)}.`);
     expect(sdk.mini.portal.request).not.toHaveBeenCalled();
+  });
+
+  it("personal board: Undo after finishing a repeating task leaves one open task that still repeats", async () => {
+    seed();
+    const { Board } = await import("../src/Board");
+    await act(async () => { render(h(Board, { ctx: { workspace: WS } }), host); });
+    const card = () => must(host.querySelector<HTMLElement>('.col [data-task="tsk_water"]'));
+    await vi.waitFor(() => card());
+    const right = async () => { await act(async () => { card().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true, cancelable: true })); }); };
+    const column = stored()[0]?.column;
+    await right();
+    await vi.waitFor(() => expect(stored()[0]?.column).not.toBe(column));
+    if (stored()[0]?.column !== "done") await right();
+    await vi.waitFor(() => expect(stored().map((t) => t.column)).toEqual(["done", "todo"]));
+    await vi.waitFor(() => expect([...host.querySelectorAll(".col [data-task] .t-title")].filter((n) => n.textContent === "Water the plants")).toHaveLength(2));
+    const undo = await vi.waitFor(() => must(host.querySelector<HTMLButtonElement>(".tb-undo-btn")));
+    await act(async () => { undo.click(); });
+    await vi.waitFor(() => expect(stored().map((t) => [t.id, t.column === "done", t.repeat?.every])).toEqual([["tsk_water", false, "weekly"]]));
+    // the next one leaves the board without a reload, the card says it repeats again, and the person is told
+    await vi.waitFor(() => expect([...host.querySelectorAll(".col [data-task] .t-title")].filter((n) => n.textContent === "Water the plants")).toHaveLength(1));
+    await vi.waitFor(() => expect(host.querySelector('.col [data-task="tsk_water"] .due')?.textContent).toContain("repeats every week"));
+    expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Water the plants is open again and still repeats: the next one was taken away.");
   });
 
   it("Repeat is offered once the task has a due date, on the personal board only", async () => {

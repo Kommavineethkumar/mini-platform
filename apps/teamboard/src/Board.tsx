@@ -845,7 +845,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   };
   const replaceTask = (answer: Task, { keepNewer = false } = {}) => {
     // Finishing a repeating task (personal board) answers with the next one of its series: it joins the board, and is said.
-    const { repeatNext: next, ...t } = answer;
+    // Moving it back while that next one was untouched took the next one away again and gave the rule back (src/personal.ts).
+    const { repeatNext: next, repeatUndone: gone, ...t } = answer;
     setData(d => {
       if (!d) return d;
       const current = d.tasks.find(task => task.id === t.id);
@@ -855,10 +856,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
         if (task !== current) return task;
         const merged: Task = { ...task, ...t };
         if (personal && !("repeat" in t)) delete merged.repeat; // the personal board answers with the whole task: no rule means it stopped
+        if (personal && !("repeated" in t)) delete merged.repeated;
         return merged;
-      });
+      }).filter(task => task.id !== gone);
       return { ...d, tasks: next && !tasks.some(task => task.id === next.id) ? [...tasks, next] : tasks };
     });
+    if (gone) {
+      const words = `${t.title} is open again and still repeats: the next one was taken away.`;
+      mini.ui.toast(words);
+      say(words);
+    }
     if (next) {
       const words = `${t.title} repeats: the next one is in ${columns[0]?.name ?? "the first column"}, due ${isDay(next.due) ? shortDay(next.due) : "later"}.`;
       mini.ui.toast(words);

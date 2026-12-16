@@ -289,6 +289,13 @@ const addWriter = (list: string[] | undefined, w: string): string[] => (list?.in
 
 /** The work a new assignee starts on a personal board: one of my bots' tasks is queued, anything else has none. */
 const workFor = (t: Pick<Task, "assignee">): TaskWork | null => (t.assignee && addressParts(t.assignee)?.kind === "bot" ? { state: "queued" } : null);
+/**
+ * The work of a series' next task given to a bot: not queued today (the bot would run next month's task now), it waits for the
+ * day the task is due (`PersonalWork.queueDue`) or for its owner to start it (`startPersonalWork`). Any move of the work drops
+ * the mark.
+ */
+const WHEN_DUE: TaskWork = { state: "waiting_owner", wait: "start", whenDue: true };
+const waitsForDue = (w: TaskWork | null | undefined): boolean => !!w && w.state === "waiting_owner" && w.wait === "start" && w.whenDue === true;
 
 /** A personal board's bot work, moved like the portal's: compare-and-set along the same transitions, in the board's queue. */
 export interface PersonalWork {
@@ -301,6 +308,8 @@ export interface PersonalWork {
   renew(id: string, host: string): Promise<boolean>;
   /** A claim no driver renewed for {@link PERSONAL_RECLAIM_MS} (its device slept or quit): `host` takes it. */
   reclaim(id: string, host: string): Promise<boolean>;
+  /** Queues the work that waited for its task's due day (a series' next task), once that day (`today`, YYYY-MM-DD) is here. How many. */
+  queueDue(today: string): Promise<number>;
   /** The bot's report, as a comment from its address. */
   report(id: string, body: string, from: BotAddress, via: string): Promise<void>;
   /**
@@ -393,12 +402,15 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
   /**
    * The task after a change, and, when that change finished a repeating task (it came into the last column), the next one of
    * its series: the same task in the first column with the next due date (src/repeat.ts `nextDue`; today is this device's own
-   * day). The finished one keeps its due date and loses the rule, so finishing it twice adds one task, not two. The next one
-   * starts clean: no comments, no blockers and no milestone (a milestone would never be finished). Given to a bot, it is the
-   * owner's own work only when the owner finished this one: `assignedVia` names who did.
+   * day). The finished one keeps its due date and loses the rule, so finishing it twice adds one task, not two; it keeps the
+   * way back instead (`repeated`: the rule and the next task), for `unfinished` below. The next one starts clean: no comments,
+   * no blockers and no milestone (a milestone would never be finished). Given to a bot, it is the owner's own work only when
+   * the owner finished this one (`assignedVia` names who did), and the bot does not start it today: it waits for the day it
+   * is due (`WHEN_DUE`, `queueDue`), or for its owner to start it.
    */
   const finished = (s: PersonalState, id: string, from: string, now: number): Task => {
     const cur = find(s, id);
+    if (from === LAST_COLUMN && cur.column !== LAST_COLUMN) return unfinished(s, cur);
     const rule = repeatOf(cur);
     if (!rule || !cur.due || from === LAST_COLUMN || cur.column !== LAST_COLUMN) return out(s, id);
     const due = nextDue(rule, cur.due, dayString(new Date(now)));
@@ -409,11 +421,30 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       assignee: cur.assignee, assigneeLabel: cur.assigneeLabel, due, labels: [...cur.labels], fields: { ...cur.fields }, repeat: rule,
       ...(cur.writtenBy ? { writtenBy: [...cur.writtenBy] } : {}), ...(cur.risk ? { risk: cur.risk } : {}),
     });
-    const work = workFor(next);
-    if (work) next.work = work;
+    if (workFor(next)) next.work = { ...WHEN_DUE };
     if (next.assignee) next.assignedVia = writer;
     s.tasks.push(next);
+    cur.repeated = { rule, nextId: next.id };
     return { ...out(s, id), repeatNext: withBlockers(s, next) };
+  };
+  /**
+   * A finished task of a series left the last column (an undo, or a move back). While nobody has touched the next task that
+   * finishing it added, that one goes and this one repeats again: one open task, as before it was finished. The same when the
+   * next task was deleted meanwhile. Once the next task was edited, moved, commented on, waited on or worked on, both stay
+   * and this one gets no rule back (the next one carries the series). A rule set on this task since is left as it is.
+   */
+  const unfinished = (s: PersonalState, cur: Task): Task => {
+    const way = cur.repeated;
+    if (!way) return out(s, cur.id);
+    delete cur.repeated;
+    const next = s.tasks.find((x) => x.id === way.nextId);
+    const untouched = !next || (next.column === FIRST_COLUMN && next.updatedAt === next.createdAt && next.commentCount === 0
+      && (!next.work || next.work.state === "queued" || waitsForDue(next.work))
+      && !(s.deps ?? []).some((d) => d.taskId === next.id || d.dependsOn === next.id));
+    if (!untouched || !cur.due || cur.repeat) return out(s, cur.id);
+    s.tasks = s.tasks.filter((x) => x.id !== way.nextId);
+    cur.repeat = way.rule;
+    return { ...out(s, cur.id), ...(next ? { repeatUndone: next.id } : {}) };
   };
 
   const api: BoardApi = {
@@ -597,6 +628,15 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       t.work = { state: "claimed", host, claimedAt: now };
       t.updatedAt = now;
       return true;
+    }),
+    queueDue: (today) => change((s) => {
+      let n = 0;
+      for (const t of s.tasks) {
+        if (!waitsForDue(t.work) || !t.due || t.due > today || !workFor(t)) continue;
+        t.work = { state: "queued" };
+        n++;
+      }
+      return n;
     }),
     report: (id, body, from, via) => change((s, now) => {
       const t = find(s, id);
@@ -814,6 +854,8 @@ const myBot = (t: Task): string | null => {
 export async function drivePersonalWork(board: { api: BoardApi; work: PersonalWork }, run: RunPersonal, o: DriveOptions = {}): Promise<number> {
   const host = o.host ?? newDriver();
   const now = o.now ?? Date.now;
+  // a series' next task starts on the day it is due (this device's own day), not on the day the one before it was finished
+  await board.work.queueDue(dayString(new Date(now())));
   const { tasks } = await board.api.board();
   let ran = 0;
   for (const t of tasks) {
