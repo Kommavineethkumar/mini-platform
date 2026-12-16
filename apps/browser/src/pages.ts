@@ -888,6 +888,20 @@ const settling = new Map<string, Transition>();
 /** Tests: the tabs whose uncertain commit is still being settled in the background. */
 export function settlingTabsForTests(): string[] { return [...settling.keys()]; }
 export function epochTabsForTests(): number { return pageEpoch.size; }
+/** Tests: how many entries each per-tab (or per-page) table still holds; after every tab is closed all of these must be 0. */
+export function perTabStateForTests(): Record<string, number> {
+  return {
+    pages: Object.keys(pages.peek()).length, iframeSrc: Object.keys(iframeSrc.peek()).length,
+    wvToTab: wvToTab.size, loadVersion: loadVersion.size, pendingLoads: pendingLoads.size, creating: creating.size, closing: closing.size,
+    frames: frames.size, pageEpoch: pageEpoch.size, earlyEvents: earlyEvents.size, inspectedTabs: inspectedTabs.size,
+    scrollRestore: scrollRestore.size, sleptAt: sleptAt.size, waking: waking.size, sentBounds: sentBounds.size, sentVis: sentVis.size,
+    keptAlive: keptAlive.size, formDirtyTabs: formDirtyTabs.peek().size, trails: trails.size, uncommitted: uncommitted.size,
+    recordGen: recordGen.size, liveAdoptions: liveAdoptions.size, pendingCommits: pendingCommits.size,
+    pendingTransferOwners: pendingTransferOwners.size, commitWaiters: commitWaiters.size, reclaiming: reclaiming.size,
+    reclaimBackoff: reclaimBackoff.size, settling: settling.size, taking: taking.size, pendingNativeHides: pendingNativeHides.size,
+    reopening: reopening.size, thumbTimers: thumbTimers.size, audible: audible.peek().size,
+  };
+}
 
 /**
  * Commit `txn`; an outcome storage did not tell is resolved against the record the commit meant to write
@@ -1497,7 +1511,9 @@ export async function sleepTab(tabId: string, stillAllowed?: () => boolean) {
   const list = tabs.value.tabs;
   if (findTab(list, tabId)?.sleeping) {
     await closePage(tabId);
-    for (const id of sleptAt.keys()) if (!findTab(list, id)) sleptAt.delete(id);
+    // The tab may have been closed while its page was going: remember nothing for it.
+    if (!findTab(tabs.value.tabs, tabId)) return;
+    for (const id of sleptAt.keys()) if (!findTab(tabs.value.tabs, id)) sleptAt.delete(id);
     if (sleptAt.size >= MAX_SLEPT_SCROLLS) {
       const oldest = sleptAt.keys().next().value;
       if (oldest !== undefined) sleptAt.delete(oldest);
@@ -1851,7 +1867,9 @@ export function startPageEffects() {
   // Coming back to a hidden document: catch up on what the paused timers would have done.
   const onDocVisible = () => {
     documentHidden.value = docHidden();
-    if (!documentHidden.value) { checkBounds(); sweepPrompts(); }
+    // A hidden window's timers run slowly, so its page leases may have gone stale: renew them first thing, so no other view
+    // takes (and so re-makes) the page the person is coming back to. Nothing here reloads, navigates or re-creates a page.
+    if (!documentHidden.value) { checkBounds(); sweepPrompts(); if (heldTabs().length) scheduleOwnershipBeat(); }
   };
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onDocVisible);
   let lastOpen = 0, lastPeers = 0, lastMax = settings.value.maxLiveTabs;
@@ -1913,12 +1931,14 @@ export function startPageEffects() {
     return capturePageRect(t.id, rect);
   });
   const onHide = () => hideAllPages();
-  if (typeof window !== "undefined") window.addEventListener("pagehide", onHide);
+  // A frame restored from the back/forward cache was hidden by `pagehide`: show its page again, as it is, never reload it.
+  const onPageShow = (e: Event) => { if ((e as PageTransitionEvent).persisted) scheduleSync(); };
+  if (typeof window !== "undefined") { window.addEventListener("pagehide", onHide); window.addEventListener("pageshow", onPageShow); }
   const timersStop = () => {
     lasso.stop(); unCaptureArea?.(); setLocalOcclusion(null); ownersChannel?.close(); ownersChannel = undefined; offOwnersChanged();
     clearInterval(ownershipTimer); for (const stop of uiTimers) stop();
     stopPromptTimer(); if (loadTimer !== undefined) clearTimeout(loadTimer); loadTimer = undefined; lifecycle.stop();
-    if (typeof window !== "undefined") window.removeEventListener("pagehide", onHide);
+    if (typeof window !== "undefined") { window.removeEventListener("pagehide", onHide); window.removeEventListener("pageshow", onPageShow); }
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onDocVisible);
   };
   return [
@@ -2027,6 +2047,8 @@ export function startPageEffects() {
       untracked(() => { endFinishedTasks(list); endPageMarks(list); endBeforeMarks(list); endPopupOpenerMarks(list); });
       dropThumbs(open);
       for (const id of [...pageEpoch.keys()]) if (!open.has(id)) pageEpoch.delete(id);
+      // What was kept for a page that was never made (a reopened tab closed before it was shown) or that is still waking.
+      for (const table of [scrollRestore, sleptAt, waking]) for (const id of [...table.keys()]) if (!open.has(id)) table.delete(id);
     }),
     // The organization changed its policy (or the person moved to another org's workspace): open tabs are checked again. A page that is
     // now blocked is closed; a tab that was blocked and no longer is gets its page.
