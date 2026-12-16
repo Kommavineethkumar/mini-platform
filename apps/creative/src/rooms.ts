@@ -73,11 +73,14 @@ export function useRoom<T>(name: string | null, validate: Validate): { room: Roo
 }
 
 /** Put text on the clipboard. Says whether it got there: an app's frame may be refused. */
-export async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string, current: () => boolean): Promise<boolean> {
+  if (!current()) return false;
   try {
     await navigator.clipboard.writeText(text);
-    return true;
+    return current();
   } catch {
+    // Never fall back after another Copy or after this room is left.
+    if (!current()) return false;
     // A sandboxed frame without clipboard permission: fall back to copying a selection.
     const ta = document.createElement("textarea");
     ta.value = text;

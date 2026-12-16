@@ -5,7 +5,7 @@
 // The board is always usable. Starting the session adds what a room of people needs while they are together: a host,
 // a countdown, raised hands, reactions, and one card put on screen for everyone. All of that is the SDK's live layer.
 import { memo } from "preact/compat";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { liveSession, mini, type LiveSession } from "@mini/sdk";
 import {
   AutoChunkSentinel, Banner, Button, CollabStatusPill, DoorwayStack, doorwayLab, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, Popover, PresenceStack, Spinner,
@@ -249,7 +249,8 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   const showPeople = people ?? (running || peers.length > 0);
   // The order only matters once a vote could change it; copying needs a card; the people list needs the live layer.
   const sortable = board.votes > 0 || order === "votes";
-  const copyable = board.cards > 0;
+  const canCopy = () => room !== null && (room.status === "live" || room.status === "offline") && room.capabilities.canRead;
+  const copyable = board.cards > 0 && canCopy();
   const hasMenu = sortable || copyable || live !== null;
 
   const failed = useCallback((what: string) => (e: unknown) => setNotice({ text: `${what}: ${explain(e)}`, tone: "error" }), []);
@@ -257,8 +258,16 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
     void p?.then((r) => { if (!r.ok) setNotice({ text: liveRefusalText(r.reason), tone: "error" }); });
   }, []);
 
-  const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live });
-  ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live };
+  const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live, session: opening.session });
+  ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live, session: opening.session };
+  const copyRequest = useRef(0);
+  useLayoutEffect(() => {
+    // A room can lose and regain access without being replaced. An old copy must stay retired.
+    const off = room?.subscribe("status", ({ status }) => {
+      if (status === "access-removed" || status === "closed") copyRequest.current++;
+    });
+    return () => { off?.(); copyRequest.current++; };
+  }, [room]);
 
   const patchCard = useCallback((c: CardView, change: Partial<Pick<Card, "lane" | "text">>, failure: string) => {
     const r = ctxRef.current.room;
@@ -302,7 +311,13 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   }, [failed]);
 
   const copy = async () => {
-    const ok = await copyText(summaryOf(opening.title, kind, boardOf(rs.entries, kind, me.id)));
+    if (!room || !canCopy()) return;
+    const scope = room.scope.key, who = me.id, session = opening.session, attempt = ++copyRequest.current;
+    const current = () => copyRequest.current === attempt && ctxRef.current.room === room &&
+      ctxRef.current.session === session && ctxRef.current.me.id === who &&
+      canCopy() && mini.collab.scope().key === scope;
+    const ok = await copyText(summaryOf(opening.title, kind, boardOf(rs.entries, kind, me.id)), current);
+    if (!current()) return;
     setNotice(ok ? { text: "Summary copied. Paste it into a note or a message.", tone: "ok" } : { text: "The summary could not be copied: Mini was not allowed to use the clipboard.", tone: "error" });
   };
 
