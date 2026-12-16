@@ -937,6 +937,38 @@ describe("buoys, the river across and the next two islands", () => {
     },
   );
 
+  it.each(["saved", "rejected"])("remembers Down after Across finishes late (%s)", async (first) => {
+    restoreWidth = frameWidth(1000);
+    let release: (() => void) | undefined;
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    let saved = "vertical";
+    const writes: string[] = [];
+    mock.cap.mockImplementation(async (_cap, action, input) => {
+      const slot = input as { key?: string; value?: string };
+      if (slot.key !== LAYOUT_KEY) return {};
+      if (action === "get") return { value: saved };
+      if (action === "set" && slot.value) {
+        writes.push(slot.value);
+        if (writes.length === 1) {
+          await slow;
+          if (first === "rejected") throw new Error("Storage unavailable");
+        }
+        saved = slot.value;
+      }
+      return {};
+    });
+    await openRiver();
+    await act(() => need(button("Across"), "Across").click());
+    await act(() => need(button("Down"), "Down").click());
+    expect(root.querySelector(".river-view.across")).toBeNull();
+    await act(async () => { need(release, "layout write")(); await slow; });
+    await vi.waitFor(() => expect(writes).toEqual(["horizontal", "vertical"]));
+    expect(saved).toBe("vertical");
+    await act(() => render(null, root));
+    await openRiver();
+    expect(root.querySelector('.river-direction [aria-selected="true"]')?.textContent).toBe("Down");
+  });
+
   it("opens across when this device remembers it", async () => {
     mock.cap.mockImplementation(async (...args: unknown[]) => ((args[2] as { key?: string })?.key === LAYOUT_KEY ? { value: "horizontal" } : {}));
     await openRiver();

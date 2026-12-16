@@ -189,10 +189,15 @@ export function discardDraft(): void {
   recdoError.value = null;
 }
 
-/** Start over from the draft: drop it and record again. */
+/** Only a successful start replaces the draft. Hiding the top bar can itself have opened this review. */
 export function recordAgain(): void {
-  discardDraft();
-  startRecording();
+  if (startRecording()) {
+    recdoShown.value = false;
+  } else if (recdoDraft.peek()) {
+    recdoError.value = !topBarShown()
+      ? "Show the classic top bar to record again. Your draft is still here."
+      : "Recording is unavailable right now. Your draft is still here.";
+  }
 }
 
 export function toggleDraftParam(id: string): void {

@@ -12,7 +12,7 @@ export function summaryWidget(snap: MetricsSnapshot, hist: MetricsHistory): Widg
     kind: "chart", chart: "area", title: "System use", updatedAt: snap.t,
     // What the top bar shows when this widget is placed there (AK8): one short string, never a guess at anything private.
     glance: { text: `CPU ${pct(snap.totals.cpu)}`, icon: "cpu" },
-    subtitle: `Mini: ${pct(snap.totals.cpu)} CPU · ${bytes(snap.totals.rssBytes)} memory · ${snap.disk.scannedAt ? bytes(snap.disk.totalBytes) : "disk measuring"}`,
+    subtitle: `Mini: ${pct(snap.totals.cpu)} CPU · ${bytes(snap.totals.rssBytes)} memory · ${snap.disk.scannedAt ? `${bytes(snap.disk.totalBytes)} on disk` : "disk measuring"}`,
     series: [{ name: "Processor use (% of one core)", points: points.length >= 2 ? points : [[clock(snap.t), snap.totals.cpu], [clock(snap.t + 1), snap.totals.cpu]] }],
     footer: { text: "Open diagnostics", open: OPEN },
   };

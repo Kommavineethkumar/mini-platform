@@ -192,3 +192,17 @@ describe("widget text follows the text size setting", () => {
     expect(fixed).toEqual([]);
   });
 });
+
+describe("an empty list", () => {
+  it("keeps its action at every size, so the widget offers its next step", () => {
+    const run = vi.fn();
+    const d: WgData = { kind: "list", items: [], empty: { text: "Nothing due today.", action: { id: "t.add.v1", label: "Add a task" } } };
+    for (const size of ["s", "m", "l"] as const) {
+      render(<WidgetBody data={d} size={size} act={{ run }} />, root);
+      expect(root.textContent).toContain("Nothing due today.");
+      const b = root.querySelector<HTMLButtonElement>(".wv-act");
+      expect(b?.textContent).toBe("Add a task");
+      render(null, root);
+    }
+  });
+});

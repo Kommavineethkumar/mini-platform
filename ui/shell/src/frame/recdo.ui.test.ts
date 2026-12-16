@@ -397,6 +397,34 @@ describe("with the lab on", () => {
     expect(said.at(-1)).toBe("Recording cancelled. Nothing was kept.");
   });
 
+  it("keeps the review when Record again cannot start, then restarts once the top bar returns", async () => {
+    expect(startRecording()).toBe(true);
+    await noteRecdoAction(NOTE_ACTION, { title: "Daily" }, "ok");
+    act(() => { stageRequested.value = "full-skin"; });
+    try {
+      const draft = recdoDraft.value;
+      expect(draft?.steps).toHaveLength(1);
+      recdoTitle.value = "Morning notes";
+      act(() => { render(h(RecdoMount, {}), root); });
+      const again = byText("Record again");
+      if (!again) throw new Error("Missing Record again button");
+      act(() => { again.click(); });
+      expect(recdoRecording.value).toBeNull();
+      expect(recdoDraft.value).toBe(draft);
+      expect(recdoShown.value).toBe(true);
+      expect(recdoTitle.value).toBe("Morning notes");
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain("top bar");
+    } finally {
+      act(() => { stageRequested.value = "full-shell"; });
+    }
+    act(() => { byText("Record again")?.click(); });
+    expect(recdoRecording.value?.events).toEqual([]);
+    expect(recdoDraft.value).toBeNull();
+    expect(recdoShown.value).toBe(false);
+    expect(recdoError.value).toBeNull();
+    expect(invoked).toEqual([]);
+  });
+
   it("is offered only while the top bar that carries the pill shows, and stops when the bar goes", async () => {
     runCommand(RECDO_START);
     await noteRecdoAction(NOTE_ACTION, { title: "Daily" }, "ok");

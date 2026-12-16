@@ -404,10 +404,14 @@ export function App() {
       .catch(() => { /* nothing remembered, or no storage: the river runs down */ });
     return () => { alive = false; };
   }, []);
+  const layoutWrite = useRef<Promise<unknown>>(Promise.resolve());
   const chooseRiverLayout = (l: RiverLayout) => {
     riverLayoutChosen.current = true;
     setRiverLayout(l);
-    mini.cap("storage.kv", "set", { key: LAYOUT_KEY, value: l }).catch(() => { /* kept for this session only */ });
+    // Apply clicks immediately, but save in order so a slow Across cannot overwrite a later Down.
+    layoutWrite.current = layoutWrite.current
+      .then(() => mini.cap("storage.kv", "set", { key: LAYOUT_KEY, value: l }))
+      .catch(() => { /* kept for this session only */ });
   };
 
   // Ask the apps that are shown, each on its own: one that is missing or fails is "unavailable" and nothing else changes.

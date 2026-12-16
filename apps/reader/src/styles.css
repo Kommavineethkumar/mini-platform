@@ -379,6 +379,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   outline: none;
 }
 .path-field .inp::placeholder { color: var(--faint); }
+/* The field's ring is the form's; the kit's hover ring on the bare input inside would draw a second box within it. */
+.path-field .inp:hover:not(:disabled):not(:focus):not([aria-invalid="true"]) { box-shadow: none; }
 .err-line { margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); }
 
 .empty-state section { width: 100%; text-align: left; margin-top: var(--sp-3); }
