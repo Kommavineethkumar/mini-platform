@@ -25,7 +25,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .title-line h1 { min-width: 0; }
 /* Its negative side margins make the h1 narrower than the button by two --sp-05, so its cap adds them back: a title that
    fits is never cut short. */
-.creative-app .title-button { max-width: calc(100% + 2 * var(--sp-05)); padding: 0 var(--sp-05); margin: 0 calc(-1 * var(--sp-05)); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease); }
+.creative-app .title-button { max-width: calc(100% + 2 * var(--sp-05)); padding: 0 var(--sp-05); margin: 0 calc(-1 * var(--sp-05)); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: start; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease); }
 .creative-app .title-button:hover { background: var(--sel); }
 /* The h1 clips what overflows it, so the title's ring sits inside its edge. */
 .creative-app .title-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -97,8 +97,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .sessions { margin: var(--sp-1) var(--sp-3) var(--sp-3); }
 .creative-app .sessions h2 { margin: var(--sp-2) 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .creative-app .sessions ul { display: flex; flex-direction: column; gap: var(--sp-15); }
-.creative-app .session-row { display: flex; align-items: center; gap: var(--sp-15); padding-right: var(--sp-15); border: 1px solid var(--hair); border-left: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
-.creative-app .session-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--c-row-r, var(--r-sm)); }
+.creative-app .session-row { display: flex; align-items: center; gap: var(--sp-15); padding-inline-end: var(--sp-15); border: 1px solid var(--hair); border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
+.creative-app .session-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; border-radius: var(--c-row-r, var(--r-sm)); }
 .creative-app .session-open:hover { background: var(--row, var(--sel)); }
 .creative-app .session-open:focus-visible, .creative-app .vote:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .creative-app .session-title { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
@@ -111,9 +111,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    Secondary cards: the form's "Open session" stays the one primary button. */
 /* The kit's empty state centres its action at its own width; the guide's row stretches so the cards take two columns. */
 .creative-app.home > .mini-empty > .ea { align-self: stretch; }
-.creative-app .kinds-guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--sp-15); width: min(560px, 100%); margin-top: var(--sp-2); text-align: left; }
+.creative-app .kinds-guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--sp-15); width: min(560px, 100%); margin-top: var(--sp-2); text-align: start; }
 .creative-app .kind-guide { display: flex; animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
-.creative-app .kind-start { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-height: 112px; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-left: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.creative-app .kind-start { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-height: 112px; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); font: inherit; text-align: start; cursor: pointer; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .creative-app .kind-start:hover:not(:disabled) { border-color: var(--k); box-shadow: var(--hover-shadow); }
 .creative-app .kind-start:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .creative-app .kind-start:disabled { opacity: .6; cursor: default; }
@@ -134,7 +134,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .live-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--danger); font-weight: var(--fw-semibold); }
 .creative-app .live-dot { position: relative; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--danger); }
 .creative-app .live-dot::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-round); background: var(--danger); opacity: 0; }
-.creative-app .join { flex: none; margin-left: auto; padding: 1px var(--sp-25); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--accent); color: var(--on-accent); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.creative-app .join { flex: none; margin-inline-start: auto; padding: 1px var(--sp-25); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--accent); color: var(--on-accent); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 
 /* ---------------------------------------------------------------- a session */
 .creative-app .start { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-md)); }
@@ -163,7 +163,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* The card the host put on screen: the one thing everyone is asked to look at. Its words are the largest on the page,
    it carries the session's colour down its side, and a plain label says what it is. */
-.creative-app .stage { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-3); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-3) var(--sp-35); border: 1px solid var(--k); border-left-width: 4px; border-radius: var(--c-card-r, var(--r-md)); background: var(--k-wash); box-shadow: var(--hover-shadow); }
+.creative-app .stage { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-3); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-3) var(--sp-35); border: 1px solid var(--k); border-inline-start-width: 4px; border-radius: var(--c-card-r, var(--r-md)); background: var(--k-wash); box-shadow: var(--hover-shadow); }
 .creative-app .stage-label { flex: 1 1 100%; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .creative-app .stage-text { flex: 1 1 100%; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); max-width: 60ch; white-space: pre-wrap; overflow-wrap: anywhere; }
 .creative-app .stage-text.pending { font-size: var(--fs-lead); font-weight: var(--fw-regular); }
@@ -226,7 +226,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .lane-well:hover, .creative-app .lane:focus-within .lane-well { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); }
 /* A new board's suggested first cards: quiet chips in the lane they go into, one press adds a real card. */
 .creative-app .lane > .lane-starters { flex: 1; min-height: 72px; overflow: visible; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--sp-1); padding: var(--sp-2); border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-sm)); }
-.creative-app .starter { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--ground); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; animation: creative-in var(--dur-enter) var(--ease, ease-out) both; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.creative-app .starter { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--ground); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; animation: creative-in var(--dur-enter) var(--ease, ease-out) both; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .creative-app .starter svg { flex: none; color: var(--k-ink); }
 .creative-app .starter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .starter:hover { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); }
@@ -253,7 +253,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card-field { min-width: 0; }
 .creative-app .card-field-box { position: relative; }
 .creative-app .card-input { display: block; height: auto; min-height: var(--field-h); padding: var(--sp-15) var(--sp-25); line-height: var(--lh, 1.4); font: inherit; font-size: var(--field-fs); resize: none; overflow-y: hidden; white-space: pre-wrap; overflow-wrap: anywhere; transition: height var(--dur-fast) var(--ease); }
-.creative-app .card-field-trailing { position: absolute; right: var(--sp-15); top: 0; height: var(--field-h); display: flex; align-items: center; }
+.creative-app .card-field-trailing { position: absolute; inset-inline-end: var(--sp-15); top: 0; height: var(--field-h); display: flex; align-items: center; }
 .creative-app .card-field-foot { display: flex; align-items: center; gap: var(--sp-15); min-height: 1.5em; margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-sm); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .chars-left { flex: none; font-variant-numeric: tabular-nums; }
 .creative-app .lane-add > :first-child { flex: 1; min-width: 0; }
@@ -328,10 +328,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (forced-colors: active) { .creative-app .card.dragging.lifting { outline: 2px solid Highlight; outline-offset: -2px; } .creative-app .drop-line { forced-color-adjust: none; background: Highlight; outline: 1px solid Highlight; } }
 .creative-app .lane.can-drop { background: var(--a-drop-rest); }
 .creative-app .lane.drop-over { background: var(--a-drop); outline: 2px dashed var(--a-drop-edge); outline-offset: -2px; }
-.creative-app .drop-here { margin-left: auto; color: var(--ink); font-weight: var(--fw-semibold); animation: creative-fade var(--dur-layout) var(--ease, ease-out) both; }
+.creative-app .drop-here { margin-inline-start: auto; color: var(--ink); font-weight: var(--fw-semibold); animation: creative-fade var(--dur-layout) var(--ease, ease-out) both; }
 @media (forced-colors: active) { .creative-app .lane.drop-over { outline-color: Highlight; } }
 
-.creative-app .vote { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 40px; justify-content: center; padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer; }
+.creative-app .vote { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 40px; justify-content: center; padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer; }
 .creative-app .vote:hover:not(:disabled) { color: var(--ink); border-color: var(--muted); }
 .creative-app .vote[aria-pressed="true"] { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); font-weight: var(--fw-semibold); }
 .creative-app .vote:disabled { cursor: default; }
@@ -344,7 +344,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The recap: folded under the board, one quiet row until it is opened. It never takes the board's place: open, it
    keeps to a share of the height and scrolls on its own. */
 .creative-app .recap { flex: none; margin: 0 var(--sp-3) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
-.creative-app .recap-toggle { display: flex; align-items: center; gap: var(--sp-15); width: 100%; padding: var(--sp-15) var(--sp-25); border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.creative-app .recap-toggle { display: flex; align-items: center; gap: var(--sp-15); width: 100%; padding: var(--sp-15) var(--sp-25); border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
 .creative-app .recap-toggle:hover { background: var(--sel); }
 .creative-app .recap-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .creative-app .recap-toggle svg { flex: none; color: var(--muted); transition: transform var(--dur-fast) var(--ease); }
@@ -359,7 +359,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .recap-lanes { max-width: 32ch; }
 .creative-app .recap-top { gap: var(--sp-15); }
 .creative-app .recap-lanes li { display: flex; justify-content: space-between; gap: var(--sp-2); }
-.creative-app .recap-top li { display: flex; flex-direction: column; gap: 1px; padding-left: var(--sp-2); border-left: 2px solid var(--k); }
+.creative-app .recap-top li { display: flex; flex-direction: column; gap: 1px; padding-inline-start: var(--sp-2); border-inline-start: 2px solid var(--k); }
 .creative-app .recap-text { overflow-wrap: anywhere; }
 .creative-app .recap-top .muted, .creative-app .recap-lanes .muted, .creative-app .recap-foot .muted, .creative-app .recap-cols p { font-size: var(--fs-sm); }
 .creative-app .recap-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
@@ -519,6 +519,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .vote[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   .creative-app .vote[aria-pressed="true"]:focus-visible { outline-offset: 2px; }
   .creative-app .kind-thumb { display: none; }
+  /* The card on screen loses its inset ring with the shadows: it keeps a second edge so it still stands out. */
+  .creative-app .card.on { outline: 1px solid CanvasText; outline-offset: -3px; }
   /* The Reconnecting pill floats over the board on a shadow the system drops: it keeps an edge. */
   .creative-app .creative-reconnect { outline: 1px solid CanvasText; outline-offset: -1px; }
 }
