@@ -41,8 +41,8 @@ describe("Accounts › More", () => {
     expect(more.querySelector("summary")?.textContent).toBe("More");
     expect(more.querySelector('[data-setting="account-password"]')?.textContent).toContain("Change password");
     expect(more.querySelector('[data-setting="account-sessions"]')?.textContent).toContain("Sign out everywhere else");
-    expect(ROW_IDS.accounts!["change password"]).toBe("account-password");
-    expect(ROW_IDS.accounts!["sign out everywhere else"]).toBe("account-sessions");
+    expect(ROW_IDS.accounts?.["change password"]).toBe("account-password");
+    expect(ROW_IDS.accounts?.["sign out everywhere else"]).toBe("account-sessions");
   });
 
   it("is not offered for the account Mini manages itself, or one that is signed out or waiting", () => {
