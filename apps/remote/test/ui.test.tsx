@@ -311,7 +311,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     await click(byLabel("Agent actions").querySelector<HTMLButtonElement>(".live button:nth-of-type(2)")!);
     expect(acts("invoke_action")).toEqual([{ op: "invoke_action", action: "agent.run.pause.v1", input: { task: "run1" }, context: { workspace: "local:one" } }]);
     await type(byLabel<HTMLInputElement>("Ask the Agent"), "Summarize my day");
-    await submit(byLabel<HTMLFormElement>("Quick Ask Agent"));
+    await submit(byLabel<HTMLFormElement>("Ask the agent"));
     expect(acts("focus_app").at(-1)).toMatchObject({ op: "focus_app", appId: "dev.mini.agent", params: { prompt: "Summarize my day", send: true } });
   });
 
@@ -366,13 +366,13 @@ describe("desktop Touch Bar and Control Deck", () => {
 
   it("offers Direct Link first on the same LAN and honors pairing options", async () => {
     const modal = await openPairing();
-    expect(modal.querySelector("h3")?.textContent).toContain("Direct Link");
+    expect(modal.querySelector("h3")?.textContent).toContain("On the same network");
     expect(modal.textContent).not.toContain("Built-in Relay");
     await select("Access scope", "selected_apps");
     await select("Session duration", "30");
     const notes = [...modal.querySelectorAll("fieldset label")].find(label => label.textContent === "Notes")!;
     await click(notes.querySelector("input")!);
-    await click(btn("Start Direct Link Pairing"));
+    await click(btn("Pair on this network"));
     expect(starts()).toEqual([{ mode: "direct", ttlMinutes: 10, scope: "selected_apps", selectedApps: ["dev.mini.notes"], deviceTtlMinutes: 30 }]);
     expect(byLabel<HTMLInputElement>("Pairing link").value).toBe("http://192.168.1.8:7420/remote/rs_8f2b#pair=K7QX29MF");
     expect(byLabel("Pairing QR code")).toBeTruthy();
@@ -380,26 +380,26 @@ describe("desktop Touch Bar and Control Deck", () => {
 
   it("starts phone pairing only once on fast repeat clicks", async () => {
     await openPairing();
-    const start = btn("Start Direct Link Pairing");
+    const start = btn("Pair on this network");
     await act(async () => { start.click(); start.click(); });
-    await vi.waitFor(() => expect(btn("Stop Sharing")).toBeTruthy());
+    await vi.waitFor(() => expect(btn("Stop sharing")).toBeTruthy());
     expect(starts()).toHaveLength(1);
-    await click(btn("Stop Sharing"));
-    await vi.waitFor(() => expect(btn("Start Direct Link Pairing")).toBeTruthy());
-    await click(btn("Start Direct Link Pairing"));
+    await click(btn("Stop sharing"));
+    await vi.waitFor(() => expect(btn("Pair on this network")).toBeTruthy());
+    await click(btn("Pair on this network"));
     expect(starts()).toHaveLength(2);
   });
 
   it("retires the old pairing window controls before the close repaint", async () => {
     const dialog = await openPairing();
-    const old = btn("Start Direct Link Pairing");
+    const old = btn("Pair on this network");
     const close = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
     expect(close).not.toBeNull();
     await act(async () => { close?.click(); old.click(); });
     expect(starts()).toHaveLength(0);
     await click(byLabel("Pair a phone"));
-    await vi.waitFor(() => expect(btn("Start Direct Link Pairing")).toBeTruthy());
-    await click(btn("Start Direct Link Pairing"));
+    await vi.waitFor(() => expect(btn("Pair on this network")).toBeTruthy());
+    await click(btn("Pair on this network"));
     expect(starts()).toHaveLength(1);
   });
 
@@ -415,7 +415,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(modal.textContent).not.toContain("Built-in Relay");
     expect([...byLabel<HTMLSelectElement>("Relay portal").options].map(o => o.value)).toEqual(["http://portal.lan:7420", "https://relay.mini.dev"]);
     await select("Relay portal", "https://relay.mini.dev");
-    await click(btn("Start Relay Pairing"));
+    await click(btn("Pair through this portal"));
     expect(starts()).toEqual([{ mode: "relay", relayUrl: "https://relay.mini.dev", ttlMinutes: 10, scope: "full", deviceTtlMinutes: 240, selectedApps: [] }]);
     const qr = byLabel<SVGSVGElement>("Pairing QR code");
     expect(qr.tagName.toLowerCase()).toBe("svg");
@@ -424,7 +424,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(modal.textContent).toContain("K7QX29MF");
     expect(modal.textContent).toContain("Works from anywhere");
     expect(modal.textContent).toContain("Mobile Safari");
-    expect(btn("Rotate Code")).toBeTruthy();
+    expect(btn("Get a new code")).toBeTruthy();
     expect(m.mini.status.set).toHaveBeenCalledWith(expect.objectContaining({ icon: "qr", text: "1" }));
     await click(byLabel("Revoke Mobile Safari"));
     expect(m.state.calls.some((c) => c.method === "DELETE" && c.path === "/api/v1/remote/pairing/devices/d1")).toBe(true);
@@ -449,7 +449,7 @@ describe("desktop Touch Bar and Control Deck", () => {
   it.each(["https://mini.example:7420", "https://relay.example"])("pairs through custom portal %s", async relayUrl => {
     await openPairing();
     await type(byLabel<HTMLInputElement>("Custom relay URL"), relayUrl);
-    await click(btn("Use Relay"));
+    await click(btn("Pair through this address"));
     expect(starts()).toEqual([expect.objectContaining({ mode: "relay", relayUrl })]);
     expect(byLabel<HTMLInputElement>("Pairing link").value).toBe(`${relayUrl}/remote/rs_8f2b#pair=K7QX29MF`);
   });
@@ -464,13 +464,13 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(btn("Copy").disabled).toBe(false);
   });
 
-  it("keeps Stop Sharing available when the host returns a local-only link", async () => {
+  it("keeps Stop sharing available when the host returns a local-only link", async () => {
     Object.assign(m.state.pairing, { active: true, mode: "direct", directPairingUrl: "http://localhost:7420/remote/rs#pair=CODE" });
     const modal = await openPairing();
     expect(modal.querySelector('[role="alert"]')?.textContent).toContain("No phone pairing link");
     expect(modal.querySelector('[aria-label="Pairing QR code"], [aria-label="Pairing link"]')).toBeNull();
-    await click(btn("Stop Sharing"));
-    expect(btn("Start Direct Link Pairing")).toBeTruthy();
+    await click(btn("Stop sharing"));
+    expect(btn("Pair on this network")).toBeTruthy();
   });
 
   it("works as a compact strip in the dock and opens the deck in a window", async () => {
@@ -1028,10 +1028,10 @@ describe("declutter: moved controls stay reachable", () => {
 
   it("puts Ask the agent in the focused app's More", async () => {
     await mountDesktop();
-    expect(host.querySelector('form[aria-label="Quick Ask Agent"]')).toBeNull();
+    expect(host.querySelector('form[aria-label="Ask the agent"]')).toBeNull();
     await click(byLabel("More for Notes"));
     await click(btn("Ask the agent"));
-    expect(byLabel("Quick Ask Agent")).toBeTruthy();
+    expect(byLabel("Ask the agent")).toBeTruthy();
   });
 
   it("folds App options until a value differs, and the stepper still saves", async () => {

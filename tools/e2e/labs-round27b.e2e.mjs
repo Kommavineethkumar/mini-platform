@@ -183,7 +183,7 @@ try {
     assert.equal(await labSwitch("runcard").getAttribute("aria-checked"), "false", "the lab is off by default");
     remote = await openApp(REMOTE, "Remote");
     await remote.getByRole("button", { name: "Pair a phone" }).first().click();
-    await remote.getByRole("button", { name: "Start Direct Link Pairing" }).click();
+    await remote.getByRole("button", { name: "Pair on this network" }).click();
     await remote.getByText(/Expires in/).waitFor({ timeout: 15000 });
     const info = await remote.evaluate(() => ({ link: document.querySelector('input[aria-label="Pairing link"]').value, code: document.querySelector(".pair-code .code").textContent.trim() }));
     phone = await browser.newPage({ viewport: { width: 360, height: 740 } });

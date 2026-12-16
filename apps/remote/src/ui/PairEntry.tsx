@@ -48,7 +48,7 @@ export function PairEntry({ source, error }: { source: LinkSource; error?: strin
           error={message && !typing ? true : undefined} autoFocus />
         {message && <p class="field-err pair-err" role="alert"><Icon name="warn" size={14} />{message}</p>}
         <button type="submit" class="big-btn" disabled={busy || !ready}>{busy ? "Connecting…" : "Connect"}</button>
-        <p class="muted">Keep Mini open and your computer awake. A code works for a few minutes. If it has run out, choose Rotate Code on your computer.</p>
+        <p class="muted">Keep Mini open and your computer awake. A code works for a few minutes. If it has run out, choose Get a new code on your computer.</p>
       </form>
     </main>
   );

@@ -278,7 +278,7 @@ try {
     await openApp("Remote");
     const remote = await frameWith('button[aria-label="Pair a phone"]');
     await remote.getByRole("button", { name: "Pair a phone" }).click();
-    await remote.getByRole("button", { name: "Start Direct Link Pairing" }).click();
+    await remote.getByRole("button", { name: "Pair on this network" }).click();
     await remote.getByText(/Expires in/).waitFor({ timeout: 15000 });
     const info = await remote.evaluate(() => ({ link: document.querySelector('input[aria-label="Pairing link"]').value, code: document.querySelector(".pair-code .code").textContent.trim() }));
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });

@@ -73,7 +73,7 @@ try {
     await frame.getByRole("button", { name: "Pair a phone" }).click();
     await frame.getByText("Control Mini from your phone, here or away.").waitFor({ timeout: 10000 });
     await frame.getByLabel("Access scope").waitFor();
-    assert.match(await body(), /Start Direct Link Pairing/);
+    assert.match(await body(), /Pair on this network/);
     assert.match(await body(), /No ph/);
     await snap(page, "remote-pair");
     await frame.getByLabel("Access scope").press("Escape");
@@ -82,7 +82,7 @@ try {
 
   await check("a direct pairing link: the dialog names the way it is connected, and a phone pairs with it, is told when a code is wrong, and is told when it is disconnected", async () => {
     await frame.getByRole("button", { name: "Pair a phone" }).click();
-    await frame.getByRole("button", { name: "Start Direct Link Pairing" }).click();
+    await frame.getByRole("button", { name: "Pair on this network" }).click();
     await frame.getByText(/Expires in/).waitFor({ timeout: 15000 });
     const info = await frame.evaluate(() => ({ link: document.querySelector('input[aria-label="Pairing link"]').value, code: document.querySelector(".pair-code .code").textContent.trim() }));
     assert.match(await body(), /Direct link/);
@@ -121,8 +121,8 @@ try {
       await phone.locator('input[aria-label^="Character 1 "]').waitFor();
       await snap(phone, "remote-phone-revoked");
     } finally { await phone.close(); }
-    await frame.getByRole("button", { name: "Stop Sharing" }).click();
-    await frame.getByRole("button", { name: "Start Direct Link Pairing" }).waitFor({ timeout: 15000 });
+    await frame.getByRole("button", { name: "Stop sharing" }).click();
+    await frame.getByRole("button", { name: "Pair on this network" }).waitFor({ timeout: 15000 });
     await frame.getByLabel("Access scope").press("Escape");
   });
 
