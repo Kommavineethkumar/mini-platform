@@ -32,6 +32,7 @@ impl Capability for VaultCap {
             "use",
             "totpCode",
             "create",
+            "saveLogin",
             "delete",
             "generatePassword",
             "checkPassword",
@@ -40,7 +41,7 @@ impl Capability for VaultCap {
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
             "list" | "generatePassword" | "checkPassword" => SideEffect::None,
-            "create" => SideEffect::Local,
+            "create" | "saveLogin" => SideEffect::Local,
             "delete" => SideEffect::Destructive,
             "fill" | "use" | "totpCode" => SideEffect::External,
             _ => SideEffect::External,
@@ -119,6 +120,14 @@ impl Capability for VaultCap {
                         vault.create(item)
                     }).await?;
                     json(serde_json::to_value(meta).map_err(|_| MiniError::internal("could not serialize vault item metadata"))?)
+                }
+                "saveLogin" => {
+                    if matches!(call.actor, Actor::Agent { .. } | Actor::External { .. }) {
+                        return Err(MiniError::forbidden("agents may not save logins to the vault"));
+                    }
+                    let (site, username, password) = save_login_args(&call.args)?;
+                    let dir = call.env.profile_dir();
+                    blocking(move || save_login(&open_unlocked_vault(&dir)?, site, username, password)).await.map(json)?
                 }
                 "delete" => {
                     if matches!(call.actor, Actor::Agent { .. } | Actor::External { .. }) {
@@ -210,6 +219,52 @@ impl Capability for VaultCap {
             }
         })
     }
+}
+
+/// `saveLogin {site, username?, password}`: the site as its host, the sign-in name, the password.
+fn save_login_args(args: &Value) -> MiniResult<(String, String, String)> {
+    let text = |name: &str| match args.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.as_str())),
+        Some(_) => Err(MiniError::invalid(format!("{name} must be text"))),
+    };
+    let site = crate::vault::host_of(text("site")?.unwrap_or(""));
+    if site.is_empty() || site.len() > 253 || site.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(MiniError::invalid("site must be the address of a website"));
+    }
+    let username = text("username")?.unwrap_or("").trim().to_string();
+    let password = text("password")?.unwrap_or("").to_string();
+    if password.is_empty() {
+        return Err(MiniError::invalid("password is required"));
+    }
+    Ok((site, username, password))
+}
+
+/// Keep one login per site and sign-in name: create it when there is none, change only the password when it differs
+/// (the 2FA secret, the notes and the name stay), and say `unchanged` when the vault already holds this password. The
+/// answer is `{status, item}` with the item's metadata; the password is compared here and never handed back.
+fn save_login(vault: &Vault, site: String, username: String, password: String) -> MiniResult<Value> {
+    use crate::vault::{host_of, NewVaultItem, VaultData, VaultItemPatch};
+    let mut same: Vec<_> = vault
+        .list(None)
+        .into_iter()
+        .filter(|m| m.kind == "login" && m.site.as_deref().map(host_of).as_deref() == Some(site.as_str()) && m.username.as_deref().unwrap_or("") == username)
+        .collect();
+    // With several logins for one sign-in name, the one changed last is the one in use.
+    same.sort_by_key(|m| std::cmp::Reverse(m.updated_at));
+    let meta_json = |meta| serde_json::to_value(meta).map_err(|_| MiniError::internal("could not serialize vault item metadata"));
+    for m in &same {
+        if matches!(&vault.reveal(&m.id)?.data, VaultData::Login { password: saved, .. } if *saved == password) {
+            return Ok(json!({ "status": "unchanged", "item": meta_json(m.clone())? }));
+        }
+    }
+    if let Some(m) = same.first() {
+        let mut patch = VaultItemPatch::default();
+        patch.fields.insert("password".into(), Value::String(password));
+        return Ok(json!({ "status": "updated", "item": meta_json(vault.update(&m.id, patch)?)? }));
+    }
+    let item = NewVaultItem { name: String::new(), data: VaultData::Login { site, username, password, totp_secret: None, notes: None } };
+    Ok(json!({ "status": "created", "item": meta_json(vault.create(item)?)? }))
 }
 
 fn option_bool(args: &Value, name: &str, default: bool) -> MiniResult<bool> {
