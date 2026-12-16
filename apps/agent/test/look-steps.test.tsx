@@ -130,7 +130,7 @@ describe("the block's head line", () => {
     expect(root.querySelector(".explore-head .t")?.textContent).toMatch(/^Explored 2 searches/);
     render(null, root);
     const mixed = [step({ id: "f", action: "notes.read.v1" }), step({ id: "q", action: "notes.search.v1" }), step({ id: "p", action: "browser.read.v1" }), step({ id: "e", action: "notes.create.v1" })];
-    expect(headFamilies(mixed)).toBe("1 file · 1 search · 1 page · 1 edit");
+    expect(headFamilies(mixed)).toBe("1 file · 1 search · Looked at 1 page · 1 edit");
   });
 
   it("keeps the same words in a narrow block: no rule hides the kinds or a fan-out child's task", () => {

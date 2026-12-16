@@ -2,13 +2,15 @@
 // run's text, reasoning, notes and steps are shown in. Pure: the thread (parts.tsx) and the run view both render from it.
 import type { Run, Step } from "../../core/types";
 
-export type StepFamily = "edit" | "command" | "read" | "mcp" | "subagent" | "question" | "plan" | "review" | "escalate" | "other";
+export type StepFamily = "edit" | "command" | "read" | "page" | "mcp" | "subagent" | "question" | "plan" | "review" | "escalate" | "other";
 
 const shortAction = (id = "") => id.replace(/\.v\d+$/, "");
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 const EDIT_ACTION = /^(editor\.write|notes\.(create|update)|files\.write)|\.(write|create|update|edit|delete|remove|rename|move|append|patch|replace)\b/;
 const READ_ACTION = /\.(read|get|list|search|find|open|snapshot|query|fetch|recall)/;
+/** Acting on a page (a click, typing, a key, a form), as against looking at it: these are not "pages" in a count of pages. */
+const PAGE_ACTION = /^browser\.(click|type|press|fill|fill_form|select)\b/;
 const SEARCH_ACTION = /\.(search|find|query|list|grep|glob|recall)/;
 
 /** What kind of work a step is, for the group's summary and the step's own view. */
@@ -24,15 +26,16 @@ export function stepFamily(step: Step): StepFamily {
   if (a.startsWith("terminal.") || typeof rec(step.input).command === "string") return "command";
   if (a.startsWith("mcp.")) return "mcp";
   if (step.diff || EDIT_ACTION.test(a)) return "edit";
+  if (PAGE_ACTION.test(a)) return "page";
   if (READ_ACTION.test(a) || a.startsWith("browser.")) return "read";
   return "other";
 }
 
 const FAMILY_NOUN: Record<StepFamily, [string, string]> = {
-  read: ["read", "reads"], edit: ["edit", "edits"], command: ["command", "commands"], mcp: ["MCP call", "MCP calls"], subagent: ["sub-task", "sub-tasks"],
+  read: ["read", "reads"], page: ["action on a page", "actions on pages"], edit: ["edit", "edits"], command: ["command", "commands"], mcp: ["MCP call", "MCP calls"], subagent: ["sub-task", "sub-tasks"],
   question: ["question", "questions"], plan: ["plan", "plans"], review: ["review", "reviews"], escalate: ["escalation", "escalations"], other: ["other", "other"],
 };
-const FAMILY_ORDER: StepFamily[] = ["read", "edit", "command", "mcp", "subagent", "question", "plan", "review", "escalate", "other"];
+const FAMILY_ORDER: StepFamily[] = ["read", "page", "edit", "command", "mcp", "subagent", "question", "plan", "review", "escalate", "other"];
 
 /** "3 reads, 2 edits, 1 command": steps counted by family. */
 export function familySummary(steps: readonly Step[]): string {

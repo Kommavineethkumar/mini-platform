@@ -333,7 +333,7 @@ function GenericView({ step, masked }: { step: Step; masked?: boolean }) {
 function shownChars(step: Step, family: ReturnType<typeof stepFamily>): number {
   if (step.output === undefined || step.output === null) return 0;
   if (family === "command") return Math.min(terminalOut(step).length, CLIP_CHARS);
-  if (family === "read" || family === "mcp") return Math.min(asText(step.output).length, CLIP_CHARS);
+  if (family === "read" || family === "page" || family === "mcp") return Math.min(asText(step.output).length, CLIP_CHARS);
   return Math.min(asText(step.output).length, typeof step.output === "string" ? RESULT_TEXT_CHARS : RESULT_JSON_CHARS);
 }
 
@@ -829,7 +829,7 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
           {step.risk && <div><RiskPill risk={step.risk} /></div>}
           {error && <div class="step-error">{error}</div>}
           {openTools}
-          {family === "edit" ? <EditView step={step} c={c} masked={masked} /> : family === "command" ? <TerminalView step={step} masked={masked} /> : family === "read" ? <ReadView step={step} masked={masked} /> : family === "mcp" ? <McpView step={step} masked={masked} /> : <GenericView step={step} masked={masked} />}
+          {family === "edit" ? <EditView step={step} c={c} masked={masked} /> : family === "command" ? <TerminalView step={step} masked={masked} /> : family === "read" || family === "page" ? <ReadView step={step} masked={masked} /> : family === "mcp" ? <McpView step={step} masked={masked} /> : <GenericView step={step} masked={masked} />}
           <OutputNote step={step} shown={shownChars(step, family)} c={c} masked={masked} />
           {/* Copy as call (labs): the `mini call` line of the action this step called, placeholders only */}
           <StepCallLine step={step} actions={c?.state.actions} />
@@ -904,14 +904,17 @@ export function fanHeadTally(kids: readonly Pick<FanoutChild, "status">[]): stri
 /**
  * The steps counted by kind for a block's head, parted by the head's one separator: "2 searches · 3 sub-tasks". Reads are
  * counted in the words their own row uses ("Explored 2 searches", `exploreCounts`: files, searches, pages), so the head
- * and the row under it never name the same two steps "2 reads" and "2 searches". Steps of no named kind are "other
+ * and the row under it never name the same two steps "2 reads" and "2 searches". Pages read as a phrase ("Looked at 2
+ * pages"), and clicks and typing on them are "actions on pages", as the footer says. Steps of no named kind are "other
  * steps", and when that is all there is, just "steps" ("2 steps").
  */
 export function headFamilies(steps: readonly Step[]): string {
   const parts = familySummary(steps).split(", ").filter(Boolean);
   if (parts.length === 1 && /^\d+ other$/.test(parts[0] ?? "")) return `${steps.length} step${steps.length === 1 ? "" : "s"}`;
   const reads = exploreCounts(steps.filter((x) => stepFamily(x) === "read"));
-  return parts.flatMap((p) => (/^\d+ reads?$/.test(p) && reads ? reads.split(", ") : [p.replace(/^(\d+) other$/, (_, n: string) => `${n} other step${n === "1" ? "" : "s"}`)])).join(" · ");
+  // Pages are looked at ("Looked at 2 pages"); the clicks and typing on them are counted apart ("6 actions on pages").
+  const looked = (r: string) => (/^\d+ pages?$/.test(r) ? `Looked at ${r}` : r);
+  return parts.flatMap((p) => (/^\d+ reads?$/.test(p) && reads ? reads.split(", ").map(looked) : [p.replace(/^(\d+) other$/, (_, n: string) => `${n} other step${n === "1" ? "" : "s"}`)])).join(" · ");
 }
 
 export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; groups?: StepGroup[]; run: Run; c: Controller; compact?: boolean }) {
