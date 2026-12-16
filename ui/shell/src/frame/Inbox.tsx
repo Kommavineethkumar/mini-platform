@@ -238,7 +238,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
           ) : noteGroups.map((g) => (
             <section key={g.id} aria-label={g.label}>
               <h3 class="inbox-group">{g.label}</h3>
-              <ul class="inbox-list" role="list">
+              <ul class="inbox-list">
                 {g.rows.map((r) => (
                   <li key={r.id} class={`inbox-row${r.unread ? " unread" : ""}`} data-inbox-row={r.id} data-tone={r.error ? "error" : undefined} tabIndex={-1} aria-label={r.label} aria-keyshortcuts={r.unread ? "Enter M" : "Enter"}>
                     <div class="inbox-text">

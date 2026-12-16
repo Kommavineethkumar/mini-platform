@@ -47,7 +47,7 @@ const isUndo = (ev: Record<string, unknown>): boolean => !!obj(ev.undo)?.action 
 /** The notification a host event is, or `null` when it is not one (see the top of this file). `now` stands in for a missing time. */
 export function noteOf(event: unknown, now: number): AppNote | null {
   const ev = obj(event);
-  if (!ev || ev.type !== "toast") return null;
+  if (ev?.type !== "toast") return null;
   const appId = str(ev.appId);
   const text = str(ev.text).trim().slice(0, APP_NOTE_TEXT_MAX);
   if (!appId || appId.length > ID_MAX || !text || isUndo(ev)) return null;
@@ -143,7 +143,7 @@ export function serializeNotes(notes: readonly AppNote[]): StoredNotes {
 /** Read what `serializeNotes` wrote. Anything else, and any row that is not whole, is left out; the caps hold here too. */
 export function parseNotes(raw: unknown): AppNote[] {
   const o = obj(raw);
-  if (!o || o.v !== 1 || !Array.isArray(o.notes)) return [];
+  if (o?.v !== 1 || !Array.isArray(o.notes)) return [];
   const out: AppNote[] = [];
   const seen = new Set<string>();
   for (const row of o.notes.slice(0, APP_NOTES_MAX * 4)) {
