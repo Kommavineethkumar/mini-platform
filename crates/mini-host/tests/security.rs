@@ -1157,3 +1157,158 @@ async fn channel_state_is_neither_read_nor_written_through_the_settings_api() {
     assert_eq!(telegram(&after)[0]["accounts"], json!([]), "{after}");
     t.host.stop().await.unwrap();
 }
+
+// ---------------------------------------------------------------- everyday basics: review findings
+
+fn seed_account(profile: &Path) {
+    let s = mini_store::Store::open(&profile.join("mini.db")).unwrap();
+    s.account_upsert(&mini_store::AccountRow {
+        id: "acct1".into(),
+        portal_url: "http://127.0.0.1:9".into(),
+        user: json!({ "id": "u1", "email": "a@acme.test", "name": "A" }),
+        me: json!({ "orgs": [] }),
+        status: "online".into(),
+        token_item: None,
+        created_at: now_ms(),
+        updated_at: now_ms(),
+    })
+    .unwrap();
+}
+
+/// A person's own sign-in (their password, their other sessions) is changed from Settings only. An app that was granted
+/// `portal.api` reaches neither route, by the proxy or by the capability, however the path is spelled.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_with_portal_api_cannot_change_the_password_or_end_sessions() {
+    let t = start_with(false, seed_account).await;
+    let m = manifest("dev.test.portalapp", "test", json!([]), json!([{ "id": "portal.api", "reason": "Read tasks" }]));
+    t.install(&pkg(&t.pkgs, "portalapp", m), &["portal.api"]).await;
+    let app = t.app_token("dev.test.portalapp").await;
+    let body = json!({ "currentPassword": "old-password", "newPassword": "new-password" });
+
+    for path in [
+        "me/password",
+        "me/%70assword",
+        "ME/Password",
+        "me//password",
+        "me/./password?x=1",
+        "me/password/",
+        "me/sessions/revoke-others",
+        "me/sessions/Revoke-Others",
+        "me/sessions/revoke%2Dothers",
+        "me/./sessions//revoke-others?all=1",
+    ] {
+        let (st, r) = t.post(&format!("/api/v1/portal/acct1/{path}"), &app, body.clone()).await;
+        assert_eq!((st, r["error"]["code"].as_str(), r["error"]["detail"]["reason"].as_str()), (403, Some("forbidden"), Some("portal_account_route")), "proxy {path}: {r}");
+        let (st, r) = t.post("/api/v1/cap/portal.api/request", &app, json!({ "account": "acct1", "method": "POST", "path": path, "body": body })).await;
+        assert_eq!((st, r["error"]["code"].as_str(), r["error"]["detail"]["reason"].as_str()), (403, Some("forbidden"), Some("portal_account_route")), "capability {path}: {r}");
+    }
+    // Any method: nothing beside these routes is open by accident.
+    let (st, r) = t.get("/api/v1/portal/acct1/me/password", &app).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (403, Some("portal_account_route")), "{r}");
+
+    // Other paths are judged as before (this portal is not there, so the call fails for that reason and no other).
+    let (st, r) = t.get("/api/v1/portal/acct1/me", &app).await;
+    assert!(st != 403 && r["error"]["detail"]["reason"] != "portal_account_route", "{st} {r}");
+    // The shell's own Settings calls are not stopped by the host.
+    for path in ["me/password", "me/sessions/revoke-others"] {
+        let (st, r) = t.post(&format!("/api/v1/portal/acct1/{path}"), &t.shell, body.clone()).await;
+        assert!(st != 403 && r["error"]["detail"]["reason"] != "portal_account_route", "shell {path}: {st} {r}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+fn login_save_pkg(dir: &Path) -> PathBuf {
+    pkg(
+        dir,
+        "logins",
+        manifest(
+            "dev.test.logins",
+            "test",
+            json!([{ "id": "vault.login.save.v1", "title": "Save a login", "sideEffect": "local", "handler": "worker",
+                "input": { "type": "object", "properties": { "site": { "type": "string" }, "username": { "type": "string" }, "password": { "type": "string" }, "extra": { "type": "object" } }, "required": ["site", "password"] } }]),
+            json!([]),
+        ),
+    )
+}
+
+/// A call that is asked about is kept and announced as an approval request. Its input is shown to whoever answers, on
+/// this computer or (for a routed call) to the org's admins: a password in it never goes there. The approval still binds
+/// to the whole input, and the call runs with what was really sent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_request_about_saving_a_login_never_keeps_or_announces_the_password() {
+    let t = start().await;
+    t.install(&login_save_pkg(&t.pkgs), &[]).await;
+    let (st, _) = t.post("/api/v1/rules", &t.shell, json!({ "actorKind": "any", "actionPattern": "vault.login.save.v1", "decision": "ask" })).await;
+    assert_eq!(st, 200);
+    let ext = t.external_token("Agent").await;
+    let secret = "correct-horse-battery";
+    let input = json!({ "site": "example.com", "username": "ava", "password": secret, "extra": { "apiToken": "tok-inner-secret" } });
+    let mut events = t.ws().await;
+
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "vault.login.save.v1", "input": input })).await;
+    assert_eq!(st, 202, "{r}");
+    let rid = r["request"].as_str().unwrap().to_string();
+    let ev = next_event(&mut events, |e| e["type"] == "request.created" && e["request"]["id"] == rid.as_str()).await;
+    assert!(!ev.to_string().contains(secret) && !ev.to_string().contains("tok-inner-secret"), "the event carries a secret: {ev}");
+    assert_eq!(ev["request"]["detail"]["input"]["site"], "example.com", "what is not secret is still shown: {ev}");
+    assert_eq!(ev["request"]["detail"]["input"]["username"], "ava");
+    assert!(ev["request"]["detail"]["input"]["password"].is_string(), "the card can say a password is part of it: {ev}");
+    let (_, reqs) = t.get("/api/v1/requests", &t.shell).await;
+    assert!(reqs.to_string().contains(&rid), "{reqs}");
+    assert!(!reqs.to_string().contains(secret) && !reqs.to_string().contains("tok-inner-secret"), "the stored request keeps a secret: {reqs}");
+
+    // The yes covers the input as it was sent: another password asks again, the real one runs with the real password.
+    t.decide(&rid, "allow_once").await;
+    let mut other = input.clone();
+    other["password"] = json!("another-password");
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "vault.login.save.v1", "input": other })).await;
+    assert_eq!(st, 202, "a different password must not ride on the approval: {r}");
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "vault.login.save.v1", "input": input })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["output"]["input"], input, "the action ran with the input as sent");
+
+    // A call that waits for its answer runs with the real input too.
+    let input = json!({ "site": "example.org", "username": "ben", "password": "wait-for-it-secret" });
+    let waiting = tokio::spawn(call_h("POST", t.url("/api/v1/actions/invoke"), Some(ext.clone()), Some(json!({ "action": "vault.login.save.v1", "input": input, "waitMs": 8000 })), vec![]));
+    let ev = next_event(&mut events, |e| e["type"] == "request.created" && e["request"]["detail"]["input"]["site"] == "example.org").await;
+    assert!(!ev.to_string().contains("wait-for-it-secret"), "{ev}");
+    t.decide(ev["request"]["id"].as_str().unwrap(), "allow_once").await;
+    let (st, r) = waiting.await.unwrap();
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["output"]["input"], input);
+    let (_, reqs) = t.get("/api/v1/requests", &t.shell).await;
+    assert!(!reqs.to_string().contains("wait-for-it-secret") && !reqs.to_string().contains(secret), "{reqs}");
+    t.host.stop().await.unwrap();
+}
+
+/// The card for saving a login says so when the vault already holds a login for that site and sign-in name: allowing it
+/// replaces that login's password.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_save_login_card_says_when_a_saved_password_will_be_replaced() {
+    let t = start().await;
+    let m = manifest("dev.test.keys", "test", json!([]), json!([{ "id": "vault", "reason": "Fill logins" }]));
+    t.install(&pkg(&t.pkgs, "keys", m), &["vault"]).await;
+    let app = t.app_token("dev.test.keys").await;
+    let vault = mini_caps::vault::Vault::open(&t._dir.path().join("profile")).unwrap();
+    vault
+        .create(serde_json::from_value(json!({ "kind": "login", "site": "https://Example.com/login", "username": "ava", "password": "the-old-password" })).unwrap())
+        .unwrap();
+    let mut events = t.ws().await;
+    let mut summary_for = async |site: &str, username: &str| {
+        let save = json!({ "site": site, "username": username, "password": "the-new-password" });
+        let call = tokio::spawn(call_h("POST", t.url("/api/v1/cap/vault/saveLogin"), Some(app.clone()), Some(save), vec![]));
+        let ev = next_event(&mut events, |e| e["type"] == "request.created" && e["request"]["action"] == "cap:vault.saveLogin").await;
+        assert!(!ev.to_string().contains("the-new-password") && !ev.to_string().contains("the-old-password"), "{ev}");
+        t.decide(ev["request"]["id"].as_str().unwrap(), "deny").await;
+        call.await.unwrap();
+        ev["request"]["summary"].as_str().unwrap().to_string()
+    };
+    assert_eq!(
+        summary_for("example.com", "ava").await,
+        "dev.test.keys wants to save the login “ava” for example.com to your vault. This replaces the password already saved for it."
+    );
+    // Another sign-in name or another site is a new login: nothing is replaced, and the card does not say so.
+    assert_eq!(summary_for("example.com", "ben").await, "dev.test.keys wants to save the login “ben” for example.com to your vault");
+    assert_eq!(summary_for("other.example", "ava").await, "dev.test.keys wants to save the login “ava” for other.example to your vault");
+    t.host.stop().await.unwrap();
+}

@@ -244,14 +244,9 @@ fn save_login_args(args: &Value) -> MiniResult<(String, String, String)> {
 /// (the 2FA secret, the notes and the name stay), and say `unchanged` when the vault already holds this password. The
 /// answer is `{status, item}` with the item's metadata; the password is compared here and never handed back.
 fn save_login(vault: &Vault, site: String, username: String, password: String) -> MiniResult<Value> {
-    use crate::vault::{host_of, NewVaultItem, VaultData, VaultItemPatch};
-    let mut same: Vec<_> = vault
-        .list(None)
-        .into_iter()
-        .filter(|m| m.kind == "login" && m.site.as_deref().map(host_of).as_deref() == Some(site.as_str()) && m.username.as_deref().unwrap_or("") == username)
-        .collect();
+    use crate::vault::{NewVaultItem, VaultData, VaultItemPatch};
     // With several logins for one sign-in name, the one changed last is the one in use.
-    same.sort_by_key(|m| std::cmp::Reverse(m.updated_at));
+    let same = vault.logins_for(&site, &username);
     let meta_json = |meta| serde_json::to_value(meta).map_err(|_| MiniError::internal("could not serialize vault item metadata"));
     for m in &same {
         if matches!(&vault.reveal(&m.id)?.data, VaultData::Login { password: saved, .. } if *saved == password) {

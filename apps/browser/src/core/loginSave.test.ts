@@ -48,6 +48,29 @@ describe("offer to save a login, the decision", () => {
     expect(saveOfferFor(tab, { wvId: "wv1", loading: true }, sent, {}, [])).not.toBeNull();
   });
 
+  it("never offers on a plain http page: Vault keeps one login per site, so a save from there would replace the password saved from the https site", () => {
+    const plain = { ...tab, url: "http://www.northwind.example/login" };
+    const known = { "northwind.example": ["ava@northwind.example"] };
+    expect(saveOfferFor(plain, page, sent, known, [])).toBeNull();
+    // The Browser only knows the logins it saved itself, so a site with none known is not offered either.
+    expect(saveOfferFor(plain, page, sent, {}, [])).toBeNull();
+    expect(saveOfferFor({ ...tab, url: "HTTP://www.northwind.example/login" }, page, sent, {}, [])).toBeNull();
+    // The page is not asked either: nothing typed there is read.
+    expect(canReadSubmit(plain, page, [])).toBe(false);
+    expect(canReadSubmit({ ...tab, url: "http://192.168.1.1/admin" }, page, [])).toBe(false);
+    // A name that only looks like this computer is another site.
+    expect(canReadSubmit({ ...tab, url: "http://localhost.northwind.example/" }, page, [])).toBe(false);
+    expect(canReadSubmit({ ...tab, url: "http://127.0.0.1.northwind.example/" }, page, [])).toBe(false);
+    expect(canReadSubmit({ ...tab, url: "http://localhost@northwind.example/" }, page, [])).toBe(false);
+  });
+
+  it("still offers on a page served by this computer over http: nothing on a network can change it", () => {
+    for (const url of ["http://localhost:3000/login", "http://127.0.0.1:8080/login", "http://[::1]:8080/login", "http://app.localhost/login"]) {
+      expect(canReadSubmit({ ...tab, url }, page, []), url).toBe(true);
+      expect(saveOfferFor({ ...tab, url }, page, sent, {}, []), url).not.toBeNull();
+    }
+  });
+
   it("the offer itself never holds the password", () => {
     expect(JSON.stringify(saveOfferFor(tab, page, sent, {}, []))).not.toContain(sent.password);
   });

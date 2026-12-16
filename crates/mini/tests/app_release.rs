@@ -411,6 +411,10 @@ fn publish_needs_a_scope_a_valid_package_and_a_token_that_is_not_an_argument() {
 
     let out = publish(&[s(&pkg), "--scope", "user", "--portal", portal], None, None);
     assert!(!out.status.success() && text(&out).contains("no portal sign-in token"), "{}", text(&out));
+    // Plain http to another computer would send the token for anyone on the way to read: refused before the token is used.
+    let out = publish(&[s(&pkg), "--scope", "user", "--portal", "http://portal.example.com"], None, Some("secret-token-value"));
+    assert!(!out.status.success() && text(&out).contains("https://"), "{}", text(&out));
+    assert!(!text(&out).contains("secret-token-value"), "{}", text(&out));
     let out = publish(&[s(&pkg), "--scope", "user", "--portal", portal, "--token", "secret-token-value"], None, None);
     assert!(!out.status.success() && text(&out).contains("never given as an argument"), "{}", text(&out));
     assert!(!text(&out).contains("secret-token-value"), "{}", text(&out));

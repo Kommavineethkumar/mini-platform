@@ -1218,6 +1218,22 @@ impl Vault {
         }
     }
 
+    /// The logins kept for a site and sign-in name, the one changed last first: the ones `saveLogin` treats as the same
+    /// login. `site` may be an address or a host; an empty name matches logins saved without one. Empty while locked.
+    pub fn logins_for(&self, site: &str, username: &str) -> Vec<VaultItemMeta> {
+        let host = host_of(site);
+        if host.is_empty() {
+            return vec![];
+        }
+        let mut same: Vec<_> = self
+            .list(None)
+            .into_iter()
+            .filter(|m| m.kind == "login" && m.site.as_deref().map(host_of).as_deref() == Some(host.as_str()) && m.username.as_deref().unwrap_or("") == username)
+            .collect();
+        same.sort_by_key(|m| std::cmp::Reverse(m.updated_at));
+        same
+    }
+
     pub fn create(&self, item: NewVaultItem) -> MiniResult<VaultItemMeta> {
         item.data.validate()?;
         let mut i = self.inner();

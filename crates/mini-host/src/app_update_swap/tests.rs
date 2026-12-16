@@ -208,6 +208,93 @@ fn a_swap_cut_short_after_the_new_program_is_in_place_leaves_a_whole_new_one_tha
     }
 }
 
+/// A disk that cannot exchange two folders in one step moves the old bundle away and then the new one in. Cut between
+/// the two there is no app where the person's Dock points. The old bundle is put back by the next start, or by the next
+/// install before it does anything else.
+#[test]
+fn a_bundle_swap_cut_between_its_two_renames_gets_the_old_app_back() {
+    let half_done = |d: &Path, profile: &Path| {
+        let kind = mac_install(d);
+        let incoming = prepare(&kind, &bundle_zip(d, "Mini Platform.app", BUNDLE_ID, "9.9.9"), "9.9.9").unwrap();
+        begin_probation(profile, "9.9.8", "9.9.9").unwrap();
+        assert!(swap(&kind, &incoming, SwapOptions { cut_at: Some(CutAt::BetweenRenames), no_exchange: true }).is_err());
+        assert!(!kind.target().unwrap().exists(), "the half-done state: no bundle in place");
+        assert_eq!(read(&kind.previous().unwrap().join("Contents/MacOS/mini")), b"old mac mini");
+        kind
+    };
+
+    // The old version starts (from wherever it still runs): the bundle is back, the probation and the leftovers are gone.
+    let d = tempfile::tempdir().unwrap();
+    let profile = d.path().join("profile");
+    let kind = half_done(d.path(), &profile);
+    assert_eq!(on_start(&profile, "9.9.8", &kind), Start::Nothing);
+    assert_eq!(mac_program(&kind), b"old mac mini");
+    assert!(probation(&profile).is_none());
+    assert!(!kind.incoming().unwrap().exists() && !kind.previous().unwrap().exists());
+
+    // No probation on record (it could not be written, or was cleared): a start still puts the bundle back.
+    let d = tempfile::tempdir().unwrap();
+    let profile = d.path().join("profile");
+    let kind = half_done(d.path(), &profile);
+    end_probation(&profile);
+    assert_eq!(on_start(&profile, "9.9.8", &kind), Start::Nothing);
+    assert_eq!(mac_program(&kind), b"old mac mini");
+
+    // The next install finds it too: it restores the old app first, then installs over it as usual.
+    let d = tempfile::tempdir().unwrap();
+    let profile = d.path().join("profile");
+    let kind = half_done(d.path(), &profile);
+    let incoming = prepare(&kind, &bundle_zip(d.path(), "Mini Platform.app", BUNDLE_ID, "9.9.9"), "9.9.9").unwrap();
+    assert_eq!(mac_program(&kind), b"old mac mini", "back in place before anything is replaced");
+    swap(&kind, &incoming, SwapOptions { no_exchange: true, ..Default::default() }).unwrap();
+    assert_eq!(mac_program(&kind), b"new mac mini");
+    assert_eq!(read(&kind.previous().unwrap().join("Contents/MacOS/mini")), b"old mac mini");
+
+    // A bundle that is in place is never touched by this: the kept copy stays the kept copy.
+    assert!(!restore_missing(&kind));
+    assert_eq!(mac_program(&kind), b"new mac mini");
+    // Something that is not a real folder under the kept name is not moved into place.
+    let d = tempfile::tempdir().unwrap();
+    let kind = mac_install(d.path());
+    let dir = kind.previous().unwrap().parent().unwrap().to_path_buf();
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join(PREVIOUS), b"a file, not an app").unwrap();
+    std::fs::remove_dir_all(kind.target().unwrap()).unwrap();
+    assert!(!restore_missing(&kind));
+    assert!(!kind.target().unwrap().exists());
+}
+
+/// The folder the swap works in sits beside the program, where another account may be able to write (a shared
+/// `/Applications`, a group-writable prefix). One that somebody else made, or that others can write into, is not used:
+/// whoever controls it could change the incoming program between its checks and the swap.
+#[cfg(unix)]
+#[test]
+fn a_swap_folder_that_others_can_write_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    for mode in [0o777, 0o775, 0o720, 0o702] {
+        let d = tempfile::tempdir().unwrap();
+        let kind = linux_install(d.path());
+        let dir = kind.previous().unwrap().parent().unwrap().to_path_buf();
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+        assert_eq!(prepare(&kind, &good_tarball(d.path()), "9.9.9").unwrap_err(), NOT_REPLACEABLE, "{mode:o}");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "{mode:o}: nothing was unpacked there");
+        assert_eq!(roll_back(&kind).unwrap_err(), NOT_REPLACEABLE, "{mode:o}");
+        assert_eq!(read(kind.target().unwrap()), ELF_OLD);
+        // Ours alone again (others may look, as with the folder Mini makes itself or one from an earlier version): used.
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let incoming = prepare(&kind, &good_tarball(d.path()), "9.9.9").unwrap();
+        swap(&kind, &incoming, SwapOptions::default()).unwrap();
+        assert_eq!(read(kind.target().unwrap()), ELF_NEW);
+    }
+    // The owner is checked as well as the mode.
+    assert!(owned_and_private(1000, 0o40700, 1000));
+    assert!(owned_and_private(1000, 0o40755, 1000));
+    assert!(!owned_and_private(1001, 0o40700, 1000), "made by another account");
+    assert!(!owned_and_private(0, 0o40755, 1000), "made by root for an account that is not root");
+    assert!(!owned_and_private(1000, 0o40770, 1000));
+}
+
 // ---------------------------------------------------------------- probation and roll back
 
 #[test]

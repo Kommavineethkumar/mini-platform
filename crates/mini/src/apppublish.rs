@@ -73,12 +73,41 @@ impl Scope {
     }
 }
 
-/// The portal's API base for the address a person has: the server's own (`http://host:7420`) or one that already ends in
-/// `/portal/v1`.
+/// Whether the host of an address (what follows `http://`) is this computer: `localhost`, `127.x.x.x` or `[::1]`, with
+/// or without a port. An address with a sign-in part (`user@host`) is never taken for one.
+fn on_this_computer(rest: &str) -> bool {
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default().to_ascii_lowercase();
+    if authority.contains('@') {
+        return false;
+    }
+    let host = match authority.strip_prefix('[') {
+        Some(v6) => match v6.split_once(']') {
+            Some((host, port)) if port.is_empty() || port.strip_prefix(':').is_some_and(|p| p.chars().all(|c| c.is_ascii_digit())) => host,
+            _ => return false,
+        },
+        None => match authority.rsplit_once(':') {
+            Some((host, port)) if port.chars().all(|c| c.is_ascii_digit()) => host,
+            Some(_) => return false,
+            None => authority.as_str(),
+        },
+    };
+    host == "localhost" || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+/// The portal's API base for the address a person has: the server's own (`https://portal.example.com`) or one that
+/// already ends in `/portal/v1`. The sign-in token goes with every request, so plain `http://` is taken only for a
+/// portal on this computer (`http://127.0.0.1:7420`): anywhere else it would cross the network for anyone to read.
 pub fn portal_api(url: &str) -> Result<String> {
     let url = url.trim().trim_end_matches('/');
-    if !(url.starts_with("http://") || url.starts_with("https://")) {
-        bail!("--portal takes the portal's address, like https://portal.example.com");
+    let scheme_end = url.find("://").map_or(0, |i| i + 3);
+    let (scheme, rest) = url.split_at(scheme_end);
+    match scheme.to_ascii_lowercase().as_str() {
+        "https://" if !rest.is_empty() => {}
+        "http://" if on_this_computer(rest) => {}
+        "http://" => bail!(
+            "--portal must start with https:// unless the portal runs on this computer. Over plain http your sign-in token could be read on the way, so nothing was sent."
+        ),
+        _ => bail!("--portal takes the portal's address, like https://portal.example.com"),
     }
     Ok(if url.ends_with("/portal/v1") { url.to_string() } else { format!("{url}/portal/v1") })
 }
@@ -250,6 +279,30 @@ mod tests {
         assert_eq!(portal_api("http://127.0.0.1:7420/").unwrap(), "http://127.0.0.1:7420/portal/v1");
         assert_eq!(portal_api("https://p.example.com/portal/v1").unwrap(), "https://p.example.com/portal/v1");
         assert!(portal_api("p.example.com").is_err());
+    }
+
+    /// The sign-in token rides on every request: over plain `http://` anyone between here and the portal reads it. Only a
+    /// portal on this computer may be reached that way.
+    #[test]
+    fn a_portal_that_is_not_on_this_computer_must_be_https() {
+        for ok in ["http://127.0.0.1:7420", "http://localhost:7420/", "http://LOCALHOST", "http://[::1]:7420/portal/v1", "http://127.8.9.1", "https://p.example.com", "HTTPS://p.example.com"] {
+            assert!(portal_api(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "http://p.example.com",
+            "http://192.168.1.10:7420",
+            "HTTP://p.example.com/portal/v1",
+            "http://localhost.example.com",
+            "http://127.0.0.1.example.com",
+            "http://127.0.0.1@p.example.com",
+            "http://localhost:7420@p.example.com/",
+            "http://[::1].example.com",
+            "http://0.0.0.0:7420",
+            "http://",
+        ] {
+            let e = portal_api(bad).unwrap_err().to_string();
+            assert!(e.contains("https://"), "{bad}: {e}");
+        }
     }
 
     #[test]

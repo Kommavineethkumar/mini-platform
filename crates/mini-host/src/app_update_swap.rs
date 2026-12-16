@@ -252,12 +252,28 @@ fn set_mode(_: &Path, _: u32) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Whether the swap folder is a real folder that only the account Mini runs as can change. The folder sits beside the
+/// program, where another account may be able to make one first (a shared `/Applications`, a group-writable prefix):
+/// whoever can write into it could change the incoming program after its checks, or the kept one before a roll back.
+fn swap_dir_is_ours(dir: &Path) -> bool {
+    let Ok(m) = std::fs::symlink_metadata(dir) else { return false };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: `geteuid` takes nothing, changes nothing and cannot fail.
+        let me = unsafe { libc::geteuid() };
+        m.is_dir() && owned_and_private(m.uid(), m.mode(), me)
+    }
+    #[cfg(not(unix))]
+    m.is_dir()
+}
+
 /// The private folder beside the target, made (or found) as a real folder of ours. A symlink there is refused: following
-/// it would unpack and rename somewhere else.
+/// it would unpack and rename somewhere else. So is a folder somebody else made or can write into ([`swap_dir_is_ours`]).
 fn swap_dir(kind: &Kind) -> Result<PathBuf, String> {
     let dir = kind.swap_dir().ok_or(NOT_REPLACEABLE)?;
     match std::fs::symlink_metadata(&dir) {
-        Ok(m) if m.is_dir() => {}
+        Ok(_) if swap_dir_is_ours(&dir) => {}
         Ok(_) => return Err(NOT_REPLACEABLE.into()),
         Err(_) => {
             std::fs::create_dir(&dir).map_err(|_| NOT_REPLACEABLE)?;
@@ -265,6 +281,25 @@ fn swap_dir(kind: &Kind) -> Result<PathBuf, String> {
         }
     }
     Ok(dir)
+}
+
+/// Whether a folder with this owner and mode is ours alone to change: made by the account Mini runs as, and writable
+/// by nobody else. Others may look into it.
+#[cfg(unix)]
+fn owned_and_private(owner: u32, mode: u32, me: u32) -> bool {
+    owner == me && mode & 0o022 == 0
+}
+
+/// A bundle swap that died between its two renames (a disk that cannot exchange two folders, see [`swap`]) left nothing
+/// where the app was and the old bundle under its kept name. Put the old bundle back. True when it did; nothing is
+/// touched while a bundle is in place, and only a real folder in a swap folder of ours is moved.
+pub fn restore_missing(kind: &Kind) -> bool {
+    let (Kind::MacApp { bundle }, Some(dir)) = (kind, kind.swap_dir()) else { return false };
+    if !matches!(std::fs::symlink_metadata(bundle), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+        return false;
+    }
+    let previous = dir.join(PREVIOUS);
+    swap_dir_is_ours(&dir) && is_real_dir(&previous) && std::fs::rename(&previous, bundle).is_ok()
 }
 
 /// The installed program must be what this kind says it is, and not a symlink to somewhere else.
@@ -396,6 +431,8 @@ fn is_elf(path: &Path) -> bool {
 /// copy, ready for [`swap`]. The installed program is not touched. `artifact` must already have passed its signature
 /// check (`app_update_stage::verify_staged`); this step only refuses what is not a Mini for this install.
 pub fn prepare(kind: &Kind, artifact: &Path, version: &str) -> Result<PathBuf, String> {
+    // An earlier swap that died halfway left no app in place: the old one goes back first, and is what gets replaced.
+    restore_missing(kind);
     check_target(kind)?;
     let dir = swap_dir(kind)?;
     let incoming = dir.join(kind.incoming_name());
@@ -465,6 +502,8 @@ fn exchange(_: &Path, _: &Path) -> std::io::Result<()> {
 pub enum CutAt {
     /// The old program has its kept copy; the new one is not in place yet.
     BeforeCommit,
+    /// A bundle on a disk that cannot exchange two folders: the old one was moved away, the new one is not in place.
+    BetweenRenames,
     /// The new program is in place; tidying up has not happened.
     AfterCommit,
 }
@@ -482,7 +521,8 @@ pub struct SwapOptions {
 ///
 /// A single file is replaced by one rename over it, after the old one got a second name: the program is never missing. A
 /// bundle is exchanged with the incoming one in one step where the system can; where it cannot, it is two renames, and a
-/// failure of the second puts the old bundle back. On `Err` the old program is the one in place.
+/// failure of the second puts the old bundle back. On `Err` the old program is the one in place. If Mini dies between
+/// those two renames, no bundle is in place until [`restore_missing`] runs (the next start, or the next install).
 pub fn swap(kind: &Kind, incoming: &Path, opts: SwapOptions) -> Result<(), String> {
     let target = check_target(kind)?;
     let dir = swap_dir(kind)?;
@@ -513,6 +553,8 @@ pub fn swap(kind: &Kind, incoming: &Path, opts: SwapOptions) -> Result<(), Strin
         return std::fs::rename(incoming, &previous).map_err(|_| NOT_REPLACEABLE.into());
     }
     std::fs::rename(target, &previous).map_err(|_| NOT_REPLACEABLE)?;
+    // Mini dying here leaves no bundle in place: [`restore_missing`] puts the old one back at the next start or install.
+    cut(CutAt::BetweenRenames)?;
     if std::fs::rename(incoming, target).is_err() {
         return match std::fs::rename(&previous, target) {
             Ok(()) => Err(NOT_REPLACEABLE.into()),
@@ -562,7 +604,7 @@ pub fn roll_back(kind: &Kind) -> Result<(), String> {
 fn settle_after_commit(kind: &Kind) {
     if let (Kind::MacApp { .. }, Some(dir)) = (kind, kind.swap_dir()) {
         let (incoming, previous) = (dir.join(kind.incoming_name()), dir.join(PREVIOUS));
-        if is_real_dir(&dir) && is_real_dir(&incoming) && std::fs::symlink_metadata(&previous).is_err() {
+        if swap_dir_is_ours(&dir) && is_real_dir(&incoming) && std::fs::symlink_metadata(&previous).is_err() {
             let _ = std::fs::rename(&incoming, &previous);
         }
     }
@@ -660,6 +702,8 @@ pub enum Start {
 /// Call once at each start of the program that owns the profile (not for a second launch that only wakes the first).
 /// `current` is the running version.
 pub fn on_start(profile: &Path, current: &str, kind: &Kind) -> Start {
+    // A swap that died halfway left no app in place: the old one goes back before anything else is looked at.
+    restore_missing(kind);
     let Some(mut p) = probation(profile) else { return Start::Nothing };
     if p.to != current {
         // The old version is still (or again) the one running: the swap never landed, or someone put it back by hand.

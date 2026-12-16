@@ -547,6 +547,10 @@ async fn portal_proxy(
         let app_id = c.app_id.clone().ok_or_else(|| forbidden("Only the shell and apps with portal.api can use the portal."))?;
         let app = apps::find_app(&s, &app_id)?.ok_or_else(|| forbidden("App not installed."))?;
         dispatch::grant_constraints(&s, &app, "portal.api")?;
+        // The person's own sign-in is theirs to change, from Settings: no app reaches it, whatever it was granted.
+        if portal::app_blocked(method.as_str(), &path) {
+            return Err(portal::app_blocked_error().into());
+        }
     }
     let query = req.uri().query().map(String::from);
     let body = axum::body::to_bytes(req.into_body(), 60 * 1024 * 1024)
