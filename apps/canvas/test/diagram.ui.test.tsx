@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({ collab: undefined as unknown, params: {} as Re
   listeners: new Map<string, Set<(v: unknown) => void>>(), settings: {} as Record<string, unknown>, complete: (() => undefined) as (...a: unknown[]) => unknown, call: (() => undefined) as (...a: unknown[]) => unknown }));
 
 const approval = vi.hoisted(() => ({
-  receipt: undefined as (() => Promise<"not-started">) | undefined,
+  receipt: undefined as (() => Promise<"not-started" | "unconfirmed" | "confirmed">) | undefined,
   retained: undefined as (() => void) | undefined,
 }));
 vi.mock("../src/edits", async (actual) => {
@@ -33,7 +33,7 @@ vi.mock("../src/DiagramPanel", async (actual) => {
   return {
     ...real,
     DiagramPanel(props: Parameters<typeof real.DiagramPanel>[0]) {
-      if (props.draft && !props.placement) approval.retained = props.onDone;
+      if ((props.draft || (props.mode === "refine" && props.change?.words)) && !props.placement) approval.retained = props.onDone;
       return <real.DiagramPanel {...props} />;
     },
   };
@@ -510,6 +510,101 @@ describe("describing a diagram", () => {
 });
 
 describe("refining a diagram on the board", () => {
+  const propose = async () => {
+    await command("Refine diagram");
+    await typeInto(field("What to change"), "Make the last step more specific");
+    call.mockImplementationOnce((req: Req) => answer(shown(req.messages[0]?.content ?? "").replace("Ship", "Release to QA")));
+    await click(button("Refine", need(panel(), "the panel")));
+  };
+  const expectNoSuccess = () => expect(mocks.toast).not.toHaveBeenCalledWith(expect.stringMatching(/^Diagram updated/));
+
+  it("keeps the exact change private until Apply, then waits for the board to confirm it", async () => {
+    await seeded();
+    const board = need(await opened.get("canvas"), "the board");
+    await propose();
+    expect(panel()?.textContent).toContain("“Ship” → “Release to QA”");
+    expect(board.entries().some(e => e.value.text === "Release to QA")).toBe(false);
+    const old = need(approval.retained, "original Apply");
+    await click(button("Back", need(panel(), "review")));
+    await act(() => old());
+    expect(board.entries().some(e => e.value.text === "Release to QA")).toBe(false);
+    call.mockImplementationOnce((req: Req) => answer(shown(req.messages[0]?.content ?? "").replace("Ship", "Release to QA")));
+    await click(button("Refine", need(panel(), "the panel")));
+    const original = board.batch.bind(board);
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const sent = vi.spyOn(board, "batch").mockImplementationOnce(async (ops, opts) => { await held; return original(ops, opts); });
+    const apply = button("Apply", need(panel(), "review"));
+    await act(() => { old(); apply.click(); apply.click(); });
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(status()).toContain("Saving changes");
+    expectNoSuccess();
+    await act(() => release());
+    await vi.waitFor(() => expect(panel()).toBeNull());
+    expect(mocks.toast).toHaveBeenCalledWith("Diagram updated: 1 shape relabelled.");
+    expect(board.entries().some(e => e.value.text === "Release to QA" && !e.pending)).toBe(true);
+    expect(call).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["not-started", "unconfirmed", "lost"] as const)("never announces or replays a %s Apply, even through a retained callback", async result => {
+    await seeded();
+    await propose();
+    const commit = vi.fn(async () => {
+      if (result === "lost") throw new Error("Receipt lost");
+      return result;
+    });
+    approval.receipt = commit;
+    const apply = need(approval.retained, "Apply");
+    await act(async () => { apply(); await Promise.resolve(); apply(); });
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(alertText()).toContain(result === "not-started" ? "not applied" : "Check the board");
+    expect(panel()?.querySelector("ul")).toBeNull();
+    expectNoSuccess();
+    expect(call).toHaveBeenCalledTimes(1);
+    expect((await boxes()).some(s => s.text === "Ship")).toBe(true);
+  });
+
+  it("names a removed step and its attached connector, and leaves both alone on Back", async () => {
+    await seeded();
+    await command("Refine diagram");
+    await typeInto(field("What to change"), "Remove the last step");
+    call.mockImplementationOnce((req: Req) => {
+      const text = shown(req.messages[0]?.content ?? "");
+      const last = need(/(\w+)\[\s*"?Ship/.exec(text), "the Ship node")[1];
+      return answer(text.split("\n").filter(line => !line.includes(last)).join("\n"));
+    });
+    await click(button("Refine", need(panel(), "the panel")));
+    expect(status()).toContain("1 shape removed and 1 connector removed");
+    expect(panel()?.textContent).toContain("Remove “Ship”");
+    expect(panel()?.textContent).toContain("Remove connector “yes”");
+    await click(button("Back", need(panel(), "review")));
+    expect(await shapes()).toHaveLength(5);
+  });
+
+  it("withholds success if the receipt no longer matches the labels on the board", async () => {
+    await seeded();
+    await propose();
+    approval.receipt = async () => "confirmed";
+    await click(button("Apply", need(panel(), "review")));
+    expect(alertText()).toContain("Check the board");
+    expectNoSuccess();
+  });
+
+  it("retires a same-name room when its identity changes while approval is pending", async () => {
+    await seeded();
+    await propose();
+    let finish = () => {};
+    approval.receipt = () => new Promise(resolve => { finish = () => resolve("confirmed"); });
+    await click(button("Apply", need(panel(), "review")));
+    expect(status()).toContain("Saving changes");
+    scope = { ...OWN, self: { id: "usr_other", name: "Other" } };
+    await act(() => { for (const fn of [...scopeHeard]) fn(scope); });
+    await tick(60);
+    await act(() => finish());
+    expect(panel()).toBeNull();
+    expectNoSuccess();
+  });
+
   it("changes the selected diagram in place: kept shapes keep their place, one undo step", async () => {
     await seeded();
     const before = await boxes();
@@ -525,7 +620,9 @@ describe("refining a diagram on the board", () => {
     });
     await click(button("Refine", need(panel(), "the panel")));
     expect(sent).toContain(JSON.stringify("Call the last step Release and add a retro after it"));
-    expect(status()).toContain("Applying:");
+    expect(panel()?.textContent).toContain("“Ship” → “Release”");
+    expect(panel()?.textContent).toContain("Add “Retro”");
+    expect(status()).toContain("Private preview:");
     expect((await boxes()).map((s) => s.text).sort()).toEqual(["Ready?", "Ship", "Start"]);
 
     await click(button("Apply", need(panel(), "the panel")));
@@ -548,7 +645,7 @@ describe("refining a diagram on the board", () => {
     await typeInto(field("What to change"), "Rename Start to Begin");
     call.mockImplementationOnce((req: Req) => answer(shown(req.messages[0]?.content ?? "").replace("Start", "Begin")));
     await click(button("Refine", need(panel(), "the panel")));
-    expect(status()).toContain("Applying:");
+    expect(status()).toContain("Private preview:");
     // One of its shapes changes under the open panel, as a teammate's edit arriving would change it. (A personal
     // room in this harness hears no second handle, so the change is written through the room the app holds.)
     const live = need(await opened.get("canvas"), "the board's room");
@@ -646,7 +743,7 @@ describe("refining a mind map on the board", () => {
     expect(shown(sent).startsWith("mindmap\n")).toBe(true);
     expect(sent).toContain("Mind map syntax");
     expect(sent).not.toContain("Flowchart syntax");
-    expect(status()).toContain("Applying:");
+    expect(status()).toContain("Private preview:");
     expect((await boxes()).map((s) => s.text).sort()).toEqual(["Launch", "Press", "Pricing"]);
 
     await click(button("Apply", need(panel(), "the panel")));
@@ -829,7 +926,7 @@ describe("refining one branch of a mind map", () => {
     expect(shown(sent)).toBe("mindmap\n  Pricing\n    Tiers");
     expect(sent).toContain("Mind map syntax");
     for (const other of ["Launch", "Press", "Docs"]) expect(sent).not.toContain(other);
-    expect(status()).toContain("Applying:");
+    expect(status()).toContain("Private preview:");
     expect((await boxes()).map((s) => s.text).sort()).toEqual(["Docs", "Launch", "Press", "Pricing", "Tiers"]);
 
     await click(button("Apply", need(panel(), "the panel")));

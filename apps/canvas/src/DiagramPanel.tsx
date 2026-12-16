@@ -87,7 +87,7 @@ export interface DiagramPanelProps {
   /** While asking: how many lines of the answer have streamed in so far. */
   written: number;
   /** For a refine that was read: what applying it changes, or why it cannot be applied. */
-  change: { words: string; problem?: string } | null;
+  change: { words: string; labels?: string[]; problem?: string } | null;
   /** Why a new diagram that was read cannot go on the board, when it cannot. */
   full: string | null;
   draft: DiagramDraft | null;
@@ -120,7 +120,7 @@ export function DiagramPanel(p: DiagramPanelProps) {
   const sub = mode === "new" ? "Describe what to draw, then review it before adding it to the board."
     : mode === "refine" ? `Changes ${p.subject} in place: shapes that stay keep their position and comments.`
       : `Adds a few ideas under ${p.subject}.`;
-  const problem = ready ? (mode === "new" ? p.full : p.change?.problem) : null;
+  const problem = ready && !p.placement ? (mode === "new" ? p.full : p.change?.problem) : null;
   const nothing = !!ready && mode !== "new" && !p.change?.problem && !p.change?.words;
   const footer = p.placement === "saving" ? null
     : p.placement === "unconfirmed" || p.placement === "not-started" ? <Button kind="ghost" onClick={p.onClose}>Close</Button>
@@ -167,14 +167,19 @@ export function DiagramPanel(p: DiagramPanelProps) {
         <p class="canvas-diagram-found" role="status" aria-live="polite">
           {mode === "new"
             ? `${ready.read.kind === "mindmap" ? "Mind map" : "Flowchart"}: adds ${costWords(ready.read.cost)}.`
-            : nothing ? "The answer changes nothing." : p.change?.words ? `Applying: ${p.change.words}.` : ""}
+            : nothing ? "The answer changes nothing." : p.change?.words ? `${mode === "refine" ? "Private preview" : "Applying"}: ${p.change.words}.` : ""}
           {ready.repaired ? " Read on the second try." : ""}
         </p>
       )}
       {p.draft && ready && mode === "new" && !p.placement && <DrawingPreview draft={p.draft} />}
-      {p.placement === "saving" && <p class="canvas-diagram-wait" role="status"><Spinner /> Saving the diagram…</p>}
-      {p.placement === "unconfirmed" && <p class="canvas-diagram-note" role="alert">Some or all shapes may be on the board. Check it before trying again.</p>}
-      {p.placement === "not-started" && <p class="canvas-diagram-note" role="alert">The diagram was not added. Close to check the board.</p>}
+      {!!p.change?.labels?.length && !p.placement && !paused && (
+        <ul aria-label="Proposed label changes" class="canvas-diagram-found" style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap", paddingInlineStart: "var(--sp-4)" }}>
+          {p.change.labels.map((label, i) => <li key={i}>{label}</li>)}
+        </ul>
+      )}
+      {p.placement === "saving" && <p class="canvas-diagram-wait" role="status"><Spinner /> {mode === "refine" ? "Saving changes…" : "Saving the diagram…"}</p>}
+      {p.placement === "unconfirmed" && <p class="canvas-diagram-note" role="alert">{mode === "refine" ? "Some changes may have been saved. Check the board before trying again." : "Some or all shapes may be on the board. Check it before trying again."}</p>}
+      {p.placement === "not-started" && <p class="canvas-diagram-note" role="alert">{mode === "refine" ? "Changes were not applied. Close to check the board." : "The diagram was not added. Close to check the board."}</p>}
       {problem && <p class="canvas-mermaid-error" role="alert">{problem}</p>}
       {ready && ready.read.warnings.length > 0 && (
         <div class="canvas-mermaid-warnings">
