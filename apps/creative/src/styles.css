@@ -302,7 +302,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Dragging a card (mouse or pen): it can be picked up from anywhere but its buttons. The card left behind dims; lanes
    that can take it show the drop wash, and the one under the pointer gets a dashed edge and the words "Drop here". */
 .creative-app .card[draggable="true"] { cursor: grab; }
-.creative-app .card.dragging { opacity: .45; cursor: grabbing; transition: opacity var(--dur-fast, 120ms) var(--ease, ease); }
+/* The card picked up is drawn lifted for the picture under the pointer (a little larger, the hover shadow, slightly see-
+   through); the place it left keeps its size as a faint dashed outline, so neither lane jumps. Called off, it settles
+   back in. The lane under the pointer draws a line where the card will go, gliding (transform only) if that moves. */
+.creative-app .card.dragging, .creative-app .card.dragging:hover { cursor: grabbing; border-style: dashed; background: transparent; box-shadow: none; transform: none; }
+.creative-app .card.dragging > * { opacity: .3; transition: opacity var(--dur-fast) var(--ease); }
+.creative-app .card.dragging.lifting { border-style: solid; background: var(--ground); box-shadow: var(--hover-shadow); transform: scale(1.02); opacity: .9; transition: none; }
+.creative-app .card.dragging.lifting > * { opacity: 1; transition: none; }
+@keyframes creative-back { from { opacity: .9; transform: scale(1.02); } to { opacity: 1; transform: none; } }
+.creative-app .card.back { animation: creative-in var(--dur-enter) var(--ease, ease-out) backwards, creative-back var(--dur-layout) var(--ease, ease-out); }
+.creative-app .lane > ul { position: relative; }
+.creative-app .drop-line { position: absolute; top: 0; inset-inline: 0; height: 2px; border-radius: var(--r-pill); background: var(--a-drop-edge); pointer-events: none; transition: transform var(--dur-fast) var(--ease); animation: creative-fade var(--dur-fast) var(--ease, ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .creative-app .card.dragging > *, .creative-app .drop-line, .creative-app .card.back { transition: none; animation: none; } }
+:root[data-motion="reduced"] .creative-app .card.dragging > *, :root[data-motion="reduced"] .creative-app .drop-line, :root[data-motion="reduced"] .creative-app .card.back { transition: none; animation: none; }
+@media (forced-colors: active) { .creative-app .card.dragging.lifting { outline: 2px solid Highlight; outline-offset: -2px; } .creative-app .drop-line { forced-color-adjust: none; background: Highlight; outline: 1px solid Highlight; } }
 .creative-app .lane.can-drop { background: var(--a-drop-rest); }
 .creative-app .lane.drop-over { background: var(--a-drop); outline: 2px dashed var(--a-drop-edge); outline-offset: -2px; }
 .creative-app .drop-here { margin-left: auto; color: var(--ink); font-weight: var(--fw-semibold); animation: creative-fade var(--dur-layout) var(--ease, ease-out) both; }
