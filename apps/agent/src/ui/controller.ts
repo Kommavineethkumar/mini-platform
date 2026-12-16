@@ -1,6 +1,6 @@
 import { addWorkspaceRule, readWorkspaceRules, removeWorkspaceRule, withWorkspaceRules } from "../core/workspace-rules";
 import type { HeldReportReview } from "../core/work-run";
-import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
+import { type Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
 import { registerBotSchedules, startControllerScheduler } from "./controllerSchedules";
 import type * as reviews from "./controllerContextReview";
 import type { ContextDraft } from "../core/context-preview";
