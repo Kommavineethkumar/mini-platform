@@ -120,6 +120,18 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "toast", text: "Saved", tone: "loud" })).toEqual({ type: "toast", text: "Saved" });
     expect(ok({ mini: 1, type: "toast", text: "" })).toBeNull();
     expect(ok({ mini: 1, type: "toast", text: "x", action: 1 })).toBeNull();
+    expect(ok({ mini: 1, type: "toast", text: "Saved", action: "Undo" })).not.toHaveProperty("secondAction");
+  });
+  it("toast with a second button (PO4)", () => {
+    expect(ok({ mini: 1, type: "toast", text: "Draft saved", action: "Open", secondAction: "Share" }))
+      .toEqual({ type: "toast", text: "Draft saved", action: "Open", secondAction: "Share" });
+    // Only beside a first button, and never with the first one's label: left out, the toast still shows.
+    expect(ok({ mini: 1, type: "toast", text: "Saved", secondAction: "Share" })).toEqual({ type: "toast", text: "Saved" });
+    expect(ok({ mini: 1, type: "toast", text: "Saved", action: "Open", secondAction: " OPEN " })).not.toHaveProperty("secondAction");
+    expect(ok({ mini: 1, type: "toast", text: "Saved", action: "Open", secondAction: "" })).not.toHaveProperty("secondAction");
+    // Not text, or longer than a button label may be: the message is refused, as a bad `action` is.
+    expect(ok({ mini: 1, type: "toast", text: "x", action: "Open", secondAction: 2 })).toBeNull();
+    expect(ok({ mini: 1, type: "toast", text: "x", action: "Open", secondAction: "a".repeat(61) })).toBeNull();
   });
   it("contextMenu", () => {
     const m = ok({ mini: 1, type: "contextMenu", id: "7", x: 4, y: 9, items: [{ label: "Copy", id: "copy" }, { separator: true }, { label: "Delete", danger: true }] });

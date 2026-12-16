@@ -209,9 +209,12 @@ export function Toasts() {
     // When that pane is closed or the app is not open here, it offers Open beside instead, only with a free column.
     const go = tide ? goToFor(t) : null;
     const side = tide && !go ? besideFor(t) : null;
-    const own = t.action ? [{ label: t.action, run: () => { t.onAction?.(); dismissToast(t.id); } }] : [];
-    const goTo = go && go.label !== t.action ? [{ label: go.label, kind: "ghost" as const, run: () => { goToPress(t); } }]
-      : side && side.label !== t.action ? [{ label: side.label, kind: "ghost" as const, run: () => { besidePress(t); } }] : [];
+    // An app's second button comes after its own and goes the same way: pressed, it runs and the toast goes.
+    const second = t.action && t.second ? [{ label: t.second.label, run: () => { t.second?.run(); dismissToast(t.id); } }] : [];
+    const own = t.action ? [{ label: t.action, run: () => { t.onAction?.(); dismissToast(t.id); } }, ...second] : [];
+    const taken = (label: string) => label === t.action || label === t.second?.label;
+    const goTo = go && !taken(go.label) ? [{ label: go.label, kind: "ghost" as const, run: () => { goToPress(t); } }]
+      : side && !taken(side.label) ? [{ label: side.label, kind: "ghost" as const, run: () => { besidePress(t); } }] : [];
     return {
       id: t.id, text: seen.text, icon: t.icon, kind: t.icon === "warn" ? "warn" : t.icon === "agent" ? "agent" : "neutral",
       ...(sub ? { sub } : {}),

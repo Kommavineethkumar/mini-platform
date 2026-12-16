@@ -21,7 +21,7 @@ import { initialValues, schemaToFields, type Field, type FormValues } from "../s
 import { failToast, focusView, focused, itemTitle, paletteOpen, phoneMode, sidebarSheet, toast } from "../state/store";
 import { loadUsage, usageInfo } from "../state/usage";
 import { arcPoints, arcStep, awayLine, fanButtonLabel, optionsPoint, fanStops, positionLine, positionWords, stopHint, stripKey, type FanCommand, type FanStop } from "../state/phoneShell";
-import { fanOpen, goPhoneHome, phoneHand, phoneHome, setPhoneHand, stepPane } from "../state/phoneShellStore";
+import { fanOpen, goPhoneHome, phoneHand, phoneHome, setPhoneHand, stepPaneTo } from "../state/phoneShellStore";
 import { palettePins } from "./palette/pins";
 import { isRisky } from "./palette/barRows";
 import { confirmWhy, fullAction, paneActions, planRun, runAction, runsAsLine } from "./paneRun";
@@ -40,7 +40,8 @@ export function PhoneStrip({ steps, shown, away = [] }: { steps: readonly ViewIt
   const at = shown ? steps.findIndex((s) => s.id === shown.id) : -1;
   const n = steps.length;
   const step = (dir: 1 | -1, refocus: boolean) => {
-    stepPane(dir);
+    // As a swipe does: the pane that comes on screen eases in from that side.
+    stepPaneTo(dir === 1 ? "next" : "prev");
     if (refocus) requestAnimationFrame(() => document.querySelector<HTMLElement>('.phone-strip [role="tab"][aria-selected="true"]')?.focus());
   };
   // Panes whose app needs a computer are left out of the steps (state/phoneShellStore.ts `phonePanes`); a line under the strip

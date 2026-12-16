@@ -79,3 +79,38 @@ it("says one thing at a time, and still says a refused link when it is the only 
   await show({ refused: true });
   expect(root.textContent?.split(REFUSED)).toHaveLength(2);
 });
+
+it("names each row's kind with its icon and word, beside the time", async () => {
+  await show();
+  const meta = earlier().querySelector(".session-row .session-meta") as HTMLElement;
+  const chip = meta.querySelector(".kind-chip") as HTMLElement;
+  expect(chip.textContent).toBe(KIND_LABEL.meeting);
+  expect(chip.querySelector("svg")).not.toBeNull();
+  expect(meta.querySelector(".when")?.textContent).toMatch(/^Started here /);
+});
+
+it("explains the four kinds in one line each when there are no sessions yet", async () => {
+  await show({ rows: [] });
+  expect(root.textContent).toContain("No sessions yet");
+  const kinds = [...root.querySelectorAll<HTMLElement>('ul[aria-label="Kinds of session"] li')];
+  expect(kinds.map((k) => k.querySelector(".kind-chip")?.textContent)).toEqual(KINDS.map((k) => KIND_LABEL[k]));
+  for (const k of kinds) {
+    expect(k.querySelector(".kind-chip svg")).not.toBeNull();
+    expect(k.querySelector(".kind-hint")?.textContent?.trim()).not.toBe("");
+    expect(k.textContent).not.toContain("!");
+  }
+  // The guide only explains: the one way to start stays the form above.
+  expect(root.querySelector('ul[aria-label="Kinds of session"] button')).toBeNull();
+});
+
+it("starts with the pointer in the new session field when there are no sessions yet", async () => {
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  await show({ rows: [] });
+  expect(document.activeElement).toBe(root.querySelector('input[placeholder="What is it about?"]'));
+});
+
+it("leaves the keyboard where it is when there are sessions", async () => {
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  await show();
+  expect(document.activeElement).not.toBe(root.querySelector('input[placeholder="What is it about?"]'));
+});

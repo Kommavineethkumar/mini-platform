@@ -14,6 +14,7 @@ export function RenameTabDialog(props: {
   onSave: (name: string) => Promise<string | null>;
   onReset: () => Promise<string | null>;
   onClose: () => void;
+  onDismissWithFocus?: () => void;
 }) {
   useOcclusion(true, "rename-tab");
   const [name, setName] = useState(props.current);
@@ -27,11 +28,15 @@ export function RenameTabDialog(props: {
   useLayoutEffect(() => { const el = nameBox.current?.querySelector("input"); if (el) { el.focus(); el.select(); } }, []);
   useLayoutEffect(() => () => { retired.current = true; }, []);
   const updateName = (next: string) => { draft.current = next; setName(next); setError(""); };
-  const close = () => {
+  const close = (returnFocus = false) => {
     if (retired.current || sending.current || composing.current) return;
     retired.current = true;
-    props.onClose();
+    const field = nameBox.current;
+    const ownsFocus = field?.closest('[role="dialog"]')?.contains(field.ownerDocument.activeElement);
+    if (returnFocus && ownsFocus && props.onDismissWithFocus) props.onDismissWithFocus();
+    else props.onClose();
   };
+  const dismiss = () => close(true);
   const send = async (ask: () => Promise<string | null>) => {
     sending.current = true;
     setBusy(true);
@@ -58,10 +63,10 @@ export function RenameTabDialog(props: {
     void send(props.onReset);
   };
   return (
-    <Dialog title="Rename tab" sub="Only you see this name." width={420} onClose={close}
+    <Dialog title="Rename tab" sub="Only you see this name." width={420} onClose={dismiss}
       footer={<>
         {props.hasName && <Button kind="ghost" onClick={reset} disabled={busy}>Reset name</Button>}
-        <Button kind="ghost" onClick={close} disabled={busy}>Cancel</Button>
+        <Button kind="ghost" onClick={dismiss} disabled={busy}>Cancel</Button>
         <Button kind="primary" onClick={save} disabled={busy}>Save</Button>
       </>}>
       <div ref={nameBox}>

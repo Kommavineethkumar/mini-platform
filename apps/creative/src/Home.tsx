@@ -1,7 +1,7 @@
 // The sessions of this workspace or project, and the form that starts a new one.
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, IconButton, Select, Spinner, type CollabRoomState } from "@mini/kit";
-import { KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, Select, Spinner, type CollabRoomState } from "@mini/kit";
+import { KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
 import { explain, ME, type Room } from "./rooms";
 
 const KIND_OPTIONS = KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }));
@@ -44,6 +44,19 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
   const count = list.now.length + list.next.length + list.earlier.length;
   // A personal workspace is named by its id, which says nothing to the person reading it.
   const place = !room ? "" : room.scope.kind === "personal" ? "on this device" : `in ${room.scope.label.project ?? room.scope.label.workspace}`;
+
+  // With no sessions yet, the only thing to do is name one: the pointer starts in that field, once per list, and only
+  // when nothing else on the page has the keyboard.
+  const form = useRef<HTMLFormElement>(null);
+  const greeted = useRef<Room<SessionInfo> | null>(null);
+  const empty = !!room && !rs.readOnly && rs.status !== "loading" && count === 0;
+  useEffect(() => {
+    if (!empty || greeted.current === room) return;
+    greeted.current = room;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement) return;
+    form.current?.querySelector<HTMLInputElement>("input")?.focus();
+  }, [empty, room]);
 
   const start = async () => {
     const named = title.trim();
@@ -91,7 +104,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
             <li key={row.session} class={`session-row ${row.kind}`}>
               <button type="button" class="session-open" title={`Started by ${row.by.name}`} onClick={() => onOpen(row)}>
                 <span class="session-title"><span class="t">{row.title}</span></span>
-                <span class="session-meta">{KIND_LABEL[row.kind]} · {whenText(row)}</span>
+                <span class="session-meta"><span class="kind-chip"><Icon name={KIND_ICON[row.kind]} size={12} />{KIND_LABEL[row.kind]}</span><span class="when">{whenText(row)}</span></span>
               </button>
               {!rs.readOnly && <span class="row-tools"><IconButton icon="x" label={`Remove ${row.title} from this list`} onClick={() => forget(row)} /></span>}
             </li>
@@ -122,7 +135,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
       {room && (rs.readOnly ? (
         <p class="hint">You can join the sessions here. Your role cannot start one.</p>
       ) : (
-        <form class="new" onSubmit={(e) => { e.preventDefault(); void start(); }}>
+        <form ref={form} class="new" onSubmit={(e) => { e.preventDefault(); void start(); }}>
           <Field label="New session" value={title} onInput={(v) => setTitle(v.slice(0, LIMITS.title))} placeholder="What is it about?" />
           <Select label="Kind" value={kind} options={KIND_OPTIONS} onChange={setKind} />
           <Button kind="primary" icon="plus" type="submit" disabled={busy || title.trim() === ""}>{busy ? "Starting…" : "Open session"}</Button>
@@ -134,7 +147,21 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
       {section("Coming up", list.next)}
       {section("Earlier", list.earlier)}
       {room && rs.status !== "loading" && count === 0 && (
-        <Empty icon="zap" title="No sessions yet" sub="Open one here, or choose Join in Mini on a live event in the Schedule." />
+        <Empty
+          icon="zap"
+          title="No sessions yet"
+          sub={rs.readOnly ? "Choose Join in Mini on a live event in the Schedule." : "Give a session a title above and choose its kind, or choose Join in Mini on a live event in the Schedule."}
+          action={(
+            <ul class="kinds-guide" aria-label="Kinds of session">
+              {KINDS.map((k) => (
+                <li key={k} class={`kind-guide ${k}`}>
+                  <span class="kind-chip"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span>
+                  <span class="kind-hint">{KIND_HINT[k]}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        />
       )}
     </main>
   );

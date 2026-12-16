@@ -84,10 +84,41 @@ describe("the board view", () => {
     expect(typeof BoardView).toBe("function");
   });
 
-  it("draws an empty board as it always has", async () => {
+  it("draws an empty board with its first-run card", async () => {
     await open();
-    expect(el.querySelector(".hint")?.textContent).toBe("Pick a tool and drag on the canvas to draw.");
+    const card = el.querySelector(".hint.first-run");
+    expect(card?.querySelector(".first-run-title")?.textContent).toBe("Start your board");
+    expect(card?.querySelector(".first-run-step")?.textContent).toBe("Pick a tool and drag on the canvas to draw.");
+    // The keys are the toolbar's own: S, R and T pick those tools, and the command menu's shortcut opens it.
+    const keys = [...(card?.querySelectorAll(".first-run-key") ?? [])].map((k) => k.textContent);
+    expect(keys.slice(0, 3)).toEqual(["S Sticky note", "R Rectangle", "T Text"]);
+    expect(keys[3]).toMatch(/J Command menu$/);
+    expect(card?.textContent).not.toContain("!");
     expect(normalise(el.innerHTML)).toMatchSnapshot();
+  });
+
+  it("fades the first-run card out once the board has a shape", async () => {
+    const collab = mocks.collab as MiniCollab;
+    const original = collab.room;
+    let active: CanvasRoom | undefined;
+    collab.room = (async (name: string, opts: CollabRoomOptions<unknown>) => {
+      const room = await original(name, opts);
+      if (name === "canvas") active = room as CanvasRoom;
+      return room;
+    }) as MiniCollab["room"];
+    await open();
+    expect(el.querySelector(".first-run")?.hasAttribute("data-leaving")).toBe(false);
+    if (!active) throw new Error("Missing open Canvas room");
+    const room = active;
+    await act(async () => { await room.batch([{ op: "set", id: "me1:1", value: rect() }]); });
+    await tick(0);
+    // It stays a moment, marked as leaving and hidden from assistive tech, so it can fade out rather than vanish.
+    const leaving = el.querySelector(".first-run");
+    expect(leaving?.hasAttribute("data-leaving")).toBe(true);
+    expect(leaving?.getAttribute("aria-hidden")).toBe("true");
+    await tick(200);
+    expect(el.querySelector(".first-run")).toBeNull();
+    expect(el.querySelector("canvas")?.getAttribute("aria-label")).toContain("1 shape");
   });
 
   it("does not leave Canvas shapes or layers visible when the room closes", async () => {

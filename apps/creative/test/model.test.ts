@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  boardOf, itemProblem, laneOf, LANES, LIMITS, listSessions, newSessionId, oneLine, parseParams, removalOf, roomOf, sameSession,
-  SESSION_ID, sessionProblem, summaryOf, voteId, type Card, type Entry, type Item, type SessionInfo, type Vote,
+  boardOf, itemProblem, KINDS, laneOf, LANES, LIMITS, listSessions, newSessionId, oneLine, parseParams, removalOf, roomOf, sameSession,
+  SESSION_ID, sessionProblem, STARTERS, summaryOf, voteId, type Card, type Entry, type Item, type SessionInfo, type Vote,
 } from "../src/model";
 
 const rico = { id: "u1", name: "Rico" };
@@ -162,5 +162,20 @@ describe("words", () => {
       "## Shortlist", "", "Nothing here.", "",
       "## Decided", "", "Nothing here.", "",
     ].join("\n"));
+  });
+});
+
+describe("first cards for a new board", () => {
+  it("puts every suggestion in a lane its kind has, in plain words that a card accepts", () => {
+    for (const k of KINDS) {
+      const lanes = new Set(LANES[k].map((l) => l.id));
+      for (const [lane, texts] of Object.entries(STARTERS[k])) {
+        expect(lanes.has(lane)).toBe(true);
+        for (const text of texts) {
+          expect(itemProblem({ t: "card", text, lane, by: { id: "a", name: "A" }, at: 1 })).toBeNull();
+          expect(text).not.toContain("!");
+        }
+      }
+    }
   });
 });

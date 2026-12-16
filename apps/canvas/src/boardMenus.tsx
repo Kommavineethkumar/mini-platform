@@ -25,7 +25,7 @@ export function ShapePicker({ tool, shapes, onPick }: { tool: string; shapes: re
   const [at, toggle, close] = useAnchored();
   return (
     <>
-      <IconButton icon="down" label="Pick a shape" title="Pick a shape (R, O, D, P, H, Y, F)" haspopup="menu" expanded={at !== null} onClick={toggle} />
+      <IconButton icon="down" label="Pick a shape" title={`Pick a shape (${shapes.map((s) => s.key.toUpperCase()).join(", ")})`} haspopup="menu" expanded={at !== null} onClick={toggle} />
       {at && (
         <Popover x={at.x} y={at.y} width={220} onClose={close} label="Shapes">
           {shapes.map((s) => (

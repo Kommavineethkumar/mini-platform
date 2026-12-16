@@ -1,4 +1,4 @@
-// Canvas 2D drawing of one frame: only the shapes the viewport can see (through the grid index), in paint order, then
+// Canvas 2D drawing of one frame: the dot grid when the live board asks for it, then only the shapes the viewport can see (through the grid index), in paint order, then
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { arrowhead, type ConnectorPath } from "./connector";
@@ -12,6 +12,8 @@ import { isTranslation, type Mat, type Pt } from "./transform";
 
 export interface Palette {
   ground: string; ink: string; muted: string; accent: string; sel: string; font: string;
+  /** The faint line colour (`--hair3`) the board's dot grid is drawn in; without it the grid uses `muted`, faded. */
+  hair?: string;
   fills: Record<Fill, { fill: string; stroke: string }>;
   peers: string[];
 }
@@ -38,6 +40,8 @@ export interface Scene {
   handles: boolean;
   /** Snap guides for the drag or resize in progress (snap.ts), in canvas coordinates. */
   guides?: readonly Guide[];
+  /** Paint the dot grid behind the shapes. Only the live board asks for it: pictures and exports are drawn without. */
+  grid?: boolean;
 }
 
 export { TEXT_SIZE };
@@ -285,6 +289,81 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, co
   g.restore();
 }
 
+/** The dot grid: a dot every `GRID_BASE` canvas units at 100 %, never closer than `GRID_MIN_PX` on screen. */
+export const GRID_BASE = 24;
+export const GRID_MIN_PX = 12;
+/** Zoomed out past `full` the grid starts to fade, and by `gone` it is not drawn: an overview stays calm. */
+export const GRID_FADE = { full: 0.4, gone: 0.1 } as const;
+/** The most dots one frame draws; past it the in-between dots are left out, then the grid altogether. */
+export const GRID_MAX_DOTS = 12_000;
+
+/**
+ * The dot grid at this zoom. `step` is the spacing in canvas units, a power of two times `GRID_BASE`, chosen so it is
+ * between `GRID_MIN_PX` and twice that on screen: zooming halves or doubles it, so the dots never crowd or thin out.
+ * Every other dot (multiples of `2 * step`) is drawn in full; the ones between fade in by `fade` as they spread apart,
+ * so a halving or doubling is never a jump. `alpha` fades the whole grid out when zoomed far out.
+ */
+export function gridSpacing(zoom: number): { step: number; fade: number; alpha: number } {
+  if (!Number.isFinite(zoom) || zoom <= 0) return { step: GRID_BASE, fade: 0, alpha: 0 };
+  let step = GRID_BASE * 2 ** -Math.floor(Math.log2((GRID_BASE * zoom) / GRID_MIN_PX));
+  // Rounding in log2 can land one level off at an exact power of two.
+  if (step * zoom < GRID_MIN_PX) step *= 2;
+  else if (step * zoom >= GRID_MIN_PX * 2) step /= 2;
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  return {
+    step,
+    fade: clamp((step * zoom - GRID_MIN_PX) / GRID_MIN_PX),
+    alpha: clamp((zoom - GRID_FADE.gone) / (GRID_FADE.full - GRID_FADE.gone)),
+  };
+}
+
+/** The dot grid behind the shapes, in screen space (the context is at device pixels per CSS pixel), only where it shows. */
+function drawGrid(g: CanvasRenderingContext2D, vp: Viewport, size: { w: number; h: number }, pal: Palette) {
+  const { step, fade, alpha } = gridSpacing(vp.zoom);
+  if (alpha <= 0) return;
+  const px = step * vp.zoom, cols = Math.floor(size.w / px) + 1, rows = Math.floor(size.h / px) + 1;
+  const minors = fade > 0.02 && cols * rows <= GRID_MAX_DOTS;
+  if (!minors && (cols * rows) / 4 > GRID_MAX_DOTS) return;
+  const i0 = Math.ceil(vp.x / step), j0 = Math.ceil(vp.y / step);
+  const major = new DotBatch(), minor = new DotBatch();
+  for (let j = j0; j < j0 + rows; j++) {
+    const y = (j * step - vp.y) * vp.zoom;
+    if (y >= size.h) break;
+    const oddRow = j % 2 !== 0;
+    for (let i = i0; i < i0 + cols; i++) {
+      const x = (i * step - vp.x) * vp.zoom;
+      if (x >= size.w) break;
+      if (!oddRow && i % 2 === 0) major.dot(x, y);
+      else if (minors) minor.dot(x, y);
+    }
+  }
+  // Without the theme's hair colour the muted ink stands in, faded to about the same weight.
+  const weight = pal.hair ? 1 : 0.35;
+  g.save();
+  g.fillStyle = pal.hair ?? pal.muted;
+  g.globalAlpha = alpha * weight;
+  major.fill(g);
+  if (minors) { g.globalAlpha = alpha * weight * fade; minor.fill(g); }
+  g.restore();
+}
+
+/** Dots gathered as points and filled as one path: one fill a layer, however many dots. */
+class DotBatch {
+  private readonly pts: number[] = [];
+  dot(x: number, y: number) { this.pts.push(x, y); }
+  fill(g: CanvasRenderingContext2D) {
+    if (!this.pts.length) return;
+    const r = 1;
+    g.beginPath();
+    for (let k = 0; k < this.pts.length; k += 2) {
+      const x = this.pts[k], y = this.pts[k + 1];
+      if (x === undefined || y === undefined) break;
+      g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2);
+    }
+    g.fill();
+  }
+}
+
 /** Draw a frame. Returns how many shapes were drawn (what culling let through). */
 export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, size: { w: number; h: number; dpr: number }, pal: Palette): number {
   const { layout, moved } = scene, { doc, tree } = layout, zoom = vp.zoom;
@@ -294,6 +373,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   g.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
   g.fillStyle = pal.ground;
   g.fillRect(0, 0, size.w, size.h);
+  if (scene.grid) drawGrid(g, vp, size, pal);
   const view: Rect = { x: vp.x, y: vp.y, w: size.w / zoom, h: size.h / zoom };
   const hasMoved = moved.size > 0;
   const hidden = layout.hidden;

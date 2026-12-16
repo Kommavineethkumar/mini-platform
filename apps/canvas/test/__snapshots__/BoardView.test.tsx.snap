@@ -143,7 +143,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </div>"
 `;
 
-exports[`the board view > draws an empty board as it always has 1`] = `
+exports[`the board view > draws an empty board with its first-run card 1`] = `
 "<div class="canvas-app mini-root" data-tool="select">
 <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
 <div role="tablist" aria-label="Tool" class="mini-seg">
@@ -226,7 +226,23 @@ exports[`the board view > draws an empty board as it always has 1`] = `
 </canvas>
 <div class="fb-pins">
 </div>
-<div class="hint">Pick a tool and drag on the canvas to draw.</div>
+<div class="hint first-run">
+<p class="first-run-title">Start your board</p>
+<p class="first-run-step">Pick a tool and drag on the canvas to draw.</p>
+<p class="first-run-keys">
+<span class="first-run-key">
+<span class="kbd">S</span> Sticky note</span>
+<span class="first-run-dot" aria-hidden="true">·</span>
+<span class="first-run-key">
+<span class="kbd">R</span> Rectangle</span>
+<span class="first-run-dot" aria-hidden="true">·</span>
+<span class="first-run-key">
+<span class="kbd">T</span> Text</span>
+<span class="first-run-dot" aria-hidden="true">·</span>
+<span class="first-run-key">
+<span class="kbd">Ctrl+J</span> Command menu</span>
+</p>
+</div>
 </div>
 </div>
 <div class="sr-only" role="status" aria-live="polite">

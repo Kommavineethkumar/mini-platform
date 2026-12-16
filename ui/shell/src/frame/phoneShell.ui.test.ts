@@ -17,7 +17,9 @@ import { closeRoomsSheet, roomsSheetOpen } from "../state/tabletRoomsStore";
 import { fanOpen, phoneHand, phoneHome, stepPane, wirePhoneShell } from "../state/phoneShellStore";
 import { PHONE_HAND_KEY } from "../state/phoneShell";
 import { tapActionsSeen } from "../state/recdoStore";
+import { applyMotion } from "@mini/kit";
 import { Panes } from "./Panes";
+import { SWIPE_SHIFT, setPaneMotionTouched } from "./paneSettle";
 import { RoomsSheetMount } from "./TabletRooms";
 import { PaneFanMount } from "./PhoneShell";
 
@@ -234,6 +236,43 @@ describe("one pane at a time", () => {
     fanOpen.value = true;
     touch("pointerdown", 4, 300, 812); touch("pointerup", 4, 100, 810);
     expect(focusedId.value).toBe("b");
+  });
+
+  it("the pane a swipe or an arrow brings on screen eases in from that side; under reduced motion it is simply there", () => {
+    applyMotion("full");
+    setPaneMotionTouched(true);
+    try {
+      draw();
+      // Every inline style a pane is given on its way in, in order (the start is overwritten in the same task).
+      const styles = (id: string, fn: () => void) => {
+        const seen = new MutationObserver(() => {});
+        seen.observe(root, { subtree: true, attributes: true, attributeFilter: ["style"], attributeOldValue: true });
+        fn();
+        const out = seen.takeRecords().filter((r) => (r.target as HTMLElement).dataset.pane === id).map((r) => r.oldValue ?? "");
+        seen.disconnect();
+        const el = root.querySelector<HTMLElement>(`.pane[data-pane='${id}']`);
+        return [...out, el?.getAttribute("style") ?? ""];
+      };
+      const touch = (type: string, id: number, x: number, y: number) =>
+        document.body.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: "touch", clientX: x, clientY: y, bubbles: true, cancelable: true }));
+      // Fingers to the left: the next pane, coming in from the right.
+      const next = styles("n", () => { touch("pointerdown", 1, 300, 300); touch("pointerdown", 2, 320, 360); touch("pointerup", 1, 160, 305); touch("pointerup", 2, 180, 365); draw(); });
+      expect(shownPanes()).toEqual(["n"]);
+      expect(next.some((st) => st.includes(`translate(${SWIPE_SHIFT}px, 0px)`))).toBe(true);
+      expect(next[next.length - 1]).toContain("--dur-slow");
+      // The Previous arrow: back from the left.
+      const prev = styles("b", () => { click(q('[aria-label="Previous pane"]', root)); draw(); });
+      expect(shownPanes()).toEqual(["b"]);
+      expect(prev.some((st) => st.includes(`translate(-${SWIPE_SHIFT}px, 0px)`))).toBe(true);
+      // Reduced motion: the switch is instant, nothing is left on the pane.
+      applyMotion("reduced");
+      const still = styles("n", () => { click(q('[aria-label="Next pane"]', root)); draw(); });
+      expect(shownPanes()).toEqual(["n"]);
+      expect(still.join(" ")).not.toContain("translate(");
+    } finally {
+      applyMotion("system");
+      setPaneMotionTouched(false);
+    }
   });
 
   it("turning the lab off puts everything back", () => {

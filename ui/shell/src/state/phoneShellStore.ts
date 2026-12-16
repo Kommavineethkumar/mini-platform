@@ -8,6 +8,7 @@ import { announce } from "./announce";
 import { CORE, columnSlots, dockOf } from "./layout";
 import { enterRoom } from "./roomsStore";
 import { closeRoomsSheet, installSwipes } from "./tabletRoomsStore";
+import { clearStep, noteStep } from "./stepMotion";
 import type { SwipeDir } from "./tabletRooms";
 import { apps, focusView, focusedId, itemTitle, layout, phoneMode, tabletMode } from "./store";
 import { needsComputer } from "@mini/types/needsComputer";
@@ -74,7 +75,15 @@ export function stepPane(dir: 1 | -1): boolean {
  */
 export function phoneSwipe(dir: SwipeDir): boolean {
   if (fanOpen.peek() || phoneHome.peek()) return false;
-  return stepPane(dir === "next" ? 1 : -1);
+  return stepPaneTo(dir);
+}
+
+/** Step as `stepPane` does, and let the pane that comes on screen ease in from the side it was swiped from (state/stepMotion.ts). */
+export function stepPaneTo(dir: SwipeDir): boolean {
+  noteStep(dir);
+  const moved = stepPane(dir === "next" ? 1 : -1);
+  if (!moved) clearStep();
+  return moved;
 }
 
 // ---------------------------------------------------------------- the home screen

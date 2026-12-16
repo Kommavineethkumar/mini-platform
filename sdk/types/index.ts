@@ -861,7 +861,8 @@ export type BridgeMessage =
   | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; undoName?: string; ifOpen?: boolean }
   /** The app asks the shell to close its own view (`mini.ui.close()`); the shell decides. */
   | { mini: 1; type: "closeView" }
-  | { mini: 1; type: "toast"; text: string; action?: string }
+  // `secondAction`: a second button after `action` (only with one); a press of either sends `command toast.action {action}`.
+  | { mini: 1; type: "toast"; text: string; action?: string; secondAction?: string }
   | { mini: 1; type: "focus" }
   // One of the shell's reserved global shortcuts (./shellKeys), pressed while this frame had keyboard focus and not taken by the app.
   // With "Mod+," an app that named its parts adds `point` (./pointParts `ShellKeyPoint`): whether the pointer points here, and the named part under it.

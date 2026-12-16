@@ -18,6 +18,13 @@ export type Kind = (typeof KINDS)[number];
 
 export const KIND_ICON: Record<Kind, string> = { meeting: "users", brainstorm: "zap", build: "code", review: "eye" };
 export const KIND_LABEL: Record<Kind, string> = { meeting: "Meeting", brainstorm: "Brainstorm", build: "Build session", review: "Review" };
+/** What each kind is for, in one line: shown where someone chooses a kind for the first time. */
+export const KIND_HINT: Record<Kind, string> = {
+  meeting: "An agenda, notes and the actions people agree on.",
+  brainstorm: "Collect ideas, vote, and keep the best ones.",
+  build: "Track what to build, what is being built and what is done.",
+  review: "Say what works, ask questions and list what to change.",
+};
 
 export interface Lane { id: string; title: string; add: string }
 
@@ -43,6 +50,17 @@ export const LANES: Record<Kind, readonly Lane[]> = {
     { id: "question", title: "Questions", add: "Add a question" },
     { id: "change", title: "To change", add: "Add a change" },
   ],
+};
+
+/**
+ * A few first cards for a new, empty session, keyed by the lane they go into. They are offered only while the board
+ * has no cards at all; pressing one adds it as a real card that anyone can edit, vote on or delete.
+ */
+export const STARTERS: Record<Kind, Readonly<Record<string, readonly string[]>>> = {
+  meeting: { agenda: ["Goals for today", "Updates since last time"], actions: ["Who does what, by when"] },
+  brainstorm: { ideas: ["What if we…?", "What problem are we solving?"] },
+  build: { todo: ["The smallest first version", "What is blocking us"] },
+  review: { good: ["What worked?"], question: ["What is unclear?"], change: ["What would you change first?"] },
 };
 
 export const LIMITS = { title: 120, text: 500, name: 120, id: 256 } as const;
@@ -226,6 +244,48 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
     map.set(cacheKey, result);
   }
   return result;
+}
+
+/** A lane needs this many cards before one of them is marked as its top card. */
+export const TOP_MIN_CARDS = 3;
+
+/**
+ * The card a lane's votes clearly lead with: only once the lane has a few cards, and only when one card has more votes
+ * than every other. A tie, or a lane with no votes, has no top card.
+ */
+export function topOf(cards: readonly CardView[]): string | null {
+  if (cards.length < TOP_MIN_CARDS) return null;
+  let best: CardView | null = null;
+  let second = 0;
+  for (const c of cards) {
+    if (best === null || c.votes > best.votes) { second = best?.votes ?? 0; best = c; } else if (c.votes > second) second = c.votes;
+  }
+  return best !== null && best.votes > 0 && best.votes > second ? best.id : null;
+}
+
+/** The cards whose lane is not the one they had before: what moved between two looks at a board. */
+export function movedCards(before: ReadonlyMap<string, string>, board: Board): string[] {
+  const out: string[] = [];
+  for (const l of board.lanes) for (const c of l.cards) {
+    const was = before.get(c.id);
+    if (was !== undefined && was !== l.lane.id) out.push(c.id);
+  }
+  return out;
+}
+
+/** Each card's lane on a board, to compare with the next one (see movedCards). */
+export function lanesOf(board: Board): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const l of board.lanes) for (const c of l.cards) out.set(c.id, l.lane.id);
+  return out;
+}
+
+/** A board at a glance in plain words: "12 cards · 5 votes". Nothing for an empty board. */
+export function tallyOf(board: Pick<Board, "cards" | "votes">): string {
+  if (board.cards === 0) return "";
+  const cards = board.cards === 1 ? "1 card" : `${board.cards} cards`;
+  if (board.votes === 0) return cards;
+  return `${cards} · ${board.votes === 1 ? "1 vote" : `${board.votes} votes`}`;
 }
 
 /** The lane a card is shown in for this kind of session. */

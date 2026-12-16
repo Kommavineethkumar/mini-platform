@@ -6,14 +6,14 @@
 // a countdown, raised hands, reactions, and one card put on screen for everyone. All of that is the SDK's live layer.
 import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { liveSession, mini, type LiveSession } from "@mini/sdk";
+import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
-  AutoChunkSentinel, Banner, Button, CollabStatusPill, DoorwayStack, doorwayLab, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, Popover, PresenceStack, Spinner,
+  AutoChunkSentinel, Banner, Button, CollabStatusPill, DoorwayStack, doorwayLab, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover, PresenceStack, Spinner,
   useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
 } from "@mini/kit";
 import {
-  boardOf, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, LIMITS, oneLine, removalOf, roomOf, summaryOf, validItem, voteId,
-  type Card, type CardView, type Item, type Kind, type Lane, type LaneView, type Opening,
+  boardOf, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, lanesOf, LIMITS, movedCards, oneLine, removalOf, roomOf, STARTERS, summaryOf, tallyOf, topOf, validItem, voteId,
+  type Board, type Card, type CardView, type Item, type Kind, type Lane, type LaneView, type Opening,
 } from "./model";
 import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
 
@@ -30,6 +30,12 @@ const menuAt = (e: MouseEvent): MenuAt => {
 
 interface Notice { text: string; tone: "ok" | "error" }
 
+/** How long a card that moved to another lane stays marked, so the eye can find where it went. */
+export const LANDED_MS = 1600;
+/** How long the card taken off screen takes to leave; the CSS exit is a little shorter. */
+export const STAGE_EXIT_MS = 200;
+const NONE: ReadonlySet<string> = new Set();
+
 interface CardActions {
   vote(c: CardView): void;
   move(c: CardView, lane: string): void;
@@ -41,10 +47,27 @@ interface CardActions {
 
 type LaneOption = { value: string; label: string };
 
-interface CardProps { view: CardView; laneOptions: LaneOption[]; lane: Lane; readonly: boolean; onScreen: boolean; canShow: boolean; act: CardActions }
+interface CardProps {
+  view: CardView; laneOptions: LaneOption[]; lane: Lane; readonly: boolean; onScreen: boolean; canShow: boolean; act: CardActions;
+  /** The lane's clear leader by votes (see topOf). */
+  top?: boolean;
+  /** The card has just arrived in this lane from another one. */
+  landed?: boolean;
+  /** This person moved it here: the lane scrolls so it is in sight. */
+  follow?: boolean;
+}
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, top = false, landed = false, follow = false }: CardProps) {
   const [draft, setDraft] = useState<{ base: Card; text: string } | null>(null);
+  const el = useRef<HTMLLIElement>(null);
+  // The count rolls the way it changed, once per change; a card drawn for the first time does not roll.
+  const seenVotes = useRef(view.votes);
+  const tick = useRef<"up" | "down" | null>(null);
+  if (view.votes !== seenVotes.current) { tick.current = view.votes > seenVotes.current ? "up" : "down"; seenVotes.current = view.votes; }
+  useEffect(() => {
+    if (!landed || !follow) return;
+    el.current?.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+  }, [landed, follow]);
   // Kept here, not in the session, so opening one card's menu re-renders only that card.
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const { card } = view;
@@ -62,7 +85,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const pick = (run: () => void) => () => { setMenu(null); run(); };
 
   return (
-    <li class={`card${onScreen ? " on" : ""}${menu ? " menu-open" : ""}`} onPointerDown={() => act.look(view.id)} onFocusIn={() => act.look(view.id)}>
+    <li ref={el} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${menu ? " menu-open" : ""}`} onPointerDown={() => act.look(view.id)} onFocusIn={() => act.look(view.id)}>
       {draft === null ? (
         <p class="card-text">{card.text}</p>
       ) : (
@@ -76,6 +99,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       <div class="card-foot">
         <span class="by">{card.by.name}</span>
         {onScreen && <span class="on-screen"><Icon name="eye" size={12} />On screen</span>}
+        {landed && <span class="landed-mark"><Icon name="move" size={12} />Moved here</span>}
+        {top && <span class="top-mark" title="Most votes in this lane"><Icon name="star" size={12} />Top</span>}
         <span class="grow" />
         <button
           type="button" class="vote" aria-pressed={view.mine} disabled={readonly}
@@ -83,7 +108,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           title={view.voters.length ? `Voted by ${view.voters.join(", ")}` : "No votes yet"}
           onClick={() => act.vote(view)}
         >
-          <Icon name="up" size={12} /><span>{view.votes}</span>
+          <Icon name="up" size={12} /><span class="vote-n"><span key={view.votes} class={tick.current ? `tick-${tick.current}` : undefined}>{view.votes}</span></span>
         </button>
         {!readonly && draft === null && (
           <span class="card-more">
@@ -108,38 +133,98 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   );
 });
 
-interface LaneProps { view: LaneView; laneOptions: LaneOption[]; readonly: boolean; spot: string | null; canShow: boolean; act: CardActions; onAdd: (lane: string, text: string) => void }
+interface LaneProps {
+  view: LaneView; laneOptions: LaneOption[]; readonly: boolean; spot: string | null; canShow: boolean; act: CardActions;
+  onAdd: (lane: string, text: string) => void;
+  /** First cards to offer while the whole board is empty; pressing one adds it here. */
+  starters?: readonly string[];
+  /** The lane that "/" jumps to: its add field says so with a small key hint. */
+  shortcut?: boolean;
+  /** Cards that have just moved from another lane, and the one this person moved (kept in sight). */
+  landed?: ReadonlySet<string>;
+  follow?: string | null;
+}
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null }: LaneProps) {
   const [text, setText] = useState("");
+  const form = useRef<HTMLFormElement>(null);
   const { lane, cards } = view;
   const chunk = useAutoChunk(cards.length, { initial: 40, step: 40, resetKey: lane.id });
   const visibleCards = chunk.hasMore ? cards.slice(0, chunk.shown) : cards;
+  const top = useMemo(() => topOf(cards), [cards]);
+  const field = () => form.current?.querySelector<HTMLInputElement>("input") ?? null;
+  useEffect(() => {
+    const input = field();
+    if (!input) return;
+    if (shortcut) input.setAttribute("aria-keyshortcuts", "/");
+    else input.removeAttribute("aria-keyshortcuts");
+  }, [shortcut, readonly]);
   const add = () => {
     const t = text.trim();
     if (t === "") return;
     onAdd(lane.id, t);
     setText("");
+    // The + button goes away with the text it sent: the field keeps focus so the next card can follow straight away.
+    field()?.focus();
   };
+  // Escape clears what is typed; pressed again on an empty field, it lets go of the field.
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.target !== field()) return;
+    e.preventDefault();
+    if (text !== "") setText("");
+    else field()?.blur();
+  };
+  const offered = !readonly && cards.length === 0 && starters !== undefined && starters.length > 0;
   return (
     <section class="lane" aria-label={lane.title}>
       <h2>{lane.title}{cards.length > 0 && <span class="count">{cards.length}</span>}</h2>
-      {/* An empty lane you can write to says nothing: its add field is the way in, kept at the foot where it stays. */}
-      {cards.length === 0 ? (readonly ? <p class="lane-empty muted">Nothing here yet.</p> : <span class="grow" />) : (
+      {/* An empty lane you can write to says nothing: its add field is the way in, kept at the foot where it stays.
+          The dashed space above it is only a picture of where cards go; pressing it puts the pointer in that field.
+          On a new board, a lane with suggested first cards shows them there instead, one press each. */}
+      {cards.length === 0 ? (readonly ? <p class="lane-empty muted">Nothing here yet.</p> : offered ? (
+        <ul class="lane-starters" aria-label={`Suggested cards for ${lane.title}`}>
+          {starters.map((s) => (
+            <li key={s}>
+              {/* The suggestions go once the board has a card: the pointer moves on to this lane's add field. */}
+              <button type="button" class="starter" title="Add this card" onClick={() => { onAdd(lane.id, s); field()?.focus(); }}>
+                <Icon name="plus" size={12} /><span>{s}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div class="lane-well" aria-hidden="true" onClick={() => field()?.focus()}><Icon name="plus" size={16} /></div>
+      )) : (
         <ul>
-          {visibleCards.map((c) => <CardItem key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act} />)}
+          {visibleCards.map((c) => (
+            <CardItem
+              key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act}
+              top={top === c.id} landed={landed.has(c.id)} follow={follow === c.id}
+            />
+          ))}
           {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
         </ul>
       )}
       {!readonly && (
-        <form class="lane-add" onSubmit={(e) => { e.preventDefault(); add(); }}>
-          <Field ariaLabel={lane.add} placeholder={lane.add} value={text} onInput={(v) => setText(v.slice(0, LIMITS.text))} />
+        <form ref={form} class="lane-add" onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={onKeyDown}>
+          <Field
+            ariaLabel={lane.add} placeholder={lane.add} value={text} onInput={(v) => setText(v.slice(0, LIMITS.text))}
+            trailing={shortcut && text === "" ? <span class="kbd key-hint" aria-hidden="true" title="Press / to add a card here">/</span> : undefined}
+          />
           {text.trim() !== "" && <IconButton icon="plus" label={lane.add} onClick={add} />}
         </form>
       )}
     </section>
   );
 });
+
+/** Whether a key press belongs to something the person is typing in, so a shortcut must leave it alone. */
+function typingIn(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
 
 interface LiveBoardState {
   running: boolean;
@@ -200,6 +285,43 @@ function LiveHeader({ live, onPeople, onStart }: { live: LiveSession; onPeople: 
   );
 }
 
+interface StageView { id: string; text: string; lane: string; by: string }
+
+/** The card on screen for everyone: the moment the room looks at together. A new card settles in; see `.stage`. */
+function Stage({ view, pending, canShow, onTakeOff }: { view: StageView; pending: boolean; canShow: boolean; onTakeOff: () => void }) {
+  return (
+    <section class="stage" aria-label={pending ? "Spotlight update pending" : "On screen for everyone"} aria-live="polite">
+      <span class="stage-label"><Icon name="eye" size={12} />Shown to everyone</span>
+      {pending ? <p class="stage-text pending">This edit is waiting for confirmation. Teammates may still see the previous version.</p> : <>
+        <p class="stage-text">{view.text}</p>
+        <span class="muted stage-meta">{view.lane} · {view.by}</span>
+      </>}
+      {canShow && <Button size="sm" icon="eyeoff" onClick={onTakeOff}>Take off screen</Button>}
+    </section>
+  );
+}
+
+/**
+ * The card that was just taken off screen, drawn once more while it leaves. It is only a picture: hidden from assistive
+ * technology, with nothing to press, and only when motion is on in full.
+ */
+function useStageExit(view: StageView | null): StageView | null {
+  const last = useRef<StageView | null>(null);
+  const [leaving, setLeaving] = useState<StageView | null>(null);
+  const id = view?.id ?? null;
+  useLayoutEffect(() => {
+    const was = last.current;
+    if (id !== null) { setLeaving(null); return; }
+    last.current = null;
+    if (was === null || motionLevel() !== "full") return;
+    setLeaving(was);
+    const t = setTimeout(() => setLeaving(null), STAGE_EXIT_MS);
+    return () => clearTimeout(t);
+  }, [id]);
+  if (view) last.current = view;
+  return leaving;
+}
+
 /** For the away summary, read what is still fresh on return and apply the same person-level projection as the visible stack. */
 function SessionDoorway({ room, peers, onOverflow }: { room: Room<Item>; peers: CollabPeerLike[]; onOverflow: () => void }) {
   const returnSource = useMemo(() => ({
@@ -246,12 +368,41 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   const shown = spot !== null && cards.has(spot) ? room?.get(spot) : undefined;
   const shownCard = shown?.value.t === "card" ? shown.value : undefined;
   const shownPending = shown?.pending === true;
+  const stageView = useMemo<StageView | null>(
+    () => shownCard && spot !== null ? { id: spot, text: shownCard.text, lane: laneOf(shownCard, kind).title, by: shownCard.by.name } : null,
+    [shownCard, spot, kind],
+  );
+  const stageLeaving = useStageExit(stageView);
   const showPeople = people ?? (running || peers.length > 0);
   // The order only matters once a vote could change it; copying needs a card; the people list needs the live layer.
   const sortable = board.votes > 0 || order === "votes";
   const canCopy = () => room !== null && (room.status === "live" || room.status === "offline") && room.capabilities.canRead;
   const copyable = board.cards > 0 && canCopy();
   const hasMenu = sortable || copyable || live !== null;
+  // A board with nothing on it yet, once the room has loaded: it offers a few first cards.
+  const fresh = board.cards === 0 && rs.status !== "loading" && rs.room === room;
+
+  // A card that changes lane, by this person or anyone else, is marked in its new lane for a moment.
+  const seenLanes = useRef<{ kind: Kind; board: Board; lanes: Map<string, string> } | null>(null);
+  const movedByMe = useRef<string | null>(null);
+  const [landed, setLanded] = useState<{ ids: ReadonlySet<string>; follow: string | null }>({ ids: NONE, follow: null });
+  useEffect(() => {
+    const before = seenLanes.current;
+    if (before?.board === board) return;
+    seenLanes.current = { kind, board, lanes: lanesOf(board) };
+    // A different kind of session lays the cards out again: that is not anyone moving a card.
+    if (!before || before.kind !== kind) return;
+    const moved = movedCards(before.lanes, board);
+    if (moved.length === 0) return;
+    const mine = movedByMe.current !== null && moved.includes(movedByMe.current) ? movedByMe.current : null;
+    if (mine) movedByMe.current = null;
+    setLanded({ ids: new Set(moved), follow: mine });
+  }, [board, kind]);
+  useEffect(() => {
+    if (landed.ids.size === 0) return;
+    const t = setTimeout(() => setLanded({ ids: NONE, follow: null }), LANDED_MS);
+    return () => clearTimeout(t);
+  }, [landed]);
 
   const failed = useCallback((what: string) => (e: unknown) => setNotice({ text: `${what}: ${explain(e)}`, tone: "error" }), []);
   const host = useCallback((p: Promise<{ ok: true } | { ok: false; reason: string }> | undefined) => {
@@ -288,7 +439,9 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
       r.batch(mine.map((e) => ({ op: "del" as const, id: e.id }))).catch(failed("Your vote could not be taken back"));
     },
     move(c, lane) {
-      if (lane !== c.card.lane) patchCard(c, { lane }, "The card was not moved");
+      if (lane === c.card.lane) return;
+      movedByMe.current = c.id;
+      patchCard(c, { lane }, "The card was not moved");
     },
     rewrite(c, text) { patchCard(c, { text }, "The card was not changed"); },
     remove(c) {
@@ -304,11 +457,41 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
     },
   }), [failed, host, patchCard]);
 
+  // Keep failed adds apart from both the next draft and ordinary notices. The room can
+  // regain access, or be replaced in place, before an earlier write settles.
+  const addEpoch = useRef(0);
+  const [drafts, setDrafts] = useState<{ id: string; text: string; reason: string }[]>([]);
+  useLayoutEffect(() => {
+    const retire = () => { addEpoch.current++; setDrafts([]); };
+    const off = [
+      room?.subscribe("replaced", retire),
+      room?.subscribe("access", ({ readOnly }) => { if (readOnly) retire(); }),
+      room?.subscribe("status", ({ status }) => { if (status === "closed" || status === "access-removed") retire(); }),
+    ];
+    return () => { for (const remove of off) remove?.(); retire(); };
+  }, [room, opening.session, me.id]);
+
   const add = useCallback((lane: string, text: string) => {
-    const { room: r, me: self } = ctxRef.current;
+    const { room: r, me: self, session } = ctxRef.current;
+    if (!r) return;
+    const epoch = addEpoch.current, scope = r.scope.key, id = crypto.randomUUID();
     const card: Card = { t: "card", text, lane, by: self, at: Date.now() };
-    r?.update(crypto.randomUUID(), card).catch(failed("The card was not added"));
-  }, [failed]);
+    void r.update(id, card).catch((e: unknown) => {
+      if (addEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
+        ctxRef.current.me.id !== self.id || r.readOnly || !r.capabilities.canRead ||
+        (r.status !== "live" && r.status !== "offline") || mini.collab.scope().key !== scope) return;
+      if ((e instanceof MiniApiError && [403, 404, 410].includes(e.status)) ||
+        r.unsent?.().some(w => w.id === id && (w.code === "room_changed" || w.code === "room_replaced"))) {
+        setNotice({ tone: "error", text: "The card could not be confirmed. Check your access to this session." });
+        return;
+      }
+      const reason = e instanceof CollabError && e.collabCode === "collab_too_large"
+        ? "This card was too large to add. Copy the draft before dismissing it."
+        : "Could not confirm this card was added. Check the board before adding it again.";
+      setDrafts(previous => [...previous, { id, text, reason }]);
+    });
+  }, []);
+  const draft = drafts[0];
 
   const copy = async () => {
     if (!room || !canCopy()) return;
@@ -320,6 +503,24 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
     if (!current()) return;
     setNotice(ok ? { text: "Summary copied. Paste it into a note or a message.", tone: "ok" } : { text: "The summary could not be copied: Mini was not allowed to use the clipboard.", tone: "error" });
   };
+
+  // "/" anywhere outside a field puts the pointer in the first lane's add field, as search does elsewhere in Mini.
+  const lanesRef = useRef<HTMLDivElement>(null);
+  const writable = room !== null && !rs.readOnly;
+  useEffect(() => {
+    if (!writable) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || typingIn(e.target)) return;
+      // An open menu or dialog keeps the keyboard.
+      if (document.querySelector('[role="menu"], [role="dialog"]')) return;
+      const input = lanesRef.current?.querySelector<HTMLInputElement>(".lane-add input");
+      if (!input) return;
+      e.preventDefault();
+      input.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [writable]);
 
   const start = useCallback(() => host(ctxRef.current.live?.start({ title: opening.title, kind: opening.kind })), [host, opening.title, opening.kind]);
   const focusLabel = useCallback((id: string): string | null => {
@@ -333,7 +534,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         <div class="heading">
           <h1>{opening.title}</h1>
-          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && ` · ${board.cards === 1 ? "1 card" : `${board.cards} cards`}`}</p>
+          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}</p>
         </div>
         <span class="grow" />
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={() => setPeople(true)} /> : <PresenceStack peers={peers} onOverflow={() => setPeople(true)} />)}
@@ -357,18 +558,25 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
       {error ? <ErrorNote error={error} /> : notice && (
         <Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner>
       )}
+      {draft && !rs.readOnly && canCopy() && (
+        <Banner key={draft.id} class="creative-notice" tone="danger" role="alert" title={draft.reason}
+          dismissLabel="Dismiss card draft" onDismiss={() => setDrafts(previous => previous.filter(d => d.id !== draft.id))}>
+          <input class="inp" aria-label="Card draft" readOnly value={draft.text} />
+          {drafts.length > 1 && <span>{drafts.length - 1} more to review</span>}
+        </Banner>
+      )}
       {!room && !error && <p class="hint"><Spinner /> Opening the session…</p>}
 
       {live && (
         <>
           <LiveHeader live={live} onPeople={() => setPeople(true)} onStart={start} />
-          {shownCard && (
-            <section class="stage" aria-label={shownPending ? "Spotlight update pending" : "On screen for everyone"} aria-live="polite">
-              {shownPending ? <p class="stage-text">This edit is waiting for confirmation. Teammates may still see the previous version.</p> : <>
-                <p class="stage-text">{shownCard.text}</p>
-                <span class="muted stage-meta"><Icon name="eye" size={12} />On screen · {laneOf(shownCard, kind).title} · {shownCard.by.name}</span>
-              </>}
-              {canShow && <Button size="sm" onClick={() => act.show(null)}>Take off screen</Button>}
+          {/* Keyed by the card, so another card put on screen settles in afresh. */}
+          {stageView && <Stage key={stageView.id} view={stageView} pending={shownPending} canShow={canShow} onTakeOff={() => act.show(null)} />}
+          {!stageView && stageLeaving && (
+            <section class="stage leaving" aria-hidden="true">
+              <span class="stage-label"><Icon name="eye" size={12} />Shown to everyone</span>
+              <p class="stage-text">{stageLeaving.text}</p>
+              <span class="muted stage-meta">{stageLeaving.lane} · {stageLeaving.by}</span>
             </section>
           )}
         </>
@@ -376,9 +584,12 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
 
       {room && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
-          <div class="lanes">
-            {board.lanes.map((l) => (
-              <LaneColumn key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add} />
+          <div class="lanes" ref={lanesRef}>
+            {board.lanes.map((l, i) => (
+              <LaneColumn
+                key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add}
+                starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} landed={landed.ids} follow={landed.follow}
+              />
             ))}
           </div>
           {showPeople && live && (

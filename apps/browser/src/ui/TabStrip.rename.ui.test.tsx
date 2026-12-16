@@ -13,7 +13,7 @@ const activeTab = signal<FixtureTab | undefined>(undefined);
 const owners = signal<Record<string, { instance: string; at: number }>>({});
 const handleSidebarCommand = vi.fn(async (_name: string, _args: unknown) => {});
 const quietToast = vi.fn();
-const context = { account: "fixture-account", workspace: "fixture-workspace", project: "fixture-project" };
+const context = { account: "fixture-account", org: "fixture-org", workspace: "fixture-workspace", project: "fixture-project" };
 vi.mock("../mini", () => ({ standalone: true, mini: { context } }));
 vi.mock("../live", () => ({ quietToast }));
 vi.mock("../state", () => ({ tabs, activeTab, instanceId: () => "pane-1" }));
@@ -55,7 +55,7 @@ beforeEach(() => {
   tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
   activeTab.value = tabs.value.tabs[0];
   owners.value = {};
-  context.account = "fixture-account"; quietToast.mockClear(); handleSidebarCommand.mockReset(); handleSidebarCommand.mockResolvedValue(undefined);
+  context.account = "fixture-account"; context.org = "fixture-org"; context.workspace = "fixture-workspace"; context.project = "fixture-project"; quietToast.mockClear(); handleSidebarCommand.mockReset(); handleSidebarCommand.mockResolvedValue(undefined);
 });
 afterEach(() => { render(null, root); root.remove(); });
 
@@ -215,4 +215,58 @@ it("says the context changed, and does not close, when the account changes durin
   expect(dialog()).not.toBeNull();
   expect(dialog()?.textContent).toContain(CONTEXT_CHANGED);
   expect(dialog()?.textContent).not.toContain("Private tabs");
+});
+
+// The dialog replaces the menu, so it has to retain the keyboard opener itself rather than the removed menu item.
+async function askFromKeyboard() {
+  const from = chip("b");
+  from.focus();
+  await act(() => { from.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true })); });
+  await act(() => option("More…").click());
+  await act(() => option("Rename tab…").click());
+  expect(document.activeElement).toBe(field());
+  return from;
+}
+
+function dismissByEscape() {
+  (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+}
+
+it.each(["Escape", "Cancel"] as const)("returns keyboard %s to the exact tab without selecting or changing it", async exit => {
+  await show();
+  const from = await askFromKeyboard();
+  await type("Unsent tab name");
+  await act(() => { if (exit === "Escape") dismissByEscape(); else button("Cancel").click(); });
+  expect(dialog()).toBeNull();
+  expect(document.activeElement).toBe(from);
+  expect(activeTab.value?.id).toBe("a");
+  expect(handleSidebarCommand).not.toHaveBeenCalled();
+});
+
+it.each(["account", "org", "workspace", "project"] as const)("does not return keyboard focus when %s changed", async key => {
+  await show();
+  const from = await askFromKeyboard();
+  context[key] += "-changed";
+  await act(dismissByEscape);
+  expect(dialog()).toBeNull();
+  expect(document.activeElement).not.toBe(from);
+  expect(handleSidebarCommand).not.toHaveBeenCalled();
+});
+
+it("does not refocus the keyboard opener when a newer control has focus at dismissal", async () => {
+  const newer = document.createElement("button");
+  document.body.append(newer);
+  try {
+    await show();
+    const from = await askFromKeyboard();
+    await settle();
+    await act(() => { newer.focus(); });
+    expect(document.activeElement).toBe(newer);
+    const refocus = vi.spyOn(from, "focus");
+    await act(dismissByEscape);
+    expect(dialog()).toBeNull();
+    expect(refocus).not.toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(from);
+    expect(handleSidebarCommand).not.toHaveBeenCalled();
+  } finally { newer.remove(); }
 });

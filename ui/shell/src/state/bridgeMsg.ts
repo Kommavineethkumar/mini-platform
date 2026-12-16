@@ -51,7 +51,9 @@ export type AppMessage =
   | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true }
   /** The app asks to close its own view (the frame that sent it); the shell decides (AppFrame). */
   | { type: "closeView" }
-  | { type: "toast"; text: string; action?: string; tone?: "error" }
+  /** `secondAction` (added 2026-12-16): a second button beside `action`, only with one and never the same label; a press is
+   *  sent back as `toast.action` with its label, exactly as `action`'s is. */
+  | { type: "toast"; text: string; action?: string; secondAction?: string; tone?: "error" }
   | { type: "focus" }
   // One of the shell's reserved global shortcuts, pressed in the frame (@mini/types/shellKeys); the name only, never the key event.
   // With "Mod+," an app that named its parts says whether the pointer points at it, and at which part (`@mini/types/pointParts`).
@@ -508,8 +510,12 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "toast": {
       const text = str(d.text, LIMITS.text);
       const action = optStr(d.action, 60);
-      if (!text || action === null) return null;
-      return { type: "toast", text, action, ...(d.tone === "error" ? { tone: "error" as const } : {}) };
+      const second = optStr(d.secondAction, 60);
+      if (!text || action === null || second === null) return null;
+      // A second button only beside a first, and never one the person could not tell from it (the app learns which was
+      // pressed by its label alone). Otherwise it is left out and the toast shows as before.
+      const secondAction = action && second && second.trim().toLowerCase() !== action.trim().toLowerCase() ? second : undefined;
+      return { type: "toast", text, action, ...(secondAction ? { secondAction } : {}), ...(d.tone === "error" ? { tone: "error" as const } : {}) };
     }
     case "contextMenu": {
       if (!Array.isArray(d.items) || d.items.length > LIMITS.items) return null;

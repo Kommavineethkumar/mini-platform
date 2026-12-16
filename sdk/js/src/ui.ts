@@ -34,7 +34,12 @@ export interface MiniUi extends OccludeUi, SelectionUi {
   setTitle(title: string, subtitle?: string): void;
   /** Dynamic-island content: state is a short word ("working", "done", …). */
   island(state: string, text: string, progress?: number): void;
-  toast(text: string, action?: string): void;
+  /**
+   * A toast with up to two buttons. A press sends this app `command toast.action {action}` with the label pressed.
+   * `secondAction` (shell 2026-12-16 or later; an older shell shows `action` alone) is drawn after `action`, only with one,
+   * and is left out when it has the same label. Neither is kept once the toast is gone.
+   */
+  toast(text: string, action?: string, secondAction?: string): void;
   /** A toast for something that did not work ("Couldn't copy the link"): drawn with the failure icon and colour, not the neutral check mark. */
   toastError(text: string): void;
   /** Ask the shell to open a view (of this app, or another installed app). */
@@ -102,7 +107,7 @@ export function makeUi(bridge: Bridge, doc?: Document): MiniUi {
     ...makeSelection(bridge),
     setTitle: (title, subtitle) => bridge.post("setTitle", { title, ...(subtitle !== undefined ? { subtitle } : {}) }),
     island: (state, text, progress) => bridge.post("island", { state, text, ...(progress !== undefined ? { progress } : {}) }),
-    toast: (text, action) => bridge.post("toast", { text, ...(action ? { action } : {}) }),
+    toast: (text, action, secondAction) => bridge.post("toast", { text, ...(action ? { action } : {}), ...(action && secondAction ? { secondAction } : {}) }),
     toastError: (text) => bridge.post("toast", { text, tone: "error" }),
     openView: (o) => {
       const { context, popout, ...rest } = o;

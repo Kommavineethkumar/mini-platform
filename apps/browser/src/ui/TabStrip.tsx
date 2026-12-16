@@ -26,7 +26,7 @@ import { RenameTabDialog } from "./RenameTabDialog";
 import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
 
 type StripFocusKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
-type StripMenu = { id: string; x: number; y: number };
+type StripMenu = { id: string; x: number; y: number; keyboardOpener?: HTMLElement };
 const TAB_MENU_WIDTH = 220;
 /** Tab menu rows shown at rest; every other row waits behind "More…" in its usual order, and Close stays last. */
 const DAILY_TAB_IDS = new Set(["pause", "resume", "takeover", "home", "place", "pin", "unpin", "duplicate", "copyLink", "unsnooze"]);
@@ -101,7 +101,14 @@ export const TabStrip = memo(function TabStrip() {
   }, []);
   useLayoutEffect(() => () => { activeMenu.current = null; }, []);
   // "Rename tab…" asks for the name here, then sends it as one sidebar action; the title is only the field's starting text.
-  const [renameAsk, setRenameAsk] = useState<{ id: string; current: string; hasName: boolean } | null>(null);
+  const [renameAsk, setRenameAsk] = useState<{ id: string; current: string; hasName: boolean; returnFocus?: () => void } | null>(null);
+  const returnAfterRename = useRef<(() => void) | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (renameAsk) return;
+    const restore = returnAfterRename.current;
+    returnAfterRename.current = undefined;
+    restore?.();
+  }, [renameAsk]);
   const rawGroups = tabs.value.groups;
   const groups = useMemo(() => new Map(rawGroups.map((g) => [g.id, g])), [rawGroups]);
   const held = owners.value;
@@ -184,7 +191,20 @@ export const TabStrip = memo(function TabStrip() {
     if (action === RENAME_ACTION) {
       // The name is asked for first; nothing is sent until Save.
       const t = currentStripTab(menu.id);
-      if (t && !t.private && !t.agent) setRenameAsk({ id: t.id, current: titleOf(t), hasName: !!t.name });
+      if (t && !t.private && !t.agent) {
+        const opener = menu.keyboardOpener;
+        const { account, org, workspace, project } = mini.context ?? {};
+        const returnFocus = opener && (() => {
+          const now = mini.context;
+          const here = currentStripTab(t.id);
+          const doc = opener.ownerDocument;
+          if (!here || here.private || here.agent || opener.dataset.tabId !== t.id || !stripRef.current?.contains(opener) ||
+              opener.closest("[hidden], [inert]") || now?.account !== account || now?.org !== org ||
+              now?.workspace !== workspace || now?.project !== project) return;
+          if (doc.activeElement === doc.body) opener.focus({ preventScroll: true });
+        });
+        setRenameAsk({ id: t.id, current: titleOf(t), hasName: !!t.name, returnFocus });
+      }
       return;
     }
     const from = stripRef.current;
@@ -302,7 +322,11 @@ export const TabStrip = memo(function TabStrip() {
       )}
       {renameAsk && renaming && (
         <RenameTabDialog current={renameAsk.current} hasName={renameAsk.hasName} onSave={(name) => sendRename(renameAsk.id, name)}
-          onReset={() => sendRename(renameAsk.id, null)} onClose={() => setRenameAsk(null)} />
+          onReset={() => sendRename(renameAsk.id, null)} onClose={() => setRenameAsk(null)}
+          onDismissWithFocus={renameAsk.returnFocus && (() => {
+            returnAfterRename.current = renameAsk.returnFocus;
+            setRenameAsk(null);
+          })} />
       )}
     </div>
   );
@@ -323,7 +347,7 @@ const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, 
         if ((e.key === "ContextMenu" && !e.shiftKey) || (e.shiftKey && e.key === "F10")) {
           if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !currentStripTab(t.id)) return;
           e.preventDefault();
-          if (!e.repeat) onMenu({ id: t.id, ...anchorBelow(e.currentTarget, TAB_MENU_WIDTH) });
+          if (!e.repeat) onMenu({ id: t.id, ...anchorBelow(e.currentTarget, TAB_MENU_WIDTH), keyboardOpener: e.currentTarget });
           return;
         }
         if (e.key !== "Enter" && e.key !== " ") return;
