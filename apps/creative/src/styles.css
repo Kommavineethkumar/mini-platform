@@ -246,6 +246,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The card keys, said once in one quiet line after a card is reached from the keyboard. */
 .creative-app .keys-line { flex: none; margin: 0 var(--sp-3) var(--sp-2); font-size: var(--fs-sm); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .card-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A long card shows its first six lines; "Show more" under them opens the rest in place (no height animation: the
+   card just grows, and the cards below slide down with the lane's reorder motion). Words, not a colour, say it. */
+.creative-app .card-text.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; }
+.creative-app .card-text-toggle { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; transition: color var(--dur-fast) var(--ease); }
+.creative-app .card-text-toggle:hover { color: var(--ink); }
+.creative-app .card-text-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+@media (prefers-reduced-motion: reduce) { .creative-app .card-text-toggle { transition: none; animation: none; } }
+:root[data-motion="reduced"] .creative-app .card-text-toggle { transition: none; animation: none; }
 /* Editing a card: the card keeps its reading height (set while editing), and the field fades in over it rather than the
    card jumping; any growth past that height is instant, so nothing animates height. */
 .creative-app .card { box-sizing: border-box; }
@@ -380,6 +388,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    the card, vote, tab or first-card button sinks a little while held (kit buttons already do). */
 @media (pointer: coarse) {
   .creative-app .vote, .creative-app .starter, .creative-app .recap-toggle { min-height: 44px; }
+  .creative-app .card-text-toggle { min-height: 44px; }
   .creative-app .vote { min-width: 44px; }
   .creative-app .lane-switch > button { min-height: max(44px, var(--seg-h)); }
   .creative-app .card .ib, .creative-app .lane-add .ib, .creative-app .card-edit .btn { min-width: 44px; min-height: 44px; }
@@ -406,7 +415,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @keyframes creative-react { 0% { opacity: 0; transform: translateY(0); } 20% { opacity: 1; } 100% { opacity: 0; transform: translateY(-24px); } }
 @keyframes creative-tick-down { from { opacity: 0; transform: translateY(-60%); } to { opacity: 1; transform: none; } }
 /* A session row plays its arrival only when it is new to the list (Home adds .arrive), not each time a search shows it again. */
-.creative-app .session-row.arrive, .creative-app .card { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
+.creative-app .session-row.arrive { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
+/* A card's entrance fills backwards only: once it has played, the card's transform is its own again, so a card can
+   slide to a new place when votes reorder its lane (useFlip in LaneColumn) and still lift under the pointer. */
+.creative-app .card { animation: creative-in var(--dur-enter) var(--ease, ease-out) backwards; }
 .creative-app .session-row { transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .creative-app .session-row:hover { transform: translateY(-1px); box-shadow: var(--hover-shadow); }
 /* A session that leaves the list: a still picture of its row (slide.ts) fades and sinks a little where it was, while the

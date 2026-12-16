@@ -1,0 +1,138 @@
+// @vitest-environment happy-dom
+// Card order feel: when votes reorder a lane the cards slide to their new places (nothing moves under reduced motion),
+// and a long card shows its first lines with a named "Show more" / "Show less" toggle.
+import type { CollabStatus } from "@mini/sdk";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Session } from "../src/Session";
+
+const fx = vi.hoisted(() => ({ room: undefined as unknown }));
+
+vi.mock("@mini/sdk", async original => {
+  const sdk = await original<typeof import("@mini/sdk")>();
+  return {
+    ...sdk,
+    mini: {
+      collab: { scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }), onScope: () => () => {}, room: async () => fx.room },
+      settings: {}, on: () => () => {}, ui: { setTitle: () => {} },
+    },
+    liveSession: () => ({
+      snapshot: () => ({
+        state: null, phase: "idle", people: [], hands: [], bursts: [], me: { id: "me", name: "Rico", hand: false, host: false },
+        hostHere: false, canStart: true, canControl: false, canTakeOver: false,
+      }),
+      subscribe: () => () => {}, close() {}, lookAt: vi.fn(),
+    }),
+  };
+});
+
+const by = { id: "me", name: "Rico" };
+const LONG = Array.from({ length: 12 }, (_, i) => `Line ${i + 1}`).join("\n");
+const vote = (card: string, id: string, at: number) => ({ id: `v:${card}:${id}`, value: { t: "vote", card, by: { id, name: id }, at } });
+const entries = () => [
+  { id: "c1", value: { t: "card", text: "Hack week", lane: "ideas", by, at: 1 } },
+  { id: "c2", value: { t: "card", text: "Customer day", lane: "ideas", by, at: 2 } },
+  { id: "c3", value: { t: "card", text: LONG, lane: "ideas", by, at: 3 } },
+  vote("c2", "asha", 4), vote("c2", "ben", 5),
+];
+
+function fakeRoom(list: { id: string; value: unknown }[]) {
+  const status: CollabStatus = "live";
+  return {
+    scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status, readOnly: false,
+    capabilities: { canArrange: true, canRead: true },
+    entries: () => [...list], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
+    subscribe: () => () => {}, get: (id: string) => list.find(e => e.id === id), close: vi.fn(),
+    patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
+  };
+}
+
+// Each card sits 40px below the one before it; everything else is at the origin.
+const ROW = 40;
+const rect = (top: number) => ({ x: 0, y: top, left: 0, top, right: 200, bottom: top + ROW, width: 200, height: ROW, toJSON() {} }) as DOMRect;
+let root: HTMLDivElement;
+beforeEach(() => {
+  root = document.body.appendChild(document.createElement("div"));
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (!this.classList.contains("card") || !this.parentElement) return rect(0);
+    return rect([...this.parentElement.children].indexOf(this) * ROW);
+  });
+  // The long card overflows its six lines while folded; the short ones fit.
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains("card-text") && (this.textContent ?? "").includes("Line 12") ? 240 : 20;
+  });
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains("clamped") ? 120 : 240;
+  });
+});
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  for (const n of document.body.querySelectorAll("[role=menu]")) n.remove();
+  document.documentElement.removeAttribute("data-motion");
+  vi.restoreAllMocks();
+});
+
+async function open() {
+  fx.room = fakeRoom(entries());
+  await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+}
+const card = (id: string) => root.querySelector<HTMLElement>(`.card[data-card="${id}"]`) as HTMLElement;
+const order = () => [...root.querySelectorAll<HTMLElement>(".card")].map(c => c.dataset.card);
+async function sortByVotes() {
+  await act(() => { root.querySelector<HTMLElement>('header button[aria-label="More"]')!.click(); });
+  const item = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]')].find(n => n.textContent?.includes("Most votes first"));
+  await act(() => { item!.click(); });
+}
+
+it("slides cards to their new places when votes reorder the lane", async () => {
+  document.documentElement.setAttribute("data-motion", "full");
+  await open();
+  expect(order()).toEqual(["c1", "c2", "c3"]);
+  await sortByVotes();
+  expect(order()).toEqual(["c2", "c1", "c3"]);
+  // Each moved card starts where it was and travels; the one that stayed put is left alone.
+  expect(card("c2").style.transform).toBe(`translate(0px, ${ROW}px)`);
+  expect(card("c1").style.transform).toBe(`translate(0px, ${-ROW}px)`);
+  expect(card("c3").style.transform).toBe("");
+});
+
+it("puts cards straight in their new places under reduced motion", async () => {
+  document.documentElement.setAttribute("data-motion", "reduced");
+  await open();
+  await sortByVotes();
+  expect(order()).toEqual(["c2", "c1", "c3"]);
+  for (const id of ["c1", "c2", "c3"]) expect(card(id).style.transform).toBe("");
+});
+
+it("folds a long card to its first lines behind a named Show more toggle", async () => {
+  await open();
+  expect(card("c1").querySelector(".card-text-toggle")).toBeNull();
+  const text = card("c3").querySelector<HTMLElement>(".card-text")!;
+  const toggle = card("c3").querySelector<HTMLButtonElement>("button.card-text-toggle")!;
+  expect(text.classList.contains("clamped")).toBe(true);
+  expect(toggle.textContent).toBe("Show more");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(toggle.getAttribute("aria-controls")).toBe(text.id);
+  await act(() => { toggle.click(); });
+  expect(text.classList.contains("clamped")).toBe(false);
+  expect(toggle.textContent).toBe("Show less");
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  await act(() => { toggle.click(); });
+  expect(text.classList.contains("clamped")).toBe(true);
+  expect(toggle.textContent).toBe("Show more");
+});
+
+it("keeps the new pieces still under reduced motion and lets a card's own transform through after its entrance", () => {
+  const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8");
+  expect(css).toMatch(/\.card-text\.clamped \{[^}]*-webkit-line-clamp: 6/);
+  expect(css).toMatch(/\.card-text-toggle \{[^}]*transition: color var\(--dur-fast\) var\(--ease\)/);
+  const reduced = css.split("\n").filter((l) => l.startsWith("@media (prefers-reduced-motion: reduce)")).join("\n");
+  expect(reduced).toContain(".creative-app .card-text-toggle { transition: none; animation: none; }");
+  expect(css).toContain(':root[data-motion="reduced"] .creative-app .card-text-toggle { transition: none; animation: none; }');
+  expect(css).toContain(".creative-app .card { animation: creative-in var(--dur-enter) var(--ease, ease-out) backwards; }");
+});

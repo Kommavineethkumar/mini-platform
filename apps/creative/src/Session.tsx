@@ -10,7 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
   AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover,
-  useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
+  useAutoChunk, useCollabRoom, useDoorway, useFlip, useLiveSession, type CollabPeerLike,
 } from "@mini/kit";
 import {
   boardOf, cardIdsOf, endsView, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, STARTERS, tallyOf, topOf, validItem, voteId,
@@ -187,6 +187,21 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const tagLeaving = useLeaving(onScreen);
   const { card } = view;
   const short = oneLine(card.text, 40);
+  // A long card shows its first few lines; "Show more" opens the rest in place, and "Show less" folds it again.
+  const textEl = useRef<HTMLParagraphElement>(null);
+  const [long, setLong] = useState(false);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const p = textEl.current;
+    if (!p || open) return;
+    const measure = () => setLong(p.scrollHeight > p.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(p);
+    return () => ro.disconnect();
+  }, [card.text, open, draft === null]);
+  const textId = `card-text-${view.id}`;
   // A room refresh must not turn a peer's newer text into the base of our older draft.
   const changed = draft !== null && draft.base.text !== card.text;
   const startEdit = () => {
@@ -241,13 +256,20 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
 
   return (
     <li
-      ref={el} style={hold !== null ? { minHeight: `${hold}px` } : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}`} data-card={view.id}
+      ref={el} style={hold !== null ? { minHeight: `${hold}px` } : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}`} data-card={view.id} data-flip-key={view.id}
       tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={readonly ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : "ArrowUp ArrowDown ArrowLeft ArrowRight V E"}
       draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => onDrag?.(null)}
       onPointerDown={(e) => { grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
     >
       {draft === null ? (
-        <p class="card-text">{card.text}</p>
+        <>
+          <p ref={textEl} id={textId} class={`card-text${open ? "" : " clamped"}`}>{card.text}</p>
+          {(long || open) && (
+            <button type="button" class="card-text-toggle" aria-expanded={open} aria-controls={textId} onClick={() => setOpen(!open)}>
+              {open ? "Show less" : "Show more"}
+            </button>
+          )}
+        </>
       ) : (
         <form class="card-edit" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={onEditKey}>
           <CardField ariaLabel="Card text" value={draft.text} onInput={(v) => setDraft({ ...draft, text: v.slice(0, LIMITS.text) })} onEnter={save} />
@@ -418,6 +440,10 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   const wrote = useRef(false);
   const seen = useRef<ReadonlySet<string>>(new Set(cards.map((c) => c.id)));
   const list = useRef<HTMLUListElement>(null);
+  // When votes reorder the lane, or a card comes or goes, the cards slide to their new places instead of jumping
+  // (transform only; under reduced motion they are simply there).
+  const flipKeys = useMemo(() => visibleCards.map((c) => c.id), [visibleCards]);
+  useFlip(flipKeys, list, { selector: ".card[data-flip-key]" });
   useEffect(() => {
     const before = seen.current;
     seen.current = new Set(cards.map((c) => c.id));
