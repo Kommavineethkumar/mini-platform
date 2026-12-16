@@ -659,6 +659,14 @@ pub trait CefSurfacePresenter: Send + Sync {
     fn set_bounds(&self, id: &str, bounds: (f64, f64, f64, f64), radius: f64);
     fn set_visible(&self, id: &str, visible: bool);
     fn close_surface(&self, id: &str);
+    /// Closes the view of a tab that goes to sleep. A presenter may keep the last frame it painted for `id` and show it
+    /// again when the tab's view is next created (until the woken page paints), so a waking tab is never blank. The
+    /// default keeps nothing.
+    fn sleep_surface(&self, id: &str) {
+        self.close_surface(id);
+    }
+    /// Drops the frame kept for a sleeping tab `id` (it is going to another address, so the old picture is wrong).
+    fn forget_sleeping_frame(&self, _id: &str) {}
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1231,6 +1239,9 @@ struct TabExtra {
     /// Hidden only because its window went off screen or behind another (Stage Manager, minimise): the page is
     /// throttled but never put to sleep for that alone.
     occluded: bool,
+    /// Throttled (page visibility off) because the desktop reported its whole window occluded while the tab was shown.
+    /// Remembered so that showing the window again undoes exactly that and nothing else.
+    window_throttled: bool,
     /// The last load ended in an error, so the same address is worth trying again.
     load_failed: bool,
 }
@@ -1307,6 +1318,8 @@ struct CefTabTable {
     tabs: HashMap<String, CefTab>,
     live_ids: HashSet<String>,
     inspected_ids: HashSet<String>,
+    /// Windows the desktop reported fully off screen (Stage Manager, minimised, covered), by interned name.
+    occluded_windows: HashSet<u16>,
     strings: Vec<Arc<str>>,
     str_to_id: HashMap<Arc<str>, u16>,
 }
@@ -1339,6 +1352,11 @@ impl CefTabTable {
     #[inline]
     fn lookup_sym(&self, s: &str) -> Option<u16> {
         self.str_to_id.get(s).copied()
+    }
+
+    /// A tab is off stage when its own hide said so or when the desktop says its whole window is.
+    fn off_stage(&self, t: &CefTab) -> bool {
+        t.occluded() || self.occluded_windows.contains(&t.window)
     }
 }
 
@@ -1448,6 +1466,11 @@ fn dialog_backstop_answer(prompt: &Prompt) -> Answer {
 /// A tab hidden for less than this is not put to sleep under normal pressure, so flipping between a few tabs never
 /// closes the one just left. Under critical RAM it is a sixth of this; under the system's critical signal it is zero.
 const MIN_HIDDEN_DWELL_MS: u32 = 45_000;
+
+/// How long a window must stay off screen before its pages are told (Stage Manager flips quickly; tests do not wait).
+fn window_occlusion_settle() -> Duration {
+    Duration::from_millis(if cfg!(test) { 30 } else { 400 })
+}
 /// How long the scroll place is given to be read when a tab is hidden.
 const SCROLL_READ_SCRIPT: &str = "Math.round(scrollX)+','+Math.round(scrollY)";
 const SCROLL_CAPTURE_TIMEOUT: Duration = Duration::from_millis(1500);
@@ -1534,6 +1557,9 @@ pub struct CefRuntime {
     /// Held while a sleeping tab is brought back, so two revives of one tab never open it twice. Never held across an
     /// await.
     reviving: Mutex<()>,
+    /// What the desktop last said about each window's occlusion, with a counter so a flip that is undone before the
+    /// settle time is dropped (see [`CefRuntime::set_window_occluded`]).
+    window_occlusion: Mutex<HashMap<String, (bool, u64)>>,
     /// Zero point of [`CefRuntime::now_ms`].
     epoch: Instant,
     /// How long a tab stays hidden before normal pressure may put it to sleep (shorter under pressure).
@@ -1580,6 +1606,7 @@ impl CefRuntime {
             next_req_id: AtomicU64::new(1),
             starting: tokio::sync::Mutex::new(()),
             reviving: Mutex::new(()),
+            window_occlusion: Mutex::new(HashMap::new()),
             epoch: Instant::now(),
             // Unit tests that count evictions exercise the policy without waiting; dwell has its own tests.
             min_dwell_ms: AtomicU32::new(if cfg!(test) { 0 } else { MIN_HIDDEN_DWELL_MS }),
@@ -1986,7 +2013,7 @@ impl CefRuntime {
         );
         if let Some(p) = presenter {
             for (id, ..) in &affected {
-                p.close_surface(id);
+                p.sleep_surface(id);
             }
         }
         if let Some(state) = self.state.get().and_then(Weak::upgrade) {
@@ -2350,7 +2377,7 @@ impl CefRuntime {
                     let waiting = reach != EvictReach::SystemCritical && t.auto().is_some_and(|a| a.dialog_open());
                     // A window that is only off screen or behind another keeps its pages; only the system's critical
                     // signal reaches them.
-                    let off_stage = reach != EvictReach::SystemCritical && t.occluded();
+                    let off_stage = reach != EvictReach::SystemCritical && pool.off_stage(t);
                     let rested = t.hidden_ms() == 0 || now.saturating_sub(t.hidden_ms()) >= dwell;
                     if t.lifecycle == TabLifecycle::Live && !t.visible && !t.inspected && !spared && !waiting && !off_stage && rested {
                         candidates.push((t.last_active_seq, id.clone(), t.page_key));
@@ -2376,6 +2403,9 @@ impl CefRuntime {
                     t.loading = false;
                     // Closing the browser lets go of its dialogs (the helper cancels them), so drop their requests too.
                     t.forget_prompts();
+                    if let Some(e) = t.extra.as_mut() {
+                        e.window_throttled = false;
+                    }
                     // A scroll place read at another address (the page moved on since) is no use on the next wake.
                     if t.restore().is_some_and(|r| *r.url != *t.url) {
                         t.set_restore(None);
@@ -2398,7 +2428,7 @@ impl CefRuntime {
         let state = self.state.get().and_then(Weak::upgrade);
         for (id, key, app) in &victims {
             if let Some(p) = &presenter {
-                p.close_surface(id);
+                p.sleep_surface(id);
             }
             if let Some(h) = &helper {
                 h.send_bin(encode_bin_cmd(CEF_BIN_CLOSE, 0, 0, *key, 0, 0, 0, 0, 0));
@@ -2663,7 +2693,7 @@ impl CefRuntime {
     }
 
     pub async fn navigate(self: &Arc<Self>, id: &str, url: &str) -> MiniResult<()> {
-        let (lifecycle, should_revive) = {
+        let (lifecycle, should_revive, moved_on) = {
             let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
             let Some(t) = pool.tabs.get_mut(id) else {
                 return Err(MiniError::not_found("That page is not open."));
@@ -2681,11 +2711,17 @@ impl CefRuntime {
             }
             if t.lifecycle == TabLifecycle::Live {
                 t.loading = true;
-                (TabLifecycle::Live, false)
+                (TabLifecycle::Live, false, !same)
             } else {
-                (TabLifecycle::Hibernated, t.visible)
+                (TabLifecycle::Hibernated, t.visible, !same)
             }
         };
+        if moved_on {
+            // The picture kept for a sleeping tab belongs to the old address; it must not show while the new one loads.
+            if let Some(p) = self.presenter() {
+                p.forget_sleeping_frame(id);
+            }
+        }
         if should_revive {
             self.revive_if_hibernated(id).await?;
             return Ok(());
@@ -2739,6 +2775,83 @@ impl CefRuntime {
             }
         }
         Ok(())
+    }
+
+    /// The desktop says a whole window went off screen or behind others (Stage Manager, minimise, fully covered) or came
+    /// back. While it is off, the window's pages are throttled like hidden ones and are never put to sleep (except for
+    /// the system's critical memory signal); when it is back they return to normal without a reload or a navigation.
+    ///
+    /// Safe to call on every OS notification: repeating the same state does nothing, going off waits
+    /// `WINDOW_OCCLUSION_SETTLE` and is dropped if the window is back by then (so rapid Stage Manager flips never
+    /// thrash), and coming back applies at once.
+    pub fn set_window_occluded(self: &Arc<Self>, window: &str, occluded: bool) {
+        let generation = {
+            let mut map = self.window_occlusion.lock().unwrap_or_else(|e| e.into_inner());
+            let entry = map.entry(window.to_owned()).or_insert((false, 0));
+            if entry.0 == occluded {
+                return;
+            }
+            *entry = (occluded, entry.1 + 1);
+            entry.1
+        };
+        if !occluded {
+            self.apply_window_occlusion(window, false);
+            return;
+        }
+        let (me, window) = (Arc::downgrade(self), window.to_owned());
+        self.spawn_task(async move {
+            tokio::time::sleep(window_occlusion_settle()).await;
+            let Some(rt) = me.upgrade() else { return };
+            let still = rt.window_occlusion.lock().unwrap_or_else(|e| e.into_inner()).get(&window).is_some_and(|&(o, g)| o && g == generation);
+            if still {
+                rt.apply_window_occlusion(&window, true);
+            }
+        });
+    }
+
+    /// Makes the window's occlusion real for its tabs. Idempotent.
+    fn apply_window_occlusion(&self, window: &str, occluded: bool) {
+        let now = self.now_ms();
+        let mut sends: Vec<(u64, bool)> = Vec::new();
+        {
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let sym = pool.intern(window);
+            let changed = if occluded { pool.occluded_windows.insert(sym) } else { pool.occluded_windows.remove(&sym) };
+            if !changed {
+                return;
+            }
+            let ids: Vec<String> = pool.live_ids.iter().cloned().collect();
+            for id in ids {
+                let Some(t) = pool.tabs.get_mut(&id) else { continue };
+                if t.window != sym || t.lifecycle != TabLifecycle::Live {
+                    continue;
+                }
+                let (visible, key) = (t.visible, t.page_key);
+                if occluded {
+                    if visible && !t.extra_mut().window_throttled {
+                        t.extra_mut().window_throttled = true;
+                        sends.push((key, false));
+                    }
+                } else if t.extra.as_ref().is_some_and(|e| e.window_throttled) {
+                    t.extra_mut().window_throttled = false;
+                    if visible {
+                        sends.push((key, true));
+                    }
+                } else if !visible && t.hidden_ms() != 0 {
+                    // Back on screen: a hidden page earns its full time awake again before it can be put to sleep.
+                    t.extra_mut().hidden_ms = now;
+                }
+            }
+        }
+        if sends.is_empty() {
+            return;
+        }
+        let fps = self.effective_target_fps() as i32;
+        if let Some(h) = self.helper.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            for (key, shown) in sends {
+                h.send_bin(encode_bin_cmd(CEF_BIN_VISIBILITY, u8::from(shown), 0, key, 0, 0, fps, 0, 0));
+            }
+        }
     }
 
     pub async fn set_visible(self: &Arc<Self>, id: &str, visible: bool) -> MiniResult<()> {
@@ -3217,11 +3330,15 @@ impl CefRuntime {
             if let Some(h) = self.helper.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                 h.send_bin(encode_bin_cmd(CEF_BIN_CLOSE, 0, 0, tab.page_key, 0, 0, 0, 0, 0));
             }
+        } else if let Some(p) = self.presenter() {
+            // A sleeping tab has no view, but the presenter may still hold its last frame.
+            p.forget_sleeping_frame(id);
         }
         Ok(())
     }
 
     pub fn close_owner(&self, app_id: &str) -> usize {
+        let mut asleep: Vec<String> = Vec::new();
         let (removed_count, live_to_close): (usize, Vec<(String, u64)>) = {
             let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
             let Some(app_sym) = pool.lookup_sym(app_id) else {
@@ -3235,6 +3352,8 @@ impl CefRuntime {
                     t.forget_prompts();
                     if t.lifecycle == TabLifecycle::Live {
                         live_out.push((id.clone(), t.page_key));
+                    } else {
+                        asleep.push(id.clone());
                     }
                     false
                 } else {
@@ -3250,6 +3369,13 @@ impl CefRuntime {
             self.live_count.store(table.live_ids.len(), Ordering::Relaxed);
             (before - pool.tabs.len(), live_out)
         };
+        if !asleep.is_empty() {
+            if let Some(p) = self.presenter() {
+                for id in &asleep {
+                    p.forget_sleeping_frame(id);
+                }
+            }
+        }
         if !live_to_close.is_empty() {
             let presenter = self.presenter();
             let helper = self.helper.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -4543,6 +4669,155 @@ mod tests {
             }
             assert_eq!(lifecycle_of(&rt, &id), TabLifecycle::Live);
             assert_eq!(rt.stats().revivals, 0);
+        }
+
+        /// Records what the runtime asks of the desktop's surfaces, in order.
+        #[derive(Default)]
+        struct RecordingPresenter(Mutex<Vec<String>>);
+        impl RecordingPresenter {
+            fn log(&self) -> Vec<String> {
+                self.0.lock().unwrap().clone()
+            }
+        }
+        impl CefSurfacePresenter for RecordingPresenter {
+            fn mach_service_name(&self) -> Option<String> {
+                None
+            }
+            fn create_surface(&self, id: &str, _: u64, _: &str, _: (f64, f64, f64, f64), _: bool, _: f64, _: std::sync::mpsc::Sender<CefTxMsg>) -> MiniResult<()> {
+                self.0.lock().unwrap().push(format!("create:{id}"));
+                Ok(())
+            }
+            fn set_bounds(&self, _: &str, _: (f64, f64, f64, f64), _: f64) {}
+            fn set_visible(&self, _: &str, _: bool) {}
+            fn close_surface(&self, id: &str) {
+                self.0.lock().unwrap().push(format!("close:{id}"));
+            }
+            fn sleep_surface(&self, id: &str) {
+                self.0.lock().unwrap().push(format!("sleep:{id}"));
+            }
+            fn forget_sleeping_frame(&self, id: &str) {
+                self.0.lock().unwrap().push(format!("forget:{id}"));
+            }
+        }
+
+        #[tokio::test]
+        async fn a_tab_put_to_sleep_hands_its_last_frame_to_the_presenter_and_wakes_over_it() {
+            let (rt, _helper, rx) = runtime_with_fake_helper();
+            let presenter = Arc::new(RecordingPresenter::default());
+            rt.set_presenter(presenter.clone());
+            let id = open(&rt, false);
+            assert_eq!(rt.enforce_live_budget(0, None, EvictReach::Normal), 1);
+            // Sleeping keeps the picture (it is not a plain close), and closing the browser follows.
+            assert_eq!(presenter.log(), [format!("sleep:{id}")]);
+            rt.set_visible(&id, true).await.unwrap();
+            assert_eq!(next_op(&rx, "create").await["url"], URL);
+            // The wake creates the surface, where the presenter shows the kept frame until the first real one.
+            assert_eq!(presenter.log(), [format!("sleep:{id}"), format!("create:{id}")]);
+        }
+
+        #[tokio::test]
+        async fn going_to_another_address_while_asleep_drops_the_kept_frame_but_the_same_address_keeps_it() {
+            let (rt, _helper, _rx) = runtime_with_fake_helper();
+            let presenter = Arc::new(RecordingPresenter::default());
+            rt.set_presenter(presenter.clone());
+            let id = open(&rt, false);
+            assert_eq!(rt.enforce_live_budget(0, None, EvictReach::Normal), 1);
+            rt.navigate(&id, URL).await.unwrap();
+            assert_eq!(presenter.log(), [format!("sleep:{id}")], "the same address is a no-op");
+            rt.navigate(&id, "https://example.org/").await.unwrap();
+            assert_eq!(presenter.log(), [format!("sleep:{id}"), format!("forget:{id}")]);
+            assert_eq!(lifecycle_of(&rt, &id), TabLifecycle::Hibernated);
+        }
+
+        #[tokio::test]
+        async fn closing_a_sleeping_tab_lets_the_presenter_release_its_frame() {
+            let (rt, _helper, _rx) = runtime_with_fake_helper();
+            let presenter = Arc::new(RecordingPresenter::default());
+            rt.set_presenter(presenter.clone());
+            let id = open(&rt, false);
+            assert_eq!(rt.enforce_live_budget(0, None, EvictReach::Normal), 1);
+            rt.close(&id).unwrap();
+            // A sleeping tab has no view to close, but the presenter is told so it can release the kept frame.
+            assert_eq!(presenter.log(), [format!("sleep:{id}"), format!("forget:{id}")]);
+        }
+
+        fn visibility_packets(rx: &std::sync::mpsc::Receiver<CefTxMsg>) -> Vec<u8> {
+            let mut out = Vec::new();
+            while let Ok(msg) = rx.try_recv() {
+                if let CefTxMsg::Bin(b) = msg {
+                    if b[1] == CEF_BIN_VISIBILITY {
+                        out.push(b[2]);
+                    }
+                }
+            }
+            out
+        }
+
+        #[tokio::test]
+        async fn an_occluded_window_throttles_its_pages_and_never_sleeps_them_under_normal_pressure() {
+            let (rt, _helper, rx) = runtime_with_fake_helper();
+            let shown = open(&rt, true);
+            let hidden = open(&rt, false);
+            rt.set_window_occluded("main", true);
+            tokio::time::sleep(window_occlusion_settle() * 3).await;
+            assert_eq!(visibility_packets(&rx), [0], "the shown page is throttled once");
+            assert_eq!(rt.enforce_live_budget(0, None, EvictReach::Normal), 0);
+            assert_eq!(rt.enforce_live_budget(0, None, EvictReach::RamCritical), 0);
+            assert_eq!(lifecycle_of(&rt, &shown), TabLifecycle::Live);
+            assert_eq!(lifecycle_of(&rt, &hidden), TabLifecycle::Live);
+            // Only the system's own critical signal reaches it.
+            assert_eq!(rt.enforce_live_budget(0, None, EvictReach::SystemCritical), 1, "the hidden page; a shown one never sleeps");
+            assert_eq!(lifecycle_of(&rt, &hidden), TabLifecycle::Hibernated);
+            assert_counts_agree(&rt);
+        }
+
+        #[tokio::test]
+        async fn a_window_that_is_visible_again_comes_back_without_reloading_or_navigating() {
+            let (rt, _helper, rx) = runtime_with_fake_helper();
+            let shown = open(&rt, true);
+            let hidden = open(&rt, false);
+            rt.set_window_occluded("main", true);
+            tokio::time::sleep(window_occlusion_settle() * 3).await;
+            rt.set_window_occluded("main", false);
+            rt.set_window_occluded("main", false);
+            let mut json_ops = Vec::new();
+            let mut shown_flags = Vec::new();
+            while let Ok(msg) = rx.try_recv() {
+                match msg {
+                    CefTxMsg::Json(s) => json_ops.push(serde_json::from_str::<Value>(s.trim()).unwrap()["op"].as_str().unwrap().to_owned()),
+                    CefTxMsg::Bin(b) if b[1] == CEF_BIN_VISIBILITY => shown_flags.push(b[2]),
+                    CefTxMsg::Bin(_) => {}
+                }
+            }
+            assert!(json_ops.is_empty(), "no create, navigate or reload: {json_ops:?}");
+            assert_eq!(shown_flags, [0, 1], "throttled, then restored exactly once");
+            assert_eq!(lifecycle_of(&rt, &shown), TabLifecycle::Live);
+            assert_eq!(lifecycle_of(&rt, &hidden), TabLifecycle::Live);
+            assert_eq!(rt.stats().revivals, 0);
+            // Back to normal: an ordinary hidden page can sleep again.
+            assert_eq!(rt.enforce_live_budget(0, None, EvictReach::Normal), 1);
+        }
+
+        #[tokio::test]
+        async fn rapid_stage_manager_flips_and_repeats_change_nothing() {
+            let (rt, _helper, rx) = runtime_with_fake_helper();
+            let _shown = open(&rt, true);
+            for _ in 0..5 {
+                rt.set_window_occluded("main", true);
+                rt.set_window_occluded("main", true);
+                rt.set_window_occluded("main", false);
+            }
+            tokio::time::sleep(window_occlusion_settle() * 3).await;
+            assert!(visibility_packets(&rx).is_empty(), "a flip undone before it settles never reaches the pages");
+            assert!(rt.pool.lock().unwrap().occluded_windows.is_empty());
+            // One settled occlusion is applied once, however often it is repeated.
+            rt.set_window_occluded("main", true);
+            rt.set_window_occluded("main", true);
+            tokio::time::sleep(window_occlusion_settle() * 3).await;
+            assert_eq!(visibility_packets(&rx), [0]);
+            // Another window's state does not touch this one's pages.
+            rt.set_window_occluded("other", false);
+            assert_eq!(rt.pool.lock().unwrap().occluded_windows.len(), 1);
         }
     }
 

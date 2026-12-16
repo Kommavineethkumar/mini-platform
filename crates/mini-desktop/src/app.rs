@@ -828,6 +828,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     // The page engines learn when Mini comes to the front or leaves it, and get a warm start after launch.
     let engines = running.engines();
     let mut foreground = crate::engine_warmup::Foreground::default();
+    let mut stage = crate::engine_warmup::WindowStage::default();
 
     let mut finisher = Finisher { running: Some(running), rt: rt.handle().clone(), profile: profile.clone(), done: false, quit_at: None };
     let mut wakes = WakeCount::new(Instant::now());
@@ -1475,7 +1476,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 }
             }
             Event::UserEvent(UserEvent::Occlusion) => {
-                tracing::debug!("a window was covered or uncovered; nothing is closed or reloaded");
+                // The engines hear only about windows whose state changed; they throttle (never sleep or reload) the
+                // pages of an off-stage window and restore them when it is back.
+                for (window, on_screen) in stage.changes(native.window_stage()) {
+                    tracing::debug!(%window, on_screen, "a window was covered or uncovered; nothing is closed or reloaded");
+                    engines.set_window_occluded(&window, !on_screen);
+                }
             }
             #[cfg(target_os = "macos")]
             Event::UserEvent(UserEvent::CefPrepared(window, ticket)) => {

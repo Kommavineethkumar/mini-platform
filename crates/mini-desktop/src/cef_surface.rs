@@ -153,6 +153,14 @@ pub(crate) enum CefUiCmd {
     Close {
         id: String,
     },
+    /// The tab went to sleep: unmount its view but keep its last painted frame for the wake.
+    Sleep {
+        id: String,
+    },
+    /// Drop the frame kept for a sleeping tab (it is going to another address).
+    ForgetSleeping {
+        id: String,
+    },
 }
 
 /// Thread-safe handle registered with `mini_host::engines::Engines::set_cef_presenter`.
@@ -225,6 +233,22 @@ impl CefSurfacePresenter for DesktopCefPresenter {
             .unwrap_or_else(|e| e.into_inner())
             .send_event(UserEvent::CefCmd(CefUiCmd::Close { id: id.to_owned() }));
     }
+
+    fn sleep_surface(&self, id: &str) {
+        let _ = self
+            .proxy
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .send_event(UserEvent::CefCmd(CefUiCmd::Sleep { id: id.to_owned() }));
+    }
+
+    fn forget_sleeping_frame(&self, id: &str) {
+        let _ = self
+            .proxy
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .send_event(UserEvent::CefCmd(CefUiCmd::ForgetSleeping { id: id.to_owned() }));
+    }
 }
 
 /// Visible CEF surface rects (in window logical points) for `win`, used by `native/overlays.rs::lift_geometry`
@@ -247,6 +271,8 @@ pub(crate) fn hide_for_overlay(win: &str, hidden: bool) {
 
 #[cfg(any(target_os = "macos", test))]
 mod crop;
+#[cfg(any(target_os = "macos", test))]
+mod sleeping;
 
 #[cfg(target_os = "macos")]
 pub(crate) mod mac_impl {
@@ -372,6 +398,9 @@ pub(crate) mod mac_impl {
         layer: Retained<AnyObject>,
         width: f64,
         presentation: super::crop::Presentation,
+        /// The frame on the layer (the layer retains the same surface), kept so it can outlive the view when the tab
+        /// goes to sleep.
+        last: Option<PendingFrame>,
     }
 
     impl ActiveView {
@@ -387,6 +416,7 @@ pub(crate) mod mac_impl {
             if !FIRST_FRAME_LOGGED.load(Ordering::Relaxed) && !FIRST_FRAME_LOGGED.swap(true, Ordering::Relaxed) {
                 tracing::info!(scale = frame.scale, "CEF first 120Hz IOSurface frame presented to CALayer");
             }
+            self.last = Some(frame);
         }
     }
 
@@ -401,6 +431,8 @@ pub(crate) mod mac_impl {
         /// CEF pages without reaching into the event loop's `CefViews`.
         static MOUNTED_VIEWS: RefCell<HashMap<String, (String, Retained<NSView>)>> = RefCell::new(HashMap::new());
         /// Windows whose pages are swapped out for an overlay that could not be lifted (CONTRACT.md § 5).
+        /// Last painted frames of sleeping tabs by pane id, shown again while the woken page loads.
+        static SLEEPING_FRAMES: RefCell<super::sleeping::SleepingFrames<PendingFrame>> = RefCell::new(Default::default());
         static OVERLAY_HIDDEN: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
     }
 
@@ -1146,8 +1178,19 @@ pub(crate) mod mac_impl {
                         );
                     });
                     ACTIVE_VIEWS.with_borrow_mut(|views| {
-                        views.insert(page_key, ActiveView { layer: page_layer, width: bw, preparing: None, presentation: Default::default() });
+                        views.insert(page_key, ActiveView { layer: page_layer, width: bw, preparing: None, presentation: Default::default(), last: None });
                     });
+                    // A tab waking from sleep shows its last frame until its first real one replaces it.
+                    if let Some(frame) = SLEEPING_FRAMES.with_borrow_mut(|k| k.take(&id)) {
+                        objc2_quartz_core::CATransaction::begin();
+                        objc2_quartz_core::CATransaction::setDisableActions(true);
+                        ACTIVE_VIEWS.with_borrow_mut(|views| {
+                            if let Some(active) = views.get_mut(&page_key) {
+                                active.present(frame);
+                            }
+                        });
+                        objc2_quartz_core::CATransaction::commit();
+                    }
                     let surf = MountedSurface {
                         reveal: Default::default(),
                         view,
@@ -1190,7 +1233,18 @@ pub(crate) mod mac_impl {
                         Self::sync_visible_rect(&id, s);
                     }
                 }
-                CefUiCmd::Close { id } => self.remove_surface(&id, None),
+                CefUiCmd::Close { id } => {
+                    SLEEPING_FRAMES.with_borrow_mut(|k| k.forget(&id));
+                    self.remove_surface(&id, None);
+                }
+                CefUiCmd::Sleep { id } => {
+                    let last = self.by_id.get(&id).and_then(|s| ACTIVE_VIEWS.with_borrow_mut(|v| v.get_mut(&s.page_key).and_then(|a| a.last.take())));
+                    if let Some(frame) = last {
+                        SLEEPING_FRAMES.with_borrow_mut(|k| k.keep(&id, frame));
+                    }
+                    self.remove_surface(&id, None);
+                }
+                CefUiCmd::ForgetSleeping { id } => SLEEPING_FRAMES.with_borrow_mut(|k| k.forget(&id)),
             }
         }
 

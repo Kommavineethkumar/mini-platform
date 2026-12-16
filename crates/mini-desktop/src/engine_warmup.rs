@@ -58,6 +58,35 @@ impl Foreground {
     }
 }
 
+/// Which windows the engines were last told are off stage. [`WindowStage::changes`] turns the current picture (every
+/// window and whether it is on screen) into just what differs from what was reported, so a burst of Stage Manager or
+/// occlusion notifications reaches the engines once per real change, and a closed window is reported back on screen.
+#[derive(Debug, Default)]
+pub struct WindowStage {
+    off: std::collections::HashSet<String>,
+}
+
+impl WindowStage {
+    /// `(window, on_screen)` for each window whose state differs from the last report.
+    pub fn changes(&mut self, windows: impl IntoIterator<Item = (String, bool)>) -> Vec<(String, bool)> {
+        let mut out = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for (id, on_screen) in windows {
+            seen.insert(id.clone());
+            let changed = if on_screen { self.off.remove(&id) } else { self.off.insert(id.clone()) };
+            if changed {
+                out.push((id, on_screen));
+            }
+        }
+        let gone: Vec<String> = self.off.iter().filter(|id| !seen.contains(*id)).cloned().collect();
+        for id in gone {
+            self.off.remove(&id);
+            out.push((id, true));
+        }
+        out
+    }
+}
+
 /// macOS Low Power Mode (macOS 12+; `false` before, and on other platforms).
 #[cfg(target_os = "macos")]
 pub(crate) fn low_power_mode() -> bool {
@@ -90,6 +119,18 @@ mod tests {
         assert!(!should_prewarm(true, PressureLevel::Warning, false));
         assert!(!should_prewarm(true, PressureLevel::Critical, false));
         assert!(!should_prewarm(true, PressureLevel::Normal, true), "Low Power Mode");
+    }
+
+    #[test]
+    fn window_stage_reports_only_real_changes_and_forgets_closed_windows() {
+        let mut st = WindowStage::default();
+        let w = |main: bool, pop: bool| vec![("main".to_owned(), main), ("pop".to_owned(), pop)];
+        assert!(st.changes(w(true, true)).is_empty(), "everything starts on screen, like the engines");
+        assert_eq!(st.changes(w(false, true)), vec![("main".to_owned(), false)]);
+        assert!(st.changes(w(false, true)).is_empty(), "the same picture again says nothing");
+        assert_eq!(st.changes(w(true, true)), vec![("main".to_owned(), true)]);
+        assert_eq!(st.changes(w(true, false)), vec![("pop".to_owned(), false)]);
+        assert_eq!(st.changes(vec![("main".to_owned(), true)]), vec![("pop".to_owned(), true)], "a closed window is back on screen");
     }
 
     #[test]

@@ -2041,6 +2041,13 @@ impl WebviewRouter {
         self.0.chromium.set_foreground(foreground);
     }
 
+    /// The desktop says a whole window went off screen (Stage Manager, minimised, fully covered) or came back. Its CEF
+    /// pages are throttled, never put to sleep for that alone, and come back as they were (see
+    /// [`cef::CefRuntime::set_window_occluded`]).
+    pub fn set_window_occluded(&self, window: &str, occluded: bool) {
+        self.0.cef.set_window_occluded(window, occluded);
+    }
+
     /// The engine a `create` uses: `engine` if given, else the setting. A setting that names a pack
     /// that cannot open pages right now falls back to the built-in engine.
     fn pick(&self, state: &HostState, args: &Value) -> MiniResult<Option<Launch>> {

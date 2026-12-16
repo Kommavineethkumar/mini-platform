@@ -1158,6 +1158,11 @@ impl Native {
         self.url_poll.deadline(now).filter(|_| self.children.values().any(|c| self.window_on_screen(&c.window)))
     }
 
+    /// Every window with whether it is on screen, for telling the page engines which windows are off stage.
+    pub fn window_stage(&self) -> Vec<(String, bool)> {
+        self.windows.iter().map(|(id, w)| (id.clone(), on_screen(&w.window))).collect()
+    }
+
     /// Whether the window `id` is on screen: shown, not minimized, and (macOS) not entirely covered by other windows.
     fn window_on_screen(&self, id: &str) -> bool {
         self.windows.get(id).is_some_and(|w| on_screen(&w.window))
