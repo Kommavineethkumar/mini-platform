@@ -203,7 +203,7 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
           <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={20} />
         </div>
         <StepsPreview recipe={recipe} />
-        <div class="rc-sub">{recipe.mode === "full" && <Icon name="shield" size={11} />}{MODE_INFO[recipe.mode].label} mode: {MODE_INFO[recipe.mode].sub}{catalogue === "pending" ? " Checking the action list…" : catalogue === "unavailable" ? " Couldn’t check the action list." :
+        <div class="rc-sub rc-mode">{recipe.mode === "full" && <Icon name="shield" size={11} />}{MODE_INFO[recipe.mode].label} mode: {MODE_INFO[recipe.mode].sub}{catalogue === "pending" ? " Checking the action list…" : catalogue === "unavailable" ? " Couldn’t check the action list." :
           installed.size === 0 ? " No actions are listed here." : agentMissing ? " No Agent actions are listed here." : ""}</div>
       </div>
 
