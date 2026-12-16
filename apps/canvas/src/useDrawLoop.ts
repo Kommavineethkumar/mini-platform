@@ -45,6 +45,8 @@ export interface DrawLoopHost {
   dirty: { current: boolean };
   /** The node a dragged mind map node would hang from if let go at `at`. */
   mindOver: (ids: ShapeId[], at: Pt) => ShapeId | null;
+  /** Called after each paint of the board, with nothing to say what changed: the overview (Overview.tsx) checks that itself. */
+  afterPaint?: () => void;
   /** What the markers depend on besides the picture: they are placed again, before they show, when any of it changes. */
   deps: readonly unknown[];
 }
@@ -252,6 +254,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(settling.size ? { arriving: settling } : {}),
       ...(fadingIn.size ? { selectionAlpha: fadingIn } : {}),
     }, shown(), { w, h, dpr }, palette.current);
+    host.afterPaint?.();
     // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
     if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined) invalidate();
   };

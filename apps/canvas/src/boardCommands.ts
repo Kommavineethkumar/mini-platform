@@ -21,6 +21,8 @@ export interface BoardActions {
   selectAll(): void;
   zoomBy(factor: number): void;
   fit(): void;
+  /** The overview in the stage's corner: whether it is wanted, and the switch. Absent: no overview to show. */
+  overview?: { on: boolean; set(on: boolean): void };
   panels: readonly PanelEntry[];
   /** Start presenting, from this frame when it is a slide. */
   present(from: ShapeId | null): void;
@@ -63,6 +65,8 @@ export function boardCommands(act: () => BoardActions): Command[] {
     { id: "view.fit", label: "Zoom to fit", keywords: ["whole board", "everything"], enabled: idle, run: () => act().fit() },
     { id: "view.zoomIn", label: "Zoom in", keywords: ["bigger", "closer"], enabled: idle, run: () => act().zoomBy(1.25) },
     { id: "view.zoomOut", label: "Zoom out", keywords: ["smaller", "further"], enabled: idle, run: () => act().zoomBy(1 / 1.25) },
+    { id: "view.overview.show", label: "Show overview", keywords: ["mini-map", "minimap", "map", "where am I"], enabled: (ctx) => idle(ctx) && act().overview?.on === false, run: () => act().overview?.set(true) },
+    { id: "view.overview.hide", label: "Hide overview", keywords: ["mini-map", "minimap", "map"], enabled: (ctx) => idle(ctx) && act().overview?.on === true, run: () => act().overview?.set(false) },
     ...a.panels.map((p): Command => ({
       id: `panel.${p.id}`, label: `Open ${p.label}`, keywords: ["panel", "show"],
       enabled: (ctx) => { const now = act().panels.find((x) => x.id === p.id); return idle(ctx) && !!now && now.available && !now.open; },

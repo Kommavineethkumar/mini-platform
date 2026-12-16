@@ -38,6 +38,7 @@ import { stickyShape, textOfShape } from "./surface";
 import { useSurface } from "./useSurface";
 import { usePointerInput } from "./usePointerInput";
 import { useViewport, ZOOM_MAX, ZOOM_MIN } from "./useViewport";
+import { useOverview } from "./Overview";
 import type { Effect, Mode, Tool } from "./tools";
 import { alignOps, distributeOps, } from "./align";
 import { createSnapper } from "./snap";
@@ -239,7 +240,12 @@ export function App() {
   const frameReq = useRef(0);
   const dirty = useRef(true);
   // Declared before `invalidate` and `local`, which it only calls later, from handlers.
-  const { vp, vpRef, shownRef, setViewport, zoomBy, fit, onWheel } = useViewport({ stageRef, layout: () => store.current, invalidate: () => invalidate(), local: (e) => local(e) });
+  const { vp, vpRef, shownRef, setViewport, zoomBy, easeTo, fit, onWheel } = useViewport({ stageRef, layout: () => store.current, invalidate: () => invalidate(), local: (e) => local(e) });
+  // The overview in the stage's corner (Overview.tsx): painted after the board, only when what it shows changed.
+  const overview = useOverview({
+    layout: () => store.current, shown: () => shownRef.current, viewport: () => vpRef.current, stage: () => stageRef.current,
+    palette: () => palette.current, setViewport, easeTo,
+  });
   const { retryOpen, roomRef, legacy, converting, reread, convert, roomFor } = useBoardRoom({
     copyBoard, collabApi, explain, store, mode, selRef, history, gesture, frameReq,
     setRoom, setRoomBoard, setError, setSelectionState, setEditing, setToast,
@@ -330,7 +336,7 @@ export function App() {
   const { invalidate, arrive, leave, rejoin, moved, localRect, pinsRef, placePins } = useDrawLoop({
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
-    mindOver: (ids, at) => mind.over(ids, at), deps: [pins, vp, rs.entries],
+    mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
   });
 
   const setSelection = (ids: ShapeId[]) => {
@@ -696,7 +702,7 @@ export function App() {
       : conflictingTexts.some(copy => copy.room === room && copy.epoch === boardEpoch.current) ? "recovery" : null,
     settle: () => { if (editing) finishText(editing, draft); if (past.open) past.close(); },
     frameName, toast: setToast, say, kv, tools: TOOLS, setTool, travel, canUndo: historyLen.undo > 0, canRedo: historyLen.redo > 0,
-    removeSelection, duplicateSelection, reorderSelection, zoomBy, fit,
+    removeSelection, duplicateSelection, reorderSelection, zoomBy, fit, overview: { on: overview.on, set: overview.set },
     peers: room?.presence() ?? [], present,
     panels: [
       { id: "layers", label: "Layers", available: true, open: layersOpen, show: () => setLayersOpen(true) },
@@ -1037,7 +1043,7 @@ export function App() {
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{
-        annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
+        annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, overview, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
       }}
     />
   );

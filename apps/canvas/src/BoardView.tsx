@@ -46,6 +46,7 @@ import { alsoOnLine, surfaceTargets } from "@mini/types/oneSurface";
 import { CANVAS_APP, NOTES_APP, openLabel } from "./surface";
 import { prefersLessMotion, revealLayerRow } from "./deleteNotice";
 import { PANE_EXIT_MS, leavingProps, useLeaving } from "./useLeaving";
+import { BoardOverview, type OverviewApi } from "./Overview";
 
 /** The Agent's place in the kit presence palette: its cursor is always this colour, with its name beside it. */
 const AGENT_HUE = 5;
@@ -135,6 +136,8 @@ export interface BoardViewProps {
   onlySelected: ShapeId | undefined;
   openThreads: number;
   order: ShapeId[];
+  /** The overview in the stage's corner (Overview.tsx). Absent: none. */
+  overview?: OverviewApi;
   palette: MutableRef<Palette | null>;
   past: BoardHistory;
   pictureOf: (marks: readonly { n: number; shape: ShapeId; }[]) => Picture | null;
@@ -370,8 +373,11 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const moreRest: MoreRow[] = [
     { label: "Zoom in", icon: "plus", run: () => zoomBy(1.25) },
     { label: "Zoom out", icon: "minus", run: () => zoomBy(1 / 1.25) },
-    { label: "Board history", icon: "history", disabled: !past.available, run: past.show },
   ];
+  if (p.overview) { const ov = p.overview; moreRest.push({ label: "Overview", icon: "map", check: ov.on, run: () => ov.set(!ov.on) }); }
+  moreRest.push(
+    { label: "Board history", icon: "history", disabled: !past.available, run: past.show },
+  );
   const toggleCommenting = () => { setCommenting(!commenting); setComposeFor(null); };
   if (canAnnotate) moreRest.push({ label: "Comment for the Agent", icon: "agent", check: commenting, run: toggleCommenting });
   if (placeBoard(room) && kv) moreRest.push({ label: "Pin this board", icon: "bookmark", check: pinnedNow, run: () => void togglePin() });
@@ -489,6 +495,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
                 } else if (mind.editKey(e, editing, field.value, finishText) && e.key === "Enter") focusBoard();
               }} />
           )}
+          {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}
           {room && rs.status === "loading" && <div class="hint"><Spinner /> Loading the canvas</div>}
           {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this canvas yet.</div>}
           {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count} tools={TOOLS} menuShortcut={MENU_SHORTCUT} />}

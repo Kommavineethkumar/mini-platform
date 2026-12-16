@@ -75,6 +75,8 @@ export interface NavigationHost {
   reorderSelection: (side: "front" | "back") => void;
   zoomBy: (factor: number) => void;
   fit: () => void;
+  /** The overview in the stage's corner (Overview.tsx): whether it is wanted, and the switch. */
+  overview?: { on: boolean; set(on: boolean): void } | undefined;
   panels: readonly PanelEntry[];
   /** The people here now. One whose presence carries a presentation can be followed. Absent: nobody to follow. */
   peers?: readonly Pick<CollabPeer, "session" | "name" | "live">[] | undefined;
@@ -294,7 +296,7 @@ export function useNavigation(host: NavigationHost): Navigation {
       tools: h.tools, setTool: h.setTool, travel: h.travel, canUndo: h.canUndo, canRedo: h.canRedo,
       removeSelection: h.removeSelection, duplicateSelection: h.duplicateSelection, reorderSelection: h.reorderSelection,
       selectAll: () => { const l = h.layout(); h.setSelection(drawnOrder(l.doc, l.tree)); },
-      zoomBy: h.zoomBy, fit: h.fit, panels: h.panels,
+      zoomBy: h.zoomBy, fit: h.fit, panels: h.panels, ...(h.overview ? { overview: h.overview } : {}),
       present, hasSlides: slideOrder(h.layout().doc, h.layout().tree).length > 0, copyLink, goTo,
       clipFrames: (ids, on) => { const ops = clipOps(h.layout().doc, ids, on); if (ops.length) h.commit(ops); },
     };
@@ -325,7 +327,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
   // `registered` and the context's parts are what change which commands apply.
-  const available = useMemo(() => (menuOpen ? commands.available(ctx) : []), [menuOpen, registered, host.selection, host.readOnly, doc, presenting, host.canUndo, host.canRedo, host.panels]);
+  const available = useMemo(() => (menuOpen ? commands.available(ctx) : []), [menuOpen, registered, host.selection, host.readOnly, doc, presenting, host.canUndo, host.canRedo, host.panels, host.overview?.on]);
 
   const run = (command: Command) => {
     if (!menu || activeMenu.current !== menu) return;

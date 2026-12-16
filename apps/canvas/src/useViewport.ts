@@ -37,6 +37,8 @@ export interface ViewportApi {
   zoomAt(p: Pt, factor: number, immediate?: boolean): void;
   /** Zoom by `factor` about the middle of the stage, easing there. */
   zoomBy(factor: number): void;
+  /** Go to `v`, easing the picture there as Zoom to fit does (none with reduced motion). */
+  easeTo(v: Viewport): void;
   /** Show the whole board, never zoomed in past 1, easing there; an empty board goes HOME. */
   fit(): void;
   onWheel(e: WheelEvent): void;
@@ -143,5 +145,5 @@ export function useViewport(host: ViewportHost): ViewportApi {
     const dx = e.deltaX * (page?.clientWidth || line), dy = e.deltaY * (page?.clientHeight || line);
     setViewport({ ...v, x: v.x + dx / v.zoom, y: v.y + dy / v.zoom });
   };
-  return { vp, vpRef, shownRef, setViewport, zoomAt, zoomBy, fit, onWheel };
+  return { vp, vpRef, shownRef, setViewport, zoomAt, zoomBy, easeTo, fit, onWheel };
 }
