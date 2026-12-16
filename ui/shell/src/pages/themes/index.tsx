@@ -9,6 +9,7 @@ import { closeView, layout, resolvedTheme } from "../../state/store";
 import { switchPack, switchTheme } from "../../state/themeWipeShell";
 import { installedPacks, isUserPack, BUILTIN_PACKS, themePackPref, userPacks } from "../../state/themePack";
 import type { PageProps } from "../common/shell";
+import { useSettleSm } from "../common/hooks";
 import { FramePreview, useWindowSize } from "./FramePreview";
 import { belowFor, galleryList, scaleFor, stepIndex, usedIndex } from "./themesModel";
 import "./themes.css";
@@ -33,6 +34,9 @@ export function ThemesPage({ toast }: PageProps) {
   const below = belowFor(h, scale);
   const tabs = useRef<HTMLDivElement>(null);
   const desk = useRef<HTMLElement>(null);
+  // Another theme picked: its words settle into place under the tabs while the previews slide (never on the desk's first paint).
+  const idea = useRef<HTMLParagraphElement>(null);
+  useSettleSm(idea, cur.tabId);
 
   const focusTab = (i: number) => {
     const id = list[i]?.tabId;
@@ -126,7 +130,7 @@ export function ThemesPage({ toast }: PageProps) {
         </div>
         <span id="themes-used" class="th-sr">In use</span>
         <div id="themes-panel" role="tabpanel" class="th-panel" aria-labelledby={cur.tabId}>
-          <p class="th-idea">{cur.idea}</p>
+          <p ref={idea} class="th-idea">{cur.idea}</p>
                     <button type="button" class="th-use" disabled={isUsed} onClick={use}>{isUsed ? "In use" : `Use ${cur.name}`}</button>
         </div>
       </div>

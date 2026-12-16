@@ -18,6 +18,17 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // Settling into place (settle.ts, motion.css): the tokens, the two keyframes, the classes and their reduced forms.
+  ":root{--dur-settle: 320ms;--ease-settle: cubic-bezier(.22,1,.36,1);--motion-settle: .97;--motion-settle-sm: .985;}",
+  ':root[data-motion="reduced"]{--dur-settle: 90ms;}',
+  '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]){--dur-settle: 90ms;}}',
+  ":root[data-motion-off]{--dur-settle: 1ms;}",
+  "@keyframes mini-settle{from{opacity: 0;transform: scale(var(--motion-settle))}}",
+  "@keyframes mini-settle-sm{from{opacity: 0;transform: scale(var(--motion-settle-sm))}}",
+  ".mini-settle{transform-origin: center;animation: mini-settle var(--dur-settle) var(--ease-settle) backwards;}",
+  ".mini-settle-sm{transform-origin: center;animation: mini-settle-sm var(--dur-settle) var(--ease-settle) backwards;}",
+  ':root[data-motion="reduced"] :is(.mini-settle, .mini-settle-sm){animation-name: mini-fade;}',
+  '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) :is(.mini-settle, .mini-settle-sm){animation-name: mini-fade;}}',
   // K1: the checkbox, badge, tile, segmented fallback and group rules that replaced inline styles or are new.
   ".mini-check > .box{border-radius: var(--r-xs);box-shadow: inset 0 0 0 1.5px var(--hair3);transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);}",
   ".mini-check > .box[data-checked]{background-color: var(--accent-fill);color: var(--on-accent);box-shadow: none;}",

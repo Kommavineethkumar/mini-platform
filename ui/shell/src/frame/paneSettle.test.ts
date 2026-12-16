@@ -1,0 +1,145 @@
+// @vitest-environment happy-dom
+// A pane comes to rest the same way however it got there (paneSettle.ts): an inline flight the frame layer can follow,
+// which leaves nothing behind, and no flight at all when motion is reduced, off, or nobody has used the window yet.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { applyMotion } from "@mini/kit";
+import { RESEAT_OPACITY, SHIFT_MAX, arrivePane, attachPane, landPane, measurePanes, reseatPanes, setPaneMotionTouched, settlePane, shiftFrom, shiftPanes } from "./paneSettle";
+import { setFrameFollower } from "./layer/placeNow";
+
+let stage: HTMLElement;
+let followed: number[] = [];
+const pane = (id: string, box = { x: 0, y: 0, w: 400, h: 300 }) => {
+  const el = document.createElement("section");
+  el.className = "pane";
+  el.dataset.pane = id;
+  Object.defineProperty(el, "offsetWidth", { value: box.w, configurable: true });
+  Object.defineProperty(el, "offsetHeight", { value: box.h, configurable: true });
+  el.getBoundingClientRect = () => ({ left: box.x, top: box.y, width: box.w, height: box.h, right: box.x + box.w, bottom: box.y + box.h, x: box.x, y: box.y, toJSON: () => ({}) });
+  stage.appendChild(el);
+  return el;
+};
+const end = (el: HTMLElement) => { const e = new Event("transitionend"); Object.assign(e, { propertyName: "transform" }); el.dispatchEvent(e); };
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  stage = document.createElement("div");
+  stage.className = "panes";
+  document.body.appendChild(stage);
+  followed = [];
+  setFrameFollower((ms) => { followed.push(ms); });
+  applyMotion("full");
+  setPaneMotionTouched(true);
+});
+afterEach(() => { stage.remove(); setFrameFollower(null); applyMotion("system"); setPaneMotionTouched(false); vi.useRealTimers(); });
+
+describe("settlePane", () => {
+  it("flies to rest on an inline transform the frame layer follows, for the whole flight", () => {
+    const el = pane("a");
+    expect(settlePane(el, { dx: 30, dy: -10, rotate: -2, scale: 1.02, raise: true })).toBe(true);
+    expect(el.style.transform).toBe("translate(0px, 0px)"); // at rest, and still a transform: the layer keeps reading its matrix
+    expect(el.style.transition).toContain("--dur-settle");
+    expect(el.style.zIndex).toBe("50");
+    expect(followed[0]).toBeGreaterThanOrEqual(320);
+  });
+  it("leaves no inline style behind when it lands, and tells the layer", () => {
+    const el = pane("a");
+    settlePane(el, { scale: 0.97, opacity: 0, raise: true });
+    end(el);
+    expect(el.getAttribute("style") ?? "").toBe("");
+    expect(followed[followed.length - 1]).toBe(0);
+  });
+  it("lands by a timer when no transition ever ends, and when the window is hidden", () => {
+    const a = pane("a");
+    settlePane(a, { scale: 0.97, opacity: 0 });
+    vi.advanceTimersByTime(600);
+    expect(a.style.transform).toBe("");
+    const b = pane("b");
+    settlePane(b, { scale: 0.97, opacity: 0 });
+    landPane(b);
+    expect(b.style.transform).toBe("");
+    expect(b.style.transition).toBe("");
+  });
+  it("a second flight replaces the first", () => {
+    const el = pane("a");
+    settlePane(el, { scale: 0.97, opacity: 0 });
+    settlePane(el, { dx: 20 });
+    end(el);
+    expect(el.getAttribute("style") ?? "").toBe("");
+  });
+  it("plays nothing with nothing to travel, under reduced motion, or with motion off", () => {
+    const el = pane("a");
+    expect(settlePane(el, {})).toBe(false);
+    applyMotion("reduced");
+    expect(settlePane(el, { scale: 0.97, opacity: 0 })).toBe(false);
+    applyMotion("off");
+    expect(settlePane(el, { scale: 0.97, opacity: 0 })).toBe(false);
+    expect(el.getAttribute("style") ?? "").toBe("");
+  });
+});
+
+describe("arriving, attaching and taking the window", () => {
+  it("a pane that opens grows from just under full size, from nothing", () => {
+    const el = pane("a");
+    const starts: string[] = [];
+    // The start is drawn (a forced layout) before the transition is set: read what is on the element at that moment.
+    Object.defineProperty(el, "offsetWidth", { configurable: true, get: () => { starts.push(`${el.style.transform}|${el.style.opacity}`); return 400; } });
+    expect(arrivePane(el)).toBe(true);
+    expect(starts).toContain("translate(0px, 0px) scale(0.97)|0");
+    expect(el.style.transform).toBe("translate(0px, 0px)");
+    expect(el.style.opacity).toBe("");
+  });
+  it("nothing moves before the person has used the window", () => {
+    setPaneMotionTouched(false);
+    const el = pane("a");
+    expect(arrivePane(el)).toBe(false);
+    expect(attachPane(el, 1)).toBe(false);
+    reseatPanes(stage);
+    expect(el.getAttribute("style") ?? "").toBe("");
+    expect(measurePanes(stage).size).toBe(0);
+  });
+  it("a pane that holds a native page stays still (the page cannot be transformed)", () => {
+    const el = pane("a");
+    const slot = document.createElement("div");
+    slot.className = "fl-slot";
+    slot.dataset.nativePage = "";
+    el.appendChild(slot);
+    expect(arrivePane(el)).toBe(false);
+    reseatPanes(stage);
+    expect(el.style.transform).toBe("");
+  });
+  it("every pane on screen sits down again when one takes the window; hidden ones are left alone", () => {
+    const a = pane("a");
+    const b = pane("b", { x: 0, y: 0, w: 0, h: 0 });
+    reseatPanes(stage);
+    expect(a.style.transform).toBe("translate(0px, 0px)");
+    expect(b.style.transform).toBe("");
+    expect(RESEAT_OPACITY).toBeGreaterThan(0);
+  });
+});
+
+describe("a rearrangement", () => {
+  it("starts a moved pane a part of the way back, never further than the cap, close to its new size", () => {
+    const from = shiftFrom({ x: 0, y: 0, w: 400, h: 600 }, { x: 800, y: 0, w: 400, h: 600 });
+    expect(from).toEqual({ dx: -SHIFT_MAX, dy: 0, scale: 1, opacity: 0.7 });
+    const near = shiftFrom({ x: 0, y: 0, w: 400, h: 600 }, { x: 50, y: 0, w: 400, h: 600 });
+    expect(near?.dx).toBeCloseTo(-15);
+    const grew = shiftFrom({ x: 0, y: 0, w: 400, h: 600 }, { x: 0, y: 0, w: 800, h: 600 });
+    expect(grew?.scale).toBe(0.97);
+    expect(grew?.dx).toBe(-SHIFT_MAX);
+  });
+  it("leaves a pane that did not move alone", () => {
+    expect(shiftFrom({ x: 10, y: 10, w: 400, h: 600 }, { x: 11, y: 10, w: 400, h: 600 })).toBeNull();
+  });
+  it("moves the panes that changed place, not the new one and not the one with a flight of its own", () => {
+    const a = pane("a", { x: 500, y: 0, w: 400, h: 300 });
+    const b = pane("b", { x: 0, y: 0, w: 400, h: 300 });
+    const c = pane("c", { x: 900, y: 0, w: 400, h: 300 });
+    const fresh = pane("new");
+    const before = new Map([["a", { x: 0, y: 0, w: 400, h: 300 }], ["b", { x: 0, y: 0, w: 400, h: 300 }], ["c", { x: 0, y: 0, w: 400, h: 300 }]]);
+    shiftPanes(stage, before, "c");
+    expect(a.style.transform).toBe("translate(0px, 0px)");
+    expect(b.style.transform).toBe("");
+    expect(c.style.transform).toBe("");
+    expect(fresh.style.transform).toBe("");
+  });
+});

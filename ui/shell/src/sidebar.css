@@ -654,3 +654,12 @@ html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: var(--ina
 /* The "Make a stack" dialog (frame/sidebar/MakeStack.tsx): the tabs to tick, scrolled when there are many. */
 .mk-stack-tabs { border: 0; padding: 0; margin-inline: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-3); max-height: min(320px, calc(50 * var(--dvh))); overflow: auto; }
 .mk-stack-note { margin-top: var(--sp-2); font-size: var(--fs-meta); color: var(--muted); }
+
+/* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
+/* biome-ignore lint/style/noDescendingSpecificity: a reduced-motion form sits after the rule it reduces; an earlier state rule of higher specificity does not set transition */
+:root[data-motion="reduced"] .sb-disc svg, :root[data-motion="reduced"] .sb-th { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-disc svg, :root:not([data-motion="full"]) .sb-th { transition: none; } }
+:root[data-motion="reduced"] .sb-pin { transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-pin { transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); } }
+:root[data-motion="reduced"] .upd-btn, :root[data-motion="reduced"] .sidebar .sb-site-icon { transition: background-color var(--dur-fast) var(--ease); }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .upd-btn, :root:not([data-motion="full"]) .sidebar .sb-site-icon { transition: background-color var(--dur-fast) var(--ease); } }

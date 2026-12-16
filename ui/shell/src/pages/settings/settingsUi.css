@@ -121,8 +121,15 @@
 .set-head > h1 { margin: 0; }
 .set-head:not([data-tabs]) { margin-bottom: calc(var(--sp-05) - var(--sp-5)); }
 .set-tabs { min-width: 0; }
+/* The section's own body, under the head: one box (so it can settle into place when another section is picked, index.tsx) that
+   lays its parts out as the page column does. */
+.set-section { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
 /* Sections that still open with kit Section's heading (Shortcuts, Hand-off): the layout has already named the page. */
-.set-head + section > div:first-child > h3:first-child { display: none; }
+.set-head + .set-section > section:first-child > div:first-child > h3:first-child { display: none; }
 /* The less-used tabs come last, after a short divider. */
 .set-tabs .mini-tabs > button:has(> .set-tab-adv) { position: relative; overflow: visible; margin-left: var(--sp-3); }
 .set-tabs .mini-tabs > button:has(> .set-tab-adv)::before { content: ""; position: absolute; left: calc(-1 * var(--sp-4)); top: 28%; bottom: 28%; width: var(--bw); background: var(--hair3); pointer-events: none; }
+
+/* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale. Both forms: Mini's own setting, and the system's unless the person picked Full. */
+:root[data-motion="reduced"] .set-disc > summary::before, :root[data-motion="reduced"] .set-layout details > summary::before { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .set-disc > summary::before, :root:not([data-motion="full"]) .set-layout details > summary::before { transition: none; } }

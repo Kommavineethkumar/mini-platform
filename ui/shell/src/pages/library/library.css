@@ -1,3 +1,5 @@
+/* The panel under the tab bar (index.tsx): one box, so another tab settles into place as a whole; laid out as the page column. */
+.lib-panel { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
 /* Library cards as shops: a striped awning over the top edge, the vision's .shop. Scoped to the grid so other cards keep the kit's shape. */
 .lib-grid {
   --lb-aw-height: 16px;

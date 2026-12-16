@@ -9,6 +9,7 @@ import { activeWorkspaceId } from "../../state/store";
 import { boxCount, boxStatus, dropCookieSite, pickCookieSite, plan, siteOf, sourceOf, SOURCES, summary, toggleBox, undoable, type Box, type SourceId } from "../../state/moving";
 import { chooseSource, move, moveIn, movingBusy, openMoving, pickBookmarksFile, undoMoved, updateMove } from "../../state/movingStore";
 import { Body, Page } from "../common/ui";
+import { useSettleSm } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import "./moving.css";
 
@@ -23,6 +24,9 @@ const RULE: Record<Box["kind"], string> = {
 export function MovingPage(props: PageProps) {
   const ws = activeWorkspaceId.value;
   useEffect(() => { if (labMoving.value) openMoving(); }, [ws, labMoving.value]);
+  // Another browser or file picked to move in from: its boxes settle into place (never on the page's first paint).
+  const boxes = useRef<HTMLUListElement>(null);
+  useSettleSm(boxes, move.value.source);
 
   if (!labMoving.value) {
     return (
@@ -46,7 +50,7 @@ export function MovingPage(props: PageProps) {
         <span class="cap" id="mv-src-label">Moving in from</span>
         <Segmented<SourceId> label="Moving in from" value={m.source} onChange={(v) => chooseSource(v)} items={SOURCES.map((s) => ({ value: s.id, label: s.name }))} />
       </div>
-      <ul class="mv-boxes" aria-label={`Boxes from ${src.name}`}>
+      <ul ref={boxes} class="mv-boxes" aria-label={`Boxes from ${src.name}`}>
         {m.boxes.map((b) => <BoxCard key={`${m.source}-${b.kind}`} b={b} source={m.source} busy={busy} />)}
       </ul>
       {going && <ProgressLine label="Moving boxes" />}

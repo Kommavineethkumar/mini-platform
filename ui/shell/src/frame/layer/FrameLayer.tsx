@@ -24,7 +24,7 @@ import type { Rect } from "../rect";
 import { clearSeams, clipTo, fallbackSize, frameRadius, hasArea, hostTransform, onSheet, overlaps, placeIn, sameGeom, zFor, type Lift, type Stack } from "./geometry";
 import { notifyPlaced } from "./placed";
 import "./layer.css";
-import { setFramePlacer, syncFrameLayerNow } from "./placeNow";
+import { setFrameFollower, setFramePlacer, syncFrameLayerNow } from "./placeNow";
 import { sidebarSliding } from "../sidebarSlide";
 
 // ---------------------------------------------------------------- placeholders
@@ -98,6 +98,8 @@ interface Host {
   cachedPane?: HTMLElement | null;
   cachedSide?: HTMLElement | null;
   clip?: string;
+  /** The opacity mirrored from a pane in flight (frame/paneSettle.ts); "" when the host has none of its own. */
+  alpha?: string;
   covered: boolean;
   lifted: boolean;
 }
@@ -269,10 +271,12 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       visible: boolean;
       covered: boolean;
       lifted: boolean;
+      alpha: string;
       fallback: { x: number; y: number; w: number; h: number } | null;
     }[] = [];
 
     const toNotify: { id: string; left: number; top: number; right: number; bottom: number; radiusCss?: string }[] = [];
+    let fading = false;
     for (const [id, host] of hosts) {
       const s = pickSlot(id);
       let geom: Host["geom"];
@@ -281,6 +285,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       let radiusSlot: HTMLElement | undefined;
       let clip = "", offstage = false;
       let covered = false, lifted = false;
+      let alpha = "";
       if (s) {
         const at0 = seams ? clearSeams(placeIn(s.box, layer), seams.boxes, seams.width) : placeIn(s.box, layer);
         if (hasArea(at0)) {
@@ -300,8 +305,13 @@ function startLayer(layerEl: HTMLDivElement): () => void {
           let at = at0;
           let lift: Lift | null = null;
           if (pane && (pane.style.transform || stack === "lifted")) {
-            const mtx = getComputedStyle(pane).transform;
-            if (mtx && mtx !== "none") { const u = untransformed(pane, s.el, layer); at = u.slot; lift = { box: u.pane, matrix: mtx }; }
+            const pcs = getComputedStyle(pane);
+            const mtx = pcs.transform;
+            if (mtx && mtx !== "none") {
+              const u = untransformed(pane, s.el, layer); at = u.slot; lift = { box: u.pane, matrix: mtx };
+              // A pane that fades while it settles (frame/paneSettle.ts): its frame fades with it.
+              if (stack !== "lifted" && pcs.opacity !== "1") alpha = pcs.opacity;
+            }
           }
           const t = hostTransform(at, lift);
           geom = { r: at, t: t.transform, o: t.origin, z: zFor(stack) };
@@ -351,11 +361,11 @@ function startLayer(layerEl: HTMLDivElement): () => void {
         if (main === undefined) main = stageBox(layer, mainEl);
         fallback = fallbackSize(main);
       }
-      plan.push({ id, host, geom, radius, radiusKey, radiusSlot, clip, visible, covered, lifted, fallback });
+      plan.push({ id, host, geom, radius, radiusKey, radiusSlot, clip, visible, covered, lifted, alpha, fallback });
     }
 
     // Phase 2: Batch all DOM writes cleanly.
-    for (const { id, host, geom, radius, radiusKey, radiusSlot, clip, visible, covered, lifted, fallback } of plan) {
+    for (const { id, host, geom, radius, radiusKey, radiusSlot, clip, visible, covered, lifted, alpha, fallback } of plan) {
       let moved = false;
       if (radius !== undefined) {
         host.radiusGen = radiusGen;
@@ -395,6 +405,8 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       }
       if (covered !== host.covered) { host.covered = covered; host.div.classList.toggle("fl-covered", covered); }
       if (lifted !== host.lifted) { host.lifted = lifted; host.div.classList.toggle("fl-lift", lifted); }
+      if (alpha !== (host.alpha ?? "")) { host.alpha = alpha; host.div.style.opacity = alpha; fading = true; }
+      else if (alpha) fading = true;
       if (moved && geom) {
         toNotify.push({
           id,
@@ -418,7 +430,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     }
     if (visChanged) visibleFrames.value = vis;
     const busy = drag !== null || (!!shellEl && (shellEl.classList.contains("is-resizing") || shellEl.classList.contains("is-dragging")));
-    if (toNotify.length > 0) steadyFrames = 0;
+    if (toNotify.length > 0 || fading) steadyFrames = 0;
     else steadyFrames++;
     if (busy || (performance.now() < followUntil && steadyFrames < 6)) raf = requestAnimationFrame(() => place());
   };
@@ -443,6 +455,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     if (followMs) followUntil = Math.max(followUntil, performance.now() + followMs);
     if (!raf) raf = requestAnimationFrame(() => place());
   };
+  setFrameFollower((ms) => requestPlace(ms));
   requestSyncPlace = () => {
     if (disposed || syncPlaceQueued) return;
     syncPlaceQueued = true;
@@ -554,6 +567,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     requestPlace = () => {};
     requestSyncPlace = () => {};
     setFramePlacer(null);
+    setFrameFollower(null);
   };
 }
 

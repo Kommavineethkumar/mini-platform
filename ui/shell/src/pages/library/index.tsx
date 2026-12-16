@@ -5,7 +5,7 @@ import { Banner, Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, Select, 
 import type { ContextsTree } from "@mini/types";
 import { api, type CatalogWithStatus, type ShellApp } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
-import { useAction, useLoad } from "../common/hooks";
+import { useAction, useLoad, useSettleSm } from "../common/hooks";
 import { scopeLabel } from "../common/scopes";
 import { AppIcon, Body, Chips, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
@@ -208,6 +208,8 @@ export function LibraryPage(props: PageProps) {
   const streetOn = labStreet.value;
   const [streetMode, setStreetModeState] = useState<StreetMode>(readStreetView);
   const setStreetMode = (v: StreetMode) => { setStreetModeState(v); saveStreetView(v); };
+  const panel = useRef<HTMLDivElement>(null);
+  useSettleSm(panel, tab === "apps" ? `apps|${streetMode}` : tab);
   // Apps that grow reads the host's own app counters too (opens in its last few days), to size a tile it has not seen opened yet.
   // Library › Installed reads them too, for each row's "Opened N× in the last 7 days" (LIB-11).
   useEffect(() => { if (tab === "installed") void loadUsage(); }, [tab]);
@@ -434,7 +436,9 @@ export function LibraryPage(props: PageProps) {
             <Button size="sm" disabled={catalog.loading} onClick={() => void catalog.reload()}>Check again</Button>
           </div>
         )}
-        {body()}
+        {/* Another tab (or the street/list view) replaces the panel below the bar: it settles into place. The search box and the
+            kind chips narrow it without moving it (no settle while typing). */}
+        <div ref={panel} class="lib-panel">{body()}</div>
       </Body>
 
       {entry && <AppDetail entry={entry} all={entries} tree={tree.data} onClose={() => setSelected(undefined)} onGet={() => { setSelected(undefined); get(entry); }} onUpdate={() => { setSelected(undefined); update(entry); }} onSettings={() => openSettings(entry.packageId)}

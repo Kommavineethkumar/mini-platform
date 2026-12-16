@@ -20,6 +20,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .tb-notice-more { padding: 0 var(--sp-5) var(--sp-2); }
 .tb-empty { flex: 1; display: flex; align-items: center; justify-content: center; }
 
+/* The open view (board, table or timeline), which fills the rest of the window as each view did on its own. Another view
+   settles into place (useSettle). */
+.tb-view { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .tb-cols { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-35) var(--sp-4) 18px; display: flex; gap: var(--sp-3); align-items: flex-start; scroll-padding: 16px; }
 .col { width: 272px; flex: 0 1 272px; min-width: 200px; max-height: 100%; display: flex; flex-direction: column; background: var(--wash); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); transition: box-shadow var(--t-swap, 0ms), background-color var(--t-swap, 0ms); }
 .col.over { box-shadow: inset 0 0 0 1.5px var(--progress); background: var(--progress-wash); }

@@ -1,6 +1,6 @@
 import type { ComponentType } from "preact";
-import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
-import { Button, Disclosure, Empty, Icon, MenuItem, Popover, SubNav, Tabs, Tile } from "@mini/kit";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, Disclosure, Empty, Icon, MenuItem, Popover, SubNav, Tabs, Tile, useSettle } from "@mini/kit";
 import type { Context } from "@mini/sdk";
 import "./portal.css";
 import "./stage.css";
@@ -135,6 +135,9 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   const def = allowed.find((x) => x.id === section);
   // The shell already shows the Portal's icon and name: the live title is the open section.
   const sectionLabel = def?.label ?? "Home";
+  // Another section opened: its page settles into place (the main area stays, so the nav and its scroll do not move).
+  const page = useRef<HTMLElement>(null);
+  useSettle(page, section);
   useEffect(() => { try { mini.ui?.setTitle?.(sectionLabel, "Portal"); } catch { /* not ready */ } }, [sectionLabel]);
 
   const badge = (id: SectionId): number => (id === "members" ? s.badges.members : id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices : 0) || 0;
@@ -217,7 +220,7 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
           </div>
         )}
         {/* The open section stays mounted behind the list, so Back and reopening it keeps its place. */}
-        <main hidden={narrow && picking} style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "auto", containerType: "inline-size" }} aria-label={sectionLabel}>
+        <main ref={page} hidden={narrow && picking} style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "auto", containerType: "inline-size" }} aria-label={sectionLabel}>
           <SectionView key={section} id={section} />
         </main>
       </div>

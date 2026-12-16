@@ -407,3 +407,7 @@
 
 /* An empty slot sits flat on the sheet: no inset outline or rounded corners, so only the dashed seam divides the panes (as Dial does). */
 :root[data-frame="sheet"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; background: transparent; }
+
+/* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
+:root[data-frame="sheet"][data-motion="reduced"] .mt-me { transition: color var(--t-swap); }
+@media (prefers-reduced-motion: reduce) { :root[data-frame="sheet"]:not([data-motion="full"]) .mt-me { transition: color var(--t-swap); } }

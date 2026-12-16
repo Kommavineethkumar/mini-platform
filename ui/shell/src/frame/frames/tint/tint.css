@@ -366,3 +366,7 @@
    margin, and when it opens near the left edge that puts it under the macOS window buttons. While those buttons are drawn it may not grow
    into their height, so it scrolls instead and its top never rises above them (kit components.tsx places a menu at max(8px, ...) of its own height). */
 :root[data-frame="tint"]:has(.shell.traffic) .mini-menu { max-height: calc(var(--vvh) - var(--traffic-h) - 16px); }
+
+/* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
+:root[data-frame="tint"][data-motion="reduced"] .grip:is(:hover, :focus-visible, .on)::after { transition: opacity var(--dur-base), background var(--t-swap); }
+@media (prefers-reduced-motion: reduce) { :root[data-frame="tint"]:not([data-motion="full"]) .grip:is(:hover, :focus-visible, .on)::after { transition: opacity var(--dur-base), background var(--t-swap); } }

@@ -1,11 +1,12 @@
 // Widget Gallery (AK8): every widget of the installed apps, plus the widgets of Library apps that are not installed yet, each with a
 // preview. A person adds one to the sidebar, to the Dashboard or (an administrator) to the organisation's team layout.
-import { useMemo, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, Field, PageHead, Segmented } from "@mini/kit";
 import { normalizeWidgetStyle, type WidgetStyleMode } from "@mini/types";
 import type { WidgetPlacement } from "@mini/types";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
+import { useSettleSm } from "../common/hooks";
 import { filterGallery, SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
 import { removeFromSidebar, sidebarWidgets, styleInSidebar } from "../../state/widgets";
 import { PreviewCard } from "./Gallery";
@@ -19,6 +20,9 @@ export function WidgetsPage(props: PageProps) {
   const [q, setQ] = useState("");
   const [where, setWhere] = useState<Where>("all");
   const shown = useMemo(() => filterGallery(g.widgets, q, where), [g.widgets, q, where]);
+  // Another place picked (All, Top bar, Sidebar, Dashboard) settles the gallery into place; typing in the search does not move it.
+  const grid = useRef<HTMLDivElement>(null);
+  useSettleSm(grid, where);
   return (
     <Page>
       <Body max={1180}>
@@ -34,8 +38,8 @@ export function WidgetsPage(props: PageProps) {
         <SuggestedShelf />
         {g.error ? <ErrorState error={g.error} cause={g.cause} onRetry={g.reload} title="Mini cannot load the gallery" safe="Your widgets were not changed." />
           : g.loading ? <Loading rows={4} />
-          : <GalleryGrid widgets={shown} tree={g.tree} toast={props.toast} onPlaced={() => void g.reload()}
-              empty={{ title: q || where !== "all" ? "No widgets match" : "No widgets yet", sub: q || where !== "all" ? "Try another search." : "Apps that offer widgets show up here, installed or not." }} />}
+          : <div ref={grid}><GalleryGrid widgets={shown} tree={g.tree} toast={props.toast} onPlaced={() => void g.reload()}
+              empty={{ title: q || where !== "all" ? "No widgets match" : "No widgets yet", sub: q || where !== "all" ? "Try another search." : "Apps that offer widgets show up here, installed or not." }} /></div>}
       </Body>
     </Page>
   );

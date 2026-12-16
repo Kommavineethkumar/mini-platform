@@ -7,6 +7,14 @@
    entering thing travels. They live here and not in tokens.css because this file ships inside each bundle, while a host
    serves its own copy of tokens.css: an app built with these rules must not depend on the host being as new. */
 :root { --motion-pop: .97; --motion-shift: 6px; }
+/* Settling (settle.ts, .mini-settle): a surface that arrives, or whose content was replaced, grows the last few percent
+   around its own centre on a long soft landing. Slower than --dur-slow on purpose, and it holds nothing back: the
+   surface takes input from its first frame. --motion-settle is the scale a whole surface grows from (a pane, a page);
+   --motion-settle-sm is for content replaced inside a surface that stays (a section, a tab's panel). */
+:root { --dur-settle: 320ms; --ease-settle: cubic-bezier(.22,1,.36,1); --motion-settle: .97; --motion-settle-sm: .985; }
+:root[data-motion="reduced"] { --dur-settle: 90ms; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) { --dur-settle: 90ms; } }
+:root[data-motion-off] { --dur-settle: 1ms; }
 
 /* ---------------------------------------------------------------- motion off (Settings > Appearance > Motion)
    The root carries data-motion="reduced" as well, so every reduced rule already applies (loops stopped, no travel or
@@ -43,3 +51,14 @@
 .mini-check.touched > .box > svg { animation: mini-tick var(--dur-base) var(--ease-pop); }
 :root[data-motion="reduced"] .mini-check.touched > .box > svg { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mini-check.touched > .box > svg { animation-name: mini-fade; } }
+
+/* ---------------------------------------------------------------- settling into place (settle.ts)
+   A keyed element that mounts with .mini-settle grows from --motion-settle around its centre while it fades in;
+   .mini-settle-sm is the smaller step for content replaced inside a surface. `backwards` only: once it ends, or is cut
+   short, the element is simply as it is drawn. Reduced motion keeps the fade. */
+@keyframes mini-settle { from { opacity: 0; transform: scale(var(--motion-settle)) } }
+@keyframes mini-settle-sm { from { opacity: 0; transform: scale(var(--motion-settle-sm)) } }
+.mini-settle { transform-origin: center; animation: mini-settle var(--dur-settle) var(--ease-settle) backwards; }
+.mini-settle-sm { transform-origin: center; animation: mini-settle-sm var(--dur-settle) var(--ease-settle) backwards; }
+:root[data-motion="reduced"] :is(.mini-settle, .mini-settle-sm) { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.mini-settle, .mini-settle-sm) { animation-name: mini-fade; } }

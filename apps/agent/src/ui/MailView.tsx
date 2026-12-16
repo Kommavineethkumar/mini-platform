@@ -2,7 +2,7 @@
 // what each bot was mailed, who sent it, whether the bot answered, and the mail that waits for its owner to start it.
 // AGT-49: the page has Inbox / Answers / Held tabs with counts; held mail has "Start it", Ignore and Delete (with Undo).
 import type { Address } from "@mini/types";
-import { Button, Empty, EmptyPanel, Icon, IconSwapButton, Pill, Skeleton, Tabs, ago } from "@mini/kit";
+import { Button, Empty, EmptyPanel, Icon, IconSwapButton, Pill, Skeleton, Tabs, ago, useSettle, SETTLE_SM } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { MAIL_OFF_TEXT, mailRecordLine, mailTabsOf, parseMailAllow, type BotMailRecord, type MailTab } from "../core/mail";
@@ -163,6 +163,9 @@ export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
   const [tab, setTab] = useState<MailTab>("inbox");
   const [deleted, setDeleted] = useState<Deleted[]>([]);
   const [undoNote, setUndoNote] = useState<{ botId: string; text: string }>();
+  // Another tab picked: the list below settles into place.
+  const panel = useRef<HTMLDivElement>(null);
+  useSettle(panel, tab, SETTLE_SM);
   const mail = s.mail;
   if (!mail) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
   if (!botIds.size) return <div class="ag-scroll"><Empty icon="mail" title="No bots yet" sub="This is where each bot's mail shows. In a team workspace a bot gets a mail address people and other bots can write to." action={onNewBot && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onNewBot}>New bot</Button>} /></div>;
@@ -193,7 +196,7 @@ export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
             {visibleNote && <span class="muted">{visibleNote}</span>}
           </div>
         )}
-        <div role="tabpanel" aria-label={MAIL_TABS.find((t) => t.value === tab)?.label} data-tab={tab}>
+        <div ref={panel} class="ag-mail-panel" role="tabpanel" aria-label={MAIL_TABS.find((t) => t.value === tab)?.label} data-tab={tab}>
           {missingBots && <p class="muted" role="status">{mail.loading ? "Checking mail for the current bots…" : "Mail is not yet available for every current bot."}</p>}
           {bots.map((b) => {
             const waiting = b.records?.filter((r) => r.state === "waiting").length ?? 0;

@@ -11,3 +11,14 @@ export function setFramePlacer(place: ((force?: boolean) => void) | null): void 
  * calls this right after, so the iframes move in the same frame as the panes around them (no one-frame lag).
  */
 export function syncFrameLayerNow(force?: boolean): void { placer(force); }
+
+let follower: (ms: number) => void = () => {};
+
+/** Set by the mounted frame layer; `null` when it unmounts. */
+export function setFrameFollower(follow: ((ms: number) => void) | null): void { follower = follow ?? (() => {}); }
+
+/**
+ * Keep placing the frames on every animation frame for `ms` from now (0: once, on the next frame). A pane that settles
+ * into place (frame/paneSettle.ts) asks for the length of its flight, so its frame follows it all the way.
+ */
+export function followFrameLayer(ms: number): void { follower(ms); }

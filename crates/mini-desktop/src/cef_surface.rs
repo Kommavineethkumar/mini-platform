@@ -84,6 +84,65 @@ pub(crate) const fn macos_vk(kc: u16, ch: u16) -> i32 {
     }
 }
 
+/// The characters a key event carries to the engine, never both zero for an ordinary key.
+///
+/// Chromium's macOS code rebuilds an `NSEvent` from each key event, and reads "no character and no unmodified character"
+/// as a *modifier* event (`flagsChanged:`). For a key that is not a modifier it then decides the key went **down**. So a
+/// key-up sent without its characters reached the page as a second keydown and no keyup at all: Backspace deleted two
+/// characters, the arrows moved twice, Escape and Enter ran twice (closing what they had just opened), and a page that
+/// waits for the key to come up never heard it. Every key event therefore names its characters; when AppKit gives none
+/// (a key equivalent, an odd keyboard), the ones AppKit itself uses for that key stand in.
+#[inline(always)]
+pub(crate) const fn key_chars(kc: u16, ch: u16, uch: u16) -> (u16, u16) {
+    if ch != 0 || uch != 0 {
+        return (ch, uch);
+    }
+    let c = match kc {
+        0x24 | 0x4C => 0x0D, // Return / Numpad Enter
+        0x30 => 0x09,        // Tab
+        0x33 => 0x7F,        // Backspace: NSDeleteCharacter
+        0x35 => 0x1B,        // Escape
+        0x75 => 0xF728,      // Forward Delete: NSDeleteFunctionKey
+        0x7E => 0xF700,      // Up
+        0x7D => 0xF701,      // Down
+        0x7B => 0xF702,      // Left
+        0x7C => 0xF703,      // Right
+        0x73 => 0xF729,      // Home
+        0x77 => 0xF72B,      // End
+        0x74 => 0xF72C,      // Page Up
+        0x79 => 0xF72D,      // Page Down
+        0x7A => 0xF704, 0x78 => 0xF705, 0x63 => 0xF706, 0x76 => 0xF707, // F1-F4
+        0x60 => 0xF708, 0x61 => 0xF709, 0x62 => 0xF70A, 0x64 => 0xF70B, // F5-F8
+        0x65 => 0xF70C, 0x6D => 0xF70D, 0x67 => 0xF70E, 0x6F => 0xF70F, // F9-F12
+        _ => {
+            let vk = macos_vk(kc, 0);
+            if vk >= 0x41 && vk <= 0x5A {
+                (vk + 32) as u16 // a letter, as typed without Shift
+            } else if vk >= 0x20 && vk <= 0x39 {
+                vk as u16 // space and digits
+            } else {
+                // Any key the tables do not know still has to read as a key, not as a modifier.
+                0xF8FF
+            }
+        }
+    };
+    (c, c)
+}
+
+/// The virtual key of a modifier key (`flagsChanged:`), by its macOS key code. Caps Lock is left out: it is a state,
+/// not a key held down, and the engine is not told that state.
+#[inline(always)]
+pub(crate) const fn modifier_vk(kc: u16) -> Option<i32> {
+    match kc {
+        0x38 | 0x3C => Some(0x10), // Shift
+        0x3B | 0x3E => Some(0x11), // Control
+        0x3A | 0x3D => Some(0x12), // Option
+        0x37 => Some(0x5B),        // Command (left)
+        0x36 => Some(0x5C),        // Command (right)
+        _ => None,
+    }
+}
+
 /// What a focused CEF view does with a `Cmd+<char>` chord (see [`classify_cmd_shortcut`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CmdChord {
@@ -122,9 +181,12 @@ pub(crate) const fn classify_cmd_shortcut(ch_lower: u16, shift: bool, alt: bool,
 pub(crate) const fn page_first_chord_packets(page_key: u64, keycode: u16, ch: u16, modifiers: u32) -> [[u8; 32]; 2] {
     use mini_host::engines::cef::{encode_bin_cmd, CEF_BIN_KEY};
     let vk = macos_vk(keycode, ch);
+    // The keyup names the same characters: without them the engine reads it as a second keydown (see `key_chars`),
+    // and the chord would run twice (two pastes, two undos).
+    let (ch, uch) = key_chars(keycode, ch, ch);
     [
-        encode_bin_cmd(CEF_BIN_KEY, 0, 0, page_key, vk, keycode as i32, ch as i32, ch as i32, modifiers),
-        encode_bin_cmd(CEF_BIN_KEY, 1, 0, page_key, vk, keycode as i32, 0, 0, modifiers & !EVENTFLAG_IS_REPEAT),
+        encode_bin_cmd(CEF_BIN_KEY, 0, 0, page_key, vk, keycode as i32, ch as i32, uch as i32, modifiers),
+        encode_bin_cmd(CEF_BIN_KEY, 1, 0, page_key, vk, keycode as i32, ch as i32, uch as i32, modifiers & !EVENTFLAG_IS_REPEAT),
     ]
 }
 
@@ -277,7 +339,7 @@ mod sleeping;
 #[cfg(target_os = "macos")]
 pub(crate) mod mac_impl {
     use super::{
-        cef_modifiers, classify_cmd_shortcut, macos_vk, page_first_chord_packets, CefTxMsg, CefUiCmd,
+        cef_modifiers, classify_cmd_shortcut, key_chars, macos_vk, modifier_vk, page_first_chord_packets, CefTxMsg, CefUiCmd,
         CmdChord, EVENTFLAG_LEFT_MOUSE_BUTTON, EVENTFLAG_RIGHT_MOUSE_BUTTON,
     };
     use mini_host::engines::cef::{
@@ -852,7 +914,10 @@ pub(crate) mod mac_impl {
             let is_rep: Bool = msg_send![event, isARepeat];
             let mods = cef_modifiers(flags, is_rep.as_bool());
             let vk = macos_vk(nk, 0);
-            send_bin_for_view(this, CEF_BIN_KEY, 0, 0, vk, nk as i32, 0, 0, mods);
+            // With its characters, and with the keyup AppKit never sends for a Command key equivalent.
+            let (ch, uch) = key_chars(nk, 0, 0);
+            send_bin_for_view(this, CEF_BIN_KEY, 0, 0, vk, nk as i32, ch as i32, uch as i32, mods);
+            send_bin_for_view(this, CEF_BIN_KEY, 1, 0, vk, nk as i32, ch as i32, uch as i32, mods & !super::EVENTFLAG_IS_REPEAT);
             return Bool::YES;
         }
         let chars: Option<Retained<objc2_foundation::NSString>> = msg_send![event, charactersIgnoringModifiers];
@@ -902,6 +967,9 @@ pub(crate) mod mac_impl {
             .unwrap_or(ch0);
         let vk = macos_vk(nk, uch0);
         let cmd_or_ctrl = (flags & ((1 << 20) | (1 << 18))) != 0;
+        // A dead key (an accent waiting for its letter) has no character yet but does have an unmodified one; a key
+        // with neither would be read as a modifier (see `key_chars`).
+        let (ch0, uch0) = key_chars(nk, ch0, uch0);
 
         // Single thread-local borrow sends RAWKEYDOWN + all UTF-16 CHAR units with zero allocations and zero locks.
         LOCAL_TARGETS.with(|cell| {
@@ -929,14 +997,33 @@ pub(crate) mod mac_impl {
         let nk: u16 = msg_send![event, keyCode];
         let flags: usize = msg_send![event, modifierFlags];
         let mods = cef_modifiers(flags, false);
+        let chars: Option<Retained<objc2_foundation::NSString>> = msg_send![event, characters];
         let uchars: Option<Retained<objc2_foundation::NSString>> = msg_send![event, charactersIgnoringModifiers];
-        let uch = uchars
-            .as_deref()
-            .filter(|s| ns_utf16_len(s) > 0)
-            .map(|s| ns_utf16_at(s, 0))
-            .unwrap_or(0);
+        let first = |s: Option<&objc2_foundation::NSString>| s.filter(|s| ns_utf16_len(s) > 0).map(|s| ns_utf16_at(s, 0)).unwrap_or(0);
+        let (ch, uch) = (first(chars.as_deref()), first(uchars.as_deref()));
         let vk = macos_vk(nk, uch);
-        send_bin_for_view(this, CEF_BIN_KEY, 1, 0, vk, nk as i32, 0, 0, mods);
+        // The keyup carries its characters like the keydown did: without them the engine takes it for a second
+        // keydown (see `key_chars`).
+        let (ch, uch) = key_chars(nk, ch, uch);
+        send_bin_for_view(this, CEF_BIN_KEY, 1, 0, vk, nk as i32, ch as i32, uch as i32, mods);
+    }
+
+    /// Shift, Control, Option or Command went down or up. The page hears it as a key of its own (a held Shift, a
+    /// shortcut hint that shows while Command is down). Sent with no characters on purpose: that is how the engine
+    /// tells a modifier from a key, and it reads down or up from the modifier flags. Passed on as well, so the shell
+    /// and AppKit keep seeing modifier changes.
+    unsafe extern "C-unwind" fn on_flags_changed(this: &NSView, _sel: Sel, event: *mut NSEvent) {
+        if let Some(ev) = event.as_ref() {
+            let nk: u16 = msg_send![ev, keyCode];
+            let flags: usize = msg_send![ev, modifierFlags];
+            if let Some(vk) = modifier_vk(nk) {
+                send_bin_for_view(this, CEF_BIN_KEY, 0, 0, vk, nk as i32, 0, 0, cef_modifiers(flags, false));
+            }
+        }
+        let next: *mut AnyObject = msg_send![this, nextResponder];
+        if !next.is_null() {
+            let _: () = msg_send![next, flagsChanged: event];
+        }
     }
 
     fn cef_view_class() -> &'static AnyClass {
@@ -959,6 +1046,7 @@ pub(crate) mod mac_impl {
                 b.add_method(sel!(mouseExited:), on_mouse_exited as unsafe extern "C-unwind" fn(_, _, _));
                 b.add_method(sel!(keyDown:), on_key_down as unsafe extern "C-unwind" fn(_, _, _));
                 b.add_method(sel!(keyUp:), on_key_up as unsafe extern "C-unwind" fn(_, _, _));
+                b.add_method(sel!(flagsChanged:), on_flags_changed as unsafe extern "C-unwind" fn(_, _, _));
                 b.add_method(sel!(miniCefBack:), act_back as unsafe extern "C-unwind" fn(_, _, _));
                 b.add_method(sel!(miniCefForward:), act_forward as unsafe extern "C-unwind" fn(_, _, _));
                 b.add_method(sel!(miniCefReload:), act_reload as unsafe extern "C-unwind" fn(_, _, _));
@@ -1317,6 +1405,35 @@ mod tests {
     }
 
     #[test]
+    fn every_ordinary_key_event_names_a_character_so_a_keyup_is_never_read_as_a_second_keydown() {
+        // What AppKit gave is kept as it is, a dead key's lone unmodified character included.
+        assert_eq!(key_chars(0x00, b'A' as u16, b'a' as u16), (b'A' as u16, b'a' as u16));
+        assert_eq!(key_chars(0x0E, 0, b'e' as u16), (0, b'e' as u16));
+        // With nothing given, the key's own AppKit character stands in.
+        assert_eq!(key_chars(0x33, 0, 0), (0x7F, 0x7F)); // Backspace
+        assert_eq!(key_chars(0x35, 0, 0), (0x1B, 0x1B)); // Escape
+        assert_eq!(key_chars(0x24, 0, 0), (0x0D, 0x0D)); // Return
+        assert_eq!(key_chars(0x7B, 0, 0), (0xF702, 0xF702)); // Left
+        assert_eq!(key_chars(0x00, 0, 0), (b'a' as u16, b'a' as u16));
+        // No key code at all leaves both characters zero.
+        for kc in 0u16..=0x7F {
+            let (ch, uch) = key_chars(kc, 0, 0);
+            assert!(ch != 0 && uch != 0, "key code {kc:#x} would be read as a modifier");
+        }
+    }
+
+    #[test]
+    fn modifier_keys_are_told_apart_from_ordinary_keys() {
+        assert_eq!(modifier_vk(0x38), Some(0x10)); // Shift
+        assert_eq!(modifier_vk(0x3C), Some(0x10)); // right Shift
+        assert_eq!(modifier_vk(0x3B), Some(0x11)); // Control
+        assert_eq!(modifier_vk(0x3A), Some(0x12)); // Option
+        assert_eq!(modifier_vk(0x37), Some(0x5B)); // Command
+        assert_eq!(modifier_vk(0x39), None); // Caps Lock
+        assert_eq!(modifier_vk(0x33), None); // Backspace is not a modifier
+    }
+
+    #[test]
     fn classifies_cef_shortcuts_and_leaves_shell_shortcuts_free() {
         // Edit chords go to the page first; no direct edit op is sent from here.
         for (ch, shift, kc) in [(b'c', false, 0x08), (b'v', false, 0x09), (b'x', false, 0x07), (b'a', false, 0x00), (b'z', false, 0x06), (b'z', true, 0x06)] {
@@ -1348,7 +1465,8 @@ mod tests {
         }
         assert_eq!((down[2], up[2]), (0, 1)); // 0 = raw keydown, 1 = keyup
         assert_eq!(le_i32(&down, 20), b'c' as i32);
-        assert_eq!(le_i32(&up, 20), 0);
+        // The keyup names its characters too, or the engine would run the chord a second time.
+        assert_eq!((le_i32(&up, 20), le_i32(&up, 24)), (b'c' as i32, b'c' as i32));
         // A keyup is never a repeat, even when the keydown was.
         assert_ne!(u32::from_le_bytes(down[28..32].try_into().unwrap()) & EVENTFLAG_IS_REPEAT, 0);
         assert_eq!(u32::from_le_bytes(up[28..32].try_into().unwrap()) & EVENTFLAG_IS_REPEAT, 0);

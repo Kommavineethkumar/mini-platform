@@ -1,7 +1,7 @@
 # Motion
 
-How Mini moves, why, and how to add to it. The code is in `ui/kit/src/motion.css`, `exit.ts`, `bump.ts`, `flip.ts`,
-`motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts` (shell). The tokens are in
+How Mini moves, why, and how to add to it. The code is in `ui/kit/src/motion.css`, `exit.ts`, `bump.ts`, `settle.ts`,
+`flip.ts`, `motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts`, `frame/paneSettle.ts` (shell). The tokens are in
 `ui/kit/src/tokens.css` under "motion tokens".
 
 ## 1. What motion is for
@@ -11,7 +11,9 @@ A thing moves only when the movement tells the person something they would other
 - **where it came from or went**: a menu grows out of the button that opened it, a sheet leaves by the edge it came in from;
 - **what changed**: the selected segment slides, a count pops once, a row settles into its new place;
 - **that a press registered**: a button shrinks a little, a row, tab or switch takes a darker colour;
-- **what belongs to what**: a scrim fades in with the dialog it backs.
+- **what belongs to what**: a scrim fades in with the dialog it backs;
+- **that what a surface shows was replaced, or that it took a new size**: it settles into place around its own centre
+  (see "Settling").
 
 Everything else stays still. In particular:
 
@@ -20,8 +22,10 @@ Everything else stays still. In particular:
   in code in `ui/kit/src/pending.tsx`.
 - Nothing makes the person wait. A surface that closes is gone at once: focus, keys and presses move on in the same
   frame, and only a picture of it fades (see "Exits").
-- Text the person is reading does not move. Search results do not slide while they type; a page's content does not
-  travel when the page opens.
+- Text the person is reading does not move. Search results do not slide while they type, and nothing that updates by
+  itself (a stream, live data, a refresh) moves. Content the person asked for by their own navigation does not travel
+  across the screen either: it settles, a few percent of scale around its centre, and can be read and used from its
+  first frame.
 - Only `transform`, `opacity` and colours are animated. The few older exceptions animate `width` on something the layout has
   to follow anyway (the sidebar, a sliding indicator).
 
@@ -71,6 +75,7 @@ must be in its final state. The ways the kit guarantees that:
 | `--dur-layout` | 140 ms | a dialog or sheet arriving, an indicator sliding, a row moving |
 | `--dur-enter` | 170 ms | larger arrivals (onboarding steps, the palette) |
 | `--dur-slow` | 240 ms | a slow settle: the window cross-fade, a count pop |
+| `--dur-settle` | 320 ms | a surface settling into place (90 ms under reduced: a fade) |
 | `--t-press` | 90 ms | how fast a pressed button, icon button or tab (`.btn`, `.ib`, `[role="tab"]`) shrinks or changes colour; coming back takes `--t-release` (= `--dur-base`). Chips, rows and switches ease their press colour over `--dur-fast` or `--dur-base` instead |
 | `--press-scale` | `.97` | the scale a pressed button shrinks to; `1` under reduced and off |
 | `--t-stagger` | 14 ms | the gap between rows that arrive one after another |
@@ -78,10 +83,14 @@ must be in its final state. The ways the kit guarantees that:
 | `--ease-exit` | `cubic-bezier(.4,0,1,1)` | leaving: accelerates away |
 | `--ease-in-out` | `cubic-bezier(.45,0,.2,1)` | a change with no direction (cross-fade) |
 | `--ease-pop` | `cubic-bezier(.3,1.2,.5,1)` | a small overshoot: a tick, a count |
+| `--ease-settle` | `cubic-bezier(.22,1,.36,1)` | settling: most of the way at once, then a long soft landing, no overshoot |
+| `--motion-settle` | `.97` | the scale a whole surface settles from (a pane, a page) |
+| `--motion-settle-sm` | `.985` | the scale content replaced inside a surface settles from (a section, a tab's panel, a detail) |
 | `--motion-pop` | `.97` | the scale an overlay grows from and shrinks back to |
 | `--motion-shift` | `6px` | how far a thing travels while it arrives or leaves |
 
-Exits are faster than enters, and nothing a person waits on is longer than `--dur-slow`. Use the tokens; a literal
+Exits are faster than enters, and nothing a person waits on is longer than `--dur-slow`. Settling is longer on
+purpose and is not waited on: the layout is final and the surface takes input before it starts. Use the tokens; a literal
 duration or easing in a stylesheet is a bug (`tools/lint-style.mjs` counts them).
 
 The shipped scale is quicker than the one in the vision mocks (SPEC § 8, question 1). It was left as it is: retuning
@@ -114,6 +123,28 @@ for the length of the exit. The copy is `inert`, `aria-hidden`, takes no pointer
 and nothing inside it animates. Reduced motion keeps the fade and drops travel and scale; off leaves no copy. Only
 out-of-flow elements (`position: fixed` or `absolute`) can opt in: a copy of an in-flow element would push its
 neighbours about. `Dialog`, `Sheet`, `Scrim` and `Popover` already call `useExit`.
+
+**Settling** (the owner's rule: content should arrive as if it was always meant to sit there, never fly in fast from a
+side). A surface whose content was replaced by the person's own navigation, or that took a new size, grows the last
+few percent around its own centre while it fades in, over `--dur-settle` on `--ease-settle`. Three forms, one look:
+
+- CSS: `class="mini-settle"` (a whole surface) or `"mini-settle-sm"` (content inside one) on an element that is keyed,
+  so it mounts with the new content. `backwards` fill only.
+- An element that stays mounted: `useSettle(ref, key)` from `@mini/kit` replays it when `key` changes, never on first
+  render (`settle(el, opts)` is the function under it). Pass `SETTLE_SM` for content inside a surface:
+  `useSettle(ref, tab, SETTLE_SM)`. A surface taller than the window settles around the middle of the part that shows.
+- A pane in the shell: `frame/paneSettle.ts`. Panes use an inline transform with a transition, because the frame layer
+  follows a pane's own matrix and opacity (`frame/layer/FrameLayer.tsx`), so the app frame over the pane travels and
+  fades with it and is never resized on the way. `arrivePane` (a pane opened: from `--motion-settle`, from nothing),
+  `reseatPanes` (one pane takes the whole window, or gives it back: every pane on screen sits down again),
+  `shiftPanes` (the arrangement changed: a pane that is now somewhere else comes a short, capped part of the way from
+  where it was, centre to centre), `attachPane` (a sidebar drop) and the drop of a dragged pane (`runSettle` in
+  `Panes.tsx`: the whole way from the pointer, still tilted). A pane that holds a native page stays still unless it was
+  dragged: a native page cannot be transformed.
+
+Settling never runs on first paint, on a refresh, while typing, or for anything that changes by itself. In the shell,
+panes do not move until the person has used the window (`paneMotionOn`), so a window that starts or restores is
+simply there. Reduced motion keeps a 90 ms fade for the CSS and hook forms and leaves panes still; off does nothing.
 
 **A whole-window change**: `crossfade(() => { …write the signals… })` from `ui/shell/src/state/crossfade.ts`. The old
 window fades into the new one over `--dur-slow` (View Transitions). The change itself is applied at once and the
@@ -156,14 +187,20 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | Sheet and its scrim | slides in from the right (bottom on a phone) | slides back out, `--dur-layout` | |
 | Command palette, launcher | fade and grow | fade, shrink a little, move up `--motion-shift` | no exit in the palette's own window |
 | Palette results | none | none | text under the cursor must not move while typing |
-| Pages (Library, Themes, Settings, Requests) | none | none | a page opens at once |
+| Pages (Library, Themes, Settings, Requests, Widgets, Moving) | none when the page opens with its pane; another page in the same pane, a section, a tab's panel or a picked item's detail settles (the small step) | none | never while typing in a search or filter, never for a request that arrives by itself |
+| Apps (Agent, Notes, Files, Portal, Capital, Check-in, Recipes, Team Board, Moldable) | the panel under a tab or section switch, another note, another previewed file, a wizard step settle (the small step) | none | never on first paint or a refresh |
 | Look panel | fade and grow from its button | shrinks back toward it | a bottom sheet under 720 px: leaves downwards |
 | Activity card (island) | grows from the pill | shrinks back to it | |
 | Toasts | rise in, restack with FLIP, leave | fade out | unchanged |
 | Sidebar sheet (narrow window, peek) | slides in from its edge | fades back toward it; scrim fades | the docked sidebar is in flow and does not exit |
 | Sidebar width, rail, groups | width transition, FLIP reorder | | unchanged |
 | Selected segment, current tab | indicator slides | | unchanged |
-| Panes splitting, closing, swapping | existing pane motion | | unchanged |
+| A pane opening (split, open beside, another view in the slot) | settles from `--motion-settle`, fading in, its frame with it | none | not while the window starts |
+| Fill window (Mod+Shift+F) and back | every pane on screen settles around its centre | | the layout changes at once; nothing slides |
+| Panes closing, swapping, a preset | the panes that changed place come a short way from where they were and settle | | capped at 40 px |
+| A pane dropped from a drag | flies from the pointer to its place, losing its tilt, over `--dur-settle` | | was 100 ms |
+| A pane placed by a sidebar drop | comes in 14 px from its neighbour's side and settles; the seam flashes | | no overshoot |
+| The workspace attaching to the launcher strip | settles around its centre | | was a sideways slide with an overshoot |
 | Theme, light/dark, saved Look | whole-window cross-fade, `--dur-slow` | | replaces a hard cut |
 | Checkbox | the tick pops in after the person ticks it | | boxes ticked on load do not move |
 | Toggle, segmented | knob and indicator slide | | unchanged |
@@ -205,7 +242,7 @@ each case; none of it needs the library (see § 8).
 | Staggered search results, animated result reordering | Results change on every key press; moving them moves text the person is reading and makes the list feel slow. |
 | A gliding selection highlight in lists | The sidebar can hold 60 rows of mixed height in groups that open and close; a highlight that travels across them draws the eye to the journey, not the destination, and the row's own colour change is already immediate. |
 | Hold to confirm, swipe actions with springs, confetti, ripples | Gestures and rewards Mini does not have. |
-| A fade or slide when a page opens (Library, Themes, Settings, Requests) | The page is what the person asked for; anything in front of it is a wait. The pane it opens in already settles with the pane motion. |
+| A slide or curtain when a page opens (Library, Themes, Settings, Requests) | The page is what the person asked for; anything in front of it is a wait. The pane it opens in settles (see "Settling"), which holds nothing back. |
 | Rolling digits for counts | See "Number and count changes" above. |
 | Skeleton shimmer handover as a view transition | Mini's loading states are short and already cross-fade; a named view transition per card costs a snapshot each. |
 
@@ -240,7 +277,8 @@ Mini's motion as it is.
 ## 8. Adding motion
 
 1. Say what it explains (§ 1). If the answer is "it looks nice", leave it out.
-2. Use a building block (§ 4) and tokens (§ 3). Transform and opacity only.
+2. Use a building block (§ 4) and tokens (§ 3). Transform and opacity only. For content that was replaced or a surface
+   that changed size, the answer is settling around the centre, not a slide from a side.
 3. Write the reduced form next to it, and check off (it should need nothing: the 1 ms rule covers it).
 4. Put the rule in `motion.css` (kit for kit components, shell for the shell), not beside the styles that draw the thing.
 5. Check that the element ends in its final state when the animation is interrupted and when the window is hidden.
