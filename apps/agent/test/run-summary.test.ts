@@ -86,7 +86,7 @@ describe("what a run changed", () => {
   it("says nothing changed for a run that only read", () => {
     const r = run({ status: "done", steps: [step({ action: "files.read.v1", risk: "read" }), step({ kind: "model", action: "m" }), step({ action: "browser.navigate.v1", risk: "write_external" }), step({ action: "browser.read.v1", risk: "read" })] });
     expect(runChanges(r)).toEqual({ files: 0, notes: 0, items: 0, tabs: 0, messages: 0, pageActions: 0, memories: 0, other: 0, unsure: false });
-    expect(changesLine(runChanges(r))).toBe("nothing changed on your Mac");
+    expect(changesLine(runChanges(r))).toBe("Nothing changed on your Mac");
   });
 
   it("counts files and notes written once each, tabs opened, messages sent, page actions, memories and other writes", () => {
@@ -120,18 +120,18 @@ describe("what a run changed", () => {
         step({ action: "browser.click.v1", risk: "write_external", blocked: true }),
       ],
     });
-    expect(changesLine(runChanges(r))).toBe("nothing changed on your Mac");
+    expect(changesLine(runChanges(r))).toBe("Nothing changed on your Mac");
   });
 
   it("never says nothing changed when the record is not complete", () => {
-    expect(changesLine(runChanges(run({ status: "done", steps: [step({ kind: "agent", action: "local_agent.edit", risk: "write_local" })] })))).toBe("changes not known");
-    expect(changesLine(runChanges(run({ status: "done", steps: [step({ kind: "agent", action: "local_agent.read", risk: "read" })] })))).toBe("nothing changed on your Mac");
+    expect(changesLine(runChanges(run({ status: "done", steps: [step({ kind: "agent", action: "local_agent.edit", risk: "write_local" })] })))).toBe("Some changes may not be listed");
+    expect(changesLine(runChanges(run({ status: "done", steps: [step({ kind: "agent", action: "local_agent.read", risk: "read" })] })))).toBe("Nothing changed on your Mac");
     expect(runChanges(run({ status: "done", steps: [step({ action: "calendar.create.v1", risk: "write_external", unsettled: true })] }))).toMatchObject({ other: 0, unsure: true });
-    expect(changesLine(runChanges(run({ status: "interrupted", steps: [step({ action: "mail.send.v1", risk: "send_publish", status: "running" })] })))).toBe("changes not known");
-    expect(changesLine(runChanges(run({ status: "stopped", steps: [step({ action: "mail.send.v1", risk: "send_publish", status: "stopped" })] })))).toBe("changes not known");
+    expect(changesLine(runChanges(run({ status: "interrupted", steps: [step({ action: "mail.send.v1", risk: "send_publish", status: "running" })] })))).toBe("Some changes may not be listed");
+    expect(changesLine(runChanges(run({ status: "stopped", steps: [step({ action: "mail.send.v1", risk: "send_publish", status: "stopped" })] })))).toBe("Some changes may not be listed");
     // A sub-task whose record is not here.
     const parent = run({ status: "done", steps: [step({ virtual: "delegate", subRunId: "sub1" }), step({ action: "browser.open.v1", risk: "write_local" })] });
-    expect(changesLine(runChanges(parent))).toBe("1 tab opened, maybe more");
+    expect(changesLine(runChanges(parent))).toBe("1 tab opened, some may not be listed");
   });
 
   it("names what was written by kind: files, notes and other items, singular and plural", () => {
@@ -148,8 +148,8 @@ describe("what a run changed", () => {
   it("does not claim nothing changed when a local agent tool never reported its outcome", () => {
     const unfinished = step({ kind: "agent", action: "local_agent.edit", status: "stopped" });
     const read = step({ kind: "agent", action: "local_agent.read", status: "stopped", risk: "read" });
-    expect(changesLine(runChanges(run({ status: "stopped", steps: [unfinished, read] })))).toBe("changes not known");
-    expect(changesLine(runChanges(run({ status: "stopped", steps: [read] })))).toBe("nothing changed on your Mac");
+    expect(changesLine(runChanges(run({ status: "stopped", steps: [unfinished, read] })))).toBe("Some changes may not be listed");
+    expect(changesLine(runChanges(run({ status: "stopped", steps: [read] })))).toBe("Nothing changed on your Mac");
   });
 
   it("does not claim an unconfirmed send or tab opening definitely happened", () => {
@@ -157,7 +157,7 @@ describe("what a run changed", () => {
     const tab = step({ action: "browser.open.v1", risk: "write_local", unsettled: true });
     expect(runChanges(run({ status: "done", steps: [send, tab] }))).toMatchObject({ messages: 0, tabs: 0, unsure: true });
     const confirmed = step({ action: "mail.send.v1", risk: "send_publish" });
-    expect(changesLine(runChanges(run({ status: "done", steps: [confirmed, send, tab] })))).toBe("1 message sent, maybe more");
+    expect(changesLine(runChanges(run({ status: "done", steps: [confirmed, send, tab] })))).toBe("1 message sent, some may not be listed");
   });
 
   it("counts what the sub-agent runs it started changed", () => {
@@ -172,33 +172,32 @@ describe("what a run changed", () => {
 });
 
 describe("the footer line", () => {
-  it("reads steps, time and what changed, like the design", () => {
+  it("reads the time and what changed, with no step count (that waits in the tooltip)", () => {
     const steps = [step({ action: "files.read.v1", risk: "read" }), step({ action: "notes.read.v1", risk: "read" }), step({ action: "notes.read.v1", risk: "read" }), step({ action: "compute.v1", risk: "read" }), step({ kind: "model", action: "m" })];
     const r = run({ status: "done", steps, endedAt: 4300 });
     expect(stepCount(r)).toBe(4);
-    expect(runSummaryLine(r, {}, dur)).toBe("4 steps · 3.3s · nothing changed on your Mac");
+    expect(runSummaryLine(r, {}, dur)).toBe("3.3s · Nothing changed on your Mac");
   });
 
-  it("says one step, leaves out a count of none and a time it does not have", () => {
-    expect(runSummaryLine(run({ status: "done", steps: [step({ action: "notes.create.v1", risk: "write_local" })], files: [file({ id: "n" })], endedAt: 1500 }), undefined, dur)).toBe("1 step · 0.5s · 1 note written");
-    expect(runSummaryLine(run({ status: "done", endedAt: 2000 }), undefined, dur)).toBe("1.0s · nothing changed on your Mac");
-    expect(runSummaryLine(run({ status: "interrupted" }), undefined, dur)).toBe("nothing changed on your Mac");
+  it("leaves out a time it does not have", () => {
+    expect(runSummaryLine(run({ status: "done", steps: [step({ action: "notes.create.v1", risk: "write_local" })], files: [file({ id: "n" })], endedAt: 1500 }), undefined, dur)).toBe("0.5s · 1 note written");
+    expect(runSummaryLine(run({ status: "done", endedAt: 2000 }), undefined, dur)).toBe("1.0s · Nothing changed on your Mac");
+    expect(runSummaryLine(run({ status: "interrupted" }), undefined, dur)).toBe("Nothing changed on your Mac");
   });
 
   it("times an interrupted run from start to its recorded end, else to when it was last seen, never as none", () => {
     const reads = [step({ action: "notes.read.v1", risk: "read", startedAt: 1000, endedAt: 3000 }), step({ action: "notes.create.v1", risk: "write_local", status: "waiting", startedAt: 4000, request: "req_1" })];
-    expect(runSummaryLine(run({ status: "interrupted", startedAt: 0, endedAt: 42_000, steps: reads }), undefined, realDur)).toMatch(/^2 steps · 42s · /);
+    expect(runSummaryLine(run({ status: "interrupted", startedAt: 0, endedAt: 42_000, steps: reads }), undefined, realDur)).toMatch(/^42s · /);
     // An older record with no end: its owner's last heartbeat, or its latest step.
-    expect(runSummaryLine(run({ status: "interrupted", startedAt: 0, steps: reads, resume: { heartbeatAt: 65_000 } as Run["resume"] }), undefined, realDur)).toMatch(/^2 steps · 1m 05s · /);
+    expect(runSummaryLine(run({ status: "interrupted", startedAt: 0, steps: reads, resume: { heartbeatAt: 65_000 } as Run["resume"] }), undefined, realDur)).toMatch(/^1m 05s · /);
     // Its latest step is one it never left: that it began says nothing about how long it waited there, so no time.
     expect(runEnd({ startedAt: 0, steps: reads })).toBeUndefined();
-    expect(runSummaryLine(run({ status: "interrupted", startedAt: 0, steps: reads }), undefined, realDur)).toMatch(/^2 steps · (?!\d)/);
+    expect(runSummaryLine(run({ status: "interrupted", startedAt: 0, steps: reads }), undefined, realDur)).toMatch(/^(?!\d)/);
     expect(runEnd({ startedAt: 0, steps: reads.slice(0, 1) })).toBe(3000);
     // Nothing known after the start: no time at all, not "0s".
     const line = runSummaryLine(run({ status: "interrupted", startedAt: 5000, steps: [step({ startedAt: 5000 })] }), undefined, realDur);
     expect(line).not.toMatch(/\b0s\b/);
-    expect(line.startsWith("1 step · ")).toBe(true);
-    expect(line.split(" · ")).toHaveLength(2);
+    expect(line.split(" · ")).toHaveLength(1);
     expect(runEnd({ startedAt: 5000 })).toBeUndefined();
   });
 

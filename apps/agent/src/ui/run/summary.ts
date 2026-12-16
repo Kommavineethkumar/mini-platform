@@ -121,8 +121,9 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 const andList = (xs: string[]) => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
 
 /**
- * "2 files written, 1 tab opened", "1 note written", "1 file and 1 note written", "nothing changed on your Mac", or a
- * line that says the record is not complete.
+ * "2 files written, 1 tab opened", "1 note written", "1 file and 1 note written", "6 actions on pages", "Nothing changed on
+ * your Mac", or, when the record is not complete, that it is not ("Some changes may not be listed", or "…, some may not be
+ * listed" after what is known).
  */
 export function changesLine(c: RunChanges): string {
   const written = [c.files ? count(c.files, "file") : "", c.notes ? count(c.notes, "note") : "", c.items ? count(c.items, "item") : ""].filter(Boolean);
@@ -134,8 +135,8 @@ export function changesLine(c: RunChanges): string {
     c.memories ? `${count(c.memories, "memory", "memories")} saved` : "",
     c.other ? count(c.other, "other change") : "",
   ].filter(Boolean);
-  if (!parts.length) return c.unsure ? "changes not known" : "nothing changed on your Mac";
-  return `${parts.join(", ")}${c.unsure ? ", maybe more" : ""}`;
+  if (!parts.length) return c.unsure ? "Some changes may not be listed" : "Nothing changed on your Mac";
+  return `${parts.join(", ")}${c.unsure ? ", some may not be listed" : ""}`;
 }
 
 /** The steps the thread shows for a run: every step but the model's own turns. */
@@ -169,14 +170,13 @@ export function runEnd(run: Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt"
 }
 
 /**
- * The footer's first words for a finished run: "4 steps · 3s · nothing changed on your Mac". The step count is left out
- * for a run that took none, the time for one with no known end. `dur` formats a length of time.
+ * The footer's words for a finished run: "3s · Nothing changed on your Mac". The time is left out for a run with no known
+ * end. The count of steps is not on the line (`stepCount` puts it in the footer's tooltip), so "step" is not a word the line
+ * uses for two things. `dur` formats a length of time.
  */
 export function runSummaryLine(run: ChangeRun & Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt" | "resume" | "status">>, runs: Readonly<Record<string, ChangeRun | undefined>> | undefined, dur: (ms: number) => string): string {
-  const n = stepCount(run);
   const end = runEnd(run);
   return [
-    n ? count(n, "step") : "",
     end !== undefined ? dur(Math.max(0, end - run.startedAt)) : "",
     changesLine(runChanges(run, runs)),
   ].filter(Boolean).join(" · ");

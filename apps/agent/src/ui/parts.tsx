@@ -1,4 +1,4 @@
-import { costLabel } from "../core/pricing";
+import { costNote, costTip } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
@@ -43,7 +43,7 @@ import { PlanCard, ReviewCard, type ReviewFixOutcome } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
 import { useFlowedText } from "./flow";
-import { runSummaryLine } from "./run/summary";
+import { runSummaryLine, stepCount } from "./run/summary";
 import { ledgerParams, markWords, useTrustMarks, type TrustMark } from "./trustMark";
 import { appIconSrc, batchGlyph, StepLead, stepAppId, stepGlyph } from "./stepIcons";
 
@@ -1079,25 +1079,32 @@ export interface RunHooks {
 }
 
 /**
- * The line under a finished run: how many steps it took, how long, and what it changed (AGT-02, `runSummaryLine`: "4 steps ·
- * 3.3 s · nothing changed on your Mac"), then what it cost, which model, and the way to its trace.
+ * The line under a finished run (AGT-02, `runSummaryLine`): how long it took and what it changed ("3.3s · Nothing changed on
+ * your Mac"), the price only when the run has a spending cap ("about $0.11 of $2.00"), then the way to its steps. The count of
+ * steps, the price, the tokens and the model are the line's tooltip, and are read aloud with it.
  */
 function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: ComponentChildren }) {
   const t = run.tokens;
   const tries = run.attempts?.length ?? 0;
-  const summary = runSummaryLine(run, (c.state as Controller["state"] | undefined)?.runs, dur);
+  const price = costNote(run.cost, run.costBudgetUsd);
+  const summary = [runSummaryLine(run, (c.state as Controller["state"] | undefined)?.runs, dur), price].filter(Boolean).join(" · ");
+  const steps = stepCount(run);
   const meta = [
+    steps ? `${steps} step${steps === 1 ? "" : "s"}` : "",
+    costTip(run.cost, run.costBudgetUsd),
     t && (t.inputTokens || t.outputTokens) ? `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out${t.cachedInputTokens ? ` (${kTokens(t.cachedInputTokens)} cached)` : ""}` : "",
     run.model ?? "",
   ].filter(Boolean);
+  // The price already on the line is not read a second time.
+  const aloud = price ? meta.filter((m) => !m.startsWith("Cost ")) : meta;
   return (
     <div class="run-foot">
-      {/* Tokens and model are the facts' tooltip and are read aloud; on screen they wait behind Open trace. */}
-      <span class="run-facts" title={meta.join(" · ") || undefined}><span class="num run-summary">{summary}</span>{meta.length > 0 && <span class="visually-hidden">{` · ${meta.join(" · ")}`}</span>}</span>
+      {/* The steps, price, tokens and model are the facts' tooltip and are read aloud; the steps themselves wait behind See steps. */}
+      <span class="run-facts" title={meta.join(" · ") || undefined}><span class="num run-summary">{summary}</span>{aloud.length > 0 && <span class="visually-hidden">{` · ${aloud.join(" · ")}`}</span>}</span>
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
       {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}>Escalated</span>}
       {tries > 1 && <span class="run-tries">{tries} attempts</span>}
-      <LinkButton tone="muted" class="run-trace" onClick={() => openRun(c, run.id)}>Open trace</LinkButton>
+      <LinkButton tone="muted" class="run-trace" onClick={() => openRun(c, run.id)}>See steps</LinkButton>
       {menu}
     </div>
   );
@@ -1291,7 +1298,6 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
   const cardShown = held.length > 0 || (!!waiting && grouped.has(waiting.id));
   return (
     <>
-      {run.cost && <div class="muted num" aria-label="Run cost" style={{ fontSize: "var(--fs-meta)" }}>{costLabel(run.cost, run.costBudgetUsd)}</div>}
       {groups.map((g, i) =>
         g.kind === "note" ? (
           <ThreadNote key={i} kind={g.note} text={g.text} />
