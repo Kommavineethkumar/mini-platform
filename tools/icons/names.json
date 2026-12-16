@@ -94,5 +94,7 @@
   "beside": "panel-right-open",
   "cloudoff": "cloud-off",
   "usercopy": "users-round",
-  "sliders": "sliders-horizontal"
+  "sliders": "sliders-horizontal",
+  "rotate-left": "rotate-ccw",
+  "rotate-right": "rotate-cw"
 }

@@ -212,7 +212,7 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
         None | Some(Value::Null) => {}
         Some(Value::Object(s)) => {
             let mut sm = Map::new();
-            for k in ["active", "loading", "audible", "agent", "unread"] {
+            for k in ["active", "loading", "audible", "agent", "unread", "asks"] {
                 if let Some(b) = opt_bool(s, k)? {
                     sm.insert(k.into(), json!(b));
                 }

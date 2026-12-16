@@ -161,7 +161,7 @@ function WorkspaceFence({ picked, onChange }: { picked: string[]; onChange: (ids
   const all = [...choices, ...picked.filter((id) => !choices.some((c) => c.id === id)).map((id) => ({ id, label: id }))];
   return (
     <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-      <legend style={{ fontSize: textPx(12.5), fontWeight: 600 }}>Which workspaces' agents get an ID</legend>
+      <legend style={{ fontSize: textPx(12.5), fontWeight: "var(--fw-semibold)" }}>Which workspaces' agents get an ID</legend>
       <div class="muted" style={{ fontSize: textPx(12) }}>{fenceText(picked, all)}. Each ID also names the workspace, so the server can see where the agent was working.</div>
       {all.map((c) => (
         <Checkbox key={c.id} checked={picked.includes(c.id)} label={c.label}

@@ -209,12 +209,16 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
             <div class="sec">{g.label}<Badge>{g.items.length}</Badge></div>
             {g.items.map((t) => {
               const d = dueInfo(t.due, today);
+              const parent = t.scope.workspace;
+              // The org-wide list can contain the same project name in two workspaces.
+              const parentName = t.scope.project && typeof parent?.id === "string" && parent.id !== "" && parent.id === t.workspaceId &&
+                typeof parent.name === "string" ? parent.name.trim() : "";
               return (
                 <div key={t.id}><button type="button" class="mine" onClick={() => openShownTask(t)}>
                   <AssigneeMark task={t} size={18} />
                   <span class="mine-main">
                     <span class="mine-title">{t.title}</span>
-                    <span class="mine-meta">{t.scope.project?.name ?? t.scope.workspace.name} · {t.columnName}{d && <> · <span class={`due ${d.tone}`}>{d.label}</span></>}</span>
+                    <span class="mine-meta">{t.scope.project?.name ?? parent?.name}{parentName && <> · {parentName}</>} · {t.columnName}{d && <> · <span class={`due ${d.tone}`}>{d.label}</span></>}</span>
                   </span>
                   <Icon name="right" size={12} />
                 </button>{isBotTask(t) && <BotRun taskId={t.id} />}</div>

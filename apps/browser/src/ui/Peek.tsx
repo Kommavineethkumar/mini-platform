@@ -68,10 +68,12 @@ export function startPeek() {
 export function PeekBar({ tab }: { tab: Tab }) {
   const parent = tabs.value.tabs.find(t => t.id === tab.parentId);
   const keep = (split: boolean) => void keepPeek(tab, split).catch(e => quietToast(String(e)));
-  return <section class="br-peek-bar" aria-label="Link preview">
+  return <section class="br-peek-bar" aria-label="Temporary link tab">
     <IconButton icon="x" label="Close preview (Esc)" onClick={() => void dismissPeek(tab.id)} />
-    <strong>Peek</strong>
-    <span class="br-peek-host" dir="ltr">{hostOf(tab.url)}</span>
+    <div class="br-peek-label">
+      <strong>Temporary tab</strong>
+      <span class="br-peek-host" dir="ltr">{hostOf(tab.url)}</span>
+    </div>
     <IconButton icon="split" label="Open preview in split pane" disabled={!canSplitFrom(parent, owners.value)} onClick={() => keep(true)} />
     <Button size="sm" icon="plus" onClick={() => keep(false)}>Keep tab</Button>
   </section>;

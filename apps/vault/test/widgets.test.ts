@@ -58,7 +58,32 @@ describe("vault widget", () => {
       expect("items" in out).toBe(false);
       expect(checkWidgetData(out)).toBeNull();
     }
-    expect(calls.every((c) => c.capability === "vault" && c.op === "list")).toBe(true);
+    expect(calls.every((c) => c.capability === "vault" && c.op === "status")).toBe(true);
+  });
+
+  it("reads the vault's status, and falls back to list on a host without status", async () => {
+    const calls: { capability: string; op: string; args: unknown }[] = [];
+    const status = await worker["vault.widget.status.v1"]({}, ctx({ locked: false, count: 3 }, calls));
+    expect(status).toMatchObject({ value: 3, glance: { text: "3 items" } });
+    expect(calls.map((c) => c.op)).toEqual(["status"]);
+
+    const ops: string[] = [];
+    const older = { ...ctx(undefined), async cap(_c: string, op: string) {
+      ops.push(op);
+      if (op === "status") throw Object.assign(new Error("vault has no operation status."), { code: "not_found" });
+      return { locked: false, items: fakeItems } as never;
+    } } as unknown as WorkerCtx;
+    const out = await worker["vault.widget.status.v1"]({}, older);
+    expect(ops).toEqual(["status", "list"]);
+    expect(out).toMatchObject({ value: 6 });
+    const json = JSON.stringify(out);
+    for (const s of SECRETS) expect(json).not.toContain(s);
+  });
+
+  it("a count reads like the list it replaces, and a strange count is not trusted", () => {
+    expect(vaultGlance({ locked: false, count: 1 }).glance.text).toBe("1 item");
+    expect(vaultGlance({ locked: true, count: 9 }).value).toBe("Locked");
+    for (const count of [-1, 1.5, "4", Number.NaN]) expect(vaultGlance({ locked: false, count }).value).toBe(0);
   });
 
   it("lets a failure of the capability (a refused or locked vault) reach the runtime as an error", async () => {

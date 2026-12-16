@@ -155,6 +155,8 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
   const noticeRow = (it: Extract<NeedItem, { type: "notice" }>) => {
     const item = it.notice;
     const words = notificationWords(item);
+    const opensTask = item.kind === "task_assigned" || item.kind === "task_work" || item.kind === "review_requested";
+    const openLabel = item.kind === "message" ? "Open message" : opensTask ? "Open in Team Board" : "Open thread";
     return (
       <li key={it.key} class="portal-row pt-need" data-need={it.kind}>
         <Pill kind={KIND_PILL[it.kind].tone}>{KIND_PILL[it.kind].label}</Pill>
@@ -173,7 +175,7 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
             if (mark(item.id, "Could not mark this item as read. Try again.", it.also)) setReadError("");
           }}>Mark as read</Button>
         ) : <Button size="sm" disabled={reading.has(item.id)} onClick={() => { openRow(item, it.also); }}>
-          {item.kind === "message" ? "Open message" : "Open thread"}
+          {openLabel}
         </Button>}
         {!item.readAt && <span role="img" aria-label="Unread" class="pt-need-dot">●</span>}
       </li>

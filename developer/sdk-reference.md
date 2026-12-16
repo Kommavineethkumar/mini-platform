@@ -259,6 +259,7 @@ Needs the `condense` capability. Shortens text for display only (developer/capab
 <!-- sdk:begin mini.vault -->
 | Member | What it does |
 | --- | --- |
+| `mini.vault.status(): Promise<{ locked: boolean; count: number; }>` | Whether the vault is locked and how many items it holds, nothing about any item. Never asked per use (host 2026-12-16 or later). |
 | `mini.vault.list(opts?: { site?: string; kind?: string; }): Promise<VaultItemMeta[]>` | Metadata only — secrets never reach apps. |
 | `mini.vault.listStatus(opts?: { site?: string; kind?: string; }): Promise<{ items: VaultItemMeta[]; locked: boolean; }>` |  |
 | `mini.vault.create(item: NewVaultItemInput): Promise<VaultItemMeta>` |  |
@@ -486,7 +487,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `openedAt?` | `number` | Milliseconds. Day places entries on its time spine. |
 | `lastActiveAt?` | `number` | Milliseconds; the Day layout places entries on its time spine. |
 | `snoozedUntil?` | `number` | Hidden until then; Day's "Later" section. |
-| `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; badge?: number \| string; }` | Active, loading, audible, agent, unread, badge. |
+| `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number \| string; }` | Active, loading, audible, agent, unread, asks, badge. |
 | `thumbnail?` | `string` | `data:` URL ≤ 64 KB (Stacks piles). |
 | `spark?` | `{ values: number[]; max?: number; tint?: "accent" \| "ok" \| "warn" \| "danger"; label?: string; }` | A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). |
 | `order?` | `number` | Sort hint within a group. |

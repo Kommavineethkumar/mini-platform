@@ -119,7 +119,7 @@ async fn set_upsert_remove_list_and_shell_view() {
 
     let (st, r) = t
         .sb(&ta, "set", json!({ "entries": [
-            { "id": "c1", "kind": "chat", "title": "  Plan the launch  ", "lastActiveAt": 1_730_000_000_000i64, "state": { "agent": true, "unread": true, "badge": 2 }, "junk": "dropped" },
+            { "id": "c1", "kind": "chat", "title": "  Plan the launch  ", "lastActiveAt": 1_730_000_000_000i64, "state": { "agent": true, "unread": true, "asks": true, "badge": 2 }, "junk": "dropped" },
             { "id": "r1", "kind": "run", "title": "Summarise PRs", "parentId": "c1", "icon": "icons/run.svg", "actions": [{ "id": "stop", "label": "Stop", "destructive": true }] },
             { "id": "t1", "kind": "tab", "title": "Example", "url": "https://example.com/a", "group": { "id": "g1", "title": "Research", "color": "purple" }, "pinned": true, "order": 2 }
         ]}))
@@ -133,6 +133,7 @@ async fn set_upsert_remove_list_and_shell_view() {
     assert_eq!(list[0]["title"], "Plan the launch", "trimmed");
     assert!(list[0].get("junk").is_none(), "unknown fields are dropped");
     assert_eq!(list[0]["state"]["badge"], 2);
+    assert_eq!(list[0]["state"]["asks"], true, "an agent that asks the person keeps the flag (orca-attention-session)");
     assert_eq!(list[1]["parentId"], "c1");
     assert_eq!(list[2]["group"]["color"], "purple");
 

@@ -5,6 +5,7 @@
 import { framesOf, frameById, callFrame, waitReady, type FrameCtx } from "../bridge";
 import { appById, focusView, focused, hiddenFrames, layout, openView, toast } from "../../state/store";
 import { columns } from "../../state/layout";
+import { mountedFrames } from "../../state/frames";
 import { isNoHandler, orderFrames } from "../../state/uiFrames";
 import { hideOptimistically, isSynthetic, snoozeOptimistically } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
@@ -15,12 +16,12 @@ import { putPeekAway } from "../../state/sidebarPeek";
 
 export type SidebarCmd = "activate" | "close" | "snooze" | "move" | "action";
 
+/** The app's open frames with the view and slot each one shows; one out of the layout (parked, say) keeps its own view. */
 function locate(appId: string) {
   return framesOf(appId).map((ctx) => {
     const item = layout.value.items.find((i) => i.id === ctx.itemId);
     if (item) return { ctx, instance: ctx.itemId, viewId: item.viewId, slot: item.slot as string, ready: ctx.ready };
-    const h = hiddenFrames.value.find((x) => x.id === ctx.itemId);
-    return { ctx, instance: ctx.itemId, viewId: h?.viewId ?? "", slot: "hidden", ready: ctx.ready };
+    return { ctx, instance: ctx.itemId, viewId: mountedFrames.value.get(ctx.itemId)?.item.viewId ?? "", slot: "hidden", ready: ctx.ready };
   });
 }
 

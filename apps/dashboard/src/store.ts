@@ -24,7 +24,7 @@ export interface WState<T = unknown> {
   host?: { status: "stale" | "paused"; reason?: string; updatedAt?: number | null };
 }
 
-export interface StoreOptions { host: HostApi; kv: Kv; clock?: Clock; saveDelayMs?: number; now?: () => number; workspace?: () => string; inOrg?: () => boolean; /** This app's own settings (`mini.settings`): the person's choices. */ settings?: Record<string, unknown> }
+export interface StoreOptions { host: HostApi; kv: Kv; clock?: Clock; saveDelayMs?: number; now?: () => number; workspace?: () => string; contextKey?: () => string; inOrg?: () => boolean; /** This app's own settings (`mini.settings`): the person's choices. */ settings?: Record<string, unknown> }
 
 export class Store {
   readonly doc = signal<Doc | null>(null);
@@ -72,6 +72,17 @@ export class Store {
   private now: () => number;
   private epoch = 0;
   private workspace: () => string;
+  private contextKey: () => string;
+  private boardScopeEpoch = signal(0);
+  private boardContextSeen: string;
+
+  boardScope(): string { return JSON.stringify([this.boardScopeEpoch.value, this.contextKey()]); }
+  expireBoardScope(): void {
+    const next = this.contextKey();
+    if (next === this.boardContextSeen) return;
+    this.boardContextSeen = next;
+    this.boardScopeEpoch.value++;
+  }
   private inOrg: () => boolean;
   private clock: Clock;
   /** NTF-05: requests the person pressed Approve or Deny on, by id, with the widget that showed them and how long to look. */
@@ -124,6 +135,8 @@ export class Store {
   constructor(o: StoreOptions) {
     this.host = o.host; this.kv = o.kv; this.mine.value = o.settings ?? {}; this.saveDelay = o.saveDelayMs ?? 400; this.now = o.now ?? Date.now;
     this.workspace = o.workspace ?? (() => "");
+    this.contextKey = o.contextKey ?? this.workspace;
+    this.boardContextSeen = this.contextKey();
     this.inOrg = o.inOrg ?? (() => false);
     this.clock = o.clock ?? realClock;
     this.scheduler = new Scheduler({ clock: o.clock });
@@ -617,6 +630,7 @@ export class Store {
       }
       case "activity": return this.cachedActivity(30);
       case "today": {
+        const boardScope = this.boardScope();
         // Each source is read on its own: one app that is missing or failing never takes the briefing down with it.
         const source = async (key: keyof typeof BRIEFING_SOURCES): Promise<AppSource> => {
           const s = BRIEFING_SOURCES[key];
@@ -635,7 +649,7 @@ export class Store {
         const [requests, agentRuns, bots, focus, due, recipes, meetings] = await Promise.all([
           this.cachedRequests().catch(() => null), runs(), source("bots"), source("focus"), source("due"), source("recipes"), source("meetings"),
         ]);
-        const input: BriefingInput = { requests, ...agentRuns, bots, focus, due, recipes, meetings, now: this.now() };
+        const input: BriefingInput = { requests, ...agentRuns, bots, focus, due, recipes, meetings, now: this.now(), boardScope };
         return input;
       }
       case "summary": {

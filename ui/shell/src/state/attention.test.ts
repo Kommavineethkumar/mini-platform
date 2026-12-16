@@ -80,19 +80,26 @@ describe("classes", () => {
     // "working": finished, failed, stopped, or in a state this build does not know.
     for (const status of ["done", "failed", "cancelled", "later"]) {
       const resting = session("s1", status);
-      expect(resting.state).toEqual({ active: false, agent: true });
+      expect(resting.state).toEqual({ active: false, agent: true, asks: false });
       expect([status, cls(resting), isWorkingRow(resting)]).toEqual([status, "idle", false]);
       expect([status, cls(resting, steps([resting], [resting]))]).toEqual([status, "idle"]);
     }
-    // A turn that ended with nobody looking carries the flags of one that asks: it waits for a look, and is not at work.
+    // A turn that ended with nobody looking is unread but does not ask (`asks: false`, orca-attention-session): it is unseen,
+    // never "needs", and not at work.
     for (const status of ["done", "failed"]) {
       const ended = session("s1", status, true);
-      expect([status, cls(ended), isWorkingRow(ended)]).toEqual([status, "needs", false]);
-      // Looked at in Terminal, the mark goes and so does the row's place: nothing is left behind, a day later either.
-      const looked = steps([working], [ended], [session("s1", status)]);
+      expect([status, ended.state?.asks, needsRow(ended, NONE), isWorkingRow(ended)]).toEqual([status, false, false, false]);
+      const marked = steps([working], [ended]);
+      expect([status, cls(ended, marked)]).toEqual([status, "unseen"]);
+      // Seen, the mark goes and so does the row's place: nothing is left behind, a day later either.
+      const looked = stepLedger(marked, [session("s1", status)], NONE, keys(ended), T0 + 2 * MIN);
       expect(looked).toEqual(EMPTY_LEDGER);
       expect([status, cls(session("s1", status), stepLedger(looked, [session("s1", status)], NONE, NONE, T0 + 30 * 60 * MIN))]).toEqual([status, "idle"]);
     }
+    // An older Terminal publishes no `asks`: its unread session keeps the old reading and waits.
+    const older = e(TERM, "s2", { kind: "session", state: { agent: true, unread: true } });
+    expect([cls(older), needsRow(older, NONE)]).toEqual(["needs", true]);
+    expect(cls(e(TERM, "s2", { kind: "session", state: { agent: true, unread: true, asks: false } }))).toBe("idle");
     // A row that waits is not latched as unread on top of that, and a hidden one never waits.
     expect(stepLedger(EMPTY_LEDGER, [asking], NONE, NONE, T0)).toBe(EMPTY_LEDGER);
     expect(needsRow({ ...asking, private: true }, NONE)).toBe(false);

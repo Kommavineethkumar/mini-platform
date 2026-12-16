@@ -36,7 +36,7 @@
       "color": 32,
       "fontSize": 50,
       "radius": 8,
-      "spacing": 66,
+      "spacing": 65,
       "shadow": 25,
       "zIndex": 16,
       "duration": 10
@@ -155,7 +155,7 @@
       "spacing": 1
     },
     "apps/dashboard/src/styles.css": {
-      "color": 8,
+      "color": 6,
       "fontSize": 37,
       "radius": 9,
       "spacing": 21,

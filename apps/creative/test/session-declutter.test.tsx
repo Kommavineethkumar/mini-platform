@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // The calm session: one More in the header, one More per card, quiet lanes, and every moved control still reachable.
+import { type CollabStatus, LIVE_KEY } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -7,12 +8,15 @@ import { Session } from "../src/Session";
 
 type Snap = Record<string, unknown>;
 const fx = vi.hoisted(() => ({
+  realLive: false,
   room: undefined as unknown,
   snap: undefined as unknown as Record<string, unknown>,
 }));
 
-vi.mock("@mini/sdk", async original => ({
-  ...(await original<object>()),
+vi.mock("@mini/sdk", async original => {
+  const sdk = await original<typeof import("@mini/sdk")>();
+  return {
+  ...sdk,
   mini: {
     collab: {
       scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }),
@@ -23,7 +27,7 @@ vi.mock("@mini/sdk", async original => ({
     on: () => () => {},
     ui: { setTitle: () => {} },
   },
-  liveSession: () => ({
+  liveSession: (room: Parameters<typeof sdk.liveSession>[0]) => fx.realLive ? sdk.liveSession(room) : ({
     snapshot: () => fx.snap,
     subscribe: () => () => {},
     close() {},
@@ -38,7 +42,7 @@ vi.mock("@mini/sdk", async original => ({
     raiseHand: vi.fn(() => true),
     react: vi.fn(() => true),
   }),
-}));
+}; });
 
 const me = { id: "me", name: "Rico", hue: null, me: true, host: false, hand: null, reaction: null, focus: null };
 const idle = (): Snap => ({
@@ -61,23 +65,41 @@ const twoCards = () => [
 
 type FixtureEntry = { id: string; value: unknown; pending?: boolean };
 function fakeRoom(entries: FixtureEntry[]) {
-  const watch = new Set<() => void>();
+  type Listener = (e: { status: CollabStatus }) => void;
+  const watch = new Set<Listener>();
+  const arrangements = new Set<Listener>();
+  const statuses = new Set<Listener>();
+  let status: CollabStatus = "live";
+  let arrangement: Record<string, unknown> = {};
   return {
     scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by },
-    status: "ready", readOnly: false,
-    entries: () => [...entries], arrangement: () => ({}), presence: () => [],
-    subscribe(event: string, cb: () => void) {
-      if (event === "change") watch.add(cb);
-      return () => { watch.delete(cb); };
+    get status() { return status; },
+    readOnly: false,
+    get capabilities() { return { canArrange: true, canRead: status !== "access-removed" && status !== "closed" }; },
+    entries: () => status === "access-removed" ? [] : [...entries], arrangement: () => arrangement, presence: () => [],
+    setPresence: vi.fn(),
+    arrange: async (change: Record<string, unknown>) => {
+      arrangement = { ...arrangement, ...change };
+      for (const listener of arrangements) listener({ status });
     },
-    change: () => { for (const cb of watch) cb(); },
+    subscribe(event: string, cb: Listener) {
+      const listeners = event === "change" ? watch : event === "arrange" ? arrangements : event === "status" ? statuses : undefined;
+      listeners?.add(cb);
+      return () => { listeners?.delete(cb); };
+    },
+    change: () => { for (const cb of watch) cb({ status }); },
+    setStatus(next: CollabStatus) {
+      status = next;
+      for (const cb of statuses) cb({ status });
+      for (const cb of watch) cb({ status });
+    },
     get: (id: string) => entries.find(entry => entry.id === id), close: vi.fn(),
     patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
   };
 }
 
 let root: HTMLDivElement;
-beforeEach(() => { root = document.body.appendChild(document.createElement("div")); fx.snap = idle(); });
+beforeEach(() => { root = document.body.appendChild(document.createElement("div")); fx.snap = idle(); fx.realLive = false; });
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
@@ -253,4 +275,164 @@ it("keeps a draft but cannot silently undo another person's card edit", async ()
   await click(named(root, "Save"));
   expect(room.patch).toHaveBeenCalledTimes(1);
   expect(room.patch).toHaveBeenCalledWith("c2", { text: "Agreed revision" }, incoming[0].value);
+});
+
+it.each(["first start", "restart"] as const)("updates Creative presence on the same card after %s", async (phase) => {
+  fx.realLive = true;
+  const room = await open();
+  const target = card("Customer day");
+  if (!target) throw new Error("Missing fixture card");
+  const point = () => act(() => { target.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+  const state = { v: 1, title: "Offsite ideas", kind: "brainstorm", host: by, startedAt: 1, endedAt: null, timer: null, spotlight: null };
+  const publish = (value: object) => act(async () => { await room.arrange({ [LIVE_KEY]: value }); });
+  const focuses = () => room.setPresence.mock.calls.filter(([next]) => next?.live?.[LIVE_KEY]?.focus === "c2").length;
+  if (phase === "restart") await publish(state);
+  await point();
+  expect(focuses()).toBe(phase === "restart" ? 1 : 0);
+  if (phase === "restart") {
+    await publish({ ...state, endedAt: 2 });
+    expect(room.setPresence).toHaveBeenLastCalledWith({ live: null });
+  }
+  await publish({ ...state, startedAt: 3 });
+  room.setPresence.mockClear();
+  await point();
+  await act(() => { target.dispatchEvent(new Event("focusin", { bubbles: true })); });
+  expect(focuses()).toBe(1);
+});
+
+it("does not replace a newer Creative summary when the earlier copy is refused late", async () => {
+  const entries = twoCards();
+  const room = await open(entries);
+  let reject!: (error: unknown) => void;
+  const first = new Promise<void>((_resolve, fail) => { reject = fail; });
+  let harmlessClipboard = "";
+  const writeText = vi.fn(async (text: string) => { harmlessClipboard = text; }).mockReturnValueOnce(first);
+  const fallback = vi.fn(() => {
+    harmlessClipboard = document.querySelector<HTMLTextAreaElement>("textarea[readonly]")?.value ?? "";
+    return true;
+  });
+  const nav = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const doc = Object.getOwnPropertyDescriptor(document, "execCommand");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  Object.defineProperty(document, "execCommand", { configurable: true, value: fallback });
+  const copySummary = async () => { await click(named(header(), "More")); await click(item("Copy summary")); };
+  try {
+    await copySummary();
+    expect(writeText).toHaveBeenCalledOnce();
+    expect(writeText.mock.calls[0]?.[0]).toContain("Customer day");
+    const plan = entries[0];
+    if (plan?.value.t !== "card") throw new Error("Expected a fixture card");
+    await act(() => { plan.value.text = "Second visible summary"; room.change(); });
+    await copySummary();
+    expect(writeText).toHaveBeenCalledTimes(2);
+    const latest = writeText.mock.calls[1]?.[0];
+    expect(latest).toContain("Second visible summary");
+    expect(harmlessClipboard).toBe(latest);
+    await act(async () => { reject(new Error("Inert clipboard refused the earlier copy")); await first.catch(() => {}); });
+    expect(fallback).not.toHaveBeenCalled();
+    expect(harmlessClipboard).toBe(latest);
+
+    await act(() => { room.setStatus("offline"); });
+    expect(card("Second visible summary")).toBeTruthy();
+    writeText.mockRejectedValueOnce(new Error("Inert clipboard refused the current offline copy"));
+    await copySummary();
+    expect(writeText).toHaveBeenCalledTimes(3);
+    expect(fallback).toHaveBeenCalledExactlyOnceWith("copy");
+    expect(harmlessClipboard).toBe(writeText.mock.calls[2]?.[0]);
+    expect(harmlessClipboard).toBe(latest);
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.patch).not.toHaveBeenCalled();
+    expect(room.batch).not.toHaveBeenCalled();
+  } finally {
+    reject(new Error("Fixture done"));
+    if (nav) Object.defineProperty(navigator, "clipboard", nav); else Reflect.deleteProperty(navigator, "clipboard");
+    if (doc) Object.defineProperty(document, "execCommand", doc); else Reflect.deleteProperty(document, "execCommand");
+  }
+});
+
+
+it("does not replace newer Creative copy feedback when an already issued clipboard write succeeds late", async () => {
+  const room = await open();
+  let resolve!: () => void;
+  const held = new Promise<void>(done => { resolve = done; });
+  const writer = vi.fn().mockReturnValueOnce(held).mockRejectedValueOnce(new Error("Inert clipboard refused the current copy"));
+  const fallback = vi.fn(() => false);
+  const nav = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const doc = Object.getOwnPropertyDescriptor(document, "execCommand");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: writer } });
+  Object.defineProperty(document, "execCommand", { configurable: true, value: fallback });
+  const press = async () => { await click(named(header(), "More")); await click(item("Copy summary")); };
+  try {
+    await press();
+    await press();
+    expect(writer).toHaveBeenCalledTimes(2);
+    expect(writer.mock.calls[0]).toEqual(writer.mock.calls[1]);
+    expect(fallback).toHaveBeenCalledExactlyOnceWith("copy");
+    await vi.waitFor(() => expect(root.textContent).toContain("The summary could not be copied"));
+    await act(async () => { resolve(); await held; await new Promise<void>((done) => setTimeout(done, 0)); });
+    expect(root.textContent).toContain("The summary could not be copied");
+    expect(root.textContent).not.toContain("Summary copied.");
+    expect(fallback).toHaveBeenCalledTimes(1);
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.patch).not.toHaveBeenCalled();
+    expect(room.batch).not.toHaveBeenCalled();
+  } finally {
+    resolve();
+    if (nav) Object.defineProperty(navigator, "clipboard", nav); else Reflect.deleteProperty(navigator, "clipboard");
+    if (doc) Object.defineProperty(document, "execCommand", doc); else Reflect.deleteProperty(document, "execCommand");
+  }
+});
+
+it.each([
+  { outcome: "refusal", restore: false },
+  { outcome: "success", restore: false },
+  { outcome: "refusal", restore: true },
+])("retires a delayed Creative copy $outcome when room access is removed (returns: $restore)", async ({ outcome, restore }) => {
+  const room = await open();
+  let settle!: () => void;
+  const held = new Promise<void>((done, fail) => {
+    settle = outcome === "success" ? done : () => fail(new Error("Inert clipboard refused the old copy"));
+  });
+  const writer = vi.fn(async (_text: string) => {});
+  writer.mockReturnValueOnce(held);
+  const fallback = vi.fn(() => true);
+  const nav = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const doc = Object.getOwnPropertyDescriptor(document, "execCommand");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: writer } });
+  Object.defineProperty(document, "execCommand", { configurable: true, value: fallback });
+  try {
+    await click(named(header(), "More"));
+    await click(item("Copy summary"));
+    expect(writer).toHaveBeenCalledOnce();
+    expect(writer.mock.calls[0]?.[0]).toContain("Customer day");
+    await act(() => {
+      room.setStatus("access-removed");
+      // Both signals can reach the same Room before the UI paints either one.
+      if (restore) room.setStatus("live");
+    });
+    expect(room.close).not.toHaveBeenCalled();
+    if (restore) expect(card("Customer day")).toBeTruthy();
+    else expect(card("Customer day")).toBeUndefined();
+    await act(async () => { settle(); await held.catch(() => {}); await new Promise<void>((done) => setTimeout(done, 0)); });
+    expect(fallback).not.toHaveBeenCalled();
+    expect(root.querySelector(".creative-notice")).toBeNull();
+    if (restore) {
+      await click(named(header(), "More"));
+      await click(item("Copy summary"));
+      expect(writer).toHaveBeenCalledTimes(2);
+      expect(writer.mock.calls[1]).toEqual(writer.mock.calls[0]);
+      await vi.waitFor(() => expect(root.textContent).toContain("Summary copied."));
+    } else {
+      await click(named(header(), "More"));
+      expect(item("Copy summary")).toBeUndefined();
+      expect(writer).toHaveBeenCalledOnce();
+    }
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.patch).not.toHaveBeenCalled();
+    expect(room.batch).not.toHaveBeenCalled();
+  } finally {
+    settle();
+    if (nav) Object.defineProperty(navigator, "clipboard", nav); else Reflect.deleteProperty(navigator, "clipboard");
+    if (doc) Object.defineProperty(document, "execCommand", doc); else Reflect.deleteProperty(document, "execCommand");
+  }
 });

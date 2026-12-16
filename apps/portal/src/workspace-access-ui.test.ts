@@ -51,10 +51,10 @@ vi.mock("./host", async (orig) => {
 const root = document.createElement("div");
 const findText = (t: string) => vi.waitFor(() => expect(root.textContent).toContain(t));
 const press = (label: string) => act(() => { [...root.querySelectorAll<HTMLElement>("button")].filter((b) => b.textContent === label).at(-1)?.click(); });
-function Harness({ open = true }: { open?: boolean }) {
-  const { boot } = useBoot("acct", "acme", { section: "approvals", params: {} }, () => {});
+function Harness({ open = true, account = "acct", role }: { open?: boolean; account?: string; role?: "owner" | "admin" }) {
+  const { boot } = useBoot(account, "acme", { section: "approvals", params: {} }, () => {});
   if (boot.state !== "ready") return null;
-  return h(SessionProvider, { session: boot.session }, open ? h(WorkspaceAccessRequests, { org: "acme" }) : h("p", {}, "Another Portal view"), h(ConfirmHost, {}), h(ToastHost, {}));
+  return h(SessionProvider, { session: role ? { ...boot.session, role } : boot.session }, open ? h(WorkspaceAccessRequests, { org: "acme" }) : h("p", {}, "Another Portal view"), h(ConfirmHost, {}), h(ToastHost, {}));
 }
 const waiting = () => [{ id: "war_1", workspaceId: "ws_platform", workspaceName: "Platform", status: "pending", createdAt: Date.now() - 60_000,
   requester: { userId: "u_ines", name: "Ines Ferreira", email: "ines@acme.test" } }];
@@ -106,6 +106,70 @@ it("retires only the confirmed workspace access row while waiting for refresh", 
   } finally { release(); }
   await vi.waitFor(() => expect(root.textContent).not.toContain("Ines Ferreira wants to join Platform"));
   expect(root.textContent).toContain("Dana wants to join Platform");
+});
+
+it("keeps the confirmed workspace receipt in this view even when the queue refresh fails", async () => {
+  let release!: () => void;
+  state.holdList = new Promise<void>(resolve => { release = resolve; });
+  mount();
+  try {
+    await findText("Ines Ferreira wants to join Platform");
+    press("Approve");
+    await findText("Add Ines Ferreira to Platform?");
+    press("Approve");
+    const receipt = () => root.querySelector('[aria-label="Last confirmed workspace decision"]');
+    await vi.waitFor(() => expect(receipt()?.textContent).toBe("Approved Ines Ferreira’s request to join Platform"));
+    expect(state.attempts).toBe(1);
+    state.listStatus = 503;
+    release();
+    await findText("Could not check workspace access requests.");
+    expect(receipt()?.textContent).toBe("Approved Ines Ferreira’s request to join Platform");
+    expect(state.reads).toBe(2);
+    act(() => { render(h(Harness, { open: false }), root); });
+    expect(receipt()).toBeNull();
+  } finally { release(); }
+});
+
+it.each([401, 403])("retires the workspace decision after access is unavailable, even while Retry is pending (%s)", async status => {
+  let releaseRead!: () => void;
+  let releaseRetry!: () => void;
+  state.holdList = new Promise<void>(resolve => { releaseRead = resolve; });
+  mount();
+  const receipt = () => root.querySelector('[aria-label="Last confirmed workspace decision"]');
+  try {
+    await findText("Ines Ferreira wants to join Platform");
+    press("Approve");
+    await findText("Add Ines Ferreira to Platform?");
+    press("Approve");
+    await vi.waitFor(() => expect(receipt()?.textContent).toBe("Approved Ines Ferreira’s request to join Platform"));
+    state.listStatus = status;
+    releaseRead();
+    await findText("Could not check workspace access requests.");
+    expect(receipt()).toBeNull();
+    state.holdRetry = new Promise<void>(resolve => { releaseRetry = resolve; });
+    state.listStatus = 200;
+    press("Retry workspace requests");
+    await findText("Checking workspace access requests");
+    expect(receipt()).toBeNull();
+    releaseRetry();
+    await vi.waitFor(() => expect(root.textContent).not.toContain("Checking workspace access requests"));
+    expect(receipt()).toBeNull();
+    expect(state.reads).toBe(3);
+    expect(state.attempts).toBe(1);
+  } finally { releaseRead(); releaseRetry?.(); }
+});
+
+it.each(["account", "role"] as const)("does not carry decision acknowledgement to the next %s scope", async scope => {
+  mount();
+  const receipt = () => root.querySelector('[aria-label="Last confirmed workspace decision"]');
+  await findText("Ines Ferreira wants to join Platform");
+  press("Approve");
+  await findText("Add Ines Ferreira to Platform?");
+  press("Approve");
+  await vi.waitFor(() => expect(receipt()?.textContent).toBe("Approved Ines Ferreira’s request to join Platform"));
+  act(() => render(h(Harness, scope === "account" ? { account: "other-acct" } : { role: "owner" }), root));
+  await vi.waitFor(() => expect(receipt()).toBeNull());
+  expect(state.attempts).toBe(1);
 });
 
 it("denies after a confirmation, and Cancel decides nothing", async () => {

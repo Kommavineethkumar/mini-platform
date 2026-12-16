@@ -35,7 +35,7 @@
 .cable[data-held] .cable-count { border-color: var(--hair); color: var(--ink2); }
 
 .cable-menu-head { padding: var(--sp-1) var(--sp-2); }
-.cable-menu-head .t { color: var(--ink); font-size: var(--fs-sm); font-weight: 600; }
+.cable-menu-head .t { color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .cable-menu-head .s { color: var(--muted); font-size: var(--fs-micro); margin-top: var(--sp-05); }
 
 @media (forced-colors: active) { .cable-line { stroke: Highlight; } .cable-port .dot, .cable-bead { background: Highlight; fill: Highlight; } }

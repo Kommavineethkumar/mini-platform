@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 // Prompt 46: the Workshop screen as each role meets it.
 import { render, h } from "preact";
+import { createHash } from "node:crypto";
+import { zipFiles } from "../src/core/zip";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Workshop } from "../src/ui/Workshop";
 import { bootFixtureConfig, fixturePreviewConfig } from "../src/core/workshop";
-import { LocalWorkshopStore, type KvLike, type WorkshopMe, type WorkshopStore } from "../src/core/workshopStore";
-import { TRIAGE_FIXTURE, WORKSHOP_TEMPLATES, draftFromWorkshopTemplate } from "../src/core/workshopTemplates";
+import { LocalWorkshopStore, PortalWorkshopStore, type KvLike, type WorkshopMe, type WorkshopStore } from "../src/core/workshopStore";
+import { TRIAGE_FIXTURE, WORKSHOP_TEMPLATES, draftFromWorkshopTemplate, templateById } from "../src/core/workshopTemplates";
 import { runFixtureInFrame } from "../src/ui/usePreview";
 
 /** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
@@ -311,5 +313,49 @@ describe("viewer: read only", () => {
     expect(button("Submit for review")).toBeUndefined();
     expect(button("Approve")).toBeUndefined();
     expect(button(/^Withdraw/)).toBeUndefined();
+  });
+});
+
+function syntheticPortal(me: WorkshopMe) {
+  const appId = "com.fixture.agenda", version = "1.0.0";
+  const bytes = zipFiles({
+    "manifest.json": JSON.stringify({ id: appId, name: "Agenda Review", version, actions: [], capabilities: [], entry: { ui: "ui/index.html" } }),
+    "ui/index.html": "<!doctype html><html><head><title>Agenda Review</title></head><body><h1>Author-visible Agenda</h1></body></html>",
+  });
+  const listing = { id: "listing-fixture", packageId: appId, name: "Agenda Review", version, status: "pending",
+    scopeKind: "project", scopeId: "prj_fixture", requestedBy: { id: "u-author", name: "Fixture Author" }, requestedAt: 1,
+    sha256: createHash("sha256").update(bytes).digest("hex") };
+  const reads: string[] = [];
+  const store = new PortalWorkshopStore(async (method, path) => {
+    expect(method).toBe("GET");
+    reads.push(path);
+    if (path.includes("/catalog?")) return { items: [] };
+    if (path.endsWith("/orgs/org_fixture/listings") || path.includes("/listings/pending?")) return { listings: [listing] };
+    if (path.endsWith(`/packages/${appId}/versions/${version}/download`)) return bytes;
+    throw new Error(`Unexpected request ${path}`);
+  }, { account: "fixture", orgId: "org_fixture", projectId: "prj_fixture" }, me,
+    { fixtures: (id) => templateById(id)?.fixture });
+  return { store, reads };
+}
+describe("Portal reviewer test availability", () => {
+  it("does not offer a try-out or download when a Portal draft has no runnable reviewer fixture", async () => {
+    const { store, reads } = syntheticPortal(ASHA);
+    await show(store);
+    expect(byLabel("Teammates' drafts")?.textContent).toContain("Agenda Review");
+    expect(byLabel("Teammates' drafts")?.textContent).toContain("No reviewer test is available for this draft.");
+    expect(button("Try out Agenda Review 1.0.0")).toBeUndefined();
+    expect(reads.filter(p => p.endsWith("/download"))).toHaveLength(0);
+    expect([...vi.mocked(document.body.append).mock.calls.flat()].some((n) => n instanceof HTMLIFrameElement)).toBe(false);
+  });
+  it("does not mislabel an unavailable Portal maintainer fixture as failed", async () => {
+    const { store, reads } = syntheticPortal(BEN);
+    await show(store);
+    await click("Review Agenda Review 1.0.0");
+    await vi.waitFor(() => expect(byLabel("Review of Agenda Review 1.0.0")?.textContent).toContain("No reviewer test is available for this draft."));
+    expect(byLabel("Review of Agenda Review 1.0.0")?.textContent).not.toContain("Fixture: not passed");
+    expect(byLabel("Fixture result")).toBeNull();
+    expect(button("Approve")?.disabled).toBe(false);
+    expect(reads.filter(p => p.endsWith("/download"))).toHaveLength(1);
+    expect([...vi.mocked(document.body.append).mock.calls.flat()].some((n) => n instanceof HTMLIFrameElement)).toBe(false);
   });
 });

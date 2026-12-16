@@ -136,8 +136,14 @@ export function tabAgent(panes: readonly { agent: AgentInfo | null | undefined; 
 }
 
 /** The sidebar row's flags, the way the Agent app sets them for a chat: no badge, `unread` for "needs you". */
-export function agentSidebarState(a: AgentInfo, unseen: boolean): { agent: true; loading?: true; unread?: true } {
-  return { agent: true, ...(a.status === "working" ? { loading: true as const } : {}), ...(a.status === "waiting" || unseen ? { unread: true as const } : {}) };
+export function agentSidebarState(a: AgentInfo, unseen: boolean): { agent: true; loading?: true; unread?: true; asks: boolean } {
+  return {
+    agent: true,
+    ...(a.status === "working" ? { loading: true as const } : {}),
+    ...(a.status === "waiting" || unseen ? { unread: true as const } : {}),
+    // Says which `unread` this is: the agent asks the person, or only a finished turn nobody looked at (orca-attention-session).
+    asks: a.status === "waiting",
+  };
 }
 
 /** The agent as other apps see it (`terminal.sessions.v1`). */

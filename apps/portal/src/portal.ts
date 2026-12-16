@@ -1151,6 +1151,8 @@ export const checkRecentProjectUpdates = async (targetAccount: string, project: 
 /** Credentials in the text are refused with `400` and `detail.code: "secret_detected"` (see `isSecretDetected`). `syncProjectHealth: false` keeps `project.health` reserved for explicit manager overrides (owner decision 3). */
 export const postProjectUpdate = (p: string, body: { health: string; title?: string; body: string }) => req<any>("POST", `/projects/${enc(p)}/updates`, { syncProjectHealth: false, ...body }).then((r) => normUpdate(r?.update ?? r));
 export const deleteProjectUpdate = (id: string) => req("DELETE", `/project-updates/${enc(id)}`);
+/** Records that the caller saw a project update (Prompt 34, CR P34-1) → `{recorded}`. The portal ignores the author's own view and a repeat view. */
+export const markProjectUpdateSeen = (id: string) => req<{ recorded?: boolean }>("POST", `/project-updates/${enc(id)}/seen`, {});
 export const isSecretDetected = (e: unknown) => { const d = (toPortalError(e) as PortalError).detail as any; return d?.code === "secret_detected" || d?.reason === "secret_detected"; };
 export const deleteProject = (p: string) => req("DELETE", `/projects/${enc(p)}`);
 

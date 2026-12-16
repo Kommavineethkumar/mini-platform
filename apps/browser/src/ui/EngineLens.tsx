@@ -5,14 +5,14 @@
 // are unavailable instead of pretending.
 import { useState } from "preact/hooks";
 import { Button, Checkbox } from "@mini/kit";
-import type { Tab } from "../core/types";
+import { currentEngineTab, profileIssue, profileUnconfirmed, type EngineTabContext } from "./engineTabPresentation";
 import { lensChange, lensOptions, lensSite, type LensOption } from "../engines/lens";
 import { siteOf } from "../engines/model";
 import { engineById, engines } from "../engines/registry";
 import { driving, lensLabel, lensView, rememberSite, turnLens, type LensView } from "../lens";
 import { quietToast } from "../live";
 
-type LensTab = Pick<Tab, "id" | "url" | "private" | "agent" | "control" | "engine">;
+type LensTab = EngineTabContext & { engine?: string | null };
 const report = (e: unknown) => quietToast((e as Error).message);
 
 /** The ring's mark inside the address field: a coloured dot and the engine's name. Opens the lens. */
@@ -31,7 +31,8 @@ export function LensRing({ view, onOpen }: { view: LensView; onOpen(el: HTMLElem
 export function LensPanel({ tab, onDone, onMore }: { tab: LensTab; onDone(): void; onMore(): void }) {
   const view = lensView(tab);
   const list = engines.value;
-  const options = lensOptions(list, view.here);
+  const currentTab = currentEngineTab(tab);
+  const options = lensOptions(list, view.here).map(o => ({ ...o, issue: o.state === "ready" ? profileIssue(o.info, currentTab) : undefined }));
   const site = lensSite({ url: tab.url, private: tab.private, driving: driving(tab), engines: list });
   const held = driving(tab);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -41,6 +42,7 @@ export function LensPanel({ tab, onDone, onMore }: { tab: LensTab; onDone(): voi
 
   const change = (): string => {
     if (held) return "The Agent is using this tab. Take it back to change its engine.";
+    if (shown?.issue) return `${shown.name}: ${shown.issue}`;
     if (shown && shown.state === "ready") return lensChange(engineById(view.here), shown.info, { remembered: view.remembered });
     if (shown && shown.state === "here") return lensChange(shown.info, shown.info);
     if (shown) return `${shown.name}: ${shown.note}${/[.!?]$/.test(shown.note) ? "" : "."}`;
@@ -48,8 +50,11 @@ export function LensPanel({ tab, onDone, onMore }: { tab: LensTab; onDone(): voi
     if (view.only) return "Only one engine can run on this computer, so there is no other lens to turn to yet.";
     return "Point at a lens to see what changes before you turn it.";
   };
-  const pick = (o: LensOption) => {
-    if (held || o.state !== "ready") return;
+  const pick = (o: LensOption & { issue?: string }) => {
+    const current = currentEngineTab(tab);
+    if (held || o.state !== "ready" || o.issue || !current) return;
+    const choice = engines.peek().find(engine => engine.id === o.id);
+    if (choice && profileIssue(choice, current)) return;
     onDone();
     void turnLens(tab, o.id).catch(report);
   };
@@ -61,12 +66,13 @@ export function LensPanel({ tab, onDone, onMore }: { tab: LensTab; onDone(): voi
       <div class="lens-opts" role="group" aria-label="Engine lens" onMouseLeave={() => setHovered(null)}>
         {options.map((o) => (
           <button key={o.id} type="button" class={`lens-opt lens-${o.kind}`} aria-pressed={o.state === "here"} aria-describedby="lens-change"
-            aria-disabled={held || (o.state !== "ready" && o.state !== "here")} data-state={o.state} title={o.note || `Turn to ${o.name}`}
+            aria-disabled={held || !!o.issue || (o.state !== "ready" && o.state !== "here")}
+             data-state={o.issue === profileUnconfirmed ? "unconfirmed" : o.issue ? "unavailable" : o.state} title={(o.issue ?? o.note) || `Turn to ${o.name}`}
             onMouseEnter={() => setHovered(o.id)} onFocus={() => { setHovered(null); setFocused(o.id); }}
             onBlur={() => setFocused(null)} onClick={() => pick(o)}>
             <i class="lens-dot" aria-hidden="true" />
             <span>{o.name}</span>
-            {o.state !== "ready" && <small>{o.state === "here" ? "This tab" : o.state === "download" ? "Not downloaded" : o.state === "busy" ? "Getting ready" : "Unavailable"}</small>}
+            {o.issue ? <small>{o.issue}</small> : o.state !== "ready" && <small>{o.state === "here" ? "This tab" : o.state === "download" ? "Not downloaded" : o.state === "busy" ? "Getting ready" : "Unavailable"}</small>}
           </button>
         ))}
         {!list.length && (

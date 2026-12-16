@@ -14,7 +14,7 @@ describe("capital field styling", () => {
     expect(css).toMatch(/select:not\(\.inp\) \{[^}]*linear-gradient\(45deg, transparent 38%/s);
   });
   it("uses the kit label voice and the accent primary button", () => {
-    expect(css).toMatch(/\nlabel \{[^}]*font-weight: 600; color: var\(--ink\)/);
+    expect(css).toMatch(/\nlabel \{[^}]*font-weight: (600|var\(--fw-semibold\)); color: var\(--ink\)/);
     expect(css).toMatch(/button\.primary \{ background: var\(--accent-fill\)/);
   });
   it("keeps typed text regular weight inside a bold label", () => {

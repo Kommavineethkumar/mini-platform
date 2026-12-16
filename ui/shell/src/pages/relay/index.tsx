@@ -230,7 +230,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
     <RelayDevices sessions={status.sessions ?? 0} />
     {data.config.mode !== "direct" && <RelayPersistentLink relayRunning={status.state === "running"} disabled={blocked} toast={props.toast} />}
     <SettingGroup id="relay-open" title="Open Mini" sub="Open your full desktop workspace or a focused control deck.">
-      <Setting id="relay-full" title="Full Mini" sub="Your whole workspace, as it is on this computer." control={<Button onClick={() => props.navigate("library")}>Open Full Mini</Button>} />
+      <Setting id="relay-full" title="Full Mini" sub="Your whole workspace, as it is on this computer." control={<Button onClick={() => props.navigate("library")}>Open full Mini</Button>} />
       <Setting id="relay-remote" title="Remote Control" sub="A focused deck of controls for another device." control={<Button onClick={() => openView({ appId: "dev.mini.remote", viewId: "main" })}>Remote Control</Button>} />
     </SettingGroup>
   </>;

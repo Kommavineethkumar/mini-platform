@@ -52,7 +52,7 @@ const data = (): BriefingInput => ({
 });
 const draw = (s: InstanceType<typeof Store>, d: BriefingInput | undefined = data()) => {
   audience.value = aud;
-  render(<StoreCtx.Provider value={s}><BuiltinView inst={{ id: "t", ref: { t: "builtin", id: "today" }, size: "xl" }} id="today" state={{ status: "ok", data: d }} /></StoreCtx.Provider>, root);
+  render(<StoreCtx.Provider value={s}><BuiltinView inst={{ id: "t", ref: { t: "builtin", id: "today" }, size: "xl" }} id="today" state={{ status: "ok", data: d && { ...d, boardScope: s.boardScope() } }} /></StoreCtx.Provider>, root);
 };
 const button = (re: RegExp) => [...root.querySelectorAll("button")].find((b) => re.test(b.getAttribute("aria-label") ?? b.textContent ?? "")) as HTMLButtonElement | undefined;
 const row = (id: string) => [...root.querySelectorAll(".td-i")].find((li) => li.querySelector(".li-t")?.textContent === id)!;

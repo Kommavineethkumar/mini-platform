@@ -95,7 +95,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .lanes { grid-template-columns: minmax(0, 1fr); }
   .creative-app .lane > ul, .creative-app .people { overflow: visible; }
 }
-@media (prefers-reduced-motion: reduce) { .creative-app .card-more, .creative-app .row-tools { transition: none; } }
+/* ---------------------------------------------------------------- motion
+   Small and quick: things arrive, lift a little under the pointer and confirm a vote. Nothing loops. */
+@keyframes creative-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes creative-pop { 0% { transform: scale(1); } 40% { transform: scale(1.18); } 100% { transform: scale(1); } }
+@keyframes creative-stage { from { opacity: 0; transform: scale(.98); } to { opacity: 1; transform: none; } }
+.creative-app .session-row, .creative-app .card { animation: creative-in 200ms var(--ease, ease-out) both; }
+.creative-app .session-row { transition: transform 140ms var(--ease, ease), box-shadow 140ms var(--ease, ease); }
+.creative-app .session-row:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgb(0 0 0 / 8%); }
+.creative-app .card { transition: border-color 140ms var(--ease, ease), box-shadow 140ms var(--ease, ease), transform 140ms var(--ease, ease); }
+.creative-app .card:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgb(0 0 0 / 7%); }
+.creative-app .vote { transition: color 120ms ease, border-color 120ms ease, background-color 120ms ease; }
+.creative-app .vote[aria-pressed="true"] svg { animation: creative-pop 260ms var(--ease, ease-out); }
+.creative-app .stage { animation: creative-stage 220ms var(--ease, ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .creative-app .card-more, .creative-app .row-tools, .creative-app .session-row, .creative-app .card, .creative-app .vote { transition: none; } .creative-app .session-row, .creative-app .card, .creative-app .stage, .creative-app .vote svg { animation: none; } .creative-app .session-row:hover, .creative-app .card:hover { transform: none; } }
 
 /* Under a look the one-token fallback var(--row, var(--sel)) read the row height as a colour, so these hovers drew no fill; they take the selection tint they were written to take. */
 @media not ((forced-colors: active) or (prefers-contrast: more)) {

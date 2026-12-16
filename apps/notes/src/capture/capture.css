@@ -3,12 +3,12 @@
   display: flex; flex-direction: column; gap: var(--sp-4); height: 100%; min-width: 0; box-sizing: border-box; overflow: auto;
   padding: var(--sp-4); max-width: 520px; font-family: var(--font); background: var(--ground); color: var(--ink);
 }
-.capture-head h1 { margin: 0; font-size: var(--fs-lead); font-weight: 600; }
+.capture-head h1 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
 .capture-sm { font-size: var(--fs-sm); }
 .capture-from { margin-top: var(--sp-1); overflow-wrap: anywhere; }
-.capture-title { margin-top: var(--sp-2); font-size: var(--fs-body); font-weight: 600; overflow-wrap: anywhere; }
+.capture-title { margin-top: var(--sp-2); font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .capture-group { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
-.capture-group legend { padding: 0; margin-bottom: var(--sp-2); font-size: var(--fs-sm); font-weight: 600; color: var(--ink); }
+.capture-group legend { padding: 0; margin-bottom: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
 .capture-preview {
   margin: var(--sp-1) 0 0; padding: var(--sp-2) var(--sp-3); border-left: 2px solid var(--hair3); border-radius: var(--r-xs);
   background: var(--raised); color: var(--ink2); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere;
@@ -20,8 +20,8 @@
 .capture-rows { margin: 0; border: 0; min-width: 0; max-height: 220px; overflow: auto; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--hair); padding: var(--sp-1); }
 .capture-empty { padding: var(--sp-2); }
 .capture-fine { margin: 0; }
-.capture-one { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); }
-.capture-one .muted { font-weight: 400; }
+.capture-one { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+.capture-one .muted { font-weight: var(--fw-regular); }
 /* "More options": the shell's settings disclosure (.set-disc in settingsUi.css), copied here because the sheet does not load it. */
 .capture .capture-more > :not(summary) { margin-top: var(--sp-3); }
 .capture .capture-more > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); cursor: default; min-height: var(--row); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); border-radius: var(--r-xs); }
@@ -35,4 +35,4 @@
 .capture-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
 .capture-done { display: flex; flex-direction: column; gap: var(--sp-2); }
 .capture-done .capture-actions { justify-content: flex-start; margin-top: var(--sp-2); }
-.capture-done-head { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-title); font-weight: 600; overflow-wrap: anywhere; }
+.capture-done-head { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-title); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }

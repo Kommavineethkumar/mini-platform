@@ -110,7 +110,7 @@
 .mo-table tr.mo-tone-danger td { background: var(--danger-wash); }
 .mo-table tr.mo-tone-warn td { background: var(--warn-wash); }
 .mo-table tr.mo-tone-ok td { background: var(--ok-wash); }
-.mo-row-note { display: inline-flex; align-items: center; gap: var(--sp-05); margin-right: var(--sp-15); font-size: var(--fs-meta); font-weight: 600; }
+.mo-row-note { display: inline-flex; align-items: center; gap: var(--sp-05); margin-right: var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .mo-tone-danger .mo-row-note { color: var(--danger-ink); }
 .mo-tone-warn .mo-row-note { color: var(--warn-ink); }
 .mo-tone-ok .mo-row-note { color: var(--ok-ink); }

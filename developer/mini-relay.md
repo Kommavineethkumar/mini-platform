@@ -42,7 +42,7 @@ the standalone page does not remove the service or its Settings controls.
 3. On the host, select **Create pairing link**, then **Copy pairing link**.
    Send it to the other device. On that device’s bookmarked page, paste the
    whole tunnel link into **Pairing code** and select **Connect** (or
-   **Reconnect** in a remembered browser). After pairing, select **Open Full Mini** or **Open
+   **Reconnect** in a remembered browser). After pairing, select **Open full Mini** or **Open
    Remote Control**. Treat both links as private.
 
 For code-free return visits on a trusted browser, enable **Let this device
