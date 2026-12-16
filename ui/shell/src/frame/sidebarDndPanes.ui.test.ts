@@ -191,12 +191,12 @@ function rowEvent(type: string, x: number) {
 function dragRowTo(drop: string | null, x = 420) {
   under = null;
   act(() => startDrag(row, rowEvent("dragstart", 40)));
-  act(() => root.dispatchEvent(rowEvent("dragover", 400)));
+  act(() => { root.dispatchEvent(rowEvent("dragover", 400)); });
   under = drop ? zone(drop) : null;
-  act(() => (under ?? root).dispatchEvent(rowEvent("dragover", x)));
+  act(() => { (under ?? root).dispatchEvent(rowEvent("dragover", x)); });
 }
 function dropRowAt(target: Element | null, x = 420) {
-  act(() => (target ?? root).dispatchEvent(rowEvent("drop", x)));
+  act(() => { (target ?? root).dispatchEvent(rowEvent("drop", x)); });
 }
 
 it.each([null, "swap:0"])("a row does not replace a pane when the highlighted slot changes to %s before drop", (next) => {
