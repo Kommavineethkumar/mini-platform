@@ -16,7 +16,10 @@ h2 { margin-top: 0; }
 .sections {
   display: flex;
   gap: var(--sp-05);
-  flex-wrap: wrap;
+  /* One row however narrow the pane: the tabs scroll sideways rather than wrapping "History & backup" under the rest. */
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
   margin: 0 0 18px;
   padding: 3px;
   width: fit-content;
@@ -26,7 +29,10 @@ h2 { margin-top: 0; }
   box-shadow: inset 0 0 0 1px var(--hair);
 }
 .capital.in-shell .sections { margin-top: 0; }
+.sections::-webkit-scrollbar { display: none; }
 .sections button {
+  flex: none;
+  white-space: nowrap;
   border: 0;
   border-radius: var(--c-thumb-r, var(--r-sm));
   padding: 5px 11px;
@@ -97,16 +103,19 @@ input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.i
   font-size: var(--fs-body);
   font-weight: var(--fw-regular, 400); /* the label around a field is bold; the typed text is not */
   width: 100%;
-  border: 1px solid var(--hair);
-  border-radius: min(var(--c-field-r, var(--r-sm)), 16px); /* style-ok: 16px clamp so a large field radius cannot make the textarea in this rule a stadium */
-  box-shadow: var(--c-field-sh, none);
+  /* Drawn as the kit's .inp is (tokens.css), so a raw field and the kit's time or date field beside it share one edge and corner. */
+  border: 0;
+  border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: 16px clamp so a large field radius cannot make the textarea in this rule a stadium */
+  box-shadow: var(--c-field-sh, 0 0 0 .5px var(--hair3), inset 0 1px 1px rgba(0,0,0,.03));
   padding: 0 var(--sp-25);
   height: var(--field-h);
   background: var(--field);
   color: var(--ink);
-  transition: border-color var(--t-swap, 0ms);
+  transition: box-shadow var(--t-swap, 0ms);
 }
-input:not(.inp):hover, select:not(.inp):hover, textarea:not(.inp):hover { border-color: var(--hair2); }
+@media (max-resolution: 1.99dppx) { :is(input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.inp)) { box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2), inset 0 1px 1px rgba(0,0,0,.03)); } }
+.dark :is(input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.inp)) { box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2), inset 0 1px 0 rgba(0,0,0,.25)); }
+:is(input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.inp)):hover:not(:disabled, :focus) { box-shadow: var(--c-field-hov-sh, 0 0 0 1px var(--hair3)); }
 textarea:not(.inp) { height: auto; padding: var(--sp-2) var(--sp-25); min-height: 72px; resize: vertical; }
 /* Fields wear the kit look, not the platform's: a drawn chevron on selects, a quiet picker glyph on date and time, a kit-style button on the file chooser. */
 select:not(.inp) {
@@ -259,14 +268,18 @@ dialog form { align-items: start; }
 .cw-sel .cw-text { color: var(--ink); text-decoration: underline solid var(--focus-ring); text-underline-offset: 4px; }
 /* A narrow pane: the sentences lead and the numbers fold under "Show the numbers". */
 .cw-fold { margin-top: var(--sp-2); }
-.cw-fold > summary { cursor: pointer; width: fit-content; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--link); }
+.cw-fold > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); cursor: pointer; width: fit-content; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--link); }
+/* Both folds draw a small chevron in place of the browser's triangle, as Reader's "More options" does. */
+:is(.cw-fold, .set-disc) > summary::-webkit-details-marker { display: none; }
+:is(.cw-fold, .set-disc) > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
+:is(.cw-fold, .set-disc)[open] > summary::before { transform: rotate(45deg); }
 .cw-narrow .cw-line { flex-wrap: wrap; }
 
 /* "More options": a form's rarer fields, folded (MoreOptions.tsx), drawn like the "Show the numbers" fold above. Closed, it is
    one cell of the form's grid, its words level with the fields; open, it takes the whole row and lays its fields out as the form does. */
 .set-disc { min-width: 0; }
 .set-disc[open] { grid-column: 1 / -1; }
-.set-disc > summary { cursor: pointer; width: fit-content; line-height: var(--field-h); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--link); }
+.set-disc > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); cursor: pointer; width: fit-content; line-height: var(--field-h); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--link); }
 .set-disc-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--sp-3); align-items: end; }
 /* A row's second action shows on hover or keyboard focus, always on touch, and while it is busy. */
 article .row-extra { opacity: 0; transition: background var(--t-swap, 0ms), color var(--t-swap, 0ms), opacity var(--t-swap, 0ms); }
@@ -287,6 +300,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 @media (forced-colors: active) {
   .sections, section, button, input, select, textarea, dialog, .kpi, .splits li { border: 1px solid CanvasText; box-shadow: none; }
   .sections button { border-color: transparent; }
+  :is(input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.inp)) { border: 1px solid CanvasText; }
   .sections button[aria-current] { background: Highlight; color: HighlightText; }
   progress::-webkit-progress-value { background: Highlight; }
 }
