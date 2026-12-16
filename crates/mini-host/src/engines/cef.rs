@@ -300,6 +300,9 @@ impl Default for ResourceSample {
     }
 }
 
+/// `source` of the `memoryPressure` events the governor broadcasts, as opposed to the operating system's own signal.
+pub const GOVERNOR_SOURCE: &str = "cef-governor";
+
 /// Dynamic RAM + CPU governor decision — adapts live tab cap, memory trim, and OSR FPS continuously rather than
 /// relying on a rigid fixed cap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -367,7 +370,9 @@ pub fn compute_dynamic_policy(sample: ResourceSample, base: &MemoryBudget) -> Dy
 
     let trim_level = ram_trim.max(cpu_trim);
     let max_live_tabs = ram_cap.max(1);
-    let pressure_label = match trim_level {
+    // The label is the *memory* pressure everyone else hears (`memoryPressure`): a busy CPU paces frames (`trim_level`)
+    // but is never announced as memory running out, or a spike would put hidden pages to sleep to free RAM nobody needs.
+    let pressure_label = match ram_trim {
         2 => "critical",
         1 => "warning",
         _ => "normal",
@@ -1764,6 +1769,10 @@ impl CefRuntime {
                     "memoryPressure",
                     json!({
                         "level": desired.pressure_label,
+                        // This governor already slept what its own rules allow (never the pages of a window that is
+                        // only minimised or covered). The router must not answer its broadcast with the system's
+                        // critical sweep (`on_memory_pressure`), which spares nothing hidden.
+                        "source": GOVERNOR_SOURCE,
                         "totalMemoryBytes": sample.total_mem_bytes,
                         "availableMemoryBytes": sample.available_mem_bytes,
                         "memoryUsedPct": (sample.mem_used_pct * 10.0).round() / 10.0,
@@ -4469,6 +4478,7 @@ mod tests {
         assert_eq!(p_cpu.target_fps, 30, "critical CPU must pace active OSR down to 30 FPS");
         assert_eq!(p_cpu.trim_level, 2);
         assert!(!p_cpu.ram_critical);
+        assert_eq!(p_cpu.pressure_label, "normal", "a busy CPU is not announced as memory pressure");
         assert_eq!(evicted_cpu, 0, "a CPU spike must not hibernate background tabs while 12 GB RAM is free");
         assert_eq!(rt_hi.stats().live_tabs, 6);
 
