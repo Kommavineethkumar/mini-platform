@@ -206,7 +206,8 @@ mod tests {
 
     #[test]
     fn mistakes_are_refused_with_their_path() {
-        let cases: Vec<(&str, Box<dyn Fn(&mut Value)>, &str)> = vec![
+        type MistakeCase = (&'static str, Box<dyn Fn(&mut Value)>, &'static str);
+        let cases: Vec<MistakeCase> = vec![
             ("not an own action", Box::new(|v| v["topbar"]["actions"][1]["action"] = json!("other.thing.v1")), "topbar.actions[1].action names `other.thing.v1`, which is not one of this app's actions"),
             ("duplicate id", Box::new(|v| v["topbar"]["actions"][1]["id"] = json!("new")), "topbar.actions[1].id: `new` is declared twice"),
             ("bad id", Box::new(|v| v["topbar"]["actions"][0]["id"] = json!("New Thing")), "topbar.actions[0].id must be 1 to 40 characters of a-z, 0-9, . - _"),

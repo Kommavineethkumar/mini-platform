@@ -3233,8 +3233,9 @@ impl AdaptivePresenceCoalescer {
             inner.raw_ingested += items.len() as u64;
             return;
         }
+        type PresenceScratch = Box<[Vec<(u64, PresenceDelta)>; PRESENCE_SHARDS]>;
         thread_local! {
-            static PRES_SCRATCH: std::cell::RefCell<Box<[Vec<(u64, PresenceDelta)>; PRESENCE_SHARDS]>> =
+            static PRES_SCRATCH: std::cell::RefCell<PresenceScratch> =
                 std::cell::RefCell::new(
                     (0..PRESENCE_SHARDS)
                         .map(|_| Vec::new())
@@ -3461,10 +3462,9 @@ const CRC32_TABLES: [[u32; 256]; 4] = build_crc32_tables();
 #[inline]
 pub fn crc32_update(mut crc: u32, bytes: &[u8]) -> u32 {
     crc = !crc;
-    let chunks = bytes.chunks_exact(4);
-    let rem = chunks.remainder();
+    let (chunks, rem) = bytes.as_chunks::<4>();
     for ch in chunks {
-        crc ^= u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]);
+        crc ^= u32::from_le_bytes(*ch);
         crc = CRC32_TABLES[3][(crc & 0xFF) as usize]
             ^ CRC32_TABLES[2][((crc >> 8) & 0xFF) as usize]
             ^ CRC32_TABLES[1][((crc >> 16) & 0xFF) as usize]
@@ -3572,6 +3572,9 @@ pub struct AdaptiveEventWal {
     last_actor_id: u64,
     write_buf: Vec<u8>,
 }
+
+/// One WAL record: `(seq, ts_ms, scope_id, actor_id, kind_id, payload)`.
+pub type WalBatchEntry<'a> = (u64, u64, u64, u64, u8, &'a [u8]);
 
 impl AdaptiveEventWal {
     pub fn open(dir: impl AsRef<Path>, max_total_bytes: u64, segment_bytes: u64) -> io::Result<Self> {
@@ -3767,7 +3770,7 @@ impl AdaptiveEventWal {
     }
 
     /// High-throughput batched WAL append (encodes directly into the 256 KiB page-aligned chunk).
-    pub fn append_batch(&mut self, records: &[(u64, u64, u64, u64, u8, &[u8])]) -> io::Result<u64> {
+    pub fn append_batch(&mut self, records: &[WalBatchEntry<'_>]) -> io::Result<u64> {
         let mut total = 0u64;
         for &(seq, ts_ms, scope_id, actor_id, kind_id, payload) in records {
             total += self.append(seq, ts_ms, scope_id, actor_id, kind_id, payload)? as u64;
@@ -4363,11 +4366,10 @@ impl CpuBudgetGuard {
     /// Records a bulk worker slice `(work_ns, wall_ns)` and updates the adaptive CPU EWMA & coalescing window.
     #[inline]
     pub fn record_bulk_slice(&self, work_ns: u64, wall_ns: u64) {
-        let sample = if wall_ns == 0 {
-            100
-        } else {
-            ((work_ns.saturating_mul(100)) / wall_ns).min(100)
-        };
+        let sample = work_ns
+            .saturating_mul(100)
+            .checked_div(wall_ns)
+            .map_or(100, |pct| pct.min(100));
         let prev = self.cpu_util_ewma_pct.load(Ordering::Relaxed);
         let next = (prev * 3 + sample) / 4;
         self.cpu_util_ewma_pct.store(next, Ordering::Relaxed);
@@ -6197,37 +6199,36 @@ impl AdaptiveScaleHub {
         loop {
             let cur_raw = self.tier.load(Ordering::Acquire);
             let cur = ScaleTier::from_u8(cur_raw);
-            let next = if users >= 10_000_000_000
+            // Each tier is entered at its promotion threshold and kept (hysteresis) until load
+            // drops below the lower "stay" threshold.
+            let enter_tera = users >= 10_000_000_000
                 || scopes >= 10_000_000
                 || ev_s >= 5_000_000
-                || bw_s >= 256 * MIB
-            {
-                ScaleTier::Tera
-            } else if cur == ScaleTier::Tera
+                || bw_s >= 256 * MIB;
+            let stay_tera = cur == ScaleTier::Tera
                 && (users >= 5_000_000_000
                     || scopes >= 5_000_000
                     || ev_s >= 2_500_000
-                    || bw_s >= 128 * MIB)
-            {
-                ScaleTier::Tera
-            } else if users >= 100_000_000
+                    || bw_s >= 128 * MIB);
+            let enter_planetary = users >= 100_000_000
                 || scopes >= 1_000_000
                 || uplinks >= 32
                 || ev_s >= 500_000
-                || bw_s >= 64 * MIB
-            {
-                ScaleTier::Planetary
-            } else if cur >= ScaleTier::Planetary
+                || bw_s >= 64 * MIB;
+            let stay_planetary = cur >= ScaleTier::Planetary
                 && (users >= 50_000_000
                     || scopes >= 500_000
                     || uplinks >= 16
                     || ev_s >= 250_000
-                    || bw_s >= 32 * MIB)
-            {
+                    || bw_s >= 32 * MIB);
+            let enter_edge = users >= 100_000 || uplinks >= 1 || ev_s >= 10_000 || bw_s >= 4 * MIB;
+            let stay_edge =
+                cur >= ScaleTier::Edge && (users >= 50_000 || ev_s >= 5_000 || bw_s >= 2 * MIB);
+            let next = if enter_tera || stay_tera {
+                ScaleTier::Tera
+            } else if enter_planetary || stay_planetary {
                 ScaleTier::Planetary
-            } else if users >= 100_000 || uplinks >= 1 || ev_s >= 10_000 || bw_s >= 4 * MIB {
-                ScaleTier::Edge
-            } else if cur >= ScaleTier::Edge && (users >= 50_000 || ev_s >= 5_000 || bw_s >= 2 * MIB) {
+            } else if enter_edge || stay_edge {
                 ScaleTier::Edge
             } else {
                 ScaleTier::Direct
@@ -6556,8 +6557,8 @@ impl AdaptiveScaleHub {
                     });
                 }
             }
-            for w_i in 0..UPLINK_WORDS {
-                let mut w = touched[w_i];
+            for (w_i, &word) in touched.iter().enumerate() {
+                let mut w = word;
                 let base = w_i << 6;
                 while w != 0 {
                     let r = base | (w.trailing_zeros() as usize);
@@ -6694,8 +6695,8 @@ impl AdaptiveScaleHub {
                 by_u[u].push(uid);
             }
         }
-        for w_i in 0..UPLINK_WORDS {
-            let mut w = touched[w_i];
+        for (w_i, &word) in touched.iter().enumerate() {
+            let mut w = word;
             let base = w_i << 6;
             while w != 0 {
                 let r = base | (w.trailing_zeros() as usize);

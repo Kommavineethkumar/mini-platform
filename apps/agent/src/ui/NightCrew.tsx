@@ -5,21 +5,30 @@
 import { Button, Checkbox, Empty, Icon, IconButton, Pill, Select, Spinner, type BotAvatarState } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
-  BUDGET_MAX, BUDGET_MIN, BUDGET_STEP, CREW, crewMember, kindOf, memberFor, onDuty, shareOf, standup, standupLine, tokensLabel,
+  BUDGET_MAX, BUDGET_MIN, BUDGET_STEP, CREW, boardColumns, crewMember, kindOf, memberFor, onDuty, shareOf, standup, standupLine, tokensLabel, usedWords,
   type CardState, type CrewBoard, type CrewCard, type CrewId,
 } from "../core/nightcrew";
+import { kTokens } from "./common";
 import { NightCrewDesk, type NightCrewHost } from "./nightCrewDesk";
 import { FaceState } from "./agents/AgentFace";
 import { BotLookFace } from "./BotFace";
 
 /**
- * Tokens as the board shows them, with one rounding throughout: a tenth of a thousand under 10k ("7.7k"), whole
- * thousands above ("23k"). A total is summed from the raw counts and then rounded, so the crew's lines add up to it.
+ * Tokens as the board shows them: the Agent's one token format (`kTokens`), a tenth of a thousand under 10k ("7.7k"),
+ * whole thousands above ("23k"). A total is summed from the raw counts and then rounded, so the crew's lines add up to it.
  */
-export function crewTokens(n: number): string {
-  if (n < 1000) return String(Math.max(0, Math.round(n)));
-  if (n < 10_000) return `${(Math.round(n / 100) / 10).toString()}k`;
-  return `${Math.round(n / 1000)}k`;
+export const crewTokens = kTokens;
+
+/** The exact tokens behind a plain "used" phrase, for its tooltip: "7.7k of 100k tokens". */
+export const tokensTitle = (used: number, of: number): string => `${crewTokens(used)} of ${tokensLabel(of)} tokens`;
+
+/**
+ * What a colleague's card says of its share, in words (docs/dev/SIMPLE_FIRST.md, rule 4: no token counts as the main
+ * text): "Nothing used yet", "8% of its share used", "Its share is used up". The tokens are its `title`.
+ */
+export function spendWords(used: number, share: number): string {
+  const w = usedWords(used, share);
+  return w === "none" ? "Nothing used yet" : w === "all" ? "Its share is used up" : `${w[0]?.toUpperCase()}${w.slice(1)} of its share used`;
 }
 
 /**
@@ -77,7 +86,7 @@ function useDesk(desk: NightCrewDesk): number {
 function Meter({ used, share, label }: { used: number; share: number; label: string }) {
   const pct = share > 0 ? Math.min(100, Math.round((used / share) * 100)) : 0;
   return (
-    // Decorative: the words beside it say the same ("12k of 100k tokens").
+    // Decorative: the words beside it say the same ("12% of its share used").
     <div class="nc-meter" aria-hidden="true" title={label}>
       <span class="nc-meter-fill" style={{ width: `${pct}%` }} />
     </div>
@@ -118,7 +127,7 @@ function Crew({ desk, board }: { desk: NightCrewDesk; board: CrewBoard }) {
             <div class="nc-mhead"><CrewFace id={m.id} size="md" state={busy ? "working" : on ? "idle" : "paused"} /><b>{m.name}</b><span class="muted">{m.role}</span>{busy && <span class="sr-only">Working</span>}</div>
             <div class="nc-tools muted">{m.tools}</div>
             <Meter used={used} share={on ? nightShare : 0} label={`${m.name}'s share of the budget`} />
-            <div class="nc-spend muted num">{on ? `${crewTokens(used)} of ${tokensLabel(nightShare)} tokens` : "Off duty"}</div>
+            <div class="nc-spend muted num" title={on ? tokensTitle(used, nightShare) : undefined}>{on ? spendWords(used, nightShare) : "Off duty"}</div>
             <Checkbox checked={on} disabled={live || desk.elsewhere} onChange={(v) => desk.setOnDuty(m.id, v)} label="On duty" />
           </li>
         );
@@ -134,10 +143,16 @@ function openChat(desk: NightCrewHostView, card: CrewCard) {
 
 interface NightCrewHostView { openChat(conversationId: string): void }
 
-function Card({ desk, card, view, live }: { desk: NightCrewDesk; card: CrewCard; view: NightCrewHostView; live: boolean }) {
+/** What a card that needs the person asks of them, as its pill: a question to answer, or a draft to review. */
+export const cardNeed = (kind: CrewCard["kind"]): string | undefined => (kind === "question" ? "Question" : kind === "review" ? "Review the draft" : undefined);
+
+function Card({ desk, card, view, live, source }: { desk: NightCrewDesk; card: CrewCard; view: NightCrewHostView; live: boolean; source?: CrewCard | undefined }) {
   const m = crewMember(card.member) ?? memberFor(kindOf(card.title));
   const [open, setOpen] = useState(false);
-  const label = card.kind === "question" ? "Question" : card.kind === "review" ? "Draft to read" : undefined;
+  const label = cardNeed(card.kind);
+  // A task shows what it wrote; a draft to review shows the draft, kept on the task it came from.
+  const wrote = card.kind === "task" ? card.result : card.kind === "review" ? source?.result : undefined;
+  const what = card.kind === "review" ? "the draft" : "what it wrote";
   return (
     <li class={`nc-card is-${card.state} is-${card.kind}`} data-card={card.id}>
       <div class="nc-ctitle">
@@ -145,10 +160,10 @@ function Card({ desk, card, view, live }: { desk: NightCrewDesk; card: CrewCard;
         <span>{card.title}</span>
       </div>
       <div class="nc-cwhy muted"><CrewFace id={m.id} size="sm" state={card.state === "working" ? "working" : "idle"} />{card.state === "working" && <span class="sr-only">Working</span>}<span>{cardWhy(m.name, card.why, card.state === "queue")}</span></div>
-      {card.result && card.kind === "task" && (
+      {wrote && (
         <>
-          <button type="button" class="nc-more muted" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide what it wrote" : "Show what it wrote"}</button>
-          {open && <div class="nc-result">{card.result}</div>}
+          <button type="button" class="nc-more muted" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? `Hide ${what}` : `Show ${what}`}</button>
+          {open && <div class="nc-result">{wrote}</div>}
         </>
       )}
       <div class="nc-cact">
@@ -164,19 +179,22 @@ function Card({ desk, card, view, live }: { desk: NightCrewDesk; card: CrewCard;
 }
 
 function Board({ desk, board, view }: { desk: NightCrewDesk; board: CrewBoard; view: NightCrewHostView }) {
-  const done = board.cards.some((c) => c.state === "done");
+  // One column per card: a done task whose draft waits for review is shown once, under Needs you (core/nightcrew.ts).
+  const cols = boardColumns(board);
+  const done = cols.done.length > 0;
   const empty = !board.cards.length;
+  const byId = new Map(board.cards.map((c) => [c.id, c]));
   // All four columns stand in every state, the empty board and Working while nothing runs included, so the tracks keep
   // their width when the first card is added or a night starts or ends, and nothing jumps. An empty board says so once,
   // quietly, under Queue; the other columns stay blank rather than repeat it.
   return (
     <div class="nc-board">
       {COLUMNS.map(([state, name]) => {
-        const cards = board.cards.filter((c) => c.state === state);
+        const cards = cols[state];
         return (
           <section class={`nc-col is-${state}`} aria-label={name}>
             <h3 class="nc-colh">{name}<span class="muted num">{cards.length}</span>{state === "done" && done && !desk.running && <button type="button" class="nc-link" onClick={() => desk.clearDone()}>Clear</button>}</h3>
-            {cards.length ? <ul>{cards.map((c) => <Card desk={desk} card={c} view={view} live={desk.running} />)}</ul> : empty ? state === "queue" && <p class="muted nc-none">Nothing queued yet.</p> : <p class="muted nc-none">{state === "queue" ? "Nothing queued." : state === "need" ? "Nothing waits on you." : state === "working" ? "Nobody is on a card." : "Nothing yet."}</p>}
+            {cards.length ? <ul>{cards.map((c) => <Card desk={desk} card={c} view={view} live={desk.running} source={c.from ? byId.get(c.from) : undefined} />)}</ul> : empty ? state === "queue" && <p class="muted nc-none">Nothing queued yet.</p> : <p class="muted nc-none">{state === "queue" ? "Nothing queued." : state === "need" ? "Nothing waits on you." : state === "working" ? "Nobody is on a card." : "Nothing yet."}</p>}
           </section>
         );
       })}
@@ -216,12 +234,13 @@ function Standup({ board, view }: { board: CrewBoard; view: NightCrewHostView })
     </aside>
   );
   const headline = standupHeadline(board) ?? s.headline;
+  const used = CREW.reduce((n, m) => n + (night.spent[m.id] ?? 0), 0);
   // The headline counts who needs the person ("0 need you", "nothing needs you"); a sentence saying so again is left out.
   const saysNone = /\b(0 need you|nothing needs you)\b/.test(headline);
   return (
     <aside class="nc-paper" aria-label="Standup" aria-live="polite">
       <h3>{`Standup · night ${board.night?.n ?? 1}`}</h3>
-      <p><b>{headline}</b> <span class="muted">{`Used ${crewTokens(CREW.reduce((n, m) => n + (night.spent[m.id] ?? 0), 0))} of ${tokensLabel(night.budget)} tokens.`}</span></p>
+      <p><b>{headline}</b> <span class="muted" title={tokensTitle(used, night.budget)}>{`Used ${usedWords(used, night.budget)} of the budget.`}</span></p>
       {/* While it runs the headline already says so ("Running: ..."); the note only says how a night ended. */}
       {s.note && night.endedAt && <p class="muted">{s.note}</p>}
       {s.needs.length ? (
@@ -230,15 +249,15 @@ function Standup({ board, view }: { board: CrewBoard; view: NightCrewHostView })
           <ul class="nc-needs">
             {s.needs.map((c) => (
               <li>
-                <span>{c.title}</span> <span class="muted">{c.why}</span>
-                {c.chatId && <> <button type="button" class="nc-link" onClick={() => openChat(view, c)}>Open its chat</button></>}
+                <span class="nc-need-text"><span>{c.title}</span> <span class="muted">{c.why}</span></span>
+                {c.chatId && <button type="button" class="nc-link" onClick={() => openChat(view, c)}>Open its chat</button>}
               </li>
             ))}
           </ul>
         </>
       ) : saysNone ? null : <p>Nothing is waiting on you.</p>}
       <h4>The crew</h4>
-      <ul class="nc-lines">{s.lines.map((l) => <li>{l.on ? `${l.member.name} (${l.member.role.toLowerCase()}): finished ${l.finished}, used ${crewTokens(l.used)} of ${tokensLabel(l.share)} tokens.` : standupLine(l)}</li>)}</ul>
+      <ul class="nc-lines">{s.lines.map((l) => <li title={l.on ? tokensTitle(l.used, l.share) : undefined}>{standupLine(l)}</li>)}</ul>
     </aside>
   );
 }
@@ -267,7 +286,8 @@ export function NightCrew({ host, view }: { host: NightCrewHost; view: NightCrew
         <Pill kind="agent">Labs</Pill>
       </header>
       <div class="nc-ctl">
-        <label class="nc-budget" for="nc-budget">Budget for the night <b class="num">{`${tokensLabel(board.budget)} tokens`}</b></label>
+        {/* Plain words in front, the exact figure behind (SIMPLE_FIRST rule 4): the lead is the label, the tokens a muted detail. */}
+        <label class="nc-budget" for="nc-budget">Budget for the night <span class="muted num nc-budget-n">{`${tokensLabel(board.budget)} tokens`}</span></label>
         <input id="nc-budget" class="mini-range" type="range" style={{ "--p": `${budgetPercent(board.budget)}%` } as never} min={BUDGET_MIN} max={BUDGET_MAX} step={BUDGET_STEP} value={board.budget} disabled={desk.running || desk.elsewhere}
           aria-valuetext={`${tokensLabel(board.budget)} tokens, ${crew.length ? `${tokensLabel(shareOf(board))} each` : "nobody on duty"}`}
           onInput={(e) => desk.setBudget(Number((e.target as HTMLInputElement).value))} />
@@ -276,7 +296,7 @@ export function NightCrew({ host, view }: { host: NightCrewHost; view: NightCrew
           : <Button kind="primary" icon="play" disabled={!canRun} title={runWhy} onClick={() => void desk.run()}>Run the night</Button>}
         {desk.running && <span class="muted nc-live"><Spinner size={10} /> The night is running. Keep this view open; Stop ends every colleague at once.</span>}
       </div>
-      <p class="muted nc-note">The budget is counted in tokens, the same unit as each run's own limit, and split evenly between those on duty. A colleague whose share runs out stops at a checkpoint and says why.</p>
+      <p class="muted nc-note" title="Counted in tokens, the same unit as each run's own limit.">The budget is split evenly between those on duty. A colleague who runs out of its share stops where it is and says why.</p>
       {desk.error && <p class="nc-err" role="alert">{desk.error}</p>}
       {desk.elsewhere && <p class="nc-err" role="status">The night is running in another Agent window. This one only shows the board.</p>}
       <div class="nc-grid">

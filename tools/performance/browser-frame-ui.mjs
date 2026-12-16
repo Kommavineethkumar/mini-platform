@@ -1,7 +1,7 @@
 // Layer B: the real built shell + the real Browser app, two Browser views (Open in Split Pane), a live animated local page in each,
 // frames/draws/acks measured inside each Browser iframe, one view's events socket stalled at TCP level through a proxy.
 import { writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { sample } from "./browser-resources.mjs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { chromium } from "playwright-core";
@@ -11,10 +11,7 @@ const out = { checks: [], phases: {}, timeline: [] };
 const check = (ok, what, detail) => { out.checks.push({ ok: !!ok, what, detail }); console.log(`${ok ? "ok  " : "FAIL"}  ${what}${detail === undefined ? "" : "  " + JSON.stringify(detail)}`); };
 const web = await animatedServer();
 let h, px, browser, page;
-const procs = () => execFileSync("ps", ["-axo", "pid=,ppid=,rss=,time=,comm="]).toString().split("\n").map((l) => l.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/)).filter(Boolean).map((m) => ({ pid: +m[1], ppid: +m[2], rss: +m[3], time: m[4], comm: m[5] }));
-const cpuSecs = (t) => { const [m, s] = t.split(":"); return +m * 60 + parseFloat(s); };
-const tree = (root) => { const all = procs(); const kids = new Map(); for (const p of all) (kids.get(p.ppid) ?? kids.set(p.ppid, []).get(p.ppid)).push(p); const acc = []; const walk = (pid) => { for (const k of kids.get(pid) ?? []) { acc.push(k); walk(k.pid); } }; walk(root); return acc; };
-const hostUse = () => { const me = procs().find((p) => p.pid === h.host.pid); const eng = tree(h.host.pid); return { hostRssMB: Math.round(me.rss / 1024), hostCpuS: cpuSecs(me.time), engineRssMB: Math.round(eng.reduce((a, p) => a + p.rss, 0) / 1024), engineCpuS: eng.reduce((a, p) => a + cpuSecs(p.time), 0), engineProcs: eng.length }; };
+const hostUse = () => sample(h.host.pid, h.tmp);
 
 try {
   h = await startHost(); out.build = h.build;

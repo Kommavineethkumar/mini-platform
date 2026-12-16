@@ -630,6 +630,12 @@ export class UnsentStore {
     return valid(await this.kv.get(UNSENT_KEY)).find((r) => r.id === id);
   }
 
+  /** Whether storage has record `id` held by another live view, or mid-move, so it is not this view's to take (read only). */
+  async heldElsewhere(id: string): Promise<boolean> {
+    const r = await this.stored(id);
+    return !!r && !r.tomb && (this.busy(r) || !!r.transfer);
+  }
+
   /**
    * Stage move `id` (its stable operation id) from `from`: written hidden, unowned, so no view offers, claims or discards
    * it. Idempotent: `staged` when storage has it staged (written now, or by an earlier try), `published` when that move

@@ -39,7 +39,7 @@ describe("Composer: Research and Ensemble in the Mode menu", () => {
     await draw();
     const picks = [...root.querySelectorAll<HTMLButtonElement>("button.pick")].map((b) => b.textContent ?? "");
     expect(picks.some((t) => t.includes("Research"))).toBe(false);
-    expect(picks.some((t) => t.includes("Ensemble"))).toBe(false);
+    expect(picks.some((t) => t.includes("Double-check"))).toBe(false);
     expect(modeButton().getAttribute("aria-label")).toBe("Mode: Ask");
   });
 
@@ -49,15 +49,15 @@ describe("Composer: Research and Ensemble in the Mode menu", () => {
     await act(() => { modeButton().click(); });
     expect(rows().map((b) => b.getAttribute("aria-checked"))).toEqual(["false", "false"]);
     expect(row("Research").textContent).toContain("cite them");
-    expect(row("Ensemble").textContent).toContain("2×2 verify");
+    expect(row("Double-check").textContent).toContain("Two small teams");
     await act(() => { row("Research").click(); });
     await draw();
     expect(row("Research").getAttribute("aria-checked")).toBe("true");
     expect(modeButton().getAttribute("aria-label")).toBe("Mode: Ask, Research on");
-    await act(() => { row("Ensemble").click(); });
+    await act(() => { row("Double-check").click(); });
     await draw();
-    expect(row("Ensemble").getAttribute("aria-checked")).toBe("true");
-    expect(modeButton().getAttribute("aria-label")).toBe("Mode: Ask, Research on, Ensemble on");
+    expect(row("Double-check").getAttribute("aria-checked")).toBe("true");
+    expect(modeButton().getAttribute("aria-label")).toBe("Mode: Ask, Research on, Double-check on");
     await act(() => { row("Research").click(); });
     expect(calls).toEqual(["research:true", "ensemble:true", "research:false"]);
   });

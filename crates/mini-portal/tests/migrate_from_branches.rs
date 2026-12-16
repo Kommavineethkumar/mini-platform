@@ -82,7 +82,7 @@ fn rows(c: &Connection) -> BTreeMap<String, Vec<Row>> {
     let mut all = BTreeMap::new();
     for t in tables(c) {
         let mut st = c.prepare(&format!("SELECT * FROM \"{t}\"")).unwrap();
-        let cols: Vec<String> = st.column_names().into_iter().map(String::from).collect();
+        let cols: Vec<String> = st.column_names().map(String::from).collect();
         let list: Vec<Row> = st
             .query_map([], |r| Ok(cols.iter().enumerate().map(|(i, c)| (c.clone(), r.get::<_, Value>(i).unwrap())).collect()))
             .unwrap()

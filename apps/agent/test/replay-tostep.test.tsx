@@ -120,8 +120,8 @@ const settle = async (ms = 20) => { await act(async () => { await new Promise((r
 /** Settles until `ready` holds (a fixed wait flakes when the full suite loads the machine). */
 const settleUntil = async (ready: () => boolean, tries = 100) => { for (let i = 0; i < tries && !ready(); i++) await settle(); };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
-const btn = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 
+const btn = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const slider = () => root.querySelector<HTMLElement>('.ag-replay-scrub [role="slider"]');
 const world = () => root.querySelector<HTMLElement>(".ag-replay-world");
 const heading = () => world()?.querySelector("#ag-replay-world-h")?.textContent ?? "";

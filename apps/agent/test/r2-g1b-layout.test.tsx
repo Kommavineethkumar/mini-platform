@@ -152,8 +152,11 @@ describe("inspector", () => {
     expect(end).toContain("left: calc(100% - var(--ag-tabs-end-full) + var(--sp-1))");
     expect(rule(".ag-insp-tabrow::before, .ag-insp-tabrow::after")).toContain("position: absolute");
     expect(rule(".ag-insp-tabrow")).toContain("position: relative");
-    // The underline is the row's own box, not the masked tab list, so it reaches the row's end.
-    expect(rule(".ag-insp-tabs")).toContain("box-shadow: inset 0 calc(-1 * var(--bw)) 0 var(--hair)");
+    // The underline is the whole head's (tabs and the close button), not the masked tab list's, so it runs the
+    // inspector's full width, under the close button too.
+    expect(rule(".ag-insp-head")).toContain("box-shadow: inset 0 calc(-1 * var(--bw)) 0 var(--hair)");
+    expect(rule(".ag-insp-tabs")).not.toContain("box-shadow");
+    expect(readFileSync("src/ui/Inspector.tsx", "utf8")).toMatch(/class="ag-insp-head"[^>]*data-mini-region="inspector\/tabs"/);
     expect(rule(".ag-insp-tabs .mini-tabs")).toContain("box-shadow: none");
     // The kit's own fade (its 2px-slack data-more-x) is off here: one measure drives the mask and the cue.
     expect(rule(".ag-insp-tabs .mini-tabs[data-more-x]")).toContain("mask-image: none");

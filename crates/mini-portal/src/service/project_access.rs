@@ -91,7 +91,11 @@ impl Change {
         let counted = r.org.is_some() || r.is_operator;
         match self {
             Change::RemoveProjectMember { .. } => r.project = None,
-            Change::SetProjectRole { role, .. } => r.project = Some(ProjectRole::parse(role)?).filter(|_| counted),
+            Change::SetProjectRole { role, .. } => {
+                // Parse first so an invalid role is rejected even when the grant is not counted.
+                let parsed = ProjectRole::parse(role)?;
+                r.project = counted.then_some(parsed);
+            }
             Change::RemoveWorkspaceMember { .. } => r.workspace = None,
         }
         Ok(r)

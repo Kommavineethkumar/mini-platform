@@ -318,11 +318,16 @@ async fn resync_rereads_me_before_the_cursor_jumps_to_next_seq() {
     assert_eq!(rig.seqs(), vec![51], "events of the gap are not invented");
 
     // /me was read after the resync answer and before the first request that used the new cursor
-    let m = rig.mock.lock().unwrap();
-    let i = m.calls.iter().position(|c| c == "events:resync").unwrap();
-    let j = m.calls.iter().position(|c| c == "events:since=50").unwrap();
-    assert!(m.calls[i..j].iter().any(|c| c == "me"), "no /me between the resync answer and since=50: {:?}", m.calls);
-    drop(m);
+    {
+        let m = rig.mock.lock().unwrap();
+        let i = m.calls.iter().position(|c| c == "events:resync").unwrap();
+        let j = m.calls.iter().position(|c| c == "events:since=50").unwrap();
+        assert!(
+            m.calls[i..j].iter().any(|c| c == "me"),
+            "no /me between the resync answer and since=50: {:?}",
+            m.calls
+        );
+    }
     // and the host's tree shows the new workspace
     let ctx = rig.contexts().await;
     let wss: Vec<&str> = ctx["accounts"][0]["orgs"][0]["workspaces"].as_array().unwrap().iter().map(|w| w["portalId"].as_str().unwrap()).collect();
@@ -350,14 +355,27 @@ async fn rate_limited_backs_off_for_retry_after_and_keeps_the_cursor() {
     assert_eq!(rig.mock.lock().unwrap().calls.len(), asked, "the host polled during Retry-After: {:?}", rig.mock.lock().unwrap().calls);
 
     // after it, the same cursor is used and the event arrives
-    rig.wait_for("portal.event 4", 10, |e| e["type"] == "portal.event" && e["seq"] == 4).await;
-    assert!(t429.elapsed() >= Duration::from_millis(350), "resumed too early: {:?}", t429.elapsed());
-    let m = rig.mock.lock().unwrap();
-    let i = m.calls.iter().position(|c| c == "events:429").unwrap();
-    assert_eq!(m.calls[i - 1], "events:since=3", "{:?}", m.calls);
-    assert_eq!(m.calls[i + 1], "events:since=3", "the cursor did not move on a 429: {:?}", m.calls);
-    assert_eq!(m.count("events:429"), 1);
-    drop(m);
+    rig.wait_for("portal.event 4", 10, |e| {
+        e["type"] == "portal.event" && e["seq"] == 4
+    })
+    .await;
+    assert!(
+        t429.elapsed() >= Duration::from_millis(350),
+        "resumed too early: {:?}",
+        t429.elapsed()
+    );
+    {
+        let m = rig.mock.lock().unwrap();
+        let i = m.calls.iter().position(|c| c == "events:429").unwrap();
+        assert_eq!(m.calls[i - 1], "events:since=3", "{:?}", m.calls);
+        assert_eq!(
+            m.calls[i + 1],
+            "events:since=3",
+            "the cursor did not move on a 429: {:?}",
+            m.calls
+        );
+        assert_eq!(m.count("events:429"), 1);
+    }
     // the account is still online: a 429 is not an outage
     assert_eq!(rig.contexts().await["accounts"][0]["status"], "online");
 }

@@ -2899,10 +2899,24 @@ async fn auto_connect_provider(State(s): State<S>, c: Caller, JsonBody(b): JsonB
     if !b["envVar"].is_null() {
         return Err(err(ErrorCode::InvalidInput, "An environment key is used where it is set and is never copied. Only local runtimes can be connected here."));
     }
-    let kind = b["kind"].as_str().ok_or_else(|| err(ErrorCode::InvalidInput, "kind is required"))?;
-    let target = s.model_discovery_targets.iter().cloned().find(|t| t.kind == kind).ok_or_else(|| err(ErrorCode::InvalidInput, "Unknown local runtime"))?;
-    let runtime = crate::model_discovery::discover(vec![target]).await.remove(0);
-    if !runtime.reachable { return Err(err(ErrorCode::InvalidInput, "Local runtime is not reachable")); }
+    let kind = b["kind"]
+        .as_str()
+        .ok_or_else(|| err(ErrorCode::InvalidInput, "kind is required"))?;
+    let target = s
+        .model_discovery_targets
+        .iter()
+        .find(|&t| t.kind == kind)
+        .cloned()
+        .ok_or_else(|| err(ErrorCode::InvalidInput, "Unknown local runtime"))?;
+    let runtime = crate::model_discovery::discover(vec![target])
+        .await
+        .remove(0);
+    if !runtime.reachable {
+        return Err(err(
+            ErrorCode::InvalidInput,
+            "Local runtime is not reachable",
+        ));
+    }
     let entry = json!({"kind": if kind == "ollama" { "ollama" } else { "openai_compatible" }, "name": runtime.label, "baseUrl": runtime.base_url, "models": runtime.models});
     upsert_provider(State(s), c, JsonBody(entry)).await
 }

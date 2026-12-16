@@ -41,8 +41,13 @@ pub fn router(state: S) -> Router {
         .with_state(state)
 }
 
-fn dp_blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, MiniError> + Send + 'static) -> impl std::future::Future<Output = Result<T, ApiError>> {
-    async move { tokio::task::spawn_blocking(f).await.map_err(|e| err(ErrorCode::Internal, e.to_string()))?.map_err(ApiError) }
+async fn dp_blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, MiniError> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| err(ErrorCode::Internal, e.to_string()))?
+        .map_err(ApiError)
 }
 
 async fn status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
@@ -513,7 +518,17 @@ pub(crate) enum Gate {
 /// passes at once, the CLI and external agents raise a High-risk request (`via` marks the channel) and wait for the shell
 /// to decide, `privacy.release.<via>` = `deny` refuses, and apps cannot ask at all. `bind` is hashed into the request so an
 /// allow-once covers exactly this operation. `allow_mcp` false refuses external agents (backups and restores).
-pub(crate) async fn release_gate(s: &S, c: &Caller, b: &Value, action: &str, summary: &str, action_title: &str, bind: Value, allow_mcp: bool) -> Result<Gate, ApiError> {
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn release_gate(
+    s: &S,
+    c: &Caller,
+    b: &Value,
+    action: &str,
+    summary: &str,
+    action_title: &str,
+    bind: Value,
+    allow_mcp: bool,
+) -> Result<Gate, ApiError> {
     use axum::response::IntoResponse;
     let via = match c.kind {
         TokenKind::Shell => None,

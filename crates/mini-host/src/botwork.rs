@@ -45,9 +45,12 @@ pub fn give_back_backoff_ms(n: u32) -> i64 {
     GIVE_BACK_FIRST_MS.saturating_mul(1i64 << n.saturating_sub(1).min(20)).min(GIVE_BACK_MAX_MS)
 }
 
+/// `(account, task)` → `(times given back in a row, leave-alone-until ms)`.
+type BackoffMap = HashMap<(String, String), (u32, i64)>;
+
 /// Tasks this host gave back, by `(account, task)`: how many times in a row, and until when it leaves them alone.
-fn backoffs() -> &'static Mutex<HashMap<(String, String), (u32, i64)>> {
-    static B: OnceLock<Mutex<HashMap<(String, String), (u32, i64)>>> = OnceLock::new();
+fn backoffs() -> &'static Mutex<BackoffMap> {
+    static B: OnceLock<Mutex<BackoffMap>> = OnceLock::new();
     B.get_or_init(Default::default)
 }
 

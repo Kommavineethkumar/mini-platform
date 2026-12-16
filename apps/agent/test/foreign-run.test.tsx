@@ -84,15 +84,28 @@ describe("foreignRunWords", () => {
   });
 
   it("keeps each state's meaning, with only the place changed", () => {
-    expect(foreignRunWords("panel").waiting).toBe("This task is waiting for you in the side panel. Send once it ends, or stop it.");
-    expect(foreignRunWords("worker").waiting).toBe("This task is running in the background and is waiting for you. Send once it ends, or stop it.");
-    expect(foreignRunWords(undefined).waiting).toBe("This task is waiting for you in another view. Send once it ends, or stop it.");
+    // Waiting for the person: every view shows the request card in its thread, so the words never send them elsewhere.
+    for (const v of ["panel", "main", "worker", undefined] as const) {
+      expect(foreignRunWords(v).waiting).toBe("This task is waiting for your answer above. Send once it ends, or stop it.");
+    }
     expect(foreignRunWords("main").stopping).toBe("Asked the full view to stop this task. It ends at that view’s next look.");
     expect(foreignRunWords(undefined).stopping).toBe("Asked the other view to stop this task. It ends at that view’s next look.");
     expect(foreignRunWords("panel").stale).toMatch(/^The side panel that ran this task stopped responding\. Mini marks it interrupted shortly/);
     expect(foreignRunWords(undefined).stale).toMatch(/^The view that ran this task stopped responding\./);
     expect(foreignRunWords("main").sendTitle).toBe("This task is running in the full view. Send once it ends, or stop it first");
     expect(foreignRunWords(undefined).sendTitle).toBe("This task is running in another view. Send once it ends, or stop it first");
+  });
+
+  it("never names the viewer's own kind of view: a run of another side panel runs in another window", () => {
+    expect(foreignRunWords("panel", "panel").running).toBe("This task is running in another window. Send once it ends, or stop it.");
+    expect(foreignRunWords("main", "main").stopTitle).toBe("Stop the task running in another window");
+    expect(foreignRunWords("panel", "panel").stopping).toBe("Asked the other window to stop this task. It ends at that view’s next look.");
+    expect(foreignRunWords("panel", "main").running).toBe("This task is running in the side panel. Send once it ends, or stop it.");
+    expect(foreignRunWords("main", "panel").running).toBe("This task is running in the full view. Send once it ends, or stop it.");
+    expect(foreignRunWords("worker", "panel").running).toBe("This task is running in the background. Send once it ends, or stop it.");
+    for (const here of ["panel", "main"] as const) {
+      for (const w of Object.values(foreignRunWords(here, here))) expect(w).not.toMatch(here === "panel" ? /side panel/ : /full view/);
+    }
   });
 
   it("is plain sentence case: no exclamation marks", () => {
@@ -172,11 +185,18 @@ describe("the composer on a run another view owns", () => {
     await type("And the recipes?");
     expect(button("Send")?.title).toBe("This task is running in the side panel. Send once it ends, or stop it first");
     await show({ runId: "r1", status: "waiting", stale: false, ownerView: "main" });
-    expect(root.querySelector("[data-foreign-run]")?.textContent).toBe("This task is waiting for you in the full view. Send once it ends, or stop it.");
+    expect(root.querySelector("[data-foreign-run]")?.textContent).toBe("This task is waiting for your answer above. Send once it ends, or stop it.");
     await show({ runId: "r1", status: "running", stale: false, ownerView: "worker" });
     expect(root.querySelector("[data-foreign-run]")?.textContent).toBe("This task is running in the background. Send once it ends, or stop it.");
     await show({ runId: "r1", status: "running", stale: true, ownerView: "panel" });
     expect(root.querySelector("[data-foreign-run]")?.textContent).toMatch(/^The side panel that ran this task stopped responding/);
+  });
+
+  it("in a side panel, says a run of another side panel runs in another window, never in the side panel", async () => {
+    const c = { ...stub({ runId: "r1", status: "running", stale: false, ownerView: "panel" }), init: { view: { id: "panel" } } };
+    await act(async () => { render(<Composer c={c as never} s={state() as never} compact placeholder="Ask the agent" />, root); });
+    expect(root.querySelector("[data-foreign-run]")?.textContent).toBe("This task is running in another window. Send once it ends, or stop it.");
+    expect(button("Stop")?.title).toBe("Stop the task running in another window");
   });
 
   it("offers no Stop when the owning view is gone (nobody would act on it), and says so", async () => {

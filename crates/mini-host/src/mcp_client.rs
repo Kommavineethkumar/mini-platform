@@ -794,6 +794,7 @@ pub struct McpHub {
     inner: Mutex<Inner>,
 }
 
+#[allow(clippy::large_enum_variant)] // short-lived result value; boxing would touch every caller for no gain
 pub enum Prepared {
     Ready,
     Pending(ApprovalRequest),

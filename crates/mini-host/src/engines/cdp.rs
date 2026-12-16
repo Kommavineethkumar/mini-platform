@@ -338,19 +338,19 @@ pub(crate) fn is_post_reply(raw: &str) -> bool {
 /// `{"sessionId":"...","method":"Fetch.requestPaused",...}`) whose `requestId` and `sessionId`
 /// contain no JSON escape characters; anything unusual falls back to full `serde_json` parsing.
 pub(crate) fn extract_fetch_paused_fast(raw: &str) -> Option<(&str, Option<&str>)> {
-    let (after_method, leading_sess) = if let Some(rest) = raw.strip_prefix(r#"{"method":"Fetch.requestPaused","#) {
-        (rest, None)
-    } else if let Some(rest) = raw.strip_prefix(r#"{"sessionId":""#) {
-        let end = rest.find('"')?;
-        let sess = &rest[..end];
-        if sess.contains('\\') {
-            return None;
-        }
-        let after = rest[end + 1..].strip_prefix(r#","method":"Fetch.requestPaused","#)?;
-        (after, Some(sess))
-    } else {
-        return None;
-    };
+    let (after_method, leading_sess) =
+        if let Some(rest) = raw.strip_prefix(r#"{"method":"Fetch.requestPaused","#) {
+            (rest, None)
+        } else {
+            let rest = raw.strip_prefix(r#"{"sessionId":""#)?;
+            let end = rest.find('"')?;
+            let sess = &rest[..end];
+            if sess.contains('\\') {
+                return None;
+            }
+            let after = rest[end + 1..].strip_prefix(r#","method":"Fetch.requestPaused","#)?;
+            (after, Some(sess))
+        };
     let rid_start = after_method.find(r#""requestId":""#)? + 13;
     let rid_rest = &after_method[rid_start..];
     let rid_end = rid_rest.find('"')?;
@@ -492,7 +492,8 @@ pub(crate) fn extract_screencast_frame_fast(raw_bytes: tokio_tungstenite::tungst
     let raw = raw_bytes.as_str();
     let (leading_sess, search_from) = if raw.starts_with(r#"{"method":"Page.screencastFrame","#) {
         (None, 33)
-    } else if let Some(rest) = raw.strip_prefix(r#"{"sessionId":""#) {
+    } else {
+        let rest = raw.strip_prefix(r#"{"sessionId":""#)?;
         let end = rest.find('"')?;
         let sess = &rest[..end];
         if sess.contains('\\') {
@@ -503,8 +504,6 @@ pub(crate) fn extract_screencast_frame_fast(raw_bytes: tokio_tungstenite::tungst
             return None;
         }
         (Some(sess.to_owned()), after_off + 33)
-    } else {
-        return None;
     };
 
     let data_key = r#""data":""#;

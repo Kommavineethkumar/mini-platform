@@ -27,7 +27,7 @@
 //                `occlude on:true` and on every change; no boxes = closed. A hold with boxes counts as liftable
 //   shell → app  {mini:1, type:"overlay.live", on}   whether a page can stay live under the app's menus (false after a refused lift)
 import { batch, computed, effect, signal } from "@preact/signals";
-import { OVERLAY_READY_CAP_MS, setOverlayHold, setOverlayReady } from "@mini/kit";
+import { nextOverlayFrame, OVERLAY_READY_CAP_MS, restingBox, setOverlayHold, setOverlayReady } from "@mini/kit";
 import { placeAppRects, type AppOverlay, type FrameBox } from "./appOverlay";
 
 const holders = signal<ReadonlyMap<symbol, string>>(new Map());
@@ -261,13 +261,15 @@ export function measureOverlays(root: ParentNode, active: Element | null, schedu
   for (const el of root.querySelectorAll<HTMLElement>(OVERLAY_BOX_SELECTOR)) {
     const parent = el.parentElement;
     if (parent?.classList.contains("sb-overlay-host") && !parent.classList.contains("open")) continue;
-    const b = el.getBoundingClientRect();
-    if (!(b.width > 0 && b.height > 0)) continue;
+    const drawn = el.getBoundingClientRect();
+    if (!(drawn.width > 0 && drawn.height > 0)) continue;
     // A transform moves the native hit region without a DOM mutation. Only track finite surface animations.
     if (schedule && el.getAnimations?.().some(a => a.playState === "running" && a.effect?.getTiming().iterations !== Infinity)) schedule();
     if (rects.length < MAX_BOXES) {
+      // Drawn and resting place as one box (`restingBox`): an entrance animation never leaves an edge under a page.
+      const b = restingBox(el, drawn);
       const r = Number.parseFloat(getComputedStyle(el).borderTopLeftRadius);
-      rects.push({ x: round(b.left), y: round(b.top), w: round(b.width), h: round(b.height), r: Number.isFinite(r) && r > 0 ? round(r) : 0 });
+      rects.push({ x: round(b.left), y: round(b.top), w: round(b.right - b.left), h: round(b.bottom - b.top), r: Number.isFinite(r) && r > 0 ? round(r) : 0 });
     }
     if (active && el.contains(active)) focused = true;
   }
@@ -438,11 +440,12 @@ function withAppBoxes(region: OverlayRegion): OverlayRegion {
 
 function installRegionReports(): void {
   let observer: MutationObserver | null = null;
-  let raf = 0;
+  let cancel: (() => void) | null = null;
   let last = "";
   let seq: number | null = null;
   const report = () => {
-    raf = 0;
+    cancel?.();
+    cancel = null;
     if (seq === null) return;
     const region = withAppBoxes(measureOverlays(document, document.activeElement, schedule));
     const key = JSON.stringify(region);
@@ -450,16 +453,18 @@ function installRegionReports(): void {
     last = key;
     postDesktop({ type: "overlayRects", seq, ...region });
   };
-  const schedule = () => { if (!raf && seq !== null) raf = requestAnimationFrame(report); };
+  // The next frame, or a timer when frames run late (this webview is under native pages until it is lifted).
+  const schedule = () => { if (!cancel && seq !== null) cancel = nextOverlayFrame(report); };
   requestRegionReport = schedule;
   const events = ["resize", "transitionend", "animationend", "focusin", "focusout"] as const;
-  // An app's boxes came, moved or went: say so on the next frame (while lifted).
-  effect(() => { void appRegions.value; schedule(); });
+  // An app's boxes came, moved or went: say so now (while lifted). The app measured them already; a frame's wait here
+  // would leave that much of its menu under the page.
+  effect(() => { void appRegions.value; report(); });
   effect(() => {
     const next = lifted.value;
     if (next === seq) return;
-    if (raf) cancelAnimationFrame(raf);
-    raf = 0;
+    cancel?.();
+    cancel = null;
     seq = next;
     last = "";
     const root = document.documentElement;

@@ -591,9 +591,21 @@ describe("what the person answered, as a line", () => {
     expect(answeredLine(question({ status: "ok", summary: "Done", ask: { prompt: "Sign in to the shop", waitFor: { kind: "sign-in" } } }))).toBe("You marked it done");
   });
 
-  it("names an allowed or declined request by its title", () => {
-    expect(answeredLine(approval({ status: "ok", title: "Create a note · Notes" }))).toBe("You allowed: Create a note");
-    expect(answeredLine(approval({ status: "running" }))).toBe("You allowed: Create a note");
+  it("names an allowed or declined request by its title, and says it was the person only when the record does", () => {
+    expect(answeredLine(approval({ status: "ok", title: "Create a note · Notes", resolvedBy: "person" }))).toBe("You allowed: Create a note");
+    expect(answeredLine(approval({ status: "running", resolvedBy: "person" }))).toBe("You allowed: Create a note");
+    expect(answeredLine(approval({ status: "denied", error: "The person denied it.", resolvedBy: "person" }))).toBe("You declined: Create a note");
+    expect(answeredLine(approval({ status: "denied", error: "The person denied it: not now", resolvedBy: "person" }))).toBe("You declined: Create a note");
+  });
+
+  it("names an organization admin when one decided", () => {
+    expect(answeredLine(approval({ status: "ok", resolvedBy: "admin" }))).toBe("An admin allowed: Create a note");
+    expect(answeredLine(approval({ status: "denied", error: "The person denied it.", resolvedBy: "admin" }))).toBe("An admin declined: Create a note");
+  });
+
+  it("names nobody as the decider when the record does not say who decided (steps recorded before it did)", () => {
+    expect(answeredLine(approval({ status: "ok", title: "Create a note · Notes" }))).toBe("Allowed: Create a note");
+    expect(answeredLine(approval({ status: "running" }))).toBe("Allowed: Create a note");
     expect(answeredLine(approval({ status: "denied", error: "The person denied it." }))).toBe("Request declined: Create a note");
     expect(answeredLine(approval({ status: "denied", error: "The person denied it: not now" }))).toBe("Request declined: Create a note");
   });

@@ -169,8 +169,11 @@ impl Sampler {
                     rows.push((p.memory(), row));
                 }
             }
-            rows.sort_by(|a, b| b.0.cmp(&a.0));
-            out.insert("procs".into(), Value::Array(rows.into_iter().take(top).map(|r| r.1).collect()));
+            rows.sort_by_key(|r| std::cmp::Reverse(r.0));
+            out.insert(
+                "procs".into(),
+                Value::Array(rows.into_iter().take(top).map(|r| r.1).collect()),
+            );
         }
         (Value::Object(out), fresh)
     }

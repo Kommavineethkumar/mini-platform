@@ -29,6 +29,18 @@
 :root { --ag-orb-deep-l: var(--bot-deep-l); --ag-orb-rim: color-mix(in oklch, var(--ink) 14%, transparent); }
 .dark { --ag-orb-deep-l: calc((var(--bot-deep-l) + var(--bot-mid-l)) / 2); --ag-orb-rim: transparent; }
 .mini-bot.ag-orb { --bot-deep-l: var(--ag-orb-deep-l); }
+/* In dark the yellow-green hues (about 50 to 160, at their worst near 105) still went khaki and olive at the kit's .6
+   base: yellow is only bright when it is light. Their tones are lifted on a smooth bump centred on 105, by up to .12
+   for the base and deep shape and .08 for the light one, so they stay luminous; the three shapes keep their steps
+   apart and the orb its depth. Every other hue is as it was (the bump is the cos of the distance above cos 55deg,
+   scaled to 1 at the centre: one lobe, nothing outside 50 to 160). */
+.dark { --ag-orb-mid-l: var(--bot-mid-l); --ag-orb-lite-l: var(--bot-lite-l); }
+.dark .mini-bot.ag-orb {
+  --ag-orb-lift: calc(.12 * max(0, (cos((var(--bot-h, 250) - 105) * 1deg) - .5736) / .4264));
+  --bot-mid-l: calc(var(--ag-orb-mid-l) + var(--ag-orb-lift));
+  --bot-deep-l: calc(var(--ag-orb-deep-l) + var(--ag-orb-lift));
+  --bot-lite-l: calc(var(--ag-orb-lite-l) + var(--ag-orb-lift) * 2 / 3);
+}
 /* Up to 24px the kit draws one flat disc. A bot's small face is the same orb with fewer details: the seed's deep and
    light shapes at their places (BotFace.tsx writes them: smallOrbVars), without the small accent, so a 16px chip is
    the bot's orb at a glance and not a dot of colour. A chosen glyph or picture is not [data-solid] and keeps its disc. */
@@ -130,18 +142,20 @@
 .ag-agent-row[data-state="waiting"]:not([data-queued]) .ag-agent-state { font-weight: var(--fw-semibold); }
 .ag-agent-l2 { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-agent-row[data-state="failed"] .ag-agent-l2 { color: var(--danger-ink); }
-/* Stop and the trace. On every row, going or not, they take no room, so the state and the time end on one edge down
-   the list and the text runs to the row's end: with the pointer or the keyboard on the row (they stay in the tab order
-   while unseen) they take the place of the state and the time at the end of the first line, which are hidden whole, so
-   no word is ever cut by them. They are as tall as that line and centred on it; the second line is untouched. */
+/* Stop and the trace. Each row keeps room for them at its end, as much as the list's busiest row needs (`data-acts` on
+   .ag-agents: one button, or two while one goes), so the state and the time end on one edge down the list and never
+   move: with the pointer or the keyboard on the row (they stay in the tab order while unseen) they come in beside the
+   state and the time, which stay. They are as tall as the first line and centred on it; the second line is untouched.
+   The summary over the list ends on the same edge. */
 .ag-agent-acts { position: absolute; top: var(--sp-15); right: var(--sp-1); height: var(--sp-5); display: flex; align-items: center; gap: var(--sp-05); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
 @supports (height: 1lh) { .ag-agent-acts { height: 1lh; } }
 .ag-agent-row:is(:hover, :focus-within) .ag-agent-acts { opacity: 1; pointer-events: auto; }
-.ag-agent-row:has(.ag-agent-acts):is(:hover, :focus-within) .ag-agent-end { visibility: hidden; }
-/* No pointer to hover with: the actions are always there, in the row's flow, and the state stays. */
+.ag-agents[data-acts="1"] :is(.ag-agent-open, .ag-agents-head) { padding-inline-end: calc(var(--sp-1) + var(--icon-hit) + var(--sp-15)); }
+.ag-agents[data-acts="2"] :is(.ag-agent-open, .ag-agents-head) { padding-inline-end: calc(var(--sp-1) + 2 * var(--icon-hit) + var(--sp-05) + var(--sp-15)); }
+/* No pointer to hover with: the actions are always there, in the row's flow, beside the state; no room is kept. */
 @media (hover: none) {
   .ag-agent-acts { position: static; height: auto; flex: none; padding-right: var(--sp-1); opacity: 1; pointer-events: auto; }
-  .ag-agent-row:has(.ag-agent-acts):is(:hover, :focus-within) .ag-agent-end { visibility: visible; }
+  .ag-agents[data-acts] :is(.ag-agent-open, .ag-agents-head) { padding-inline-end: var(--sp-15); }
 }
 
 /* One sub-agent opened in place. */
@@ -162,6 +176,11 @@
 .ag-agent-facts > div { display: contents; }
 .ag-agent-facts dt { color: var(--muted); }
 .ag-agent-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: normal; letter-spacing: normal; }
+/* Tokens and the model's id, closed under "Technical details": a quiet line to open, the facts' grid inside. */
+.ag-agent-tech { min-width: 0; }
+.ag-agent-tech > summary { width: fit-content; color: var(--muted); font-size: var(--fs-meta); cursor: pointer; }
+.ag-agent-tech > summary:hover { color: var(--ink); }
+.ag-agent-tech > .ag-agent-facts { margin-top: var(--sp-15); }
 .ag-agent-detail-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); }
 /* Led by the ghost Open trace (no Stop before it), the row is pulled back by the button's side padding, so its icon
    stands on the facts' left edge. */

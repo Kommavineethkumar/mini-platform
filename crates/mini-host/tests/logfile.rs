@@ -26,8 +26,11 @@ fn setup() -> &'static PathBuf {
     })
 }
 
-fn log_text(dir: &PathBuf) -> String {
-    mini_host::logfile::list_files(dir).iter().map(|(n, _)| std::fs::read_to_string(dir.join(n)).unwrap()).collect()
+fn log_text(dir: &std::path::Path) -> String {
+    mini_host::logfile::list_files(dir)
+        .iter()
+        .map(|(n, _)| std::fs::read_to_string(dir.join(n)).unwrap())
+        .collect()
 }
 
 #[test]
@@ -60,6 +63,7 @@ fn a_panic_writes_its_place_and_a_backtrace_but_not_the_payload() {
     let payload = "PANIC-FILE-CANARY-31ab payload that may be private";
     let r = std::panic::catch_unwind(|| {
         let v: Result<(), String> = Err(payload.to_string());
+        #[allow(clippy::unnecessary_literal_unwrap)] // the panic is the point of this test
         v.expect(payload);
     });
     assert!(r.is_err());

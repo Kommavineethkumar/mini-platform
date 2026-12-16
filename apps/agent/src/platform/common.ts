@@ -136,6 +136,19 @@ export function asWaitStatus(v: unknown): WaitResult["status"] {
   return WAIT_STATUSES.includes(v as WaitResult["status"]) ? (v as WaitResult["status"]) : "pending";
 }
 
+/**
+ * Who decided a settled request, from its record's `decidedBy` (CONTRACT A3): `"user"` is the person, on whichever of
+ * their devices or chats they answered; `"org:<id>"` is an admin of their organization. Anything else, or a request
+ * that is not settled, says nothing about who decided it.
+ */
+export function decidedByOf(req: Record<string, unknown> | undefined, status: WaitResult["status"]): WaitResult["decidedBy"] {
+  if (status !== "allowed" && status !== "denied") return undefined;
+  const by = req?.decidedBy;
+  if (by === "user") return "person";
+  if (typeof by === "string" && by.startsWith("org:") && by.length > 4) return "admin";
+  return undefined;
+}
+
 /** Pull the answer object out of a request body (`answer {choiceId?, text?}`). */
 export function answerOf(req: Record<string, unknown>): WaitResult["answer"] {
   const a = req.answer;

@@ -1,5 +1,6 @@
 // The create flow's draft: one form state that a template, the person's typing and a drafted description all write
 // to. Pure: what the draft shows as a bot before it exists, and what it turns into when "Create" is chosen.
+import { botLook } from "@mini/kit";
 import { BOT_ARCHETYPES } from "../../core/bot-pack";
 import { BOT_LIMITS, BOT_NAME_MAX, firstGrapheme } from "../../core/bot-limits";
 import type { BotIdentity, BotLook, BotPackBotSpec, BotPersonaPreset, Conversation, Mode } from "../../core/types";
@@ -32,8 +33,13 @@ export interface BotTemplate {
   title: string;
   /** The line shown under the title. */
   tagline: string;
-  /** What a ready-to-run template brings besides its settings ("2 triggers, 3 test cases and starter memory"). */
+  /**
+   * What a ready-to-run template brings besides its settings, in plain words ("Ready to run: works on a schedule and
+   * remembers between runs"). The quietest line of its row.
+   */
   brings?: string;
+  /** The same, exactly, for a tooltip ("1 trigger, 1 test case and starter memory"). */
+  bringsDetail?: string;
   values: TemplateValues;
   /** A first responsibility to suggest once the bot exists. */
   checkIn?: { when: string; prompt: string };
@@ -57,13 +63,33 @@ function values(from: { name: string; role?: string; instructions?: string; pers
   };
 }
 
-function brings(a: BotPackBotSpec): string | undefined {
+/** The exact parts a ready-to-run template brings ("2 triggers, 1 test case and starter memory"). */
+function bringsDetail(a: BotPackBotSpec): string | undefined {
   const parts = [
     ...(a.triggers?.length ? [count(a.triggers.length, "trigger")] : []),
     ...(a.testCases?.length ? [count(a.testCases.length, "test case")] : []),
     ...(a.starterState && Object.keys(a.starterState).length ? ["starter memory"] : []),
   ];
   return listed(parts);
+}
+
+/**
+ * The same in a person's words (docs/dev/SIMPLE_FIRST.md, rule 4: plain words in front, exact words behind). Only the
+ * triggers it starts with switched on count: a schedule "works on a schedule", an event or a call from another app
+ * "works when something happens" (the words the Bots page uses for what a bot is); being asked by name is what every
+ * bot does, so it is not said. Starter memory "remembers between runs".
+ */
+export function bringsWords(a: Pick<BotPackBotSpec, "triggers" | "starterState">): string | undefined {
+  const on = (a.triggers ?? []).filter((t) => t.enabled !== false);
+  const when = [
+    ...(on.some((t) => t.kind === "schedule" || t.kind === "heartbeat") ? ["on a schedule"] : []),
+    ...(on.some((t) => t.kind === "event" || t.kind === "webhook") ? ["when something happens"] : []),
+  ];
+  const parts = [
+    ...(when.length ? [`works ${when.join(" and ")}`] : []),
+    ...(a.starterState && Object.keys(a.starterState).length ? ["remembers between runs"] : []),
+  ];
+  return parts.length ? `Ready to run: ${listed(parts)}` : undefined;
 }
 
 /** Blank, then the blueprints (settings to start from), then the archetypes (ready to run, with triggers and tests). */
@@ -73,10 +99,11 @@ export const BOT_TEMPLATES: readonly BotTemplate[] = [
     id: b.id, kind: "blueprint", title: b.title, tagline: cut(b.identity?.tagline || b.blurb, BOT_LIMITS.tagline), values: values(b), ...(b.checkIn ? { checkIn: b.checkIn } : {}),
   })),
   ...BOT_ARCHETYPES.map((a): BotTemplate => {
-    const extra = brings(a);
+    const extra = bringsWords(a);
+    const exact = bringsDetail(a);
     return {
       id: archetypeTemplate(a.slug), kind: "archetype", title: a.title, tagline: cut(a.identity?.tagline || a.role || "Ready to run", BOT_LIMITS.tagline),
-      values: values({ ...a, name: a.title, scopes: a.allowedActions ?? [] }), ...(extra ? { brings: extra } : {}),
+      values: values({ ...a, name: a.title, scopes: a.allowedActions ?? [] }), ...(extra ? { brings: extra } : {}), ...(exact ? { bringsDetail: exact } : {}),
     };
   }),
 ];
@@ -96,7 +123,9 @@ export const templateKey = (t: Pick<BotTemplate, "title">): string => t.title.tr
  */
 export const TEMPLATE_PAIRS: readonly (readonly [blueprint: string, archetype: string])[] = [
   ["triage", archetypeTemplate("board-inbox-triage")],
-  ["watcher", archetypeTemplate("ci-build-watchdog")],
+  // Finding what broke in the tests or the build and the change behind it: the blueprint reads the terminal, the archetype a
+  // failed build's payload. The workspace health check (`watcher`) is another job and stands on its own.
+  ["watchdog", archetypeTemplate("ci-build-watchdog")],
   ["reviewer", archetypeTemplate("pr-diff-reviewer")],
   ["research", archetypeTemplate("research-scout")],
 ];
@@ -131,6 +160,47 @@ export function templateChoices(current?: string): BotTemplate[] {
 
 /** What an avatar shown for a template is drawn from: its own, the same every time. */
 export const templateSeed = (id: string): string => `tpl:${id}`;
+
+/**
+ * How far apart (degrees round the colour wheel) a new bot's orb is kept from every existing bot's, so two bots do not
+ * wear what reads as one orb (two cyans side by side). The kit's look is fixed per seed, and saved looks never change;
+ * only a seed the app picks for a new bot moves on to a variant.
+ */
+export const HUE_GAP = 30;
+/** Seed variants tried before taking the one farthest from the rest (a fleet of more than about 12 bots cannot keep every gap). */
+const SEED_TRIES = 32;
+
+const hueApart = (a: number, b: number): number => {
+  const d = Math.abs(a - b) % 360;
+  return d > 180 ? 360 - d : d;
+};
+
+/** The hue each of these bots' orbs wears: its chosen colour, else its seed's (the bot's id when it has no look). */
+export function takenHues(bots: readonly { id: string; botIdentity?: Pick<BotIdentity, "look"> | undefined }[]): number[] {
+  return bots.map((b) => {
+    const look = b.botIdentity?.look;
+    return botLook(look?.seed || b.id, look?.hue).hue;
+  });
+}
+
+/**
+ * `seed`, or the first of its variants (`seed~2`, `seed~3`, …) whose orb's hue is at least `HUE_GAP` from every hue in
+ * `taken`. Deterministic: the same seed and bots give the same answer, and a seed already clear of them is kept as it
+ * is. When none of the tries is clear (a crowded fleet), the one farthest from its nearest neighbour.
+ */
+export function distinctSeed(seed: string, taken: readonly number[]): string {
+  if (!taken.length) return seed;
+  let best = seed;
+  let bestGap = -1;
+  for (let i = 1; i <= SEED_TRIES; i++) {
+    const candidate = i === 1 ? seed : `${seed}~${i}`;
+    const hue = botLook(candidate).hue;
+    const gap = Math.min(...taken.map((h) => hueApart(hue, h)));
+    if (gap >= HUE_GAP) return candidate;
+    if (gap > bestGap) { best = candidate; bestGap = gap; }
+  }
+  return best;
+}
 
 export interface BotDraft extends TemplateValues {
   template: string;
@@ -169,25 +239,32 @@ const same = (a: unknown, b: unknown) => (Array.isArray(a) && Array.isArray(b) ?
 const copy = <T,>(v: T): T => (Array.isArray(v) ? ([...v] as T) : v);
 const put = <K extends DraftField>(to: BotDraft, key: K, value: BotDraft[K]) => { to[key] = copy(value); };
 
-export function newDraft(seed: string): BotDraft {
-  return { template: BLANK.id, about: "", seed, ownSeed: seed, lookSet: false, glyph: "", picture: false, model: "", triageModel: "", fallbackModel: "", edited: [], ...BLANK.values, scopes: [...BLANK.values.scopes], starters: [...BLANK.values.starters] };
+/** A new draft. `taken` (the hues of the bots that exist, `takenHues`) keeps its own face apart from theirs. */
+export function newDraft(seed: string, taken: readonly number[] = []): BotDraft {
+  const own = distinctSeed(seed, taken);
+  return { template: BLANK.id, about: "", seed: own, ownSeed: own, lookSet: false, glyph: "", picture: false, model: "", triageModel: "", fallbackModel: "", edited: [], ...BLANK.values, scopes: [...BLANK.values.scopes], starters: [...BLANK.values.starters] };
 }
 
 /**
  * Start from another template: what the person typed stays, the rest follows the template. A face the person has not
- * chosen becomes the template's own, the one its row showed (Blank's is the draft's own random one).
+ * chosen becomes the template's own, the one its row showed (Blank's is the draft's own random one), or, when a bot
+ * that exists already wears a hue near it (`taken`), the template's next variant that does not.
  */
-export function pickTemplate(d: BotDraft, id: string): BotDraft {
+export function pickTemplate(d: BotDraft, id: string, taken: readonly number[] = []): BotDraft {
   const t = templateById(id);
   const next: BotDraft = { ...d, template: t.id };
-  if (!d.lookSet) next.seed = t.kind === "blank" ? d.ownSeed : templateSeed(t.id);
+  if (!d.lookSet) next.seed = t.kind === "blank" ? d.ownSeed : distinctSeed(templateSeed(t.id), taken);
   for (const k of TEMPLATE_FIELDS) if (!d.edited.includes(k)) put(next, k, t.values[k]);
   return next;
 }
 
-/** The person's own change. A template field set to something new is theirs from then on. */
-export function editDraft(d: BotDraft, patch: DraftPatch): BotDraft {
+/**
+ * The person's own change. A template field set to something new is theirs from then on. A new seed (Shuffle) is kept
+ * apart from the hues in `taken`, as a new draft's own is.
+ */
+export function editDraft(d: BotDraft, patch: DraftPatch, taken: readonly number[] = []): BotDraft {
   const next: BotDraft = { ...d, ...(patch as Partial<BotDraft>) };
+  if (patch.seed !== undefined && patch.seed !== d.seed) next.seed = distinctSeed(patch.seed, taken);
   if (patch.hue === undefined && "hue" in patch) delete next.hue;
   const edited = [...d.edited];
   for (const k of TEMPLATE_FIELDS) if (k in patch && !same(patch[k], d[k]) && !edited.includes(k)) edited.push(k);
