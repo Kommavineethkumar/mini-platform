@@ -1224,9 +1224,10 @@ pub async fn cap_request(state: &S, call: CapCall) -> MiniResult<CapOutput> {
         .collect::<Vec<_>>()
         .join("/");
     let path = path.as_str();
-    // Only an app acting for itself can be Mini's own Portal app here; an agent using that app's grant is not.
+    // Only an app acting for itself can be Mini's own Portal app here: not an agent using that app's grant, and not
+    // one app reaching the capability through another app's action (the caller and the app that runs must be the same).
     let own_app = match &call.actor {
-        mini_contract::Actor::App { app_id } => first_party_app(state, app_id),
+        Actor::App { app_id } if call.app_id.as_deref().is_none_or(|running| running == app_id) => first_party_app(state, app_id),
         _ => None,
     };
     if app_blocked_for(own_app.as_deref(), method, path) {
