@@ -135,6 +135,10 @@ export interface OverviewApi {
 
 interface Painted { layout: Layout; doc: Doc; v: Viewport; w: number; h: number; dpr: number; pal: Palette; forced: boolean; canvas: HTMLCanvasElement | null; size: OverviewSize }
 interface Drag { id: number; map: OverviewMap; from: Pt; grab: Pt; inside: boolean; moved: boolean }
+/** What the overview's shapes were drawn from: the same key, the same pixels. */
+interface BoxesKey { content: Content; scale: number; x: number; y: number; ox: number; oy: number; bw: number; bh: number; dpr: number; ink: string }
+const sameBoxes = (a: BoxesKey, b: BoxesKey) => a.content === b.content && a.scale === b.scale && a.x === b.x && a.y === b.y && a.ox === b.ox && a.oy === b.oy
+  && a.bw === b.bw && a.bh === b.bh && a.dpr === b.dpr && a.ink === b.ink;
 
 export function useOverview(host: OverviewHost): OverviewApi {
   const [on, setOn] = useState(readOverviewOn);
@@ -148,6 +152,7 @@ export function useOverview(host: OverviewHost): OverviewApi {
   const content = useRef<Content | null>(null);
   const map = useRef<OverviewMap | null>(null);
   const drag = useRef<Drag | null>(null);
+  const boxes = useRef<{ last: BoxesKey | null; held: BoxesKey | null; canvas: OffscreenCanvas | null }>({ last: null, held: null, canvas: null });
   const [size, setSize] = useState(overviewSize);
   const sizeRef = useRef(size);
   sizeRef.current = size;
@@ -189,11 +194,29 @@ export function useOverview(host: OverviewHost): OverviewApi {
     g.clearRect(0, 0, ow.w, ow.h);
     g.lineWidth = 1;
     const ink = overviewInks(pal, forced);
-    for (const b of content.current.boxes) {
-      const p = toMini(m, b.r), bw2 = Math.max(1, b.r.w * m.scale), bh2 = Math.max(1, b.r.h * m.scale);
-      if (b.frame) { g.globalAlpha = 0.6; g.strokeStyle = ink.shape; g.strokeRect(p.x + 0.5, p.y + 0.5, bw2, bh2); }
-      else { g.globalAlpha = 0.4; g.fillStyle = ink.shape; g.fillRect(p.x, p.y, bw2, bh2); }
+    // The shapes are drawn as they were the last time while the board and the map are the same (a pan that stays
+    // inside the board): their picture is kept after two paints in a row drew the same, and copied pixel for pixel.
+    const key: BoxesKey = { content: content.current, scale: m.scale, x: m.x, y: m.y, ox: m.ox, oy: m.oy, bw, bh, dpr, ink: ink.shape };
+    const kept = boxes.current;
+    if (kept.held && sameBoxes(kept.held, key) && kept.canvas) {
+      g.resetTransform();
+      g.globalAlpha = 1;
+      g.drawImage(kept.canvas, 0, 0);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    } else {
+      for (const b of content.current.boxes) {
+        const p = toMini(m, b.r), bw2 = Math.max(1, b.r.w * m.scale), bh2 = Math.max(1, b.r.h * m.scale);
+        if (b.frame) { g.globalAlpha = 0.6; g.strokeStyle = ink.shape; g.strokeRect(p.x + 0.5, p.y + 0.5, bw2, bh2); }
+        else { g.globalAlpha = 0.4; g.fillStyle = ink.shape; g.fillRect(p.x, p.y, bw2, bh2); }
+      }
+      kept.held = null;
+      if (kept.last && sameBoxes(kept.last, key) && typeof OffscreenCanvas === "function") {
+        const pic = kept.canvas && kept.canvas.width === bw && kept.canvas.height === bh ? kept.canvas : new OffscreenCanvas(bw, bh);
+        const pg = pic.getContext("2d");
+        if (pg) { pg.clearRect(0, 0, bw, bh); pg.drawImage(c, 0, 0); kept.canvas = pic; kept.held = key; }
+      }
     }
+    kept.last = key;
     const vp = toMini(m, view), vw = view.w * m.scale, vh = view.h * m.scale;
     g.globalAlpha = 0.25; g.fillStyle = ink.view; g.fillRect(vp.x, vp.y, vw, vh);
     g.globalAlpha = 1; g.lineWidth = 1.5; g.strokeStyle = ink.view; g.strokeRect(vp.x, vp.y, vw, vh);

@@ -60,6 +60,11 @@ describe("one-shot motions", () => {
     box.append(pin);
     expect(markerOf(box, "f1" as ShapeId)).toBe(pin);
     expect(markerOf(box, "f2" as ShapeId)).toBeNull();
+    // On the board each marker sits in the plain wrapper that places it: the marker is the button inside.
+    const at = document.createElement("div"), inside = document.createElement("button");
+    at.dataset.frame = "f2"; inside.dataset.frame = "f2";
+    at.append(inside); box.append(at);
+    expect(markerOf(box, "f2" as ShapeId)).toBe(inside);
     replay(pin, "data-pulse", "canvas-pin-pulse");
     expect(pin.hasAttribute("data-pulse")).toBe(true);
     const other = new Event("animationend") as AnimationEvent;

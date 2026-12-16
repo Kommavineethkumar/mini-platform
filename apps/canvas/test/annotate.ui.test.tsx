@@ -719,15 +719,15 @@ describe("Comments to the Agent, switched on", () => {
     const pin = must(host.querySelector<HTMLElement>(".annot-pin"), "pin");
     await tick(40);
     // the rectangle's top-left (400, 100) on screen, at zoom 1 from (-40, -40)
-    expect(pin.style.transform).toBe("translate(440px, 140px) translate(-50%, -50%)");
-    expect(pin.style.visibility).toBe("");
+    expect(must(pin.parentElement).style.transform).toBe("translate(440px, 140px) translate(-50%, -50%)");
+    expect(must(pin.parentElement).style.visibility).toBe("");
     // leave comment mode, select the rectangle and delete it
     await click(button("Comment for the Agent"));
     await clickAt(450, 150);
     await act(async () => { canvas().dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })); });
     await tick(40);
     expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape");
-    expect(must(host.querySelector<HTMLElement>(".annot-pin"), "pin").style.visibility).toBe("hidden");
+    expect(must(must(host.querySelector<HTMLElement>(".annot-pin"), "pin").parentElement).style.visibility).toBe("hidden");
     await click(pill());
     expect(host.querySelector(".annot-row .muted")?.textContent).toBe("#1 · Rectangle · shape removed");
     // it can still be sent, as it was when queued
@@ -888,7 +888,7 @@ describe("Comments to the Agent, switched on", () => {
     expect(pin()?.getAttribute("data-state")).toBe("answered");
     expect(mocks.call).toHaveBeenCalledWith("agent.run.get.v1", { task: "run_1" });
     // it sits on the heading's top-left corner, like a queued pin
-    expect(must(pin()).style.transform).toBe("translate(140px, 140px) translate(-50%, -50%)");
+    expect(must(must(pin()).parentElement).style.transform).toBe("translate(140px, 140px) translate(-50%, -50%)");
 
     await click(pin());
     const card = must(host.querySelector('[role="dialog"][aria-label="The Agent on Event heading"]'), "answer card");

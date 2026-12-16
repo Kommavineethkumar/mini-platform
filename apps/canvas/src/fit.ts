@@ -9,8 +9,9 @@ export interface BoundsSource {
   visible?(id: ShapeId): Rect | undefined;
 }
 
+// Asked for every shape on the board at once (the overview, Zoom to fit), so it makes nothing along the way.
 const usable = (r: Rect | undefined): r is Rect =>
-  !!r && [r.x, r.y, r.w, r.h].every((n) => typeof n === "number" && Number.isFinite(n)) && r.w >= 0 && r.h >= 0;
+  !!r && Number.isFinite(r.x) && Number.isFinite(r.y) && Number.isFinite(r.w) && Number.isFinite(r.h) && r.w >= 0 && r.h >= 0;
 
 /** The shape's world box, or null when it has none. */
 export function worldBounds(layout: BoundsSource, id: ShapeId): Rect | null {
