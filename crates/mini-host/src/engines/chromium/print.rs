@@ -153,7 +153,7 @@ mod tests {
         let cr = host.engines.chromium.clone();
         let launch = Launch { pack: "real-chrome-print".into(), version: "1".into(), exe, root: dir.path().join("engine") };
         let (id, nav_err) = cr
-            .create(&launch, "app", &Context::default(), Store::Personal, "pane-1", "about:blank", (800, 600), 1.0, true, 82)
+            .create(&launch, "app", &Context::default(), Store::Personal, "pane-1", "about:blank", (800, 600), 1.0, true, 82, false)
             .await
             .unwrap();
         assert!(nav_err.is_none());

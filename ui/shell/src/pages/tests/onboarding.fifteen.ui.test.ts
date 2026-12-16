@@ -130,7 +130,7 @@ describe("Fifteen seconds on setup's first screen", () => {
     expect(pending).toMatchObject({ v: 1, answers: { purpose: "look", leash: "read", dayStart: 540 }, undone: ["room"] });
     expect(saved).toEqual([]);
     await settle();
-    expect(text()).toContain("You are set");
+    expect(text()).toContain("You're all set");
     expect(api.install).toHaveBeenCalled();
     expect(text()).toContain("From your sentence: The agent only reads and answers.");
     expect(text()).not.toContain("From your sentence: Your first room");

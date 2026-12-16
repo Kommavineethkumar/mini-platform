@@ -84,7 +84,7 @@ Mini runs other people's code next to a person's data. These are not optional.
 * The app CSP is `default-src 'self' 'unsafe-inline' data: blob:` with `connect-src` limited to the host and the app's declared `net.fetch` hosts. Widening it (`frame-src`, new hosts) needs a reason in the pull request and a line in `docs/HOST_API.md`.
 * Responses from helper services always carry `Content-Security-Policy: sandbox`, `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`, so a helper's HTML never runs with the host's origin.
 * The shell validates **every** bridge message (source window, `mini: 1`, field types and lengths) and silently drops what is invalid. A new message type adds its validation and a test in `bridgeMsg.test.ts` first.
-* The desktop drops IPC messages that lack the per-launch nonce.
+* The desktop drops IPC messages that lack the per-launch nonce, which only the shell's main frame knows. Shell code posts only through `window.ipc.postMessage` in that frame, never through a copy of the handler taken in a subframe (its messages carry no nonce and are dropped). Details and test status: `crates/mini-desktop/README.md`, "Shell to desktop IPC".
 
 **Capabilities and confinement.**
 

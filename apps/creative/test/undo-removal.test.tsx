@@ -235,3 +235,102 @@ describe("a deleted card", () => {
     expect(root.textContent).toContain("The card was not deleted: No network");
   });
 });
+
+// Batch 42: the notice leaves with a short exit instead of vanishing. happy-dom lays nothing out, so these give every
+// element a box; with no box (as in the tests above) no picture is left at all.
+describe("the notice going away", () => {
+  const by = { id: "me", name: "Rico" };
+  const card = (id: string, text: string): Row => ({ id, value: { t: "card", text, lane: "ideas", by, at: 1 } });
+  const exits = () => root.querySelectorAll<HTMLElement>(".creative-notice-exit");
+  const box = { top: 10, left: 10, width: 300, height: 48, right: 310, bottom: 58, x: 10, y: 10, toJSON: () => ({}) } as DOMRect;
+
+  async function open(rows: Row[]) {
+    const room = fakeRoom(rows);
+    fx.room = room;
+    await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+    await flush();
+    return room;
+  }
+  const deleteCard = async (text: string) => {
+    await click(named(`More for ${text}`));
+    await click([...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(i => i.textContent?.trim() === "Delete"));
+    await flush();
+  };
+  beforeEach(() => {
+    document.documentElement.setAttribute("data-motion", "full");
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(box);
+  });
+  afterEach(() => { vi.restoreAllMocks(); document.documentElement.removeAttribute("data-motion"); });
+
+  it("leaves a still picture that fades as its slot closes when it is dismissed, and the keyboard goes to a card", async () => {
+    await open([card("c1", "Hack week"), card("c2", "Customer day")]);
+    await deleteCard("Hack week");
+    const slot = root.querySelector(".creative-undo-slot")!;
+    expect(slot.classList.contains("creative-notice-slot")).toBe(true);
+    const dismiss = undoNotice()!.querySelector<HTMLButtonElement>(".mini-banner-dismiss button")!;
+    dismiss.focus();
+    await click(dismiss);
+    await flush();
+    expect(undoNotice()).toBeNull();
+    expect(exits()).toHaveLength(1);
+    const ghost = exits()[0];
+    // In the notice's place, a picture only: nothing to press, read out or find as a notice.
+    expect(ghost.getAttribute("aria-hidden")).toBe("true");
+    expect(ghost.hasAttribute("inert")).toBe(true);
+    expect(ghost.textContent).toContain("Card deleted");
+    expect(ghost.querySelector("[role], [aria-live], [aria-label], [id]")).toBeNull();
+    expect(ghost.querySelector("[class*='creative-']")).toBeNull();
+    expect(root.querySelectorAll(".creative-notice")).toHaveLength(0);
+    // The keyboard did not go with it: it moved on to the next thing on the page (the kit's dismiss), never into the
+    // picture and never onto nothing.
+    const at = document.activeElement as HTMLElement;
+    expect(at).not.toBe(document.body);
+    expect(at.isConnected).toBe(true);
+    expect(ghost.contains(at)).toBe(false);
+    expect(at.closest("[inert]")).toBeNull();
+    // It is gone once its animation ends.
+    await act(() => { ghost.dispatchEvent(new Event("animationend")); });
+    expect(exits()).toHaveLength(0);
+  });
+
+  it("leaves the same exit after Undo, and the card comes back with the keyboard", async () => {
+    await open([card("c1", "Hack week"), card("c2", "Customer day")]);
+    await deleteCard("Hack week");
+    await click(named("Undo"));
+    await flush();
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(undoNotice()).toBeNull();
+    expect(exits()).toHaveLength(1);
+    expect(document.activeElement).toBe(root.querySelector('[data-card="c1"]'));
+  });
+
+  it("changes only the words when a second removal replaces the first: one notice, no picture, no new entrance", async () => {
+    await open([card("c1", "Hack week"), card("c2", "Customer day"), card("c3", "Lunch talks")]);
+    await deleteCard("Hack week");
+    const first = root.querySelector(".creative-undo-slot");
+    await deleteCard("Customer day");
+    expect(root.querySelectorAll(".creative-undo")).toHaveLength(1);
+    expect(root.querySelector(".creative-undo-slot")).toBe(first);
+    expect(exits()).toHaveLength(0);
+  });
+
+  it("drops the picture at once when another notice takes the place in the same moment", async () => {
+    const room = await open([card("c1", "Hack week"), card("c2", "Customer day")]);
+    room.batch.mockImplementationOnce(async () => { throw new Error("No network"); });
+    await deleteCard("Hack week");
+    await deleteCard("Customer day");
+    // The failed delete's error is the one message now; the Undo notice it replaced leaves no picture behind.
+    expect(root.textContent).toContain("The card was not deleted");
+    expect(undoNotice()).toBeNull();
+    expect(exits()).toHaveLength(0);
+  });
+
+  it("leaves no picture under reduced motion", async () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    await open([card("c1", "Hack week"), card("c2", "Customer day")]);
+    await deleteCard("Hack week");
+    await click(undoNotice()!.querySelector<HTMLButtonElement>(".mini-banner-dismiss button"));
+    expect(undoNotice()).toBeNull();
+    expect(exits()).toHaveLength(0);
+  });
+});

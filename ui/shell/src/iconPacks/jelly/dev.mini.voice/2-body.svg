@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Voice, layer 2</title>
+<defs>
+  <linearGradient id="voice-body-2" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#FF5297"/>
+    <stop offset="0.53" stop-color="#FC78AD"/>
+    <stop offset="1" stop-color="#EC2273"/>
+  </linearGradient>
+</defs>
+<rect x="19" y="3" width="26" height="38" rx="13" fill="url(#voice-body-2)"/>
+</svg>

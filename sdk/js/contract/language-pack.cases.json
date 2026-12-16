@@ -1,0 +1,2751 @@
+{
+ "doc": "Shared by crates/mini-contract/src/language_pack.rs and sdk/types/languagePack.ts (sdk/js/test/languagePack.test.ts). `base` with each case's `languagePack` as `pack.languagePack` (and its `capabilities`, when given) is a manifest; `error` is the exact first install error, absent when it installs. Change all three together.",
+ "base": {
+  "schema": "mini.app/v1",
+  "id": "dev.acme.lang.java",
+  "name": "Java",
+  "version": "1.0.0",
+  "publisher": {
+   "id": "acme",
+   "name": "Acme"
+  },
+  "category": "developer",
+  "capabilities": [
+   {
+    "id": "host.service",
+    "reason": "Runs the Java language server.",
+    "commands": [
+     "${dataDir}/jdk/bin/java"
+    ]
+   },
+   {
+    "id": "host.process",
+    "reason": "Formats and compiles.",
+    "commands": [
+     "google-java-format",
+     "./mvnw"
+    ]
+   },
+   {
+    "id": "host.pty",
+    "reason": "Streams test output."
+   }
+  ],
+  "pack": {
+   "type": "language",
+   "languagePack": {}
+  }
+ },
+ "cases": [
+  {
+   "name": "the full Java pack installs",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   }
+  },
+  {
+   "name": "a grammar-only pack installs",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "toml",
+      "suffixes": [
+       ".toml"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "toml"
+     ]
+    },
+    "grammar": {
+     "wasm": "grammars/toml.wasm",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "size": 400000
+    }
+   }
+  },
+  {
+   "name": "a debug adapter of its own runs through host.service",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "python",
+     "transport": "tcp",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "--port",
+      "${port}"
+     ]
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   }
+  },
+  {
+   "name": "a string minVersion is a version",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "python",
+      "minVersion": "3.10"
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   }
+  },
+  {
+   "name": "not an object",
+   "languagePack": [],
+   "error": "pack.languagePack must be an object"
+  },
+  {
+   "name": "an unknown key",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    },
+    "server": {}
+   },
+   "error": "pack.languagePack.server is not a known field (known: languages, activation, grammar, lsp, dap, format, tasks, runtimes, artifacts, icons, snippets)"
+  },
+  {
+   "name": "no languages",
+   "languagePack": {
+    "languages": [],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.languages must be a list of 1 to 32 languages"
+  },
+  {
+   "name": "an uppercase language id",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "Java"
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.languages[0].id must be a lowercase language id (letters, digits, + . -, starting with a letter)"
+  },
+  {
+   "name": "a language listed twice",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java"
+     },
+     {
+      "id": "java"
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.languages[1].id java is listed twice"
+  },
+  {
+   "name": "a suffix without a dot",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       "java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.languages[0].suffixes must look like .java (a dot, then at most 31 characters, no slashes)"
+  },
+  {
+   "name": "no activation",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.activation is required: say which file types or workspace files turn the pack on"
+  },
+  {
+   "name": "an empty activation",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {},
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.activation needs fileTypes or workspaceContains"
+  },
+  {
+   "name": "activation for an undeclared language",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "kotlin"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.activation.fileTypes names kotlin, which is not in pack.languagePack.languages"
+  },
+  {
+   "name": "a workspace file outside the workspace",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "workspaceContains": [
+      "../pom.xml"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.activation.workspaceContains entry ../pom.xml must be a path inside the workspace"
+  },
+  {
+   "name": "two grammars",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java",
+     "wasm": "g.wasm"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.grammar needs exactly one of lezer or wasm"
+  },
+  {
+   "name": "a wasm grammar without a hash",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "wasm": "g.wasm",
+     "size": 10
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.grammar.sha256 must be 64 lowercase hex characters"
+  },
+  {
+   "name": "an unknown placeholder",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "${home}/x"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.lsp.args uses ${home}; the host fills in only ${dataDir}, ${port}, ${workspace}, ${workspaceHash}"
+  },
+  {
+   "name": "a server command not in the allowlist",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "/usr/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.lsp.command /usr/bin/java is not in the host.service commands the pack asks for; add it there"
+  },
+  {
+   "name": "a server without host.service",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.lsp runs a command, so the pack must ask for host.service and list ${dataDir}/jdk/bin/java in its commands",
+   "capabilities": [
+    {
+     "id": "host.process",
+     "reason": "Formats and compiles.",
+     "commands": [
+      "google-java-format",
+      "./mvnw"
+     ]
+    },
+    {
+     "id": "host.pty",
+     "reason": "Streams test output."
+    }
+   ]
+  },
+  {
+   "name": "a bad transport",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "pipe",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.lsp.transport must be stdio or tcp"
+  },
+  {
+   "name": "a ready timeout that is too long",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 600000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.lsp.readyTimeoutMs must be a whole number from 1000 to 300000"
+  },
+  {
+   "name": "a debug adapter with neither command nor startRequest",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.dap needs a command, or a startRequest the language server answers"
+  },
+  {
+   "name": "a startRequest without a language server",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.dap.startRequest is sent to the language server, so the pack needs pack.languagePack.lsp"
+  },
+  {
+   "name": "a formatter not in host.process",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "prettier"
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.format.command prettier is not in the host.process commands the pack asks for; add it there"
+  },
+  {
+   "name": "a streaming task without host.pty",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.tasks[0] streams its output, so the pack must ask for host.pty",
+   "capabilities": [
+    {
+     "id": "host.service",
+     "reason": "Runs the Java language server.",
+     "commands": [
+      "${dataDir}/jdk/bin/java"
+     ]
+    },
+    {
+     "id": "host.process",
+     "reason": "Formats and compiles.",
+     "commands": [
+      "google-java-format",
+      "./mvnw"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a task listed twice",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.tasks[1].id compile is listed twice"
+  },
+  {
+   "name": "a task detect path outside the workspace",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "/etc/passwd"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.tasks[0].detect must be a path inside the workspace"
+  },
+  {
+   "name": "a runtime without a version shape",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": true
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.runtimes[0].minVersion must be a positive number or a version like 3.10"
+  },
+  {
+   "name": "an unknown platform",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "mac-universal": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.artifacts.mac-universal is not a platform (use mac-arm64, mac-x64, linux64, linux-arm64, win64)"
+  },
+  {
+   "name": "an http artifact",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "http://example.com/x.tgz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.artifacts.linux64.url must be an https:// address"
+  },
+  {
+   "name": "an artifact over 4 GB",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 5368709120,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.artifacts.linux64.size must be a whole number of bytes from 1 to 4294967296"
+  },
+  {
+   "name": "an entry outside the artifact",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "../bin",
+      "archive": "tar.gz"
+     }
+    }
+   },
+   "error": "pack.languagePack.artifacts.linux64.entry must be a path inside the unpacked artifact"
+  },
+  {
+   "name": "an unknown archive type",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "rar"
+     }
+    }
+   },
+   "error": "pack.languagePack.artifacts.linux64.archive must be one of zip, tar.gz, tar.xz, file"
+  },
+  {
+   "name": "an icons path outside the pack",
+   "languagePack": {
+    "languages": [
+     {
+      "id": "java",
+      "suffixes": [
+       ".java"
+      ],
+      "aliases": [
+       "Java"
+      ]
+     }
+    ],
+    "activation": {
+     "fileTypes": [
+      "java"
+     ],
+     "workspaceContains": [
+      "pom.xml",
+      "build.gradle"
+     ]
+    },
+    "grammar": {
+     "lezer": "@lezer/java"
+    },
+    "runtimes": [
+     {
+      "id": "jdk",
+      "minVersion": 21
+     }
+    ],
+    "lsp": {
+     "id": "jdtls",
+     "transport": "stdio",
+     "command": "${dataDir}/jdk/bin/java",
+     "args": [
+      "-Xmx1G",
+      "-data",
+      "${dataDir}/workspaces/${workspaceHash}"
+     ],
+     "readyTimeoutMs": 60000
+    },
+    "dap": {
+     "type": "java",
+     "startRequest": "vscode.java.startDebugSession"
+    },
+    "format": {
+     "command": "google-java-format",
+     "args": [
+      "-"
+     ],
+     "stdin": true
+    },
+    "tasks": [
+     {
+      "id": "test",
+      "command": "./gradlew",
+      "args": [
+       "test"
+      ],
+      "detect": "build.gradle",
+      "stream": true
+     },
+     {
+      "id": "compile",
+      "command": "./mvnw",
+      "args": [
+       "compile"
+      ],
+      "detect": "pom.xml"
+     }
+    ],
+    "artifacts": {
+     "linux64": {
+      "url": "https://download.eclipse.org/jdtls/jdtls.tar.gz",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 51200000,
+      "entry": "bin/jdtls",
+      "archive": "tar.gz"
+     }
+    },
+    "icons": "/icons"
+   },
+   "error": "pack.languagePack.icons must be a path inside the pack"
+  }
+ ]
+}

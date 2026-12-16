@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Check-ins, layer 1</title>
+<defs>
+  <linearGradient id="checkin-body-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#44F49E"/>
+    <stop offset="0.53" stop-color="#78FCB1"/>
+    <stop offset="1" stop-color="#22EC7A"/>
+  </linearGradient>
+</defs>
+<circle cx="32" cy="32" r="28" fill="url(#checkin-body-1)"/>
+</svg>

@@ -17,7 +17,7 @@ import type { SnapKeys } from "../src/Tidy";
 import { step, type Ctx, type Input, type Mode } from "../src/tools";
 import { rect } from "./fixtures/boards";
 
-const A = "a:1" as ShapeId, B = "a:2" as ShapeId;
+const A = "a:1" as ShapeId, B = "a:2" as ShapeId, N = "a:3" as ShapeId;
 /**
  * Keys the sheet lists that other listeners own: the command menu (navigation.tsx), the sheet itself, and Shift, which
  * the pointer reads during a draw or a resize (tools.ts `step`, checked below).
@@ -62,7 +62,7 @@ describe("the rows", () => {
       setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), mindKey: vi.fn(() => false),
     };
     const store = new Layout();
-    store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })]]) as Doc);
+    store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })], [N, rect({ kind: "sticky", y: 300 })]]) as Doc);
     el = document.createElement("div");
     canvas = document.createElement("canvas");
     document.body.append(el, canvas);
@@ -84,8 +84,8 @@ describe("the rows", () => {
     for (const row of groups.flatMap((g) => g.rows)) {
       for (const spelled of row.keys) {
         if (ELSEWHERE.has(spelled)) continue;
-        // Adding a connected shape and commenting need exactly one shape selected; the rest work on two.
-        host.selRef.current = /Alt\+Arrow|^C$/.test(spelled) ? [A] : [A, B];
+        // Adding a connected shape and commenting need exactly one shape selected, typing one sticky; the rest work on two.
+        host.selRef.current = spelled === "Enter" ? [N] : /Alt\+Arrow|^C$/.test(spelled) ? [A] : [A, B];
         for (const c of chords(spelled)) {
           for (const f of Object.values(acts)) f.mockClear();
           tidied = [];
@@ -113,7 +113,7 @@ describe("the rows", () => {
   it("names Shift for drawing and resizing, and Shift does both", () => {
     const view = shortcutGroups({ tools: TOOL_ENTRIES, readOnly: false, comment: false }).at(-1);
     const shift = view?.rows.filter((r) => r.keys.includes(SHIFT)).map((r) => [r.label, r.hold]);
-    expect(shift).toEqual([["While drawing, a square or a straight line", true], ["While resizing, keep the proportions", true]]);
+    expect(shift).toEqual([["While drawing, keep a square or a straight line", true], ["While resizing, keep the proportions", true]]);
     const ctx = (tool: Ctx["tool"]): Ctx => ({ tool, selection: [], viewport: { x: 0, y: 0, zoom: 1 }, now: 0, readOnly: false, rectOf: () => undefined, within: () => [] });
     const down: Input = { type: "down", at: { x: 0, y: 0 }, screen: { x: 0, y: 0 }, hit: null, handle: null, shift: true, pan: false };
     let m = step({ kind: "idle" }, down, ctx("rect")).mode;
@@ -128,7 +128,7 @@ describe("the rows", () => {
   it("a view-only board lists no key that changes it", () => {
     const groups = shortcutGroups({ tools: TOOL_ENTRIES, readOnly: true, comment: true });
     expect(groups.map((g) => g.title)).toEqual(["Selection", "View"]);
-    expect(groups.flatMap((g) => g.rows.map((r) => r.label))).toEqual(["Select all", "Clear the selection", "Command menu", "Keyboard shortcuts", "Move around the board while dragging"]);
+    expect(groups.flatMap((g) => g.rows.map((r) => r.label))).toEqual(["Select all", "Clear the selection", "Command menu", "Keyboard shortcuts", "Drag to move around the board"]);
   });
 });
 

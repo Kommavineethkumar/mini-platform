@@ -18,10 +18,12 @@ function buttonWithText(text: string): HTMLButtonElement {
 }
 
 const storage = new Map<string, unknown>();
-const cap = vi.fn(async () => ({}));
+const cap = vi.fn(async (..._args: unknown[]) => ({}));
 vi.mock("../mini", () => ({
   standalone: false, isVisible: () => true, viewInstance: () => "pane", viewId: () => "main", viewParams: () => ({}),
   mini: { app: { id: "dev.mini.browser" }, on: () => () => {}, cap,
+    // The SDK's page handle, as the real one: `call` adds the page id and goes to `host.webview`.
+    webview: { attach: (id: string) => ({ call: (op: string, a: Record<string, unknown> = {}) => cap("host.webview", op, { ...a, id }) }) },
     kv: { get: async (k: string) => storage.get(k), set: async (k: string, v: unknown) => { storage.set(k, v); } },
     ui: { toast: vi.fn() }, intents: { send: vi.fn(async () => ({ ok: true })) },
   },

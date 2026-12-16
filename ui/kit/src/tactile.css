@@ -115,6 +115,8 @@ button.mk-metric-pill:active { transform: scale(var(--press-scale)); }
 .mk-setup-text .t { font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .mk-setup-text .d { font-size: var(--fs-sm); color: var(--muted); }
 .mk-setup-item.done .mk-setup-text .t { color: var(--muted); }
+/* Each step's button keeps one width, so "Ask" lines up with the "Open"s above it. */
+.mk-setup-item > .btn { flex: none; min-width: 48px; }
 .mk-setup.complete .mk-setup-list { opacity: .7; }
 
 /* ---------------------------------------------------------------- reduced motion: morphs become cross-fades */

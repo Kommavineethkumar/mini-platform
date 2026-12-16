@@ -68,6 +68,7 @@ interface Kind { words: readonly string[]; apps: readonly string[]; phrase?: str
 const KINDS: readonly Kind[] = [
   { words: ["pdf", "pdfs"], apps: ["reader"], phrase: "a PDF" },
   { words: ["document", "documents", "doc", "docs", "paper", "article", "ebook"], apps: ["reader", "editor"], phrase: "a document" },
+  // "browser-chromium" is the retired Chromium spike: layouts recorded while it was installed still name it.
   { words: ["web", "website", "site", "page", "webpage", "tab", "tabs", "internet"], apps: ["browser", "browser-chromium"], phrase: "a web page" },
   { words: ["shell", "console", "command", "cli", "bash", "zsh"], apps: ["terminal"] },
   { words: ["note", "notebook", "notepad"], apps: ["notes"] },

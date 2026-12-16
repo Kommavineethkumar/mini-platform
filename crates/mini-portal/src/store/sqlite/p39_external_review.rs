@@ -148,6 +148,9 @@ impl ExternalReviewTx for SqliteTx<'_> {
         self.exec("UPDATE review_links SET checked_at = ?2, check_error = ?3 WHERE id = ?1", params![id, at, error])?;
         Ok(())
     }
+    fn review_link_delete(&mut self, id: &str) -> MiniResult<bool> {
+        Ok(self.exec("DELETE FROM review_links WHERE id = ?1", [id])? == 1)
+    }
     fn review_delivery_record(&mut self, source: &str, delivery: &str, outcome: &str, at: i64) -> MiniResult<bool> {
         let n = self.exec(
             "INSERT OR IGNORE INTO review_deliveries(source_id, delivery_id, outcome, received_at) VALUES (?1,?2,?3,?4)",

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>System Monitor, layer 1</title>
+<defs>
+  <linearGradient id="sysmon-body-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#74FF70"/>
+    <stop offset="0.53" stop-color="#83FC78"/>
+    <stop offset="1" stop-color="#33EC22"/>
+  </linearGradient>
+</defs>
+<path d="M7 34H18L26 10L38 54L46 30H57" fill="none" stroke="url(#sysmon-body-1)" stroke-linecap="round" stroke-linejoin="round" stroke-width="9"/>
+</svg>

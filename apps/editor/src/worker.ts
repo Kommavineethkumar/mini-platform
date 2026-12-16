@@ -1,7 +1,8 @@
 // Headless file access for agents, the CLI and other apps. Everything goes through host.fs, which confines paths to the workspace.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { relPath, toHostPath } from "./paths";
-import { isNoWorkspaceError, projectWidget, scanChanged, type FsListEntry } from "./widgets";
+import { isNoWorkspaceError, projectWidget, recentWidget, scanChanged, type FsListEntry } from "./widgets";
+import { recentKey } from "./recent";
 import { readSession, sessionKey } from "./session";
 import { madeKey, readMade, withMade } from "./place";
 import { KIN_SOURCE_FIELD, kinSourceOf } from "@mini/types";
@@ -15,6 +16,7 @@ export type EditorActions = {
   "editor.write.undo.v1": { input: { id: string; path: string; writtenHash: string }; output: { path: string; bytes: number; restored: true; undo?: EditorUndo } };
   "editor.files.recent.v1": { input: { path?: string } | undefined; output: { workspace: string; files: RecentFile[] } };
   "editor.widget.project.v1": { input: Record<string, never>; output: ReturnType<typeof projectWidget> };
+  "editor.widget.recent.v1": { input: Record<string, never>; output: ReturnType<typeof recentWidget> };
 };
 
 const DEFAULT_MAX = 1_000_000;
@@ -231,5 +233,14 @@ export default defineWorker<EditorActions>({
       if (isNoWorkspaceError(e)) return projectWidget({ files: [], noWorkspace: true });
       throw e;
     }
+  },
+
+  /**
+   * The "Recent files" widget: the files the person opened lately in this workspace, from the list the view keeps in
+   * storage.kv (recent.ts), which the host scopes to the calling workspace. Paths only; it reads no file.
+   */
+  async "editor.widget.recent.v1"(_input, ctx) {
+    const stored = await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: recentKey(ctx.context?.workspace ?? "") });
+    return recentWidget({ stored: stored?.value });
   },
 });

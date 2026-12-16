@@ -154,7 +154,7 @@ describe("useBoardRoom", () => {
   it("says so when this Mini has no shared rooms, and when the room cannot be opened", async () => {
     collab = undefined;
     await mount();
-    expect(host.setError).toHaveBeenCalledWith("This version of Mini cannot open a shared canvas. Update Mini and try again.");
+    expect(host.setError).toHaveBeenCalledWith("This version of Mini cannot open a shared board. Update Mini and try again.");
     act(() => render(null, el));
     collab = { room: vi.fn().mockRejectedValue(new Error("no access")), onScope: vi.fn(() => off), scope: () => scope };
     await mount();

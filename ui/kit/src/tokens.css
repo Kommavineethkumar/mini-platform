@@ -89,6 +89,9 @@
   --peer-0:#c2410c; --peer-1:#1d63d8; --peer-2:#15803d; --peer-3:#a21caf; --peer-4:#96600a; --peer-5:#0e7490; --peer-6:#6d4fd8; --peer-7:#be123c; --on-peer:#ffffff;
   --guide:#1d63d8;
 }
+/* Below a 2x screen a half-pixel ring can lose whole edges when a button sits on a half pixel (WebKit, so the Linux app): there the
+   button rings are a whole pixel about a third lighter, which reads the same weight. Placed before the dark rule, which keeps its own. */
+@media (max-resolution: 1.99dppx){:root, .mini{--pill-shadow:0 0 0 1px rgba(0,0,0,.12),0 1px 1.5px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);--hover-shadow:0 0 0 1px rgba(0,0,0,.11),0 2px 6px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);--ns-pill-shadow:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.04),inset 0 1px 0 rgba(255,255,255,.8)}}
 
 /* ---------------------------------------------------------------- colour: dark (layered near-blacks, hairlines) */
 .dark, .mini.dark {
@@ -159,6 +162,10 @@
   --material-linen-plane:#25221d; --material-linen-head:#2e2b25; --material-linen-ink:#f2ecdf; --material-linen-ink2:#e1d9c9; --material-linen-muted:#b9b09e; --material-linen-faint:#a39a88;
   --material-linen-hair:rgba(255,240,210,.10); --material-linen-sel:rgba(255,240,210,.09); --material-linen-grain:rgba(255,235,200,.045);
 }
+/* The short shadow under a free-standing app icon (the Jelly pack): a hairline at its edge, and the fall below it.
+   In rules of their own so the token blocks above stay as lookGolden.json records them (lookZero.test.ts). */
+:root, .mini { --icon-edge: rgb(18 22 38 / 0.26); --icon-fall: rgb(18 22 38 / 0.24); }
+.dark, .mini.dark { --icon-edge: rgb(0 0 0 / 0.55); --icon-fall: rgb(0 0 0 / 0.5); }
 :root[data-chrome-material="paper"] { --chrome-plane:var(--material-paper-plane); --chrome-head:var(--material-paper-head); --chrome-ink:var(--material-paper-ink); --chrome-ink2:var(--material-paper-ink2); --chrome-muted:var(--material-paper-muted); --chrome-faint:var(--material-paper-faint); --chrome-hair:var(--material-paper-hair); --chrome-sel:var(--material-paper-sel); --chrome-grain:var(--material-paper-grain); --chrome-accent:var(--sys-accent); }
 :root[data-chrome-material="slate"] { --chrome-plane:var(--material-slate-plane); --chrome-head:var(--material-slate-head); --chrome-ink:var(--material-slate-ink); --chrome-ink2:var(--material-slate-ink2); --chrome-muted:var(--material-slate-muted); --chrome-faint:var(--material-slate-faint); --chrome-hair:var(--material-slate-hair); --chrome-sel:var(--material-slate-sel); --chrome-grain:var(--material-slate-grain); --chrome-accent:var(--sys-accent); }
 :root[data-chrome-material="linen"] { --chrome-plane:var(--material-linen-plane); --chrome-head:var(--material-linen-head); --chrome-ink:var(--material-linen-ink); --chrome-ink2:var(--material-linen-ink2); --chrome-muted:var(--material-linen-muted); --chrome-faint:var(--material-linen-faint); --chrome-hair:var(--material-linen-hair); --chrome-sel:var(--material-linen-sel); --chrome-grain:var(--material-linen-grain); --chrome-accent:var(--sys-accent); }
@@ -389,6 +396,9 @@ button, input, textarea, select {
 .btn.primary .kbd, .btn.danger .kbd{color:inherit;box-shadow:inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent)}
 .inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--c-field-r, var(--r-md));background:var(--field);box-shadow:var(--c-field-sh, 0 0 0 .5px var(--hair3),inset 0 1px 1px rgba(0,0,0,.03));padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
 .dark .inp{box-shadow:var(--c-field-sh, 0 0 0 1px var(--hair2),inset 0 1px 0 rgba(0,0,0,.25))}
+/* Below a 2x screen a half-pixel ring can lose an edge when the box sits on a half pixel (WebKit, so the Linux app):
+   there it is a whole pixel one step lighter, which reads the same weight. Dark mode already uses a whole pixel. */
+@media (max-resolution: 1.99dppx){.inp{box-shadow:var(--c-field-sh, 0 0 0 1px var(--hair2),inset 0 1px 1px rgba(0,0,0,.03))}}
 .inp::placeholder{color:var(--faint)}
 .lbl{font-size:var(--fs-sm);font-weight:600;color:var(--ink);display:block;margin-bottom:5px}
 .hint{font-size:var(--fs-sm);color:var(--muted);margin-top:4px}
@@ -1171,6 +1181,40 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 /* ---------------------------------------------------------------- shared app surfaces (Linear / Raycast / Agent restraint)
    Calm neutral planes, crisp 1 px hairlines, zero neon background spotlights, and understated controls. */
 .mini-app-icon { display: block; flex: none; user-select: none; -webkit-user-drag: none; }
+/* The spring a layered app icon makes once as its app opens, and one blink of the eyes on Mini's own mark (About).
+   In a rule of its own so the token rules above stay as lookGolden.json records them (lookZero.test.ts). */
+:root { --t-icon-open: 420ms; --t-icon-blink: 260ms; }
+/* An app icon of 28 px or more (iconStack.tsx). At rest it is one image. While the pointer or the keyboard is on the
+   button or link around it, its layers take the image's place: each has a depth --d from its place in the pile (--i of
+   --n, back is 0), and deeper layers rise, grow and lean toward the pointer (--lean-x, --lean-y, -1 to 1) a little
+   more. A press squeezes the pile flat. Lengths are shares of the icon's own size, so every size moves alike. */
+.mini-icon-stack { position: relative; display: block; flex: none; transition: transform var(--t-move) var(--ease-pop); --icon-lift: 6%; --icon-lean: 5%; --icon-grow: .07; }
+.mini-icon-layer { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; user-select: none; -webkit-user-drag: none; --d: calc(var(--i) / max(var(--n) - 1, 4)); transition: transform var(--t-move) var(--ease-pop); transition-delay: calc(var(--i) * var(--t-stagger)); will-change: transform; }
+.mini-icon-stack.is-live > .mini-app-icon { visibility: hidden; }
+.mini-icon-stack.is-lifted { transform: scale(1.04); }
+.mini-icon-stack.is-lifted > .mini-icon-layer {
+  transform:
+    translate(calc(var(--lean-x, 0) * var(--d) * var(--icon-lean)), calc(var(--lean-y, 0) * var(--d) * var(--icon-lean) - var(--d) * var(--icon-lift)))
+    scale(calc(1 + var(--d) * var(--icon-grow)));
+}
+.mini-icon-stack.is-pressed { transform: scale(var(--press-scale)); transition-duration: var(--t-press); }
+.mini-icon-stack.is-pressed > .mini-icon-layer { transform: translateY(calc(var(--d) * 2%)) scale(calc(1 - var(--d) * .04)); transition-duration: var(--t-press); transition-delay: 0ms; }
+.mini-icon-stack.is-opening > .mini-icon-layer { animation: mini-icon-open var(--t-icon-open) var(--ease-pop) both; animation-delay: calc(var(--i) * var(--t-stagger)); }
+@keyframes mini-icon-open {
+  0% { transform: translateY(calc(var(--d) * 3%)) scale(calc(.9 - var(--d) * .04)); }
+  50% { transform: translateY(calc(var(--d) * -11%)) scale(calc(1.03 + var(--d) * .1)); }
+  100% { transform: none; }
+}
+/* An icon with no layers makes the same three moves as one piece. */
+:is(button, a, [data-icon-host]):is(:hover, :focus-visible) .mini-icon-stack.is-lively { transform: scale(1.04); }
+:is(button, a, [data-icon-host]):active .mini-icon-stack.is-lively { transform: scale(var(--press-scale)); transition-duration: var(--t-press); }
+.mini-icon-stack.is-lively.is-opening { animation: mini-icon-pop var(--t-icon-open) var(--ease-pop) both; }
+@keyframes mini-icon-pop { 0% { transform: scale(.9); } 50% { transform: scale(1.06); } 100% { transform: none; } }
+/* Reduced motion: the icon is marked still (it has no layers mounted and nothing above matches), and only brightens. */
+:is(button, a, [data-icon-host]):is(:hover, :focus-visible) .mini-icon-stack.is-still > .mini-app-icon { filter: brightness(1.08); }
+/* And should a stack ever be drawn live while motion is reduced, it still does not travel. */
+:root[data-motion="reduced"] :is(.mini-icon-stack, .mini-icon-layer) { transition: none; animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.mini-icon-stack, .mini-icon-layer) { transition: none; animation: none; } }
 .ns-stage, .dark .ns-stage, .dark.ns-stage { background-color: var(--ground); background-image: none; }
 .ns-glass-card { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); }
 .ns-composer { background: var(--raised); border-radius: var(--r-2xl); box-shadow: var(--pill-shadow); transition: box-shadow var(--dur-fast) var(--ease); }

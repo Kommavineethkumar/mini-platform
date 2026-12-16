@@ -2,6 +2,7 @@
 // The store touches `window`/`document`/`localStorage` when it loads, so give it a tiny fake DOM first.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewParamsCommand } from "./viewParams";
+import { isViewParamsCommand } from "@mini/types";
 
 beforeAll(() => {
   const mem = new Map<string, string>();
@@ -32,6 +33,14 @@ describe("view.params command", () => {
     expect(viewParamsCommand(p)).toEqual({ type: "command", name: "view.params", args: { ...p, params: p } });
     expect(viewParamsCommand("text")).toEqual({ type: "command", name: "view.params", args: { params: "text" } });
     expect(viewParamsCommand([1])).toEqual({ type: "command", name: "view.params", args: { params: [1] } });
+  });
+
+  it("is recognised by the shared type guard apps use", () => {
+    expect(isViewParamsCommand({ mini: 1, ...viewParamsCommand({ a: 1 }) })).toBe(true);
+    expect(isViewParamsCommand({ mini: 1, ...viewParamsCommand(null), id: "c1" })).toBe(true);
+    expect(isViewParamsCommand({ mini: 1, type: "command", name: "view.params", args: {} })).toBe(false);
+    expect(isViewParamsCommand({ mini: 1, type: "command", name: "view.duplicate", args: { params: 1 } })).toBe(false);
+    expect(isViewParamsCommand({ type: "command", name: "view.params", args: { params: 1 } })).toBe(false);
   });
 });
 

@@ -102,6 +102,7 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `publisher` | `{ id: string; name: string; }` | `{id, name}`; the name is shown to people. |
 | `description?` | `string` | One or two sentences for the Library. |
 | `icon?` | `string` | Path of an SVG in the package. |
+| `iconLayers?` | `string[]` | Layered icon: 1 to 12 `.svg` files inside the package, back to front, for example `["icon/1-back.svg", "icon/2-body.svg"]`. |
 | `category?` | `string` | `browser`, `agent`, `developer`, `productivity`, `communication`, `data`, `admin`, `other`. |
 | `audience?` | `"any" \| "person"` |  |
 | `entry` | `{ ui?: string; worker?: string; }` | Package paths of the UI entry and the worker. |
@@ -143,6 +144,7 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `publisher` | yes | `{id, name}`. `name` is the display string people see |
 | `description` | no | One or two sentences for the Library |
 | `icon` | no | Path of an SVG inside the package, normally `icon.svg`: a 16-pixel grid, `stroke="currentColor"`, no fills |
+| `iconLayers` | no | 1 to 12 paths of SVG layers inside the package, back to front; the host serves layer n at `/api/v1/apps/{id}/icon/{n}`. See [App icons](app-icons.md) |
 | `category` | no | `browser`, `agent`, `developer`, `productivity`, `communication`, `data`, `admin` or `other` (default `other`) |
 | `entry` | apps, services, plugins | `{ui?, worker?}`: package paths such as `ui/index.html` and `worker.js`. Views need `entry.ui`; worker actions need `entry.worker`. Packs and extensions leave it out (a pack must not have a worker) |
 | `roles` | no | Where the app can run: `desktop`, `server`. Default `["desktop"]`. Recorded today; the host does not refuse on it yet |

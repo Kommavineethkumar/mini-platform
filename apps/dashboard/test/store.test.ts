@@ -112,6 +112,7 @@ describe("Store", () => {
     const id = s.doc.value!.items[0].id;
     s.rename(id, "retry me"); fail = true; await s.flush();
     expect(s.toastText.value).toMatch(/Couldn't save/);
+    expect(s.toastIcon.value).toBe("warn");
     workspace = "b"; fail = false; await s.load(); await s.flush();
     expect(JSON.stringify(data.get("b")?.get(DOC_KEY))).not.toContain("retry me");
     workspace = "a"; await s.load(); await s.flush();

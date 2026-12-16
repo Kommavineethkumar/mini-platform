@@ -1,0 +1,59 @@
+// Written by `node tools/app-icons/build.mjs` from the folders beside this file; `--check` fails when it is stale.
+// Do not edit it by hand.
+/// <reference types="vite/client" />
+import f0 from "./dev.mini.agent/icon.svg?raw";
+import f1 from "./dev.mini.browser/icon.svg?raw";
+import f2 from "./dev.mini.builder/icon.svg?raw";
+import f3 from "./dev.mini.canvas/icon.svg?raw";
+import f4 from "./dev.mini.capital/icon.svg?raw";
+import f5 from "./dev.mini.checkin/icon.svg?raw";
+import f6 from "./dev.mini.creative/icon.svg?raw";
+import f7 from "./dev.mini.dashboard/icon.svg?raw";
+import f8 from "./dev.mini.editor/icon.svg?raw";
+import f9 from "./dev.mini.engine.chromium/icon.svg?raw";
+import f10 from "./dev.mini.files/icon.svg?raw";
+import f11 from "./dev.mini.focus/icon.svg?raw";
+import f12 from "./dev.mini.island/icon.svg?raw";
+import f13 from "./dev.mini.moldable/icon.svg?raw";
+import f14 from "./dev.mini.notes/icon.svg?raw";
+import f15 from "./dev.mini.portal/icon.svg?raw";
+import f16 from "./dev.mini.reader/icon.svg?raw";
+import f17 from "./dev.mini.recipes/icon.svg?raw";
+import f18 from "./dev.mini.remote/icon.svg?raw";
+import f19 from "./dev.mini.schedule/icon.svg?raw";
+import f20 from "./dev.mini.sysmon/icon.svg?raw";
+import f21 from "./dev.mini.teamboard/icon.svg?raw";
+import f22 from "./dev.mini.terminal/icon.svg?raw";
+import f23 from "./dev.mini.theme-dusk/icon.svg?raw";
+import f24 from "./dev.mini.vault/icon.svg?raw";
+import f25 from "./dev.mini.voice/icon.svg?raw";
+
+/** Each app's icon in this pack, as SVG text, by app id. */
+export const ICONS: Readonly<Record<string, string>> = {
+  "dev.mini.agent": f0,
+  "dev.mini.browser": f1,
+  "dev.mini.builder": f2,
+  "dev.mini.canvas": f3,
+  "dev.mini.capital": f4,
+  "dev.mini.checkin": f5,
+  "dev.mini.creative": f6,
+  "dev.mini.dashboard": f7,
+  "dev.mini.editor": f8,
+  "dev.mini.engine.chromium": f9,
+  "dev.mini.files": f10,
+  "dev.mini.focus": f11,
+  "dev.mini.island": f12,
+  "dev.mini.moldable": f13,
+  "dev.mini.notes": f14,
+  "dev.mini.portal": f15,
+  "dev.mini.reader": f16,
+  "dev.mini.recipes": f17,
+  "dev.mini.remote": f18,
+  "dev.mini.schedule": f19,
+  "dev.mini.sysmon": f20,
+  "dev.mini.teamboard": f21,
+  "dev.mini.terminal": f22,
+  "dev.mini.theme-dusk": f23,
+  "dev.mini.vault": f24,
+  "dev.mini.voice": f25,
+};

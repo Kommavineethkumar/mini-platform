@@ -250,7 +250,7 @@ describe("personal board: dependencies", () => {
     const { api, a, b } = await three();
     await api.addDependency(b.id, a.id);
     const mine = await api.orgTasks();
-    expect(mine.find((t) => t.id === b.id)).toMatchObject({ blocked: true, columnName: "To Do" });
+    expect(mine.find((t) => t.id === b.id)).toMatchObject({ blocked: true, columnName: "To do" });
   });
 });
 

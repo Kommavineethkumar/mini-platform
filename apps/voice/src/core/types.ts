@@ -54,6 +54,8 @@ export interface VoiceSettings {
   labsNarrateSteps: boolean;
   /** Ignore the room's noise and Mini's own voice when deciding whether you are talking (core/gate.ts). */
   noiseGate: boolean;
+  /** Keep the last 5 final transcripts in `voice.recent` for the widget (core/recent.ts). Off deletes them. */
+  keepRecent: boolean;
 }
 
 /** `unknown`: sent, but the Agent's runs cannot be listed so nothing can be confirmed. `unconfirmed`: runs can be listed and none started. */

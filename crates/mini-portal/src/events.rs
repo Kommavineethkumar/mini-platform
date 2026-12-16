@@ -377,7 +377,7 @@ pub enum MembershipDelta {
 /// Number of staggered keepalive phase buckets across all live streams (1 shared timer task total).
 const KEEPALIVE_PHASES: usize = 64;
 /// Bounded per-stream push queue capacity; slower readers mark `lagged` and resume from replay.
-const CONN_QUEUE_CAPACITY: usize = 64;
+pub(crate) const CONN_QUEUE_CAPACITY: usize = 64;
 /// Bounded per-stream newest-wins ring for ephemeral presence frames; never overflows or lags durable events.
 const EPHEMERAL_QUEUE_CAPACITY: usize = 32;
 
@@ -2415,6 +2415,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "task.approval.request" => "task.approval.requested",
         "task.approval.decide" => "task.approval.decided",
         "task.review_link" => "task.review_link",
+        "task.review_unlink" => "task.review_unlink",
         "workspace.create" => "workspace.created",
         "workspace.update" => "workspace.updated",
         "project.create" => "project.created",
@@ -2501,6 +2502,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         | "task.approval.requested"
         | "task.approval.decided"
         | "task.review_link"
+        | "task.review_unlink"
         | "project.updated"
         | "milestone.created"
         | "milestone.updated"

@@ -17,14 +17,16 @@ afterEach(async () => { await act(() => render(null, root)); root.remove(); });
 
 function show() {
   const room = { scope: { kind: "personal", key: "k", label: { workspace: "k" } }, status: "ready", update, remove: vi.fn(async () => {}) } as unknown as Room<SessionInfo>;
-  const state = { entries: [], peers: [], status: "ready", readOnly: false } as unknown as CollabRoomState<SessionInfo, unknown>;
+  // With one session listed: an empty list offers the kinds as start cards instead (home-start-cards.test.tsx).
+  const entries = [{ id: "s1", value: { title: "Planning", kind: "meeting", by: { id: "me", name: "Me" }, at: 1 } }];
+  const state = { entries, peers: [], status: "ready", readOnly: false } as unknown as CollabRoomState<SessionInfo, unknown>;
   return act(() => render(<Home room={room} state={state} error={null} now={Date.now()} onOpen={() => {}} />, root));
 }
 
 const group = () => root.querySelector('[role="radiogroup"]') as HTMLElement;
 const radios = () => [...group().querySelectorAll<HTMLButtonElement>('[role="radio"]')];
 const checked = () => group().querySelector<HTMLButtonElement>('[aria-checked="true"]') as HTMLButtonElement;
-const title = () => root.querySelector('input[placeholder="What is it about?"]') as HTMLInputElement;
+const title = () => root.querySelector('form.new input') as HTMLInputElement;
 const hint = () => document.getElementById(group().getAttribute("aria-describedby") ?? "")?.textContent;
 const key = (el: HTMLElement, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
 

@@ -106,6 +106,20 @@ describe("the slide glide", () => {
     expect(frames.size).toBe(0);
   });
 
+  it("sets off in the same task as the key, not a frame or two later", async () => {
+    const { api, eased } = mountBoard();
+    const before = eased().length;
+    // Outside act, which would run every effect at once: only what the key's own task does (with its microtasks) counts.
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(eased().length).toBe(before + 1);
+    expect(centre(api().vpRef.current)).toBeCloseTo(1200, 0);
+    // The picture sets off from where it was on the very next frame.
+    expect(centre(api().shownRef.current)).toBeCloseTo(200, 0);
+    step(SLIDE_EASE_MS / 4);
+    expect(centre(api().shownRef.current)).toBeGreaterThan(200);
+  });
+
   it("glides back too, from Page Up, and a click on the stage does not cut a glide short", () => {
     const { api, eased } = mountBoard();
     key("PageDown");

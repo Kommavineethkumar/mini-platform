@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.20.0",
-    "sha256": "1b9b9b7b73a6d01506fe8c66ed2029bb66e0d6c7c93b7e284ea34d9eeb851a2f",
-    "size": 1466983,
+    "sha256": "a35537022b50278661de38bca49374cd7794b5255038d6a4ea5cdcecfddca441",
+    "size": 1916155,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -5138,8 +5138,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.10.0",
-    "sha256": "e5307a2062e139e6b252e64fdd26201abda5721c7a1c6a814db7af39ff39f97f",
-    "size": 661016,
+    "sha256": "8181883e7e670eb515e4e3b4f89ec884492f0ed2cef92829c976a0ded4692e1f",
+    "size": 909256,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -8511,8 +8511,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "e105267d325fffdc57d51ed24c0bcdc8f8d66fa8a9b42c98cf11146535467b17",
-    "size": 363768,
+    "sha256": "fb08f5cf636e82a8511991530e3ae02939bdd9835d6522efedfbb05359df78f3",
+    "size": 490378,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -8818,8 +8818,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.3.0",
-    "sha256": "914fbc800226babb3d1daa32aa1328c1dad050ef30bd9a6f526e88841c4ebba5",
-    "size": 368832,
+    "sha256": "d67346413373ebf338fab0d1afb7f2dd2717aad9e88f0cfd183b0a8b61556ae4",
+    "size": 449661,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -9367,8 +9367,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.1",
-    "sha256": "fbcfe226d4e020d0170a20f825e4957223b80f312b3bce23420042643a8f26ca",
-    "size": 158898,
+    "sha256": "39c3edbea92daec234d7df6f98170e167ef959702647b02d831ca5c79979c210",
+    "size": 170850,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -10197,8 +10197,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.1",
-    "sha256": "9452a70975bf3103e960c4467277bca1a0652309c8ad1f0841a060d5663ffebc",
-    "size": 160728,
+    "sha256": "69db059f9bbabd0f359da25524fc761a1d07b7b381e069b4c4e2738bb99c2e21",
+    "size": 172450,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -10573,8 +10573,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.1.0",
-    "sha256": "61d0e4f109d8dd4dcd7b253365fe70eaf75059195ddbad536cc44c579a993082",
-    "size": 180544,
+    "sha256": "b6eb9629bd72ec0e9184ba2527b120a75b5f4036ae3d9703a197b2b97de2503e",
+    "size": 197279,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -10627,8 +10627,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.5.0",
-    "sha256": "e72f8973799635d24baf87e7300a04a7cb0c5dfd3eaa40153589295b01ec6ba1",
-    "size": 250471,
+    "sha256": "cbd7549233407c02f8d4d3a641c20cf530e882995f300d63ac76a45d69ea2f52",
+    "size": 337695,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -11070,8 +11070,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.2.0",
-    "sha256": "b97deb0eec961d5af000bbc6887d4e7d007f132656ca44462bbf121a9aebfa53",
-    "size": 476303,
+    "sha256": "aa7ef70c464f9b594a3854e0e574300072d275e6c344c1dcba58ca5d90739b9f",
+    "size": 533409,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -11428,6 +11428,28 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "editor.widget.recent.v1",
+          "title": "Recent files widget",
+          "description": "The files you opened lately in the Editor in this workspace, as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
       "intents": [
@@ -11542,6 +11564,88 @@
               "icon": "code"
             }
           }
+        },
+        {
+          "id": "recent",
+          "title": "Recent files",
+          "description": "The files you opened lately in the Editor, so you can go back to one.",
+          "action": "editor.widget.recent.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "needs": [
+            "storage.kv"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Recent files",
+            "items": [
+              {
+                "id": "src/App.tsx",
+                "title": "App.tsx",
+                "subtitle": "src",
+                "icon": "code",
+                "time": 1763640000000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.editor",
+                  "view": "main",
+                  "params": {
+                    "path": "src/App.tsx"
+                  }
+                }
+              },
+              {
+                "id": "README.md",
+                "title": "README.md",
+                "icon": "doc",
+                "time": 1763636400000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.editor",
+                  "view": "main",
+                  "params": {
+                    "path": "README.md"
+                  }
+                }
+              },
+              {
+                "id": "src/core/grid.ts",
+                "title": "grid.ts",
+                "subtitle": "src/core",
+                "icon": "code",
+                "time": 1763632800000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.editor",
+                  "view": "main",
+                  "params": {
+                    "path": "src/core/grid.ts"
+                  }
+                }
+              }
+            ],
+            "footer": {
+              "text": "Open the Editor",
+              "open": {
+                "app": "dev.mini.editor",
+                "view": "main"
+              }
+            },
+            "glance": {
+              "text": "3 recent files",
+              "icon": "code"
+            }
+          }
         }
       ],
       "capabilities": [
@@ -11559,7 +11663,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember the files you had open in each workspace, and where you were in them, and for 10 minutes the text of a file you wrote over, so Undo can put it back"
+          "reason": "Remember which files you had open and your recent files in each workspace, and where you were in them, so a widget can show them, and for 10 minutes the text of a file you wrote over, so Undo can put it back"
         },
         {
           "id": "shell.sidebar",
@@ -11593,8 +11697,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "8cd51fc77d3c2ef58edd5773b392f6b6adf4eb575ae63935a924e35a4948334f",
-    "size": 135695,
+    "sha256": "95d805be38d8f375bac970484cb5acc256af1329ff54e0f33ada6aa20142104a",
+    "size": 147720,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -11686,8 +11790,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.1.0",
-    "sha256": "a309754084167fccf0104f827b1ab22e62522bc1f2d81aff86e457a80be20f02",
-    "size": 189282,
+    "sha256": "33392f9b078ef2322e8bab7eb57201ae5ba139c5d89c49a98ba50b6dc444981a",
+    "size": 198427,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -12393,8 +12497,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "7ce7ca2e3dbd8deb503fa9e32e0e64cf6240e9792469710c83b6c453a8ed50e2",
-    "size": 146002,
+    "sha256": "c96fd904ad683a08c0d8308fabe1e6646bf76fb4741fe39bffe793ffe0f62ed5",
+    "size": 157976,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -12859,8 +12963,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "092ca320a39d4e105759f42bd5ca9cbb60ed294d998c980d9ea7d0ce04986e20",
-    "size": 147342,
+    "sha256": "4fc5e1a1f099c36a9b3d78734c3f5b2b6a61165b79bf7dee95799f4300831668",
+    "size": 159006,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -12944,8 +13048,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.3.2",
-    "sha256": "fdcc08327a993f73b3c5041d9b04a739ad3f6ae678d651629f1f9d1fee2aa314",
-    "size": 241960,
+    "sha256": "a876c9db3edc61b2722d097f3e4cf7afba0aa0bac856498d7a3dece33485a9c4",
+    "size": 349589,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -13572,8 +13676,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.6.0",
-    "sha256": "054e575b246355eb3400a5ed47065cd88d0a92af734e6c13a9b1611c2e78b26f",
-    "size": 327824,
+    "sha256": "38764e1ca6c00c181bd651fa76de24ced124dce9c25b7a3e60bcbc44335695da",
+    "size": 354289,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -14633,8 +14737,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.4.1",
-    "sha256": "782f386acfdb8813d2755cf6d2af2106fa2aa0897ffb8f0f6278142c3e9ab845",
-    "size": 622669,
+    "sha256": "4d9bca4afdaf93862d81673458510c508503edb462c00ce209ae9ebe362aff45",
+    "size": 1106303,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -15105,8 +15209,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.2.1",
-    "sha256": "590558930e68be51faadd23f51a192d492322cfea69b14c7c368265895abcebf",
-    "size": 759545,
+    "sha256": "621fe8be67e324563028d5039ceb22a07ceff9c7ed93de976651923cf8841f55",
+    "size": 845099,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -15809,8 +15913,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.4.1",
-    "sha256": "9f08b1267961e233497424d7b10c2d3146774bd227707da5f717def1d4a709c3",
-    "size": 207551,
+    "sha256": "5f19ef67dd00f27bce846bbb0c8940a12be9b25a3379be6d783d99fd5b96178d",
+    "size": 218855,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -17062,8 +17166,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "6599e346e8a27f661e50ad2102993d6eee94f13b14e23844559b61eb260f25ef",
-    "size": 293642,
+    "sha256": "121ed3628e35740449e8050a763a324479f279e85290962915d3f8fcc632854e",
+    "size": 376399,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -17393,8 +17497,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.2.0",
-    "sha256": "0d5503a27a0550804fe8720e453ca1e465c8f1c08a803e5c1082f5f463f5b8dd",
-    "size": 196027,
+    "sha256": "4b1950512adf037653a3189fd542e12190290376bd3084e5c5e2752cc2a0104b",
+    "size": 206412,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -17639,8 +17743,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "3792c39b98c3147ac42bb61498080ac302f8bd684f342b5c14a30afe736233ea",
-    "size": 204536,
+    "sha256": "1377fbfc8991e98403854fac6598c9857b4ea83badeeb6fecbd4ad775a892874",
+    "size": 215534,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -18010,8 +18114,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.2",
-    "sha256": "c5ddcceea3ae35dcdb52834e845e59ce6c713bc6bf30d58f12a291b247d980e7",
-    "size": 317141,
+    "sha256": "480d3490793e20f6c58634e02bd1f7a929b2381dc9934d4417e9970452e9b965",
+    "size": 465906,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -18825,8 +18929,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "45b15051fca863836d8b32e49a07e80b8192d40a418f02d966ea9e1310cbff28",
-    "size": 368505,
+    "sha256": "40a9e5897ef0df8b7375e75f279f29fed4dbb4896894e75630d81e0aa2b98f0b",
+    "size": 467893,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -19737,8 +19841,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.2.0",
-    "sha256": "e954e6f323f52c4d783d20012dbbb9e1b2c7bdf01b9ea6cdb6e5152ce84f8948",
-    "size": 154159,
+    "sha256": "22d65355a1e5be0494815fa01a370d6096acd7fd03a55d7d2f7d31bfde6dac70",
+    "size": 163694,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -19903,8 +20007,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "d1c0fcc8333c3b312d1c892f733cdee8d1ae24612e388290966a73e4d8fa504f",
-    "size": 183763,
+    "sha256": "63c29576c97c267c5ee915ce59c718e788c1967801ab97109d600420093961e7",
+    "size": 230972,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
@@ -20082,6 +20186,28 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "voice.widget.recent.v1",
+          "title": "Recent transcripts widget",
+          "description": "The last things you said to Voice, with when and which bot they went to, as a widget. Empty while Keep my last 5 transcripts is off.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
       "capabilities": [
@@ -20099,7 +20225,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember the bot selected for voice requests across Voice views."
+          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so the Voice widget can show them. No recording is kept."
         },
         {
           "id": "actions.invoke",
@@ -20224,6 +20350,19 @@
           "title": "Ignore noise and echo",
           "description": "Learn the room's noise and skip Mini's own voice when deciding whether you are talking.",
           "default": true
+        },
+        {
+          "key": "keepRecent",
+          "type": "boolean",
+          "title": "Keep my last 5 transcripts",
+          "description": "Keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so the Voice widget can show them. They stay in Mini and no recording is kept. Turning this off deletes them at once.",
+          "default": true
+        }
+      ],
+      "retention": [
+        {
+          "prefix": "voice.recent",
+          "class": "transcripts"
         }
       ],
       "roles": [
@@ -20323,6 +20462,81 @@
             },
             "glance": {
               "text": "⌘/Ctrl+Shift+Space",
+              "icon": "mic"
+            }
+          }
+        },
+        {
+          "id": "recent",
+          "title": "Recent transcripts",
+          "description": "The last things you said to Voice, with when and which bot they went to. Only while Keep my last 5 transcripts is on.",
+          "action": "voice.widget.recent.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "needs": [
+            "storage.kv",
+            "actions.invoke"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Recent transcripts",
+            "items": [
+              {
+                "id": "t0",
+                "title": "What is on my calendar this afternoon?",
+                "subtitle": "To your main agent",
+                "icon": "mic",
+                "time": 1763640000000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.voice",
+                  "view": "main"
+                }
+              },
+              {
+                "id": "t1",
+                "title": "Draft a reply to the design review thread",
+                "subtitle": "To Writer",
+                "icon": "mic",
+                "time": 1763636400000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.voice",
+                  "view": "main"
+                }
+              },
+              {
+                "id": "t2",
+                "title": "Rerun the failing shard on CI",
+                "subtitle": "To Helper",
+                "icon": "mic",
+                "time": 1763632800000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.voice",
+                  "view": "main"
+                }
+              }
+            ],
+            "footer": {
+              "text": "Open Voice",
+              "open": {
+                "app": "dev.mini.voice",
+                "view": "main"
+              }
+            },
+            "glance": {
+              "text": "3 recent requests",
               "icon": "mic"
             }
           }

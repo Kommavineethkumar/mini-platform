@@ -157,13 +157,15 @@ export function assertAllowed(url: string, who: { agent?: boolean } = { agent: t
 // ---------------------------------------------------------------- downloads
 
 /**
- * What the policy says about a download the engine has started (CONTRACT § 3.1 `download` event).
- * Honest limit: the engine saves the file as soon as the page asks and the Browser only hears about it afterwards, so `block` stops the
- * page, shows the download as blocked and tells the person to delete the file; it cannot unsave it. `ask` is the same as `allow` for
- * now, except that the notice names the site. Holding a download back for an answer needs the engine's help (CHANGE_REQUESTS).
+ * What the policy says about a download the engine has started (CONTRACT § 3.1 `download` event, § 4).
+ * Where the engine waits for the Browser's answer (`awaitsAnswer`, CONTRACT § 3.1.1), `block` answers no and the engine cancels
+ * the download and deletes what it wrote, so the person is not asked to delete anything (`heldNote`). Where it does not (the
+ * built-in and CEF engines today), the file is saved as soon as the page asks and the Browser only hears about it afterwards,
+ * so `block` stops the page, shows the download as blocked and tells the person to delete the file; it cannot unsave it (CR F3-4).
+ * `ask` is the same as `allow` for now, except that the notice names the site.
  */
-export function downloadVerdict(p: BrowserPolicy = orgPolicy.value, host = ""): { rule: DownloadRule; note?: string } {
-  if (p.downloads === "block") return { rule: "block", note: "Your organization doesn't allow downloads in the Browser. If the file was saved, delete it." };
+export function downloadVerdict(p: BrowserPolicy = orgPolicy.value, host = ""): { rule: DownloadRule; note?: string; heldNote?: string } {
+  if (p.downloads === "block") return { rule: "block", note: "Your organization doesn't allow downloads in the Browser. If the file was saved, delete it.", heldNote: "Your organization doesn't allow downloads in the Browser." };
   if (p.downloads === "ask") return { rule: "ask", note: host ? `${host} sent you a file. Your organization asks you to check where it comes from.` : "Your organization asks you to check where a download comes from." };
   return { rule: "allow" };
 }

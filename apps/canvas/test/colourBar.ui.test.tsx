@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The colour bar on the board: it shows over a selection, a pick recolours every selected shape as one undo step, and it
-// steps aside for people who can only read, while presenting or typing, and while the board is being pressed on.
+// steps aside for people who can only read, while presenting or typing, while the board is being pressed on and while
+// Align glides the shapes under it; and a new selection brings it in afresh rather than jumping it there.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -23,6 +24,8 @@ vi.mock("@mini/sdk", async (actual) => {
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import { ColourBar, type ColourBarProps } from "../src/ColourBar";
+import { tellGlide } from "../src/glideSignal";
+import { GLIDE_MS } from "../src/motion";
 import type { CanvasRoom } from "../src/collab";
 import { validShape, type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
 
@@ -155,6 +158,18 @@ describe("the colour bar on its own", () => {
     expect(commit.mock.calls[0]).toEqual([[{ op: "update", id: "a", patch: { fill: "private", stroke: "private" } }]]);
   });
 
+  it("remembers a sticky's colour for the next new sticky, and not a rectangle's", () => {
+    localStorage.removeItem("canvas.stickyColour");
+    const { stage } = mount();
+    act(() => { stage.querySelector<HTMLButtonElement>('button[aria-label="Purple"]')?.click(); });
+    expect(localStorage.getItem("canvas.stickyColour")).toBeNull();
+    const notes = new Map<ShapeId, Shape>([["s" as ShapeId, rect({ kind: "sticky", fill: "progress", stroke: "none", x: 100, y: 200 })]]) as Doc;
+    const sticky = mount({ doc: notes, bounds: (id) => notes.get(id) as BoxShape | undefined, selection: ["s" as ShapeId] }).stage;
+    act(() => { sticky.querySelector<HTMLButtonElement>('button[aria-label="Purple"]')?.click(); });
+    expect(localStorage.getItem("canvas.stickyColour")).toBe("private");
+    localStorage.removeItem("canvas.stickyColour");
+  });
+
   it("is not shown when off (read-only, presenting, typing), with nothing selected, or for text alone", () => {
     expect(mount({ off: true }).stage.querySelector(".colour-bar")).toBeNull();
     expect(mount({ selection: [] }).stage.querySelector(".colour-bar")).toBeNull();
@@ -170,6 +185,40 @@ describe("the colour bar on its own", () => {
     expect(stage.querySelector(".colour-bar")).toBeNull();
     act(() => { window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1 })); });
     expect(stage.querySelector(".colour-bar")).not.toBeNull();
+  });
+
+  it("steps aside while Align, Distribute or Tidy glide the shapes, and comes back once they are there", () => {
+    vi.useFakeTimers();
+    try {
+      const { stage } = mount();
+      expect(stage.querySelector(".colour-bar")).not.toBeNull();
+      act(() => tellGlide(GLIDE_MS));
+      expect(stage.querySelector(".colour-bar"), "not waiting at the new place before the shapes get there").toBeNull();
+      act(() => { vi.advanceTimersByTime(GLIDE_MS - 1); });
+      expect(stage.querySelector(".colour-bar")).toBeNull();
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(stage.querySelector(".colour-bar")).not.toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("comes in afresh at a new selection's place instead of jumping there from the last one", () => {
+    const two = new Map<ShapeId, Shape>([["a" as ShapeId, rect({ x: 100, y: 200 })], ["b" as ShapeId, rect({ x: 400, y: 200 })]]) as Doc;
+    const props = (selection: ShapeId[]): ColourBarProps => ({ doc: two, bounds: (id) => two.get(id) as BoxShape | undefined, selection, vp: { x: 0, y: 0, zoom: 1 },
+      stageRef: { current: stage }, off: false, commit: () => true });
+    const stage = document.createElement("div");
+    stage.className = "stage";
+    el.append(stage);
+    act(() => { render(<ColourBar {...props(["a" as ShapeId])} />, stage); });
+    const first = stage.querySelector(".colour-bar");
+    // A recolour or a re-render keeps the same bar.
+    act(() => { render(<ColourBar {...props(["a" as ShapeId])} />, stage); });
+    expect(stage.querySelector(".colour-bar")).toBe(first);
+    // Duplicate hands over a new selection by keyboard: a new bar, so its fade-in plays where it now is.
+    act(() => { render(<ColourBar {...props(["b" as ShapeId])} />, stage); });
+    const second = stage.querySelector(".colour-bar");
+    expect(second).not.toBeNull();
+    expect(second).not.toBe(first);
+    expect(first?.isConnected).toBe(false);
   });
 });
 

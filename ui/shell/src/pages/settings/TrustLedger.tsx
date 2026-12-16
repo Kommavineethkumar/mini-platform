@@ -1000,7 +1000,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
         </div>
       )}
       <div class="tl-summary-row">
-        <div class="tl-summary muted" aria-hidden="true">{summaryText}</div>
+        {/* With the empty card below saying the same in its title, the line would say it twice: it stays in the page, out of sight. */}
+        <div class="tl-summary muted" aria-hidden="true" hidden={!listLoading && shown.length === 0 && !failed && view === "yes" && !query && source === "all"}>{summaryText}</div>
         <div class="tl-summary-said sr-only" aria-live="polite" aria-atomic="true">{heard}</div>
         <div class="tl-elsewhere-said sr-only" aria-live="polite" aria-atomic="true">{emptyHeard}</div>
         {searching && manyInDetails && <Button size="sm" class="tl-open-details" onClick={openDetailOnly}>{DETAILS_OPEN_BUTTON}</Button>}

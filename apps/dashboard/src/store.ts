@@ -37,6 +37,8 @@ export class Store {
   /** Last thing announced to screen readers (moves, resizes, adds). */
   readonly announce = signal("");
   readonly toastText = signal<string | undefined>(undefined);
+  /** The toast's mark: a check for something done, a warning for something that failed or was refused. */
+  readonly toastIcon = signal<"check" | "warn" | "info">("check");
   /** The layout from before the last preset, while its toast still offers Undo. */
   readonly presetUndo = signal<Doc | undefined>(undefined);
   /** The instance whose keyboard focus must survive a re-render. */
@@ -148,7 +150,7 @@ export class Store {
     const epoch = ++this.epoch;
     const workspace = this.workspace();
     if (workspace !== this.loadedWorkspace && this.pending.has(this.loadedWorkspace)) {
-      this.say("Your previous dashboard has unsaved changes. Return to that workspace to retry saving them.");
+      this.say("Your previous dashboard has unsaved changes. Return to that workspace to retry saving them.", "info");
     }
     this.loadedWorkspace = workspace;
     this.confirming.value = null;
@@ -312,7 +314,7 @@ export class Store {
       // ponytail: legacy arrays stay intact because old writers lack compare-and-swap.
       if (added.length) this.say(added.length === 1 ? `Added “${added[0]}” to your Dashboard` : `Added ${added.length} tiles to your Dashboard`);
       return added.length ? doc : null;
-    } catch (e) { this.say(`Couldn't process dashboard inbox: ${asDashError(e).message}`); return null; }
+    } catch (e) { this.say(`Couldn't process dashboard inbox: ${asDashError(e).message}`, "warn"); return null; }
     finally { this.pulling.delete(epoch); }
   }
 
@@ -336,7 +338,7 @@ export class Store {
       try {
         await this.kv.set(DOC_KEY, doc, workspace);
         if (this.pending.get(workspace) === doc) this.pending.delete(workspace);
-      } catch (e) { this.say(`Couldn't save your dashboard: ${asDashError(e).message}`); }
+      } catch (e) { this.say(`Couldn't save your dashboard: ${asDashError(e).message}`, "warn"); }
     });
     return this.saving;
   }
@@ -344,14 +346,14 @@ export class Store {
   // ---------------------------------------------------------------- edits
   private edit(fn: (d: Doc) => Doc): void {
     const d = this.doc.value; if (!d) return;
-    if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here."); return; }
+    if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here.", "info"); return; }
     const next = fn(d);
     if (next === d) return;
     this.doc.value = next;
     this.sync();
     this.saveSoon();
   }
-  say(text: string): void { this.presetUndo.value = undefined; this.toastText.value = text; this.announce.value = text; }
+  say(text: string, icon: "check" | "warn" | "info" = "check"): void { this.presetUndo.value = undefined; this.toastIcon.value = icon; this.toastText.value = text; this.announce.value = text; }
 
   add(inst: Omit<Instance, "id">, custom?: CustomWidget): string {
     const id = uid();
@@ -384,15 +386,15 @@ export class Store {
   place(o: { app: string; widget: string; size: Size; cell?: { col: number; row: number }; cols?: Cols; style?: unknown; input?: Record<string, unknown> }): { ok: true; id: string; index: number } | { ok: false; reason: string } {
     const d = this.doc.value;
     if (!d) return { ok: false, reason: "Your dashboard is still loading." };
-    if (this.fixed.value) { const reason = "Your organization sets this dashboard, so it can't be changed here."; this.say(reason); return { ok: false, reason }; }
+    if (this.fixed.value) { const reason = "Your organization sets this dashboard, so it can't be changed here."; this.say(reason, "warn"); return { ok: false, reason }; }
     const decl = this.decls.value.find((w) => w.appId === o.app && w.id === o.widget);
     const lib = decl ? undefined : this.library.value.find((w) => w.appId === o.app && w.id === o.widget);
-    if (!decl) { const reason = lib ? `Install ${lib.appName} first to use ${lib.title}.` : "That widget is not available any more."; this.say(reason); return { ok: false, reason }; }
-    if (decl.placements && !decl.placements.includes("dashboard")) { const reason = `${decl.title} is not available on the Dashboard.`; this.say(reason); return { ok: false, reason }; }
-    if (d.items.length >= MAX_ITEMS) { const reason = `Your dashboard holds at most ${MAX_ITEMS} widgets.`; this.say(reason); return { ok: false, reason }; }
+    if (!decl) { const reason = lib ? `Install ${lib.appName} first to use ${lib.title}.` : "That widget is not available any more."; this.say(reason, "warn"); return { ok: false, reason }; }
+    if (decl.placements && !decl.placements.includes("dashboard")) { const reason = `${decl.title} is not available on the Dashboard.`; this.say(reason, "warn"); return { ok: false, reason }; }
+    if (d.items.length >= MAX_ITEMS) { const reason = `Your dashboard holds at most ${MAX_ITEMS} widgets.`; this.say(reason, "warn"); return { ok: false, reason }; }
     const size = decl.sizes.includes(o.size) ? o.size : decl.sizes.includes(decl.defaultSize) ? decl.defaultSize : decl.sizes[0] ?? "m";
     const r = placeFromCatalog(d, { ...o, size });
-    if (!r.placed) { const reason = r.reason === "full" ? `Your dashboard holds at most ${MAX_ITEMS} widgets.` : "That widget can't be added."; this.say(reason); return { ok: false, reason }; }
+    if (!r.placed) { const reason = r.reason === "full" ? `Your dashboard holds at most ${MAX_ITEMS} widgets.` : "That widget can't be added."; this.say(reason, "warn"); return { ok: false, reason }; }
     this.focusId = r.id;
     this.doc.value = r.doc; this.sync(); this.saveSoon();
     this.say(`${decl.title} added to your dashboard, position ${r.index + 1} of ${r.doc.items.length}.`);
@@ -405,8 +407,8 @@ export class Store {
   toShell: ((msg: { target: "sidebar" | "gallery"; app: string; widget: string; size: Size }) => void) | null = null;
   /** Add an app's widget to Mini's sidebar (through the shell, which keeps the sidebar list and its six-widget limit). */
   addToSidebar(decl: WidgetDecl, size: Size): boolean {
-    if (!decl.placements?.includes("sidebar")) { this.say(`${decl.title} is not available in the sidebar.`); return false; }
-    if (!this.toShell) { this.say("Open the Dashboard in Mini to add widgets to the sidebar."); return false; }
+    if (!decl.placements?.includes("sidebar")) { this.say(`${decl.title} is not available in the sidebar.`, "warn"); return false; }
+    if (!this.toShell) { this.say("Open the Dashboard in Mini to add widgets to the sidebar.", "info"); return false; }
     this.toShell({ target: "sidebar", app: decl.appId, widget: decl.id, size: size === "s" ? "s" : "m" });
     this.say(`Asked Mini to add ${decl.title} to the sidebar.`);
     return true;
@@ -417,7 +419,7 @@ export class Store {
   applyPreset(id: PresetId): void {
     const preset = presetOf(id);
     if (!preset || !this.doc.value) return;
-    if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here."); return; }
+    if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here.", "info"); return; }
     const before = structuredClone(this.doc.value);
     if (id === "default") { this.resetToDefault(); this.say("Switched to the Default layout."); }
     else {
@@ -437,11 +439,11 @@ export class Store {
   /** Add the Today briefing and the Bot fleet to this dashboard, keeping everything already on it. */
   addCommandCenter(): void {
     const d = this.doc.value; if (!d) return;
-    if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here."); return; }
+    if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here.", "info"); return; }
     const r = addCommandCenter(d, this.decls.value);
     if (r.doc !== d) this.edit(() => r.doc);
     const absent = r.missing.length ? ` ${r.missing.join(", ")} was left out: Agent is not installed.` : "";
-    this.say(r.added.length ? `Added ${r.added.join(" and ")}.${absent}` : `Today${r.missing.length ? "" : " and Bot fleet"} ${r.missing.length ? "is" : "are"} already on your dashboard.${absent}`);
+    this.say(r.added.length ? `Added ${r.added.join(" and ")}.${absent}` : `Today${r.missing.length ? "" : " and Bot fleet"} ${r.missing.length ? "is" : "are"} already on your dashboard.${absent}`, r.added.length ? "check" : "info");
   }
   resetToDefault(): void {
     if (this.fixed.value) return;
@@ -452,7 +454,7 @@ export class Store {
       const before = this.doc.value;
       if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
       this.saving = this.saving.then(async () => {
-        if (this.workspace() !== workspace) { this.say("Return to the previous workspace to reset its dashboard."); return; }
+        if (this.workspace() !== workspace) { this.say("Return to the previous workspace to reset its dashboard.", "info"); return; }
         // A newer edit supersedes this reset; never delete it.
         if (this.doc.value !== before) return;
         try {
@@ -460,7 +462,7 @@ export class Store {
           if (this.workspace() !== workspace || this.doc.value !== before) return;
           this.pending.delete(workspace);
           this.doc.value = t.doc; this.fromTeam = true; this.stored = null; this.sync();
-        } catch (e) { this.say(`Couldn't reset your dashboard: ${asDashError(e).message}`); }
+        } catch (e) { this.say(`Couldn't reset your dashboard: ${asDashError(e).message}`, "warn"); }
       });
       return;
     }
@@ -670,12 +672,12 @@ export class Store {
   orgWorkspace(): boolean { return this.inOrg(); }
 
   open(t: OpenTarget): void {
-    try { this.host.openView({ app: t.app, view: t.view ?? "main", params: t.params }); } catch (e) { this.say(asDashError(e).message); }
+    try { this.host.openView({ app: t.app, view: t.view ?? "main", params: t.params }); } catch (e) { this.say(asDashError(e).message, "warn"); }
   }
 
   /** "Install and add" on a widget whose app is not installed: Mini installs the app from its Library, then places the widget. */
   installAndAdd(e: { appId: string; appName: string; widget: string; title: string }, size: Size): boolean {
-    if (!this.toShell) { this.say(`Install ${e.appName} from Mini's Library first.`); return false; }
+    if (!this.toShell) { this.say(`Install ${e.appName} from Mini's Library first.`, "info"); return false; }
     this.toShell({ target: "gallery", app: e.appId, widget: e.widget, size });
     this.say(`Installing ${e.appName}. "${e.title}" goes on your Dashboard when it is ready.`);
     return true;
@@ -686,12 +688,12 @@ export class Store {
 
   /** An item's button: the person pressed it, so approvals are waited for and the widget refreshes after. */
   async runAction(instId: string, a: ActionRef): Promise<boolean> {
-    if (this.stopped(INVOKE_CAP)) { this.say(pressRefused()); return false; }
+    if (this.stopped(INVOKE_CAP)) { this.say(pressRefused(), "warn"); return false; }
     try {
       await this.host.invokePerson(a.id, a.input ?? {});
       this.refresh(instId);
       return true;
-    } catch (e) { this.say(asDashError(e).message); return false; }
+    } catch (e) { this.say(asDashError(e).message, "warn"); return false; }
   }
 
   /** A pinned action is waiting for the person to confirm it (destructive actions ask every time). */
@@ -706,7 +708,7 @@ export class Store {
     const r = this.doc.value?.items.find(i => i.id === instId)?.ref;
     if (workspace !== this.loadedWorkspace || r?.t !== "action") return;
     if (this.stopped(INVOKE_CAP)) { this.setRan(instId, false, pressRefused()); return; }
-    try { this.actionDefs ??= await this.host.actions(); } catch (e) { this.say(asDashError(e).message); return; }
+    try { this.actionDefs ??= await this.host.actions(); } catch (e) { this.say(asDashError(e).message, "warn"); return; }
     if (!this.exactTile(instId, r, workspace, epoch)) return;
     const def = this.actionDefs.find((a) => a.id === r.action && (!a.appId || a.appId === r.app));
     if (!def) { this.setRan(instId, false, "That action is not available. Its app may be off or removed."); return; }
@@ -735,7 +737,7 @@ export class Store {
       this.setRan(instId, true, "Done");
     } catch (e) { this.setRan(instId, false, asDashError(e).message); }
   }
-  private setRan(id: string, ok: boolean, text: string): void { this.ran.value = { ...this.ran.value, [id]: { ok, text } }; if (!ok) this.say(text); }
+  private setRan(id: string, ok: boolean, text: string): void { this.ran.value = { ...this.ran.value, [id]: { ok, text } }; if (!ok) this.say(text, "warn"); }
 
   empty(text: string): WidgetData { return emptyData(text); }
 

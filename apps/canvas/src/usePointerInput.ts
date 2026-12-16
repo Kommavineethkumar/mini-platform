@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { liveOf, type CanvasRoom, type LiveDrag } from "./collab";
 import { isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type BoxKind, type End, type ParentId, type Rect, type ShapeId } from "./model";
-import { setHover } from "./handleHover";
+import { setFinger, setHover } from "./handleHover";
 import type { useMindMap } from "./mindmap";
 import { TEXT_SIZE } from "./render";
 import type { PresentState } from "./slides";
@@ -12,6 +12,7 @@ import { boxAtPoint, endAt, handleAt, hitTest, ownBox, within, type Layout } fro
 import type { SnapKeys } from "./Tidy";
 import { handleCursor, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
 import { turnOf } from "./transform";
+import { aimCaret, fontOf, grownFor, heightFor, measureFor } from "./textFit";
 import type { EditHistoryApi } from "./useEditHistory";
 import { ZOOM_MAX, ZOOM_MIN, type ViewportApi } from "./useViewport";
 
@@ -39,6 +40,33 @@ function dragFrames(layout: Layout, ids: ShapeId[]): string {
     }
     return [id, layout.doc.get(id)?.parent.id, chain];
   }));
+}
+
+type Box = { left: number; top: number; right: number; bottom: number };
+/** Space kept between the text box and the edge of what shows, when the board moves it into sight. */
+export const EDITOR_MARGIN = 8;
+
+/** The part of the board that shows: the board on screen, cut to the visible part of the page (smaller while a keyboard is up). */
+export function editorRoom(stage: Box, visible: { left: number; top: number; width: number; height: number }): Box {
+  return {
+    left: Math.max(stage.left, visible.left), top: Math.max(stage.top, visible.top),
+    right: Math.min(stage.right, visible.left + visible.width), bottom: Math.min(stage.bottom, visible.top + visible.height),
+  };
+}
+
+/**
+ * How far (in screen pixels) the board's view moves so that `field` is inside `room`, or null when it already is (or no
+ * room is left). A box taller or wider than the room shows its top or its start, where the caret usually is.
+ */
+export function intoView(field: Box, room: Box): { dx: number; dy: number } | null {
+  if (room.right - room.left <= 0 || room.bottom - room.top <= 0) return null;
+  const along = (lo: number, hi: number, min: number, max: number) => {
+    if (lo >= min && hi <= max) return 0;
+    if (hi - lo + 2 * EDITOR_MARGIN > max - min || lo < min) return lo - min - EDITOR_MARGIN;
+    return hi - max + EDITOR_MARGIN;
+  };
+  const dx = along(field.left, field.right, room.left, room.right), dy = along(field.top, field.bottom, room.top, room.bottom);
+  return dx || dy ? { dx, dy } : null;
 }
 
 export interface PointerHost {
@@ -169,6 +197,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const touches = useRef(new Map<number, Pt>());
   /** A pinch in progress: its two fingers, the point between them and how far apart they were, and the view then. */
   const pinch = useRef<{ ids: [number, number]; mid: Pt; dist: number; start: Viewport } | null>(null);
+  const touchSelection = useRef<readonly ShapeId[] | null>(null);
   const connectorStart = useRef<{ room: CanvasRoom | null; id: ShapeId; end: "from" | "to"; parent: ParentId; value: End } | null>(null);
   const dragStart = useRef<{ room: CanvasRoom | null; frames: string; doc: Layout["doc"] } | null>(null);
   const resizeStart = useRef<{ room: CanvasRoom | null; geometry: string | undefined } | null>(null);
@@ -277,17 +306,19 @@ export function usePointerInput(host: PointerHost): PointerApi {
       const mindOps = s && mind.text(id, text);
       if (mindOps) { if (mindOps.length) commit(mindOps, fresh.current === id); }
       else if (isKnown(s)) {
-        const lines = text.split("\n").length;
+        // A sticky or text box keeps the height it grew to while typed into (textFit.ts), and never gets shorter.
+        const tall = () => isBox(s) ? grownFor(id, text) ?? heightFor(s.kind, text, s.w, s.h, measureFor(fontOf(hostRef.current.canvasRef.current))) : 0;
         // Only a text shape is its text: emptied it goes, and it grows to hold what was typed. Elsewhere text is a label.
         const saveText = (patch: { text: string; h?: number }, extend = false) => {
           if (commitText) commitText(id, patch, extend);
           else commit([{ op: "update", id, patch }], extend);
         };
         if (s.kind !== "text") {
-          if (text !== (s.text ?? "")) saveText({ text });
+          const h = s.kind === "sticky" ? tall() : 0;
+          if (text !== (s.text ?? "")) saveText(isBox(s) && h > s.h ? { text, h } : { text });
         }
         else if (!text.trim()) commit(removeOps(store.current.doc, store.current.tree, [id]), fresh.current === id);
-        else if (text !== s.text) saveText({ text, h: Math.max(s.h, Math.ceil(lines * TEXT_SIZE * 1.3) + 8) }, fresh.current === id);
+        else if (text !== s.text) saveText({ text, h: Math.max(s.h, Math.ceil(text.split("\n").length * TEXT_SIZE * 1.3) + 8, tall()) }, fresh.current === id);
       }
     }
     fresh.current = null;
@@ -381,7 +412,11 @@ export function usePointerInput(host: PointerHost): PointerApi {
       activePointer.current = null;
       const m = mode.current;
       if (m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "cancel" });
+      // The first finger meant the pinch, not to pick the shape it landed on.
+      const before = touchSelection.current, now = hostRef.current.selRef.current;
+      if (before && (before.length !== now.length || before.some((id, i) => id !== now[i]))) hostRef.current.setSelection([...before]);
     }
+    touchSelection.current = null;
     canvasEl.setPointerCapture?.(e.pointerId);
     const { mid, dist } = between(a, b);
     pinch.current = { ids: [ia, ib], mid, dist: Math.max(1, dist), start: vpRef.current };
@@ -425,12 +460,39 @@ export function usePointerInput(host: PointerHost): PointerApi {
     window.addEventListener("keyup", onShift);
     return () => { window.removeEventListener("keydown", onShift); window.removeEventListener("keyup", onShift); };
   }, []);
+  // The on-screen keyboard: when it opens over the text being typed (the visible part of the page gets shorter), the board
+  // moves just enough to keep the text box in sight, as a phone does for any other field.
+  useEffect(() => {
+    const vv = typeof window.visualViewport === "object" ? window.visualViewport : null;
+    const keep = () => {
+      const { mode, canvasRef, vpRef, setViewport } = hostRef.current;
+      const canvas = canvasRef.current;
+      if (mode.current.kind !== "editingText" || !canvas) return;
+      const field = canvas.parentElement?.querySelector<HTMLElement>("textarea.text-edit");
+      if (!field) return;
+      const r = field.getBoundingClientRect(), stage = canvas.getBoundingClientRect();
+      const shown = editorRoom(stage, vv ? { left: vv.offsetLeft, top: vv.offsetTop, width: vv.width, height: vv.height } : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });
+      const by = intoView(r, shown);
+      if (!by) return;
+      const v = vpRef.current;
+      setViewport({ ...v, x: v.x + by.dx / v.zoom, y: v.y + by.dy / v.zoom });
+    };
+    // The page and the visible part of it both say they changed: look once, at the next frame, when the board has drawn the box where it now is.
+    let frame = 0;
+    const soon = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; keep(); }); };
+    vv?.addEventListener("resize", soon);
+    window.addEventListener("resize", soon);
+    return () => { vv?.removeEventListener("resize", soon); window.removeEventListener("resize", soon); if (frame) cancelAnimationFrame(frame); };
+  }, []);
   const onPointerDown = (e: PointerEvent) => {
     if (e.pointerType === "touch" && touchDown(e)) return;
     const { canvasRef, canvasRect, vpRef, store, mode, selRef, annotating, spaceDown, toolRef, readOnly, setComposeFor } = hostRef.current;
     if (e.button === 2 || (activePointer.current !== null && mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return;
     canvasRef.current?.setPointerCapture?.(e.pointerId);
-    canvasRef.current?.focus();
+    // A press takes the keyboard to the board without the focus ring: the ring is for arriving by keyboard, and a ring
+    // round the whole board after every click reads as an error. Tab still shows it.
+    // `focusVisible` is newer than this TypeScript's DOM types; a browser without it ignores the option.
+    canvasRef.current?.focus({ focusVisible: false } as FocusOptions);
     const canvasEl = canvasRef.current;
     if (!canvasEl) return;
     canvasRect.current = canvasEl.getBoundingClientRect();
@@ -449,7 +511,11 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const over = toolRef.current === "connector" ? boxAtPoint(layout, at.x, at.y) : null;
     activePointer.current = e.pointerId;
     lastPoint.current = { at, screen };
-    dispatch({ type: "down", at, screen, hit, handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, end });
+    const finger = e.pointerType === "touch";
+    setFinger(hostRef.current.mode, finger);
+    // What was selected before a finger's press: a second finger turns the press into a pinch and puts it back.
+    touchSelection.current = finger ? selRef.current : null;
+    dispatch({ type: "down", at, screen, hit, handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, end, ...(finger ? { finger } : {}) });
   };
   const onPointerMove = (e: PointerEvent) => {
     if (e.pointerType === "touch" && touchMove(e)) return;
@@ -502,7 +568,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     // Text is typed into anything but a frame: a text shape's words, a shape's or a connector's label. A kind this
     // build does not know has no text it can vouch for, so nothing opens on it.
     const s = hit ? layout.doc.get(hit) : undefined;
-    if (hit && isKnown(s) && s.kind !== "frame") dispatch({ type: "edit", id: hit });
+    if (hit && isKnown(s) && s.kind !== "frame") { aimCaret(hit, at); dispatch({ type: "edit", id: hit }); }
   };
 
   return { dispatch, finishText, keepRemovedText, local, sendCursor, present, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };

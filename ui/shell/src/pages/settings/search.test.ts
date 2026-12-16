@@ -41,6 +41,8 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "dark mode")[0]).toMatchObject({ value: "appearance", row: "theme" });
     expect(searchSettings(SECTIONS, "accent color")[0]).toMatchObject({ value: "appearance", row: "accent" });
     expect(searchSettings(SECTIONS, "theme pack")[0]).toMatchObject({ value: "appearance", row: "theme-pack" });
+    expect(searchSettings(SECTIONS, "icon pack")[0]).toMatchObject({ value: "appearance", row: "icon-pack" });
+    expect(searchSettings(SECTIONS, "app icons")[0]).toMatchObject({ value: "appearance", row: "icon-pack" });
     expect(searchSettings(SECTIONS, "colour theme")[0]).toMatchObject({ value: "appearance", row: "theme-pack" });
     expect(searchSettings(SECTIONS, "density")[0]).toMatchObject({ value: "appearance", row: "density" });
     expect(searchSettings(SECTIONS, "reduce transparency")[0]).toMatchObject({ value: "appearance", row: "transparency" });
@@ -109,7 +111,7 @@ const BUILT: Record<string, string[]> = {
   agent: ["trust"], // Only the global TrustLedger sets this id; trustLedgerForApp.ui.test.ts checks both variants.
   models: ["routing-chat", "routing-agent", "routing-code", "routing-private"],
   privacy: ["release-cli", "release-mcp", "release-integration", "retention-transcripts", "retention-audit", "retention-history"],
-  accounts: ["account", "account-status", "org-rules", "org-apps", "org-activity", "account-password", "account-sessions"],
+  accounts: ["account", "account-status", "account-password", "account-sessions", "org-rules", "org-apps", "org-activity"],
 };
 describe("the row index matches the section files", () => {
   const read = (names: string[]) => names.map((n) => readFileSync(join(import.meta.dirname, `${n}.tsx`), "utf8")).join("\n");

@@ -9,7 +9,7 @@
     "lint/a11y/noNoninteractiveTabindex": 35,
     "lint/a11y/noRedundantRoles": 19,
     "lint/a11y/noStaticElementInteractions": 46,
-    "lint/a11y/noSvgWithoutTitle": 34,
+    "lint/a11y/noSvgWithoutTitle": 33,
     "lint/a11y/useAnchorContent": 1,
     "lint/a11y/useAriaActivedescendantWithTabindex": 2,
     "lint/a11y/useAriaPropsSupportedByRole": 90,

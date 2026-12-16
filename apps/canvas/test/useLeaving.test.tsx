@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { leavingProps, useLeaving, type Leaving } from "../src/useLeaving";
+import { leavingProps, useLeaving, useLeavingValue, type Leaving } from "../src/useLeaving";
 
 let el: HTMLElement;
 const seen: Leaving[] = [];
@@ -67,5 +67,39 @@ describe("useLeaving", () => {
     expect(pane()).toBeNull();
     act(() => { vi.advanceTimersByTime(500); });
     expect(seen.every((l) => !l.mounted)).toBe(true);
+  });
+});
+
+describe("useLeavingValue", () => {
+  function Notice({ text, ms = 140 }: { text: string | null; ms?: number }) {
+    const n = useLeavingValue(text, ms);
+    return n.value === null ? null : <p class="notice" {...leavingProps(n.leaving)}>{n.value}</p>;
+  }
+  const say = (text: string | null, ms?: number) => act(() => { render(<Notice text={text} ms={ms} />, el); });
+  const notices = () => [...el.querySelectorAll(".notice")];
+
+  it("keeps the last words while it leaves, then goes", () => {
+    say("Deleted 1 shape");
+    say(null);
+    expect(notices().map((n) => [n.textContent, n.hasAttribute("data-leaving")])).toEqual([["Deleted 1 shape", true]]);
+    act(() => { vi.advanceTimersByTime(140); });
+    expect(notices()).toHaveLength(0);
+  });
+
+  it("lets a new value take the place of a leaving one at once, never two, and keeps it", () => {
+    say("Deleted 1 shape");
+    say(null);
+    say("Deleted 2 shapes");
+    expect(notices().map((n) => [n.textContent, n.hasAttribute("data-leaving")])).toEqual([["Deleted 2 shapes", false]]);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(notices().map((n) => n.textContent)).toEqual(["Deleted 2 shapes"]);
+  });
+
+  it("goes at once with no exit time, and an old value never comes back", () => {
+    say("Saved as board.png", 0);
+    say(null, 0);
+    expect(notices()).toHaveLength(0);
+    say(null);
+    expect(notices()).toHaveLength(0);
   });
 });

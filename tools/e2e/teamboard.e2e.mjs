@@ -16,16 +16,16 @@ try {
 
   await check("a local workspace opens the personal board with its starter tasks in columns", async () => {
     await frame.getByText("Personal board").waitFor({ timeout: 20000 });
-    for (const c of ["To Do", "Doing", "Done"]) await frame.getByText(c, { exact: true }).first().waitFor();
+    for (const c of ["To do", "Doing", "Done"]) await frame.getByText(c, { exact: true }).first().waitFor();
     await frame.getByText("Explore the files in this workspace").waitFor();
     await snap(page, "teamboard-board");
   });
 
   await check("adding a task from a column puts it in that column; an empty title adds nothing", async () => {
-    await frame.getByRole("button", { name: "Add a task to To Do" }).click();
-    await frame.getByLabel("New task in To Do").waitFor();
+    await frame.getByRole("button", { name: "Add a task to To do" }).click();
+    await frame.getByLabel("New task in To do").waitFor();
     assert.equal(await frame.getByRole("button", { name: "Add task" }).isDisabled(), true, "an empty title cannot be added");
-    await frame.getByLabel("New task in To Do").fill("Buy milk");
+    await frame.getByLabel("New task in To do").fill("Buy milk");
     await frame.getByRole("button", { name: "Add task" }).click();
     await frame.getByText("Buy milk").first().waitFor({ timeout: 10000 });
   });

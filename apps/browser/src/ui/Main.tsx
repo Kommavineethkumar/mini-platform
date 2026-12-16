@@ -40,6 +40,7 @@ import { canPlace, type Owners } from "../core/ownership";
 import { IdentityChip } from "./IdentityChip";
 import { XraySection } from "./XraySection";
 import { AgentStorageSection } from "./AgentStorageSection";
+import { ForgetSite } from "./ClearData";
 import { AgentStorageView } from "./AgentStorageView";
 import { CutQuick } from "./CutQuick";
 import { historyFor, identityOf, labelOf, linkOfIntent, sameIdentity, type LinkPlan } from "../core/identity";
@@ -93,7 +94,7 @@ import { VAULT_LOOKING, VAULT_WAITING, vaultGlance, vaultRefusal } from "../core
 import { loginOffer } from "../loginOffer";
 import { LoginSaveChip, LoginSaveNeverRow, LoginSavePanel } from "./LoginSave";
 import { saveOffer } from "../loginSave";
-import { PRINT_LABEL, canSavePdf, savePageAsPdf } from "../printPage";
+import { canSavePdf, printLabel, savePageAsPdf } from "../printPage";
 import { RegionLasso } from "./RegionLasso";
 import { startRegionLasso } from "../regionLasso";
 import { canLassoRegion } from "../core/regionLasso";
@@ -820,7 +821,7 @@ export function Main() {
     // Mod+Alt+P: the profile panel (Option changes `key` on a Mac, so the physical key counts too). With the bar in the shell's band there is no chip here.
     if ((k === "p" || e.code === "KeyP") && e.altKey && !e.shiftKey) { e.preventDefault(); openAtBar("identity", ".br-bar .id-chip", 300); }
     else if ((k === "p" || e.code === "KeyP") && e.shiftKey && !e.altKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.pinTab"); }
-    // Save page as PDF: taken only where the page's engine can, so the key is left alone everywhere else.
+    // Print or Save page as PDF (one command): taken only where the page's engine can, so the key is left alone everywhere else.
     else if ((k === "p" || e.code === "KeyP") && !e.shiftKey && !e.altKey) { const t = activeTab.peek(); if (t && canSavePdf(activeEngine.peek(), t, pages.peek()[t.id])) { e.preventDefault(); if (!e.repeat) runCommand("browser.savePdf"); } }
     else if (k === "t" && e.shiftKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.reopenClosedTab"); }
     else if (k === "t") { e.preventDefault(); runCommand("browser.newTab"); }
@@ -1633,8 +1634,8 @@ export function Main() {
             <MenuItem icon="x" shortcut={isApplePlatform() ? "⌘W" : "Ctrl+W"} disabled={!tab} onClick={() => { setMenu(null); runCommand("browser.closeTab"); }}>Close tab</MenuItem>
             <MenuItem icon="history" shortcut={formatShortcut("Mod+Shift+T")} disabled={closedCount.value === 0} onClick={() => { setMenu(null); runCommand("browser.reopenClosedTab"); }}>Reopen closed tab</MenuItem>
             <MenuItem icon="reader" shortcut={formatShortcut("Mod+Shift+R")} disabled={!web} onClick={() => { setMenu(null); void toggleReader(); }}>{rd ? "Leave reader mode" : "Reader mode"}</MenuItem>
-            {/* Shown only where the page's engine says it can save a PDF (printPage.ts); hidden, not greyed, everywhere else. */}
-            {canSavePdf(engInfo, tab, info) && <MenuItem icon="download" shortcut={formatShortcut("Mod+P")} onClick={() => { setMenu(null); runCommand("browser.savePdf"); }}>{PRINT_LABEL}</MenuItem>}
+            {/* One print entry, shown only where the page's engine says it can (printPage.ts): the built-in engine opens the print dialog, an engine pack saves a PDF. Hidden, not greyed, everywhere else. */}
+            {canSavePdf(engInfo, tab, info) && <MenuItem icon="download" shortcut={formatShortcut("Mod+P")} onClick={() => { setMenu(null); runCommand("browser.savePdf"); }}>{printLabel(engInfo)}</MenuItem>}
             <MenuItem icon="user" shortcut={formatShortcut("Mod+Alt+P")} onClick={() => openAtBar("identity", ".br-bar .id-chip", 300)}>Profile…</MenuItem>
             {engineRowInMore && <MenuItem icon="cpu" onClick={() => openAtBar("engine", ".br-bar .eng-chip", 280)}>How Mini browses…</MenuItem>}
             {!standalone && <>
@@ -1892,10 +1893,12 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
           ))}
           <div class="muted" style={{ fontSize: textPx(11.5), paddingTop: "var(--sp-1)" }}>Mini asks again the next time this site wants it.</div>
           {/* Labs, Ask from where it asked: take back every answer for this site at once (browse.html#ask-where). */}
-          {askWhereOn.value && remembered.length > 1 && <Button size="sm" kind="ghost" label={`Forget every answer for ${host}`} onClick={() => forgetSiteAnswers(origin, tab.profile)}>Forget this site</Button>}
+          {askWhereOn.value && remembered.length > 1 && <Button size="sm" kind="ghost" label={`Forget every answer for ${host}`} onClick={() => forgetSiteAnswers(origin, tab.profile)}>Forget every answer</Button>}
         </div>
       )}
       {!tab.private && !tab.agent && <LoginSaveNeverRow host={host} />}
+      {/* PAR10: this site's cookies and site data in this tab's profile and engine, and its permission answers, after a confirm. */}
+      <ForgetSite tab={tab} engine={pages.value[tab.id]?.engine} />
       {/* Saved logins show only while Vault waits for the person's approval, when there is one to fill, or a problem to say; an
           empty list adds nothing. */}
       {native && ((listingLogins && !read) || !!logins?.length || (!!read && "problem" in read) || !!msg) && (

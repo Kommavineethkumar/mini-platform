@@ -127,7 +127,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         </div>
         </div>
         <div class="sr" aria-live="polite" role="status">{store.announce.value}</div>
-        {store.toastText.value && <div class="toast-pos"><Toast text={store.toastText.value} {...(store.presetUndo.value ? { action: "Undo", onAction: () => store.undoPreset() } : {})} /></div>}
+        {store.toastText.value && <div class="toast-pos"><Toast text={store.toastText.value} icon={store.toastIcon.value} {...(store.presetUndo.value ? { action: "Undo", onAction: () => store.undoPreset() } : {})} /></div>}
         <ConfirmTile />
         {m?.t === "gallery" && galleryMod && <galleryMod.Gallery />}
         {m?.t === "builder" && builderMod && <builderMod.Builder edit={m.edit} seedAction={m.seed?.decl?.action} />}

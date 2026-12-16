@@ -1,4 +1,4 @@
-// One project in a sheet: overview (progress, open tasks, members), check-ins and milestones, plus the header editor
+// One project in a sheet: overview (progress, open tasks, members), check-ins, milestones and linked external reviews, plus the header editor
 // for project managers, workspace admins and org admins (PORTAL_API § Project management, migration 9).
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -15,13 +15,14 @@ import { fmtDate, fmtTime, plural } from "../util";
 import { ProjectAccess } from "./ProjectAccess";
 import { MembershipEditor } from "./Memberships";
 import { ExportProjectDialog } from "./ProjectMove";
+import { ExternalReviews } from "./ExternalReviews";
 import { ProjectHome } from "./ProjectHome";
 import { ProjectSearch } from "./ProjectSearch";
 import { Progress, openBoard } from "./Projects";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
 
-type Tab = "home" | "overview" | "updates" | "milestones" | "search" | "access";
-const TABS: readonly Tab[] = ["home", "overview", "updates", "milestones", "search"];
+type Tab = "home" | "overview" | "updates" | "milestones" | "search" | "reviews" | "access";
+const TABS: readonly Tab[] = ["home", "overview", "updates", "milestones", "search", "reviews"];
 /** A project opens on its shared home (Prompt 21) unless a link asks for another tab. */
 const tabFrom = (t: string | undefined): Tab | null => (TABS as readonly string[]).includes(t ?? "") ? t as Tab : null;
 const day = (d: string) => fmtDate(Date.parse(`${d}T00:00:00`));
@@ -66,10 +67,11 @@ function ProjectView({ row, tasks, today, initialTab, onClose, onChanged }: Proj
         </>}
         {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
       </div>
-      {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, ...(visibleTab === "access" ? [{ value: "access" as const, label: "Access" }] : [])]} />}
+      {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, { value: "reviews", label: "Reviews" }, ...(visibleTab === "access" ? [{ value: "access" as const, label: "Access" }] : [])]} />}
       {!isProject || visibleTab === "overview" ? <Overview row={row} tasks={tasks} today={today} />
         : visibleTab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} />
         : visibleTab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />
+        : visibleTab === "reviews" && row.projectId ? <ExternalReviews projectId={row.projectId} projectName={row.name} manages={row.manages} />
         : visibleTab === "updates" ? <CheckIns row={row} onChanged={onChanged} />
         : visibleTab === "access" && row.projectId ? <ProjectAccess projectId={row.projectId} onChanged={onChanged} />
         : <Milestones row={row} today={today} onChanged={onChanged} />}

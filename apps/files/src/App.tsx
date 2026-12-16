@@ -1574,7 +1574,10 @@ export function App() {
     return nums.join("\n");
   }, [preview?.kind, preview?.content, edit]);
   const renderPreview = () => {
-    if (!selection) return <EmptyPanel fill icon="reader" title="Choose a file to preview" body="Select any file from the workspace list." />;
+    // In an empty folder there is nothing to select, so the preview does not ask for it.
+    if (!selection) return !searching && folderConfirmed && entries.length === 0
+      ? <EmptyPanel fill icon="reader" title="Nothing to preview yet" body="Add a file to this folder, then pick it to see it here." />
+      : <EmptyPanel fill icon="reader" title="Choose a file to preview" body="Select any file from the workspace list." />;
     if (previewError?.file === selection && previewError.request === previewRequest.current && previewError.workspace === mini.context?.workspace) {
       const { file, workspace, request, message } = previewError;
       return <EmptyPanel fill kind="error" class="error-note" title={`Could not read ${basename(file)}`} body={message}

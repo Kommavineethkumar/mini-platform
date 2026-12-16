@@ -326,7 +326,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     const text = raw?.trim();
     if (!raw || !text || composeFor === null || appendFlight.current || consumed.current || composing.current) return;
     const t = describe(composeFor);
-    if (!t) { setDraft(raw); onError("That shape is no longer on the canvas. Your annotation was kept."); return; }
+    if (!t) { setDraft(raw); onError("That shape is no longer on the board. Your annotation was kept."); return; }
     if (action === "queue") {
       if (!loaded.current || trayFlight.current) return;
       if (storage?.kv.compareExchange) {

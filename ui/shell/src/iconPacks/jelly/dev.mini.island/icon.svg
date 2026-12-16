@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Island</title>
+<g>
+<defs>
+  <linearGradient id="island-body-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#F3F3FF"/>
+    <stop offset="0.53" stop-color="#78A4FC"/>
+    <stop offset="1" stop-color="#2266EC"/>
+  </linearGradient>
+</defs>
+<rect x="2" y="14" width="60" height="36" rx="18" fill="url(#island-body-1)"/>
+</g>
+<g>
+<circle cx="19" cy="32" r="8" fill="#1D479A"/>
+</g>
+<g>
+<rect x="32" y="28" width="20" height="8" rx="4" fill="#1D479A"/>
+</g>
+</svg>

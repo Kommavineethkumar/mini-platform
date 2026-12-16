@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Dashboard, layer 1</title>
+<defs>
+  <linearGradient id="dashboard-body-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#839AFF"/>
+    <stop offset="0.53" stop-color="#7892FC"/>
+    <stop offset="1" stop-color="#224BEC"/>
+  </linearGradient>
+</defs>
+<rect x="5" y="5" width="24" height="32" rx="7" fill="url(#dashboard-body-1)"/>
+</svg>

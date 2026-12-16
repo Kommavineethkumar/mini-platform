@@ -32,6 +32,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       { label: "Redo", keys: ["Mod+Shift+Z", "Mod+Y"] },
       { label: "Duplicate", keys: ["Mod+D"] },
       { label: "Delete", keys: ["Delete", "Backspace"] },
+      { label: "Type in a sticky note or text", keys: ["Enter"] },
     ] });
   }
   const selection: KeyRow[] = [
@@ -53,14 +54,14 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
   const view: KeyRow[] = [
     { label: "Command menu", keys: [MENU_SHORTCUT, "/"] },
     { label: "Keyboard shortcuts", keys: [HELP_KEY] },
-    { label: "Move around the board while dragging", keys: ["Space"], hold: true },
+    { label: "Drag to move around the board", keys: ["Space"], hold: true },
   ];
   if (!readOnly) {
     view.push(
       { label: "While dragging, snap to the grid only", keys: ["Mod"], hold: true },
       { label: "While dragging, turn snapping off", keys: ["`"], hold: true },
       // Read by the pointer, not the key map (tools.ts `step`): Shift at a press or move squares the box or turns the line.
-      { label: "While drawing, a square or a straight line", keys: [SHIFT], hold: true },
+      { label: "While drawing, keep a square or a straight line", keys: [SHIFT], hold: true },
       { label: "While resizing, keep the proportions", keys: [SHIFT], hold: true },
     );
   }

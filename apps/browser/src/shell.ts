@@ -1,5 +1,5 @@
-// Things the Browser asks of the shell that the SDK does not wrap yet. When the SDK grows `mini.ui.occlude` and
-// `mini.sidebar.*` these two helpers can call them; until then they speak the documented wire format directly.
+// What the Browser asks of the shell. Occlusion goes through the SDK (`mini.ui.occlude`, `mini.ui.overlayRects`);
+// `postShell` is only for the Browser band's own messages (`toolbar.*`, `layoutEdit.*`), which the SDK has no wrapper for.
 import { setOverlayHold, setOverlayReady } from "@mini/kit";
 import { mini, standalone } from "./mini";
 import { trackOverlays, type OverlayMeasure } from "./overlayRects";
@@ -52,6 +52,8 @@ const LIVE_REASONS: ReadonlySet<string> = new Set(["menu-backdrop", "dialog-back
 export function setLocalOcclusion(fn: LocalOcclusion | null) { local = fn; }
 
 const canGoLive = () => { try { return mini.ui.liveOverlays() === true; } catch { return false; } };
+/** `occlude` on or off. The SDK is not ready before the handshake, and a send can fail: neither matters. */
+const tellOcclude = (on: boolean) => { if (standalone) return; try { mini.ui.occlude(on); } catch { /* the shell is gone */ } };
 /** The boxes to the shell; null takes them back. The SDK is not ready before the handshake, and a send can fail: neither matters. */
 const sendRects = (m: OverlayMeasure | null) => { try { mini.ui.overlayRects(m ? { rects: m.rects, modal: m.modal } : null); } catch { /* best effort */ } };
 /** The shell can take live overlays back after the handshake (a window that cannot lift a page): a live pop-up is then
@@ -85,7 +87,7 @@ function end() {
   stopTracking?.(); stopTracking = null;
   settleLive?.(); settleLive = null;
   if (was === "live" && !sent) return; // nothing was told to the shell
-  post({ type: "occlude", on: false });
+  tellOcclude(false);
   if (sent) sendRects(null);
   if (was === "pictures") try { void Promise.resolve(local?.(false)).catch(() => {}); } catch { /* best effort */ }
 }
@@ -98,12 +100,12 @@ function startPictures(): Promise<void> {
   mode = "pictures";
   const taken = liveSent;
   const finish = () => { liveSent = false; if (taken) sendRects(null); };
-  if (!local) { post({ type: "occlude", on: true }); finish(); ready = null; settled?.(); return Promise.resolve(); }
+  if (!local) { tellOcclude(true); finish(); ready = null; settled?.(); return Promise.resolve(); }
   let step: Promise<void>;
   try { step = Promise.resolve(local(true)).catch(() => {}); } catch { step = Promise.resolve(); }
   const done = Promise.race([step, new Promise<void>((r) => setTimeout(r, OCCLUDE_READY_MS))]);
   ready = done;
-  void done.then(() => { if (id === run && ready === done) { post({ type: "occlude", on: true }); finish(); } });
+  void done.then(() => { if (id === run && ready === done) { tellOcclude(true); finish(); } });
   void done.then(() => settled?.());
   return done;
 }
@@ -130,7 +132,7 @@ function startLive() {
     if (liveSent) return;
     liveSent = true;
     clearTimeout(giveUp);
-    post({ type: "occlude", on: true });
+    tellOcclude(true);
     settleLive = null;
     settle();
   });

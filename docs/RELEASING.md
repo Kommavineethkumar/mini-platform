@@ -101,7 +101,7 @@ scripts/package-linux.sh                          # needs cargo-deb
 
 The shell packagers accept `--skip-ui` and `--skip-build` to reuse earlier work. The PowerShell equivalents are `-SkipUi` and `-SkipBuild`. By default they write the packages and `SHA256SUMS` to `dist/`.
 
-The icon is drawn in code: `python3 assets/brand/build_icons.py` (needs `rsvg-convert` and Pillow) regenerates every size, the `.icns`, the `.ico`, the Linux hicolor set, the 1024 px store image, the tray templates, the raw RGBA the window embeds and `assets/brand/contact-sheet.png`, which is the thing to look at after changing the mark. The outputs are committed so that a release build needs neither tool.
+The icon is the Mini mark, a flower drawn as layers in `assets/brand/mini/`. Two steps turn the layers into every file a release needs. `node tools/app-icons/build.mjs --brand` writes the brand SVGs and the Icon Composer document (`assets/brand/Mini.icon`), and on a Mac with Icon Composer it also compiles `Assets.car` (the glass icon the Dock draws) and `mini.icns`. Then `python3 assets/brand/build_icons.py` (needs Pillow, and `rsvg-convert` or Google Chrome) renders every size, the `.ico`, the Linux hicolor set, the 1024 px store image, the tray templates, the raw RGBA the window embeds and `assets/brand/contact-sheet.png`, which is the thing to look at after changing the mark. The outputs are committed so that a release build needs none of these tools, and `pnpm icons:check` fails when the Apple files are older than the layers.
 
 The mingw cross build links `WebView2Loader.dll` dynamically, so the DLL ships next to `mini.exe`; the MSVC build used by the workflow links it in.
 

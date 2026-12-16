@@ -2,6 +2,7 @@
 // app uses (names, a new shape's colours and size, the tool that draws it) are read from it, so adding a kind is
 // one entry here. A board can hold a kind this build does not know; the lookups below answer for those too.
 import type { Fill } from "./model";
+import { recallStickyColour } from "./stickyColour";
 
 export interface KindDef {
   /** What the kind is called, wherever the app names one. */
@@ -35,7 +36,10 @@ const perKind = <T>(of: (def: KindDef) => T) => Object.fromEntries(BOX_KINDS.map
 
 /** What each kind is called, wherever the app names one. */
 export const KIND_NAME: Record<BoxKind | "connector", string> = { ...perKind((d) => d.name), connector: "Connector" };
-export const DEFAULT_FILL: Record<BoxKind, { fill: Fill; stroke: Fill }> = perKind((d) => ({ fill: d.fill, stroke: d.stroke }));
+const BASE_FILL: Record<BoxKind, { fill: Fill; stroke: Fill }> = perKind((d) => ({ fill: d.fill, stroke: d.stroke }));
+/** A new shape's colours from a tool. A sticky takes the colour last given to a sticky on this device (stickyColour.ts). */
+export const DEFAULT_FILL: Record<BoxKind, { fill: Fill; stroke: Fill }> = { ...BASE_FILL };
+Object.defineProperty(DEFAULT_FILL, "sticky", { enumerable: true, get: () => ({ fill: recallStickyColour() ?? BASE_FILL.sticky.fill, stroke: BASE_FILL.sticky.stroke }) });
 export const DEFAULT_SIZE: Record<BoxKind, { w: number; h: number }> = perKind((d) => ({ ...d.size }));
 
 /** Whether this build knows the kind. Own keys only: `constructor` and `__proto__` are not kinds. */
@@ -44,7 +48,7 @@ const isBoxKind = (kind: string): kind is BoxKind => Object.hasOwn(KINDS, kind);
 /** The kind's name, or the stored kind itself for one this build does not know. */
 export const kindName = (kind: string): string => (isKnownKind(kind) ? KIND_NAME[kind] : kind);
 /** A new shape's colours; a kind this build does not know is coloured as a rectangle. */
-export const defaultFillOf = (kind: string): { fill: Fill; stroke: Fill } => DEFAULT_FILL[isBoxKind(kind) ? kind : "rect"];
+export const defaultFillOf = (kind: string): { fill: Fill; stroke: Fill } => BASE_FILL[isBoxKind(kind) ? kind : "rect"];
 
 /** One button of the toolbar: what it selects, what it is called, and its one-key shortcut. */
 export interface ToolEntry { value: "select" | BoxKind | "connector"; label: string; key: string }

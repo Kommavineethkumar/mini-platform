@@ -1,5 +1,5 @@
-// A narrow window or a pane on a phone shows one lane at a time. A row of lane names with their counts sits above it;
-// pressing a name, or swiping the lane sideways with a finger, shows the next one.
+// A narrow window or a pane on a phone shows one lane at a time. A row of lane names with their counts (none for an
+// empty lane) sits above it; pressing a name, or swiping the lane sideways with a finger, shows the next one.
 //
 // Wider windows keep all the lanes side by side and never see this row.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -134,7 +134,8 @@ export function LaneSwitch({ lanes, active, onPick }: { lanes: LaneTab[]; active
           >
             {on && <Icon name="check" size={12} />}
             <span class="lane-switch-name">{l.title}</span>
-            <span class="lane-switch-count">{l.count}<span class="sr-only">{l.count === 1 ? " card" : " cards"}</span></span>
+            {/* An empty lane shows no 0, as a lane's heading does on a wide window. */}
+            {l.count > 0 && <span class="lane-switch-count">{l.count}<span class="sr-only">{l.count === 1 ? " card" : " cards"}</span></span>}
           </button>
         );
       })}

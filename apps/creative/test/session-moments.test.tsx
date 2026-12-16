@@ -180,17 +180,17 @@ it("rolls a vote count the way it changed, and not on first paint", async () => 
 });
 
 describe("the card on screen", () => {
-  it("is labelled in plain words, in large type, and settles in afresh for another card", async () => {
+  it("is labelled in plain words, in large type, and takes another card in the same box", async () => {
     fx.snap = hosting("a");
     await open([cardRow("a", "Hack week"), cardRow("b", "Customer day")]);
     const first = root.querySelector("section.stage");
-    expect(first?.querySelector(".stage-label")?.textContent).toBe("Shown to everyone");
+    expect(first?.querySelector(".stage-label")?.textContent).toBe("On screen for everyone");
     expect(first?.querySelector(".stage-text")?.textContent).toBe("Hack week");
     expect(first?.querySelector(".stage-meta")?.textContent).toBe("Ideas · Rico");
     await live(hosting("b"));
     const next = root.querySelector("section.stage");
     expect(next?.querySelector(".stage-text")?.textContent).toBe("Customer day");
-    expect(next).not.toBe(first);
+    expect(next).toBe(first);
   });
 
   it("leaves as a picture with nothing to press, then is gone", async () => {
@@ -202,6 +202,10 @@ describe("the card on screen", () => {
     expect(leaving?.getAttribute("aria-hidden")).toBe("true");
     expect(leaving?.textContent).toContain("Hack week");
     expect(leaving?.querySelector("button")).toBeNull();
+    // Drawn at the height the stage had, its buttons as pictures, in a slot that closes under it.
+    expect(leaving?.querySelector(".stage-actions")?.textContent).toContain("Full view");
+    expect(leaving?.parentElement?.classList.contains("stage-slot")).toBe(true);
+    expect(leaving?.parentElement?.classList.contains("closing")).toBe(true);
     expect(root.querySelectorAll("section.stage")).toHaveLength(1);
     await act(() => { vi.advanceTimersByTime(STAGE_EXIT_MS); });
     expect(root.querySelector("section.stage")).toBeNull();

@@ -249,7 +249,7 @@ describe("Welcome and the opening steps", () => {
     expect(ids.sort()).toEqual(DEFAULT_APPS.map((x) => `dev.mini.${x}`).sort());
     for (const c of m.install.mock.calls) expect(c[1]).toEqual({ kind: "user", trustFirstParty: true });
     expect(document.querySelectorAll('.onb-row[data-state="installed"]')).toHaveLength(DEFAULT_APPS.length);
-    expect(text()).toContain("You are set");
+    expect(text()).toContain("You're all set");
     expect(text()).toContain("Quick start done");
     expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "me", step: "done", express: true });
     // The recovery key is offered, not required.

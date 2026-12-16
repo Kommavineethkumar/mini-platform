@@ -138,8 +138,13 @@ export const READOUT_FADE_MS = 120;
  * (`to` 1) or up (`to` 0), when it was `from` of the way then; null once it is there.
  */
 export function constrainEase(from: number, to: number, elapsed: number): number | null {
-  if (!(elapsed < CONSTRAIN_MS) || from === to) return null;
-  return from + (to - from) * easeOutCubic(Math.max(0, elapsed) / CONSTRAIN_MS);
+  return easeBetween(from, to, elapsed, CONSTRAIN_MS);
+}
+
+/** `from` eased towards `to` over `ms`, `elapsed` ms in; null once it is there (or when there is nowhere to go). */
+function easeBetween(from: number, to: number, elapsed: number, ms: number): number | null {
+  if (!(elapsed < ms) || from === to) return null;
+  return from + (to - from) * easeOutCubic(Math.max(0, elapsed) / ms);
 }
 
 /** How opaque the size of a shape let go of `elapsed` ms ago is; null once it has faded out. */
@@ -184,3 +189,11 @@ export function selectionBoxEase(elapsed: number): number | null {
 /** The box `k` (0..1) of the way from `a` to `b`. */
 export const betweenRects = (a: Rect, b: Rect, k: number): Rect =>
   k <= 0 ? a : k >= 1 ? b : { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, w: a.w + (b.w - a.w) * k, h: a.h + (b.h - a.h) * k };
+
+/** How long a sticky or text box takes to grow to fit what is typed into it. */
+export const FIT_MS = 120;
+
+/** The height of a box growing from `from` to `to`, `elapsed` ms after it started; null once it has got there. */
+export function fitEase(from: number, to: number, elapsed: number): number | null {
+  return easeBetween(from, to, elapsed, FIT_MS);
+}

@@ -31,8 +31,3 @@ export function revealLayerRow(list: HTMLElement | null, id: string | undefined,
   done.addEventListener("animationend", () => done.classList.remove(LAYER_FLASH), { once: true });
   return done;
 }
-
-/** Whether the person asked for less motion. */
-export function prefersLessMotion(): boolean {
-  try { return globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false; } catch { return false; }
-}

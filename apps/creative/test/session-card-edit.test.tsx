@@ -56,7 +56,7 @@ const field = () => root.querySelector<HTMLTextAreaElement>(".card-edit textarea
 const type = (el: HTMLTextAreaElement, value: string) => act(() => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
 const key = (el: HTMLElement, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
 const flush = () => act(async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); });
-const status = () => root.querySelector('[role="status"].sr-only')?.textContent ?? "";
+const status = () => root.querySelector('main > [role="status"].sr-only')?.textContent ?? "";
 async function edit(id: string, height = 88) {
   const c = card(id);
   c.getBoundingClientRect = () => ({ height, width: 200, top: 0, left: 0, right: 200, bottom: height, x: 0, y: 0, toJSON() {} }) as DOMRect;
@@ -85,6 +85,8 @@ it("shows a quiet Saved tick with a check after a save, says it once, and lets i
   expect(room.patch).toHaveBeenCalledWith("c1", { text: "Hack week, in March" }, expect.anything());
   expect(document.activeElement).toBe(c);
   const mark = c.querySelector(".saved-mark");
+  // Last before the gap, so it moves none of the marks beside it as it comes and goes.
+  expect(mark?.nextElementSibling?.classList.contains("grow")).toBe(true);
   expect(mark?.textContent).toBe("Saved");
   expect(mark?.querySelector("svg")).not.toBeNull();
   // Not a live region of its own: the board's one status line says it.

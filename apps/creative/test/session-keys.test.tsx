@@ -200,11 +200,11 @@ describe("keyboard on cards", () => {
     await key(card("First idea"), "v");
     expect(room.update).toHaveBeenCalledWith(voteId("a1", "me"), expect.objectContaining({ t: "vote", card: "a1" }));
     await act(async () => { await Promise.resolve(); });
-    expect(root.querySelector('[role="status"].sr-only')?.textContent).toBe("Voted for First idea, 1 vote");
+    expect(root.querySelector('main > [role="status"].sr-only')?.textContent).toBe("Voted for First idea, 1 vote");
     expect(must(card("First idea").querySelector(".vote"), "vote button").getAttribute("aria-pressed")).toBe("true");
     await key(card("First idea"), "V");
     await act(async () => { await Promise.resolve(); });
-    expect(root.querySelector('[role="status"].sr-only')?.textContent).toBe("Took back your vote for First idea, 0 votes");
+    expect(root.querySelector('main > [role="status"].sr-only')?.textContent).toBe("Took back your vote for First idea, 0 votes");
     // Held down, the key does not vote again and again.
     await key(card("First idea"), "v", { repeat: true });
     expect(room.update).toHaveBeenCalledTimes(1);
@@ -235,7 +235,7 @@ describe("keyboard on cards", () => {
     await act(() => { card("First idea").blur(); });
     await focus(card("First idea"));
     expect(line()?.textContent).toBe(CARD_KEYS);
-    expect(CARD_KEYS).toBe("Arrow keys move between cards, V votes");
+    expect(CARD_KEYS).toBe("Arrow keys move between cards. V votes, E edits");
     await act(() => { document.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
     expect(line()).toBeNull();
   });

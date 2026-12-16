@@ -28,6 +28,7 @@ use tokio::sync::{oneshot, watch};
 
 mod agentops;
 mod automation;
+mod cleardata;
 mod interaction;
 mod downloads;
 pub mod frame_wire;
@@ -201,6 +202,9 @@ struct Tab {
     /// frames in flight, so more than one can be held; each is acked once the app catches up.
     held_ack: Vec<Value>,
     main_frame: Option<String>,
+    /// `create {holdDownloads: true}` (CONTRACT § 3.1.1): this page's downloads wait for `answerDownload` before their file
+    /// lands. CDP cannot pause a transfer, so this gates the file, not the bytes (see `downloads.rs`).
+    hold_downloads: bool,
     /// The size and quality the running screencast was started with (`None` when not streaming).
     streaming: Option<StreamSpec>,
     /// Whether the person is scrolling the page (it streams cheaper frames meanwhile), see [`scroll`].
@@ -380,6 +384,7 @@ struct TabSeed {
     quality: u8,
     visible: bool,
     url: String,
+    hold_downloads: bool,
 }
 
 #[derive(Default)]
@@ -392,6 +397,8 @@ pub struct Chromium {
     /// Popups a page opened whose URL is not known yet: target → opener page id.
     popups: Mutex<HashMap<String, String>>,
     downloads: Mutex<HashMap<String, downloads::Download>>,
+    /// How long a download waits for `answerDownload` before it is denied; `None`: the contract's 60 s (tests shorten it).
+    download_wait: Mutex<Option<Duration>>,
     idle: Mutex<Option<Duration>>,
     state: OnceLock<Weak<HostState>>,
     /// Third-party cookie policy per store (`true` = block), set by `setStorePolicy`; without an entry the
@@ -1180,6 +1187,7 @@ impl Chromium {
         scale: f64,
         visible: bool,
         quality: u8,
+        hold_downloads: bool,
     ) -> MiniResult<(String, Option<String>)> {
         {
             let tabs = self.tabs.lock().unwrap();
@@ -1192,7 +1200,7 @@ impl Chromium {
         }
         let b = self.browser(launch, store).await?;
         let id = format!("{ID_PREFIX}{}", new_id("wv"));
-        let seed = TabSeed { app_id: app.to_string(), view_instance: view_instance.to_string(), context: ctx.clone(), store, pack: launch.pack.clone(), size, scale, quality, visible, url: url.to_string() };
+        let seed = TabSeed { app_id: app.to_string(), view_instance: view_instance.to_string(), context: ctx.clone(), store, pack: launch.pack.clone(), size, scale, quality, visible, url: url.to_string(), hold_downloads };
         match self.open_tab(&b, id.clone(), seed.clone()).await {
             Ok(result) => Ok(result),
             Err(e) => {
@@ -1207,7 +1215,7 @@ impl Chromium {
 
     /// Open a target in `b` and register it as page `id` (a new page, or an existing page after its browser restarted).
     async fn open_tab(self: &Arc<Self>, b: &Arc<Browser>, id: String, seed: TabSeed) -> MiniResult<(String, Option<String>)> {
-        let TabSeed { app_id: app, view_instance, context: ctx, store, pack, size, scale, quality, visible, url } = seed;
+        let TabSeed { app_id: app, view_instance, context: ctx, store, pack, size, scale, quality, visible, url, hold_downloads } = seed;
         let app = app.as_str();
         let prewarmed = b.warm_target.lock().unwrap().take();
         let (target, session) = if let Some(pair) = prewarmed {
@@ -1310,6 +1318,7 @@ impl Chromium {
                         acked: 0,
                         held_ack: Vec::new(),
                         main_frame: None,
+                        hold_downloads,
                         streaming: None,
                         scroll: Scroll::default(),
                         scroll_watch: None,

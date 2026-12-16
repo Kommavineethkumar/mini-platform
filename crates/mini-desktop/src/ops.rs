@@ -28,6 +28,8 @@ pub const OPS: &[&str] = &[
     "zoom",
     "list",
     "capture",
+    // CR IDE3
+    "print",
     "cookies.export",
     "cookies.import",
     // CONTRACT § 3.1.1 (the list is `automation::AUTO_OPS`)
@@ -192,6 +194,8 @@ pub enum Op {
     List,
     /// An image of the page (CR B3a; `area`, `format` and `quality` per CONTRACT § 3.1.1).
     Capture { id: String, area: CaptureArea, format: ImageFormat, quality: u8 },
+    /// Print the page (CR IDE3). `pdf: None` opens the system print dialog; `Some` answers the page as a PDF.
+    Print { id: String, pdf: Option<PdfOptions> },
     /// Snapshot, input, frames, console, network, answers, inspect, overlay, store policy (CONTRACT § 3.1.1).
     Auto(AutoOp),
     /// Host-internal (`Actor::System` only): every cookie of a store (CONTRACT § 3.6).
@@ -317,6 +321,7 @@ impl Op {
                 let (area, format, quality) = crate::automation::parse_capture(args)?;
                 Ok(Op::Capture { id: id_of(args)?, area, format, quality })
             }
+            "print" => Ok(Op::Print { id: id_of(args)?, pdf: parse_pdf_options(args)? }),
             "setBlocked" => Ok(Op::SetBlocked {
                 id: id_of(args)?,
                 hosts: mini_host::engines::sites::parse_block_hosts(args.get("hosts").unwrap_or(&Value::Null)).map_err(MiniError::invalid)?,
@@ -377,7 +382,8 @@ impl Op {
             | Op::Find { id, .. }
             | Op::FillCredentials { id, .. }
             | Op::Zoom { id, .. }
-            | Op::Capture { id, .. } => Some(id),
+            | Op::Capture { id, .. }
+            | Op::Print { id, .. } => Some(id),
             Op::Auto(a) => a.target_id(),
             Op::Create { .. } | Op::CloseAll { .. } | Op::List | Op::CookiesExport { .. } | Op::ClearStore { .. } | Op::CookiesImport { .. } | Op::DevtoolsWindow { .. } | Op::DevtoolsTitle { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. } | Op::PickFiles { .. } => None,
         }
@@ -432,6 +438,72 @@ fn opt_str<'a>(args: &'a Value, key: &str) -> MiniResult<Option<&'a str>> {
         Some(Value::String(s)) => Ok(Some(s)),
         Some(_) => Err(MiniError::invalid(format!("{key} must be a string."))),
     }
+}
+
+/// PDF options for `print` with `toPdf`. Lengths are inches, as WebKit and Chromium take them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PdfOptions {
+    /// `None`: the engine's default paper. `Some((w, h))`: portrait width and height.
+    pub page_size: Option<(f64, f64)>,
+    /// `[top, right, bottom, left]`; `None`: the engine's default margins.
+    pub margins: Option<[f64; 4]>,
+    pub landscape: bool,
+}
+
+const PAPER: [(&str, f64, f64); 5] =
+    [("letter", 8.5, 11.0), ("legal", 8.5, 14.0), ("tabloid", 11.0, 17.0), ("a4", 8.27, 11.69), ("a3", 11.69, 16.54)];
+const PAGE_MIN_IN: f64 = 1.0;
+const PAGE_MAX_IN: f64 = 100.0;
+const MARGIN_MAX_IN: f64 = 10.0;
+
+fn inches(v: &Value, what: &str, lo: f64, hi: f64) -> MiniResult<f64> {
+    match v.as_f64() {
+        Some(n) if n.is_finite() && (lo..=hi).contains(&n) => Ok(n),
+        _ => Err(MiniError::invalid(format!("{what} must be a number of inches from {lo} to {hi}."))),
+    }
+}
+
+/// `toPdf`: absent, `null` or `false` opens the print dialog; `true` or an object answers a PDF.
+fn parse_pdf_options(args: &Value) -> MiniResult<Option<PdfOptions>> {
+    let o = match args.get("toPdf") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => return Ok(None),
+        Some(Value::Bool(true)) => return Ok(Some(PdfOptions { page_size: None, margins: None, landscape: false })),
+        Some(o @ Value::Object(_)) => o,
+        Some(_) => return Err(MiniError::invalid("toPdf must be true or an object.")),
+    };
+    let page_size = match o.get("pageSize") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(name)) => {
+            let lower = name.to_ascii_lowercase();
+            let (_, w, h) = PAPER.iter().find(|(n, ..)| *n == lower).ok_or_else(|| {
+                let names: Vec<_> = PAPER.iter().map(|(n, ..)| *n).collect();
+                MiniError::invalid(format!("pageSize must be one of {} or {{width, height}}.", names.join(", ")))
+            })?;
+            Some((*w, *h))
+        }
+        Some(Value::Object(m)) => {
+            let side = |k: &str| inches(m.get(k).unwrap_or(&Value::Null), &format!("pageSize.{k}"), PAGE_MIN_IN, PAGE_MAX_IN);
+            Some((side("width")?, side("height")?))
+        }
+        Some(_) => return Err(MiniError::invalid("pageSize must be a paper name or {width, height}.")),
+    };
+    let margins = match o.get("margins") {
+        None | Some(Value::Null) => None,
+        Some(v @ Value::Number(_)) => Some([inches(v, "margins", 0.0, MARGIN_MAX_IN)?; 4]),
+        Some(Value::Object(m)) => {
+            let side = |k: &str| m.get(k).map_or(Ok(0.0), |v| inches(v, &format!("margins.{k}"), 0.0, MARGIN_MAX_IN));
+            Some([side("top")?, side("right")?, side("bottom")?, side("left")?])
+        }
+        Some(_) => return Err(MiniError::invalid("margins must be a number or {top, right, bottom, left}.")),
+    };
+    let landscape = opt_bool(o, "landscape")?.unwrap_or(false);
+    if let (Some((w, h)), Some([t, r, b, l])) = (page_size, margins) {
+        let (w, h) = if landscape { (h, w) } else { (w, h) };
+        if w - l - r < PAGE_MIN_IN || h - t - b < PAGE_MIN_IN {
+            return Err(MiniError::invalid("The margins leave less than an inch of the page to print on."));
+        }
+    }
+    Ok(Some(PdfOptions { page_size, margins, landscape }))
 }
 
 fn opt_bool(args: &Value, key: &str) -> MiniResult<Option<bool>> {
@@ -850,6 +922,31 @@ mod tests {
         assert!(matches!(with(json!({"thirdPartyCookies": "block"})).unwrap(), Op::Create { third_party: Some(CookiePolicy::Block), .. }));
         assert!(matches!(with(json!({"thirdPartyCookies": "allow"})).unwrap(), Op::Create { third_party: Some(CookiePolicy::Allow), .. }));
         assert_eq!(code(with(json!({"thirdPartyCookies": "sometimes"}))), ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn print_opens_the_dialog_or_makes_a_pdf() {
+        let pdf = |a: Value| match Op::parse("print", &a).unwrap() { Op::Print { pdf, .. } => pdf, other => panic!("{other:?}") };
+        assert_eq!(pdf(json!({"id": "wv_2"})), None);
+        assert_eq!(pdf(json!({"id": "wv_2", "toPdf": false})), None);
+        let plain = pdf(json!({"id": "wv_2", "toPdf": true})).unwrap();
+        assert_eq!(plain, PdfOptions { page_size: None, margins: None, landscape: false });
+        let a4 = pdf(json!({"id": "wv_2", "toPdf": {"pageSize": "A4", "margins": 0.5, "landscape": true}})).unwrap();
+        assert_eq!(a4, PdfOptions { page_size: Some((8.27, 11.69)), margins: Some([0.5; 4]), landscape: true });
+        let custom = pdf(json!({"id": "wv_2", "toPdf": {"pageSize": {"width": 4, "height": 6}, "margins": {"top": 1}}})).unwrap();
+        assert_eq!(custom.page_size, Some((4.0, 6.0)));
+        assert_eq!(custom.margins, Some([1.0, 0.0, 0.0, 0.0]));
+        for bad in [
+            json!({"id": "wv_2", "toPdf": "yes"}),
+            json!({"id": "wv_2", "toPdf": {"pageSize": "B5"}}),
+            json!({"id": "wv_2", "toPdf": {"pageSize": {"width": 0.2, "height": 6}}}),
+            json!({"id": "wv_2", "toPdf": {"margins": -1}}),
+            json!({"id": "wv_2", "toPdf": {"pageSize": {"width": 4, "height": 6}, "margins": 2}}),
+            json!({"id": "wv_2", "toPdf": {"landscape": "yes"}}),
+            json!({"toPdf": true}),
+        ] {
+            assert!(Op::parse("print", &bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

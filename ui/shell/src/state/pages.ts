@@ -1,5 +1,6 @@
-// Core pages (settings, library, onboarding …) are owned by the shell-pages agent in `src/pages/index.ts`.
-// That file may not exist yet: the glob below resolves to nothing then, and the shell shows a placeholder.
+// Core pages (settings, library, onboarding …) are registered in `src/pages/index.ts`.
+// Imported statically (not with Vite's import.meta.glob) so every bundler, including the esbuild
+// build in tools/build-esbuild.mjs, produces the same shell.
 //
 // Expected export (all of these shapes are accepted):
 //   export const PAGES: Record<string, ComponentType<PageProps> | PageSpec>
@@ -8,6 +9,7 @@
 import { h, type ComponentType } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { humanize } from "./schema";
+import * as pagesIndex from "../pages/index";
 
 export interface PageProps {
   /** Full route, e.g. "settings/accounts". */
@@ -36,7 +38,7 @@ function LazyLayoutLab(props: PageProps) {
   return Comp ? h(Comp, props) : null;
 }
 
-const mods = import.meta.glob("../pages/index.ts", { eager: true }) as Record<string, { PAGES?: unknown }>;
+const mods: { PAGES?: unknown }[] = [pagesIndex];
 
 const DEFAULT_ICON: Record<string, string> = { settings: "gear", library: "grid", onboarding: "star", requests: "bell", activity: "history", vault: "key", models: "cpu" };
 const BUILTIN_TITLES: Record<string, string> = { settings: "Settings", library: "Library", onboarding: "Welcome to Mini", requests: "Requests", activity: "Activity" };
@@ -52,7 +54,7 @@ let cache: PageDef[] | null = null;
 export function getPages(): PageDef[] {
   if (cache) return cache;
   const out: PageDef[] = [];
-  for (const m of Object.values(mods)) {
+  for (const m of mods) {
     const raw = m?.PAGES;
     if (Array.isArray(raw)) {
       for (const p of raw) if (p && typeof p === "object" && typeof (p as any).id === "string") { const d = normalise((p as any).id, p); if (d) out.push(d); }

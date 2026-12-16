@@ -58,6 +58,11 @@ const STOP_GRACE: Duration = Duration::from_secs(3);
 const MAX_ARGS: usize = 64;
 const MAX_ARG_LEN: usize = 4096;
 const MAX_PROXY_BODY: usize = 2 * 1024 * 1024;
+/// stdio helpers (CR IDE1): the largest message body forwarded either way, the largest header block,
+/// and how many parsed stdout messages wait for the app before the helper is held back.
+const MAX_FRAME: usize = 64 << 20;
+const MAX_FRAME_HEADER: usize = 8 * 1024;
+const STDIO_QUEUE: usize = 256;
 const MAX_PROXY_RESPONSE: usize = 32 * 1024 * 1024;
 const PROXY_TIMEOUT: Duration = Duration::from_secs(30);
 /// Environment passed to helpers; everything else (tokens, keys) stays in the host.
@@ -84,6 +89,17 @@ struct Svc {
     kill: Mutex<Option<oneshot::Sender<bool>>>,
     done: watch::Receiver<bool>,
     stopping: std::sync::atomic::AtomicBool,
+    /// `Some` for `transport: "stdio"`: the helper's stdin and stdout, reached by the owning app over
+    /// one WebSocket at a time (CR IDE1).
+    stdio: Option<StdioPipes>,
+}
+
+/// The pipes of a stdio helper. Each is taken by the one connected socket and put back when it closes,
+/// so a reconnect continues the same stream (a frame half-read by the parser task is never lost).
+struct StdioPipes {
+    stdin: tokio::sync::Mutex<Option<tokio::process::ChildStdin>>,
+    /// Whole message bodies parsed out of stdout's `Content-Length` frames.
+    out: tokio::sync::Mutex<Option<tokio::sync::mpsc::Receiver<Vec<u8>>>>,
 }
 
 impl Svc {
@@ -111,6 +127,7 @@ impl Svc {
             "args": self.args,
             "pid": self.pid,
             "port": self.port,
+            "transport": if self.stdio.is_some() { "stdio" } else { "tcp" },
             "running": running,
             "startedAt": self.started_at,
             "exit": exit,
@@ -600,6 +617,12 @@ async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &V
         return Err(MiniError::invalid(format!("`args`: at most {MAX_ARGS} strings of at most {MAX_ARG_LEN} bytes, no NUL")));
     }
     let ready_ms = args.get("readyTimeoutMs").and_then(Value::as_u64).unwrap_or(DEFAULT_READY_MS).clamp(100, MAX_READY_MS);
+    let stdio = match args.get("transport") {
+        None | Some(Value::Null) => false,
+        Some(v) if v == "tcp" => false,
+        Some(v) if v == "stdio" => true,
+        Some(_) => return Err(MiniError::invalid("`transport` must be \"tcp\" or \"stdio\"")),
+    };
     {
         let map = svcs.map.lock().unwrap();
         let mine = map.values().filter(|s| s.app_id == app_id && s.running()).count();
@@ -622,11 +645,15 @@ async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &V
     let path = resolve_command(command, &data_dir)
         .ok_or_else(|| MiniError::not_found(format!("`{command}` is not installed on this machine")).with_detail(json!({ "reason": "command_missing", "command": command })))?;
     let wants_port = raw_args.iter().any(|a| a.contains("${port}"));
+    if stdio && wants_port {
+        return Err(MiniError::invalid("A stdio helper has no port: drop `${port}` or the stdio transport."));
+    }
     let port = if wants_port { Some(free_port()?) } else { None };
     let argv: Vec<String> = raw_args.iter().map(|a| expand(a, &data_dir, port)).collect();
 
     let mut cmd = tokio::process::Command::new(&path);
-    cmd.args(&argv).current_dir(&data_dir).env_clear().stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let stdin = if stdio { Stdio::piped() } else { Stdio::null() };
+    cmd.args(&argv).current_dir(&data_dir).env_clear().stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped());
     for k in PASS_ENV {
         if let Some(v) = std::env::var_os(k) {
             cmd.env(k, v);
@@ -650,6 +677,17 @@ async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &V
     let pid = child.id();
     let (kill_tx, kill_rx) = oneshot::channel::<bool>();
     let (done_tx, done_rx) = watch::channel(false);
+    let mut stdout_frames = None;
+    let pipes = if stdio {
+        let (tx, rx) = tokio::sync::mpsc::channel(STDIO_QUEUE);
+        stdout_frames = Some(tx);
+        Some(StdioPipes {
+            stdin: tokio::sync::Mutex::new(child.stdin.take()),
+            out: tokio::sync::Mutex::new(Some(rx)),
+        })
+    } else {
+        None
+    };
     let svc = Arc::new(Svc {
         app_id: app_id.to_string(),
         id: id.clone(),
@@ -664,9 +702,17 @@ async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &V
         kill: Mutex::new(Some(kill_tx)),
         done: done_rx,
         stopping: std::sync::atomic::AtomicBool::new(false),
+        stdio: pipes,
     });
     if let Some(out) = child.stdout.take() {
-        tokio::spawn(drain(out, svc.clone()));
+        match stdout_frames {
+            Some(tx) => {
+                tokio::spawn(read_frames(out, tx, svc.clone()));
+            }
+            None => {
+                tokio::spawn(drain(out, svc.clone()));
+            }
+        }
     }
     if let Some(err) = child.stderr.take() {
         tokio::spawn(drain(err, svc.clone()));
@@ -755,6 +801,118 @@ fn exit_parts(st: Option<std::process::ExitStatus>) -> (Option<i32>, Option<i32>
 #[cfg(not(unix))]
 fn exit_parts(st: Option<std::process::ExitStatus>) -> (Option<i32>, Option<i32>) {
     (st.and_then(|s| s.code()), None)
+}
+
+/// Reads `Content-Length` framed messages (LSP / DAP base protocol) from a stdio helper's stdout and
+/// queues each body for the app's socket. Bytes that are not a frame header (a helper printing a
+/// banner before its first message) go to the log, as do frames too large to forward; the stream
+/// then resynchronises on the next header. A full queue waits (back pressure on the helper).
+async fn read_frames<R: AsyncRead + Unpin>(mut r: R, tx: tokio::sync::mpsc::Sender<Vec<u8>>, svc: Arc<Svc>) {
+    let mut buf: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        loop {
+            match take_frame(&mut buf) {
+                // A failed send means the service is gone; keep reading so the helper never blocks on write.
+                Frame::Body(body) => drop(tx.send(body).await),
+                Frame::Junk(bytes) => log_bytes(&svc, &bytes),
+                Frame::Need => break,
+            }
+        }
+        match r.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+        }
+    }
+}
+
+enum Frame {
+    Body(Vec<u8>),
+    /// Bytes to drop from the stream (logged).
+    Junk(Vec<u8>),
+    Need,
+}
+
+/// One step of the stdout parser over the bytes read so far.
+fn take_frame(buf: &mut Vec<u8>) -> Frame {
+    let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") else {
+        // No header end yet. A header block is small; anything past the cap is noise.
+        if buf.len() > MAX_FRAME_HEADER {
+            return Frame::Junk(std::mem::take(buf));
+        }
+        return Frame::Need;
+    };
+    let head = String::from_utf8_lossy(&buf[..end]).into_owned();
+    let len = head.lines().filter_map(|l| l.split_once(':')).find_map(|(k, v)| {
+        k.trim().eq_ignore_ascii_case("content-length").then(|| v.trim().parse::<usize>().ok()).flatten()
+    });
+    let Some(len) = len else {
+        return Frame::Junk(buf.drain(..end + 4).collect());
+    };
+    if len > MAX_FRAME {
+        return Frame::Junk(buf.drain(..end + 4).collect());
+    }
+    if buf.len() < end + 4 + len {
+        return Frame::Need;
+    }
+    let mut body: Vec<u8> = buf.drain(..end + 4 + len).collect();
+    body.drain(..end + 4);
+    Frame::Body(body)
+}
+
+fn log_bytes(svc: &Svc, bytes: &[u8]) {
+    let mut l = svc.log.lock().unwrap();
+    l.extend(bytes);
+    while l.len() > LOG_TAIL {
+        l.pop_front();
+    }
+}
+
+/// Bridges an app's socket to a stdio helper: each text or binary message is one body, sent to stdin
+/// with its `Content-Length` header; each stdout frame comes back as one text message (binary when it
+/// is not UTF-8). One socket at a time; a second is refused before the upgrade.
+async fn bridge_stdio(sock: WebSocket, svc: Arc<Svc>) {
+    use AxMsg as M;
+    let Some(pipes) = svc.stdio.as_ref() else { return };
+    let (Some(mut stdin), Some(mut out)) = (pipes.stdin.lock().await.take(), pipes.out.lock().await.take()) else {
+        return;
+    };
+    let mut done = svc.done.clone();
+    let (mut tx, mut rx) = sock.split();
+    loop {
+        tokio::select! {
+            m = rx.next() => match m {
+                Some(Ok(M::Text(t))) => {
+                    if write_frame(&mut stdin, t.as_bytes()).await.is_err() { break; }
+                }
+                Some(Ok(M::Binary(b))) => {
+                    if write_frame(&mut stdin, &b).await.is_err() { break; }
+                }
+                Some(Ok(M::Ping(_) | M::Pong(_))) => {}
+                _ => break,
+            },
+            body = out.recv() => match body {
+                Some(body) => {
+                    let msg = match String::from_utf8(body) {
+                        Ok(s) => M::Text(s.into()),
+                        Err(e) => M::Binary(e.into_bytes().into()),
+                    };
+                    if tx.send(msg).await.is_err() { break; }
+                }
+                None => break,
+            },
+            _ = done.changed() => break,
+        }
+    }
+    let _ = tx.send(M::Close(None)).await;
+    *pipes.stdin.lock().await = Some(stdin);
+    *pipes.out.lock().await = Some(out);
+}
+
+async fn write_frame(w: &mut tokio::process::ChildStdin, body: &[u8]) -> std::io::Result<()> {
+    w.write_all(format!("Content-Length: {}\r\n\r\n", body.len()).as_bytes()).await?;
+    w.write_all(body).await?;
+    w.flush().await
 }
 
 async fn drain<R: AsyncRead + Unpin>(mut r: R, svc: Arc<Svc>) {
@@ -926,6 +1084,26 @@ async fn proxy(s: S, svcs: Arc<Services>, app: String, id: String, path: String,
         return Err(forbidden("Only the app that started this service can reach it."));
     }
     let svc = svcs.get(&app, &id).filter(|v| v.running()).ok_or_else(|| err(ErrorCode::NotFound, "That service is not running."))?;
+    if let Some(pipes) = svc.stdio.as_ref() {
+        if !path.is_empty() {
+            return Err(err(ErrorCode::InvalidInput, "A stdio service is reached at its own address, with no path."));
+        }
+        // Refused before the upgrade while another socket holds the pipes.
+        if pipes.out.lock().await.is_none() {
+            return Err(err(ErrorCode::Conflict, "Another connection is already using this service."));
+        }
+        let ws = WebSocketUpgrade::from_request_parts(&mut parts, &s)
+            .await
+            .map_err(|_| err(ErrorCode::InvalidInput, "A stdio service is reached over a WebSocket."))?;
+        let svc = svc.clone();
+        return Ok(ws.max_message_size(MAX_FRAME).on_upgrade(move |sock| async move {
+            tokio::select! {
+                biased;
+                _ = crate::auth::wait_until_invalid(&s, &caller.token_hash) => {},
+                _ = bridge_stdio(sock, svc) => {},
+            }
+        }));
+    }
     let port = svc.port.ok_or_else(|| err(ErrorCode::NotFound, "That service has no port."))?;
     if path.contains("..") || path.contains('\\') || path.bytes().any(|b| b < 0x20) {
         return Err(err(ErrorCode::InvalidInput, "Bad path."));
@@ -1113,6 +1291,38 @@ async fn bridge_ws(client: WebSocket, port: u16, target: String, mut done: watch
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn frames(buf: &mut Vec<u8>) -> Vec<Result<String, String>> {
+        let mut out = Vec::new();
+        loop {
+            match take_frame(buf) {
+                Frame::Body(b) => out.push(Ok(String::from_utf8(b).unwrap())),
+                Frame::Junk(b) => out.push(Err(String::from_utf8_lossy(&b).into_owned())),
+                Frame::Need => return out,
+            }
+        }
+    }
+
+    #[test]
+    fn stdio_frames_split_join_and_resync() {
+        // Two frames in one read, header case and extra headers ignored.
+        let mut b = b"Content-Length: 2\r\n\r\n{}content-length: 3\r\nContent-Type: x\r\n\r\n[1]".to_vec();
+        assert_eq!(frames(&mut b), vec![Ok("{}".into()), Ok("[1]".into())]);
+        assert!(b.is_empty());
+        // A frame split across reads waits for the rest.
+        let mut b = b"Content-Length: 5\r\n\r\nab".to_vec();
+        assert!(frames(&mut b).is_empty());
+        b.extend_from_slice(b"cdeX");
+        assert_eq!(frames(&mut b), vec![Ok("abcde".into())]);
+        assert_eq!(b, b"X");
+        // A banner without a length is logged and skipped; an oversized frame's header too.
+        let mut b = format!("starting up\r\n\r\nContent-Length: {}\r\n\r\n", MAX_FRAME + 1).into_bytes();
+        assert_eq!(frames(&mut b).len(), 2);
+        // Header noise past the cap is dropped rather than buffered forever.
+        let mut b = vec![b'x'; MAX_FRAME_HEADER + 1];
+        assert!(matches!(take_frame(&mut b), Frame::Junk(_)));
+        assert!(b.is_empty());
+    }
 
     #[test]
     fn parses_macos_group_stats() {

@@ -9,8 +9,10 @@ import type { Doc, Shape, ShapeId } from "../src/model";
 import { createSnapper } from "../src/snap";
 import { Layout, hitTest } from "../src/spatial";
 import type { Mode, Tool } from "../src/tools";
-import { CURSOR_THROTTLE_MS, usePointerInput, type PointerApi, type PointerHost } from "../src/usePointerInput";
+import { CURSOR_THROTTLE_MS, EDITOR_MARGIN, editorRoom, intoView, usePointerInput, type PointerApi, type PointerHost } from "../src/usePointerInput";
 import { HOME } from "../src/useViewport";
+import { endGrow, growTo, takeAim } from "../src/textFit";
+import { fingerOf } from "../src/handleHover";
 import { rect } from "./fixtures/boards";
 
 const R = "a:1" as ShapeId, F = "a:2" as ShapeId;
@@ -254,6 +256,22 @@ describe("usePointerInput", () => {
     expect(host.fresh.current).toBeNull();
   });
 
+  it("a sticky keeps the height it grew to while typed into, and a double-click aims the caret", () => {
+    const S = "a:3" as ShapeId;
+    host.store.current.update(new Map<ShapeId, Shape>([[R, rect()], [S, rect({ kind: "sticky", x: 600, y: 0, w: 160, h: 160, fill: "progress", stroke: "none" })]]) as Doc);
+    api.onDblClick(at(620, 30) as unknown as MouseEvent);
+    expect(host.mode.current).toEqual({ kind: "editingText", id: S });
+    expect(takeAim(S)).toEqual({ x: 620, y: 30 });
+    growTo(S, 160, 240, "many words", 0, true);
+    api.finishText(S, "many words");
+    expect(host.commit).toHaveBeenCalledExactlyOnceWith([{ op: "update", id: S, patch: { text: "many words", h: 240 } }], false);
+    endGrow();
+    // A short word never makes it shorter.
+    api.dispatch({ type: "edit", id: S });
+    api.finishText(S, "hi");
+    expect(host.commit).toHaveBeenLastCalledWith([{ op: "update", id: S, patch: { text: "hi" } }], false);
+  });
+
   describe("touch and pen", () => {
     const finger = (x: number, y: number, id: number) => at(x, y, { pointerId: id, pointerType: "touch" });
 
@@ -308,6 +326,27 @@ describe("usePointerInput", () => {
       expect(host.mode.current).toMatchObject({ kind: "resizing", handle: "se" });
     });
 
+    it("a finger on the empty board pulls it along, and is known as a finger to the draw loop", () => {
+      api.onPointerDown(finger(200, 200, 1));
+      expect(host.mode.current.kind).toBe("panning");
+      expect(fingerOf(host.mode)).toBe(true);
+      api.onPointerMove(finger(170, 160, 1));
+      expect(host.setViewport).toHaveBeenLastCalledWith({ zoom: 1, x: 30, y: 40 });
+      api.onPointerUp(finger(170, 160, 1));
+      api.onPointerDown(at(200, 200, { pointerId: 2 }));
+      expect(host.mode.current.kind).toBe("selecting");
+      expect(fingerOf(host.mode)).toBe(false);
+    });
+
+    it("a pinch that starts on a shape leaves the selection as it was", () => {
+      host.selRef.current = [F];
+      api.onPointerDown(finger(50, 50, 1));
+      expect(host.selRef.current).toEqual([R]);
+      api.onPointerDown(finger(200, 200, 2));
+      expect(host.selRef.current).toEqual([F]);
+      expect(host.moveBy).not.toHaveBeenCalled();
+    });
+
     it("on the selected shape itself a finger still moves it rather than taking a handle", () => {
       host.selRef.current = [R];
       api.onPointerDown(at(90, 90, { pointerType: "touch" }));
@@ -330,5 +369,46 @@ describe("usePointerInput", () => {
     // With nothing in hand, Shift does nothing.
     act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" })); });
     expect(host.mode.current).toEqual({ kind: "idle" });
+  });
+
+  describe("the on-screen keyboard over the text being typed", () => {
+    it("works out the part of the board that shows and how far to move the text box into it", () => {
+      const room = editorRoom({ left: 0, top: 160, right: 390, bottom: 844 }, { left: 0, top: 0, width: 390, height: 420 });
+      expect(room).toEqual({ left: 0, top: 160, right: 390, bottom: 420 });
+      expect(intoView({ left: 240, top: 200, right: 380, bottom: 290 }, room)).toBeNull();
+      expect(intoView({ left: 240, top: 680, right: 380, bottom: 770 }, room)).toEqual({ dx: 0, dy: 770 - 420 + EDITOR_MARGIN });
+      // Too tall for what shows: its top comes into sight, where typing starts.
+      expect(intoView({ left: 0, top: 600, right: 100, bottom: 1000 }, room)).toEqual({ dx: 0, dy: 600 - 160 - EDITOR_MARGIN });
+      expect(intoView({ left: 0, top: 600, right: 100, bottom: 700 }, { left: 0, top: 10, right: 390, bottom: 10 })).toBeNull();
+    });
+
+    it("moves the board once the visible part of the page gets shorter while a shape's text is edited", () => {
+      const canvas = host.canvasRef.current!;
+      el.append(canvas);
+      const field = document.createElement("textarea");
+      field.className = "text-edit";
+      field.getBoundingClientRect = () => ({ left: 240, top: 680, right: 380, bottom: 770 }) as DOMRect;
+      el.append(field);
+      canvas.getBoundingClientRect = () => ({ left: 0, top: 160, right: 390, bottom: 844 }) as DOMRect;
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 420 });
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+      const vv = window.visualViewport;
+      Object.defineProperty(window, "visualViewport", { configurable: true, value: null });
+      try {
+        unmount(); mount();
+        window.dispatchEvent(new Event("resize"));
+        vi.advanceTimersByTime(50);
+        expect(host.setViewport).not.toHaveBeenCalled();
+        host.mode.current = { kind: "editingText", id: R };
+        window.dispatchEvent(new Event("resize"));
+        window.dispatchEvent(new Event("resize"));
+        vi.advanceTimersByTime(50);
+        expect(host.setViewport).toHaveBeenCalledTimes(1);
+        expect(host.setViewport).toHaveBeenLastCalledWith({ zoom: 1, x: 0, y: 770 - 420 + EDITOR_MARGIN });
+      } finally {
+        Object.defineProperty(window, "visualViewport", { configurable: true, value: vv });
+        field.remove(); canvas.remove();
+      }
+    });
   });
 });

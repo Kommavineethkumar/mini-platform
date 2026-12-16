@@ -141,9 +141,21 @@ main window). The per-launch nonce is added by wrapping `UserMessageHandler.prot
 (WebKit may hand out a fresh `messageHandlers` namespace after a garbage collection, which silently dropped later
 messages when only that object was patched). App iframes are other realms: their messages carry no nonce and are dropped.
 
-Note: WRY injects `window.ipc` into every frame it controls, and on Linux WebKitGTK reports the main frame's URL
-for iframe messages. App iframes could therefore post these same messages. They cannot do more than the table
-above; no secret is reachable through them.
+The nonce is 32 random bytes in hex, made fresh for each shell window when it opens (`new_nonce` in `src/ipc.rs`). Only
+the shell's init script knows it, and that script runs in the main frame only. The desktop unwraps
+`{"n": nonce, "m": message}` and drops anything else without an answer (`open_envelope` in `src/ipc.rs`, called from
+`src/native/shell.rs`, which logs the drop at debug level). WRY injects `window.ipc` into every frame it controls, and on
+Linux WebKitGTK reports the main frame's URL for iframe messages, so the origin check alone cannot tell an app iframe
+from the shell; the nonce does.
+
+**Rule for shell code.** Post only through `window.ipc.postMessage` in the shell's main frame. Do not post through a copy
+of the handler taken in a subframe: a subframe is another realm, its handler is not wrapped, and the message is dropped.
+
+**Tested.** On Linux (WebKitGTK), `scripts/smoke-linux.sh` runs `examples/smoke.rs`, whose sandboxed iframe posts bare
+through `messageHandlers.ipc`, through `window.ipc` and with a guessed nonce; the script fails unless only the shell's own
+link reaches `xdg-open`. Unit tests: `only_messages_with_the_nonce_are_accepted` (`src/ipc.rs`) and
+`windows_script_runs_in_the_top_frame_only_and_wraps_webview2_ipc` (`src/scripts.rs`). macOS and Windows have not been
+run yet; item 8 of the macOS checks below covers it.
 
 ## `host.webview`
 
@@ -492,8 +504,8 @@ crates/mini-desktop/scripts/smoke-linux.sh [output-dir]
 
 Builds `examples/smoke.rs`, runs it under `xvfb-run` (real window, real WebKitGTK), installs a tiny app through the
 host API, drives a child webview through the capability (create, eval, find, fill, navigate, setBounds, zoom,
-uninstall closes pages), checks that shell IPC reaches a fake `xdg-open`, and saves `screenshot.png` when ImageMagick's
-`import` exists. It also covers cookies: the page sets one, `cookies.export` lists it, the store is cleared, `cookies.import`
+uninstall closes pages), checks that shell IPC reaches a fake `xdg-open` and an app iframe's IPC does not (no nonce),
+and saves `screenshot.png` when ImageMagick's `import` exists. It also covers cookies: the page sets one, `cookies.export` lists it, the store is cleared, `cookies.import`
 restores it and the page sees it again; HttpOnly, SameSite and expiry survive; apps and `private` are refused. Only
 names and counts are printed.
 

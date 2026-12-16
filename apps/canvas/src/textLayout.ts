@@ -12,6 +12,9 @@ export const TEXT_SIZE = 16;
 // style-ok: canvas units of the board's own drawing, not the interface's spacing.
 export const FRAME_LABEL = { size: 12, gap: 4, fallback: "Frame" } as const;
 
+/** How far a shape's centred label sits in from the sides of its box: the board, the SVG export and the editor agree. */
+export const labelPad = (w: number): number => Math.min(12, w / 8);
+
 /**
  * Lines of `text` wrapped to `width`: a line breaks at white space when the next word would not fit, a word longer than
  * the width stays whole on its own line, and every "\n" starts a new line. `measure` gives a piece of text's width.

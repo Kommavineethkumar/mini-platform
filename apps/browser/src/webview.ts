@@ -1,11 +1,13 @@
-// `host.webview` for the Browser: native views placed over a measured container, driven through `mini.cap`.
+// `host.webview` for the Browser: native views placed over a measured container, driven through `mini.webview`.
 //
-// `mini.webview` from the SDK is not used here: its `create` has no `private`/`agent`/`viewInstance` (the Browser needs
-// private and agent data stores), it has no zoom/stop/find/eval/capture, and its iframe fallback cannot be read or
-// searched by the Browser's agent actions. Without a desktop host `create` rejects `unsupported_role` and pages.ts
-// switches to its own sandboxed <iframe> mode (see docs/CHANGE_REQUESTS.md, Browser row on the SDK webview helper).
-import type { Bounds } from "@mini/sdk";
+// Pages are created through the SDK's `mini.webview.create` (private, agent, project and engine stores included) and
+// then driven by id through `mini.webview.attach(id)`, which also carries the Browser-only page ops (adopt, input,
+// marks, x-ray…) via the handle's `call`. The SDK's iframe fallback is not used: it cannot be read or searched by the Browser's
+// agent actions, so without a desktop host `create` rejects `unsupported_role` and pages.ts switches to its own
+// sandboxed <iframe> mode (see docs/CHANGE_REQUESTS.md, Browser row on the SDK webview helper).
+import type { Bounds, WebviewCreated } from "@mini/sdk";
 import type { Snapshot } from "./core/automation";
+import type { ClearArgs, ClearResult } from "./core/clearData";
 import type { LiveMark } from "./core/highlightsLive";
 import { mini, viewInstance } from "./mini";
 
@@ -17,6 +19,11 @@ export interface WebviewEvent {
   url?: string; title?: string; loading?: boolean; loadVersion?: number; reason?: string; error?: string;
   /** `download`: started | progress | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too). */
   downloadId?: string; suggestedFilename?: string; receivedBytes?: number; totalBytes?: number;
+  /**
+   * `download` `started` on a page created with `holdDownloads` (CONTRACT § 3.1.1): `awaitsAnswer` when the engine waits for
+   * `answerDownload` before the file lands, `held` when it also paused the transfer. `denied` on the `failed` of a denied one.
+   */
+  held?: boolean; awaitsAnswer?: boolean; denied?: boolean;
   state?: "started" | "progress" | "completed" | "failed" | "confirmed"; filename?: string | null; name?: string | null; path?: string | null;
   /** `navigated` (CR B3c). */
   canGoBack?: boolean; canGoForward?: boolean;
@@ -78,7 +85,7 @@ export interface StoredData { sites: { domain: string; own: boolean; kinds: stri
 /** `data` is absent from engines built before it, and null where the engine cannot list it. */
 export interface StoredResult { top: string | null; cookies: StoredCookies | null; data?: StoredData | null; local: StorageSize | null; session: StorageSize | null }
 /** Look again (`docCache`): what the top document's own response said about keeping a copy; nulls where the engine does not know. */
-/** `print`: the PDF the host wrote, by path and file name. */
+/** `print`: the PDF the host wrote, by path and file name (an engine pack); `{}` once the built-in engine's print dialog is shown. */
 export interface PrintResult { path?: string; name?: string; bytes?: number }
 export interface DocCacheResult { top: string | null; noStore: boolean | null; private: boolean | null }
 export interface OriginsResult { top: string | null; origins: OriginCount[]; other: number; since: number; complete: boolean }
@@ -103,19 +110,29 @@ export interface NavigationResult { navigated?: boolean; canGoBack?: boolean; ca
 export interface InspectOptions { mode?: "open" | "pick" | "point"; x?: number; y?: number }
 export interface HitTest { linkUrl?: string; srcUrl?: string; mediaType?: string; selectionText?: string }
 
-const call = <T = any>(op: string, args: Record<string, unknown>) => mini.cap<T>("host.webview", op, args);
+// Every op on one page goes through the SDK's handle for it (`mini.webview.attach(id).call`); the few store-wide ops
+// with no page id (syncCookies, setStorePolicy) are not page ops and go to `host.webview` directly.
+const call = <T = any>(op: string, args: Record<string, unknown>): Promise<T> =>
+  typeof args.id === "string" ? mini.webview.attach(args.id).call<T>(op, args) : mini.cap<T>("host.webview", op, args);
 export const toBounds = (r: Bounds) => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)) });
 
 const listeners = new Map<(e: WebviewEvent) => void, () => void>();
 
 export const wv = {
   /** `engine` is `"system"` or an engine pack's id (CONTRACT § 3.6); without it the host uses `browser.engine`. `scale` is the display's pixel ratio for off-screen engines. */
-  create: (a: { url: string; bounds: Bounds; visible?: boolean; private?: boolean; agent?: boolean; project?: string; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block" }) =>
-    call<{ id: string; engine?: string; kind?: string; offscreen?: boolean; navigationError?: string; loading?: boolean; canGoBack?: boolean; canGoForward?: boolean; loadVersion?: number }>("create", {
+  // Through the SDK's `mini.webview.create` (no container, so no iframe fallback: `unsupported_role` reaches pages.ts).
+  // The page is then driven by id; the SDK handle is dropped, which leaves nothing behind (it listens only when subscribed).
+  create: async (a: { url: string; bounds: Bounds; visible?: boolean; private?: boolean; agent?: boolean; project?: string; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block" }): Promise<WebviewCreated> => {
+    const made = await mini.webview.create({
       url: a.url, bounds: toBounds(a.bounds), visible: !!a.visible, private: !!a.private, agent: !!a.agent, viewInstance: viewInstance(),
+      // Every download of a Browser page waits for its answer where the engine can (pages.ts answers at once, by the
+      // organization's rule); an engine that cannot ignores it and the download runs as before.
+      holdDownloads: true,
       ...(a.project ? { project: a.project } : {}),
       ...(a.engine ? { engine: a.engine } : {}), ...(a.scale ? { scale: a.scale } : {}), ...(a.thirdPartyCookies ? { thirdPartyCookies: a.thirdPartyCookies } : {}),
-    }),
+    });
+    return made.created ?? { id: made.id };
+  },
   navigate: (id: string, url: string) => call<NavigationResult>("navigate", { id, url }),
   syncCookies: (fromEngine: string, toEngine: string, store: string) => call("syncCookies", { fromEngine, toEngine, store }),
   /**
@@ -164,6 +181,8 @@ export const wv = {
   reload: (id: string) => call<NavigationResult>("reload", { id }),
   stop: (id: string) => call("stop", { id }),
   cancelDownload: (id: string, downloadId: string) => call<{ ok?: boolean }>("cancelDownload", { id, downloadId }),
+  /** Answer a download whose `started` event said `awaitsAnswer` (CONTRACT § 3.1.1). An engine that does not wait rejects `unsupported_role`. */
+  answerDownload: (id: string, downloadId: string, allow: boolean) => call<Record<string, never>>("answerDownload", { id, downloadId, allow }),
   /** See {@link MuteResult}. An older host answers without `state`; one without the op rejects it as unknown (`not_found` "no operation", or `unsupported_role`), and only then does the caller fall back to eval. */
   setMuted: (id: string, muted: boolean, requestId?: string) => call<MuteResult>("setMuted", requestId === undefined ? { id, muted } : { id, muted, requestId }),
   close: (id: string) => call("close", { id }),
@@ -202,7 +221,7 @@ export const wv = {
   stored: (id: string) => call<StoredResult>("stored", { id }),
   /** Look again: whether the page's own response asked that no copy be kept (`no-store`) or was meant for one person (`private`). */
   docCache: (id: string) => call<DocCacheResult>("docCache", { id }),
-  /** Save the page as a PDF in the Downloads folder. Only an engine whose row says `features.page.print` serves it. */
+  /** Print the page: an engine pack saves it as a PDF in the Downloads folder, the built-in engine opens the system print dialog. Only an engine whose row says `features.page.print` serves it. */
   print: (id: string) => call<PrintResult>("print", { id }),
   /** X-ray, cut a site (BRW-20): the page loads nothing more from these hosts (and hosts under them) while it is another site; `[]` lifts it. */
   setBlocked: (id: string, hosts: string[]) => call<{ ok: boolean; blocked: number }>("setBlocked", { id, hosts }),
@@ -216,6 +235,12 @@ export const wv = {
   inspect: (id: string, opts: InspectOptions = {}) => call("inspect", { id, ...opts }),
   /** Delete every bit of site data of one project profile, in every engine (Prompt 33). The Browser closes its tabs first. */
   clearStore: (store: string) => call<{ store: string; cleared: string[] }>("clearStore", { store }),
+  /**
+   * Clear browsing data (CONTRACT § 3.1.1 `data.clear`, PAR10): cookies, cached files or site data of one store, for every site
+   * or the origins named, from `since` on or for all time; in `engine`, else the host's default. An engine that cannot do what
+   * was asked refuses with `unsupported` and `detail.reason` (core/clearData.ts says it in words); it never pretends.
+   */
+  clearData: (a: ClearArgs) => call<ClearResult>("data.clear", { ...a }),
   /** Third-party cookie policy of a store; also accepted on `create`. */
   setStorePolicy: (store: "personal" | "agent", thirdPartyCookies: "allow" | "block") => call("setStorePolicy", { store, thirdPartyCookies }),
   /** Answer a page's permission prompt. `remember` is left to the Browser: it keeps the answers so they can be listed and taken back. */

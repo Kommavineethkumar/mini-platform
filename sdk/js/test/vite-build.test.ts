@@ -133,6 +133,29 @@ describe("the package output", () => {
     expect(existsSync(join(packageDir, "ui/index.html"))).toBe(true);
   });
 
+  it("carries every icon layer into the package at the same relative path", async () => {
+    const layers = ["icon/1-back.svg", "icon/2-body.svg"];
+    const root = fixture({
+      ...KIT, ...APP,
+      "app/manifest.json": manifest({ entry: { ui: "ui/index.html" }, views: [{ id: "main", title: "Main", slots: ["pane"] }], iconLayers: layers }),
+      "app/icon/1-back.svg": "<svg id='back'/>", "app/icon/2-body.svg": "<svg id='body'/>",
+    });
+    const packageDir = join(root, "candidate");
+    await build({ ...defineMiniApp({ root: join(root, "app"), packageDir }), configFile: false, logLevel: "silent" });
+    expect(readFileSync(join(packageDir, "icon/1-back.svg"), "utf8")).toBe("<svg id='back'/>");
+    expect(readFileSync(join(packageDir, "icon/2-body.svg"), "utf8")).toBe("<svg id='body'/>");
+  });
+
+  it("fails the build naming a listed icon layer that does not exist", async () => {
+    const root = fixture({
+      ...KIT, ...APP,
+      "app/manifest.json": manifest({ entry: { ui: "ui/index.html" }, views: [{ id: "main", title: "Main", slots: ["pane"] }], iconLayers: ["icon/1-back.svg", "icon/gone.svg"] }),
+      "app/icon/1-back.svg": "<svg/>",
+    });
+    await expect(build({ ...defineMiniApp({ root: join(root, "app"), packageDir: join(root, "candidate") }), configFile: false, logLevel: "silent" }))
+      .rejects.toThrow(/icon\/gone\.svg/);
+  });
+
   it("refuses a raw Vite output override before clearing normal dist", async () => {
     const root = fixture({ ...KIT, ...APP, "app/dist/keep.txt": "previous build" });
     const app = join(root, "app");

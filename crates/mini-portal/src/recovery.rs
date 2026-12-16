@@ -14,10 +14,22 @@ pub fn issue(tx: &mut dyn Tx, email: &str) -> MiniResult<String> {
     let email = service::normalize_email(email)?;
     let (user, hash) = tx.user_by_email(&email)?.ok_or_else(|| MiniError::not_found("No such local-password account."))?;
     if !hash.starts_with("$argon2") { return Err(MiniError::invalid("This account has no local password. Use the identity provider.")); }
-    let code = setup_code::generate();
-    tx.recovery_put(&user.id, &setup_code::hash_code(&code), now_ms() + TTL_MS)?;
+    let (code, _) = put_code(tx, &user.id, TTL_MS)?;
     service::audit(tx, None, None, "auth.recovery_issued", "user", &user.id, json!({"channel": "server_console"}))?;
     Ok(code)
+}
+
+/// How long an owner-issued code lasts. Longer than the console code because the owner has to
+/// hand it to the person by another channel.
+pub const OWNER_TTL_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// Store a fresh one-time code for `user_id` (replacing any earlier one) and return it with its expiry.
+/// Callers own the authorization check and the audit row.
+pub(crate) fn put_code(tx: &mut dyn Tx, user_id: &str, ttl_ms: i64) -> MiniResult<(String, i64)> {
+    let code = setup_code::generate();
+    let expires_at = now_ms() + ttl_ms;
+    tx.recovery_put(user_id, &setup_code::hash_code(&code), expires_at)?;
+    Ok((code, expires_at))
 }
 
 /// Atomic under the store's write transaction: code consumption, password change, session revocation and audit.
@@ -41,30 +53,9 @@ pub(crate) fn validate(tx: &mut dyn Tx, email: &str, code: &str) -> MiniResult<(
     Ok(())
 }
 
-/// What a signed-in person gets when the password they typed as their current one is not it. `403`, not `401`: their
-/// session is good, and a client must not take this for "signed out".
-pub(crate) fn wrong_current() -> MiniError {
-    MiniError::forbidden("The current password is not right.").with_detail(json!({"code": "wrong_password", "field": "currentPassword"}))
-}
-
-/// A signed-in person replaces their own password. `verified_hash` is the stored hash their current password was
-/// checked against; if it is no longer the stored one, the password changed meanwhile and this change is refused.
-/// Atomic under the store's write transaction: the new hash, the other sessions' revocation and the audit row.
-/// Returns how many other sessions were signed out. The caller's own session is kept.
-pub fn change(tx: &mut dyn Tx, caller: &service::Caller, verified_hash: &str, password_hash: &str) -> MiniResult<u64> {
-    let stored = tx.user_by_email(&caller.user.email)?;
-    if !stored.as_ref().is_some_and(|(u, h)| u.id == caller.user.id && h == verified_hash) {
-        return Err(wrong_current());
-    }
-    tx.set_password_hash(&caller.user.id, password_hash)?;
-    let revoked = tx.delete_other_user_tokens(&caller.user.id, &caller.token_id)?;
-    service::audit(tx, None, Some(&caller.user), "auth.password_changed", "user", &caller.user.id, json!({"sessionsRevoked": revoked}))?;
-    Ok(revoked)
-}
-
 /// Signs out every session of the caller except the one asking. Returns how many went.
 pub fn revoke_other_sessions(tx: &mut dyn Tx, caller: &service::Caller) -> MiniResult<u64> {
-    let revoked = tx.delete_other_user_tokens(&caller.user.id, &caller.token_id)?;
+    let revoked = tx.delete_user_tokens_except(&caller.user.id, &caller.token_id)?;
     service::audit(tx, None, Some(&caller.user), "auth.sessions_revoked", "user", &caller.user.id, json!({"sessionsRevoked": revoked}))?;
     Ok(revoked)
 }

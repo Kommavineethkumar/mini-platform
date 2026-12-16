@@ -285,25 +285,50 @@ fn argon2_semaphore() -> &'static tokio::sync::Semaphore {
     })
 }
 
-/// The one strength rule for a password a person chooses: registering, recovering and changing all go through it.
-fn check_password_strength(password: &str) -> MiniResult<()> {
+#[cfg(debug_assertions)]
+static FAST_KDF_FOR_TESTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Opts integration tests into minimal Argon2id parameters (64 KiB, t=1, p=1) in debug builds.
+/// Compiled out of release builds so production binaries always use full OWASP defaults.
+#[cfg(debug_assertions)]
+#[doc(hidden)]
+pub fn enable_fast_kdf_for_tests() {
+    FAST_KDF_FOR_TESTS.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(debug_assertions)]
+fn test_fast_argon2() -> Option<argon2::Argon2<'static>> {
+    if cfg!(test)
+        || FAST_KDF_FOR_TESTS.load(std::sync::atomic::Ordering::Relaxed)
+        || std::env::var_os("MINI_PORTAL_TEST_FAST_KDF").is_some()
+    {
+        let params = argon2::Params::new(64, 1, 1, Some(32)).expect("valid test argon2 params");
+        return Some(argon2::Argon2::new(
+            argon2::Algorithm::Argon2id,
+            argon2::Version::V0x13,
+            params,
+        ));
+    }
+    None
+}
+
+pub(crate) async fn hash_password(password: String) -> MiniResult<String> {
     if password.chars().count() < 8 || password.len() > 256 {
         return Err(MiniError::invalid(
             "Password must be at least 8 characters.",
         ));
     }
-    Ok(())
-}
-
-pub(crate) async fn hash_password(password: String) -> MiniResult<String> {
-    check_password_strength(&password)?;
     let _permit = argon2_semaphore()
         .acquire()
         .await
         .map_err(|_| MiniError::internal("password worker unavailable"))?;
     blocking(move || {
         use argon2::PasswordHasher;
-        argon2::Argon2::default()
+        #[cfg(debug_assertions)]
+        let hasher = test_fast_argon2().unwrap_or_default();
+        #[cfg(not(debug_assertions))]
+        let hasher = argon2::Argon2::default();
+        hasher
             .hash_password(password.as_bytes())
             .map(|h| h.to_string())
             .map_err(|e| MiniError::internal(format!("password hashing failed: {e}")))
@@ -402,15 +427,15 @@ pub fn router(state: PortalState) -> Router {
         .route("/auth/recover", post(recover).route_layer(middleware::from_fn_with_state(
             state.clone(), recovery_rate_limit,
         )))
-        .route("/auth/logout", post(logout))
-        .route("/me", get(me))
         .route(
-            "/me/password",
+            "/auth/password",
             post(change_password).route_layer(middleware::from_fn_with_state(
                 (state.clone(), Class::Login),
                 rate_limit,
             )),
         )
+        .route("/auth/logout", post(logout))
+        .route("/me", get(me))
         .route("/me/sessions/revoke-others", post(revoke_other_sessions))
         .route("/me/devices", get(me_devices))
         .route("/me/access-notices", get(my_access_notices))
@@ -425,6 +450,7 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/orgs/{org}/members/{user}/offboard", post(offboard_member))
         .route("/orgs/{org}/members/{user}/restore", post(restore_member))
+        .route("/orgs/{org}/members/{user}/password-reset", post(member_password_reset))
         .route("/orgs/{org}/invites", get(list_invites).post(create_invite))
         .route("/orgs/{org}/invites/operations/{operation}", get(get_invite_operation))
         .route("/orgs/{org}/invites/{id}/replacement", get(get_invite_replacement).post(replace_invite))
@@ -1329,6 +1355,47 @@ struct ChangePasswordIn {
     new_password: String,
 }
 
+/// `POST /auth/password`: change the signed-in account's password. The current password is checked
+/// against the same per-account failure budget as `login`; other sessions are signed out.
+async fn change_password(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    JsonIn(b): JsonIn<ChangePasswordIn>,
+) -> Response {
+    let account = c.user.email.trim().to_ascii_lowercase();
+    if let Err(limited) = s.inner.limiter.login_allowed(&account) {
+        return limited.into_response();
+    }
+    let email = account.clone();
+    let found = match s.store.read(move |tx| tx.user_by_email(&email)).await {
+        Ok(f) => f,
+        Err(e) => return ApiError(e).into_response(),
+    };
+    let Some((_, current)) = found else {
+        return ApiError(MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue.")).into_response();
+    };
+    match verify_password(b.current_password, current).await {
+        Ok(true) => s.inner.limiter.login_succeeded(&account),
+        Ok(false) => {
+            s.inner.limiter.login_failed(&account);
+            return ApiError(MiniError::new(
+                ErrorCode::Unauthenticated,
+                "Your current password is incorrect.",
+            ))
+            .into_response();
+        }
+        Err(e) => return ApiError(e).into_response(),
+    }
+    let hash = match hash_password(b.new_password).await {
+        Ok(h) => h,
+        Err(e) => return ApiError(e).into_response(),
+    };
+    match s.store.write(move |tx| service::change_password(tx, &c, &hash)).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => ApiError(e).into_response(),
+    }
+}
+
 /// The caller of a request, looked up again inside the write that acts for them. The extractor may answer from the
 /// auth cache; a session that expired or was signed out since then must not change a password or end other sessions.
 fn caller_in_tx(tx: &mut dyn crate::store::Tx, raw: &str, expected: &Caller) -> MiniResult<Caller> {
@@ -1340,62 +1407,6 @@ fn caller_in_tx(tx: &mut dyn crate::store::Tx, raw: &str, expected: &Caller) -> 
         return Err(caller.pending_error());
     }
     Ok(caller)
-}
-
-/// `POST /me/password`: the signed-in person replaces their own password. It shares the account's login failure
-/// budget with `login` and `verify-password`, so it cannot be used to guess the current password faster. Neither
-/// password is logged or audited. On success every other session of the account is signed out; this one stays.
-async fn change_password(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    headers: HeaderMap,
-    JsonIn(b): JsonIn<ChangePasswordIn>,
-) -> Response {
-    let account = c.user.email.trim().to_ascii_lowercase();
-    if let Err(limited) = s.inner.limiter.login_allowed(&account) {
-        return limited.into_response();
-    }
-    match change_password_inner(&s, c, bearer_token(&headers).unwrap_or_default(), b).await {
-        Ok(revoked) => {
-            s.inner.limiter.login_succeeded(&account);
-            Json(json!({"ok": true, "sessionsRevoked": revoked})).into_response()
-        }
-        Err(e) => {
-            if e.detail.as_ref().is_some_and(|d| d["code"] == "wrong_password") {
-                s.inner.limiter.login_failed(&account);
-            }
-            ApiError(e).into_response()
-        }
-    }
-}
-
-async fn change_password_inner(s: &PortalState, c: Caller, raw: String, b: ChangePasswordIn) -> MiniResult<u64> {
-    // Cheap refusals first: they cost no Argon2 work and say nothing about the current password.
-    check_password_strength(&b.new_password)?;
-    if b.new_password == b.current_password {
-        return Err(MiniError::invalid("Choose a new password that is different from the current one.")
-            .with_detail(json!({"code": "same_password", "field": "newPassword"})));
-    }
-    let email = c.user.email.clone();
-    let user_id = c.user.id.clone();
-    let stored = s.store.read(move |tx| tx.user_by_email(&email)).await?;
-    let Some((_, hash)) = stored.filter(|(u, _)| u.id == user_id) else {
-        return Err(MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue."));
-    };
-    if !hash.starts_with("$argon2") {
-        return Err(MiniError::invalid("This account has no local password. Change it with your identity provider.")
-            .with_detail(json!({"code": "no_local_password"})));
-    }
-    if !verify_password(b.current_password, hash.clone()).await? {
-        return Err(crate::recovery::wrong_current());
-    }
-    let new_hash = hash_password(b.new_password).await?;
-    s.store
-        .write(move |tx| {
-            let caller = caller_in_tx(tx, &raw, &c)?;
-            crate::recovery::change(tx, &caller, &hash, &new_hash)
-        })
-        .await
 }
 
 /// `POST /me/sessions/revoke-others`: signs out every other session of the caller and keeps the one asking.
@@ -1546,6 +1557,14 @@ async fn restore_member(
     Path((org, user)): Path<(String, String)>,
 ) -> ApiResult {
     write!(s, c, |tx, u| orgs::restore_member(tx, u, &org, &user))
+}
+
+async fn member_password_reset(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, user)): Path<(String, String)>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::issue_member_password_reset(tx, u, &org, &user))
 }
 
 async fn delete_member(

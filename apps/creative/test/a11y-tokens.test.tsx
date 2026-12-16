@@ -64,6 +64,16 @@ describe("the stylesheet", () => {
     expect(decls.filter((d) => d.prop.endsWith("radius") && /\d(px|%)/.test(bare(d.value)))).toEqual([]);
   });
 
+  it("sets weights and line heights from the kit's scale, and keeps long text to a readable measure", () => {
+    expect(decls.filter((d) => d.prop === "font-weight" && !/^var\(--fw-/.test(d.value))).toEqual([]);
+    // A unitless line height is a ratio the kit already names (--lh-flat, --lh-tight, --lh, --lh-loose).
+    expect(decls.filter((d) => d.prop === "line-height" && /^[\d.]+$/.test(d.value))).toEqual([]);
+    expect(css).toMatch(/\.stage-text \{[^}]*max-width: \d+ch/);
+    expect(css).toMatch(/\.focus-text \{[^}]*max-width: \d+ch/);
+    expect(css).toMatch(/\.creative-app\.home \{[^}]*--home-measure: \d+ch/);
+    expect(css).toMatch(/\.creative-app\.home \.sessions, [^{]*\{[^}]*max-width: var\(--home-measure\)/);
+  });
+
   it("lifts rows, cards and the stage with the kit's shadows, which follow light, dark and more contrast", () => {
     for (const sel of [".session-row:hover", ".card:hover", ".kind-start:hover:not(:disabled)"]) {
       expect(css).toMatch(new RegExp(`${sel.replace(/[.()]/g, "\\$&")} \\{[^}]*box-shadow: var\\(--hover-shadow\\)`));
@@ -86,6 +96,8 @@ describe("the stylesheet", () => {
     expect(forced).toMatch(/\.vote\[aria-pressed="true"\]:focus-visible \{ outline-offset: 2px/);
     // A lane that can take a drag keeps a quiet edge without hiding the target's own Highlight edge.
     expect(forced).toMatch(/\.lane\.can-drop:not\(\.drop-over\) \{ outline: 1px dashed GrayText/);
+    // The Reconnecting pill floats on a shadow the system drops, so it keeps an edge.
+    expect(forced).toMatch(/\.creative-reconnect \{ outline: 1px solid CanvasText/);
   });
 
   it("gives wash-only chips an edge when more contrast is asked for", () => {

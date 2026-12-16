@@ -90,6 +90,7 @@
    The ↵ key cap on the result Return opens wears the same look. */
 .lc-num, .lc-ret { flex: none; font: inherit; font-size: var(--fs-micro); color: var(--muted); font-variant-numeric: tabular-nums; padding: 0 var(--sp-1); border-radius: var(--r-xs); border: 1px solid var(--hair); line-height: 1.5; }
 .lc-grid[data-group="pinned"] .lc-num { position: absolute; top: var(--sp-1); left: var(--sp-1); }
+.lc-num-slot { visibility: hidden; }
 /* While the search field has focus, the result Return opens looks chosen; once focus moves onto a tile, that tile is
    what Return opens, so the mark and its ↵ cap step aside. */
 .lc-ret { margin-right: var(--sp-1); }

@@ -974,6 +974,9 @@ pub async fn proxy(
     if dedicated_progress_transport_path(path) {
         return Err(MiniError::not_found("Agent progress needs its dedicated transport."));
     }
+    if credential_path(path) {
+        return Err(MiniError::not_found("Sign-in and passwords go through Settings, not the portal proxy."));
+    }
     let acct = account(state, account_id)?;
     let full = match query {
         Some(q) if !q.is_empty() => format!("{path}?{q}"),
@@ -1004,6 +1007,37 @@ fn dedicated_progress_transport_path(path: &str) -> bool {
     let route = path.split('?').next().unwrap_or("");
     let mut parts = route.split('/').filter(|s| !s.is_empty() && *s != ".");
     matches!((parts.next(), parts.next(), parts.next()), (Some("projects"), Some(_), Some("agent-progress")))
+}
+
+/// The portal's `auth/…` routes take or change the account's password and sign sessions in and out. An app with
+/// `portal.api` holds the account's token, so through the proxy it could test passwords against the account's
+/// sign-in budget or change the password; only the host's own account endpoints call these.
+fn credential_path(path: &str) -> bool {
+    let route = path.split('?').next().unwrap_or("");
+    route.split('/').find(|s| !s.is_empty() && *s != ".").is_some_and(|s| s.eq_ignore_ascii_case("auth"))
+}
+
+#[cfg(test)]
+#[test]
+fn proxy_refuses_credential_routes() {
+    for p in ["auth/password", "/auth/verify-password", "./auth/logout", "AUTH/login", "auth"] {
+        assert!(credential_path(p), "{p}");
+    }
+    for p in ["me", "orgs/o1/auth-settings", "author/x", "projects/p/auth"] {
+        assert!(!credential_path(p), "{p}");
+    }
+}
+
+/// Change the account's password on its portal. The portal checks `current` against its sign-in budget and signs
+/// out every other session of the account; this computer's token stays valid, so nothing here needs to change.
+pub async fn change_password(state: &S, account_id: &str, current: &str, new_password: &str) -> MiniResult<Value> {
+    let acct = account(state, account_id)?;
+    validate_recovery_origin(&acct.portal_url)?;
+    credential_post(
+        api(&acct.portal_url, "auth/password"),
+        Some(token(state, &acct)?),
+        json_body(&json!({ "currentPassword": current, "newPassword": new_password })),
+    ).await?.into_result()
 }
 
 // ---------------------------------------------------------------- who writes (`via`, `viaApp`)
@@ -1125,10 +1159,12 @@ pub fn stamp_body(body: &mut Value, kind: Written, stamp: &Stamp) -> MiniResult<
     Ok(())
 }
 
-/// Portal routes that change the person's own sign-in (`POST /me/password`, `POST /me/sessions/revoke-others`). Only the
-/// person does these, from Settings in the shell: no app or agent reaches them through the host, whatever it was granted.
+/// The portal route that signs the person out everywhere else (`POST /me/sessions/revoke-others`). Only the person does
+/// that, from Settings in the shell: no app or agent reaches it through the host, whatever it was granted. The password
+/// route (`POST /auth/password`) needs no entry here: [`proxy`] refuses every `auth/…` path, for apps and the shell alike
+/// ([`credential_path`]), and Settings changes a password through the host's own account endpoint ([`change_password`]).
 /// The path is judged the way a server could read it: cut at `?`, empty and `.` segments dropped, percent-decoded,
-/// lowercased. Every method is refused, so a route added beside these later is not open by accident.
+/// lowercased. Every method is refused, so a route added beside this one later is not open by accident.
 pub fn app_blocked(_method: &str, path: &str) -> bool {
     let segs: Vec<String> = path
         .split('?')
@@ -1139,12 +1175,12 @@ pub fn app_blocked(_method: &str, path: &str) -> bool {
         .filter(|s| !s.is_empty() && s != ".")
         .collect();
     let segs: Vec<&str> = segs.iter().map(String::as_str).collect();
-    matches!(segs.as_slice(), ["me", "password"] | ["me", "sessions", "revoke-others"])
+    matches!(segs.as_slice(), ["me", "sessions", "revoke-others"])
 }
 
 /// The refusal for [`app_blocked`], the same from the proxy and from `portal.api`.
 pub fn app_blocked_error() -> MiniError {
-    MiniError::forbidden("Apps cannot change your password or sign you out elsewhere. Do that in Settings, under Accounts.")
+    MiniError::forbidden("Apps cannot sign you out elsewhere. Do that in Settings, under Accounts.")
         .with_detail(json!({ "reason": "portal_account_route" }))
 }
 
