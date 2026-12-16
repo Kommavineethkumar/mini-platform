@@ -3,8 +3,30 @@
 // (`openView`). The rows come from `firstRunOffer`, so whatever is installed is what is listed.
 import { Kbd, formatShortcut } from "@mini/kit";
 import { useEffect, useRef } from "preact/hooks";
-import { finishFirstRunChoice, firstRunOffer, firstRunShown, layout, openView } from "../state/store";
+import type { ContextsTree } from "@mini/types";
+import { contexts, finishFirstRunChoice, firstRunOffer, firstRunShown, layout, openView } from "../state/store";
 import { focusFrontView } from "./focusReturn";
+
+/** Names are presentation only: use the exact active directory path or show the generic chooser. */
+function landingPlace(tree: ContextsTree | null) {
+  if (!tree) return null;
+  const active = tree.active;
+  if (!active.account) {
+    if (active.org || active.project) return null;
+    const local = tree.local.find(w => w.id === active.workspace);
+    return local?.name ? { name: local.name, detail: "Personal workspace", offline: false } : null;
+  }
+  const account = tree.accounts.find(a => a.id === active.account);
+  const org = account?.orgs.find(o => o.id === active.org);
+  const workspace = org?.workspaces.find(w => w.id === active.workspace);
+  const project = active.project ? workspace?.projects.find(p => p.id === active.project) : undefined;
+  if (!workspace?.name || !org?.name || (active.project && !project?.name)) return null;
+  return {
+    name: project?.name ?? workspace.name,
+    detail: project ? [workspace.name, org.name].join(" · ") : org.name,
+    offline: account?.status === "offline",
+  };
+}
 
 export function FirstRunChoice() {
   const choices = firstRunOffer.value;
@@ -34,9 +56,15 @@ export function FirstRunChoice() {
   // On screen it stands in for the empty pane (Panes.tsx reads the same signal and draws none).
   if (!firstRunShown.value) return null;
   const range = choices.length > 1 ? `1 to ${choices.length}` : "1";
+  const place = landingPlace(contexts.value);
   return (
     <section class="first-run" aria-labelledby="first-run-title">
-      <h2 id="first-run-title">What would you like to start with?</h2>
+      <header style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+        <h2 id="first-run-title">{place ? `Start in ${place.name}` : "What would you like to start with?"}</h2>
+        {place && <p class="muted" style={{ margin: "var(--sp-1) 0 0" }}>
+          {place.detail}{place.offline && " · Portal offline"}
+        </p>}
+      </header>
       <ol class="first-run-choices">
         {choices.map((c, i) => (
           <li key={c.appId}>

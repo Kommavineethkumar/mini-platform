@@ -9,8 +9,9 @@ import { PALETTE_COMMANDS, COMMANDS } from "./commands";
 import { SHORTCUTS } from "./Overlays";
 import { politeText } from "../state/announce";
 import { noteRestore } from "../state/restoreFocus";
-import { apps, firstRunChoice, focusedId, layout, resumeInfo, resumeStripEnabled, sidebarHidden, sidebarSheet } from "../state/store";
+import { apps, contexts, firstRunChoice, focusedId, layout, resumeInfo, resumeStripEnabled, sidebarHidden, sidebarSheet } from "../state/store";
 import { emptyLayout } from "../state/layout";
+import type { ContextsTree } from "@mini/types";
 
 vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null }));
 let root: HTMLElement;
@@ -151,6 +152,54 @@ it("first run offers three buttons with the first focused", () => {
   expect(document.activeElement).toBe(buttons[0]);
   expect(root.querySelector(".first-run-hint")?.textContent).toMatch(/Press 1 to 3 to choose, or .+ to search everything\./);
   firstRunChoice.value = false;
+});
+
+it("names the exact first-run project without guessing network or moving focus again", () => {
+  const original = contexts.value;
+  const tree: ContextsTree = { local: [{ id: "local:home", name: "Private Desk" }], accounts: [{
+    id: "a", portalUrl: "http://fixture.invalid", status: "offline", user: { id: "me", email: "member@fixture.invalid", name: "Member" },
+    orgs: [{ id: "o", name: "Fieldwork Studio", role: "member", workspaces: [
+      { id: "w-first", name: "Other Workspace", role: "member", projects: [{ id: "same-project-name", name: "Design", role: "member" }] },
+      { id: "w-exact", name: "Client Work", role: "member", projects: [{ id: "p-exact", name: "Design", role: "viewer" }] },
+    ] }],
+  }], active: { account: "a", org: "o", workspace: "w-exact", project: "p-exact" } };
+  const outside = document.createElement("button");
+  root.after(outside);
+  layout.value = emptyLayout();
+  apps.value = [{ id: "dev.mini.browser", enabled: true, manifest: { id: "dev.mini.browser", name: "Browser", entry: { ui: "index.html" }, views: [{ id: "main", slots: ["pane"] }], category: "x" } } as never];
+  firstRunChoice.value = true;
+  const heading = () => root.querySelector("h2")?.textContent;
+  try {
+    contexts.value = tree;
+    act(() => render(h(FirstRunChoice, {}), root));
+    const start = root.querySelector<HTMLButtonElement>('[aria-label="Start with Browser"]');
+    expect(heading()).toBe("Start in Design");
+    expect(root.textContent).toContain("Client Work · Fieldwork Studio");
+    expect(root.textContent).toContain("Portal offline");
+    expect(root.textContent).not.toContain("Other Workspace");
+    expect(document.activeElement).toBe(start);
+    outside.focus();
+
+    act(() => { contexts.value = { ...tree, accounts: [{ ...tree.accounts[0]!, status: "checking" }] }; });
+    expect(root.textContent).not.toContain("Portal offline");
+    expect(heading()).toBe("Start in Design");
+    expect(document.activeElement).toBe(outside);
+
+    act(() => { contexts.value = { ...tree, active: { ...tree.active, project: "same-project-name" } }; });
+    expect(heading()).toBe("What would you like to start with?");
+    expect(root.textContent).not.toContain("Portal offline");
+    expect(root.textContent).not.toContain("Fieldwork Studio");
+
+    act(() => { contexts.value = { ...tree, active: { workspace: "local:home" } }; });
+    expect(heading()).toBe("Start in Private Desk");
+    expect(root.textContent).toContain("Personal workspace");
+    expect(root.querySelector('[aria-label="Start with Browser"]')).toBe(start);
+    expect(document.activeElement).toBe(outside);
+  } finally {
+    contexts.value = original;
+    firstRunChoice.value = false;
+    outside.remove();
+  }
 });
 
 describe("first-run number keys", () => {
