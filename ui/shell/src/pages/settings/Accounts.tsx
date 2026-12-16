@@ -1,7 +1,7 @@
 // Accounts and organisations (PM4): connected portals, connect / join, leave, what the org manages.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { AccountNode, ContextsTree } from "@mini/types";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Segmented, Spinner } from "@mini/kit";
+import { Avatar, BusyButton, Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Segmented, Spinner } from "@mini/kit";
 import { api } from "../../api/client";
 import { apps as appsSignal, refreshApps, refreshContexts, rulesTick, switchContext } from "../../state";
 import { useContexts } from "../common/data";
@@ -10,8 +10,8 @@ import { useAction, useLoad, useWatch } from "../common/hooks";
 import { plural } from "../common/format";
 import { Code, ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { DEMO_COMMAND, accountStatus, connectBody, connectDoneText, connectLabel, connectedToDemo, demoConnectInitial, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "./accountsLogic";
-import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { DEMO_COMMAND, accountStatus, canChangeSessions, passwordBody, passwordChangeError, passwordDoneText, signOutElsewhereError, signedOutElsewhereText, validatePasswordChange, type PasswordForm, connectBody, connectDoneText, connectLabel, connectedToDemo, demoConnectInitial, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "./accountsLogic";
+import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { DOOR_CONTINUE, DoorButtons, DoorPanel, LobbyPanel, doorApplies, useDoorGate, useLobby } from "./Door";
 import type { InvitePreview } from "../../state/door";
 import { labDoor } from "../../state/labSignals";
@@ -38,7 +38,7 @@ export function Accounts(props: PageProps) {
         <SettingGroup id="no-accounts">
           <div style={{ padding: "var(--sp-35) 0" }}><Empty icon="org" title="Just you, on this computer" sub="Connect a portal to join an organisation. You get its shared workspaces and apps, and it can manage settings like agent rules." action={<Button kind="primary" onClick={() => setConnect({})}>Connect a portal</Button>} /></div>
         </SettingGroup>
-      ) : t.accounts.map((a, i) => <AccountCard first={i === 0} acct={a} tree={t} orgRules={(rules.data ?? []).filter((r) => r.source !== "local")} onLeave={() => { act.setError(undefined); setLeaving(a); }} onOpen={(ws) => void switchContext(ws)} />)}
+      ) : t.accounts.map((a, i) => <AccountCard first={i === 0} acct={a} tree={t} toast={props.toast} orgRules={(rules.data ?? []).filter((r) => r.source !== "local")} onLeave={() => { act.setError(undefined); setLeaving(a); }} onOpen={(ws) => void switchContext(ws)} />)}
 
       {t && <DemoOrg connected={connectedToDemo(t.accounts)} onConnect={() => setConnect(demoConnectInitial())} />}
 
@@ -67,7 +67,7 @@ export function DemoOrg({ connected, onConnect }: { connected: boolean; onConnec
   );
 }
 
-function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen }: { first: boolean; acct: AccountNode; tree: ContextsTree; orgRules: { source: string }[]; onLeave: () => void; onOpen: (c: { account: string; org: string; workspace: string }) => void }) {
+function AccountCard({ first, acct, tree, toast, orgRules, onLeave, onOpen }: { first: boolean; acct: AccountNode; tree: ContextsTree; toast: PageProps["toast"]; orgRules: { source: string }[]; onLeave: () => void; onOpen: (c: { account: string; org: string; workspace: string }) => void }) {
   const required = appsSignal.value.filter((a) => a.required);
   const status = acct.status ?? "connected";
   const shown = accountStatus(status);
@@ -97,7 +97,110 @@ function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen }: { first: 
       ].map((r) => (
         <Setting id={first ? r.id : `${r.id}-${acct.id}`} title={r.title} sub={r.sub} help={r.help} control={<Locked text={`Set by ${who}`} />} />
       ))}
+      <AccountMore acct={acct} first={first} toast={toast} />
     </SettingGroup>
+  );
+}
+
+/**
+ * What a person rarely needs for an account they are signed in to: change its password, and sign out everywhere else.
+ * Behind "More" (docs/dev/SIMPLE_FIRST.md); Settings search opens it (`ROW_IDS.accounts`, search.ts). Not shown for the
+ * account Mini manages itself, or while this computer is signed out or waiting for approval.
+ */
+export function AccountMore({ acct, first, toast }: { acct: AccountNode; first: boolean; toast: PageProps["toast"] }) {
+  const [dialog, setDialog] = useState<"password" | "sessions" | undefined>();
+  if (!canChangeSessions(acct)) return null;
+  const id = (base: string) => (first ? base : `${base}-${acct.id}`);
+  return (
+    <>
+      <MoreOptions summary="More" name={id("account-more")}>
+        <Setting id={id("account-password")} title="Change password" sub="Your other devices are signed out of this account. This computer stays signed in."
+          control={<Button onClick={() => setDialog("password")}>Change password…</Button>} />
+        <Setting id={id("account-sessions")} title="Sign out everywhere else" sub="Ends this account's sign-ins on your other devices and browsers. This computer stays signed in."
+          help="Use this if you lost a device or signed in somewhere you no longer use."
+          control={<Button onClick={() => setDialog("sessions")}>Sign out everywhere else…</Button>} />
+      </MoreOptions>
+      {dialog === "password" && <ChangePasswordDialog acct={acct} onClose={() => setDialog(undefined)} onDone={(text) => { setDialog(undefined); toast(text); }} />}
+      {dialog === "sessions" && <SignOutElsewhereDialog acct={acct} onClose={() => setDialog(undefined)} onDone={(text) => { setDialog(undefined); toast(text); }} />}
+    </>
+  );
+}
+
+const PASSWORD_ERROR_ID = "change-password-error";
+
+function ChangePasswordDialog({ acct, onClose, onDone }: { acct: AccountNode; onClose: () => void; onDone: (text: string) => void }) {
+  const [f, setF] = useState<PasswordForm>({ current: "", next: "", again: "" });
+  const [errs, setErrs] = useState<ReturnType<typeof validatePasswordChange>>({});
+  const [failure, setFailure] = useState<ReturnType<typeof passwordChangeError> | undefined>();
+  const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const root = useRef<HTMLDivElement>(null);
+  const focus = (name: string) => { const el = root.current?.querySelector<HTMLInputElement>(`[name="${name}"]`); el?.focus(); el?.select(); };
+  const set = (patch: Partial<PasswordForm>) => { setF((x) => ({ ...x, ...patch })); setErrs({}); setFailure(undefined); };
+  const go = async () => {
+    if (sending.current) return;
+    const e = validatePasswordChange(f);
+    setErrs(e);
+    if (Object.keys(e).length) { focus(e.current ? "currentPassword" : e.next ? "newPassword" : "newPasswordAgain"); return; }
+    sending.current = true;
+    setFailure(undefined);
+    setBusy(true);
+    try {
+      const res = await api.portal<{ sessionsRevoked?: number }>(acct.id, "POST", "me/password", passwordBody(f));
+      // The typed passwords leave memory with the form, whether or not the dialog is still open.
+      setF({ current: "", next: "", again: "" });
+      if (alive.current) onDone(passwordDoneText(res?.sessionsRevoked));
+    } catch (err) {
+      if (!alive.current) return;
+      const failed = passwordChangeError(err);
+      setFailure(failed);
+      if (failed.field) setTimeout(() => focus(failed.field === "current" ? "currentPassword" : "newPassword"), 0);
+    } finally {
+      sending.current = false;
+      if (alive.current) setBusy(false);
+    }
+  };
+  return (
+    <Dialog title="Change password" sub={`${acct.user.email} · ${acct.portalUrl.replace(/^https?:\/\//, "")}`} width={460} onClose={busy ? undefined : onClose}
+      footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><BusyButton kind="primary" onClick={() => void go()} busy={busy} busyLabel="Changing…">Change password</BusyButton></>}>
+      <div ref={root} style={{ display: "contents" }}>
+        <Field label="Current password" name="currentPassword" type="password" value={f.current} onInput={(v) => set({ current: v })} onEnter={() => void go()} error={errs.current}
+          invalid={failure?.field === "current"} describedBy={PASSWORD_ERROR_ID} autoFocus />
+        <Field label="New password" name="newPassword" type="password" value={f.next} onInput={(v) => set({ next: v })} onEnter={() => void go()} error={errs.next}
+          invalid={failure?.field === "next"} describedBy={PASSWORD_ERROR_ID} hint="At least 8 characters." />
+        <Field label="New password again" name="newPasswordAgain" type="password" value={f.again} onInput={(v) => set({ again: v })} onEnter={() => void go()} error={errs.again} />
+        <div class="hint">Your other devices are signed out of this account. This computer stays signed in.</div>
+        <ErrorNote id={PASSWORD_ERROR_ID} error={failure?.message} />
+      </div>
+    </Dialog>
+  );
+}
+
+function SignOutElsewhereDialog({ acct, onClose, onDone }: { acct: AccountNode; onClose: () => void; onDone: (text: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const sending = useRef(false);
+  const go = async () => {
+    if (sending.current) return;
+    sending.current = true;
+    setError(undefined);
+    setBusy(true);
+    try {
+      const res = await api.portal<{ sessionsRevoked?: number }>(acct.id, "POST", "me/sessions/revoke-others", {});
+      onDone(signedOutElsewhereText(res?.sessionsRevoked));
+    } catch (err) {
+      setError(signOutElsewhereError(err));
+      setBusy(false);
+    } finally {
+      sending.current = false;
+    }
+  };
+  return (
+    <ConfirmDialog title="Sign out everywhere else?" sub={`${acct.user.email} · ${acct.portalUrl.replace(/^https?:\/\//, "")}`} confirm="Sign out everywhere else" busy={busy} busyLabel="Signing out…" error={error} onClose={onClose} onConfirm={() => void go()}>
+      <div style={{ fontSize: "var(--fs-body)" }}>Your other devices and browsers are signed out of this account and have to sign in again with your password. This computer stays signed in. Your password does not change.</div>
+    </ConfirmDialog>
   );
 }
 

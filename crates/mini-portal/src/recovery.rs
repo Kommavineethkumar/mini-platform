@@ -40,3 +40,31 @@ pub(crate) fn validate(tx: &mut dyn Tx, email: &str, code: &str) -> MiniResult<(
     if expiry <= now_ms() || !setup_code::ct_eq(hash.as_bytes(), setup_code::hash_code(code).as_bytes()) { return Err(invalid()); }
     Ok(())
 }
+
+/// What a signed-in person gets when the password they typed as their current one is not it. `403`, not `401`: their
+/// session is good, and a client must not take this for "signed out".
+pub(crate) fn wrong_current() -> MiniError {
+    MiniError::forbidden("The current password is not right.").with_detail(json!({"code": "wrong_password", "field": "currentPassword"}))
+}
+
+/// A signed-in person replaces their own password. `verified_hash` is the stored hash their current password was
+/// checked against; if it is no longer the stored one, the password changed meanwhile and this change is refused.
+/// Atomic under the store's write transaction: the new hash, the other sessions' revocation and the audit row.
+/// Returns how many other sessions were signed out. The caller's own session is kept.
+pub fn change(tx: &mut dyn Tx, caller: &service::Caller, verified_hash: &str, password_hash: &str) -> MiniResult<u64> {
+    let stored = tx.user_by_email(&caller.user.email)?;
+    if !stored.as_ref().is_some_and(|(u, h)| u.id == caller.user.id && h == verified_hash) {
+        return Err(wrong_current());
+    }
+    tx.set_password_hash(&caller.user.id, password_hash)?;
+    let revoked = tx.delete_other_user_tokens(&caller.user.id, &caller.token_id)?;
+    service::audit(tx, None, Some(&caller.user), "auth.password_changed", "user", &caller.user.id, json!({"sessionsRevoked": revoked}))?;
+    Ok(revoked)
+}
+
+/// Signs out every session of the caller except the one asking. Returns how many went.
+pub fn revoke_other_sessions(tx: &mut dyn Tx, caller: &service::Caller) -> MiniResult<u64> {
+    let revoked = tx.delete_other_user_tokens(&caller.user.id, &caller.token_id)?;
+    service::audit(tx, None, Some(&caller.user), "auth.sessions_revoked", "user", &caller.user.id, json!({"sessionsRevoked": revoked}))?;
+    Ok(revoked)
+}

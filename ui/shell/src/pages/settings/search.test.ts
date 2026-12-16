@@ -109,7 +109,7 @@ const BUILT: Record<string, string[]> = {
   agent: ["trust"], // Only the global TrustLedger sets this id; trustLedgerForApp.ui.test.ts checks both variants.
   models: ["routing-chat", "routing-agent", "routing-code", "routing-private"],
   privacy: ["release-cli", "release-mcp", "release-integration", "retention-transcripts", "retention-audit", "retention-history"],
-  accounts: ["account", "account-status", "org-rules", "org-apps", "org-activity"],
+  accounts: ["account", "account-status", "org-rules", "org-apps", "org-activity", "account-password", "account-sessions"],
 };
 describe("the row index matches the section files", () => {
   const read = (names: string[]) => names.map((n) => readFileSync(join(import.meta.dirname, `${n}.tsx`), "utf8")).join("\n");
