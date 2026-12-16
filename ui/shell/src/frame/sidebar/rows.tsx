@@ -18,9 +18,9 @@ import { canPair, tapPairTab } from "../../state/pair";
 import { AGENT_APP, BROWSER_APP, labKin } from "../../state/labs";
 import { askingOf } from "../../state/askPulse";
 import { liveLineOf, liveRunOf } from "../../state/agentRow";
-import { askFor, canStack, clearPicked, makeStackAsk, pickedRows, stackMenuLabel, togglePicked } from "../../state/makeStack";
+import { askFor, canStack, clearPicked, dropPicksOutside, makeStackAsk, pickedRows, stackMenuLabel, togglePicked } from "../../state/makeStack";
 import { copyLinksLabel, copyPickedLinks } from "./copyRowLinks";
-import { GROUP_RENAME_ACTION, TAB_RENAME_ACTION, TAB_RENAME_RESET_ACTION, askToRename, askToRenameGroup, canRenameGroup, canRenameTab } from "../../state/renameTab";
+import { GROUP_RENAME_ACTION, TAB_RENAME_ACTION, TAB_RENAME_RESET_ACTION, askToRename, askToRenameGroup, canRenameGroup, canRenameTab, wantsRenameGesture } from "../../state/renameTab";
 import { checkFoundFiles, foundFileGone, foundFileMenu, KIN_OPEN_FILE } from "./kinFoundFile";
 import { foundNoteMenu, KIN_OPEN_NOTE } from "./kinFoundNote";
 import { foundChatOf, openFoundChat } from "./kinFoundChat";
@@ -121,6 +121,8 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
   const live = liveLineOf(node, run);
   const kids = run ? node.children.filter((k) => k !== run) : node.children;
   const menuAt = (x: number, y: number): MenuAt => (run ? { e, x, y, run: run.entry } : { e, x, y });
+  // Every way to open this row's menu (right-click, Menu key, "More") lets go of picks the row is not part of.
+  const openMenu = (x: number, y: number) => { dropPicksOutside(e); onMenu(menuAt(x, y)); };
   const closable = e.kind === "tab" || e.kind === "session";
   // The row is a view over its facts and the person's Row details (state/rowFacts.ts); reading the signal here subscribes the row.
   const f = rowFacts(e, { asking: askingOf(e), children: kids.length });
@@ -155,7 +157,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
         data-kind={e.kind} data-drop={drop} draggable={!e.redacted}
         onDragStart={(ev) => { ev.stopPropagation(); startDrag(e, ev); }} onDragEnd={endDrag}
         onDragOver={(ev) => overRow(e, ev, ev.currentTarget as HTMLElement)} onDragLeave={(ev) => leave(key, ev)} onDrop={(ev) => dropOnRow(e, ev, ev.currentTarget as HTMLElement)}
-        onContextMenu={(ev) => { ev.preventDefault(); onMenu(menuAt(ev.clientX, ev.clientY)); }}>
+        onContextMenu={(ev) => { ev.preventDefault(); openMenu(ev.clientX, ev.clientY); }}>
         {kids.length > 0 && (
           <button type="button" class="sb-disc" aria-label={open ? `Fold ${e.title}` : `Unfold ${e.title}`} aria-expanded={open} onClick={() => setOpen(!open)}>
             <Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
@@ -163,13 +165,14 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
         )}
         <button ref={btn} type="button" class="sb-r" aria-current={e.selected ? "true" : undefined} aria-label={picked ? `${label}, picked` : label} title={[e.title, sub, marks.join(", ")].filter(Boolean).join("\n")}
           aria-keyshortcuts={kinKey ? "Alt+ArrowUp Alt+ArrowDown Space K" : "Alt+ArrowUp Alt+ArrowDown Space"}
-          onKeyDown={(ev) => { if (keyLift(e, ev) || keyMove(e, ev)) return; if (ev.key === "Escape" && pickedRows.peek().size) { ev.preventDefault(); ev.stopPropagation(); clearPicked(); return; } if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); onMenu(menuAt(r.left, r.bottom)); } }}
+          onKeyDown={(ev) => { if (keyLift(e, ev) || keyMove(e, ev)) return; if (ev.key === "Escape" && pickedRows.peek().size) { ev.preventDefault(); ev.stopPropagation(); clearPicked(); return; } if (ev.key === "F2" && canRenameTab(e) && wantsRenameGesture(ev, labPair.value)) { ev.preventDefault(); ev.stopPropagation(); askToRename(e); return; } if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); openMenu(r.left, r.bottom); } }}
           onAuxClick={(ev) => {
             if (ev.button !== 1 || e.kind !== "tab") return;
             ev.preventDefault();
             void closeRow(e);
           }}
           onKeyUp={keyLiftUp} onBlur={() => keyLiftBlur(e)}
+          onDblClick={(ev) => { if (canRenameTab(e) && wantsRenameGesture(ev, labPair.value)) { ev.preventDefault(); askToRename(e); } }}
           onClick={(ev) => {
             if ((ev.metaKey || ev.ctrlKey) && canStack(e)) { togglePicked(e); return; }
             clearPicked();
@@ -183,7 +186,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
         <span class="sb-hov">
           {snooze && <button type="button" class="sb-x" data-rest="hover" aria-label={`Snooze ${e.title}`} title="Snooze" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom + 4, snooze: true }); }}><Moon size={12} /></button>}
           {closable && <button type="button" class="sb-x" data-rest="hover" aria-label={`Close ${e.title}`} title="Close" onClick={() => void closeRow(e)}><Icon name="x" size={11} stroke={1.7} /></button>}
-          {!closable && !snooze && (e.actions?.length ?? 0) > 0 && <button type="button" class="sb-x" aria-label={`More for ${e.title}`} title="More" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu(menuAt(r.left, r.bottom + 4)); }}><Icon name="more" size={12} /></button>}
+          {!closable && !snooze && (e.actions?.length ?? 0) > 0 && <button type="button" class="sb-x" aria-label={`More for ${e.title}`} title="More" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); openMenu(r.left, r.bottom + 4); }}><Icon name="more" size={12} /></button>}
         </span>
       </div>
       {open && kids.map((k) => <EntryRow key={keyOf(k.entry)} node={k} level={level + 1} onMenu={onMenu} snooze={snooze} dim={dim} sibs={`kids:${key}`} />)}
