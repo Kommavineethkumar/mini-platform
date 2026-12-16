@@ -249,14 +249,18 @@ export function useNavigation(host: NavigationHost): Navigation {
     slide.current = { slide: null, index: 0 };
     return was;
   };
+  const unavailableFocusFrom = useRef<Element | null>(null);
   const leave = () => {
     const h = live.current;
     if (followed || show) {
       const stage = h.stage();
       const view = stage?.closest(".canvas-app")?.querySelector(followed ? ".canvas-present[data-following]" : ".canvas-present:not([data-following])");
       // The focused control is about to vanish. Return to the board only when focus is still in that view.
-      if (view?.contains(view.ownerDocument.activeElement)) {
-        stage?.querySelector<HTMLCanvasElement>("canvas:not([hidden])")?.focus({ preventScroll: true });
+      const focused = view?.ownerDocument.activeElement;
+      if (focused && view?.contains(focused)) {
+        const canvas = stage?.querySelector<HTMLCanvasElement>("canvas:not([hidden])");
+        if (canvas) canvas.focus({ preventScroll: true });
+        else unavailableFocusFrom.current = focused;
       }
     }
     const was = resetPresentation();
@@ -265,6 +269,17 @@ export function useNavigation(host: NavigationHost): Navigation {
     const still = was.selection.filter((id) => h.layout().doc.has(id));
     if (still.length) h.setSelection(still);
   };
+
+  useLayoutEffect(() => {
+    if (presenting) return;
+    const from = unavailableFocusFrom.current;
+    unavailableFocusFrom.current = null;
+    if (!from) return;
+    const { activeElement, body } = from.ownerDocument;
+    if (activeElement && activeElement !== body && activeElement !== from) return;
+    // The stage notice is hidden by presentation CSS until the view has left.
+    live.current.stage()?.querySelector<HTMLElement>("[data-canvas-unavailable]")?.focus({ preventScroll: true });
+  }, [presenting]);
 
   const retirePresentation = () => {
     pendingSkips.current.clear();

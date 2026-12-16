@@ -446,7 +446,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           <canvas ref={canvasRef} hidden={unavailable} style={unavailable ? { display: "none" } : undefined} tabIndex={unavailable ? -1 : 0} role="img" aria-label={unavailable ? undefined : `Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}`}
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onLostPointerCapture={onPointerCancel}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
-          {unavailable ? <p class="hint" role="status">This canvas is no longer available.</p> : <>
+          {unavailable ? <p class="hint" role="status" tabIndex={-1} data-canvas-unavailable>This canvas is no longer available.</p> : <>
           {doorwayOn ? door.items.map((it) => {
             const p = it.peer, cx = p.cursor?.x, cy = p.cursor?.y;
             return typeof cx === "number" && typeof cy === "number" && Number.isFinite(cx) && Number.isFinite(cy)

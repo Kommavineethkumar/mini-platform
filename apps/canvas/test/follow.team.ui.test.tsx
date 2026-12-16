@@ -229,6 +229,56 @@ describe("following a presenter", () => {
     expect(net.log.length).toBe(sent);
   });
 
+  it.each(["inside the presentation", "outside Canvas"] as const)(
+    "keeps a safe focus target after the room closes while following (%s)", async (location) => {
+      const attach = async () => {
+        const client = fakeCollab(teamScope("member"), net);
+        const open = client.collab.room.bind(client.collab);
+        let canvasRoom: CanvasRoom | undefined;
+        client.collab.room = (async (name: string, opts?: unknown) => {
+          const room = await open(name, opts as never);
+          if (name === "canvas") canvasRoom = room as CanvasRoom;
+          return room;
+        }) as MiniCollab["room"];
+        mocks.collab = client.collab;
+        await act(async () => { render(<App />, el); });
+        await vi.waitFor(() => expect(canvasRoom?.status).toBe("live"));
+        return must(canvasRoom);
+      };
+      const old = await attach(), before = board(), writes = net.log.length;
+      await shows(asha, { slide: F1, index: 0 });
+      await click("Follow");
+      expect(said()).toBe("Slide 1 of 2: Intro");
+      const outside = document.body.appendChild(document.createElement("button"));
+      try {
+        const focused = location === "outside Canvas" ? outside : must(button("Stop following"));
+        focused.focus();
+        expect(document.activeElement).toBe(focused);
+        await act(() => old.close());
+        await vi.waitFor(() => expect(view()).toBeNull());
+        const notice = must(el.querySelector<HTMLElement>(".stage [role=status]"));
+        expect(notice.textContent).toBe("This canvas is no longer available.");
+        expect(el.querySelector<HTMLCanvasElement>(".stage canvas")?.hidden).toBe(true);
+        expect(old.presence()).toEqual([]);
+        expect(button("Stop following")).toBeUndefined();
+        expect(document.activeElement).toBe(location === "outside Canvas" ? outside : notice);
+        await shows(asha, { slide: F2, index: 1 });
+        expect(notices()).toEqual([]);
+        await act(() => { render(null, el); });
+        const reopened = await attach();
+        expect(reopened).not.toBe(old);
+        expect(reopened.scope.key).toBe(old.scope.key);
+        await shows(asha, { slide: F2, index: 1 });
+        expect(notices()).toEqual(["Asha is presenting"]);
+        expect(view()).toBeNull();
+        await click("Follow");
+        expect(said()).toBe("Slide 2 of 2: Plan");
+        expect(board()).toBe(before);
+        expect(net.log.length).toBe(writes);
+      } finally { outside.remove(); }
+    },
+  );
+
   it("does not move focus out of the command menu when a presenter stops", async () => {
     await mount("member");
     await shows(asha, { slide: F1, index: 0 });
