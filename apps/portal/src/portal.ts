@@ -1584,8 +1584,15 @@ export async function auditCsvExport(o: string, f: AuditFilter = {}): Promise<st
   return typeof r?.csv === "string" ? r.csv : null;
 }
 
-export async function devices(o: string): Promise<Device[]> {
-  return asList<any>(await req("GET", `/orgs/${enc(o)}/devices`), "devices").map((d) => ({ ...d, ownerName: d.ownerName ?? d.user?.name ?? d.userName }));
+export async function devices(o: string, fresh?: { account: string; signal: AbortSignal }): Promise<Device[]> {
+  const path = `/orgs/${enc(o)}/devices`;
+  if (fresh && (getAccount() !== fresh.account || fresh.signal.aborted)) throw new Error("The current Portal view changed.");
+  const data = fresh ? await readPortalReviewFresh<{ devices?: unknown[] } | unknown[]>(fresh.account, path, fresh.signal) : await req("GET", path);
+  if (fresh && (getAccount() !== fresh.account || fresh.signal.aborted ||
+      (!Array.isArray(data) && !Array.isArray((data as { devices?: unknown[] } | null | undefined)?.devices)))) {
+    throw new Error("Portal did not confirm the current devices.");
+  }
+  return asList<any>(data, "devices").map((d) => ({ ...d, ownerName: d.ownerName ?? d.user?.name ?? d.userName }));
 }
 export const approveDevice = (o: string, id: string) => req("POST", `/orgs/${enc(o)}/devices/${enc(id)}/approve`);
 export const revokeDevice = (o: string, id: string) => req("POST", `/orgs/${enc(o)}/devices/${enc(id)}/revoke`);

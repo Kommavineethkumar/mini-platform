@@ -6,13 +6,13 @@ import { ConfirmHost, ToastHost } from "./kitx";
 import { clearPortalGetCache, setAccount } from "./portal";
 import { Devices } from "./sections/Devices";
 
-const { request, refreshBadges, scope } = vi.hoisted(() => ({ request: vi.fn(), refreshBadges: vi.fn(async () => {}), scope: { account: "fixture", org: "org", user: "admin" } }));
+const { request, exactRead, refreshBadges, scope } = vi.hoisted(() => ({ request: vi.fn(), exactRead: vi.fn(), refreshBadges: vi.fn(async () => {}), scope: { account: "fixture", org: "org", user: "admin" } }));
 vi.mock("./session", () => ({ useSession: () => ({
   account: scope.account, me: { user: { id: scope.user } }, org: { id: scope.org, name: "Fixture Portal" }, role: "admin", refreshBadges, nameOf: () => "Teammate",
 }) }));
-vi.mock("./host", async original => ({ ...await original<typeof import("./host")>(), mini: { portal: { request } } }));
+vi.mock("./host", async original => ({ ...await original<typeof import("./host")>(), mini: { request: exactRead, portal: { request } } }));
 
-beforeEach(() => clearPortalGetCache());
+beforeEach(() => { clearPortalGetCache(); exactRead.mockReset(); });
 
 it("approves a Portal device once across the table and waiting card", async () => {
   const root = document.body.appendChild(document.createElement("div"));
@@ -336,3 +336,137 @@ it("keeps the device policy in More actions and shows the filter only when statu
     request.mockReset();
   }
 });
+
+it.each(["approve:approved", "deny:revoked", "approve:pending", "approve:missing", "approve:unrecognized", "approve:rotated", "approve:refused", "deny:refused"] as const)(
+  "checks the exact current device before offering a pending decision again (%s)", async (scenario) => {
+    const root = document.body.appendChild(document.createElement("div"));
+    const target = { id: "existing", name: "Team laptop", ownerName: "Teammate", userId: "member", os: "macOS", miniVersion: "1", status: "pending" };
+    const unchanged = { ...target, id: "neighbor", name: "Other laptop", userId: "other-member" };
+    const [action, outcome] = scenario.split(":");
+    const nextScope = { account: "next-authorized", org: "next-org", user: "next-admin" };
+    const nextDevice = { ...unchanged, name: "Next team device" };
+    const finish = () => request.mockReset();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const path = `/orgs/org/devices/existing/${action === "approve" ? "approve" : "revoke"}`;
+    request.mockReset().mockImplementation(async (account, method, route) => {
+      if (account === nextScope.account) {
+        expect([method, route]).toEqual(["GET", "/orgs/next-org/devices"]);
+        return { devices: [nextDevice] };
+      }
+      expect(account).toBe("fixture");
+      if (method === "GET") {
+        expect(route).toBe("/orgs/org/devices");
+        return { devices: [target, unchanged] };
+      }
+      expect([method, route]).toEqual(["POST", path]);
+      await held;
+      if (outcome === "refused") throw { code: "forbidden", status: 403, message: "Current policy refuses this " + action + " decision." };
+      throw { code: "upstream_error", status: 503, message: "Fixture device reply lost." };
+    });
+    const button = (name: string, inNode: ParentNode = root) =>
+      [...inNode.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === name);
+    const row = (name: string) => [...root.querySelectorAll("tr")].find(r => r.textContent?.includes(name));
+    const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
+    const click = (name: string, inNode?: ParentNode) => act(() => {
+      const b = button(name, inNode);
+      if (!b) throw new Error(`Missing button ${name}`);
+      b.click();
+    });
+    setAccount("fixture");
+    try {
+      await act(() => render(<><Devices /><ConfirmHost /><ToastHost /></>, root));
+      const original = await vi.waitFor(() => {
+        const r = row(target.name);
+        if (!r) throw new Error("Missing current device row");
+        return r;
+      });
+      await click(action === "approve" ? "Approve" : "Deny", original);
+      if (action === "deny") await click("Deny device", document.body);
+      await vi.waitFor(() => expect(button("Approve", original)?.disabled).toBe(true));
+      expect(button("Approve", row(unchanged.name))?.disabled).toBe(false);
+      await act(async () => { release(); await held; });
+      expect(posts()).toEqual([["fixture", "POST", path, undefined]]);
+      expect(request.mock.calls.filter(([, method]) => method === "GET")).toHaveLength(1);
+      expect(exactRead).not.toHaveBeenCalled();
+      if (outcome === "refused") {
+        await vi.waitFor(() => {
+          expect(document.body.textContent).toContain("policy refuses this " + action + " decision");
+          expect(button("Check device status")).toBeUndefined();
+          expect(button("Approve", row(target.name))?.disabled).toBe(false);
+        });
+        return;
+      }
+      await vi.waitFor(() => expect(button("Check device status")).toBeDefined());
+      expect(button("Approve", row(target.name)!)).toBeUndefined();
+      expect(button("Deny", row(target.name)!)).toBeUndefined();
+      expect(button("Approve", row(unchanged.name))?.disabled).toBe(false);
+      const authPath = "/api/v1/portal/fixture/orgs/org/devices";
+      if (outcome === "missing") {
+        exactRead.mockRejectedValueOnce({ status: 503, code: "upstream_error", message: "Fixture device list unavailable." });
+        await click("Check device status");
+        await vi.waitFor(() => expect(root.textContent).toContain("Fixture device list unavailable."));
+        expect(root.textContent).toContain("Decision not confirmed.");
+      }
+      const confirmed = outcome === "missing" ? [{ ...target, id: "replacement" }, unchanged] : [{ ...target, status: outcome }, unchanged];
+      let reply!: (value: { devices: typeof confirmed }) => void;
+      const checked = new Promise<{ devices: typeof confirmed }>(resolve => { reply = resolve; });
+      exactRead.mockReturnValueOnce(checked);
+      await click("Check device status");
+      expect(button("Checking device status…")?.disabled).toBe(true);
+      expect(posts()).toHaveLength(1);
+      if (outcome === "rotated") {
+        const signal: AbortSignal = exactRead.mock.calls[0]?.[3]?.signal;
+        await act(async () => {
+          Object.assign(scope, nextScope);
+          setAccount(nextScope.account);
+          render(<><Devices /><ConfirmHost /><ToastHost /></>, root);
+        });
+        expect(signal.aborted).toBe(true);
+        await vi.waitFor(() => expect(row(nextDevice.name)).toBeDefined());
+        await act(async () => { reply({ devices: [{ ...target, status: "pending" }] }); await checked; });
+        expect(row(target.name)).toBeUndefined();
+        expect(button("Check device status")).toBeUndefined();
+        expect(button("Approve", row(nextDevice.name))?.disabled).toBe(false);
+        expect(exactRead.mock.calls).toHaveLength(1);
+        expect(request.mock.calls).toEqual([
+          ["fixture", "GET", "/orgs/org/devices", undefined],
+          ["fixture", "POST", path, undefined],
+          [nextScope.account, "GET", "/orgs/next-org/devices", undefined],
+        ]);
+        return;
+      }
+      await act(async () => { reply({ devices: confirmed }); await checked; });
+      const arg = ["GET", authPath, undefined, { cache: "no-store", signal: expect.any(AbortSignal) }];
+      expect(exactRead.mock.calls).toEqual(Array.from({ length: outcome === "missing" ? 2 : 1 }, () => arg));
+      expect(posts()).toEqual([["fixture", "POST", path, undefined]]);
+      expect(request.mock.calls.filter(([, method]) => method === "GET")).toHaveLength(1);
+      if (outcome === "missing" || outcome === "unrecognized") {
+        expect(root.textContent).toContain("Decision not confirmed.");
+        await vi.waitFor(() => expect(button("Check device status")).toBeDefined());
+        if (outcome === "unrecognized") expect(button("Approve", row(target.name)!)).toBeUndefined();
+      } else {
+        await vi.waitFor(() => {
+          expect(button("Check device status")).toBeUndefined();
+          expect(button("Checking device status…")).toBeUndefined();
+        });
+        const confirmedRow = row(target.name);
+        if (!confirmedRow) throw new Error("Missing newly confirmed device");
+        if (outcome === "pending") expect(button("Approve", confirmedRow)?.disabled).toBe(false);
+        else {
+          expect(button("Approve", confirmedRow)).toBeUndefined();
+          expect(button("Deny", confirmedRow)).toBeUndefined();
+          expect(confirmedRow.textContent?.toLowerCase()).toContain(outcome);
+        }
+      }
+      expect(button("Approve", row(unchanged.name))?.disabled).toBe(false);
+    } finally {
+      release();
+      await act(() => render(null, root));
+      root.remove();
+      Object.assign(scope, { account: "fixture", org: "org", user: "admin" });
+      setAccount("");
+      finish();
+    }
+  },
+);
