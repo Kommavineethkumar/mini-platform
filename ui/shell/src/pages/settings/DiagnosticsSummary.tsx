@@ -18,7 +18,7 @@ import { diagnosticsReport, diagnosticsSummary, engineFamily, type DiagnosticsIn
 /** How often the host's status is read again while the page is open. */
 export const LIVE_MS = 5000;
 
-function heapBytes(): number | undefined {
+export function heapBytes(): number | undefined {
   const m = (typeof performance !== "undefined" ? (performance as Performance & { memory?: { usedJSHeapSize?: unknown } }).memory : undefined);
   return typeof m?.usedJSHeapSize === "number" && m.usedJSHeapSize > 0 ? m.usedJSHeapSize : undefined;
 }
