@@ -19,6 +19,7 @@ import { activityDays, bare } from "./util";
 import { impactApi } from "./policyImpact";
 import { savedRequiredTemplates } from "./templatepreview";
 import type { LinkData, LinkListing } from "./portfolioLinks";
+import type { ConnectedSource, ReviewItemKind, ReviewSource } from "./externalReview";
 import { cleanQuery, normSearch, type ProjectSearch } from "./projectsearch";
 import { entryUrlPath, normEntry, normHits, normStamp, normStatus, normTree, type Entry, type RepoStatus, type SearchHit, type Stamp, type Tree } from "./knowledge";
 
@@ -2259,6 +2260,21 @@ export const openAssignedPlanNotice = async (
 };
 /** Reads a linked external review again from its provider (Prompt 39). Never changes the task. */
 export const refreshExternalReview = (account: string, id: string) => req<{ link?: ExternalReview }>("POST", `/review-links/${enc(id)}/refresh`, {}, account);
+/** A project's review sources and linked items (CR P39-1). The portal never returns a source's secret. */
+export const externalReviews = async (project: string): Promise<{ sources: ReviewSource[]; links: ExternalReview[] }> => {
+  const r = await req<{ sources?: ReviewSource[]; links?: ExternalReview[] }>("GET", `/projects/${enc(project)}/review-links`);
+  return { sources: Array.isArray(r?.sources) ? r.sources : [], links: Array.isArray(r?.links) ? r.links : [] };
+};
+/** Connects one provider scope. The signing secret in the answer is dropped here, so no view can show it: only whether one was made. */
+export const connectReviewSource = async (project: string, scope: string): Promise<ConnectedSource> => {
+  const r = await req<{ source: ReviewSource; created?: boolean; secret?: unknown }>("POST", `/projects/${enc(project)}/review-sources`, { provider: "simulator", scope: scope.trim() });
+  return { source: r.source, created: r.created === true, secretSet: typeof r.secret === "string" && r.secret.length > 0 };
+};
+/** Disconnects a source. Its reviews and their last mirror stay. */
+export const disconnectReviewSource = (id: string) => req<{ source: ReviewSource }>("DELETE", `/review-sources/${enc(id)}`);
+/** Brings one pull request or issue in as a review task assigned to `reviewer` (a user id). The same item again answers the existing link with `created: false`. */
+export const linkExternalReview = (project: string, body: { sourceId: string; kind: ReviewItemKind; number: number; reviewer: string }) =>
+  req<{ link: ExternalReview; created: boolean }>("POST", `/projects/${enc(project)}/review-links`, body);
 
 // ---------------------------------------------------------------- shared compute pools (Prompt 53)
 

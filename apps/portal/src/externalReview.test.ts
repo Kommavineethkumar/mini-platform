@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExternalReview } from "@mini/types";
-import { ago, externalReviewWords, safeHref } from "./externalReview";
+import { ago, externalReviewWords, itemNumber, linkRefusal, linkableSources, safeHref, scopeError, type ReviewSource } from "./externalReview";
 
 const NOW = 10_000_000;
 const review = (over: Partial<ExternalReview> = {}): ExternalReview => ({
@@ -44,5 +44,35 @@ describe("external review words", () => {
     expect(ago(NOW, NOW)).toBe("just now");
     expect(ago(NOW - 3 * 3_600_000, NOW)).toBe("3 h ago");
     expect(ago(NOW - 5 * 86_400_000, NOW)).toBe("5 days ago");
+  });
+});
+
+describe("connecting a source and linking an item", () => {
+  it("checks a scope the way the portal does", () => {
+    expect(scopeError("acme/widgets")).toBeNull();
+    expect(scopeError("  acme/widgets.v2_x-y  ")).toBeNull();
+    expect(scopeError("")).toContain("like acme/widgets");
+    expect(scopeError("acme widgets")).toContain("letters, digits");
+    expect(scopeError("acme/../secrets")).not.toBeNull();
+    expect(scopeError("a".repeat(121))).not.toBeNull();
+  });
+
+  it("reads an item number as a positive whole number", () => {
+    expect(itemNumber("42")).toBe(42);
+    expect(itemNumber(" #7 ")).toBe(7);
+    for (const bad of ["", "0", "-3", "4.5", "12abc", "1e3"]) expect(itemNumber(bad)).toBeNull();
+  });
+
+  it("offers only connected sources for a new link", () => {
+    const src = (id: string, status: ReviewSource["status"]): ReviewSource =>
+      ({ id, projectId: "prj_1", provider: "simulator", scope: id, status, createdAt: 1, updatedAt: 1 });
+    expect(linkableSources([src("a", "active"), src("b", "no_access"), src("c", "disconnected")]).map((s) => s.id)).toEqual(["a"]);
+  });
+
+  it("words a refused link plainly", () => {
+    expect(linkRefusal({ message: "Upstream error", detail: { code: "provider_unavailable" } }, "acme/widgets")).toContain("nothing was linked");
+    expect(linkRefusal({ message: "Forbidden", detail: { code: "source_no_access" } }, "acme/widgets")).toBe("Mini no longer has access to acme/widgets. Connect it again first.");
+    expect(linkRefusal({ message: "The provider has no issue #9 in acme/widgets." }, "acme/widgets")).toBe("The provider has no issue #9 in acme/widgets.");
+    expect(linkRefusal({}, "acme/widgets")).toBe("Could not link the item. Try again.");
   });
 });
