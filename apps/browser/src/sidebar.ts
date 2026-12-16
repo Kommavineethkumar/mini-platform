@@ -33,6 +33,7 @@ import { placeSpots } from "./placeSpot";
 import { noteAtPlace, returnToPlace } from "./lookAgainPlace";
 import { askingLines } from "./askPulse";
 import { prompts } from "./live";
+import { startAutoTidy } from "./autoTidy";
 import { setSiteMute, siteMutedFor, siteMutes, startSiteMute, tabTakesSiteMute } from "./siteMute";
 
 export const SIDEBAR_COMMANDS = ["sidebar.activate", "sidebar.close", "sidebar.snooze", "sidebar.move", "sidebar.action"] as const;
@@ -238,7 +239,9 @@ export function startSidebarPublisher(): () => void {
   const offCtx = mini.on("context", () => { resetPublished(); schedulePublish(0); });
   // The mute-by-site watcher starts here (not in ui/Main.tsx) so it runs wherever the sidebar is published; it stops with it.
   const stopSiteMute = startSiteMute();
-  return () => { stop(); offCtx(); stopSiteMute(); if (timer) { clearTimeout(timer); timer = null; } };
+  // The daily automatic tidy starts here for the same reason: it runs wherever the sidebar is published, and stops with it.
+  const stopAutoTidy = startAutoTidy({ runTidy });
+  return () => { stop(); offCtx(); stopSiteMute(); stopAutoTidy(); if (timer) { clearTimeout(timer); timer = null; } };
 }
 
 /** Standalone previews with a dev host (`?host=&token=`) can publish; a bare localStorage preview cannot. */
@@ -265,6 +268,38 @@ const TIDY_UNDO = "Bring back";
 let lastTidy: string[] = [];
 /** True while a tidy is running: a second press (double click) is ignored rather than answered with a false "nothing closed". */
 let tidying = false;
+
+/** How a tidy ended: tabs closed, none idle, nothing could be closed, or another tidy was already running. */
+export type TidyOutcome = "closed" | "none" | "failed" | "busy";
+
+/**
+ * Close the idle tabs now (Tidy inactive tabs): the menu press and the daily automatic tidy (autoTidy.ts) share this one path, so
+ * the never-touch rules, the one batch in the closed ring and the one "Bring back" are the same for both. `quiet` (the automatic
+ * run) says nothing when no tab is idle or the close failed, and words the success as the tidy of inactive tabs it was.
+ */
+export async function runTidy({ quiet }: { quiet: boolean }): Promise<TidyOutcome> {
+  if (tidying) return "busy";
+  const { ids, left } = tidyCandidates(Date.now());
+  if (!ids.length) {
+    if (!quiet) mini.ui.toast("Nothing to tidy.");
+    return "none";
+  }
+  tidying = true;
+  let result: Awaited<ReturnType<typeof tidyTabs>>;
+  try { result = await tidyTabs(ids); } finally { tidying = false; }
+  const { closed, evicted } = result;
+  if (!closed.length) {
+    if (!quiet) mini.ui.toastError("Couldn't tidy your tabs just now. Nothing was closed.");
+    return "failed";
+  }
+  lastTidy = closed;
+  const tabsWord = closed.length === 1 ? "tab" : "tabs";
+  let words = quiet ? `Tidied ${closed.length} inactive ${tabsWord}.` : `Tidied ${closed.length} ${tabsWord}.`;
+  if (!quiet && left > 0) words += ` ${left} more ${left === 1 ? "is" : "are"} still idle.`;
+  if (evicted > 0) words += ` ${evicted} older closed ${evicted === 1 ? "tab was" : "tabs were"} forgotten to make room.`;
+  mini.ui.toast(words, TIDY_UNDO);
+  return "closed";
+}
 
 /** The label of the toast button after "Bookmark all tabs" or "Bookmark this group". Not "Undo" or "Bring back": the page-place and tidy toasts listen for those. */
 const BOOKMARK_UNDO = "Remove folder";
@@ -384,19 +419,7 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
     }
     case "tidyInactive": {
       // The idle tabs are worked out now, not when the menu was drawn, so a stale menu never closes a tab that was used since.
-      if (tidying) break;
-      const { ids, left } = tidyCandidates(Date.now());
-      if (!ids.length) { mini.ui.toast("Nothing to tidy."); break; }
-      tidying = true;
-      let result: Awaited<ReturnType<typeof tidyTabs>>;
-      try { result = await tidyTabs(ids); } finally { tidying = false; }
-      const { closed, evicted } = result;
-      if (!closed.length) { mini.ui.toastError("Couldn't tidy your tabs just now. Nothing was closed."); break; }
-      lastTidy = closed;
-      let words = `Tidied ${closed.length} ${closed.length === 1 ? "tab" : "tabs"}.`;
-      if (left > 0) words += ` ${left} more ${left === 1 ? "is" : "are"} still idle.`;
-      if (evicted > 0) words += ` ${evicted} older closed ${evicted === 1 ? "tab was" : "tabs were"} forgotten to make room.`;
-      mini.ui.toast(words, TIDY_UNDO);
+      await runTidy({ quiet: false });
       break;
     }
     case "closeGroup": {
