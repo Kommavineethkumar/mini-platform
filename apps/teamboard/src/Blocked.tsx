@@ -72,6 +72,9 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
   const [error, setError] = useState<string | null>(null);
   const [supersededRemoval, setSupersededRemoval] = useState<Task>();
   const blockers = task.blockedBy ?? [];
+  const [finderExpanded, setFinderExpanded] = useState(false);
+  const hasBlockers = blockers.length > 0;
+  const finderAvailable = hasBlockers || finderExpanded;
   const open = openBlockers(task);
   const statusOf = (id: string) => {
     if (!confirmedColumns || !id || id === task.id || blockers.filter(b => b.id === id).length !== 1 ||
@@ -159,14 +162,14 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
     <div class="dep-add">
       <span class="tb-ctl dep-find">
         <Icon name="search" size={13} />
-        <input class="inp sm" type="search" aria-label="Find a task that blocks this one" placeholder="Add a blocker: search tasks" value={query} maxLength={80}
+        <input class="inp sm" type="search" aria-label="Find a task that blocks this one" placeholder="Add a blocker: search tasks" value={query} maxLength={80} disabled={!finderAvailable}
           onInput={(e) => changeQuery(e.currentTarget.value)}
           onCompositionStart={startQueryComposition} onCompositionEnd={(e) => finishQueryComposition(e.currentTarget.value)} />
       </span>
       {!queryComposing && query.trim() && (
         matches.length > 0
           ? <ul class="dep-pick" aria-label="Tasks you can add as a blocker">{matches.map((m) => (
-              <li key={m.id}><button type="button" class="dep-opt" disabled={busy} onClick={() => void add(m)}><Icon name="plus" size={12} /><span class="ell">{m.title}</span></button></li>
+              <li key={m.id}><button type="button" class="dep-opt" disabled={busy || !finderAvailable} onClick={() => void add(m)}><Icon name="plus" size={12} /><span class="ell">{m.title}</span></button></li>
             ))}</ul>
           : <EmptyPanel size="inline" icon={null} class="tb-flush" title="No other task matches." />
       )}
@@ -193,10 +196,9 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
           ); })}
         </ul>
       )}
-      {/* One element either way, so the search field keeps focus and text when the first blocker lands. With no blockers the
-          finder folds behind "Add a blocker"; once there are some it stays open and the summary steps aside. */}
-      <details class="set-disc" open={blockers.length > 0 || undefined}>
-        <summary hidden={blockers.length > 0}>Add a blocker</summary>
+      {/* Keep the finder mounted so it retains its text. Closed controls must not win the task sheet's initial focus. */}
+      <details class="set-disc" open={hasBlockers || undefined} onToggle={(event) => setFinderExpanded(event.currentTarget.open)}>
+        <summary hidden={hasBlockers}>Add a blocker</summary>
         {blockers.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="Nothing is holding this task up." />}
         {finder}
       </details>

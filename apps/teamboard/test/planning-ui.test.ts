@@ -624,6 +624,14 @@ describe("milestones", () => {
 // ---------------------------------------------------------------- blockers
 
 describe("blockers in the task sheet", () => {
+  async function blockerSearch(panel: Element) {
+    const field = must(panel.querySelector<HTMLInputElement>('input[type="search"]'));
+    const details = must(field.closest("details"));
+    if (!details.open) await click(details.querySelector("summary"));
+    await vi.waitFor(() => expect(field.disabled).toBe(false));
+    return field;
+  }
+
   it("lists what a task is blocked by and removes a blocker with a labelled button", async () => {
     await mount();
     await openTask("b1");
@@ -640,7 +648,7 @@ describe("blockers in the task sheet", () => {
     await openTask("a4");
     const panel = must(must(sheet(), "sheet()").querySelector('[aria-label="Blocked by"]'), "must(sheet(), \"sheet()\").querySelector('");
     expect(panel.textContent).toContain("Nothing is holding this task up.");
-    const find = byLabel("Find a task that blocks this one", panel) as HTMLInputElement;
+    const find = await blockerSearch(panel);
     await type(find, "polish");
     const picks = [...panel.querySelectorAll(".dep-opt")].map((b) => b.textContent);
     expect(picks).toEqual(["Polish copy"]);
@@ -664,7 +672,7 @@ describe("blockers in the task sheet", () => {
     await mount();
     await click(host.querySelector('[data-task="a4"]'));
     const panel = await vi.waitFor(() => must(sheet()?.querySelector('[aria-label="Blocked by"]')));
-    const search = must(panel.querySelector<HTMLInputElement>('input[type="search"]'));
+    const search = await blockerSearch(panel);
     await type(search, "ship");
     await click(panel.querySelector(".dep-opt"));
     expect(sent("POST", /^tasks\/a4\/dependencies$/)).toHaveLength(1);
@@ -683,7 +691,7 @@ describe("blockers in the task sheet", () => {
     await mount();
     await openTask("a4");
     const panel = await vi.waitFor(() => must(sheet()?.querySelector('[aria-label="Blocked by"]')));
-    const search = must(panel.querySelector<HTMLInputElement>('input[type="search"]'));
+    const search = await blockerSearch(panel);
     await type(search, "ship");
     const stale = must(panel.querySelector<HTMLButtonElement>(".dep-opt"));
     expect(stale.textContent).toBe("Ship build");
@@ -731,7 +739,7 @@ describe("blockers in the task sheet", () => {
     await mount();
     await openTask("a1");
     const panel = must(must(sheet(), "sheet").querySelector('[aria-label="Blocked by"]'), "control");
-    await type(byLabel("Find a task that blocks this one", panel) as HTMLInputElement, "release checklist");
+    await type(await blockerSearch(panel), "release checklist");
     const picks = [...panel.querySelectorAll(".dep-opt")];
     expect(picks.map((b) => b.textContent)).toEqual(["Release checklist copy"]);
     expect(sent("POST", /dependencies/)).toEqual([]);
@@ -743,10 +751,10 @@ describe("blockers in the task sheet", () => {
     await mount();
     await openTask("a1");
     const panel = must(must(sheet(), "sheet()").querySelector('[aria-label="Blocked by"]'), "must(sheet(), \"sheet()\").querySelector('");
-    await type(byLabel("Find a task that blocks this one", panel) as HTMLInputElement, "blocked");
+    await type(await blockerSearch(panel), "blocked");
     expect(panel.querySelector(".dep-opt")).toBeNull(); // b1 waits on a1
     cycleWith.add("a2");
-    await type(byLabel("Find a task that blocks this one", panel) as HTMLInputElement, "ship");
+    await type(await blockerSearch(panel), "ship");
     await click(panel.querySelector(".dep-opt"));
     const alert = must(panel.querySelector('[role="alert"]'), "panel.querySelector('[role=\"alert\"]')");
     expect(alert.textContent).toContain("That would make a loop");
