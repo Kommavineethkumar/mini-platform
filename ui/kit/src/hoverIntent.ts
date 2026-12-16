@@ -4,7 +4,8 @@
 // A row's pointer rests for HOVER_OPEN_MS (keyboard focus: HOVER_FOCUS_MS) before its card opens. While a card is open, or was
 // closed less than HOVER_RECENT_MS ago, the next row is quicker (HOVER_SWITCH_MS), so moving down a list feels continuous but a
 // pointer sweeping across rows opens nothing. A card closes HOVER_CLOSE_MS after the pointer leaves its row, unless the pointer
-// is on the card by then; that grace is how the pointer crosses the gap between a row and its card.
+// is on the card by then. (The kit's card takes no pointer, so it never calls enterCard; the grace only stops a flicker as the pointer
+// crosses the gap between two rows.)
 
 export const HOVER_OPEN_MS = 600;
 export const HOVER_SWITCH_MS = 250;
@@ -33,6 +34,8 @@ export interface HoverIntent {
   dismiss(): void;
   /** The row whose card is open, or null. */
   current(): string | null;
+  /** The row whose card is waiting to open, or null. */
+  pendingKey(): string | null;
 }
 
 export function createHoverIntent(clock: HoverClock, onChange: (key: string | null) => void): HoverIntent {
@@ -104,5 +107,6 @@ export function createHoverIntent(clock: HoverClock, onChange: (key: string | nu
       close();
     },
     current: () => open,
+    pendingKey: () => pending?.key ?? null,
   };
 }

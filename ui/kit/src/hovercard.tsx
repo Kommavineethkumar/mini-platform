@@ -39,11 +39,19 @@ export function placeCard(anchor: CardRect, size: { w: number; h: number }, obst
 const subscribers = new Set<() => void>();
 let openKey: string | null = null;
 let openEl: HTMLElement | null = null;
+// The row element each row key last entered. A card anchors to the element of the row that opened it, never to a row the pointer
+// has merely reached on its way (that one may still be pending, or may be left before it opens).
+const entered = new Map<string, HTMLElement>();
 const intent = createHoverIntent(
   { setTimeout: (run, ms) => window.setTimeout(run, ms), clearTimeout: (h) => window.clearTimeout(h as number), now: () => Date.now() },
   (key) => {
     openKey = key;
-    if (key === null) openEl = null;
+    openEl = key === null ? null : (entered.get(key) ?? null);
+    if (key === null) {
+      const next = intent.pendingKey();
+      for (const k of [...entered.keys()]) if (k !== next) entered.delete(k);
+      if (next === null) wireDismiss(false);
+    }
     for (const s of [...subscribers]) s();
   },
 );
@@ -53,13 +61,16 @@ export const dismissHoverCard = (): void => intent.dismiss();
 
 const DISMISS_ON = ["keydown", "pointerdown", "dragstart", "contextmenu", "wheel", "scroll", "blur", "resize"] as const;
 let dismissWired = false;
+// One function for add and remove: a fresh closure per call would make `removeEventListener` match nothing.
+const dismissOnEvent = (): void => {
+  intent.dismiss();
+  wireDismiss(false);
+};
 function wireDismiss(on: boolean): void {
   if (on === dismissWired) return;
   dismissWired = on;
-  const run = (): void => intent.dismiss();
-  for (const t of DISMISS_ON) (on ? window.addEventListener : window.removeEventListener).call(window, t, run, true);
+  for (const t of DISMISS_ON) (on ? window.addEventListener : window.removeEventListener).call(window, t, dismissOnEvent, true);
 }
-subscribers.add(() => wireDismiss(openKey !== null));
 
 export interface HoverCardHandle {
   /** True while this row's card is open: draw `<HoverCard>` then. */
@@ -81,10 +92,18 @@ export function useHoverCard(opts: { id: string; disabled: boolean }): HoverCard
   const idRef = useRef(id);
   idRef.current = id;
   useEffect(() => {
-    const s = (): void => tick((n) => n + 1);
+    // Only this row's own open state matters to it: opening or closing one card must not redraw every row in the list.
+    let was = openKey === idRef.current;
+    const s = (): void => {
+      const now = openKey === idRef.current;
+      if (now === was) return;
+      was = now;
+      tick((n) => n + 1);
+    };
     subscribers.add(s);
     return () => {
       subscribers.delete(s);
+      entered.delete(idRef.current);
       if (openKey === idRef.current) intent.dismiss();
       else intent.leave(idRef.current);
     };
@@ -97,7 +116,8 @@ export function useHoverCard(opts: { id: string; disabled: boolean }): HoverCard
   }, [disabled, id]);
   const enter = (el: HTMLElement, how: HoverHow): void => {
     if (disabled) return;
-    openEl = el;
+    entered.set(id, el);
+    wireDismiss(true);
     intent.enter(id, how);
   };
   const open = !disabled && openKey === id;
@@ -119,7 +139,8 @@ export function useHoverCard(opts: { id: string; disabled: boolean }): HoverCard
   };
 }
 
-/** The card itself. `id` must be the row's `describedBy`. It is placed after it is measured, and dropped when there is no clear place. */
+/** The card itself: read-only, so the pointer passes through it to the rows it covers (a card below a row sits over the next rows).
+ *  `id` must be the row's `describedBy`. It is placed after it is measured, and dropped when there is no clear place. */
 export function HoverCard({ anchor, id, children }: { anchor: HTMLElement; id: string; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -141,8 +162,6 @@ export function HoverCard({ anchor, id, children }: { anchor: HTMLElement; id: s
         class="mini-hovercard"
         data-ready={at ? "1" : "0"}
         style={{ left: `${at?.x ?? 0}px`, top: `${at?.y ?? 0}px` }}
-        onPointerEnter={() => intent.enterCard()}
-        onPointerLeave={() => intent.leaveCard()}
       >
         {children}
       </div>
