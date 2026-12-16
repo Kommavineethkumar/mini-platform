@@ -138,7 +138,7 @@ describe("createTestHost", () => {
 });
 
 describe("the test host's storage.kv behaves as the host's (crates/mini-caps/src/kv.rs)", () => {
-  const kv = (host = createTestHost()) => ({ host, call: <T = any>(op: string, args?: unknown) => host.ctx.cap<T>("storage.kv", op, args) });
+  const kv = (host = createTestHost()) => ({ host, call: <T = unknown>(op: string, args?: unknown) => host.ctx.cap<T>("storage.kv", op, args) });
 
   it("stores JSON copies, lists in key order and reads in bulk", async () => {
     const { host, call } = kv();
@@ -152,8 +152,8 @@ describe("the test host's storage.kv behaves as the host's (crates/mini-caps/src
     expect(await call("list", { prefix: "b:" })).toEqual({ keys: ["b:0", "b:1"] });
     expect(await call("list")).toEqual({ keys: ["a:1", "b:0", "b:1", "c:1"] });
     expect(await call("getMany", { keys: ["c:1", "nope", "a:1"] })).toEqual({ values: { "c:1": "x", "a:1": null } });
-    expect((await call("getPrefix", { prefix: "b:", limit: 1 })).entries).toEqual([{ key: "b:0", value: 0 }]);
-    expect((await call("getPrefix", {})).entries).toHaveLength(4);
+    expect((await call<{ entries: unknown[] }>("getPrefix", { prefix: "b:", limit: 1 })).entries).toEqual([{ key: "b:0", value: 0 }]);
+    expect((await call<{ entries: unknown[] }>("getPrefix", {})).entries).toHaveLength(4);
     expect(await call("deleteMany", { keys: ["b:0", "nope"] })).toEqual({ ok: true, deleted: 1 });
     expect(await call("delete", { key: "b:1" })).toEqual({ ok: true });
     expect([...host.kv.keys()].sort()).toEqual(["a:1", "c:1"]);
@@ -192,7 +192,8 @@ describe("the test host's storage.kv behaves as the host's (crates/mini-caps/src
     await expect(old.call("compareExchangeMany", { checks: {} })).rejects.toMatchObject({ code: "invalid_input", message: "storage.kv has no operation `compareExchangeMany`" });
     const source = readFileSync(join(repo, "crates/mini-caps/src/kv.rs"), "utf8");
     for (const words of ["value is larger than 1 MB", "storage.kv requires expectedWorkspace", "storage.kv workspace changed; retry in the original workspace", "a conditional batch may name at most 500 keys", "`keys` may contain at most 500 items"]) expect(source).toContain(words);
-    const ops = /fn ops\(&self\)[\s\S]*?&\[\s*("[\s\S]*?)\]/.exec(source)![1]!.match(/"(\w+)"/g)!.map((o) => o.slice(1, -1));
+    const list = /fn ops\(&self\)[\s\S]*?&\[\s*("[\s\S]*?)\]/.exec(source)?.[1] ?? "";
+    const ops = [...list.matchAll(/"(\w+)"/g)].map((m) => String(m[1]));
     expect(ops).toHaveLength(14);
     for (const op of ops) expect(String(await call(op, {}).catch((e) => e.message)), op).not.toMatch(/has no operation/);
   });

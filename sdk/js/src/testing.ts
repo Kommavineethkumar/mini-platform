@@ -94,6 +94,8 @@ const copy = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)
 const canon = (v: unknown): string =>
   JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
 function keyOf(k: unknown): string {
   if (typeof k !== "string") throw invalid("`key` must be a string");
   if (k.length === 0 || bytes(k) > MAX_KEY_BYTES) throw invalid(`\`key\` must be 1–${MAX_KEY_BYTES} bytes`);
@@ -107,8 +109,8 @@ function stored(value: unknown): unknown {
 }
 type Wrapped = { present: boolean; value?: unknown };
 function wrapped(w: unknown, name: string): Wrapped {
-  if (!w || typeof w !== "object" || Array.isArray(w)) throw invalid(`${name} must be an object`);
-  const o = w as Wrapped;
+  if (!isRecord(w)) throw invalid(`${name} must be an object`);
+  const o = w;
   if (o.present === false && !("value" in o)) return { present: false };
   if (o.present === true && "value" in o) return { present: true, value: o.value };
   throw invalid(`invalid ${name} wrapper`);
@@ -125,8 +127,10 @@ function keyList(v: unknown): string[] {
   return v.map((k) => { if (typeof k !== "string") throw invalid("each key must be a string"); return keyOf(k); });
 }
 
-function kvCall(store: Map<string, unknown>, workspace: string, op: string, a: any, without: readonly string[]): unknown {
-  const args = a ?? {};
+type KvArgs = Partial<Record<"key" | "value" | "prefix" | "limit" | "keys" | "entries" | "expected" | "replacement" | "checks" | "deleteKeys" | "expectedWorkspace", unknown>>;
+
+function kvCall(store: Map<string, unknown>, workspace: string, op: string, a: unknown, without: readonly string[]): unknown {
+  const args: KvArgs = isRecord(a) ? a : {};
   if (!KV_OPS.includes(op) || without.includes(op)) throw invalid(`storage.kv has no operation \`${op}\``);
   if (op.endsWith("Guarded") && args.expectedWorkspace === undefined) throw invalid("storage.kv requires expectedWorkspace");
   if (args.expectedWorkspace !== undefined && args.expectedWorkspace !== workspace) throw invalid("storage.kv workspace changed; retry in the original workspace");
@@ -141,11 +145,11 @@ function kvCall(store: Map<string, unknown>, workspace: string, op: string, a: a
       return { values };
     }
     case "getPrefix": {
-      const limit = Math.min(2000, Math.max(1, Number.isInteger(args.limit) && args.limit >= 0 ? args.limit : 500));
+      const limit = Math.min(2000, Math.max(1, typeof args.limit === "number" && Number.isInteger(args.limit) && args.limit >= 0 ? args.limit : 500));
       return { entries: sortedKeys(store, args.prefix).slice(0, limit).map((key) => ({ key, value: copy(store.get(key)) })) };
     }
     case "setMany": {
-      if (!args.entries || typeof args.entries !== "object" || Array.isArray(args.entries)) throw invalid("`entries` must be an object");
+      if (!isRecord(args.entries)) throw invalid("`entries` must be an object");
       const pairs = Object.entries(args.entries);
       if (pairs.length > MAX_BATCH) throw invalid("`entries` may contain at most 500 items");
       const ready = pairs.map(([k, v]) => [keyOf(k), stored(v)] as const);
@@ -168,12 +172,12 @@ function kvCall(store: Map<string, unknown>, workspace: string, op: string, a: a
       return { swapped: true };
     }
     case "compareExchangeMany": {
-      if (!args.checks || typeof args.checks !== "object" || Array.isArray(args.checks)) throw invalid("`checks` must be an object");
-      if (args.entries !== undefined && (!args.entries || typeof args.entries !== "object" || Array.isArray(args.entries))) throw invalid("`entries` must be an object");
+      if (!isRecord(args.checks)) throw invalid("`checks` must be an object");
+      if (args.entries !== undefined && !isRecord(args.entries)) throw invalid("`entries` must be an object");
       if (args.deleteKeys !== undefined && !Array.isArray(args.deleteKeys)) throw invalid("`deleteKeys` must be an array");
       const checks = Object.entries(args.checks).map(([k, c]) => [keyOf(k), wrapped(c, "check")] as const);
-      const entries = Object.entries(args.entries ?? {});
-      const deletes: unknown[] = args.deleteKeys ?? [];
+      const entries = Object.entries(isRecord(args.entries) ? args.entries : {});
+      const deletes: unknown[] = Array.isArray(args.deleteKeys) ? args.deleteKeys : [];
       if (checks.length + entries.length + deletes.length > MAX_BATCH) throw invalid("a conditional batch may name at most 500 keys");
       const writes = entries.map(([k, v]) => [keyOf(k), stored(v)] as const);
       const gone = deletes.map((k) => { if (typeof k !== "string") throw invalid("each delete key must be a string"); return keyOf(k); });
@@ -209,9 +213,11 @@ export function createTestHost(options: TestHostOptions = {}): TestHost {
 
   const stores = new Map<string, Map<string, unknown>>();
   const kvFor = (workspace: string) => {
-    let s = stores.get(workspace);
-    if (!s) stores.set(workspace, (s = new Map()));
-    return s;
+    const had = stores.get(workspace);
+    if (had) return had;
+    const fresh = new Map<string, unknown>();
+    stores.set(workspace, fresh);
+    return fresh;
   };
   const kv = kvFor(defaults.context.workspace);
   for (const [k, v] of Object.entries(options.kv ?? {})) kv.set(k, stored(v));
