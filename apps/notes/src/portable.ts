@@ -291,8 +291,64 @@ export const SKIP_REASON: Record<Exclude<SkipCode, "duplicate">, string> = {
 };
 
 const MD_NAME = /\.(md|markdown)$/i;
-/** The header `noteMarkdown` writes, and only that: a header with any other key is the person's own text and stays. */
-const OWN_HEADER = /^---\n((?:(?:title|tags|created|updated):[^\n]*\n)+)---\n\n?/;
+/** A header of `key: value` lines between two `---` lines at the top of a file (YAML front matter). */
+const FRONT_MATTER = /^---\n([\s\S]*?)\n---[ \t]*(?:\n\n?|$)/;
+const HEADER_KEY = /^([A-Za-z_][\w-]*):[ \t]*(.*)$/;
+const HEADER_ITEM = /^[ \t]*-[ \t]+(.*)$/;
+const NOTE_TAG = new RegExp(`^${TAG_BODY}$`);
+
+/** A tag as another tool wrote it (`work`, `"#tax"`, `Home Office`) as a Notes tag, or null when it cannot be one. */
+function noteTag(raw: string): string | null {
+  const tag = raw.trim().replace(/^(["'])(.*)\1$/, "$2").trim().replace(/^#/, "").replace(/\s+/g, "-");
+  return NOTE_TAG.test(tag) ? tag : null;
+}
+
+interface FileHeader {
+  /** How much of the file the header takes, with the blank line under it. */
+  length: number;
+  title: string;
+  /** Its tags that can be Notes tags, as `#tag` would be written. */
+  tags: string[];
+  /**
+   * True when everything in it is carried by the note itself: only `title`, `tags`, `created` and `updated` (what
+   * `noteMarkdown` writes), and every tag can be a Notes tag. Such a header is taken off; any other stays in the text.
+   */
+  carried: boolean;
+}
+
+/** The header a file opens with, or null when it opens with anything else (a `---` rule over ordinary text is not one). */
+function readHeader(text: string): FileHeader | null {
+  const m = text.match(FRONT_MATTER);
+  if (!m) return null;
+  const out: FileHeader = { length: m[0].length, title: "", tags: [], carried: true };
+  const rawTags: string[] = [];
+  let key = "";
+  for (const line of (m[1] ?? "").split("\n")) {
+    if (!line.trim()) continue;
+    const pair = /^\s/.test(line) ? null : line.match(HEADER_KEY);
+    if (pair) {
+      key = pair[1] ?? "";
+      const value = (pair[2] ?? "").trim();
+      if (key === "title") out.title = headerTitle(line);
+      else if (key === "tags") rawTags.push(...(value.match(/^\[(.*)\]$/)?.[1] ?? value).split(","));
+      else if (key !== "created" && key !== "updated") out.carried = false;
+      continue;
+    }
+    // A list item or an indented line belongs to the key above it. Only `tags` is read that way.
+    const item = line.match(HEADER_ITEM);
+    if (!key || (!item && !/^\s/.test(line))) return null;
+    if (key === "tags" && item) rawTags.push(item[1] ?? "");
+    else out.carried = false;
+  }
+  if (!key) return null;
+  for (const raw of rawTags) {
+    if (!raw.trim()) continue;
+    const tag = noteTag(raw);
+    if (!tag) out.carried = false;
+    else if (!out.tags.some((t) => t.toLowerCase() === tag.toLowerCase())) out.tags.push(tag);
+  }
+  return out;
+}
 const OPENING_HEADING = /^\s{0,3}#{1,6}\s+\S/;
 
 /** The file's own name: no folders in front, whichever way their slashes lean. */
@@ -309,7 +365,8 @@ function headerTitle(header: string): string {
  * would not call changes: a byte-order mark is dropped, Windows and old Mac line ends become plain ones, and blank space
  * at the end goes. The title is the heading the file opens with. A file that opens with anything else gets its name on
  * top as a heading (`todo.md` → `# todo`), unless its first line already says that. A file Notes exported reads back as
- * the note's own text.
+ * the note's own text. A header from another tool gives its tags to the note as `#tags` on a last line (Notes keeps tags
+ * in the text); it is taken off only when nothing else is in it, so a key Notes does not know is never lost.
  */
 export function readMarkdownFile(file: unknown): ReadFile {
   const f = file as { name?: unknown; text?: unknown } | null | undefined;
@@ -321,13 +378,19 @@ export function readMarkdownFile(file: unknown): ReadFile {
   if (f.text.length > MAX_TEXT * 2) return skip("too_long");
   if (f.text.includes("\u0000")) return skip("not_text");
   let body = f.text.replace(/^﻿/, "").replace(/\r\n?/g, "\n");
-  const own = body.match(OWN_HEADER);
-  if (own) body = body.slice(own[0].length);
+  const header = readHeader(body);
+  const own = header?.carried ? header : null;
+  if (own) body = body.slice(own.length);
   body = body.trimEnd();
   if (!body.trim()) return skip("empty");
   if (!OPENING_HEADING.test(body.replace(/^\s*\n/, ""))) {
-    const wanted = titleOf((own ? headerTitle(own[1] ?? "") : "") || name.replace(MD_NAME, "").trim() || "Untitled");
+    const wanted = titleOf(own?.title || name.replace(MD_NAME, "").trim() || "Untitled");
     if (titleOf(body) !== wanted) body = `# ${wanted}\n\n${body}`;
+  }
+  if (header?.tags.length) {
+    const have = new Set(extractTags(body));
+    const missing = header.tags.filter((t) => !have.has(t.toLowerCase()));
+    if (missing.length) body = `${body}\n\n${missing.map((t) => `#${t}`).join(" ")}`;
   }
   if (body.length > MAX_TEXT) return skip("too_long");
   return { ok: true, file: name, title: titleOf(body), text: body };

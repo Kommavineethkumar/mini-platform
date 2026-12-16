@@ -147,14 +147,16 @@ export async function handOffPdf(send: (req: { intent: string; data: Record<stri
 
 /**
  * A name nothing in `taken` uses: the name itself when it is free, otherwise "name 2", "name 3" and so on, before a
- * file's extension. Names that differ only by case count as taken (the default macOS and Windows disks treat them as one).
+ * file's extension. A number the name already ends in stays, unless the name without it is taken too (a copy of a copy). Names that differ only by case count as taken (the default macOS and Windows disks treat them as one).
  */
 export function nextFreeName(name: string, taken: Iterable<string>, kind = "file"): string {
   const used = new Set([...taken].map((n) => n.toLowerCase()));
   if (!used.has(name.toLowerCase())) return name;
   const dot = kind === "dir" ? -1 : name.lastIndexOf(".");
   const stem = dot > 0 ? name.slice(0, dot) : name, extension = dot > 0 ? name.slice(dot) : "";
-  const base = stem.replace(/ \d{1,6}$/, "") || stem;
+  // "report 2" beside a taken "report" is a copy, so count on from it. "Budget 2024" with no "Budget" keeps its number.
+  const counted = stem.replace(/ \d{1,6}$/, "");
+  const base = counted && counted !== stem && used.has(`${counted}${extension}`.toLowerCase()) ? counted : stem;
   for (let n = 2; ; n++) {
     const suffix = ` ${n}${extension}`;
     const next = `${[...base].slice(0, Math.max(1, 255 - suffix.length)).join("")}${suffix}`;

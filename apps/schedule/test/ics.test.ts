@@ -282,4 +282,14 @@ describe("what an import would add", () => {
     expect(third.same).toBe(2);
     expect(third.changed.map((e) => e.id)).toEqual(["single"]);
   });
+
+  it("reads an all-day repeating event that starts on the day the clocks go back", () => {
+    for (const [zone, day, next] of [["America/New_York", "20261101", "20261102"], ["Europe/Berlin", "20261025", "20261026"]] as const) {
+      inZone(zone, () => {
+        const out = read(calendar(...vevent("UID:fall", `DTSTART;VALUE=DATE:${day}`, `DTEND;VALUE=DATE:${next}`, "RRULE:FREQ=YEARLY", "SUMMARY:Clocks go back")));
+        expect(out.skipped).toEqual([]);
+        expect(out.events.map((e) => e.value)).toMatchObject([{ title: "Clocks go back", repeat: "yearly" }]);
+      });
+    }
+  });
 });

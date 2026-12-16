@@ -176,6 +176,36 @@ describe("the test host's storage.kv behaves as the host's (crates/mini-caps/src
     await expect(call("compareExchangeMany", { checks: {}, deleteKeys: Array(501).fill("k") })).rejects.toThrow("a conditional batch may name at most 500 keys");
   });
 
+  it("refuses a conditional batch over the host's 4 MiB, counted as the host counts it (pinned to the host's source)", async () => {
+    const { host, call } = kv();
+    const MIB = 1024 * 1024;
+    const text = (rawBytes: number) => "x".repeat(rawBytes - 2); // a string is stored with its two quotes
+    // The host's count: 64, then key + value + 8 per entry, key + value + 32 per check (4 for an absent value), key + 4 per delete.
+    const fits = { checks: { k: { present: false } }, entries: { a: text(MIB), b: text(MIB), c: text(MIB), d: text(MIB - 64 - 4 * 9 - (1 + 4 + 32) - (1 + 4)) }, deleteKeys: ["z"] };
+    expect(await call("compareExchangeMany", fits)).toEqual({ swapped: true });
+    expect(host.kv.size).toBe(4);
+    host.kv.clear();
+    const over = { ...fits, deleteKeys: ["zz"] };
+    await expect(call("compareExchangeMany", over)).rejects.toMatchObject({ code: "invalid_input", message: "a conditional batch may be at most 4 MiB" });
+    expect(host.kv.size).toBe(0); // a refused batch writes nothing
+    // What a check expects counts too, and the limit is asked before the checks are compared.
+    const value = text(MIB);
+    for (const key of ["a", "b", "c", "d"]) host.kv.set(key, "old");
+    await expect(call("compareExchangeMany", { checks: { a: { present: true, value }, b: { present: true, value }, c: { present: true, value }, d: { present: true, value } } })).rejects.toThrow("a conditional batch may be at most 4 MiB");
+    await expect(call("compareExchangeMany", { checks: { a: { present: true, value: text(MIB + 1) } } })).rejects.toThrow("value is larger than 1 MB");
+    const source = readFileSync(join(repo, "crates/mini-caps/src/kv.rs"), "utf8");
+    for (const words of [
+      "const MAX_BATCH_BYTES: usize = 4 * 1024 * 1024;",
+      "let mut approx_bytes = 64usize;",
+      "let val_len = expected.as_ref().map_or(4, json_byte_len);",
+      "if val_len > MAX_VALUE_BYTES {\n                return Err(MiniError::invalid(\"value is larger than 1 MB\"));",
+      "approx_bytes = approx_bytes.saturating_add(key.len() + val_len + 32);",
+      "approx_bytes = approx_bytes.saturating_add(key.len() + raw.len() + 8);",
+      "approx_bytes = approx_bytes.saturating_add(key.len() + 4);",
+      "if approx_bytes > MAX_BATCH_BYTES {\n        return Err(MiniError::invalid(\"a conditional batch may be at most 4 MiB\"));",
+    ]) expect(source).toContain(words);
+  });
+
   it("refuses what the host refuses, with the host's code and words", async () => {
     const { host, call } = kv();
     await expect(call("set", { key: "big", value: "x".repeat(1024 * 1024) })).rejects.toMatchObject({ code: "invalid_input", message: "value is larger than 1 MB", detail: { size: 1024 * 1024 + 2 } });

@@ -23,6 +23,15 @@ describe("a free name beside the ones taken", () => {
     expect(nextFreeName("report 2.txt", ["report.txt", "report 2.txt"])).toBe("report 3.txt");
     expect(nextFreeName("archive.tar.gz", ["archive.tar.gz"])).toBe("archive.tar 2.gz");
   });
+  it("keeps a number that is part of the name: it counts on from a copy only when the name without the number is taken", () => {
+    expect(nextFreeName("Budget 2024.xlsx", ["Budget 2024.xlsx"])).toBe("Budget 2024 2.xlsx");
+    expect(nextFreeName("Budget 2024.xlsx", ["Budget 2024.xlsx", "Budget 2024 2.xlsx"])).toBe("Budget 2024 3.xlsx");
+    expect(nextFreeName("Chapter 1", ["Chapter 1"], "dir")).toBe("Chapter 1 2");
+    expect(nextFreeName("Chapter 1", ["Chapter 1", "Chapter 2"], "dir")).toBe("Chapter 1 2");
+    // "report 2.txt" beside "report.txt" is a copy, so the next copy is "report 3.txt".
+    expect(nextFreeName("Report 2.txt", ["report.txt", "report 2.txt"])).toBe("Report 3.txt");
+    expect(nextFreeName("docs 2", ["docs", "docs 2"], "dir")).toBe("docs 3");
+  });
   it("keeps the whole name for a folder and for a name that is only an extension", () => {
     expect(nextFreeName("v1.2", ["v1.2"], "dir")).toBe("v1.2 2");
     expect(nextFreeName("docs", ["docs", "docs 2"], "dir")).toBe("docs 3");
@@ -143,6 +152,40 @@ describe("Trash", () => {
     await expect(worker["files.move.v1"]({ path: "a.txt", to: TRASH_DIR }, f.ctx)).rejects.toThrow("Trash is managed by Files.");
     await expect(worker["files.trash.restore.v1"]({ id: "t_missing" }, f.ctx)).rejects.toMatchObject({ code: "not_found", message: "That item is no longer in Trash." });
     await expect(worker["files.trash.restore.v1"]({ id: "../../a" }, f.ctx)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("refuses to write, create, rename, list, checkpoint or restore inside Trash, and Trash still lists, restores and empties", async () => {
+    const MANAGED = { code: "invalid_input", message: "Trash is managed by Files. Open Trash to put items back or empty it." };
+    const f = fakeCtx({ "a.txt": "kept", "b.txt": "b", "c.txt": "c" });
+    const { item } = await worker["files.trash.v1"]({ path: "a.txt" }, f.ctx);
+    const held = `${TRASH_DIR}/${item.id}/a.txt`;
+    const before = JSON.stringify([...f.files]);
+    await expect(worker["files.write.v1"]({ path: held, content: "changed" }, f.ctx)).rejects.toMatchObject(MANAGED);
+    await expect(worker["files.write.v1"]({ path: `${TRASH_DIR}/new.txt`, content: "x", createDirs: true }, f.ctx)).rejects.toMatchObject(MANAGED);
+    await expect(worker["files.create.v1"]({ path: `${TRASH_DIR}/${item.id}/extra.txt`, content: "x" }, f.ctx)).rejects.toMatchObject(MANAGED);
+    await expect(worker["files.rename.v1"]({ path: held, name: "renamed.txt" }, f.ctx)).rejects.toMatchObject(MANAGED);
+    await expect(worker["files.rename.v1"]({ path: `${TRASH_DIR}/${item.id}`, name: "t_other" }, f.ctx)).rejects.toMatchObject(MANAGED);
+    await expect(worker["files.rename.v1"]({ path: TRASH_DIR, name: "bin" }, f.ctx)).rejects.toMatchObject(MANAGED);
+    await expect(worker["files.rename.v1"]({ path: "b.txt", name: TRASH_DIR }, f.ctx)).rejects.toMatchObject(MANAGED);
+    await expect(worker["files.list.v1"]({ path: TRASH_DIR, includeHidden: true }, f.ctx)).rejects.toMatchObject(MANAGED);
+    await expect(worker["files.list.v1"]({ path: `${TRASH_DIR}/${item.id}` }, f.ctx)).rejects.toMatchObject(MANAGED);
+    await expect(worker["files.checkpoint.create.v1"]({ path: held }, f.ctx)).rejects.toMatchObject(MANAGED);
+    // A checkpoint record that names a Trash path (written before this rule) is not put back into Trash.
+    const { checkpoint } = await worker["files.checkpoint.create.v1"]({ path: "c.txt" }, f.ctx);
+    const key = [...f.store.keys()].find((k) => (f.store.get(k) as { id?: string } | null)?.id === checkpoint.id);
+    if (!key) throw new Error("no checkpoint row");
+    f.store.set(key, { ...(f.store.get(key) as object), path: held });
+    await expect(worker["files.checkpoint.restore.v1"]({ id: checkpoint.id }, f.ctx)).rejects.toMatchObject(MANAGED);
+    expect(JSON.stringify([...f.files])).toBe(before);
+    expect(f.calls.filter((c) => c.capability === "host.fs" && ["write", "create", "rename"].includes(c.op) && JSON.stringify(c.args).includes(TRASH_DIR) && !JSON.stringify(c.args).includes(".gitignore")).length).toBe(1);
+
+    // Files' own Trash is unchanged: the item is listed, comes back, and the rest empties.
+    expect((await worker["files.trash.list.v1"](undefined, f.ctx)).items.map((i) => i.id)).toEqual([item.id]);
+    await expect(worker["files.trash.restore.v1"]({ id: item.id }, f.ctx)).resolves.toMatchObject({ path: "a.txt", keptBoth: false });
+    expect(f.files.get("a.txt")?.content).toBe("kept");
+    await worker["files.trash.v1"]({ path: "b.txt" }, f.ctx);
+    await expect(worker["files.trash.empty.v1"](undefined, f.ctx)).resolves.toEqual({ removed: 1 });
+    expect(trashed(f)).toEqual([]);
   });
 
   it("leaves the item where it was when the move to Trash fails", async () => {
