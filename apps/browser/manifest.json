@@ -2226,6 +2226,46 @@
       "handler": "ui"
     },
     {
+      "id": "browser.page.print.v1",
+      "title": "Print page",
+      "description": "Opens the print dialog for the front tab's page. Only web pages you own can be printed. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Opens the print dialog for this page" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.savePdf.v1",
+      "title": "Save page as PDF",
+      "description": "Saves the front tab's page as a PDF in your Downloads folder and adds it to the Downloads list. It never replaces a file. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Saves this page as a PDF in Downloads" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.tabs.reopenAll.v1",
       "title": "Reopen closed tabs",
       "description": "Reopens the tabs you closed today. Needs Closed tabs in the sidebar turned on in Labs. A private tab in front is refused. Only a person can run this, from the command bar.",

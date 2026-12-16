@@ -27,6 +27,7 @@ import { accessRequests } from "../access";
 import { quietToast } from "../live";
 import { canCloseDuplicateTabs, canCloseUnpinned, closeDuplicatesWithUndo, closeTabWithUndo, closeUnpinnedWithUndo } from "../closeUndo";
 import { PALETTE_ACTION_IDS, runPaletteAction } from "../paletteActions";
+import { printNowRefusal, printTab, savePdfTab } from "../printPage";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, uid, wakeSnoozed } from "../state";
@@ -1109,6 +1110,8 @@ export function Main() {
     walkthroughOn: walkthroughOn(),
     designPick: canPointOut,
     lassoRegion: !!tab && canLassoRegion(tab),
+    canPrint: !!tab && printNowRefusal("print", tab) === null,
+    canSavePdf: !!tab && printNowRefusal("savePdf", tab) === null,
     canSnooze: !!tab && !tab.agent && !tab.private,
     snoozed: snoozed.map((t) => ({ id: t.id, title: titleOf(t), until: snoozeLabel(t.snoozedUntil!) })),
     hasPrivateTabs: summary.hasPrivate,
@@ -1216,6 +1219,8 @@ export function Main() {
         case "menu:lassoRegion": if (tab && canLassoRegion(tab)) void startRegionLasso(tab.id); break;
         case KEPT_ABOUT_ITEM: if (tab) openKeptAbout(tab.id); break;
         case "menu:find": openFind(); break;
+        case "menu:print": if (tab) await printTab(tab); break;
+        case "menu:savePdf": if (tab) await savePdfTab(tab); break;
         case "menu:inspect": runCommand("browser.inspect"); break;
         case "menu:inspectPick": runCommand("browser.inspectPick"); break;
         case "menu:agentStorage": runCommand("browser.agentStorage"); break;

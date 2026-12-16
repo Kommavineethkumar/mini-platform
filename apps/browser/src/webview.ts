@@ -65,6 +65,7 @@ export interface InputArgs {
  * dialog is answered, so it must not be reported as done nor retried blindly. Absent means `true`.
  */
 /** What `capture` answers: `mime` + base64 `data`; older hosts give `png` or `dataUrl` instead. */
+export interface PdfResult { path: string; name: string; bytes: number; truncated?: boolean }
 export interface CaptureResult { mime?: string; data?: string; png?: string; dataUrl?: string; width?: number; height?: number; scale?: number }
 export interface Performed { trusted: boolean; navigated?: boolean; settled?: boolean }
 export interface ConsoleEntry { seq: number; level: string; text: string; source?: string; line?: number; ts: number }
@@ -173,6 +174,10 @@ export const wv = {
   find: (id: string, text: string, backwards?: boolean) => call<{ found: boolean; count?: number; index?: number }>("find", { id, text, backwards }),
   eval: async <T = any>(id: string, script: string): Promise<T> => (await call<{ result: T }>("eval", { id, script })).result,
   /** The page as an image. Without options the host answers a PNG; `format`/`quality` ask for a smaller JPEG (CONTRACT § 3.1.1). */
+  /** The system print dialog for the page (the person only, in Browser). */
+  print: (id: string) => call("print", { id }),
+  /** The page as a PDF in Downloads, named after `name`, never over another file (the person only, in Browser). */
+  printToPdf: (id: string, name?: string) => call<PdfResult>("printToPdf", { id, ...(name ? { name } : {}) }),
   capture: (id: string, a: { format?: "png" | "jpeg"; quality?: number; thumbnail?: boolean } = {}) => call<CaptureResult>("capture", { id, ...a }),
   /** Off-screen engines: acknowledge a `webview.frame` so the host sends the next (CONTRACT § 3.6). */
   frameAck: (id: string, seq: number, generation?: number) => {

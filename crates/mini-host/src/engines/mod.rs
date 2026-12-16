@@ -25,6 +25,7 @@ pub mod cef;
 pub mod chromium;
 pub mod cookies;
 pub mod devmode;
+pub mod pdf;
 pub mod discover;
 pub mod er1;
 pub mod launchcheck;
@@ -86,6 +87,7 @@ const BASE_OPS: &[&str] = &[
 ];
 /// Ops added by § 3.6.
 const ENGINE_OPS: &[&str] = &[
+    "print", "printToPdf",
     "adopt", "syncCookies", "setMuted", "setBlocked", "edit", "hitTest", "cancelDownload",
     "frameAck", "input", "cookies.export", "cookies.import", "cookies.sync",
     // § 3.1.1
@@ -250,6 +252,25 @@ fn page_features() -> Value {
     json!({ "evalReturnsValues": true })
 }
 
+/// The page features of the built-in engine on this platform. `print` opens the system print dialog (macOS and Linux;
+/// Windows has none yet) and `savePdf` writes the page as a PDF in Downloads (macOS only for now: WKWebView makes the
+/// PDF itself). The Browser reads a flag that is `false` as "hide the control"; a missing one means yes.
+fn system_page_features() -> Value {
+    let mut page = page_features();
+    page["print"] = json!(!cfg!(windows));
+    page["savePdf"] = json!(cfg!(target_os = "macos"));
+    page
+}
+
+/// The page features of a Chromium pack: no print dialog (a pack has no way to show one), but the page can be saved as
+/// a PDF through the DevTools protocol.
+fn chromium_page_features() -> Value {
+    let mut page = page_features();
+    page["print"] = json!(false);
+    page["savePdf"] = json!(true);
+    page
+}
+
 /// What a person can use on a page of the CEF engine today: the `features.automation` flags of its engine row. A flag is
 /// `true` only when the feature works on a CEF page right now. The Browser reads `false` as "this engine cannot do it",
 /// so it can hide the control or say so, instead of offering something that fails without a word.
@@ -276,6 +297,7 @@ const CEF_PAGE: &[(&str, bool)] = &[
     ("download", false),
     ("fullscreen", false),
     ("print", false),
+    ("savePdf", false),
     ("popupWidgets", false),
     ("capture", false),
 ];
@@ -855,7 +877,7 @@ impl Engines {
             "version": null, "downloadBytes": 0, "diskBytes": 0,
             "available": self.system.is_some(),
             "reason": if self.system.is_some() { Value::Null } else { json!("This Mini has no window (mini serve), so it has no built-in engine.") },
-            "features": { "drm": drm, "page": page_features(), "automation": if self.system.is_some() {
+            "features": { "drm": drm, "page": system_page_features(), "automation": if self.system.is_some() {
                 // CONTRACT § 3.1.1: what the built-in engine of this platform really does (crates/mini-desktop/src/auto_*.rs).
                 // macOS: native input (NSEvent; scrolling falls back to the page script), prompts and the file panel are Mini's own
                 // WKUIDelegate / WKNavigationDelegate in front of wry's (auto_mac_ui.rs; compiled, not yet run on a Mac); its network
@@ -939,7 +961,7 @@ impl Engines {
                     e["features"] = json!({});
                 }
             }
-            e["features"]["page"] = page_features();
+            e["features"]["page"] = chromium_page_features();
             out.push(e);
         }
         if self.cef.enabled() {
@@ -2467,6 +2489,17 @@ impl WebviewRouter {
                         json!({})
                     }
                     "capture" => cr.capture_area(&id, &app, &args).await?,
+                    "printToPdf" => {
+                        if call.actor.is_agentic() || !is_browser(&app) {
+                            return Err(MiniError::forbidden("Only the person, in Browser, can save a page as a PDF."));
+                        }
+                        let name = args.get("name").and_then(Value::as_str);
+                        if name.is_some_and(|n| n.chars().count() > pdf::MAX_PDF_NAME_CHARS) {
+                            return Err(MiniError::invalid("name must be at most 200 characters."));
+                        }
+                        cr.print_to_pdf(&id, &app, &args).await?
+                    }
+                    "print" => return Err(autoplan::err::unsupported("Printing is not available in this engine; save the page as a PDF instead.")),
                     "snapshot" => cr.snapshot(&id, &app, &args).await?,
                     "frames" => cr.frames_op(&id, &app).await?,
                     "console" => cr.console_op(&id, &app, &args).await?,
@@ -2794,6 +2827,18 @@ mod tests {
     #[test]
     fn every_engine_says_its_scripts_return_values() {
         assert_eq!(page_features(), json!({ "evalReturnsValues": true }));
+        for page in [system_page_features(), chromium_page_features()] {
+            assert_eq!(page["evalReturnsValues"], json!(true));
+        }
+    }
+
+    #[test]
+    fn each_engine_says_whether_it_can_print_and_save_a_pdf() {
+        let system = system_page_features();
+        assert_eq!(system["print"], json!(!cfg!(windows)));
+        assert_eq!(system["savePdf"], json!(cfg!(target_os = "macos")));
+        let pack = chromium_page_features();
+        assert_eq!((pack["print"].clone(), pack["savePdf"].clone()), (json!(false), json!(true)));
     }
 
     /// The ops a CEF page used to answer with a made-up success.
@@ -2849,7 +2894,7 @@ mod tests {
         assert_eq!(f["profiles"], json!(false));
         assert_eq!(f["profiles"], json!(cef_serves(Store::Agent)));
         assert_eq!(f["page"]["evalReturnsValues"], json!(true));
-        for flag in ["find", "contextMenu", "download", "fullscreen", "print", "popupWidgets", "capture"] {
+        for flag in ["find", "contextMenu", "download", "fullscreen", "print", "savePdf", "popupWidgets", "capture"] {
             assert_eq!(f["page"][flag], json!(false), "{flag}");
         }
         assert_eq!(

@@ -321,3 +321,19 @@ it.each(["tab-one", null] as const)("preserves the optional address scope %s thr
   expect(parseToolbarState(JSON.parse(JSON.stringify(toolbarState({ ...base, tabId }))))?.tabId).toBe(tabId);
   expect(parseToolbarState(toolbarState(base))?.tabId).toBeUndefined();
 });
+
+describe("Print and Save as PDF in the More menu", () => {
+  const ids = (i: Partial<ToolbarInput>) => toolbarMenu({ ...base, web: true, ...i }).map((e) => e.id);
+  it("show up only when this page can do them", () => {
+    expect(ids({})).not.toContain("menu:print");
+    expect(ids({})).not.toContain("menu:savePdf");
+    expect(ids({ canPrint: true })).toContain("menu:print");
+    expect(ids({ canSavePdf: true })).toContain("menu:savePdf");
+  });
+  it("use plain words and promise no key the shell does not map", () => {
+    const m = toolbarMenu({ ...base, web: true, canPrint: true, canSavePdf: true });
+    expect(m.find((e) => e.id === "menu:print")).toMatchObject({ label: "Print…" });
+    expect(m.find((e) => e.id === "menu:print")).not.toHaveProperty("shortcut");
+    expect(m.find((e) => e.id === "menu:savePdf")).toMatchObject({ label: "Save as PDF" });
+  });
+});

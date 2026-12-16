@@ -438,4 +438,16 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** shell (Moving day page) and browser app (`core/bookmarkImport.ts`).
 - **Why:** the Chrome, Firefox and Safari tabs on Moving day now take a bookmarks file the person chooses (Chrome `Bookmarks`, a Firefox `.json` backup, or an HTML export). Mini still never opens a live browser profile, so no host code, no `/api/v1/import/*` endpoints and no `host.fs` were added.
 - **Needs:** integrator (`docs/`): in `docs/design/mini-vision/MOVING-BUILT.md`, the "What is not built" paragraph should say bookmarks now come from a chosen file for every browser, while the profile reader and the three `/api/v1/import/*` endpoints stay unbuilt, and history, passwords and cookies still wait on the desktop reader and Vault. In `docs/PARITY.md`, the B13 note stays "missing" for profile reading, and gains "bookmark files from Chrome, Firefox and Safari export: partial". `HOST_API.md` and `CONTRACT.md`: no change.
+
+## dia-print-and-pdf — Print and Save as PDF need a key, native menu rows and contract rows
+
+- **From:** browser (branch `browser/print-to-pdf`).
+- **Why:** the Browser now has "Print…" and "Save as PDF" in More and in the palette. They run through two new person-only `host.webview` ops, `print {id}` and `printToPdf {id, name?}`. They only work for the Browser app (`dev.mini.browser`) and never for an agent. The shell owns the keys and the native menu, so ⌘P does nothing while a native page has focus.
+- **Needs:**
+  - Shell (`ui/shell/src/frame/browserKeys.ts`, `browserShortcutCommand`): map Mod+P to the Browser command `menu:print`.
+  - Shell (`ui/shell/src/state/nativeAppMenu.ts`, `BROWSER_MENU_ITEMS`): add "Print…" (Mod+P) and "Save as PDF" rows. Check `MAX_MENU_ITEMS` (32) and `browserMoreFold.ui.test.ts`.
+  - Integrator (`docs/CONTRACT.md` §3.1.1): add rows for `print` and `printToPdf`. `printToPdf` replies `{path, name, bytes, truncated}`. Errors: `forbidden` (agent or another app), `unsupported` (this view or engine cannot), `timeout` (60 s, Chromium pack).
+  - Integrator (`docs/CONTRACT.md`, `sdk/types`): add the page flags `features.page.print` and `features.page.savePdf`. A missing flag means true. Only an explicit `false` hides the control.
+  - Integrator (`docs/design/default-surface.md`): the More menu gains two rows, each shown only when the page can do it.
+- **Not part of this row:** Linux and Windows PDF save, and an agent tool that saves a page as a PDF.
 - **Status:** open

@@ -245,6 +245,92 @@ pub(super) fn capture_view(
     }
 }
 
+/// `print`: the system print dialog for the page. Windows has no dialog here yet.
+pub(super) fn print_view(c: &Child) -> MiniResult<Value> {
+    #[cfg(windows)]
+    {
+        let _ = c;
+        Err(automation::err::unsupported("Printing is not available in this view yet."))
+    }
+    #[cfg(not(windows))]
+    {
+        c.view.print().map_err(|e| MiniError::internal(format!("Could not open the print dialog: {e}")))?;
+        Ok(serde_json::json!({}))
+    }
+}
+
+/// How big the page is (CSS pixels): the width and height its content needs, which a PDF is cut to.
+#[cfg(target_os = "macos")]
+const PAGE_SIZE_SCRIPT: &str = "(function(){var e=document.documentElement,b=document.body;\
+return [Math.max(e.scrollWidth,b?b.scrollWidth:0),Math.max(e.scrollHeight,b?b.scrollHeight:0)]})()";
+
+/// `printToPdf`: the page as a PDF in the Downloads folder, named after `name`, never over an existing file. Replies
+/// `{path, name, bytes, truncated}`.
+pub(super) fn pdf_view(c: &Child, name: Option<String>, done: Box<dyn FnOnce(MiniResult<Value>)>) {
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (c, name);
+        done(Err(automation::err::unsupported("Saving a page as a PDF is not available in this view yet.")));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use mini_host::engines::pdf;
+        let held = MainOnly((c.view.webview(), name, Rc::new(std::cell::RefCell::new(Some(done)))));
+        let finish_now = Rc::clone(&held.get().2);
+        let asked = c.view.evaluate_script_with_callback(PAGE_SIZE_SCRIPT, move |raw| {
+            let (wk, name, slot) = held.get();
+            let finish = |r: MiniResult<Value>| {
+                if let Some(done) = slot.borrow_mut().take() {
+                    done(r);
+                }
+            };
+            let size = serde_json::from_str::<Vec<f64>>(&raw).ok().filter(|v| v.len() == 2);
+            let Some((width, height, truncated)) = size.and_then(|v| pdf::page_extent(v[0], v[1])) else {
+                finish(Err(MiniError::invalid("This page has nothing to save yet.")));
+                return;
+            };
+            let name = name.clone();
+            let slot = Rc::clone(slot);
+            crate::macos::page_pdf(
+                wk,
+                width,
+                height,
+                Box::new(move |r| {
+                    let r = r.map_err(|e| MiniError::internal(format!("Could not make the PDF: {e}"))).and_then(|bytes| {
+                        let dir = super::downloads_dir().ok_or_else(|| MiniError::internal("Couldn't save the file: Mini could not find your Downloads folder."))?;
+                        pdf::save_pdf_result(&dir, name.as_deref(), &bytes, truncated)
+                    });
+                    if let Some(done) = slot.borrow_mut().take() {
+                        done(r);
+                    }
+                }),
+            );
+        });
+        if let Err(e) = asked {
+            if let Some(done) = finish_now.borrow_mut().take() {
+                done(Err(MiniError::internal(format!("Could not read the page: {e}"))));
+            }
+        }
+    }
+}
+
+/// A value that only ever lives on the main thread, handed to a callback wry types as `Send`. WKWebView runs its
+/// completion handlers on the main thread, the thread that made the value and the only one that touches it.
+#[cfg(target_os = "macos")]
+struct MainOnly<T>(T);
+#[cfg(target_os = "macos")]
+// SAFETY: see the type's note; the value is created and used on the main thread only.
+unsafe impl<T> Send for MainOnly<T> {}
+#[cfg(target_os = "macos")]
+// SAFETY: as above.
+unsafe impl<T> Sync for MainOnly<T> {}
+#[cfg(target_os = "macos")]
+impl<T> MainOnly<T> {
+    fn get(&self) -> &T {
+        &self.0
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub(super) fn builder_for(_contexts: &mut Contexts, store: Store) -> WebViewBuilder<'_> {
     let b = WebViewBuilder::new();
