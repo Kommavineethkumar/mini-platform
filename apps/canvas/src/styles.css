@@ -139,7 +139,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media print { .canvas-app .fb-pins, .canvas-app .annot-pins { display: none; } }
 .canvas-app .fb-pin[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .canvas-app .fb-pin:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.canvas-app .fb-thread { padding: var(--sp-1) 0 var(--sp-2); border-bottom: 1px solid var(--hair); }
+/* A row carries the pane's own surface, so one sliding past another (resolve, reopen: useFlip) covers it instead of mixing their words. */
+.canvas-app .fb-thread { padding: var(--sp-1) 0 var(--sp-2); border-bottom: 1px solid var(--hair); background: var(--side); }
 .canvas-app .fb-thread[data-resolved] .chat-body { color: var(--muted); }
 /* The frame name and the thread's actions are flush text buttons: their words line up with the comment text (12 px in). */
 .canvas-app .fb-frame { padding: var(--sp-05) var(--sp-3) 0; }
@@ -201,7 +202,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A narrow board: the notice at the bottom (Undo after a delete, an export note) would sit on the overview in the corner,
    so the overview steps aside, fading, while a notice is up. */
 @media (max-width: 760px) {
-  .canvas-app:has(> .toast-wrap) .canvas-overview[data-shown] { opacity: 0; pointer-events: none; }
+  .canvas-app:has(> .toast-wrap:not([data-leaving])) .canvas-overview[data-shown] { opacity: 0; pointer-events: none; }
 }
 /* A composer grows with what is typed (up to six rows) instead of cutting the third line in half. */
 .canvas-app .chat-input textarea, .canvas-app .wk-field textarea { field-sizing: content; max-height: calc(6 * var(--row)); overflow-y: auto; }
@@ -319,6 +320,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @keyframes canvas-msg { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .canvas-app .hint { animation: canvas-fade calc(var(--dur-slow) + var(--dur-enter)) var(--ease, ease-out) var(--dur-layout) both; }
 .canvas-app .toast-wrap { animation: canvas-rise var(--dur-enter) var(--ease, ease-out) both; }
+/* Dismissed, undone or timed out, the notice fades and lifts a little before it goes (useLeaving.ts keeps it that long,
+   inert). It is absolutely placed, so nothing around it moves; on a narrow board the overview comes back as it fades. */
+@keyframes canvas-notice-out { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, -4px); } }
+.canvas-app .toast-wrap[data-leaving] { pointer-events: none; animation: canvas-notice-out var(--dur-exit, 100ms) var(--ease-exit, ease-in) both; }
 .canvas-app .layers-pane, .canvas-app .chat { animation: canvas-slide var(--dur-enter) var(--ease, ease-out) both; }
 .canvas-app .chat-msg { animation: canvas-msg var(--dur-enter) var(--ease, ease-out) both; }
 .canvas-app .layers button { transition: background-color var(--dur-fast) var(--ease); }
@@ -374,6 +379,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .canvas-app .layers-pane[data-leaving], :root[data-motion="reduced"] .canvas-app .chat.feedback[data-leaving] { visibility: hidden; }
 /* The notice at the bottom (after a delete or an export) appears in place, without rising. */
 :root[data-motion="reduced"] .canvas-app .toast-wrap, :root[data-motion="reduced"] .canvas-app .toast-wrap .mini-toast { animation: none; transition: none; }
+:root[data-motion="reduced"] .canvas-app .toast-wrap[data-leaving] { animation: none; visibility: hidden; }
 :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch) { transition: none; }
 :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib):active:not(:disabled), :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button:active:not([aria-selected="true"]), :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch):active { transform: none; }
 @media (prefers-reduced-motion: reduce) {
@@ -386,6 +392,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .hint.first-run[data-leaving] { animation: none; visibility: hidden; }
   .canvas-app .hint, .canvas-app .toast-wrap, .canvas-app .chat, .canvas-app .chat-msg, .canvas-app .colour-bar { animation: none; }
   .canvas-app .toast-wrap .mini-toast { animation: none; transition: none; }
+  .canvas-app .toast-wrap[data-leaving] { animation: none; visibility: hidden; }
   .canvas-app .layers button { transition: none; }
   .canvas-app .layers button.layer-flash { animation: none; }
   .canvas-app .text-edit { animation: none; }

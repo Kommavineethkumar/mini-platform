@@ -45,7 +45,7 @@ import { COLLAB_LIMITS } from "@mini/types";
 import { alsoOnLine, surfaceTargets } from "@mini/types/oneSurface";
 import { CANVAS_APP, NOTES_APP, openLabel } from "./surface";
 import { revealLayerRow } from "./deleteNotice";
-import { PANE_EXIT_MS, leavingProps, useLeaving } from "./useLeaving";
+import { NOTICE_EXIT_MS, PANE_EXIT_MS, leavingProps, useLeaving, useLeavingValue } from "./useLeaving";
 import { BoardOverview, type OverviewApi } from "./Overview";
 import { ColourBar } from "./ColourBar";
 import { takeAim, caretAt, editorLayout, endGrow, fontOf, grownFor, grows, growTo, heightFor, measureFor, setEditorField } from "./textFit";
@@ -421,8 +421,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   useLayoutEffect(() => {
     const lost = lostFocus.current;
     lostFocus.current = null;
-    // A panel sliding away (useLeaving.ts) is gone for the keyboard, though still on screen.
-    const leaving = !!lost?.from.isConnected && lost.from.hasAttribute("data-leaving");
+    // A panel sliding away or a notice fading (useLeaving.ts) is gone for the keyboard, though still on screen.
+    const leaving = !!lost?.from.isConnected && !!lost.from.closest("[data-leaving]");
     if (!lost || (lost.from.isConnected && !leaving)) return;
     const doc = lost.from.ownerDocument;
     const active = doc.activeElement;
@@ -434,6 +434,32 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (doc.activeElement === toggle && toggle) return;
     if (board?.isConnected && !board.hidden) board.focus({ preventScroll: true });
   });
+
+  // The notice at the bottom: one at a time, a problem or a paste status first, then the note after a delete, then the
+  // note after an export. Dismissed, undone or timed out, it fades and lifts a little before it goes (useLeaving.ts),
+  // inert and hidden from screen readers meanwhile; a new notice takes its place at once instead of stacking on it.
+  const notice: { key: string; cls: string; node: JSX.Element } | null = toast || mind.pasteStatus
+    ? { key: "warn", cls: mind.pasteStatus ? "toast-wrap with-paste-status" : "toast-wrap", node: <>
+        {mind.pasteStatus && <div role="status" class="mini-toast mind-paste-status" data-mini-region="mind-paste-status" data-mini-region-label="Mind map paste">
+          <span class="tt">
+            {mind.pasteStatus === "pending" ? "Waiting for the shared board to confirm this paste."
+              : mind.pasteStatus === "unconfirmed" ? "This mind map paste couldn’t be confirmed."
+                : `Confirmed ${mind.pasteStatus.confirmed} of ${mind.pasteStatus.total} changes from this paste.`}
+            {mind.pasteStatus !== "pending" && <span class="ts"> Check the board before pasting again.</span>}
+          </span>
+          {mind.pasteStatus !== "pending" && <IconButton icon="x" label="Dismiss paste status" onClick={(e) => {
+            const canvas = canvasRef.current;
+            const focused = canvas && canvas.ownerDocument.activeElement === e.currentTarget;
+            mind.dismissPasteStatus();
+            if (focused) canvas.focus({ preventScroll: true });
+          }} />}
+        </div>}
+        {toast && <Toast icon="warn" text={toast} onDismiss={() => setToast(null)} />}
+      </> }
+    : p.deleted ? { key: "deleted", cls: "toast-wrap", node: <Toast icon="trash" text={p.deleted} action="Undo" onAction={p.undoDelete} onDismiss={p.dismissDeleted} /> }
+      : exported ? { key: "exported", cls: "toast-wrap export-notice", node: <Toast icon="check" text={exported.text} onDismiss={dismissExported} /> }
+        : null;
+  const bottomNotice = useLeavingValue(notice, unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
 
   // The notes under the toolbar share one slot, most urgent first; the rest wait behind "Show N more notes".
   const notes: { key: string; node: JSX.Element }[] = [];
@@ -716,26 +742,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             closeRequest={workshopCloseRequest} onClose={() => setWorkshopOpen(false)} />
         )}
       </div>
-      {(toast || mind.pasteStatus) && <div class={mind.pasteStatus ? "toast-wrap with-paste-status" : "toast-wrap"}>
-        {mind.pasteStatus && <div role="status" class="mini-toast mind-paste-status" data-mini-region="mind-paste-status" data-mini-region-label="Mind map paste">
-          <span class="tt">
-            {mind.pasteStatus === "pending" ? "Waiting for the shared board to confirm this paste."
-              : mind.pasteStatus === "unconfirmed" ? "This mind map paste couldn’t be confirmed."
-                : `Confirmed ${mind.pasteStatus.confirmed} of ${mind.pasteStatus.total} changes from this paste.`}
-            {mind.pasteStatus !== "pending" && <span class="ts"> Check the board before pasting again.</span>}
-          </span>
-          {mind.pasteStatus !== "pending" && <IconButton icon="x" label="Dismiss paste status" onClick={(e) => {
-            const canvas = canvasRef.current;
-            const focused = canvas && canvas.ownerDocument.activeElement === e.currentTarget;
-            mind.dismissPasteStatus();
-            if (focused) canvas.focus({ preventScroll: true });
-          }} />}
-        </div>}
-        {toast && <Toast icon="warn" text={toast} onDismiss={() => setToast(null)} />}
-      </div>}
-      {/* One notice at a time: a problem or a paste status outranks the note after a delete, and that the note after an export. */}
-      {!toast && !mind.pasteStatus && p.deleted && <div class="toast-wrap"><Toast icon="trash" text={p.deleted} action="Undo" onAction={p.undoDelete} onDismiss={p.dismissDeleted} /></div>}
-      {!toast && !mind.pasteStatus && !p.deleted && exported && <div class="toast-wrap export-notice"><Toast icon="check" text={exported.text} onDismiss={dismissExported} /></div>}
+      {bottomNotice.value && <div key={bottomNotice.value.key} class={bottomNotice.value.cls} {...leavingProps(bottomNotice.leaving)}>{bottomNotice.value.node}</div>}
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
       {nav.overlay}
       {mermaid.overlay}

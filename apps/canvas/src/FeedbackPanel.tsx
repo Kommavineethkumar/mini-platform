@@ -3,7 +3,7 @@
 // those whose frame was removed marked as such. Read-only members see everything and are told why they cannot add.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, MiniApiError, mini, type Kv } from "@mini/sdk";
-import { Button, Dialog, ErrorNote, IconButton, Pill, Spinner, type CollabRoomState } from "@mini/kit";
+import { Button, Dialog, ErrorNote, IconButton, Pill, Spinner, useFlip, type CollabRoomState } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
 import {
   MAX_COMMENT, isThreadId, newReply, newThread, noteId, resolution, roomHas, textProblem,
@@ -361,6 +361,10 @@ export function FeedbackPanel(p: FeedbackProps) {
   const shown = focus ? views.filter((v) => v.value.frame === focus) : views;
   // Open threads first; within each group, oldest first (the order `threads` gives).
   const ordered = [...shown.filter((v) => !v.value.resolved), ...shown.filter((v) => v.value.resolved)];
+  // Resolving or reopening a thread moves it between the open and resolved groups: the rows slide to their new places
+  // (transform only, none with less motion). Keys carry the frame in focus, so switching views is not taken for a move.
+  const threadList = useRef<HTMLOListElement>(null);
+  useFlip(ordered.map((v) => `${focus ?? ""}\u0002${v.id}`), threadList);
   const resolutionPending = (v: ThreadView) => revisions.get(v.id)?.pending === true || (!!room && resolving.current.get(room)?.has(v.id) === true);
   const open = shown.filter((v) => !v.pending && !resolutionPending(v) && !v.value.resolved).length;
   const resolved = shown.filter((v) => !v.pending && !resolutionPending(v) && !!v.value.resolved).length;
@@ -412,7 +416,7 @@ export function FeedbackPanel(p: FeedbackProps) {
           {reviewQueue &&
             <ReviewQueue source={reviewQueue.source} comments={reviewQueue.room} resolving={id => resolving.current.get(reviewQueue.room)?.has(id) === true}
               replyNeedsAttention={replyNeedsAttention} onShow={showComments} />}
-          <ol aria-label="Threads">
+          <ol aria-label="Threads" ref={threadList}>
             {ordered.map((v) => (
               <ThreadItem key={v.id} view={v} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} roomFull={roomFull} replying={replying?.thread === v.id}
                 {...(draftStorage && room ? { localReply: { room, storage: draftStorage } } : {})}

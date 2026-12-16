@@ -79,7 +79,9 @@ const key = async (k: string, o: KeyboardEventInit = {}) => {
   await tick(10);
 };
 const shapes = () => el.querySelector("canvas")?.getAttribute("aria-label") ?? "";
-const toasts = () => [...el.querySelectorAll(".mini-toast")];
+// The notices still there for people: one fading out (data-leaving, inert, hidden from screen readers) is gone for them.
+const toasts = () => [...el.querySelectorAll(".toast-wrap:not([data-leaving]) .mini-toast")];
+const leavingNotices = () => [...el.querySelectorAll(".toast-wrap[data-leaving]")];
 const press = async (label: string) => {
   const b = [...el.querySelectorAll<HTMLButtonElement>(".mini-toast button")].find((x) => x.textContent === label || x.getAttribute("aria-label") === label);
   if (!b) throw new Error(`No ${label} button`);
@@ -114,6 +116,10 @@ describe("the notice after a delete, by keyboard", () => {
     undo?.focus();
     expect(document.activeElement).toBe(undo);
     await press("Undo");
+    // Still fading out, the notice is gone for the keyboard: focus is on the board, not left in it.
+    expect(leavingNotices()).toHaveLength(1);
+    expect(leavingNotices()[0]?.contains(document.activeElement)).toBe(false);
+    expect(document.activeElement).toBe(canvas());
     await vi.waitFor(() => expect(shapes()).toContain("2 shapes"));
     expect(toasts()).toHaveLength(0);
     expect(document.activeElement).toBe(canvas());
