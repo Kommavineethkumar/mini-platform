@@ -33,29 +33,30 @@ export function defaultTitle(kind: Kind, now: number, locale?: string): string {
   return `${KIND_LABEL[kind]} · ${day}`;
 }
 
-export interface Lane { id: string; title: string; add: string }
+/** A lane; `hint` is the one quiet line an empty lane shows once the board has other cards (8 words at most). */
+export interface Lane { id: string; title: string; add: string; hint: string }
 
 /** The lanes of each kind of session. A card always starts in the first one. */
 export const LANES: Record<Kind, readonly Lane[]> = {
   meeting: [
-    { id: "agenda", title: "Agenda", add: "Add a topic" },
-    { id: "notes", title: "Notes", add: "Add a note" },
-    { id: "actions", title: "Actions", add: "Add an action" },
+    { id: "agenda", title: "Agenda", add: "Add a topic", hint: "Topics to talk about." },
+    { id: "notes", title: "Notes", add: "Add a note", hint: "What people said and found out." },
+    { id: "actions", title: "Actions", add: "Add an action", hint: "Who does what, by when." },
   ],
   brainstorm: [
-    { id: "ideas", title: "Ideas", add: "Add an idea" },
-    { id: "shortlist", title: "Shortlist", add: "Add to the shortlist" },
-    { id: "decided", title: "Decided", add: "Add a decision" },
+    { id: "ideas", title: "Ideas", add: "Add an idea", hint: "Any idea, big or small." },
+    { id: "shortlist", title: "Shortlist", add: "Add to the shortlist", hint: "The ideas worth keeping." },
+    { id: "decided", title: "Decided", add: "Add a decision", hint: "What the group agreed on." },
   ],
   build: [
-    { id: "todo", title: "To build", add: "Add something to build" },
-    { id: "doing", title: "Building", add: "Add what is being built" },
-    { id: "done", title: "Done", add: "Add what is done" },
+    { id: "todo", title: "To build", add: "Add something to build", hint: "What to build next." },
+    { id: "doing", title: "Building", add: "Add what is being built", hint: "What is being built now." },
+    { id: "done", title: "Done", add: "Add what is done", hint: "What is finished." },
   ],
   review: [
-    { id: "good", title: "Works well", add: "Add what works" },
-    { id: "question", title: "Questions", add: "Add a question" },
-    { id: "change", title: "To change", add: "Add a change" },
+    { id: "good", title: "Works well", add: "Add what works", hint: "What works and should stay." },
+    { id: "question", title: "Questions", add: "Add a question", hint: "Anything that is not clear yet." },
+    { id: "change", title: "To change", add: "Add a change", hint: "What to change, and why." },
   ],
 };
 

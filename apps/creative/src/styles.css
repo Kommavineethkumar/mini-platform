@@ -188,6 +188,16 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .starter:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .creative-app .lane-starters li:nth-child(2) .starter { animation-delay: calc(var(--dur-enter) / 4); }
 .creative-app .lane-starters li:nth-child(3) .starter { animation-delay: calc(var(--dur-enter) / 2); }
+/* When the first card lands, the suggestions fold away where they stood, over the lane, then go (opacity and transform
+   only). The lane is their frame; they take no clicks while they leave. */
+.creative-app .lane { position: relative; }
+.creative-app .lane > .lane-starters-fold { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--sp-1); padding: var(--sp-2); border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-sm)); pointer-events: none; animation: creative-stage-out var(--dur-enter) var(--ease-exit, ease-in) both; }
+.creative-app .lane-starters-fold .starter { animation: none; }
+/* An empty lane on a board that has cards elsewhere: one quiet line under the header saying what belongs there. */
+.creative-app .lane-hint { font-size: var(--fs-sm); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .creative-app .lane-hint, .creative-app .lane > .lane-starters-fold { transition: none; animation: none; } .creative-app .lane > .lane-starters-fold { display: none; } }
+:root[data-motion="reduced"] .creative-app .lane-hint, :root[data-motion="reduced"] .creative-app .lane > .lane-starters-fold { transition: none; animation: none; }
+:root[data-motion="reduced"] .creative-app .lane > .lane-starters-fold { display: none; }
 /* The "/" key hint sits inside the first lane's add field; it steps aside while the field has the keyboard, and on touch. */
 .creative-app .key-hint { pointer-events: none; transition: opacity var(--dur-fast, 120ms) var(--ease, ease); }
 .creative-app .lane-add:focus-within .key-hint { opacity: 0; }

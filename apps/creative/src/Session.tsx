@@ -306,9 +306,15 @@ interface LaneProps {
   panel?: string;
   /** Another lane is the one shown (one lane at a time). */
   hidden?: boolean;
+  /** The board has cards in other lanes: an empty lane then says, in one quiet line, what belongs in it. */
+  others?: boolean;
 }
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, panel, hidden = false }: LaneProps) {
+/** How long folded-away suggestions may stay if their fade never reports its end (a hidden tab, a test page). */
+const FOLD_MAX_MS = 1000;
+type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
+
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, panel, hidden = false, others = false }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const { lane, cards } = view;
@@ -366,6 +372,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   };
   const addAll = () => {
     if (!offer) return;
+    wrote.current = true;
     for (const line of offer) onAdd(lane.id, line);
     setOffer(null);
     setText("");
@@ -374,6 +381,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   const add = () => {
     const t = text.trim();
     if (t === "") return;
+    wrote.current = true;
     onAdd(lane.id, t);
     setOffer(null);
     setText("");
@@ -389,6 +397,42 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
     else field()?.blur();
   };
   const offered = !readonly && cards.length === 0 && starters !== undefined && starters.length > 0;
+  // A card written here is brought into sight in its lane (smoothly, or at once under reduced motion); the field
+  // keeps the keyboard so the next card can follow.
+  const wrote = useRef(false);
+  const seen = useRef<ReadonlySet<string>>(new Set(cards.map((c) => c.id)));
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = new Set(cards.map((c) => c.id));
+    if (!wrote.current) return;
+    const added = cards.find((c) => !before.has(c.id));
+    if (!added) return;
+    wrote.current = false;
+    const node = [...(list.current?.children ?? [])].find((n) => (n as HTMLElement).dataset.card === added.id);
+    node?.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+  }, [cards]);
+  // When the first card lands, the suggestions fold away where they stood instead of vanishing (not under reduced
+  // motion); they come back with their own entrance if the board is ever empty again.
+  const offerList = useRef<HTMLUListElement>(null);
+  const lastOffer = useRef<Folding | null>(null);
+  const [folding, setFolding] = useState<Folding | null>(null);
+  useLayoutEffect(() => {
+    if (offered) {
+      const el = offerList.current;
+      lastOffer.current = el ? { list: starters, top: el.offsetTop, left: el.offsetLeft, width: el.offsetWidth, height: el.offsetHeight } : null;
+      if (folding) setFolding(null);
+      return;
+    }
+    const was = lastOffer.current;
+    lastOffer.current = null;
+    if (was && !readonly && motionLevel() === "full") setFolding(was);
+  });
+  useEffect(() => {
+    if (!folding) return;
+    const t = setTimeout(() => setFolding(null), FOLD_MAX_MS);
+    return () => clearTimeout(t);
+  }, [folding]);
   return (
     <section
       class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}`} aria-label={lane.title} id={panel} hidden={hidden}
@@ -396,11 +440,21 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
       onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onLaneDrop}
     >
       <h2>{lane.title}{cards.length > 0 && <span class="count">{cards.length}</span>}{takes && over && <span class="drop-here">Drop here</span>}</h2>
-      {/* An empty lane you can write to says nothing: its add field is the way in, kept at the foot where it stays.
+      {/* Once the board has cards elsewhere, an empty lane says what belongs in it; a brand-new board stays quiet. */}
+      {!readonly && cards.length === 0 && others && !offered && <p class="lane-hint muted">{lane.hint}</p>}
+      {folding && (
+        <div
+          class="lane-starters-fold" aria-hidden="true" inert onAnimationEnd={() => setFolding(null)}
+          style={{ top: `${folding.top}px`, left: `${folding.left}px`, width: `${folding.width}px`, height: `${folding.height}px` }}
+        >
+          {folding.list.map((s) => <span key={s} class="starter"><Icon name="plus" size={12} /><span>{s}</span></span>)}
+        </div>
+      )}
+      {/* An empty lane you can write to shows no button: its add field is the way in, kept at the foot where it stays.
           The dashed space above it is only a picture of where cards go; pressing it puts the pointer in that field.
           On a new board, a lane with suggested first cards shows them there instead, one press each. */}
       {cards.length === 0 ? (readonly ? <p class="lane-empty muted">Nothing here yet.</p> : offered ? (
-        <ul class="lane-starters" aria-label={`Suggested cards for ${lane.title}`}>
+        <ul ref={offerList} class="lane-starters" aria-label={`Suggested cards for ${lane.title}`}>
           {starters.map((s) => (
             <li key={s}>
               {/* The suggestions go once the board has a card: the pointer moves on to this lane's add field. */}
@@ -413,7 +467,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
       ) : (
         <div class="lane-well" aria-hidden="true" onClick={() => field()?.focus()}><Icon name="plus" size={16} /></div>
       )) : (
-        <ul onFocusIn={onCardFocus}>
+        <ul ref={list} onFocusIn={onCardFocus}>
           {visibleCards.map((c) => (
             <CardItem
               key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act}
@@ -1198,7 +1252,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
             {loading ? slowLoad && <BoardSkeleton /> : board.lanes.map((l, i) => (
               <LaneColumn
                 key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add}
-                starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
+                starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
                 drag={dragging} onDrag={onDrag} onDrop={onDrop}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at}
               />
