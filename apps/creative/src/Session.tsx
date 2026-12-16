@@ -22,7 +22,7 @@ import { PeopleHere } from "./PeopleHere";
 import { Reconnecting } from "./Reconnecting";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
 import { SessionTitle, useSaveState } from "./SessionTitle";
-import { LaneSwitch, laneStep, useNarrow, useSwipe } from "./LaneSwitch";
+import { LaneSwitch, laneStep, useNarrow, useSwipe, useTouchOnly } from "./LaneSwitch";
 import { NoticeSlot, UndoNotice, useUndo } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
@@ -357,20 +357,23 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         {/* Last before the gap, so coming and going it moves none of the marks beside it. */}
         {saved > 0 && <span key={saved} class="saved-mark"><Icon name="check" size={12} />Saved</span>}
         <span class="grow" />
-        <button
-          type="button" class="vote" aria-pressed={view.mine} disabled={readonly}
-          aria-label={`${view.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
-          title={view.voters.length ? `Voted by ${view.voters.join(", ")}` : readonly ? "No votes yet" : "Vote for this card"}
-          aria-description={votedBy(view.voters) || undefined}
-          onClick={() => act.vote(view)}
-        >
-          <Icon name="up" size={12} /><span class="vote-n"><span key={view.votes} class={tick.current ? `tick-${tick.current}` : undefined}>{view.votes}</span></span>
-        </button>
-        {!readonly && draft === null && (
-          <span class="card-more">
-            <IconButton icon="more" label={`More for ${short}`} haspopup="menu" expanded={menu !== null} onClick={(e) => setMenu(menu ? null : menuAt(e))} />
-          </span>
-        )}
+        {/* The vote and the menu stay together: in a narrow lane on touch they move to their own line as one. */}
+        <span class="card-acts">
+          <button
+            type="button" class="vote" aria-pressed={view.mine} disabled={readonly}
+            aria-label={`${view.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
+            title={view.voters.length ? `Voted by ${view.voters.join(", ")}` : readonly ? "No votes yet" : "Vote for this card"}
+            aria-description={votedBy(view.voters) || undefined}
+            onClick={() => act.vote(view)}
+          >
+            <Icon name="up" size={12} /><span class="vote-n"><span key={view.votes} class={tick.current ? `tick-${tick.current}` : undefined}>{view.votes}</span></span>
+          </button>
+          {!readonly && draft === null && (
+            <span class="card-more">
+              <IconButton icon="more" label={`More for ${short}`} haspopup="menu" expanded={menu !== null} onClick={(e) => setMenu(menu ? null : menuAt(e))} />
+            </span>
+          )}
+        </span>
       </div>
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Card options" onClose={() => setMenu(null)}>
@@ -1591,6 +1594,8 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   // A narrow window shows one lane at a time, picked from the lane switch or by swiping the lanes sideways. The lane
   // that comes in slides from the side the finger moved towards (styles.css; no slide under reduced motion).
   const narrow = useNarrow();
+  // A phone or tablet with no mouse or pen moves cards with their menu only: no card there is draggable (useTouchOnly).
+  const touchOnly = useTouchOnly();
   const [laneAt, setLaneAt] = useState(0);
   const [enterFrom, setEnterFrom] = useState<"next" | "prev" | null>(null);
   const laneCount = board.lanes.length;
@@ -1744,7 +1749,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
               <LaneColumn
                 key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add}
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
-                drag={dragging} onDrag={onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)}
+                drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at}
               />
             ))}

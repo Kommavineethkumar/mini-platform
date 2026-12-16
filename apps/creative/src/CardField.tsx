@@ -76,7 +76,9 @@ export function CardField(props: {
     settle.current = setTimeout(() => {
       settle.current = null;
       const el = ref.current;
-      if (el && document.activeElement === el) el.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+      // The whole form comes into sight where there is one (a card's edit form keeps its Save and Cancel in view); its
+      // scroll-margin-bottom keeps it above the keyboard (styles.css).
+      if (el && document.activeElement === el) (el.closest("form") ?? el).scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
     }, KEYBOARD_SETTLE);
   };
 

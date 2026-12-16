@@ -28,21 +28,42 @@ export function swipeStep(dx: number, dy: number, rtl = false): -1 | 0 | 1 {
   return next ? 1 : -1;
 }
 
-/** Whether the window is narrow enough for one lane at a time; follows the window as it is resized. */
-export function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(() => {
-    try { return typeof matchMedia === "function" && matchMedia(NARROW).matches; } catch { return false; }
+/** Whether a media query matches now; follows it as the window or the devices change. */
+export function useMedia(query: string): boolean {
+  const [on, setOn] = useState(() => {
+    try { return typeof matchMedia === "function" && matchMedia(query).matches; } catch { return false; }
   });
   useEffect(() => {
     let mq: MediaQueryList | undefined;
-    try { mq = typeof matchMedia === "function" ? matchMedia(NARROW) : undefined; } catch { mq = undefined; }
+    try { mq = typeof matchMedia === "function" ? matchMedia(query) : undefined; } catch { mq = undefined; }
     if (!mq) return;
-    const on = () => setNarrow(mq!.matches);
-    on();
-    mq.addEventListener?.("change", on);
-    return () => mq!.removeEventListener?.("change", on);
-  }, []);
-  return narrow;
+    const change = () => setOn(mq!.matches);
+    change();
+    mq.addEventListener?.("change", change);
+    return () => mq!.removeEventListener?.("change", change);
+  }, [query]);
+  return on;
+}
+
+/** Whether the window is narrow enough for one lane at a time; follows the window as it is resized. */
+export function useNarrow(): boolean {
+  return useMedia(NARROW);
+}
+
+/** A finger is the main pointer. */
+export const COARSE = "(pointer: coarse)";
+/** A mouse, a trackpad or a pen is there too (a touch laptop, a tablet with a keyboard and trackpad). */
+export const ANY_FINE = "(any-pointer: fine)";
+
+/**
+ * Whether the only way to point is a finger. Dragging a card works with a mouse or a pen only (a browser on a phone
+ * does not drag from touch, and a draggable card there turns a long press into a lift and blocks selecting its text),
+ * so on such a device cards are not draggable and nothing speaks of dropping: the card's menu moves it.
+ */
+export function useTouchOnly(): boolean {
+  const coarse = useMedia(COARSE);
+  const fine = useMedia(ANY_FINE);
+  return coarse && !fine;
 }
 
 /** Swiping across `el` with a finger: calls `onStep` with 1 or -1 once per swipe. Fields keep their own gestures. */
