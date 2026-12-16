@@ -62,6 +62,10 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
     : statusLine(st, widgetNow.value, app?.manifest.name);
   const drawn = f?.level === "glance" ? f.glance : null;
   const data = f?.level === "full" && st?.status !== "off" ? f.data as unknown as WidgetData | undefined : undefined;
+  // Canvas board rows are counts, not destinations: all open the same generic pane.
+  const canvasSummary = w.app === "dev.mini.canvas" && w.widget === "boards";
+  const widgetData = f?.data as unknown as WidgetData | undefined;
+  const rendered = canvasSummary && widgetData?.footer?.text === "Open Canvas" ? { ...widgetData, footer: undefined } : widgetData;
   const paused = pausedByAppOff(st);
   const subtitle = paused ? "Paused" : data?.subtitle ?? (data?.kind === "metric" && data.value != null ? `${data.value}${data.unit ? ` ${data.unit}` : ""}${data.caption ? ` · ${data.caption}` : ""}` : undefined) ?? drawn?.text ?? (f?.level === "hidden" || f?.level === "redacted" ? "Hidden for privacy" : undefined);
   const size = w.size ?? "s";
@@ -101,8 +105,8 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
           <div class="wv wv-empty">{drawn.icon && <Icon name={drawn.icon} size={13} />} {drawn.text ?? ""}</div>
         ) : f?.level === "redacted" && f.data ? (
           <RedactedView data={f.data} limitedBy={f.limitedBy} rows={size === "s" ? 2 : 4} />
-        ) : f?.data ? (
-          <WidgetView data={f.data as unknown as WidgetData} rows={size === "s" ? 2 : 4} interactive={f.interactive} app={w.app} onOpen={openWidgetTarget} onAction={(a) => void runWidgetButton(w.app, a, () => void readWidget(w, true))} />
+        ) : f?.data && rendered ? (
+          <WidgetView data={rendered} rows={size === "s" ? 2 : 4} interactive={f.interactive} app={w.app} onOpen={canvasSummary ? undefined : openWidgetTarget} onAction={(a) => void runWidgetButton(w.app, a, () => void readWidget(w, true))} />
         ) : (
           <div class="wv wv-empty">Loading</div>
         )}
