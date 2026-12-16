@@ -1081,7 +1081,7 @@ describe("Canvas in a team workspace", () => {
     const size = () => asha.entries().length;
     const note = () => host.querySelector(".cap-note")?.textContent;
     const toast = () => host.querySelector(".toast-wrap")?.textContent ?? "";
-    const full = `This canvas is full: it holds ${max} shapes and connectors. Delete some to add more.`;
+    const full = `This board is full: it holds ${max} shapes and connectors. Delete some to add more.`;
     expect(size()).toBe(max - 2);
     expect(note()).toBeUndefined();
     // Two entries are free. One more shape takes the first.
@@ -1089,7 +1089,7 @@ describe("Canvas in a team workspace", () => {
     await drag([10, 10], [60, 60]);
     await tick(100);
     expect(size()).toBe(max - 1);
-    expect(note()).toBe(`This canvas holds ${max - 1} of ${max} shapes and connectors. Start another canvas for more.`);
+    expect(note()).toBe(`This board holds ${max - 1} of ${max} shapes and connectors. Start another board for more.`);
     // One entry is free: a quick-add needs two (the shape and its line), so none of it is written.
     await key("ArrowRight", { altKey: true });
     await tick(100);
@@ -1309,7 +1309,7 @@ describe("Canvas in a team workspace", () => {
     // The mocked room takes 10 entries; the canvas's `coords` key is one, so it holds 9 shapes and connectors.
     await asha.batch(Array.from({ length: 8 }, (_, i) => ({ op: "set" as const, id: `asha1:${i + 1}`, value: rect({ x: i * 120 }), ifSeq: 0 })));
     await mount(teamScope("member"));
-    expect(host.querySelector(".cap-note")?.textContent).toBe("This canvas holds 8 of 9 shapes and connectors. Start another canvas for more.");
+    expect(host.querySelector(".cap-note")?.textContent).toBe("This board holds 8 of 9 shapes and connectors. Start another board for more.");
     await act(async () => { net.status("offline"); });
     await tick();
     expect(host.querySelector(".bar")?.textContent).toContain("Offline");
@@ -1317,12 +1317,12 @@ describe("Canvas in a team workspace", () => {
     await act(async () => { net.status("live"); });
     await asha.batch([{ op: "set", id: "asha1:9", value: rect({ y: 500 }), ifSeq: 0 }]);
     await tick();
-    expect(host.querySelector(".cap-note")?.textContent).toContain("This canvas is full");
+    expect(host.querySelector(".cap-note")?.textContent).toContain("This board is full");
     // a full room takes no new shapes
     await pickShape("Ellipse", host);
     await drag([10, 700], [60, 760]);
     expect(asha.entries()).toHaveLength(9);
-    expect(host.querySelector(".toast-wrap")?.textContent).toContain("This canvas is full");
+    expect(host.querySelector(".toast-wrap")?.textContent).toContain("This board is full");
   });
 
   it.each(["arrives", "not found", "partly cached", "fully cached", "cancelled"] as const)("checks an uncached teammate link after reconnect (%s)", async outcome => {
@@ -3400,7 +3400,7 @@ describe("Comments on frames", () => {
       op: "set" as const, id: noteId("t"), value: newThread("asha1:2", ASHA, `Peer comment ${i + 1}`, i + 1), ifSeq: 0,
     }));
     await act(async () => { await notes.batch(peer); });
-    await waitFor(() => expect(host.textContent).toContain("This canvas holds the most comments"));
+    await waitFor(() => expect(host.textContent).toContain("This board holds the most comments"));
     const copy = host.querySelector<HTMLTextAreaElement>(".feedback textarea[readonly]");
     expect(copy?.value, "the exact private draft must remain copyable when the room fills").toBe(draft);
     expect(copy?.readOnly).toBe(true);
@@ -3441,7 +3441,7 @@ describe("Comments on frames", () => {
     });
     const peerId = noteId("t");
     await act(async () => { await notes.update(peerId, newThread("asha1:2", ASHA, "Last available slot", 900)); });
-    await waitFor(() => expect(host.textContent).toContain("This canvas holds the most comments"));
+    await waitFor(() => expect(host.textContent).toContain("This board holds the most comments"));
     expect(field("Comment on Frame 1")).toBe(editor);
     expect(editor.value).toBe(interim);
     expect(editor.readOnly).toBe(false);
@@ -5483,7 +5483,7 @@ describe("Comments on frames", () => {
       op: "set" as const, id: noteId("t"), value: newThread("asha1:2", ASHA, `Peer comment ${i + 1}`, i + 1), ifSeq: 0,
     }));
     await act(async () => { await notes.batch(peer); });
-    await waitFor(() => expect(host.querySelector(".review")?.textContent).toContain("This canvas holds the most comments"));
+    await waitFor(() => expect(host.querySelector(".review")?.textContent).toContain("This board holds the most comments"));
     expect(compose()).toBeNull();
     expect(send()).toBeUndefined();
     expect(copy()?.value, "the same shape must still show the exact private unsent text").toBe(draft);
@@ -6583,8 +6583,8 @@ it("does not hand old PNG bytes to the browser after a shared board is replaced"
   await act(async () => { encoded[0]?.(oldImage); });
   expect(file, "an obsolete encode must not hand bytes to the browser").not.toHaveBeenCalled();
   expect(download).not.toHaveBeenCalled();
-  expect(toast).not.toHaveBeenCalledWith("PNG downloaded.");
-  expect(host.textContent).not.toContain("Could not make the PNG here.");
+  expect(host.querySelector(".export-notice")).toBeNull();
+  expect(host.textContent).not.toContain("Could not export.");
 
   await start();
   expect(encoded).toHaveLength(2);
@@ -6592,7 +6592,12 @@ it("does not hand old PNG bytes to the browser after a shared board is replaced"
   await act(async () => { encoded[1]?.(freshImage); });
   expect(file).toHaveBeenCalledExactlyOnceWith(freshImage);
   expect(download).toHaveBeenCalledTimes(1);
-  await waitFor(() => expect(toast).toHaveBeenCalledWith("PNG downloaded."));
+  // The board's own notice says where it went, once, and takes no focus; the shell's toast is not used for it.
+  await waitFor(() => expect(host.querySelector(".export-notice")?.textContent).toContain("Saved as canvas-board.png"));
+  expect(host.querySelectorAll('.export-notice [role="status"]')).toHaveLength(1);
+  // The notice never takes the focus.
+  expect(host.querySelector(".export-notice")?.contains(document.activeElement)).toBe(false);
+  expect(toast).not.toHaveBeenCalled();
   expect(net.log).toHaveLength(writes);
 });
 
@@ -6631,7 +6636,7 @@ it("does not finish copying an old PNG after a teammate replaces the shared boar
     const oldImage = new Blob(["old synthetic PNG"], { type: "image/png" });
     await act(async () => { encoded[0]?.(oldImage); });
     expect(copied, "the obsolete ClipboardItem must not deliver an image").toEqual([]);
-    expect(toast).not.toHaveBeenCalledWith("Copied as PNG.");
+    expect(host.querySelector(".export-notice")).toBeNull();
     expect(host.textContent).not.toContain("Could not copy the picture here.");
 
     await start();
@@ -6640,7 +6645,8 @@ it("does not finish copying an old PNG after a teammate replaces the shared boar
     const freshImage = new Blob(["fresh synthetic PNG"], { type: "image/png" });
     await act(async () => { encoded[1]?.(freshImage); });
     expect(copied).toEqual([freshImage]);
-    await waitFor(() => expect(toast).toHaveBeenCalledWith("Copied as PNG."));
+    await waitFor(() => expect(host.querySelector(".export-notice")?.textContent).toContain("Copied as PNG."));
+    expect(toast).not.toHaveBeenCalled();
     expect(net.log).toHaveLength(writes);
   } finally {
     if (prior) Object.defineProperty(navigator, "clipboard", prior);

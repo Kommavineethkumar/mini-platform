@@ -381,7 +381,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     if (!past) { h.toast("That moment is no longer in the history."); return; }
     const now = h.doc(), made = copyOps(now, past, ids, h.newId);
     if (!made.ops.length) return;
-    if (now.size + made.ops.length > ROOM_MAX) { h.toast(`This canvas holds ${ROOM_MAX} shapes and connectors: there is no room for ${made.ops.length} more.`); return; }
+    if (now.size + made.ops.length > ROOM_MAX) { h.toast(`This board holds ${ROOM_MAX} shapes and connectors: there is no room for ${made.ops.length} more.`); return; }
     const attempt = { view, generation: reviewedGeneration, pending: true };
     paintCopy(attempt);
     let copied: EditConfirmation = "unconfirmed";

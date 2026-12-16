@@ -177,7 +177,7 @@ describe("Inspect", () => {
     expect(inFrame.el.textContent).toContain("X and Y start at Frame 1's top-left corner.");
     render(null, inFrame.el); inFrame.el.remove();
     const loose = mount({ selection: [LOOSE], frame: null });
-    expect(loose.el.querySelector(".review-grid")?.getAttribute("title")).toBe("X and Y are measured from the top-left corner of the canvas.");
+    expect(loose.el.querySelector(".review-grid")?.getAttribute("title")).toBe("X and Y are measured from the top-left corner of the board.");
     expect(loose.el.querySelector(".review-hint")).toBeNull();
     render(null, loose.el); loose.el.remove();
     const frame = mount({ selection: [F] });

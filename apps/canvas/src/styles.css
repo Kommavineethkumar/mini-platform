@@ -352,6 +352,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 }
 :root[data-motion="reduced"] .canvas-app :is(.layers-pane, .chat, .chat.feedback, .colour-bar), :root[data-motion="reduced"] .canvas-app .layers-pane[data-leaving] { animation: none; }
 :root[data-motion="reduced"] .canvas-app .layers-pane[data-leaving] { visibility: hidden; }
+/* The notice at the bottom (after a delete or an export) appears in place, without rising. */
+:root[data-motion="reduced"] .canvas-app .toast-wrap, :root[data-motion="reduced"] .canvas-app .toast-wrap .mini-toast { animation: none; transition: none; }
 :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch) { transition: none; }
 :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib):active:not(:disabled), :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button:active:not([aria-selected="true"]), :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch):active { transform: none; }
 @media (prefers-reduced-motion: reduce) {
@@ -363,6 +365,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .hint.first-run { animation: none; }
   .canvas-app .hint.first-run[data-leaving] { animation: none; visibility: hidden; }
   .canvas-app .hint, .canvas-app .toast-wrap, .canvas-app .chat, .canvas-app .chat-msg, .canvas-app .colour-bar { animation: none; }
+  .canvas-app .toast-wrap .mini-toast { animation: none; transition: none; }
   .canvas-app .layers button { transition: none; }
   .canvas-app .layers button.layer-flash { animation: none; }
   .canvas-app .text-edit { animation: none; }
@@ -390,4 +393,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .fb-pin[data-resolved] { opacity: 1; border-style: dashed; }
   /* Chat's "New messages" button keeps its edge over the messages. */
   .canvas-app .chat-new { border: 1px solid ButtonText; }
+  /* The notice at the bottom ("Saved as …", "Deleted … · Undo") keeps its edge over the board. */
+  .canvas-app .toast-wrap .mini-toast { border: 1px solid CanvasText; }
 }

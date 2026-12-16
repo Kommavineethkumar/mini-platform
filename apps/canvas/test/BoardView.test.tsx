@@ -138,10 +138,10 @@ describe("the board view", () => {
     if (!active) throw new Error("Missing open Canvas room");
     const room = active;
     await act(() => room.close());
-    await vi.waitFor(() => expect(el.textContent).toContain("This canvas is no longer available."));
+    await vi.waitFor(() => expect(el.textContent).toContain("This board is no longer available."));
     expect(el.querySelector("canvas")?.hidden).toBe(true);
     expect(el.querySelector("ul.layers")).toBeNull();
-    expect(el.textContent).not.toContain("Nothing on this canvas yet.");
+    expect(el.textContent).not.toContain("Nothing on this board yet.");
   });
 
   it("slides the Layers pane out when closed, out of reach, and gives focus back to More", async () => {

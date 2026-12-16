@@ -150,7 +150,7 @@ export function refusalFor(size: number, needed: number): Refused | null {
   const free = Math.max(0, cap.max - size);
   return {
     ok: false, reason: "full", needed, free,
-    message: `This diagram needs ${needed} shapes and the canvas has room for ${free} (it holds ${cap.max}). Delete some shapes or import a smaller diagram.`,
+    message: `This diagram needs ${needed} shapes and the board has room for ${free} (it holds ${cap.max}). Delete some shapes or import a smaller diagram.`,
   };
 }
 

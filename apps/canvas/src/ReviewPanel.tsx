@@ -146,7 +146,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
             </label>
           ))}
         </details>}
-        {p.readOnly && all.length > 0 && <p class="chat-note" role="note">You can look but not edit: your access to this canvas is view only.</p>}
+        {p.readOnly && all.length > 0 && <p class="chat-note" role="note">You can look but not edit: your access to this board is view only.</p>}
         {unknown > 0 && (
           <p class="chat-note" role="note" data-note="unknown-kind">
             {one ? "Mini does not recognise this shape, so it cannot be edited here. It stays on the board unchanged."
@@ -175,7 +175,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
         {lines.length > 0 && <LineEdit lines={lines} disabled={p.readOnly} onWrite={write} />}
         {known && oneId && isBox(known) && (
           <Section title="Position and size">
-            <div class="review-grid" title={known.kind !== "frame" ? `X and Y are measured from the top-left corner of ${p.frame ? p.frameName(p.frame) : "the canvas"}.` : undefined}>
+            <div class="review-grid" title={known.kind !== "frame" ? `X and Y are measured from the top-left corner of ${p.frame ? p.frameName(p.frame) : "the board"}.` : undefined}>
               {NUMBER_FIELDS.map(({ field, label, unit }) => (
                 <NumberEdit key={`${oneId}:${field}`} field={field} label={label} unit={unit} value={fieldValue(known, field)} disabled={p.readOnly}
                   onCancel={() => setProblem(null)} onCommit={(raw) => {
@@ -524,7 +524,7 @@ function PinnedComments(p: ReviewPanelProps & {
     } catch (e) {
       if (read().pending !== pending) return;
       edit({ text: read().text, problem: isCollabPermissionError(e)
-        ? "Your access to this canvas is view only, so the comment was not added." : explain(e) });
+        ? "Your access to this board is view only, so the comment was not added." : explain(e) });
     }
   };
   return (
@@ -553,7 +553,7 @@ function PinnedComments(p: ReviewPanelProps & {
         </Button>
       ))}
       {!p.frame && <p class="chat-note" role="note">Put this shape in a frame to comment on it.</p>}
-      {room && p.frame && p.comments.full && <p class="chat-note" role="note">This canvas holds the most comments it can. Nothing new can be added.</p>}
+      {room && p.frame && p.comments.full && <p class="chat-note" role="note">This board holds the most comments it can. Nothing new can be added.</p>}
       {room?.capabilities.canRead && frame && p.comments.full && !p.comments.readOnly &&
         (status === "live" || status === "offline") && !busy && text.trim() &&
         <div class="chat-compose">
@@ -563,7 +563,7 @@ function PinnedComments(p: ReviewPanelProps & {
         </div>}
       {earlier.length > 0 && <details class="chat-note">
         <summary>Private comment drafts from another frame</summary>
-        <p>These drafts were kept on this canvas and were not moved or posted.</p>
+        <p>These drafts were kept on this board and were not moved or posted.</p>
         {earlier.map(draft => (
           <label key={draft.key} class="chat-input">
             <span>From {draft.name}</span>

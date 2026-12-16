@@ -40,7 +40,7 @@ import { MENU_SHORTCUT } from "./navigation";
 import { FirstRunCard } from "./FirstRun";
 import { KeyboardHelpSheet, shortcutGroups, useKeyboardHelp } from "./KeyboardHelp";
 import { AnnotateLayer } from "./AnnotateLayer";
-import { ExportMenu } from "./ExportMenu";
+import { EXPORT_NOTICE_MS, ExportMenu } from "./ExportMenu";
 import { COLLAB_LIMITS } from "@mini/types";
 import { alsoOnLine, surfaceTargets } from "@mini/types/oneSurface";
 import { CANVAS_APP, NOTES_APP, openLabel } from "./surface";
@@ -250,6 +250,27 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (more?.isConnected) more.focus({ preventScroll: true });
     else canvasRef.current?.focus({ preventScroll: true });
   };
+  // After an export: "Saved as canvas-board.png" in the notice at the bottom, which leaves by itself. It takes no focus, and
+  // its own status role is the one announcement (the shell's toast is not used for it). A problem goes to the warning toast.
+  const [exported, setExported] = useState<{ text: string; at: number } | null>(null);
+  useEffect(() => {
+    if (!exported) return;
+    const t = setTimeout(() => setExported(null), EXPORT_NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [exported]);
+  const sayExport = (text: string, ok: boolean) => {
+    if (!ok) { setExported(null); setToast(text); return; }
+    // The person just asked for this, so it replaces an older warning rather than waiting behind it.
+    setToast(null);
+    setExported({ text, at: Date.now() });
+  };
+  const dismissExported = () => {
+    // Dismiss pressed from the keyboard: focus goes back to the board rather than being lost with the notice.
+    const canvas = canvasRef.current;
+    const focused = canvas?.ownerDocument.activeElement?.closest(".export-notice");
+    setExported(null);
+    if (canvas && focused) canvas.focus({ preventScroll: true });
+  };
   // A pane the shell has parked keeps a visible document: chat must not mark messages read that nobody can see.
   const [shown, setShown] = useState(true);
   useEffect(() => mini.onActive?.(setShown), []);
@@ -425,7 +446,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   ) });
   if (cap.state !== "ok") notes.push({ key: "limit", node: (
     <p class="cap-note" role="status" data-mini-region="limit-note" data-mini-region-label="Limit note">
-      {cap.state === "full" ? fullMessage(cap.max) : `This canvas holds ${count} of ${cap.max} shapes and connectors. Start another canvas for more.`}
+      {cap.state === "full" ? fullMessage(cap.max) : `This board holds ${count} of ${cap.max} shapes and connectors. Start another board for more.`}
     </p>
   ) });
   if (surf.on && selectedLink && (selectedLink.elsewhere.length > 0 || selectedLink.pending)) notes.push({ key: "also-on", node: (
@@ -515,7 +536,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         )}
         <span class="group">
           <Button size="sm" kind="ghost" label={`Zoom to fit, now ${Math.round(vp.zoom * 100)}%`} onClick={fit}><span class="num zoom-readout" data-stirring={zoomStirring ? "" : undefined}>{Math.round(vp.zoom * 100)}%</span></Button>
-          {!unavailable && <ExportMenu room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayDone} onCopyMermaid={mermaid.copy}
+          {!unavailable && <ExportMenu room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayExport} onCopyMermaid={mermaid.copy}
             palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} />}
           {room && (
             <Button size="sm" kind="ghost" icon="pin" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={toggleFeedback}>
@@ -551,7 +572,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             onPointerDown={(e) => { setHeldLabel((was) => was ?? { label: boardLabel }); onPointerDown(e); }} onPointerMove={onPointerMove}
             onPointerUp={(e) => { onPointerUp(e); pressEnd(); }} onPointerCancel={(e) => { onPointerCancel(e); pressEnd(); }} onLostPointerCapture={(e) => { onPointerCancel(e); pressEnd(); }}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
-          {unavailable ? <p class="hint" role="status">This canvas is no longer available.</p> : <>
+          {unavailable ? <p class="hint" role="status">This board is no longer available.</p> : <>
           {doorwayOn ? door.items.map((it) => {
             const p = it.peer, cx = p.cursor?.x, cy = p.cursor?.y;
             return typeof cx === "number" && typeof cy === "number" && Number.isFinite(cx) && Number.isFinite(cy)
@@ -621,7 +642,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)} />
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}
           <BoardLoading on={!!room && rs.status === "loading"} />
-          {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this canvas yet.</div>}
+          {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this board yet.</div>}
           {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count} tools={TOOLS} menuShortcut={MENU_SHORTCUT} />}
           </>}
         </div>
@@ -682,7 +703,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {(toast || mind.pasteStatus) && <div class={mind.pasteStatus ? "toast-wrap with-paste-status" : "toast-wrap"}>
         {mind.pasteStatus && <div role="status" class="mini-toast mind-paste-status" data-mini-region="mind-paste-status" data-mini-region-label="Mind map paste">
           <span class="tt">
-            {mind.pasteStatus === "pending" ? "Waiting for the shared canvas to confirm this paste."
+            {mind.pasteStatus === "pending" ? "Waiting for the shared board to confirm this paste."
               : mind.pasteStatus === "unconfirmed" ? "This mind map paste couldn’t be confirmed."
                 : `Confirmed ${mind.pasteStatus.confirmed} of ${mind.pasteStatus.total} changes from this paste.`}
             {mind.pasteStatus !== "pending" && <span class="ts"> Check the board before pasting again.</span>}
@@ -696,8 +717,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         </div>}
         {toast && <Toast icon="warn" text={toast} onDismiss={() => setToast(null)} />}
       </div>}
-      {/* One notice at a time: a problem or a paste status outranks the note after a delete. */}
+      {/* One notice at a time: a problem or a paste status outranks the note after a delete, and that the note after an export. */}
       {!toast && !mind.pasteStatus && p.deleted && <div class="toast-wrap"><Toast icon="trash" text={p.deleted} action="Undo" onAction={p.undoDelete} onDismiss={p.dismissDeleted} /></div>}
+      {!toast && !mind.pasteStatus && !p.deleted && exported && <div class="toast-wrap export-notice"><Toast icon="check" text={exported.text} onDismiss={dismissExported} /></div>}
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
       {nav.overlay}
       {mermaid.overlay}

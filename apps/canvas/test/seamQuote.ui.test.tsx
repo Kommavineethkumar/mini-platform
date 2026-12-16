@@ -76,7 +76,7 @@ describe("a quote on the board, by itself", () => {
     expect(quoteRefusal({ ...ok, readOnly: true })).toBe("That board is view only.");
     expect(quoteRefusal({ ...ok, past: true })).toBe("Canvas is showing an earlier version of that board.");
     expect(quoteRefusal({ ...ok, presenting: true })).toBe("Canvas is presenting that board.");
-    expect(quoteRefusal({ ...ok, full: true })).toBe("That canvas is full.");
+    expect(quoteRefusal({ ...ok, full: true })).toBe("That board is full.");
   });
 
   it("steps a new sticky down and right off one already at the same corner", () => {
