@@ -1746,8 +1746,7 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
   // The Agent storage view replaces this panel while it is open, and closing it comes back here.
   const [storageOpen, setStorageOpen] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const fillPending = useRef(false);
-  const [filling, setFilling] = useState(false);
+  const [fillingLogin, setFillingLogin] = useState(false);
   // Only this tab's view id: other tabs' page events must not re-render the panel.
   const wvId = useComputed(() => pages.value[tab.id]?.wvId).value;
   // X-ray (Labs) compares whole loads of the same page for "What your cut changed" (ui/XrayCutSaved.tsx).
@@ -1771,13 +1770,11 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
   }, [host, native]);
   const fill = async (id: string) => {
     const wv = pages.value[tab.id]?.wvId;
-    if (!wv || fillPending.current) return;
-    // The Vault may wait on the person's approval; a second pick must not raise a second request (same guard as ui/LoginOffer.tsx).
-    fillPending.current = true;
-    setFilling(true);
-    setMsg(null);
-    try { await mini.vault.fill({ webviewId: wv, itemId: id }); signedInThrough(tab.id, host); mini.ui.toast("Login filled"); onClose(); } catch (e) { setMsg((e as Error).message); }
-    finally { fillPending.current = false; setFilling(false); }
+    if (!wv) return;
+    if (fillingLogin) return;
+    // Vault asks the person to approve each fill and waits for the answer: say so while it does.
+    setFillingLogin(true); setMsg(null);
+    try { await mini.vault.fill({ webviewId: wv, itemId: id }); signedInThrough(tab.id, host); mini.ui.toast("Login filled"); onClose(); } catch (e) { setMsg((e as Error).message); setFillingLogin(false); }
   };
   const status = sec === "secure" ? "Connection is secure" : sec === "insecure" ? "Connection is not secure" : sec === "local" ? "Local address on this device" : "Built-in page";
   if (storageOpen) return <AgentStorageView tab={tab} onClose={() => setStorageOpen(false)} />;
@@ -1816,7 +1813,8 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
         <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) 0 var(--sp-15)" }}>
           <div class="sec-title">Saved logins</div>
           {read && "problem" in read && <div role="alert" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{read.problem}</div>}
-          {logins?.map((l) => <MenuItem key={l.id} icon="key" sub={l.username} disabled={filling} onClick={() => void fill(l.id)}>{l.title}</MenuItem>)}
+          {logins?.map((l) => <MenuItem key={l.id} icon="key" sub={l.username} disabled={fillingLogin} onClick={() => void fill(l.id)}>{l.title}</MenuItem>)}
+          <div role="status" aria-live="polite">{fillingLogin && <div class="muted" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)" }}>Waiting for your approval…</div>}</div>
           {msg && <div style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{msg}</div>}
         </div>
       )}
