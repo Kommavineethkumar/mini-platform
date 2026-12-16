@@ -353,7 +353,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         <button
           type="button" class="vote" aria-pressed={view.mine} disabled={readonly}
           aria-label={`${view.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
-          title={view.voters.length ? `Voted by ${view.voters.join(", ")}` : "No votes yet"}
+          title={view.voters.length ? `Voted by ${view.voters.join(", ")}` : readonly ? "No votes yet" : "Vote for this card"}
           aria-description={votedBy(view.voters) || undefined}
           onClick={() => act.vote(view)}
         >
@@ -731,7 +731,7 @@ function LiveHeader({ live, opening, onPeople, onStart }: { live: LiveSession; o
           <div>
             <strong>{snap.phase === "ended" ? "This session has ended." : "This session has not started."}</strong>
             <span class="muted">
-              {snap.canStart ? "Starting adds a countdown, raised hands, reactions and a card on screen." : "Someone who can host has to start it."}
+              {snap.canStart ? "Starting adds a timer, raised hands and reactions. Then use a card's More menu to put it on screen." : "Someone who can host has to start it."}
             </span>
           </div>
           {snap.canStart && (() => {

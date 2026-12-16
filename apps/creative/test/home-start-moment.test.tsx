@@ -34,7 +34,7 @@ const type = (v: string) => act(() => { title().value = v; title().dispatchEvent
 const submit = () => (root.querySelector("form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 
 it("keeps every hint in one line and shows the chosen one; the title suggests that kind's title at once", async () => {
-  await show(vi.fn(async () => {}));
+  await show(vi.fn(async () => {}), { entries: [row("s1", "Planning")] });
   const spans = [...root.querySelectorAll<HTMLElement>(".kind-pick-hint > span")];
   expect(spans).toHaveLength(4);
   const shown = () => spans.filter((s) => s.classList.contains("on"));

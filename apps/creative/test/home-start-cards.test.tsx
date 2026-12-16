@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-// First visit: the four kinds are start cards. One press starts a session of that kind with a plain title, through the
-// same path as the form (one start at a time, the same notice, the same open), and the cards leave once a session exists.
+// First visit: the four kinds are start cards, and the form shows only its title (no second kind choice). One press starts
+// a session of that kind with the title typed above, else a plain one, through the same path as the form (one start at a
+// time, the same notice, the same open), and the cards leave once a session exists, when the form's kind choice returns.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -72,4 +73,19 @@ it("hides the cards for a role that cannot start a session, and once any session
   await show(vi.fn(async () => {}), { entries: [entry] });
   expect(root.textContent).toContain("Planning");
   expect(root.querySelector("button.kind-start")).toBeNull();
+});
+
+it("is the one kind choice on an empty list, and uses the title typed above", async () => {
+  const update = vi.fn(async () => {});
+  const onOpen = await show(update);
+  expect(root.querySelector('[role="radiogroup"]')).toBeNull();
+  const title = root.querySelector("form.new input") as HTMLInputElement;
+  await act(() => { title.value = "Launch plan"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { card("meeting").click(); });
+  expect(update).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ kind: "meeting", title: "Launch plan" }));
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: "meeting", title: "Launch plan" }), "form");
+  // Once a session is listed, the form chooses the kind again.
+  const entry = { id: "s1", value: { title: "Planning", kind: "meeting", by: { id: "me", name: "Me" }, at: DAY } };
+  await show(vi.fn(async () => {}), { entries: [entry] });
+  expect(root.querySelector('form.new [role="radiogroup"][aria-label="Kind of session"]')).not.toBeNull();
 });

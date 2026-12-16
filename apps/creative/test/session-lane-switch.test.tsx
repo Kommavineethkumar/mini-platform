@@ -121,7 +121,7 @@ describe("one lane at a time", () => {
   it("shows one lane with tabs that name each lane and its count", async () => {
     fx.narrow = true;
     await open();
-    expect(tabs().map(t => t.textContent)).toEqual(["Ideas2 cards", "Shortlist1 card", "Decided0 cards"]);
+    expect(tabs().map(t => t.textContent)).toEqual(["Ideas2 cards", "Shortlist1 card", "Decided"]);
     expect(tabs()[0]?.getAttribute("aria-selected")).toBe("true");
     expect(tabs()[0]?.querySelector("svg")).not.toBeNull();
     expect(shownLanes()).toEqual(["Ideas"]);
