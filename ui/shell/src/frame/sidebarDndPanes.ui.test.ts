@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// An app icon dragged out of the sidebar onto the workspace (frame/sidebar/dnd.ts, frame/Panes.tsx): labelled
+// An app icon or row dragged out of the sidebar onto the workspace (frame/sidebar/dnd.ts, frame/Panes.tsx): labelled
 // arrangement slots and a ghost while it is held; a drop places the app without collapsing the split.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -8,7 +8,10 @@ import { Panes } from "./Panes";
 import { Sidebar } from "./Sidebar";
 import { columns, type ShellLayout, type ViewItem } from "../state/layout";
 import { apps, closeView, dragging, focusedId, layout, sidebarCollapsed, winW } from "../state/store";
-import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint, placeExternal } from "./sidebar/dnd";
+import { endDrag, externalPaneDrag, externalPaneHover, lastAttached, paneDropHint, placeExternal, sbDrag, startDrag } from "./sidebar/dnd";
+
+import { sidebarCommand } from "./sidebar/commands";
+import type { SbEntry } from "../state/sidebarModel";
 
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 
@@ -32,6 +35,8 @@ beforeEach(() => {
   apps.value = [app("a"), app("b"), app("c"), app("v", ["full-page"])];
 });
 afterEach(() => {
+  endDrag();
+  vi.clearAllMocks();
   act(() => render(null, root)); root.remove();
   for (const i of [...layout.value.items]) closeView(i.id);
   apps.value = []; layout.value = { mode: 1, items: [] }; focusedId.value = null; dragging.value = null;
@@ -172,6 +177,64 @@ it("tears out only when the pointer still releases at the window edge", () => {
   lift("b", null);
   ptr(window, "pointermove", window.innerWidth);
   ptr(window, "pointerup", window.innerWidth);
+  expect(opened).toHaveLength(1);
+  expect(layout.value).toBe(before);
+});
+
+const row: SbEntry = { appId: "c", id: "c-row", kind: "task", title: "C task" };
+function rowEvent(type: string, x: number) {
+  const event = new DragEvent(type, { bubbles: true, cancelable: true });
+  // Happy DOM's DragEvent does not populate the MouseEvent coordinates.
+  Object.defineProperties(event, { clientX: { value: x }, clientY: { value: 200 } });
+  return event;
+}
+function dragRowTo(drop: string | null, x = 420) {
+  under = null;
+  act(() => startDrag(row, rowEvent("dragstart", 40)));
+  act(() => root.dispatchEvent(rowEvent("dragover", 400)));
+  under = drop ? zone(drop) : null;
+  act(() => (under ?? root).dispatchEvent(rowEvent("dragover", x)));
+}
+function dropRowAt(target: Element | null, x = 420) {
+  act(() => (target ?? root).dispatchEvent(rowEvent("drop", x)));
+}
+
+it.each([null, "swap:0"])("a row does not replace a pane when the highlighted slot changes to %s before drop", (next) => {
+  mount({ mode: 2, items: [item("a"), item("b")] } as ShellLayout);
+  const before = layout.value, focus = focusedId.value;
+  dragRowTo("swap:1");
+  expect(externalPaneHover.value).toBe("swap:1");
+  // No additional dragover occurred after the workspace changed under the pointer.
+  under = next ? zone(next) : root.querySelector(".main");
+  expect(under).not.toBeNull();
+  dropRowAt(under);
+  expect(layout.value).toBe(before);
+  expect(focusedId.value).toBe(focus);
+  expect(lastAttached.value).toBeNull();
+  expect(opened).toHaveLength(0);
+  expect(sidebarCommand).not.toHaveBeenCalled();
+  expect(sbDrag.value).toBeNull();
+  expect(dragging.value).toBeNull();
+  expect(externalPaneDrag.value).toBeNull();
+  expect(externalPaneHover.value).toBeNull();
+  expect(zones()).toEqual([]);
+
+  dragRowTo("swap:1");
+  dropRowAt(under);
+  expect(cols()).toEqual(["a", "c"]);
+  expect(sidebarCommand).toHaveBeenCalledExactlyOnceWith(row, "activate");
+});
+
+it("a row tears out only if its edge hover is still current on drop", () => {
+  mount({ mode: 1, items: [item("a")] } as ShellLayout);
+  const before = layout.value;
+  dragRowTo(null, window.innerWidth);
+  expect(externalPaneHover.value).toBe("tear");
+  dropRowAt(null);
+  expect(opened).toHaveLength(0);
+
+  dragRowTo(null, window.innerWidth);
+  dropRowAt(null, window.innerWidth);
   expect(opened).toHaveLength(1);
   expect(layout.value).toBe(before);
 });

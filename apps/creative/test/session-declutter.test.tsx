@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // The calm session: one More in the header, one More per card, quiet lanes, and every moved control still reachable.
+import { LIVE_KEY } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -7,12 +8,15 @@ import { Session } from "../src/Session";
 
 type Snap = Record<string, unknown>;
 const fx = vi.hoisted(() => ({
+  realLive: false,
   room: undefined as unknown,
   snap: undefined as unknown as Record<string, unknown>,
 }));
 
-vi.mock("@mini/sdk", async original => ({
-  ...(await original<object>()),
+vi.mock("@mini/sdk", async original => {
+  const sdk = await original<typeof import("@mini/sdk")>();
+  return {
+  ...sdk,
   mini: {
     collab: {
       scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }),
@@ -23,7 +27,7 @@ vi.mock("@mini/sdk", async original => ({
     on: () => () => {},
     ui: { setTitle: () => {} },
   },
-  liveSession: () => ({
+  liveSession: (room: Parameters<typeof sdk.liveSession>[0]) => fx.realLive ? sdk.liveSession(room) : ({
     snapshot: () => fx.snap,
     subscribe: () => () => {},
     close() {},
@@ -38,7 +42,7 @@ vi.mock("@mini/sdk", async original => ({
     raiseHand: vi.fn(() => true),
     react: vi.fn(() => true),
   }),
-}));
+}; });
 
 const me = { id: "me", name: "Rico", hue: null, me: true, host: false, hand: null, reaction: null, focus: null };
 const idle = (): Snap => ({
@@ -62,13 +66,22 @@ const twoCards = () => [
 type FixtureEntry = { id: string; value: unknown; pending?: boolean };
 function fakeRoom(entries: FixtureEntry[]) {
   const watch = new Set<() => void>();
+  const arrangements = new Set<() => void>();
+  let arrangement: Record<string, unknown> = {};
   return {
     scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by },
     status: "ready", readOnly: false,
-    entries: () => [...entries], arrangement: () => ({}), presence: () => [],
+    capabilities: { canArrange: true },
+    entries: () => [...entries], arrangement: () => arrangement, presence: () => [],
+    setPresence: vi.fn(),
+    arrange: async (change: Record<string, unknown>) => {
+      arrangement = { ...arrangement, ...change };
+      for (const listener of arrangements) listener();
+    },
     subscribe(event: string, cb: () => void) {
       if (event === "change") watch.add(cb);
-      return () => { watch.delete(cb); };
+      if (event === "arrange") arrangements.add(cb);
+      return () => { watch.delete(cb); arrangements.delete(cb); };
     },
     change: () => { for (const cb of watch) cb(); },
     get: (id: string) => entries.find(entry => entry.id === id), close: vi.fn(),
@@ -77,7 +90,7 @@ function fakeRoom(entries: FixtureEntry[]) {
 }
 
 let root: HTMLDivElement;
-beforeEach(() => { root = document.body.appendChild(document.createElement("div")); fx.snap = idle(); });
+beforeEach(() => { root = document.body.appendChild(document.createElement("div")); fx.snap = idle(); fx.realLive = false; });
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
@@ -253,4 +266,27 @@ it("keeps a draft but cannot silently undo another person's card edit", async ()
   await click(named(root, "Save"));
   expect(room.patch).toHaveBeenCalledTimes(1);
   expect(room.patch).toHaveBeenCalledWith("c2", { text: "Agreed revision" }, incoming[0].value);
+});
+
+it.each(["first start", "restart"] as const)("updates Creative presence on the same card after %s", async (phase) => {
+  fx.realLive = true;
+  const room = await open();
+  const target = card("Customer day");
+  if (!target) throw new Error("Missing fixture card");
+  const point = () => act(() => { target.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+  const state = { v: 1, title: "Offsite ideas", kind: "brainstorm", host: by, startedAt: 1, endedAt: null, timer: null, spotlight: null };
+  const publish = (value: object) => act(async () => { await room.arrange({ [LIVE_KEY]: value }); });
+  const focuses = () => room.setPresence.mock.calls.filter(([next]) => next?.live?.[LIVE_KEY]?.focus === "c2").length;
+  if (phase === "restart") await publish(state);
+  await point();
+  expect(focuses()).toBe(phase === "restart" ? 1 : 0);
+  if (phase === "restart") {
+    await publish({ ...state, endedAt: 2 });
+    expect(room.setPresence).toHaveBeenLastCalledWith({ live: null });
+  }
+  await publish({ ...state, startedAt: 3 });
+  room.setPresence.mockClear();
+  await point();
+  await act(() => { target.dispatchEvent(new Event("focusin", { bubbles: true })); });
+  expect(focuses()).toBe(1);
 });

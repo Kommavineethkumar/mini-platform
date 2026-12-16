@@ -259,7 +259,6 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
 
   const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live });
   ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live };
-  const lastLookRef = useRef<{ live: LiveSession | null; id: string | null }>({ live: null, id: null });
 
   const patchCard = useCallback((c: CardView, change: Partial<Pick<Card, "lane" | "text">>, failure: string) => {
     const r = ctxRef.current.room;
@@ -291,12 +290,8 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
     },
     show(id) { host(ctxRef.current.live?.spotlight(id)); },
     look(id) {
-      const lv = ctxRef.current.live;
-      if (!lv) return;
-      // Clicking a card fires both pointerdown and focusin in the same gesture; avoid sending duplicate focus updates.
-      if (lastLookRef.current.live === lv && lastLookRef.current.id === id) return;
-      lastLookRef.current = { live: lv, id };
-      lv.lookAt(id);
+      // The live session deduplicates focus and clears it on stop; an idle gesture does not publish.
+      ctxRef.current.live?.lookAt(id);
     },
   }), [failed, host, patchCard]);
 

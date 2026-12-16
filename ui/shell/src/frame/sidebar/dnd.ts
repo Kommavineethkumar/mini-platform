@@ -486,9 +486,11 @@ function rowOver(ev: DragEvent) {
 function rowDrop(ev: DragEvent) {
   const d = externalPaneDrag.value, k = externalPaneHover.value;
   if (!d) return;
+  // The last dragover may describe a different slot. Check before endDrag removes the zones.
+  const drop = k && ev.clientX > sidebarRight() - 8 && slotUnder(ev.clientX, ev.clientY) === k;
   ev.preventDefault();
   endDrag();
-  if (k) placeExternal(d, k);
+  if (drop) placeExternal(d, k);
 }
 function watchRowDrag(on: boolean) {
   const f = on ? "addEventListener" : "removeEventListener";
