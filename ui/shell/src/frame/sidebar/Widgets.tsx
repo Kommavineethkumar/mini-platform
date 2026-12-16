@@ -106,7 +106,7 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
         ) : (
           <div class="wv wv-empty">Loading</div>
         )}
-        {app && interactive && <button type="button" class="sw-open" onClick={click}>{def?.detail || def?.detailAction ? "Details" : `Open ${app.manifest.name}`}</button>}
+        {app && interactive && !(data?.footer?.open && !def?.detail && !def?.detailAction) && <button type="button" class="sw-open" onClick={click}>{def?.detail || def?.detailAction ? "Details" : `Open ${app.manifest.name}`}</button>}
       </div>}
       {line && (
         <div class={`sw-status ${line.tone}${taken ? " sw-status-wrap" : ""}`} role="status" data-widget-taken={taken ? "" : undefined}>

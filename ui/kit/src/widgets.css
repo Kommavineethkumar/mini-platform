@@ -116,9 +116,10 @@ button.wv-row:active:not(:disabled) { background-color: var(--press); }
 .wv-agenda .wv-row { align-items: flex-start; min-height: 38px; padding-top: var(--sp-15); padding-bottom: var(--sp-15); }
 .wv-agenda .wv-ic { margin-top: 1px; }
 
-.wv-chart { flex: 1; min-height: 34px; display: flex; flex-direction: column; gap: var(--sp-1); justify-content: flex-end; }
-.wv-chart svg { width: 100%; height: 34px; display: block; overflow: visible; }
-.wv-chart.tall svg { flex: 1; height: auto; min-height: 40px; }
+/* :not(.wv): a chart widget's wrapper is also "wv-chart", and these must not size its footer chevron or its layout. */
+.wv-chart:not(.wv) { flex: 1; min-height: 34px; display: flex; flex-direction: column; gap: var(--sp-1); justify-content: flex-end; }
+.wv-chart:not(.wv) > svg { width: 100%; height: 34px; display: block; overflow: visible; }
+.wv-chart.tall:not(.wv) > svg { flex: 1; height: auto; min-height: 40px; }
 .wv-line { stroke: var(--wg-accent, var(--accent)); }
 .wv-area { fill: color-mix(in srgb, var(--wg-accent, var(--accent)) 16%, transparent); }
 .wv-bar-r { fill: var(--wg-accent, var(--accent)); }
