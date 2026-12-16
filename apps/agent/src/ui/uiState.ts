@@ -360,7 +360,7 @@ export interface UiState {
   research: boolean;
   attachments: ContextAttachment[];
   /** Text another view asked us to put in the composer; `n` changes on every hand-off so the composer notices. */
-  prefill?: { text: string; n: number; /** A skill started from a palette (SRC-21): `/skill ` goes at the start of the box, as "/" puts it, not after the draft. */ skill?: string };
+  prefill?: { text: string; n: number; /** A skill started from a palette (SRC-21): `/skill ` goes at the start of the box, as "/" puts it, not after the draft. */ skill?: string; /** A quote into this existing pane, not an instruction to focus it. */ passive?: true };
   /** Patch cables (labs): text a cable put in the composer that the person took back; the composer removes it if it is still there.
    *  Living seams (labs): with `put`, the composer swaps `text` for `put` only where `text` stands exactly once (`swapOnce`). */
   takeBack?: { text: string; n: number; put?: string; tidy?: boolean };

@@ -115,6 +115,41 @@ async function setup() {
 }
 
 describe("a quote into the Agent's message box", () => {
+
+  it("adds a passive seam quote without moving delayed keyboard focus into the Agent", async () => {
+    const { c, requests, box, type, send } = await setup();
+    const outside = document.body.appendChild(document.createElement("button"));
+    try {
+      await type("My question");
+      outside.focus();
+      await send(SEAM_QUOTE, { text: "small pilot", from: "Creative" });
+      await settle(c);
+      expect(box().value).toBe("My question\n\n> small pilot\n>\n> From Creative");
+      expect(document.activeElement).toBe(outside);
+      expect(requests).toHaveLength(0);
+      await act(async () => c.applyLaunch(parseLaunch({ prefill: "Ordinary launch", source: "browser", send: false })));
+      await settle(c);
+      expect(document.activeElement).toBe(box());
+      expect(box().value).toContain("Ordinary launch");
+      expect(requests).toHaveLength(0);
+    } finally { outside.remove(); c.dispose(); }
+  });
+
+  it("preserves an active Agent draft selection when a passive seam quote is appended", async () => {
+    const { c, box, type, send } = await setup();
+    try {
+      await type("This is my question");
+      const field = box();
+      field.focus();
+      field.setSelectionRange(8, 10, "backward");
+      await send(SEAM_QUOTE, { text: "new quote" });
+      await settle(c);
+      expect(box()).toBe(field);
+      expect(field.value).toBe("This is my question\n\n> new quote");
+      expect(document.activeElement).toBe(field);
+      expect([field.selectionStart, field.selectionEnd, field.selectionDirection]).toEqual([8, 10, "backward"]);
+    } finally { c.dispose(); }
+  });
   it("waits after what is there, sends nothing, and Undo takes it back out", async () => {
     const { c, requests, box, type, send } = await setup();
     await type("My question");

@@ -1780,7 +1780,7 @@ export class Controller {
    * The message is only sent when the hand-off asks for it (`send: true`, or the palette) and a model is available;
    * otherwise it waits in the composer for the person to read and send.
    */
-  applyLaunch(l: Launch) {
+  applyLaunch(l: Launch, options?: { passive?: true }) {
     if (!hasLaunch(l)) return;
     // Customs (labs), round fifty-nine: a chat that came across the wall says where from, over its message box.
     if (l.crossing) this.set({ customsArrival: { ...(l.crossing.from ? { from: l.crossing.from } : {}), chars: l.crossing.chars, fresh: l.crossing.fresh } });
@@ -1794,7 +1794,7 @@ export class Controller {
       void this.send(l.prefill, { literal: true });
       return;
     }
-    this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1 } } : {}) });
+    this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1, ...(options?.passive ? { passive: true as const } : {}) } } : {}) });
   }
 
   /**
@@ -1864,7 +1864,7 @@ export class Controller {
 
   /** A quote the person sent here from the pane beside this one waits in the message box after what is there. Never sent. */
   seamQuoteIn(text: string): void {
-    this.applyLaunch(parseLaunch({ prefill: text, source: SEAM_SOURCE_DRAFT }));
+    this.applyLaunch(parseLaunch({ prefill: text, source: SEAM_SOURCE_DRAFT }), { passive: true });
   }
 
   /**

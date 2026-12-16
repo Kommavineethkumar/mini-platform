@@ -911,6 +911,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   /** Counts every change to the text (typing, a fill, a prefill, a restored draft): a send clears the box only if none
    *  came after it, so the same words typed again while it was going are a new draft, not the message that left. */
   const edits = useRef(0);
+  const passiveSelection = useRef<{ el: HTMLTextAreaElement; text: string; edit: number; start: number; end: number; direction: "forward" | "backward" | "none" }>();
   const picker = useRef<HTMLInputElement>(null);
   const docPicker = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
@@ -962,6 +963,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   useLayoutEffect(() => {
     const el = ta.current;
     if (!el) return;
+    const savedSelection = passiveSelection.current;
+    passiveSelection.current = undefined;
+    if (savedSelection?.el === el && savedSelection.text === el.value && savedSelection.edit === edits.current &&
+      el.ownerDocument.hasFocus() && el.ownerDocument.activeElement === el)
+      el.setSelectionRange(savedSelection.start, savedSelection.end, savedSelection.direction);
     el.style.height = "auto";
     const height = Math.min(200, el.scrollHeight);
     el.style.height = `${height}px`;
@@ -999,9 +1005,12 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         // hand-off's words, never replaced by them; a draft that already holds them (a restored message) is not doubled.
         const next = pre.skill ? withSkill(existing, pre.skill) : !existing || existing.includes(pre.text) ? existing || pre.text : `${existing}\n\n${pre.text}`;
         edits.current++;
+        if (pre.passive && next !== existing && el?.value === existing && el.ownerDocument.hasFocus() && el.ownerDocument.activeElement === el) {
+          passiveSelection.current = { el, text: next, edit: edits.current, start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection ?? "none" };
+        }
         setText(next);
         c.saveDraft(convId, next);
-        if (!retry || focusDraft) el?.focus();
+        if ((!pre.passive && !retry) || focusDraft) el?.focus();
         if (pre.skill) { setCaret(next.length); if (el) requestAnimationFrame(() => el.setSelectionRange(next.length, next.length)); }
         c.consumePrefill(pre.n);
       } else if (existing && !el?.value) {
