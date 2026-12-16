@@ -100,6 +100,9 @@
 .sf-found { max-height: 30%; overflow: auto; padding: 0 var(--sp-3); border-bottom: 1px solid var(--hair); }
 .sf-files { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: var(--sp-3); height: 100%; }
 .sf-outline { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: var(--sp-3); }
+/* Files and Outline fill the panel, so the tree's column rule runs to the bottom. */
+.sf-panel:has(> :is(.sf-files, .sf-outline)) { display: flex; flex-direction: column; }
+.sf-panel > :is(.sf-files, .sf-outline) { flex: 1 0 auto; height: auto; }
 .sf-tree { overflow: auto; border-right: 1px solid var(--hair); }
 .sf-node { display: flex; align-items: center; gap: var(--sp-15); min-height: 28px; padding-right: var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); white-space: nowrap; }
 .sf-node:hover { background: var(--c-row-hov-c, var(--hover)); }
