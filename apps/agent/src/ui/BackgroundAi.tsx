@@ -128,7 +128,7 @@ export function BackgroundSettingsPage({ c }: { c: Controller }) {
     if (offered(c)) void c.loadBackgroundAi().catch(() => undefined);
   }, [c]);
   return (
-    <div class="ag-main">
+    <div class="ag-main ag-bg-page">
       <h3 class="cap">Background AI</h3>
       <SpendLine c={c} s={s} />
       <p class="muted">{SETTINGS_PAGE_NOTE}</p>

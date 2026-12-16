@@ -2013,3 +2013,8 @@ button.todo-strip:hover { background: var(--hover); }
 :root[data-merged] .ag-panel { --ag-strip: calc(max(36px, var(--hit)) + 1px); }
 :root[data-merged]:not([data-plane]) .ag-panel { background: linear-gradient(to bottom, transparent var(--ag-strip), var(--ground) var(--ag-strip)); }
 :root[data-merged] .ag-panel .ag-head.merged, :root[data-merged][data-plane] .ag-panel .ag-head.merged { box-sizing: border-box; height: var(--ag-strip); background: transparent; border-bottom: 1px solid transparent; }
+
+/* Background AI as a page in Settings: the same inset as a settings card, so its lines do not touch the frame's edge. */
+.ag-bg-page { gap: var(--sp-2); padding: var(--sp-4) var(--sp-5); overflow-y: auto; }
+.ag-bg-page > * { margin: 0; }
+.ag-bg-page > p { max-width: 64ch; line-height: 1.5; }
