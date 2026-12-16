@@ -4,7 +4,8 @@
 import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPlace, isGonePlace, isMorePlaces, isSpot, keepSpot, markMoved, markPlaceMoved, matchesPrimarySpot, rehome, restorePlace, settleHome, settleHomes, takeBackPlace, type PrimarySpotReview, type Spot } from "./place";
 import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
 import { historyTitle } from "./history";
-import { MAX_GROUP_NAME } from "./groupName";
+import { MAX_GROUP_NAME, suggestGroupNameFor } from "./groupName";
+import { isWebUrl } from "./url";
 import { isFoundBy } from "./kinFound";
 import { isOpenedBy } from "./kinOpened";
 
@@ -295,7 +296,7 @@ function restoreTab(raw: unknown): Tab | null {
 }
 
 const restoreGroup = (raw: unknown): Group | null =>
-  isObj(raw) && str(raw.id) && raw.id ? { id: raw.id, name: str(raw.name) ? raw.name : "", color: str(raw.color) ? raw.color : GROUP_COLORS[0], collapsed: raw.collapsed === true } : null;
+  isObj(raw) && str(raw.id) && raw.id ? { id: raw.id, name: str(raw.name) ? raw.name : "", color: str(raw.color) ? raw.color : GROUP_COLORS[0], collapsed: raw.collapsed === true, ...(raw.autoNamed === true ? { autoNamed: true as const } : {}) } : null;
 
 // UTF-8 takes at most three bytes per UTF-16 code unit. Only allocate a byte buffer near the host limit.
 function fitsStorage(raw: unknown): boolean {
@@ -373,7 +374,7 @@ export type TabAction =
   | { type: "placeForget"; id: string; placeId: string; now: number }
   | { type: "placeRestore"; id: string; placeId: string; now: number }
   | { type: "setGroup"; id: string; group: string | null }
-  | { type: "createGroup"; id: string; name: string; tabId?: string; color?: string; ifMissing?: true }
+  | { type: "createGroup"; id: string; name: string; tabId?: string; color?: string; ifMissing?: true; autoNamed?: true }
   | { type: "renameGroup"; id: string; name: string }
   | { type: "toggleGroup"; id: string }
   | { type: "removeGroup"; id: string }
@@ -387,7 +388,7 @@ export type TabAction =
   | { type: "unsnooze"; id: string; now: number; expected?: SnoozeReview }
   | { type: "wakeDue"; now: number }
   /** Sidebar drag: `groupId` string = into that group (made when missing), null = out of any group, undefined = unchanged; `order` = index in the tab list. */
-  | { type: "moveTo"; id: string; groupId?: string | null; order?: number; name?: string; now?: number }
+  | { type: "moveTo"; id: string; groupId?: string | null; order?: number; name?: string; autoNamed?: true; now?: number }
   | { type: "closePrivate" }
   | { type: "openMany"; items: readonly { id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; sleeping?: boolean; now: number }[]; activateLast?: boolean }
   | { type: "replace"; state: TabsState };
@@ -522,6 +523,60 @@ function pinnedFirst(tabs: readonly Tab[]): Tab[] {
  * returns the same state.
  */
 export function tabsReducer(s: TabsState, a: TabAction): TabsState {
+  const after = reduceAndSettle(s, a);
+  return after === s ? s : settleGroupNames(s, after);
+}
+
+/**
+ * What a group's tabs say about its name: each member's id, and whether its title can speak for it yet (a web page with a title).
+ * A group is renamed only when this changes: a tab joined or left, or a member's first title arrived. A later title change or a
+ * navigation does not rename it, so a name never flickers as a page reloads.
+ */
+function nameSignature(members: readonly Tab[]): string {
+  let sig = "";
+  for (const t of members) sig += `${t.id}${t.title.trim() && isWebUrl(t.url) ? 1 : 0},`;
+  return sig;
+}
+
+/** The tabs of each group named from its tabs, in strip order; nothing when no group is. */
+function autoNamedMembers(state: TabsState): Map<string, Tab[]> | null {
+  const found = new Map<string, Tab[]>();
+  for (const g of state.groups) if (g.autoNamed) found.set(g.id, []);
+  if (found.size === 0) return null;
+  for (const t of state.tabs) if (t.group) found.get(t.group)?.push(t);
+  return found;
+}
+
+/**
+ * Groups the Browser named itself follow their tabs: after any change, a group named from its tabs whose members changed (see
+ * `nameSignature`) is named again from them. A group the person renamed, or made by Tidy, a stack or the agent, has no `autoNamed`
+ * mark and is never touched. Pure: the same before and after give the same names, so replay on another base converges.
+ */
+function settleGroupNames(before: TabsState, after: TabsState): TabsState {
+  if (before.tabs === after.tabs) return after;
+  const now = autoNamedMembers(after);
+  if (!now) return after;
+  const was = autoNamedMembers(before);
+  let groups: Group[] | null = null;
+  const names = after.groups.map((g) => g.name);
+  for (let i = 0; i < after.groups.length; i++) {
+    const g = nth(after.groups, i);
+    const members = now.get(g.id);
+    const had = was?.get(g.id);
+    // A group made by this very change keeps the name its action carried (the planner's, the same on every base).
+    if (!g.autoNamed || !members || members.length === 0 || !had) continue;
+    if (nameSignature(members) === nameSignature(had)) continue;
+    const others = names.filter((_, j) => j !== i);
+    const name = suggestGroupNameFor(members, others, g.name);
+    if (name === g.name) continue;
+    groups ??= after.groups.slice();
+    groups[i] = { ...g, name };
+    names[i] = name;
+  }
+  return groups ? { ...after, groups } : after;
+}
+
+function reduceAndSettle(s: TabsState, a: TabAction): TabsState {
   const next = reduce(s, a);
   let settled: TabsState;
   if (next === s) {
@@ -843,7 +898,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     }
     case "createGroup": {
       if (a.ifMissing && s.groups.some(g => g.id === a.id)) return s;
-      const g: Group = { id: a.id, name: a.name.trim() || "Group", color: a.color ?? nth(GROUP_COLORS, s.groups.length % GROUP_COLORS.length), collapsed: false };
+      const g: Group = { id: a.id, name: a.name.trim() || "Group", color: a.color ?? nth(GROUP_COLORS, s.groups.length % GROUP_COLORS.length), collapsed: false, ...(a.autoNamed ? { autoNamed: true as const } : {}) };
       let tabs = s.tabs;
       if (a.tabId) {
         const idx = findTabIndex(s.tabs, a.tabId);
@@ -852,7 +907,8 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       return bump(s, { groups: [...s.groups, g], tabs });
     }
     case "renameGroup":
-      return bump(s, { groups: s.groups.map((g) => (g.id === a.id ? { ...g, name: a.name.trim() || g.name } : g)) });
+      // A name the person gives is theirs: the group stops following its tabs, even when the text is the same.
+      return bump(s, { groups: s.groups.map((g) => { if (g.id !== a.id) return g; const { autoNamed: _, ...rest } = g; return { ...rest, name: a.name.trim() || g.name }; }) });
     case "toggleGroup":
       return bump(s, { groups: s.groups.map((g) => (g.id === a.id ? { ...g, collapsed: !g.collapsed } : g)) });
     case "removeGroup":
@@ -939,7 +995,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       if (a.groupId !== undefined) {
         if (a.groupId === null) moved = { ...t, group: null };
         else {
-          if (!groups.some((g) => g.id === a.groupId)) groups = [...groups, { id: a.groupId, name: a.name?.trim().slice(0, MAX_GROUP_NAME).trimEnd() || "Group", color: nth(GROUP_COLORS, groups.length % GROUP_COLORS.length), collapsed: false }];
+          if (!groups.some((g) => g.id === a.groupId)) groups = [...groups, { id: a.groupId, name: a.name?.trim().slice(0, MAX_GROUP_NAME).trimEnd() || "Group", color: nth(GROUP_COLORS, groups.length % GROUP_COLORS.length), collapsed: false, ...(a.autoNamed ? { autoNamed: true as const } : {}) }];
           moved = { ...t, group: a.groupId, pinned: false };
         }
       }

@@ -16,7 +16,7 @@ export interface ClosedTab {
   url: string; title: string;
   /** The optional custom tab label, separate from the actual page title. */
   name?: string;
-  group?: { id: string; name: string; color: string } | null;
+  group?: { id: string; name: string; color: string; autoNamed?: true } | null;
   pinned?: boolean;
   /** Explicit local mute choice, not an engine confirmation. Unmuted and older records omit it. */
   muted?: true;
@@ -49,7 +49,7 @@ const validOpened = (t: unknown, closedAt: number): t is number => typeof t === 
 export const isTabId = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{1,120}$/.test(v);
 
 /** The record for a tab being closed, or null when it must not be remembered. */
-export function closedEntry(t: Closing, groups: readonly { id: string; name: string; color: string }[], scroll: { x: number; y: number } | undefined, now: number): ClosedTab | null {
+export function closedEntry(t: Closing, groups: readonly { id: string; name: string; color: string; autoNamed?: true }[], scroll: { x: number; y: number } | undefined, now: number): ClosedTab | null {
   if (t.private || t.agent) return null;
   if (!t.url || t.url === "about:blank" || t.url === "mini://newtab") return null;
   const g = t.group ? groups.find((x) => x.id === t.group) : undefined;
@@ -57,7 +57,7 @@ export function closedEntry(t: Closing, groups: readonly { id: string; name: str
   return {
     url: t.url, title: t.title.slice(0, 200), closedAt: now,
     ...(name ? { name } : {}),
-    ...(g ? { group: { id: g.id, name: g.name, color: g.color } } : {}),
+    ...(g ? { group: { id: g.id, name: g.name, color: g.color, ...(g.autoNamed ? { autoNamed: true as const } : {}) } } : {}),
     ...(t.pinned ? { pinned: true, ...(isTabHome(t.home) ? { home: t.home } : {}) } : {}),
     ...(t.muted === true ? { muted: true } : {}),
     ...(isEngineChoice(t.engine) ? { engine: t.engine } : {}),
@@ -132,7 +132,7 @@ export function readClosed(raw: unknown): ClosedTab[] {
   const out: ClosedTab[] = [];
   for (const r of raw as Record<string, any>[]) {
     if (!r || typeof r.url !== "string" || !/^(https?:|mini:)/i.test(r.url)) continue;
-    const g = r.group && typeof r.group.id === "string" && typeof r.group.name === "string" ? { id: r.group.id, name: r.group.name.slice(0, 60), color: typeof r.group.color === "string" ? r.group.color : "#2f6fe4" } : undefined;
+    const g = r.group && typeof r.group.id === "string" && typeof r.group.name === "string" ? { id: r.group.id, name: r.group.name.slice(0, 60), color: typeof r.group.color === "string" ? r.group.color : "#2f6fe4", ...(r.group.autoNamed === true ? { autoNamed: true as const } : {}) } : undefined;
     const sc = r.scroll && Number.isFinite(r.scroll.x) && Number.isFinite(r.scroll.y) ? { x: r.scroll.x, y: r.scroll.y } : undefined;
     const name = tabName(r.name);
     out.push({ url: r.url, ...(name ? { name } : {}), title: typeof r.title === "string" ? r.title : "", closedAt: Number(r.closedAt) || 0, ...(g ? { group: g } : {}), ...(r.pinned ? { pinned: true, ...(isTabHome(r.home) ? { home: r.home } : {}) } : {}), ...(sc ? { scroll: sc } : {}), ...(typeof r.profile === "string" && /^project-[a-z0-9-]{1,32}$/.test(r.profile) ? { profile: r.profile } : {}), ...(validOpened(r.openedAt, Number(r.closedAt) || 0) ? { openedAt: r.openedAt } : {}),
