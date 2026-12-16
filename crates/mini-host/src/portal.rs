@@ -499,14 +499,13 @@ pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
             .await?
             .into_result()?
     } else {
-        request(
-            "POST",
-            api(&url, "auth/login"),
-            None,
-            json_body(&json!({ "email": email, "password": password, "device": device })),
-        )
-        .await?
-        .into_result()?
+        // An account with two-step sign-in answers the password alone with `detail.code = "two_step_required"`; the shell
+        // then asks for the code and sends the same sign-in again with it. The code goes to the portal and nowhere else.
+        let mut login = json!({ "email": email, "password": password, "device": device });
+        if let Some(code) = body["twoStepCode"].as_str().map(str::trim).filter(|c| !c.is_empty()) {
+            login["code"] = json!(code);
+        }
+        request("POST", api(&url, "auth/login"), None, json_body(&login)).await?.into_result()?
     };
     let portal_token = auth["token"].as_str().ok_or_else(|| {
         MiniError::new(ErrorCode::UpstreamError, "Portal did not return a token.")
@@ -1125,11 +1124,24 @@ pub fn stamp_body(body: &mut Value, kind: Written, stamp: &Stamp) -> MiniResult<
     Ok(())
 }
 
-/// Portal routes that change the person's own sign-in (`POST /me/password`, `POST /me/sessions/revoke-others`). Only the
-/// person does these, from Settings in the shell: no app or agent reaches them through the host, whatever it was granted.
-/// The path is judged the way a server could read it: cut at `?`, empty and `.` segments dropped, percent-decoded,
-/// lowercased. Every method is refused, so a route added beside these later is not open by accident.
-pub fn app_blocked(_method: &str, path: &str) -> bool {
+/// Portal routes that change a sign-in: the person's own (`POST /me/password`, `POST /me/sessions/revoke-others`,
+/// everything under `/me/two-step`, `POST /me/devices/{id}/revoke`) and a member's
+/// (`POST /orgs/{org}/members/{user}/reset-code`). Only the person does the first group, from Settings in the shell: no
+/// app or agent reaches them through the host, whatever it was granted. The path is judged the way a server could read
+/// it: cut at `?`, empty and `.` segments dropped, percent-decoded, lowercased. Every method is refused, so a route
+/// added beside these later is not open by accident.
+pub fn app_blocked(method: &str, path: &str) -> bool {
+    app_blocked_for(None, method, path)
+}
+
+/// The app the member reset code is for: Mini's own Portal app, where an org admin manages members.
+pub const PORTAL_ADMIN_APP: &str = "dev.mini.portal";
+
+/// [`app_blocked`] for a known caller. `first_party_app` is the app's id when its install came from Mini
+/// (`apps::is_first_party`), `None` for every other app. The one difference: Mini's own Portal app may ask for a
+/// member's reset code, because that is where an admin does it. Any other app with `portal.api` could otherwise read a
+/// code issued in the admin's name and take the member's account.
+pub fn app_blocked_for(first_party_app: Option<&str>, _method: &str, path: &str) -> bool {
     let segs: Vec<String> = path
         .split('?')
         .next()
@@ -1139,12 +1151,23 @@ pub fn app_blocked(_method: &str, path: &str) -> bool {
         .filter(|s| !s.is_empty() && s != ".")
         .collect();
     let segs: Vec<&str> = segs.iter().map(String::as_str).collect();
-    matches!(segs.as_slice(), ["me", "password"] | ["me", "sessions", "revoke-others"])
+    match segs.as_slice() {
+        ["me", "password"] | ["me", "sessions", "revoke-others"] | ["me", "devices", _, "revoke"] => true,
+        ["me", "two-step", ..] => true,
+        ["orgs", _, "members", _, "reset-code"] => first_party_app != Some(PORTAL_ADMIN_APP),
+        _ => false,
+    }
+}
+
+/// The app's id when it is installed from Mini itself, for [`app_blocked_for`]. A copy of the same id linked in developer
+/// mode or installed from anywhere else is not first party and answers `None`.
+pub fn first_party_app(state: &S, app_id: &str) -> Option<String> {
+    crate::apps::find_app(state, app_id).ok().flatten().filter(crate::apps::is_first_party).map(|a| a.id)
 }
 
 /// The refusal for [`app_blocked`], the same from the proxy and from `portal.api`.
 pub fn app_blocked_error() -> MiniError {
-    MiniError::forbidden("Apps cannot change your password or sign you out elsewhere. Do that in Settings, under Accounts.")
+    MiniError::forbidden("Apps cannot change how you or anyone else signs in. Do that in Settings, under Accounts.")
         .with_detail(json!({ "reason": "portal_account_route" }))
 }
 
@@ -1201,7 +1224,12 @@ pub async fn cap_request(state: &S, call: CapCall) -> MiniResult<CapOutput> {
         .collect::<Vec<_>>()
         .join("/");
     let path = path.as_str();
-    if app_blocked(method, path) {
+    // Only an app acting for itself can be Mini's own Portal app here; an agent using that app's grant is not.
+    let own_app = match &call.actor {
+        mini_contract::Actor::App { app_id } => first_party_app(state, app_id),
+        _ => None,
+    };
+    if app_blocked_for(own_app.as_deref(), method, path) {
         return Err(app_blocked_error());
     }
     let query = match &a["query"] {

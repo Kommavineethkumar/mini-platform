@@ -1217,6 +1217,136 @@ async fn an_app_with_portal_api_cannot_change_the_password_or_end_sessions() {
     t.host.stop().await.unwrap();
 }
 
+/// Round 2's sign-in routes: two-step sign-in, signing one device out, and a member's reset code. An app with
+/// `portal.api` reaches none of them, by the proxy or by the capability, however the path is spelled.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_with_portal_api_cannot_change_two_step_sign_out_a_device_or_reset_a_member() {
+    let t = start_with(false, seed_account).await;
+    let m = manifest("dev.test.portalapp", "test", json!([]), json!([{ "id": "portal.api", "reason": "Read tasks" }]));
+    t.install(&pkg(&t.pkgs, "portalapp", m), &["portal.api"]).await;
+    let app = t.app_token("dev.test.portalapp").await;
+    let body = json!({ "password": "the-password", "code": "123456" });
+
+    for path in [
+        "me/two-step",
+        "me/two-step/setup",
+        "me/two-step/confirm",
+        "me/two-step/disable",
+        "me/two-step/recovery-codes",
+        "me/two-step/anything-added-later",
+        "me/Two-Step/Disable",
+        "me/two%2Dstep/disable",
+        "me//two-step/./disable?x=1",
+        "me/devices/dev_1/revoke",
+        "me/devices/dev_1/Revoke/",
+        "me/devices/dev%5F1/%72evoke",
+        "orgs/org_1/members/usr_2/reset-code",
+        "orgs/acme/members/usr_2/RESET-CODE",
+        "orgs/org_1/./members//usr_2/reset%2Dcode?again=1",
+    ] {
+        let (st, r) = t.post(&format!("/api/v1/portal/acct1/{path}"), &app, body.clone()).await;
+        assert_eq!((st, r["error"]["code"].as_str(), r["error"]["detail"]["reason"].as_str()), (403, Some("forbidden"), Some("portal_account_route")), "proxy {path}: {r}");
+        let (st, r) = t.post("/api/v1/cap/portal.api/request", &app, json!({ "account": "acct1", "method": "POST", "path": path, "body": body })).await;
+        assert_eq!((st, r["error"]["code"].as_str(), r["error"]["detail"]["reason"].as_str()), (403, Some("forbidden"), Some("portal_account_route")), "capability {path}: {r}");
+    }
+    // Reading whether two-step sign-in is on is refused too: every method under these paths.
+    let (st, r) = t.get("/api/v1/portal/acct1/me/two-step", &app).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (403, Some("portal_account_route")), "{r}");
+
+    // What is beside them stays as it was (this portal is not there, so the call fails for that reason and no other).
+    for path in ["me/devices", "orgs/org_1/members/usr_2", "orgs/org_1/members"] {
+        let (st, r) = t.get(&format!("/api/v1/portal/acct1/{path}"), &app).await;
+        assert!(st != 403 && r["error"]["detail"]["reason"] != "portal_account_route", "{path}: {st} {r}");
+    }
+    // The shell's own Settings calls are not stopped by the host.
+    for path in ["me/two-step/setup", "me/devices/dev_1/revoke", "orgs/org_1/members/usr_2/reset-code"] {
+        let (st, r) = t.post(&format!("/api/v1/portal/acct1/{path}"), &t.shell, body.clone()).await;
+        assert!(st != 403 && r["error"]["detail"]["reason"] != "portal_account_route", "shell {path}: {st} {r}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+/// The member reset code is for Mini's own Portal app, where an org admin manages members, and for no other app: not one
+/// that only carries the same id, and not for the person's own sign-in routes either.
+#[test]
+fn only_minis_own_portal_app_may_ask_for_a_member_reset_code() {
+    use mini_host::portal::{app_blocked, app_blocked_for, PORTAL_ADMIN_APP};
+    let reset = "orgs/org_1/members/usr_2/reset-code";
+    assert_eq!(PORTAL_ADMIN_APP, "dev.mini.portal");
+    assert!(!app_blocked_for(Some(PORTAL_ADMIN_APP), "POST", reset), "Mini's own Portal app");
+    assert!(app_blocked_for(None, "POST", reset), "an app that is not first party, whatever its id");
+    assert!(app_blocked_for(Some("dev.mini.notes"), "POST", reset), "another first-party app");
+    assert!(app_blocked("POST", reset));
+    for own in ["me/password", "me/sessions/revoke-others", "me/two-step/disable", "me/two-step", "me/devices/d/revoke"] {
+        assert!(app_blocked_for(Some(PORTAL_ADMIN_APP), "POST", own), "{own}: the person's own sign-in is for Settings alone");
+    }
+    for open in ["me", "me/devices", "me/devices/d", "orgs/o/members/u", "orgs/o/members/u/restore", "orgs/o/devices/d/revoke", "me/two-steps"] {
+        assert!(!app_blocked("POST", open), "{open}");
+    }
+}
+
+/// Signing in to an account with two-step sign-in: the portal's "now the code" answer reaches the shell with its
+/// `detail.code`, the code the person then types goes to the portal as `code`, and the host keeps it nowhere.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_second_step_code_goes_to_the_portal_and_is_kept_nowhere() {
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    use axum::routing::{get, post};
+    use axum::Json;
+    let seen: Arc<std::sync::Mutex<Vec<Value>>> = Arc::default();
+    let log = seen.clone();
+    let refuse = |code: &str| (StatusCode::UNAUTHORIZED, Json(json!({"error": {"code": "unauthenticated", "message": "x", "detail": {"code": code, "field": "code"}}}))).into_response();
+    let app = axum::Router::new()
+        .route("/portal/v1/auth/login", post(move |Json(b): Json<Value>| { let log = log.clone(); async move {
+            log.lock().unwrap().push(b.clone());
+            match b["code"].as_str() {
+                None => refuse("two_step_required"),
+                Some("424242") => Json(json!({"token": "ptok", "user": {"id": "u1", "email": b["email"], "name": "Ada"}, "device": {"id": "dev_1"}})).into_response(),
+                Some(_) => refuse("two_step_invalid"),
+            }
+        }}))
+        .route("/portal/v1/me", get(|| async { Json(json!({"user": {"id": "u1", "email": "ada@acme.test", "name": "Ada"}, "orgs": []})) }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let portal = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let t = start_with(false, |_| {}).await;
+    let body = |code: Option<&str>| {
+        let mut b = json!({"portalUrl": portal, "email": "ada@acme.test", "password": "the-password"});
+        if let Some(c) = code { b["twoStepCode"] = json!(c); }
+        b
+    };
+    let (st, r) = t.post("/api/v1/accounts", &t.shell, body(None)).await;
+    assert_eq!((st, r["error"]["code"].as_str(), r["error"]["detail"]["code"].as_str()), (401, Some("unauthenticated"), Some("two_step_required")), "{r}");
+    let (st, r) = t.post("/api/v1/accounts", &t.shell, body(Some("975310"))).await;
+    assert_eq!((st, r["error"]["detail"]["code"].as_str()), (401, Some("two_step_invalid")), "{r}");
+    let (st, r) = t.post("/api/v1/accounts", &t.shell, body(Some(" 424242 "))).await;
+    assert_eq!(st, 200, "{r}");
+    assert!(!r.to_string().contains("424242") && !r.to_string().contains("the-password"), "{r}");
+
+    let logins = seen.lock().unwrap().clone();
+    assert_eq!(logins.len(), 3);
+    assert!(logins[0].get("code").is_none(), "no code is sent before the person has one: {}", logins[0]);
+    assert_eq!((logins[1]["code"].as_str(), logins[2]["code"].as_str()), (Some("975310"), Some("424242")));
+    assert!(logins.iter().all(|l| l.get("twoStepCode").is_none()));
+    // Nothing the host stores carries the code: not its database (accounts, audit rows), not its logs or other files.
+    t.host.stop().await.unwrap();
+    fn holds(dir: &Path, needle: &[u8]) -> Option<PathBuf> {
+        for e in std::fs::read_dir(dir).ok()?.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                if let Some(hit) = holds(&p, needle) { return Some(hit); }
+            } else if std::fs::read(&p).is_ok_and(|b| b.windows(needle.len()).any(|w| w == needle)) {
+                return Some(p);
+            }
+        }
+        None
+    }
+    for code in ["424242", "975310"] {
+        assert_eq!(holds(t._dir.path(), code.as_bytes()), None, "the code {code} was written to disk");
+    }
+}
+
 fn login_save_pkg(dir: &Path) -> PathBuf {
     pkg(
         dir,

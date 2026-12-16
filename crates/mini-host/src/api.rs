@@ -547,8 +547,10 @@ async fn portal_proxy(
         let app_id = c.app_id.clone().ok_or_else(|| forbidden("Only the shell and apps with portal.api can use the portal."))?;
         let app = apps::find_app(&s, &app_id)?.ok_or_else(|| forbidden("App not installed."))?;
         dispatch::grant_constraints(&s, &app, "portal.api")?;
-        // The person's own sign-in is theirs to change, from Settings: no app reaches it, whatever it was granted.
-        if portal::app_blocked(method.as_str(), &path) {
+        // The person's own sign-in is theirs to change, from Settings: no app reaches it, whatever it was granted. A
+        // member's reset code is for Mini's own Portal app alone.
+        let own_app = apps::is_first_party(&app).then_some(app.id.as_str());
+        if portal::app_blocked_for(own_app, method.as_str(), &path) {
             return Err(portal::app_blocked_error().into());
         }
     }
