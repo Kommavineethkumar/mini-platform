@@ -9,6 +9,7 @@ import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf } from "@mini/types";
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
+import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
 const MANY_BATCH = 16;
@@ -640,6 +641,73 @@ export default defineWorker<NotesActions>({
 
   async "notes.trash.list.v1"(input, ctx) {
     return { notes: (await listNotes(ctx, "trash", clampLimit(input?.limit, 200, 500), false, optionalKind(input?.kind))).map(view) };
+  },
+
+  // A note as a file (portable.ts). Reads the note and answers the file's name and text; whoever asked saves it. A note in
+  // Trash can still be exported: it is the person's text until it is deleted for good.
+  async "notes.export.v1"(input, ctx) {
+    const id = requireId(input?.id);
+    const format = exportFormat(input?.format);
+    const note = await kv.get(ctx, id);
+    if (!note) throw new Error(`No note with id ${id}`);
+    return exportNote(note, format);
+  },
+
+  // `.md` files as new plain notes (portable.ts). Every file ends as a note or in `skipped` with a reason; no note is
+  // ever written over. A file whose text is already a note here is skipped and named, unless `duplicates` is "keep".
+  async "notes.import.v1"(input, ctx) {
+    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+    const files: unknown = input?.files;
+    if (!Array.isArray(files) || !files.length) throw new Error('"files" must be a list of files, each with its name and its text');
+    if (files.length > IMPORT_MAX_FILES) throw new Error(`"files" holds more than ${IMPORT_MAX_FILES} files. Import them ${IMPORT_MAX_FILES} at a time.`);
+    if (input.duplicates !== undefined && input.duplicates !== "skip" && input.duplicates !== "keep") throw new Error('"duplicates" must be skip or keep');
+    const keep = input.duplicates === "keep";
+    const report: ImportReport = { imported: [], skipped: [] };
+    const read = files.map((file) => readMarkdownFile(file));
+
+    // Which of these texts a live note already holds: the library goes past a window at a time, and only the matches stay.
+    const here = new Map<string, { id: string; title: string }>();
+    if (!keep) {
+      const wanted = new Set(read.flatMap((r) => (r.ok ? [sameTextKey(r.text)] : [])));
+      if (wanted.size) {
+        await eachWindow(manyReader(ctx), await opening(ctx), (rows) => {
+          for (const { value } of rows) {
+            if (!isNote(value) || isTrashed(value) || typeof value.text !== "string") continue;
+            const key = sameTextKey(value.text);
+            if (wanted.has(key) && !here.has(key)) here.set(key, { id: value.id, title: titleOf(value.text) });
+          }
+        });
+      }
+    }
+
+    const now = Date.now();
+    const inThisImport = new Map<string, { id: string; title: string; file: string }>();
+    for (const [at, r] of read.entries()) {
+      if (!r.ok) { const { ok: _ok, ...skipped } = r; report.skipped.push(skipped); continue; }
+      const key = sameTextKey(r.text);
+      if (!keep) {
+        const existing = here.get(key);
+        const twin = inThisImport.get(key);
+        const dup: SkippedFile | undefined = existing ? { file: r.file, code: "duplicate", reason: `Already in Notes as “${existing.title}”`, existing }
+          : twin ? { file: r.file, code: "duplicate", reason: `Same text as ${twin.file} in this import`, existing: { id: twin.id, title: twin.title } } : undefined;
+        if (dup) { report.skipped.push(dup); continue; }
+      }
+      // Each file its own moment in the id, so two notes of one import can never share an id and write over each other.
+      const note: Note = { id: newId(now + at), text: r.text, pinned: false, createdAt: now, updatedAt: now };
+      try {
+        await kv.set(ctx, note, input.expectedWorkspace);
+      } catch (e) {
+        // The storage error is for the log, not the report: it may name paths.
+        ctx.log("import not saved", String((e as Error)?.message ?? e));
+        report.skipped.push({ file: r.file, code: "not_saved", reason: SKIP_REASON.not_saved });
+        continue;
+      }
+      inThisImport.set(key, { id: note.id, title: r.title, file: r.file });
+      report.imported.push({ file: r.file, id: note.id, title: r.title });
+    }
+    ctx.log("imported", report.imported.length, "skipped", report.skipped.length);
+    if (report.imported.length) await publishSidebar(ctx);
+    return report;
   },
 
   // "Kept about this" (about/match.ts): what is kept about a web page, an Agent chat or a document. A document is
