@@ -207,6 +207,76 @@ describe("Shades in the composer", () => {
     expect(input.value).toBe("Fix the cart");
   });
 
+  it("stops when Shades hides the microphone, ignoring late words and an old end after a restart", async () => {
+    (window as unknown as Record<string, unknown>).webkitSpeechRecognition = FakeRecognition;
+    const { c, state, listeners } = setup({ labsShades: true });
+    const saves = vi.spyOn(c, "saveDraft");
+    await show(c, state());
+    const input = root.querySelector("textarea");
+    if (!input) throw new Error("no message box");
+    const begin = () => act(() => { root.querySelector<HTMLButtonElement>('[aria-label="Dictate"]')?.click(); });
+    await begin();
+    const first = FakeRecognition.last;
+    if (!first) throw new Error("dictation did not start");
+    const abort = vi.spyOn(first, "abort").mockImplementation(() => {}); // end arrives later
+    await act(() => { first.say("keep"); });
+    expect(input.value).toBe("keep");
+    saves.mockClear();
+    await act(() => { for (const l of listeners) l({ labsShades: false }); });
+    expect(abort).toHaveBeenCalledTimes(1);
+    expect(root.querySelector(".ag-shade-mic")).toBeNull();
+    await act(() => { first.say("late", true); });
+    expect(saves).not.toHaveBeenCalled();
+    expect(input.value).toBe("keep");
+    await act(() => { for (const l of listeners) l({ labsShades: true }); });
+    await begin();
+    const second = FakeRecognition.last;
+    if (!second || second === first) throw new Error("dictation did not restart");
+    await act(() => { first.onerror?.({ error: "network" }); first.onend?.(); });
+    expect(root.querySelector('[aria-label="Stop dictation"]')).not.toBeNull();
+    expect(root.textContent).not.toContain(dictationError("network"));
+    await act(() => { second.say("going"); });
+    expect(input.value).toBe("keep going");
+    expect(saves).toHaveBeenCalledWith("a", "keep going");
+  });
+
+  it("keeps listening for the independent Dictation setting but aborts when the model becomes unavailable", async () => {
+    (window as unknown as Record<string, unknown>).webkitSpeechRecognition = FakeRecognition;
+    const { c, state, listeners } = setup({ labsShades: true });
+    try {
+      await act(() => { applyLook({ lookDictation: "on" }); });
+      await show(c, state());
+      await act(() => { root.querySelector<HTMLButtonElement>('[aria-label="Dictate"]')?.click(); });
+      const rec = FakeRecognition.last;
+      if (!rec) throw new Error("dictation did not start");
+      const abort = vi.spyOn(rec, "abort");
+      await act(() => { for (const l of listeners) l({ labsShades: false }); });
+      expect(abort).not.toHaveBeenCalled();
+      expect(root.querySelector('[aria-label="Stop dictation"]')).not.toBeNull();
+      await show(c, state({ models: [] }));
+      expect(abort).toHaveBeenCalledTimes(1);
+      expect(root.querySelector(".ag-shade-listen")).toBeNull();
+    } finally {
+      await act(() => { applyLook({}); });
+    }
+  });
+
+  it("discards speech queued across unmount, even when abort has not ended", async () => {
+    (window as unknown as Record<string, unknown>).webkitSpeechRecognition = FakeRecognition;
+    const { c, state } = setup({ labsShades: true, lookDictation: "off" });
+    const saves = vi.spyOn(c, "saveDraft");
+    await show(c, state({ conv: undefined }));
+    await act(() => { root.querySelector<HTMLButtonElement>('[aria-label="Dictate"]')?.click(); });
+    const rec = FakeRecognition.last;
+    if (!rec) throw new Error("dictation did not start");
+    const abort = vi.spyOn(rec, "abort").mockImplementation(() => {});
+    await act(() => { render(null, root); });
+    expect(abort).toHaveBeenCalledTimes(1);
+    saves.mockClear();
+    await act(() => { rec.say("too late", true); });
+    expect(saves).not.toHaveBeenCalled();
+  });
+
   it("offers dictation alone when the look's Dictation is on and the lab is off", async () => {
     (window as unknown as Record<string, unknown>).webkitSpeechRecognition = FakeRecognition;
     const { c, state } = setup({});

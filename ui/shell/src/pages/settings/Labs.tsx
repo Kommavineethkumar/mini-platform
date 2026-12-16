@@ -50,10 +50,14 @@ async function readSwitches(installed: ReadonlySet<string> | null): Promise<Swit
   return out;
 }
 
-export function Labs(props: PageProps) {
+function availableApps() {
   // An app lab whose app is not installed has no switch to read or turn: say which app it needs instead. The app list
   // only answers that once the shell has loaded it (an empty list is then a real answer: nothing is installed).
-  const installed = boot.value.state === "ready" || apps.value.length ? new Set(apps.value.filter((a) => a.enabled !== false).map((a) => a.id)) : null;
+  return boot.value.state === "ready" || apps.value.length ? new Set(apps.value.filter((a) => a.enabled !== false).map((a) => a.id)) : null;
+}
+
+export function Labs(props: PageProps) {
+  const installed = availableApps();
   const needsKey = LABS.map((l) => labNeeds(l, installed) ?? "").join(",");
   const load = useLoad(() => readSwitches(installed), [needsKey]);
   // Keep focus on a pressed switch. Coalesce repeat presses while its value is pending, but keep other rows in order:
@@ -69,6 +73,8 @@ export function Labs(props: PageProps) {
     for (const [item, next] of queue) {
       setFailed((prev) => ({ ...prev, [item.id]: undefined }));
       try {
+        // A different save may have held the queue while this app was removed or disabled.
+        if (item.switch.kind === "app" && labNeeds(item, availableApps())) continue;
         await setLab(item, next, saveSetting);
         await load.reload();
         props.toast(next ? `${item.name} is on. Look in ${item.where}.` : `${item.name} is off.`);

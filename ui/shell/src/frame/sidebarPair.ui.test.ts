@@ -498,7 +498,7 @@ describe("Pair from the keyboard: the menus", () => {
     labPair.value = true;
     layout.value = { mode: 2, items: [item(BROWSER, "br1"), item(BROWSER, "br2")] } as ShellLayout;
     focusedId.value = "br2";
-    const a = pairMenuTab("A", "br1", true);
+    const a = { ...pairMenuTab("A", "br1", true), url: "https://a.test/" };
     sidebarEntries.value = [a, ...rows];
     toolbarStates.value = { br2: pairMenuToolbar(toolbar) };
     root = document.createElement("div"); document.body.appendChild(root);
@@ -552,6 +552,37 @@ describe("Pair from the keyboard: the menus", () => {
     expect(sidebarCommand).not.toHaveBeenCalled();
     expect(menuItem("Split with B")).toBeUndefined();
     expect(menuItem("Split with C")).toBeTruthy();
+  });
+
+  it.each(["closed", "moved", "private", "redacted", "navigated", "lab off"])("Ask the Agent does not attach a stale page after %s", (change) => {
+    const onClose = tabMenu([], { v: 1 });
+    const ask = menuItem("Ask the Agent beside it");
+    expect(ask).toBeTruthy();
+    const before = layout.value;
+    act(() => {
+      if (change === "lab off") labPair.value = false;
+      else if (change === "closed") sidebarEntries.value = [];
+      else sidebarEntries.value = sidebarEntries.value.map((e) =>
+        change === "moved" ? { ...e, ownerInstance: "br2" }
+          : change === "navigated" ? { ...e, url: "https://different.test/" }
+          : { ...e, [change]: true });
+      ask?.click();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(layout.value).toBe(before);
+    expect(sidebarCommand).not.toHaveBeenCalled();
+    expect(menuItem("Ask the Agent beside it")).toBeUndefined();
+  });
+
+  it("Ask the Agent attaches the refreshed title for the same page", () => {
+    const onClose = tabMenu([], { v: 1 });
+    act(() => {
+      sidebarEntries.value = sidebarEntries.value.map((e) => ({ ...e, title: "A updated" }));
+      menuItem("Ask the Agent beside it")?.click();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(columns(layout.value)[1]?.params).toEqual({ page: { url: "https://a.test/", title: "A updated" }, source: "pair" });
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "A", title: "A updated" }), "activate");
   });
 
   it("a tab's menu splits it with the tab in front and hands it to the Agent; never a private tab", () => {

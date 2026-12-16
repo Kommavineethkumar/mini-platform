@@ -219,15 +219,17 @@ export function PocketSheet({ dialogRef, appName, commands, feedback, onRun, onC
   const field = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => { field.current?.focus(); }, []);
   const found = matchCommands(commands, q);
+  // Enter commits a candidate and Escape cancels one. Some keyboards only report the legacy IME code.
+  const composing = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229;
   return (
     <div class="modal-wrap bottom pocket-sheet-wrap">
       <div class="scrim" aria-hidden="true" onClick={onClose} />
       <div ref={dialogRef} class="modal pocket-sheet" role="dialog" aria-modal="true" aria-label={`Search ${appName}`}
-        onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
+        onKeyDown={(e) => { if (e.key === "Escape" && !composing(e)) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
         <div class="pocket-sheet-head">
           <Icon name="search" size={14} />
           <input ref={field} class="pocket-field" type="search" value={q} aria-label={`Search ${appName}'s commands`} placeholder={`Search ${appName}`} onInput={(e) => setQ(e.currentTarget.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && found[0]) { e.preventDefault(); onRun(found[0]); } }} />
+            onKeyDown={(e) => { if (e.key === "Enter" && !composing(e) && found[0]) { e.preventDefault(); onRun(found[0]); } }} />
           <button type="button" class="tb-btn icon" aria-label="Close" onClick={onClose}><Icon name="x" size={14} /></button>
         </div>
         <div class="pocket-list">

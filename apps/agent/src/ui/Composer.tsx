@@ -959,13 +959,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     showDraftRead({ target: draftTarget, phase: "checking" });
     bumpDraftRetry(n => n + 1);
   };
+  const noModels = s.modelsLoaded && !s.models.length;
+  const dictationTarget = mic && !noModels && !draftLocked ? draftTarget : undefined;
   const dict = useDictation((t) => {
     if (!draftWritable()) return;
     edits.current++;
     setText(t);
     setCaret(t.length);
     c.saveDraft(s.conv?.id, t);
-  });
+  }, undefined, dictationTarget);
   useLayoutEffect(() => {
     const el = ta.current;
     if (!el) return;
@@ -1054,7 +1056,6 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const el = ta.current;
     if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
   };
-  const noModels = s.modelsLoaded && !s.models.length;
   const modelCheckFailed = noModels && !!s.modelsError;
   const retryingModels = useRef(false);
   const [retryingModelCheck, setRetryingModelCheck] = useState(false);
@@ -1695,7 +1696,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </>}
             <span style={{ flex: 1 }} />
             <ContextMeter c={c} s={s} />
-            {mic && !noModels && !draftLocked && <DictateButton d={dict} onStart={() => dict.begin(text)} />}
+            {dictationTarget && <DictateButton d={dict} onStart={() => dict.begin(text)} />}
             {!compact && !hero && canReview && (
               <Button size="sm" kind="ghost" icon="filter" class="composer-review" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}><span class="pick-text">Review context</span></Button>
             )}
