@@ -144,6 +144,22 @@ describe("the board view", () => {
     expect(el.textContent).not.toContain("Nothing on this canvas yet.");
   });
 
+  it("slides the Layers pane out when closed, out of reach, and gives focus back to More", async () => {
+    await open({ "me1:1": rect() });
+    await boardAction("Layers", el);
+    await tick();
+    const close = el.querySelector<HTMLButtonElement>('button[aria-label="Close layers"]');
+    if (!close) throw new Error("no Close layers button");
+    close.focus();
+    await act(() => close.click());
+    const pane = el.querySelector(".layers-pane");
+    expect(pane?.hasAttribute("data-leaving")).toBe(true);
+    expect(pane?.hasAttribute("inert")).toBe(true);
+    expect(pane?.getAttribute("aria-hidden")).toBe("true");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("More");
+    await vi.waitFor(() => expect(el.querySelector(".layers-pane")).toBeNull());
+  });
+
   it("preserves focused Layers below the first chunk when the room adds and removes a shape", async () => {
     const collab = mocks.collab as MiniCollab;
     const original = collab.room;

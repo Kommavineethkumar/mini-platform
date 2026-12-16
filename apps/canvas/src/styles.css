@@ -252,7 +252,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @keyframes canvas-card-out { from { opacity: 1; transform: translate(-50%, -50%); } to { opacity: 0; transform: translate(-50%, calc(-50% - 4px)) scale(.98); } }
 .canvas-app .hint.first-run { animation: canvas-card-in var(--dur-enter, 170ms) var(--ease, ease-out) var(--dur-base, 100ms) both; }
 .canvas-app .hint.first-run[data-leaving] { animation: canvas-card-out var(--dur-exit, 100ms) var(--ease-exit, ease-in) both; }
+/* A closed Layers pane slides back out the way it came, then goes (useLeaving.ts keeps it that long, inert). */
+@keyframes canvas-slide-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(12px); } }
+.canvas-app .layers-pane[data-leaving] { pointer-events: none; animation: canvas-slide-out var(--dur-exit, 140ms) var(--ease-exit, ease-in) both; }
 @media (prefers-reduced-motion: reduce) {
+  .canvas-app .layers-pane[data-leaving] { animation: none; visibility: hidden; }
   .canvas-app .hint.first-run { animation: none; }
   .canvas-app .hint.first-run[data-leaving] { animation: none; visibility: hidden; }
   .canvas-app .hint, .canvas-app .toast-wrap, .canvas-app .layers-pane, .canvas-app .chat, .canvas-app .chat-msg { animation: none; }

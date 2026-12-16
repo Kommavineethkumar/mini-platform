@@ -44,6 +44,7 @@ import { COLLAB_LIMITS } from "@mini/types";
 import { alsoOnLine, surfaceTargets } from "@mini/types/oneSurface";
 import { CANVAS_APP, NOTES_APP, openLabel } from "./surface";
 import { prefersLessMotion, revealLayerRow } from "./deleteNotice";
+import { PANE_EXIT_MS, leavingProps, useLeaving } from "./useLeaving";
 
 /** The Agent's place in the kit presence palette: its cursor is always this colour, with its name beside it. */
 const AGENT_HUE = 5;
@@ -214,6 +215,18 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
   } = p;
   const unavailable = rs.status === "closed" || rs.status === "access-removed";
+  // The Layers pane slides out when closed; a canvas that has gone away takes it at once, and so does less motion.
+  const layersPane = useLeaving(!unavailable && layersOpen, unavailable || prefersLessMotion() ? 0 : PANE_EXIT_MS);
+  const closeLayers = (e: MouseEvent) => {
+    const button = e.currentTarget as HTMLElement;
+    const focused = button.ownerDocument.activeElement === button;
+    setLayersOpen(false);
+    if (!focused) return;
+    // Focus goes back to More, which opened the pane, rather than being lost with the pane.
+    const more = button.closest(".canvas-app")?.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]');
+    if (more?.isConnected) more.focus({ preventScroll: true });
+    else canvasRef.current?.focus({ preventScroll: true });
+  };
   // A pane the shell has parked keeps a visible document: chat must not mark messages read that nobody can see.
   const [shown, setShown] = useState(true);
   useEffect(() => mini.onActive?.(setShown), []);
@@ -478,9 +491,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count} tools={TOOLS} menuShortcut={MENU_SHORTCUT} />}
           </>}
         </div>
-        {!unavailable && layersOpen && (
-          <div class="layers-pane">
-            <div class="layers-head"><span>Layers</span><IconButton icon="x" label="Close layers" onClick={() => setLayersOpen(false)} /></div>
+        {layersPane.mounted && (
+          <div class="layers-pane" {...leavingProps(layersPane.leaving)}>
+            <div class="layers-head"><span>Layers</span><IconButton icon="x" label="Close layers" onClick={closeLayers} /></div>
             <LayersList boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} selectLayer={p.selectLayer} />
           </div>
         )}
