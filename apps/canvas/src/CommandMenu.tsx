@@ -92,7 +92,7 @@ export function CommandMenu<C>({ commands, recents, onRun, onClose }: CommandMen
           </div>
         ))}
       </div>
-      {!rows.length && <p class="canvas-cmd-none">No command matches "{query.trim()}".</p>}
+      {!rows.length && <p class="canvas-cmd-none">No command matches "{query.trim()}". Try another word.</p>}
       <div class="sr-only" role="status" aria-live="polite">{rows.length === 1 ? "1 command" : `${rows.length} commands`}</div>
     </Dialog>
   );

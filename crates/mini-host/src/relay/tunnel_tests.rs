@@ -154,7 +154,6 @@ fn tokens_use_only_environment_and_protocol_is_explicit() {
 
 #[cfg(unix)]
 fn mock(dir: &Path, connected: bool) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let file = dir.join("mock-cloudflared");
     let output = if connected {
         "printf '%s\\n' '{\"connIndex\":0,\"message\":\"Registered tunnel connection\"}'\n"
@@ -162,8 +161,7 @@ fn mock(dir: &Path, connected: bool) -> PathBuf {
         ""
     };
     // exec replaces the shell, so the test has exactly one owned child to reap.
-    std::fs::write(&file, format!("#!/bin/sh\n{output}exec /bin/sleep 120\n")).unwrap();
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).unwrap();
+    crate::test_exec::write_executable(&file, &format!("#!/bin/sh\n{output}exec /bin/sleep 120\n"));
     file
 }
 
@@ -227,16 +225,13 @@ async fn unexpected_exit_retries_then_reports_failed() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_connector_that_stays_connected_earns_its_restarts_back() {
-    use std::os::unix::fs::PermissionsExt;
     let temp = tempfile::tempdir().unwrap();
     let file = temp.path().join("mock-cloudflared");
     // Connected for well past STABLE_AFTER, then exits cleanly, every time.
-    std::fs::write(
+    crate::test_exec::write_executable(
         &file,
         "#!/bin/sh\nprintf '%s\\n' '{\"connIndex\":0,\"message\":\"Registered tunnel connection\"}'\nexec /bin/sleep 0.8\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).unwrap();
+    );
     let manager = TunnelManager::start(config(temp.path(), file))
         .await
         .unwrap();
@@ -325,16 +320,13 @@ async fn a_running_supervisor_sleeps_until_the_connector_exits_then_wakes_at_onc
 #[cfg(unix)]
 #[tokio::test]
 async fn a_refused_remote_configuration_kills_the_connector_promptly() {
-    use std::os::unix::fs::PermissionsExt;
     let temp = tempfile::tempdir().unwrap();
     let file = temp.path().join("mock-cloudflared");
     let line = r#"{"message":"Updated to new configuration","config":"{\"ingress\":[{\"service\":\"http://127.0.0.1:1\"}]}"}"#;
-    std::fs::write(
+    crate::test_exec::write_executable(
         &file,
-        format!("#!/bin/sh\nsleep 0.3\nprintf '%s\\n' '{line}'\nexec /bin/sleep 120\n"),
-    )
-    .unwrap();
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).unwrap();
+        &format!("#!/bin/sh\nsleep 0.3\nprintf '%s\\n' '{line}'\nexec /bin/sleep 120\n"),
+    );
     let manager = TunnelManager::start(config(temp.path(), file))
         .await
         .unwrap();

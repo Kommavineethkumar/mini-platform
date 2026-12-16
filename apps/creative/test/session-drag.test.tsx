@@ -205,6 +205,31 @@ describe("dragging a card to another lane", () => {
     expect((await fire(c, "dragstart")).defaultPrevented).toBe(true);
   });
 
+  it("is off on a phone or tablet with no mouse or pen, where the card's menu moves it and nothing says Drop here", async () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q === "(pointer: coarse)", media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    try {
+      const room = await open(board());
+      const c = card("First idea");
+      expect(c.getAttribute("draggable")).not.toBe("true");
+      expect((await fire(c, "dragstart")).defaultPrevented).toBe(true);
+      await fire(lane("Shortlist"), "dragover");
+      expect(root.querySelector(".drop-here, .drop-over, .can-drop")).toBeNull();
+      expect(room.patch).not.toHaveBeenCalled();
+      // The menu still moves it.
+      expect(c.querySelector('button[aria-haspopup="menu"]')).not.toBeNull();
+    } finally { window.matchMedia = real; }
+  });
+
+  it("stays on for a touch laptop or a tablet with a trackpad (a fine pointer is there too)", async () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q === "(pointer: coarse)" || q === "(any-pointer: fine)", media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    try {
+      await open(board());
+      expect(card("First idea").getAttribute("draggable")).toBe("true");
+    } finally { window.matchMedia = real; }
+  });
+
   it("is off for someone who can only look", async () => {
     const room = await open(board(), true);
     const c = card("First idea");

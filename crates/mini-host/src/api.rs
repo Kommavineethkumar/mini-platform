@@ -1303,8 +1303,11 @@ async fn app_token(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBo
         apps::migrate::check_open(&s, &app)?;
         let surface = crate::surfaces::token_claim(&s, &app, &b)?;
         let parent = crate::auth::live_token(&s, &c.token_hash)?;
-        let ttl = parent.expires_at.map(|expires| (expires - now_ms()).max(0)).unwrap_or(24 * 3600 * 1000).min(24 * 3600 * 1000);
-        let (token, expires_at) = s.mint_token(TokenKind::App, Some(&id), None, json!({ "instance": instance, "surface": surface, "parentToken": c.token_hash, "viewAuthority": authority }), Some(ttl))?;
+        // An app token never outlives its parent (and lasts at most a day): bound it by the parent's absolute expiry,
+        // from one clock read, so time passing before the mint cannot push it past the parent.
+        let now = now_ms();
+        let expires_at = parent.expires_at.map_or(now + 24 * 3600 * 1000, |parent| parent.max(now)).min(now + 24 * 3600 * 1000);
+        let (token, expires_at) = s.mint_token_until(TokenKind::App, Some(&id), None, json!({ "instance": instance, "surface": surface, "parentToken": c.token_hash, "viewAuthority": authority }), Some(expires_at))?;
         // A local shell gets its frame's grant path now (`/_grant/...`); a Relay session gets its session-owned
         // reusable asset grant path (`/_relay/assets/...`) so app reopens and split panes skip the 307 redirect hop.
         let entry_url = if c.relay_session.is_none() {

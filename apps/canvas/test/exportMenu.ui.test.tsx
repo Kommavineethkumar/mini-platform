@@ -508,9 +508,9 @@ describe("while an export is made", () => {
     expect(exportSaid("svg", "ok", "canvas-board.svg")).toBe("Saved as canvas-board.svg");
     expect(exportSaid("png", "failed")).toBe("Could not export. Try again.");
     expect(exportSaid("svg", "failed")).toBe("Could not export. Try again.");
-    expect(exportSaid("png", "empty")).toBe("Nothing there to export.");
+    expect(exportSaid("png", "empty")).toBe("Nothing to export. Choose what to export and try again.");
     expect(exportSaid("copy", "ok")).toBe("Copied as PNG.");
-    expect(exportSaid("copy", "empty")).toBe("Nothing there to copy.");
+    expect(exportSaid("copy", "empty")).toBe("Nothing to copy. Choose what to copy and try again.");
   });
 });
 

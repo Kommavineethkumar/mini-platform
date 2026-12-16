@@ -5499,7 +5499,7 @@ describe("Comments on frames", () => {
       field.value = "Keep the note for the review";
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await click(button("Close Inspect"));
+    await click(button("Close inspect"));
     expect(compose()).toBeNull();
     await openInspect();
     await waitFor(() => expect(compose()).toBeTruthy());
@@ -5586,7 +5586,7 @@ describe("Comments on frames", () => {
     expect(net.log).toHaveLength(boardWrites);
   });
 
-  it.each([false, true])("returns focus only when Close Inspect owned focus (elsewhere: %s)", async (elsewhere) => {
+  it.each([false, true])("returns focus only when Close inspect owned focus (elsewhere: %s)", async (elsewhere) => {
     mocks.settings = { labsReviewRound: true };
     const asha = await teammate();
     await twoFrames(asha);
@@ -5595,8 +5595,8 @@ describe("Comments on frames", () => {
     // Inspect opens from the More menu, so More is the control focus goes back to.
     const toggle = must(button("More"));
     await click(await reachButton("Inspect"));
-    await waitFor(() => expect(button("Close Inspect")).toBeTruthy());
-    const close = must(button("Close Inspect"));
+    await waitFor(() => expect(button("Close inspect")).toBeTruthy());
+    const close = must(button("Close inspect"));
     const target = elsewhere ? canvas() : close;
     target.focus();
     expect(document.activeElement).toBe(target);
@@ -6074,7 +6074,7 @@ describe("Comments on frames", () => {
       expect(host.textContent).toContain("Fixture version history unavailable.");
       expect(button("Draft next version")?.disabled).toBe(true);
       expect(host.querySelector(".review-chain")).toBeNull();
-      await click(button("Close Inspect"));
+      await click(button("Close inspect"));
       await click(await reachButton("Inspect"));
       expect(reads).toBe(1);
 
@@ -6169,7 +6169,7 @@ describe("Comments on frames", () => {
       expect(inspect()?.textContent).not.toContain("Keep this pinned review");
       const stale = retry();
       expect(stale, "the source error should be retryable from this Inspect panel").toBeTruthy();
-      const close = must(button("Close Inspect"));
+      const close = must(button("Close inspect"));
       await act(() => { close.click(); stale?.click(); });
       expect(commentReads).toBe(1);
 

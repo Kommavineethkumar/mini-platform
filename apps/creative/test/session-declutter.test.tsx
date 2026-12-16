@@ -484,6 +484,8 @@ it("does not replace newer Creative copy feedback when an already issued clipboa
     expect(writer.mock.calls[0]).toEqual(writer.mock.calls[1]);
     expect(fallback).toHaveBeenCalledExactlyOnceWith("copy");
     await vi.waitFor(() => expect(root.textContent).toContain("The summary could not be copied"));
+    // The error says what to do next.
+    expect(root.textContent).toContain("Open Recap below and select the text instead.");
     await act(async () => { resolve(); await held; await new Promise<void>((done) => setTimeout(done, 0)); });
     expect(root.textContent).toContain("The summary could not be copied");
     expect(root.textContent).not.toContain("Summary copied.");

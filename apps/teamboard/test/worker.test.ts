@@ -112,6 +112,12 @@ describe("teamboard.task.create.v1", () => {
     await expect(create({ title: "x" }, p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as any))).rejects.toThrow(/storage\.kv/);
     expect(p.calls).toHaveLength(0);
   });
+
+  it("a personal board it cannot read says so, and does not send you to an organisation", async () => {
+    const p = fakePortal();
+    const w = await worker["teamboard.widget.due.v1"]({}, p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as any));
+    expect(w).toMatchObject({ kind: "empty", empty: { text: "Your board can't be read right now." } });
+  });
 });
 
 describe("naming a project", () => {

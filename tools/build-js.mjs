@@ -680,6 +680,7 @@ export async function buildJs({
   const packCacheDir = usePackCache ? join(getSharedCacheRoot(root), "js-pack-cache") : null;
   const nextPackInputs = new Map();
   const stalePackApps = [];
+  const restored = [];
   for (const app of activeApps) {
     const manifest = JSON.parse(readFileSync(join(app.dir, "dist/manifest.json"), "utf8"));
     const distHash = outputHashes.get(app.relDir) ?? hashTree(join(app.dir, "dist"), root, new Set(), prevStats, nextStats, app.relDir, null, dirtyFlag);
@@ -703,6 +704,13 @@ export async function buildJs({
           mkdirSync(packagesDir, { recursive: true });
           rmSync(pkgPath, { force: true });
           try { linkSync(cachedPkg, pkgPath); } catch { copyFileSync(cachedPkg, pkgPath); }
+          // Record the restore as a pack would. When the restored bytes equal the old ones the catalog is not stale,
+          // so the pack loop below never refreshes this entry and every later build would restore it again.
+          const st = lstatSync(pkgPath);
+          const sha = hashFileCached(pkgPath, toPosix(relative(root, pkgPath)), st, {}, nextStats, false, root, "", packagesDir, `${manifest.id}.minipkg`).sha;
+          cache.packs[app.folder] = { id: manifest.id, inputHash: packInputHash, pkgSha256: sha };
+          dirtyFlag.changed = true;
+          restored.push(app.folder);
           continue;
         } catch {}
       }
@@ -776,6 +784,7 @@ export async function buildJs({
   return {
     rebuilt,
     packed,
+    restored,
     totalPackages: pkgs.length,
     totalApps: activeApps.length,
     skippedAll,

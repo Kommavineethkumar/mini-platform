@@ -567,6 +567,19 @@ impl HostState {
         meta: Value,
         ttl_ms: Option<i64>,
     ) -> MiniResult<(String, Option<i64>)> {
+        self.mint_token_until(kind, app_id, agent_id, meta, ttl_ms.map(|t| now_ms() + t))
+    }
+
+    /// Like `mint_token`, but with an absolute expiry (epoch ms). A token bounded by another token's expiry must be
+    /// minted with that bound, not with a TTL worked out from it: the clock moves between the two reads.
+    pub fn mint_token_until(
+        &self,
+        kind: TokenKind,
+        app_id: Option<&str>,
+        agent_id: Option<&str>,
+        meta: Value,
+        expires_at: Option<i64>,
+    ) -> MiniResult<(String, Option<i64>)> {
         let prefix = match kind {
             TokenKind::Shell => "msh",
             TokenKind::App => "mapp",
@@ -575,7 +588,6 @@ impl HostState {
             TokenKind::Cli => "mcli",
         };
         let token = random_token(prefix);
-        let expires_at = ttl_ms.map(|t| now_ms() + t);
         self.store.token_insert(&TokenRow {
             hash: hash_token(&token),
             kind,

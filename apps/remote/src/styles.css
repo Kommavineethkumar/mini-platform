@@ -178,6 +178,9 @@ textarea { resize: vertical; min-height: 64px; }
 .sec-right { margin-left: auto; font-size: var(--fs-sm); }
 .card { background: var(--raised2); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--sp-25); }
 .row-btns { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+/* Beside the big send button, a small button grows to its height and the send button takes the rest of the row, so the pair reads as one control. */
+.row-btns:has(> .big-btn) > .tb-btn { height: auto; min-height: 48px; }
+.row-btns > .big-btn { flex: 1 1 auto; padding: 0 var(--sp-4); }
 .term-key { min-width: var(--touch); justify-content: center; font-family: var(--mono); }
 
 .rail { display: flex; flex-direction: column; gap: var(--sp-25); }

@@ -51,7 +51,7 @@ export const EXPORT_NOTICE_MS = 5000;
 
 /** What the Canvas says after an export: `name` is the file a download was offered under. */
 export function exportSaid(what: Format, result: ExportResult, name = ""): string {
-  if (result === "empty") return what === "copy" ? "Nothing there to copy." : "Nothing there to export.";
+  if (result === "empty") return what === "copy" ? "Nothing to copy. Choose what to copy and try again." : "Nothing to export. Choose what to export and try again.";
   if (what === "copy") return result === "ok" ? "Copied as PNG." : "Could not copy the picture here. Download the PNG instead.";
   return result === "ok" ? `Saved as ${name}` : "Could not export. Try again.";
 }

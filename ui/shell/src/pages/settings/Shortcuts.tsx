@@ -163,6 +163,7 @@ export function Shortcuts(props: PageProps) {
               ...(hyper && hk ? [{ text: "Remove Hyper chord", icon: "x", run: () => removeKey(e.cmd, "hyper") }] : []),
               ...(changed ? [{ text: "Reset to default", icon: "refresh", run: () => resetOne(e.cmd) }] : []),
             ]} />}
+            {!(hyper || !!key || changed) && <span class="sc-menu-gap" aria-hidden="true" />}
           </div>
         )}
       </div>

@@ -1647,10 +1647,10 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
             const current = pathField.current?.value.trim();
             if (current) onOpen(current);
           }}>
-            <Icon name="search" size={14} />
+            <Icon name="doc" size={14} />
             <input ref={pathField} class="inp" value={path} onInput={(e) => setPath(e.currentTarget.value)}
               onCompositionStart={() => { composingPath.current = true; }} onCompositionEnd={() => { composingPath.current = false; }}
-              placeholder="Path in your workspace, like notes/a.pdf" aria-label="Workspace PDF path" spellcheck={false} />
+              placeholder="Workspace path, like notes/a.pdf" aria-label="Workspace PDF path" spellcheck={false} />
           </form>
           {onShortcuts && <button type="button" class="shortcuts-open" onClick={onShortcuts}>Keyboard shortcuts{shownKeys("shortcuts").map((k) => <Kbd key={k}>{k}</Kbd>)}</button>}
         </div>

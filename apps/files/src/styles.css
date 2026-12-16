@@ -73,7 +73,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .location-spacer { flex: 1; }
 .location-count {
   white-space: nowrap;
-  font: 500 calc(11.5px * var(--text-scale)) var(--mono);
+  font-size: var(--fs-meta);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }

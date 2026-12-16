@@ -1,20 +1,22 @@
-/* Settings › Shortcuts (Shortcuts.tsx). */
-.sc-find { padding: var(--sp-2) var(--sp-3); }
-.sc-pad { padding: var(--sp-2) var(--sp-3); font-size: var(--fs-body); }
+/* Settings › Shortcuts (Shortcuts.tsx). The card gives the side inset, so the search, group titles and notes add none. */
+.sc-find { padding: var(--sp-2) 0; }
+.sc-pad { padding: var(--sp-2) 0; font-size: var(--fs-body); }
 .sc-group { display: flex; flex-direction: column; }
-.sc-gt { margin: 0; padding: var(--sp-25) var(--sp-3) var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
-.sc-head { display: flex; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); font-size: var(--fs-micro); color: var(--muted); }
+.sc-gt { margin: 0; padding: var(--sp-25) 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.sc-head { display: flex; gap: var(--sp-2); padding: var(--sp-1) 0; font-size: var(--fs-micro); color: var(--muted); }
 .sc-head > span:first-child { flex: 1; }
 .sc-head .sc-col { margin-right: 150px; /* style-ok: column width for the Hyper column header */ }
 .sc-ctl, .sc-rec { display: flex; align-items: center; gap: var(--sp-15); flex: none; flex-wrap: wrap; justify-content: flex-end; }
 .sc-col { min-width: 96px; display: inline-flex; justify-content: flex-end; }
 .sc-keys { display: inline-flex; gap: var(--sp-05); }
 .sc-none { font-size: var(--fs-sm); }
+/* Holds the place of the More button on a row that has none, so every Record button sits in one column. */
+.sc-menu-gap { width: var(--icon-hit); flex: none; }
 .sc-mark { margin-left: var(--sp-15); font-size: var(--fs-micro); color: var(--muted); font-weight: var(--fw-normal, 400); }
 .sc-warn { color: var(--warn-ink, var(--danger-ink)); }
 .sc-msg { color: var(--accent-ink, inherit); }
 .sc-taken { display: flex; gap: var(--sp-15); margin-top: var(--sp-15); }
 .sc-rec-box { display: inline-flex; align-items: center; min-width: 170px; outline: 2px solid var(--sys-accent); outline-offset: 1px; cursor: text; color: var(--muted); }
-.sc-notes { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-3); }
+.sc-notes { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) 0; }
 .sc-notes p { margin: var(--sp-1) 0 0; }
 .sc-row[data-recording] { background: color-mix(in srgb, var(--sys-accent) 6%, transparent); }

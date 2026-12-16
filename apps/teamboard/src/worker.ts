@@ -9,7 +9,7 @@ import { NoBoardError, boardApi, workspaceProjects } from "./portal";
 import { portfolioApi } from "./portfolio-model";
 import { readPortfolioSchedule, type PortfolioScheduleInput, type PortfolioScheduleView } from "./portfolio-schedule";
 import { installedGuard } from "./installedGuard";
-import { dueSoonWidget, myOpenWidget, notInOrganisation } from "./widgets";
+import { dueSoonWidget, myOpenWidget, notInOrganisation, personalUnreadable } from "./widgets";
 import type { TaskWidget } from "./widgets";
 import type { BoardApi, PortalClient } from "./portal";
 import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalKey } from "./personal";
@@ -212,7 +212,7 @@ async function widget(ctx: WorkerCtx, title: string, assignee: string | undefine
   catch (e) {
     if (e instanceof NoBoardError) return notInOrganisation(title);
     // a personal board that cannot be read (storage not granted) is not worth a broken widget
-    if (isPersonal(ctx)) { ctx.log("personal board not readable", String((e as Error)?.message ?? e)); return notInOrganisation(title); }
+    if (isPersonal(ctx)) { ctx.log("personal board not readable", String((e as Error)?.message ?? e)); return personalUnreadable(title); }
     throw e;
   }
 }

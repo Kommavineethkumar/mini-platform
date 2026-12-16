@@ -7,7 +7,7 @@ import { useState } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { askConfirm, contexts, openCore, signOut, switchContext, toast } from "../../state/store";
 import { current, currentLink, environmentsAvailable, linkLabel } from "../../state/environments";
-import { EnvironmentList } from "../EnvironmentMenu";
+import { EnvironmentList, THIS_DEVICE } from "../EnvironmentMenu";
 import { MORE_LABEL, useMoreFold } from "../menuFold";
 import { useRevealFocus } from "./revealFocus";
 
@@ -34,7 +34,7 @@ export function AccountMenu({ x, y, down, onClose }: { x: number; y: number; dow
   const link = currentLink.value;
   return (
     <Popover x={x} y={y} width={290} up={!down} onClose={onClose} label="Account and organisation">
-      <div class="sb-mh">{t?.accounts.length ? `Signed in as ${name}` : "This Mac"}</div>
+      <div class="sb-mh">{t?.accounts.length ? `Signed in as ${name}` : THIS_DEVICE}</div>
       {/* Personal is a choice only when there is an organisation to choose instead. */}
       {orgs.length > 0 && <MenuItem icon="user" check={personal} sub="Your own workspaces" onClick={() => { onClose(); if (!personal && firstLocal) void switchContext({ workspace: firstLocal.id }); }}>Personal</MenuItem>}
       {shown.map(({ a, o, on }) => (
