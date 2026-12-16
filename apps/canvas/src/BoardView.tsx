@@ -37,6 +37,7 @@ import { tidyTargets } from "./align";
 import type { TidyAction } from "./Tidy";
 import { ArrangeMenu, BoardMoreMenu, ShapePicker, type MoreRow } from "./boardMenus";
 import { MENU_SHORTCUT } from "./navigation";
+import { FirstRunCard } from "./FirstRun";
 import { AnnotateLayer } from "./AnnotateLayer";
 import { ExportMenu } from "./ExportMenu";
 import { COLLAB_LIMITS } from "@mini/types";
@@ -462,7 +463,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               }} />
           )}
           {room && rs.status === "loading" && <div class="hint"><Spinner /> Loading the canvas</div>}
-          {room && rs.status !== "loading" && !count && <div class="hint">{readOnly ? "Nothing on this canvas yet." : "Pick a tool and drag on the canvas to draw."}</div>}
+          {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this canvas yet.</div>}
+          {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count} tools={TOOLS} menuShortcut={MENU_SHORTCUT} />}
           </>}
         </div>
         {!unavailable && layersOpen && (

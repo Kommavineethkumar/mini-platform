@@ -29,6 +29,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 .canvas-app .hint { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-body); pointer-events: none; text-align: center; }
 
+/* The empty board's first-run card: a plain next step and a quiet line of keys, on a raised card so it reads over the dot grid. */
+.canvas-app .hint.first-run { flex-direction: column; gap: var(--sp-1); max-width: min(360px, calc(100% - 32px)); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); }
+.canvas-app .first-run p { margin: 0; }
+.canvas-app .first-run-title { color: var(--ink); font-weight: var(--fw-semibold); }
+.canvas-app .first-run-step { color: var(--muted); font-size: var(--fs-sm); }
+.canvas-app .first-run p.first-run-keys { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-05) var(--sp-1); margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
+.canvas-app .first-run-key { display: inline-flex; align-items: center; gap: var(--sp-05); white-space: nowrap; }
+.canvas-app .first-run-dot { color: var(--hair3); }
+
 .canvas-app .text-edit { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 0; resize: none; overflow: hidden; background: transparent; color: var(--ink); font-family: var(--font); line-height: 1.3; outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .canvas-app .layers-pane { flex: none; display: flex; flex-direction: column; width: 220px; max-width: 45%; min-height: 0; border-left: 1px solid var(--hair); background: var(--side); }
@@ -226,7 +235,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .layers-pane, .canvas-app .chat { animation: canvas-slide 200ms var(--ease, ease-out) both; }
 .canvas-app .chat-msg { animation: canvas-msg 160ms var(--ease, ease-out) both; }
 .canvas-app .layers button { transition: background-color 120ms var(--ease, ease); }
+/* The first-run card settles in from just below and fades out once the board has something on it. */
+@keyframes canvas-card-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 6px)) scale(.98); } to { opacity: 1; transform: translate(-50%, -50%); } }
+@keyframes canvas-card-out { from { opacity: 1; transform: translate(-50%, -50%); } to { opacity: 0; transform: translate(-50%, calc(-50% - 4px)) scale(.98); } }
+.canvas-app .hint.first-run { animation: canvas-card-in var(--dur-enter, 170ms) var(--ease, ease-out) var(--dur-base, 100ms) both; }
+.canvas-app .hint.first-run[data-leaving] { animation: canvas-card-out var(--dur-exit, 100ms) var(--ease-exit, ease-in) both; }
 @media (prefers-reduced-motion: reduce) {
+  .canvas-app .hint.first-run { animation: none; }
+  .canvas-app .hint.first-run[data-leaving] { animation: none; visibility: hidden; }
   .canvas-app .hint, .canvas-app .toast-wrap, .canvas-app .layers-pane, .canvas-app .chat, .canvas-app .chat-msg { animation: none; }
   .canvas-app .layers button { transition: none; }
 }
