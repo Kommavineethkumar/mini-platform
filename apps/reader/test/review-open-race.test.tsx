@@ -9,7 +9,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { READING_LINE } from "../src/Reflow";
 import { hostPath } from "../src/policy";
-import type { Note, RevisionPages, ReviewView } from "../src/review";
+import { reviewTarget, type Note, type RevisionPages, type ReviewView } from "../src/review";
 import { synthPdf } from "./synth-pdf";
 
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
@@ -1237,5 +1237,101 @@ it("keeps the reader on a newer page when the review passage finishes preparing"
   } finally {
     release();
     fx.modelHold = undefined;
+  }
+});
+
+
+it.each(["second", "missing", "duplicate"] as const)("continues a named same-page Portal note into Reader (%s)", async (answer) => {
+  Object.assign(fx.context, { account: "acct_fixture", workspace: "acct_fixture/ws_fixture", org: "org_fixture", project: "prj_fixture" });
+  const mk = (id: string, name: string, body: string): Note => ({
+    ...sourceNote, id, body, author: { id: "author_" + id, name },
+    reference: { ...sourceNote.reference, commentId: id },
+  });
+  const firstNote = mk("note_1", "Nia", "Check the chart captions");
+  const secondNote = mk("note_2", "Theo", "Review the specific legend");
+  const review: ReviewView = { ...view, review: { ...view.review, ...commentsScope, projectId: "prj_fixture", latestRevision: 1 },
+    revisions: [reviewed.revision], comments: [firstNote, secondNote] };
+  let current = review;
+  fx.request.mockImplementation(async (account: string, method: string, path: string) => {
+    expect(account).toBe("acct_fixture"); expect(method).toBe("GET");
+    if (path === "/document-reviews/review") return current;
+    if (path === "/document-reviews/review/revisions/1?pdf=1") return reviewed;
+    throw new Error("Unexpected Reader operation: " + path);
+  });
+  const boot = { intent: "open.review", data: { review: { reviewId: "review", revision: 1, page: 1 } }, from: "dev.mini.portal" };
+  const { shell } = await bootDelivery(boot);
+  await act(() => render(<App />, host));
+  const rows = () => [...host.querySelectorAll<HTMLElement>("ul.notes li")];
+  const privateReply = () => rows().find(row => row.textContent?.includes(firstNote.body))?.querySelector<HTMLInputElement>('input[name="reply"]');
+  await vi.waitFor(() => expect(rows()).toHaveLength(2), { timeout: 8_000 });
+  const held = must(privateReply(), "first note's reply");
+  const unsent = "Private wording not yet sent";
+  await act(() => { held.value = unsent; held.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(privateReply()?.value).toBe(unsent);
+  expect(host.textContent).not.toContain("Linked review note");
+  current = { ...review, comments: answer === "missing" ? [firstNote] :
+    answer === "duplicate" ? [firstNote, secondNote, { ...secondNote, body: "Duplicated record" }] : review.comments };
+  // This is the same nested params shape the existing Portal note button sends, delivered through the real SDK listener.
+  fx.request.mockClear();
+  const marked = () => rows().filter(row => row.textContent?.includes("Linked review note"));
+  await act(() => shell.send({ type: "command", id: "note", name: "view.params", args: {
+    params: { ...boot, data: { review: secondNote.reference } },
+  } }));
+  await vi.waitFor(() => {
+    expect(rows()).toHaveLength(current.comments.length);
+    expect(calledReview()).toEqual([
+      ["acct_fixture", "GET", "/document-reviews/review/revisions/1?pdf=1"],
+      ["acct_fixture", "GET", "/document-reviews/review"],
+    ]);
+    expect(reviewPage()).toBe("1");
+    expect(privateReply()?.value).toBe(unsent);
+    if (answer === "second") {
+      expect(marked()).toHaveLength(1);
+      expect(marked()[0]?.textContent).toContain(secondNote.body);
+      expect(marked()[0]?.textContent).not.toContain(firstNote.body);
+    } else {
+      expect(marked()).toHaveLength(0);
+      expect(host.textContent).toContain("Reader couldn’t confirm the linked note in this review.");
+    }
+  }, { timeout: 8_000 });
+  const reveal = [...host.querySelectorAll("button")].find(button => button.textContent?.trim() === "Show linked note");
+  if (answer === "second") {
+    const row = must(marked()[0], "linked row");
+    const focusedReply = must(privateReply(), "existing unsent reply");
+    const scrolled = vi.spyOn(row, "scrollIntoView");
+    focusedReply.focus();
+    focusedReply.setSelectionRange(2, 7, "backward");
+    await act(() => must(reveal, "Show linked note").click());
+    expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "nearest", inline: "nearest" });
+    expect(document.activeElement).toBe(focusedReply);
+    expect([focusedReply.value, focusedReply.selectionStart, focusedReply.selectionEnd, focusedReply.selectionDirection]).toEqual([unsent, 2, 7, "backward"]);
+    const close = must(host.querySelector<HTMLButtonElement>('button[aria-label="Close review"]'));
+    await act(() => close.click());
+    const keep = [...host.querySelectorAll("button")].find(button => button.textContent?.trim() === "Keep editing");
+    await act(() => must(keep, "Keep editing").click());
+    expect(privateReply()?.value).toBe(unsent);
+    const pageButton = (label: string) => must(host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`), label);
+    await act(() => pageButton("Next page").click());
+    await vi.waitFor(() => expect(reviewPage()).toBe("2"));
+    await act(() => pageButton("Previous page").click());
+    await vi.waitFor(() => expect(reviewPage()).toBe("1"));
+    expect(marked()).toHaveLength(0);
+    expect(privateReply()?.value).toBe(unsent);
+    scrolled.mockRestore();
+  } else expect(reveal).toBeUndefined();
+  expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+});
+
+
+it("uses the complete Portal comment ID or falls back to the ordinary PDF without a note cue", () => {
+  const pdf = { reviewId: "review", revision: 1, page: 1 };
+  const legacy = "drc_" + "a".repeat(32);
+  const keyed = "drc_r_" + "b".repeat(64);
+  const max = "x".repeat(80);
+  for (const commentId of [legacy, keyed, max]) {
+    expect(reviewTarget({ data: { review: { ...pdf, commentId } } })).toEqual({ ...pdf, commentId });
+  }
+  for (const commentId of [max + "x", "", " " + legacy, legacy + " ", "not/an/id", 123]) {
+    expect(reviewTarget({ data: { review: { ...pdf, commentId } } })).toEqual(pdf);
   }
 });

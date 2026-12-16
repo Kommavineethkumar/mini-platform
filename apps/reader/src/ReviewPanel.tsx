@@ -45,6 +45,8 @@ export interface ReviewPanelProps {
   /** Local return for the already-open draft and verified PDF; other review opens use onOpen. */
   onDraftPage?: (ref: ReviewRef, hash: string) => boolean | void;
   earlierRevisions?: EarlierRevisions;
+  /** A local cue only for the already-confirmed review and exact page opened by a note link. */
+  linkedNote?: { ref: ReviewRef; current(): boolean };
   onGoto: (note: Note) => void;
   matchingPage?: { forNote(note: Note): number | undefined; go(note: Note, page: number): void };
   onChanged: (view: ReviewView) => void;
@@ -799,6 +801,26 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
   const pageText = p.active.pages.find((x) => x.page === p.page);
   const mine = view.comments.filter((n) => n.revision === revision);
   const older = view.comments.filter((n) => n.revision !== revision);
+  const linkedRow = useRef<HTMLLIElement>(null);
+  const linkedNote = () => {
+    const link = p.linkedNote;
+    if (!link?.current()) return;
+    const ref = link.ref;
+    if (!ref.commentId || ref.reviewId !== view.review.id || ref.revision !== revision || ref.page !== p.page) return;
+    const matches = view.comments.filter(note => note.id === ref.commentId);
+    if (matches.length !== 1) return;
+    const note = matches[0];
+    if (note?.revision === revision && note.contentHash === p.meta.sha256 && note.anchor?.page === ref.page &&
+      (note.anchor.quote ?? null) === (ref.quote ?? null) && note.reference?.reviewId === ref.reviewId &&
+      note.reference?.revision === revision && note.reference?.page === ref.page && note.reference?.commentId === ref.commentId &&
+      (note.reference.quote ?? null) === (ref.quote ?? null)) return note;
+  };
+  const linked = linkedNote();
+  const showLinkedNote = () => {
+    if (linked && linkedNote() === linked && linkedRow.current?.isConnected) {
+      linkedRow.current.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  };
   const passage = draft ? draft.passage : anchorFor(pageText?.text ?? "", p.selection());
   const edit = (body: string) => {
     const previous = currentDraft.current;
@@ -817,6 +839,9 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
   return (
     <>
       <p class="rev-line">Revision {revision} of {latest} · {p.meta.fileName}</p>
+      {p.linkedNote && (linked
+        ? <LinkButton size="inline" onClick={showLinkedNote}>Show linked note</LinkButton>
+        : <p class="note-status" role="status">Reader couldn’t confirm the linked note in this review.</p>)}
       {revision < latest && (
         <p class="rev-newer" role="note">A newer revision exists. Notes stay on the revision they were written on.{" "}
           <LinkButton size="inline" onClick={() => p.onOpen({ reviewId: view.review.id, revision: latest, page: 1 })}>Open revision {latest}</LinkButton></p>
@@ -847,13 +872,13 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
           }}>Keep draft on device</LinkButton>}
       </form>
       <h3 class="notes-h">On this revision{mine.length ? ` (${mine.length})` : ""}</h3>
-      <NoteList notes={mine} {...p} />
+      <NoteList notes={mine} {...p} linked={linked} linkedRow={linkedRow} />
       {older.length > 0 && <><h3 class="notes-h">On other revisions ({older.length})</h3><NoteList notes={older} {...p} /></>}
     </>
   );
 }
 
-function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boolean; reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined }) {
+function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; linked?: Note; linkedRow?: { current: HTMLLIElement | null }; busy: boolean; reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined }) {
   if (!p.notes.length) return <EmptyPanel size="compact" icon={null} title="No comments yet." />;
   return (
     <ul class="notes">
@@ -863,7 +888,9 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boo
         const message = p.replyMessage(n.id);
         const matchingPage = p.matchingPage?.forNote(n);
         return (
-          <li key={n.id} class={n.outdated ? "note old" : "note"}>
+          <li key={n.id} class={n.outdated ? "note old" : "note"} ref={n === p.linked ? p.linkedRow : undefined}
+            aria-current={n === p.linked ? "true" : undefined}>
+            {n === p.linked && <strong class="note-status">Linked review note</strong>}
             <button type="button" class="note-go" onClick={() => p.onGoto(n)} aria-label={`Go to ${n.cites.text}`}>{n.cites.text}</button>
             <p class="note-status">{noteStatus(n, p.active?.view.revisions.find((r) => r.revision === n.onLatest.revision)?.pages)}</p>
             {matchingPage !== undefined && <LinkButton size="inline" disabled={p.busy} onClick={() => p.matchingPage?.go(n, matchingPage)}>
