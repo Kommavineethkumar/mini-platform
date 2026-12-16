@@ -32,7 +32,7 @@ const seen = (el: Element) => { const c = el.cloneNode(true) as Element; c.query
 /** The element, or a failed test when it is not there. */
 const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("not found"); return x; };
 const button = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === name);
-const press = async (name: string) => { await act(() => { button(name)!.click(); }); };
+const press = async (name: string) => { await act(() => { must(button(name)).click(); }); };
 /** Waits out the click-through guard on Allow once (spec 5.10). */
 const armed = () => act(() => new Promise<void>((r) => setTimeout(r, CLICK_GUARD_MS + 20)));
 
@@ -98,21 +98,21 @@ describe("the menu bar popover", () => {
 
   it("shows each request in the Line form, and offers Allow once and Don't allow only", async () => {
     await show(model({ requests: [req("r1")], counts: { requests: 1, urgent: 0, activities: 0 } }));
-    const row = root.querySelector(".mb-req")!;
-    expect(seen(row.querySelector(".mb-req-l1")!)).toBe("Send 1 email, 86 words → Mail · accounts@northwind.example");
-    expect(seen(row.querySelector(".mb-req-l2")!)).toBe("Free · ⚠ Can't be undone");
+    const row = must(root.querySelector(".mb-req"));
+    expect(seen(must(row.querySelector(".mb-req-l1")))).toBe("Send 1 email, 86 words → Mail · accounts@northwind.example");
+    expect(seen(must(row.querySelector(".mb-req-l2")))).toBe("Free · ⚠ Can't be undone");
     expect([...row.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Don't allow", "Allow once"]);
     expect(text()).not.toMatch(/for this task|Always/);
   });
 
   it("Allow once waits out the click-through guard; Don't allow never does", async () => {
     await show(model({ requests: [req("r1")], counts: { requests: 1, urgent: 0, activities: 0 } }));
-    expect(button("Allow once")!.disabled).toBe(true);
-    expect(button("Don't allow")!.disabled).toBe(false);
+    expect(must(button("Allow once")).disabled).toBe(true);
+    expect(must(button("Don't allow")).disabled).toBe(false);
     await press("Allow once");
     expect(send).not.toHaveBeenCalled();
     await armed();
-    expect(button("Allow once")!.disabled).toBe(false);
+    expect(must(button("Allow once")).disabled).toBe(false);
   });
 
   it("allow sends a decide act and disables the buttons", async () => {
@@ -120,12 +120,12 @@ describe("the menu bar popover", () => {
     await armed();
     await press("Allow once");
     expect(send).toHaveBeenCalledWith({ kind: "decide", id: "r1", decision: "allow" });
-    expect(button("Allow once")!.disabled).toBe(true);
-    expect(button("Don't allow")!.disabled).toBe(true);
+    expect(must(button("Allow once")).disabled).toBe(true);
+    expect(must(button("Don't allow")).disabled).toBe(true);
     await press("Allow once");
     expect(send).toHaveBeenCalledTimes(1);
     await act(async () => { answer({ ok: true }); await Promise.resolve(); });
-    expect(button("Allow once")!.disabled).toBe(false);
+    expect(must(button("Allow once")).disabled).toBe(false);
     expect(root.querySelector(".mb-err")).toBeNull();
   });
 
@@ -156,14 +156,14 @@ describe("the menu bar popover", () => {
 
   it("a legacy request shows its summary and Review only", async () => {
     await show(model({ requests: [req("r1", { inPlace: false, line: undefined, summary: "Do the thing" })], counts: { requests: 1, urgent: 0, activities: 0 } }));
-    const row = root.querySelector(".mb-req")!;
-    expect(row.querySelector(".sum")!.textContent).toBe("Do the thing");
+    const row = must(root.querySelector(".mb-req"));
+    expect(must(row.querySelector(".sum")).textContent).toBe("Do the thing");
     expect([...row.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Review"]);
   });
 
   it("while presenting a row says only \"Needs you\"", async () => {
     await show(model({ audience: "presenting", requests: [{ id: "r1", appId: "", appName: "Mini", summary: "Needs you", risk: "low", inPlace: false, hidden: true }], counts: { requests: 1, urgent: 0, activities: 0 } }));
-    const row = root.querySelector(".mb-req")!;
+    const row = must(root.querySelector(".mb-req"));
     expect(row.textContent).toBe("Needs youReview");
     expect(row.querySelector(".app")).toBeNull();
   });

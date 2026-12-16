@@ -4829,8 +4829,8 @@ describe("Comments on frames", () => {
     await click(toggle());
     await waitFor(() => expect(shownThreads()).toHaveLength(2));
     const frame = async (n: number) => {
-      await click(must([...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].find(b => b.textContent === "Frame " + n)));
-      await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe("Comments on Frame " + n));
+      await click(must([...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].find(b => b.textContent === `Frame ${n}`)));
+      await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe(`Comments on Frame ${n}`));
     };
     const hide = () => click(surface === "toolbar" ? toggle() : button("Close comments"));
     const before = [net.log.length, relay.log.length];
@@ -4905,8 +4905,8 @@ describe("Comments on frames", () => {
     await click(button("Comments"));
     await waitFor(() => expect(shownThreads()).toHaveLength(2));
     const frame = async (n: number) => {
-      await click(must([...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].find(b => b.textContent === "Frame " + n)));
-      await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe("Comments on Frame " + n));
+      await click(must([...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].find(b => b.textContent === `Frame ${n}`)));
+      await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe(`Comments on Frame ${n}`));
     };
     const fieldAt = () => field("Comment on Frame 1");
     const send = () => fieldAt()?.closest("form")?.querySelector<HTMLButtonElement>('button[type="submit"]');
@@ -4979,8 +4979,8 @@ describe("Comments on frames", () => {
     await click(button("Comments"));
     await waitFor(() => expect(shownThreads()).toHaveLength(2));
     const frame = async (n: number) => {
-      await click(must([...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].find(b => b.textContent === "Frame " + n)));
-      await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe("Comments on Frame " + n));
+      await click(must([...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].find(b => b.textContent === `Frame ${n}`)));
+      await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe(`Comments on Frame ${n}`));
     };
     const fieldAt = () => field("Reply to Asha");
     const send = () => fieldAt()?.closest("form")?.querySelector<HTMLButtonElement>('button[type="submit"]');

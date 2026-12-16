@@ -14,6 +14,7 @@ import { SEASONS_KEY } from "../../state/seasons";
 import { __resetSeasonsForTests, seasonsState } from "../../state/seasonsStore";
 import { apps, toasts } from "../../state/store";
 import { SeasonsPage } from "./index";
+import { must } from "../../testSupport";
 
 const NOTES = "dev.mini.notes";
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }] } }) as never;
@@ -28,7 +29,7 @@ const buttons = () => [...root.querySelectorAll<HTMLButtonElement>("button")];
 const button = (text: string) => buttons().find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text);
 const click = (el: Element | null | undefined) => act(() => { (el as HTMLElement).click(); });
 const settle = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); });
-const stored = () => JSON.parse(localStorage.getItem(SEASONS_KEY)!);
+const stored = () => JSON.parse(must(localStorage.getItem(SEASONS_KEY)));
 const draw = () => act(() => render(h(SeasonsPage, props), root));
 const input = (el: HTMLInputElement, v: string) => act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
 
@@ -89,10 +90,10 @@ describe("the Seasons editor", () => {
     click(button("Start with Work and Weekend"));
     const work = root.querySelector<HTMLElement>(".ss-season")!;
     input(work.querySelector<HTMLInputElement>("input:not([type=time])")!, "Day job");
-    expect(seasonsState.value.seasons[0]!.name).toBe("Day job");
+    expect(must(seasonsState.value.seasons[0]).name).toBe("Day job");
     // An empty name is not stored; the old one stays.
     input(work.querySelector<HTMLInputElement>("input:not([type=time])")!, "");
-    expect(seasonsState.value.seasons[0]!.name).toBe("Day job");
+    expect(must(seasonsState.value.seasons[0]).name).toBe("Day job");
 
     // Rooms at the top and Do Not Disturb wait under the season's "More options" fold, which opens once one is set.
     const fold = work.querySelector("details.set-disc") as HTMLDetailsElement;
@@ -103,25 +104,25 @@ describe("the Seasons editor", () => {
     click(button("Keep Day job's own rooms at the top of Rooms"));
     expect(fold.open).toBe(true);
     click([...work.querySelectorAll<HTMLButtonElement>(".ss-row button")].find((b) => b.textContent === "Atlas"));
-    expect(seasonsState.value.seasons[0]!.pins).toEqual(["rm_atlas"]);
+    expect(must(seasonsState.value.seasons[0]).pins).toEqual(["rm_atlas"]);
     click(button("Do Not Disturb while Day job is on"));
-    expect(seasonsState.value.seasons[0]!.quiet).toBe(true);
+    expect(must(seasonsState.value.seasons[0]).quiet).toBe(true);
     expect([...work.querySelectorAll(".ss-brings li")].map((l) => l.textContent)).toEqual(["Leaves the panes as they are", "Puts Atlas at the top of Rooms", "Do Not Disturb: only urgent alerts come through"]);
 
     // Saturday on, Monday off; the last day cannot be taken away.
     click(work.querySelector('button[aria-label="Saturday"]'));
     click(work.querySelector('button[aria-label="Monday"]'));
-    expect(seasonsState.value.seasons[0]!.slots[0]!.days).toEqual([2, 3, 4, 5, 6]);
+    expect(must(must(seasonsState.value.seasons[0]).slots[0]).days).toEqual([2, 3, 4, 5, 6]);
     const [from, to] = [...work.querySelectorAll<HTMLInputElement>("input[type=time]")];
-    input(from!, "08:30");
-    input(to!, "00:00");
-    expect(seasonsState.value.seasons[0]!.slots[0]).toMatchObject({ from: 510, to: 1440 });
-    input(to!, "08:30"); // the same as from: not made
-    expect(seasonsState.value.seasons[0]!.slots[0]!.to).toBe(1440);
+    input(must(from), "08:30");
+    input(must(to), "00:00");
+    expect(must(seasonsState.value.seasons[0]).slots[0]).toMatchObject({ from: 510, to: 1440 });
+    input(must(to), "08:30"); // the same as from: not made
+    expect(must(must(seasonsState.value.seasons[0]).slots[0]).to).toBe(1440);
     click(button("Add a time"));
-    expect(seasonsState.value.seasons[0]!.slots).toHaveLength(2);
+    expect(must(seasonsState.value.seasons[0]).slots).toHaveLength(2);
     click(button("Remove this time from Day job"));
-    expect(seasonsState.value.seasons[0]!.slots).toHaveLength(1);
+    expect(must(seasonsState.value.seasons[0]).slots).toHaveLength(1);
     expect(stored().seasons[0].name).toBe("Day job");
   });
 
@@ -142,7 +143,7 @@ describe("the Seasons editor", () => {
 
     click(button("Delete Work"));
     expect(seasonsState.value.seasons.map((s) => s.name)).toEqual(["Weekend"]);
-    act(() => { toasts.value.at(-1)!.onAction!(); });
+    act(() => { must(toasts.value.at(-1)).onAction!(); });
     expect(seasonsState.value.seasons.map((s) => s.name)).toEqual(["Weekend", "Work"]);
   });
 

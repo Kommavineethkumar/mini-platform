@@ -26,6 +26,13 @@
 .sidebar.sheet { --exit: on; --exit-x: calc(var(--motion-shift) * -2); }
 @media (max-width: 799.98px) { :root[data-pack-narrow="sheet"] .sidebar.sheet { --exit-x: 0px; --exit-y: calc(var(--motion-shift) * 2); } }
 
+/* ---------------------------------------------------------------- overlays arrive on the kit's soft landing
+   The command palette, the launcher, the Look panel and the activity card take the kit's overlay time and settle curve
+   (ui/kit/src/motion.css): most of the way in the first frames, then a landing with no overshoot. They take keys from
+   their first frame, so nothing is waited on. Their names and reduced forms stay where they are drawn. `:root` in front,
+   so the rule holds wherever a component's own stylesheet lands in the bundle. */
+:root :is(.palette, .lc-panel, .qs, .island-card, .pal-scrim, .lc-scrim) { animation-duration: var(--dur-overlay); animation-timing-function: var(--ease-settle); }
+
 /* ---------------------------------------------------------------- frames
    Motion is the same in every theme unless a frame has a reason to differ, and then it differs by tokens.
    Poster is flat print: blocks of colour with hard edges, nothing that grows or drifts. Its surfaces cut in with a fade

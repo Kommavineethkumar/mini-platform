@@ -60,7 +60,10 @@ describe("UI platform waitRequest: a missing or inaccessible request is not an e
   it("backs off before answering a 404, so a caller polling in a loop does not spin", async () => {
     globalThis.fetch = scriptedFetch([{ status: 404 }]).fn as never;
     let settled = false;
-    const p = uiPlatform().waitRequest("req_1").then((w) => ((settled = true), w));
+    const p = uiPlatform().waitRequest("req_1").then((w) => {
+      settled = true;
+      return w;
+    });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(600);

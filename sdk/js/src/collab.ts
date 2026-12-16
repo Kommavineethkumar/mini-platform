@@ -398,8 +398,8 @@ export function personalDriver(host: RelayHost, ctx: CollabDriverContext): Colla
     if (p.k === "ops") {
       if (p.session === ctx.session) return;
       if (doc) for (const op of p.ops) applyOp(doc, op);
-      listeners.forEach((cb) => cb({ ...p, origin: "window" }));
-    } else listeners.forEach((cb) => cb(p));
+      listeners.forEach((cb) => { cb({ ...p, origin: "window" }); });
+    } else listeners.forEach((cb) => { cb(p); });
   });
 
   return {
@@ -641,7 +641,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   }
 
   const listeners = new Set<(m: CollabDriverEvent) => void>();
-  const emit = (m: CollabDriverEvent) => { if (!closed) listeners.forEach((cb) => cb(m)); };
+  const emit = (m: CollabDriverEvent) => { if (!closed) listeners.forEach((cb) => { cb(m); }); };
   /** Highest seq written to the cache per key, so a late lower-seq op cannot overwrite a newer cached value. */
   const cachedSeq = new Map<string, number>();
   let online = false, closed = false, visible = true;
@@ -1410,7 +1410,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       if (timer) { clearTimeout(timer); timer = null; }
       if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
       if (recoverTimer) { clearTimeout(recoverTimer); recoverTimer = null; }
-      offs.forEach((o) => o());
+      offs.forEach((o) => { o(); });
       listeners.clear();
     },
   };

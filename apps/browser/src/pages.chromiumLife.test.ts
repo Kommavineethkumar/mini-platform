@@ -2,19 +2,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
-let evHandler: ((e: any) => void) | null = null;
+let evHandler: ((e: unknown) => void) | null = null;
 let n = 0;
 const wv = {
-  create: vi.fn(async (_a: any): Promise<any> => ({ id: `cef_${++n}`, loading: false })),
-  navigate: vi.fn(async () => ({})), setBounds: vi.fn(async (..._a: any[]) => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
+  create: vi.fn(async (_a: unknown): Promise<object> => ({ id: `cef_${++n}`, loading: false })),
+  navigate: vi.fn(async () => ({})), setBounds: vi.fn(async (..._a: unknown[]) => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
   back: vi.fn(async () => ({})), forward: vi.fn(async () => ({})), reload: vi.fn(async () => ({})), stop: vi.fn(async () => ({})),
-  syncCookies: vi.fn(async () => ({})), adopt: vi.fn(async (_id?: string): Promise<any> => ({ adopted: false })),
+  syncCookies: vi.fn(async () => ({})), adopt: vi.fn(async (_id?: string): Promise<object> => ({ adopted: false })),
   setMuted: vi.fn(async (_id: string, muted: boolean) => ({ ok: true, muted })), setKeepAlive: vi.fn(async () => ({})),
   close: vi.fn(async () => ({})), zoom: vi.fn(async () => ({})), find: vi.fn(async () => ({ found: true })),
-  eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
-  capture: vi.fn(), list: vi.fn(async (): Promise<any> => ({ webviews: [] })),
+  eval: vi.fn(async (_id: string, _s: string): Promise<object> => ({})),
+  capture: vi.fn(), list: vi.fn(async (): Promise<object> => ({ webviews: [] })),
   frameAck: vi.fn(async () => ({})), input: vi.fn(async () => ({})),
-  onEvent: vi.fn((fn: any) => { evHandler = fn; return () => {}; }),
+  onEvent: vi.fn((fn: (e: unknown) => void) => { evHandler = fn; return () => {}; }),
 };
 
 vi.mock("./webview", () => ({ wv }));
@@ -52,15 +52,22 @@ import type { EngineInfo } from "./engines/model";
 
 const chr: EngineInfo = { id: "dev.mini.engine.chromium", family: "chromium", label: "Chromium", builtIn: false, installed: true, downloaded: true, available: true };
 const sys: EngineInfo = { id: "system", family: "webkit", label: "System", builtIn: true, installed: true, downloaded: true, available: true };
-const open = (id: string, url: string) => S.dispatch({ type: "open", id, url, now: Date.now() } as any);
-const tab = (id: string) => S.tabs.value.tabs.find((t) => t.id === id)!;
+const open = (id: string, url: string) => S.dispatch({ type: "open", id, url, now: Date.now() } as Parameters<typeof S.dispatch>[0]);
+function must<T>(v: T | null | undefined): T {
+  if (v === null || v === undefined) throw new Error("expected a value");
+  return v;
+}
+const tab = (id: string) => must(S.tabs.value.tabs.find((t) => t.id === id));
+/** A stored page lease, as the tests read it back. */
+type Lease = { a?: { wvId?: string } & Record<string, unknown> };
 
 let stop: (() => void)[] = [];
 beforeEach(async () => {
-  stop.forEach((s) => s()); stop = [];
+  for (const s of stop) s();
+  stop = [];
   await new Promise((r) => setTimeout(r, 120));
   store.clear(); n = 0; evHandler = null;
-  Object.values(wv).forEach((f) => (f as any).mockClear?.());
+  for (const f of Object.values(wv)) f.mockClear();
   wv.create.mockImplementation(async () => ({ id: `cef_${++n}`, loading: false }));
   wv.list.mockImplementation(async () => ({ webviews: [] }));
   wv.adopt.mockImplementation(async () => ({ adopted: false }));
@@ -69,7 +76,7 @@ beforeEach(async () => {
   R.engines.value = [sys, chr]; R.currentEngine.value = chr.id; R.siteRules.value = {}; R.alwaysRules.value = {};
   P.mode.value = "unknown"; P.visible.value = true; P.cover.value = false;
   const el = document.createElement("div");
-  (el as any).getBoundingClientRect = () => ({ left: 10, top: 40, width: 800, height: 600, right: 810, bottom: 640 });
+  el.getBoundingClientRect = () => ({ left: 10, top: 40, width: 800, height: 600, right: 810, bottom: 640 }) as DOMRect;
   P.setContainer(el);
   stop = P.startPageEffects();
 });
@@ -79,9 +86,13 @@ describe("hibernation is the host's", () => {
     await open("a", "https://a.example/");
     await open("b", "https://b.example/");
     await vi.waitFor(() => expect(P.pages.value.b?.wvId).toBeTruthy());
-    const aId = P.pages.value.a?.wvId ?? (await vi.waitFor(() => { expect(P.pages.value.a?.wvId).toBeTruthy(); }), P.pages.value.a!.wvId!);
+    let aId = P.pages.value.a?.wvId;
+    if (!aId) {
+      await vi.waitFor(() => { expect(P.pages.value.a?.wvId).toBeTruthy(); });
+      aId = must(P.pages.value.a?.wvId);
+    }
     await S.dispatch({ type: "activate", id: "b", now: Date.now() });
-    evHandler!({ type: "webview.event", id: aId, event: "hibernated" });
+    must(evHandler)({ type: "webview.event", id: aId, event: "hibernated" });
     await vi.waitFor(() => expect(tab("a").sleeping).toBe(true));
     expect(P.pages.value.a?.wvId).toBe(aId);
     expect(wv.close).not.toHaveBeenCalled();
@@ -114,7 +125,7 @@ describe("occlusion", () => {
   const shown = async (id: string, url: string) => {
     await open(id, url);
     await vi.waitFor(() => expect(wv.show).toHaveBeenCalled());
-    return P.pages.value[id]!.wvId!;
+    return must(P.pages.value[id]?.wvId);
   };
 
   it("sends reason occluded when the view stops being visible, and a plain hide for a tab switch or a cover", async () => {
@@ -142,7 +153,7 @@ describe("occlusion", () => {
   it("does not mark the active tab sleeping on hibernated, even while occluded", async () => {
     const a = await shown("a", "https://a.example/");
     P.visible.value = false;
-    evHandler!({ type: "webview.event", id: a, event: "hibernated" });
+    must(evHandler)({ type: "webview.event", id: a, event: "hibernated" });
     await P.markHibernated("a");
     await new Promise((r) => setTimeout(r, 30));
     expect(tab("a").sleeping).toBeFalsy();
@@ -154,13 +165,13 @@ describe("remount", () => {
   it("re-attaches to the page the engine still holds and does not create, navigate or reload", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBeTruthy());
-    const id = P.pages.value.a!.wvId!;
-    const owners = [...store.entries()].find(([, v]) => v && typeof v === "object" && (v as any).a?.wvId === id);
+    const id = must(P.pages.value.a?.wvId);
+    const owners = [...store.entries()].find(([, v]) => v && typeof v === "object" && (v as Lease).a?.wvId === id);
     expect(owners).toBeTruthy();
     // The shell reloaded: this view's state is gone, the engine still has the page and the record names it.
     for (const t of stop) t(); stop = [];
     await P.closePage("a").catch(() => {});
-    store.set(owners![0], { a: { ...(owners![1] as any).a, instance: "gone", at: Date.now() - 60_000 } });
+    store.set(must(owners)[0], { a: { ...(must(owners)[1] as Lease).a, instance: "gone", at: Date.now() - 60_000 } });
     wv.list.mockImplementation(async () => ({ webviews: [{ id }] }));
     wv.adopt.mockImplementation(async () => ({ adopted: true, kind: "native", engine: "cef", loading: false }));
     wv.create.mockClear(); wv.navigate.mockClear(); wv.reload.mockClear();
@@ -176,13 +187,13 @@ describe("remount", () => {
   it("binds its own built-in Chromium page again without asking to adopt it, which that engine refuses", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBeTruthy());
-    const id = P.pages.value.a!.wvId!;
-    const owners = [...store.entries()].find(([, v]) => v && typeof v === "object" && (v as any).a?.wvId === id);
+    const id = must(P.pages.value.a?.wvId);
+    const owners = [...store.entries()].find(([, v]) => v && typeof v === "object" && (v as Lease).a?.wvId === id);
     expect(owners).toBeTruthy();
     // This view's document started again (same view id); the host still has its page.
     for (const t of stop) t(); stop = [];
     await P.closePage("a").catch(() => {});
-    store.set(owners![0], { a: { ...(owners![1] as any).a, instance: "i1", at: Date.now() - 60_000 } });
+    store.set(must(owners)[0], { a: { ...(must(owners)[1] as Lease).a, instance: "i1", at: Date.now() - 60_000 } });
     wv.list.mockImplementation(async () => ({ webviews: [{ id, nativeCef: true, engine: "cef", loading: false }] }));
     wv.adopt.mockImplementation(async () => { throw new Error("This page's engine does not support adopt yet."); });
     wv.create.mockClear(); wv.navigate.mockClear(); wv.reload.mockClear(); wv.adopt.mockClear();
@@ -201,7 +212,7 @@ describe("a page hidden behind a cover when its window goes off screen", () => {
   it("is told to the host as occluded, once, so the governor keeps it awake", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(wv.show).toHaveBeenCalled());
-    const id = P.pages.value.a!.wvId!;
+    const id = must(P.pages.value.a?.wvId);
     P.cover.value = true;
     await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith(id));
     wv.hide.mockClear();
@@ -218,7 +229,7 @@ describe("a lease left by a view that is gone", () => {
   const leave = async (wvId: string) => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBeTruthy());
-    const owners = [...store.entries()].find(([, v]) => v && typeof v === "object" && (v as any).a?.wvId)!;
+    const owners = must([...store.entries()].find(([, v]) => v && typeof v === "object" && (v as Lease).a?.wvId));
     for (const t of stop) t(); stop = [];
     await P.closePage("a").catch(() => {});
     // Mini was closed and opened again at once: the lease of the view it had is still fresh, under another view id.
@@ -239,8 +250,8 @@ describe("a lease left by a view that is gone", () => {
   it("closes a built-in Chromium page left by a view that is gone before making its own", async () => {
     await leave("cef_left");
     // The old lease ran out; the host still has the page, which cannot be moved to this view.
-    const key = [...store.keys()].find((k) => (store.get(k) as any)?.a?.wvId === "cef_left")!;
-    store.set(key, { a: { ...(store.get(key) as any).a, at: Date.now() - 60_000 } });
+    const key = must([...store.keys()].find((k) => (store.get(k) as Lease | undefined)?.a?.wvId === "cef_left"));
+    store.set(key, { a: { ...(store.get(key) as Lease).a, at: Date.now() - 60_000 } });
     wv.list.mockImplementation(async () => ({ webviews: [{ id: "cef_left", nativeCef: true }] }));
     wv.adopt.mockImplementation(async () => { throw new Error("This page's engine does not support adopt yet."); });
     wv.close.mockClear();
