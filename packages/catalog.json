@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.19.3",
-    "sha256": "6f303a217ba9df26832757567b17649d3ff641ca8d1d7abd4a0e2d06766f4856",
-    "size": 1461413,
+    "version": "1.20.0",
+    "sha256": "7f64eb0a6b30c067d1ee962cdc9b4c664c31924c3dd2908a8e6747dfdcf1aca3",
+    "size": 1466334,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.19.3",
+      "version": "1.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5137,14 +5137,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.9.2",
-    "sha256": "a9d409d0c371b8ac102d899eafd247bb287d03d27071a62b4c9f92301d0ec54d",
-    "size": 651739,
+    "version": "1.10.0",
+    "sha256": "d1c4960deff802bb3074ac98956050a58bab0738775dd6260d0515ba24302bb0",
+    "size": 658848,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.9.2",
+      "version": "1.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -8249,7 +8249,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask, and show a few of your Dashboard widgets on the new tab page."
+          "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, and save a login you typed to Vault when you press Save login."
         },
         {
           "id": "host.webview",
@@ -8511,8 +8511,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "8ea5266ab05b89c1abae724c8024d57cbe63f8bc358d43705691cb2758ae972f",
-    "size": 324318,
+    "sha256": "47b722eb2cd8d2c5f8f78ef57fa7baee38bf9b9cfbe9f2403fc6b50412b7a672",
+    "size": 363510,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -8560,6 +8560,10 @@
         {
           "id": "portal.api",
           "reason": "Share drafts with your project's private workshop: submit an app for review, list what is waiting and approved, and download approved apps to install. Only used when you open Builder inside a team project; nothing is sent from a personal copy."
+        },
+        {
+          "id": "model",
+          "reason": "Write and change your app from what you describe."
         }
       ],
       "actions": [
@@ -8814,8 +8818,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.3.0",
-    "sha256": "5e960904c98d50b61e5ab77847241b3f23cf9d48d895878c0e0ceaa5c007767f",
-    "size": 319396,
+    "sha256": "b0ff0c21a488d12eaaaa3c29fb9f874bf5841c72393f066a568e24f204830843",
+    "size": 353091,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -9321,35 +9325,35 @@
           "key": "labsTagBots",
           "type": "boolean",
           "title": "Labs: Tag a bot on the board",
-          "description": "Add your own bots to a canvas and tag one with @ in a frame comment: it reads the thread and what is in the frame, and answers there, for everyone on the board to read. Only comments you write start your bots. Off by default; also in Settings › Labs.",
+          "description": "Add your own bots to a board and tag one with @ in a frame comment; it reads the thread and the frame and answers there for everyone. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsAnnotate",
           "type": "boolean",
           "title": "Labs: Comments to the Agent",
-          "description": "Comment on a shape and send it to the Agent now, queue it with others to send together, or add it to the Agent's chat. A picture of that part of the board goes with it, and the Agent's answer comes back to a pin on the shape. Queued comments and answers stay on this device. Off by default; also in Settings › Labs.",
+          "description": "Comment on a shape and send it to the Agent with a picture of that part of the board; the answer comes back to a pin on the shape. Queued comments and answers stay on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsReviewRound",
           "type": "boolean",
-          "title": "Labs: Review round",
-          "description": "Review a board together like a live prototype: edit any shape right on the canvas in Inspect, and pin comments to the exact shape they are about. Everyone on the board sees the edits and comments. Off by default; also in Settings › Labs.",
+          "title": "Labs: Inspect and comment on shapes",
+          "description": "Edit any shape in Inspect and pin comments to the exact shape they are about; everyone on the board sees them. Off by default; also in Settings › Labs. Was called Review round.",
           "default": false
         },
         {
           "key": "labsDoorway",
           "type": "boolean",
-          "title": "Labs: Doorway",
-          "description": "Teammates joining and leaving the board move like people: they step into the people here a beat apart with a ring in their colour, their pointer flies out of their chip onto the board and back into it when they go, pointers glide between updates, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs.",
+          "title": "Labs: Show people arriving and leaving",
+          "description": "Teammates who join or leave the board step in and out with a ring in their colour, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs. Was called Doorway.",
           "default": false
         },
         {
           "key": "labsDiagram",
           "type": "boolean",
           "title": "Labs: Describe a diagram",
-          "description": "Describe a flowchart or mind map and the model you chose in Settings › Models drafts it; you preview it, then insert it as ordinary shapes. Select a diagram to refine it in place, or one shape to suggest ideas under it. Your description and the selected shapes' labels are sent to that model. Off by default.",
+          "description": "Describe a flowchart or mind map and the model you chose in Settings › Models drafts it for you to preview and insert. Your description and the selected shapes' labels are sent to that model. Off by default.",
           "default": false
         }
       ],
@@ -9363,8 +9367,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.1",
-    "sha256": "8dc7aa041886cf38f8d1d05bf2df369145d52725300151788bd5abe008dc570f",
-    "size": 158834,
+    "sha256": "9d52c833fb7f7beb61bb05dcea3e58a2c33b473b4db48a161eafa83018a6f359",
+    "size": 158859,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -10193,8 +10197,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.1",
-    "sha256": "b9fe73e23b1585ca2e10bed71837b5c2141665bb46726eaa366812c14deea83e",
-    "size": 160556,
+    "sha256": "300a9bce01baae71ded913353afd8860b397669f4e2cc024261fdcd1c04ce284",
+    "size": 160664,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -10569,8 +10573,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.1.0",
-    "sha256": "38015221cbe3195f4ba1482e035248343d73c575c0b16eaadc01f908106e87e7",
-    "size": 156207,
+    "sha256": "292d8b81de61756a7dab4bfaf0199f165433f24fa7b2a2cba8190f19efcf4909",
+    "size": 159132,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -10608,8 +10612,8 @@
         {
           "key": "labsDoorway",
           "type": "boolean",
-          "title": "Labs: Doorway",
-          "description": "People joining and leaving a session move like people: newcomers step in a beat apart with a ring in their colour, someone who leaves stays a moment before the list closes up, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs.",
+          "title": "Labs: Show people arriving and leaving",
+          "description": "People joining and leaving a session move like people: newcomers step in a beat apart with a ring in their colour, someone who leaves stays a moment before the list closes up, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs. Was called Doorway.",
           "default": false
         }
       ],
@@ -10622,14 +10626,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.3.0",
-    "sha256": "a233649412894d0d83cae24d5234f78bc035b06daa576be637f8f89123c35f47",
-    "size": 238198,
+    "version": "1.5.0",
+    "sha256": "3c8f4efbfedeb55939c518da5b412e3110b133dd492fa2d7e33abe7f5fb7599b",
+    "size": 250190,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.3.0",
+      "version": "1.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -10858,6 +10862,67 @@
           "handler": "worker"
         },
         {
+          "id": "dashboard.widgets.read.v1",
+          "title": "Read Dashboard widgets",
+          "description": "The first few widgets your Dashboard last showed, ready to draw (up to four, in the Dashboard's order). Read-only. Recent activity is always up to date; the other widgets are what the Dashboard showed in the last few hours, so they are missing until the Dashboard has been opened. When you have used the Dashboard but nothing is recent enough to show, `stale` is true.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "widgets": {
+                "type": "array",
+                "maxItems": 4,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object"
+                    },
+                    "privacy": {
+                      "type": "string"
+                    },
+                    "style": {
+                      "type": "object"
+                    },
+                    "at": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "data",
+                    "at"
+                  ]
+                }
+              },
+              "stale": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "widgets"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "dashboard.layout.apply.v1",
           "title": "Apply a shared Dashboard layout",
           "description": "Replaces the Dashboard's widgets with a shared layout's: which widgets, in what order, at what size. The person chooses this in Mini's layout picker; it shows the next time the Dashboard is open.",
@@ -11004,14 +11069,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.1.0",
-    "sha256": "0e75b932c209f3c8d2907b1b3de7086b424d8c4656a145eac1a8383aab2f1c1d",
-    "size": 461999,
+    "version": "1.2.0",
+    "sha256": "f0601a28ce0017b307eb92576e33391534f0d23aac69ca6492514502aaff4ab1",
+    "size": 476227,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11509,6 +11574,13 @@
           "title": "Wrap long lines",
           "description": "Long lines wrap at the edge of the editor instead of scrolling sideways.",
           "default": false
+        },
+        {
+          "key": "autosave",
+          "type": "boolean",
+          "title": "Save automatically",
+          "description": "Saves a file a moment after you stop typing. A file that changed on disk since you opened it, or a draft with no file name yet, is left for you to save.",
+          "default": false
         }
       ],
       "roles": [
@@ -11521,12 +11593,12 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "f7354aa1982d49f858b537332d7a067f8290cc5abfbe90bfd5031134d4048cbe",
-    "size": 123626,
+    "sha256": "898569069b71c69ae289bc56f139b328ef37e7c000142025938d7247194fc749",
+    "size": 135638,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
-      "name": "Chromium · developer preview (Chrome for Testing)",
+      "name": "Chromium · developer preview",
       "version": "0.2.0",
       "publisher": {
         "id": "mini",
@@ -11613,19 +11685,19 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.0.1",
-    "sha256": "296a785554a1fe3246665763ec997c02bba13932c44262543c27c9dd48f659a6",
-    "size": 183042,
+    "version": "1.1.0",
+    "sha256": "bbe7b17f779f022f81415b15f8b9090441f1176ec6a8a0c3a1411e63c4373b35",
+    "size": 189192,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Browse, search and preview workspace files. Create checkpoints before edits and rewind when you need to.",
+      "description": "Browse, search, preview, copy and move workspace files. Deleted items wait in Trash until you empty it. Create checkpoints before edits and rewind when you need to.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -11821,6 +11893,127 @@
           "preview": {
             "kind": "text",
             "template": "Renames {path} to {name}, in the same folder"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "files.trash.v1",
+          "title": "Move a workspace file or folder to Trash",
+          "description": "Moves a file or folder into Files' Trash inside the workspace. Nothing is deleted: files.trash.restore.v1 puts it back.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "files.trash.list.v1",
+          "title": "List Trash",
+          "description": "Lists what is in Trash, newest first, with where each item came from.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "files.trash.restore.v1",
+          "title": "Put an item back from Trash",
+          "description": "Moves an item from Trash back to where it was. If that name is taken now, both are kept and the restored one gets a number.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "files.trash.empty.v1",
+          "title": "Empty Trash",
+          "description": "Deletes everything in Trash for good. This cannot be undone.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "destructive",
+          "handler": "worker"
+        },
+        {
+          "id": "files.copy.v1",
+          "title": "Copy a workspace file or folder",
+          "description": "Copies a file or folder into the folder \"to\", or beside the original when \"to\" is left out (a duplicate). Never replaces anything: a taken name gets a number.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string",
+                "description": "The folder to copy into. Leave out to duplicate in place."
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "files.move.v1",
+          "title": "Move a workspace file or folder",
+          "description": "Moves a file or folder into the folder \"to\". Never replaces anything: a taken name gets a number.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string",
+                "description": "The folder to move into. Empty for the workspace folder."
+              }
+            },
+            "required": [
+              "path",
+              "to"
+            ]
+          },
+          "output": {
+            "type": "object"
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -12068,6 +12261,19 @@
           },
           "sideEffect": "none",
           "handler": "ui"
+        },
+        {
+          "id": "files.trash.open.v1",
+          "title": "Open Trash",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
         }
       ],
       "widgets": [
@@ -12187,8 +12393,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "a3a56ec64056d7fafb514c5ffb26361043c917c8864d08338a802cd0b8f505b9",
-    "size": 131893,
+    "sha256": "7b7bac2143abbf790aae25897412bc12bc554693d42e9cdbd25632729084cfcc",
+    "size": 145939,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -12653,8 +12859,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "b48a274f41d6e2138f4ec3912f512245a9c964b53dc60dbca4acaeee659906ab",
-    "size": 143154,
+    "sha256": "4202f3abaa5d19b0d6dc3b804a702375fc18925adc4ff5fe6e356f04c197c5d3",
+    "size": 147287,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -12738,8 +12944,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.3.2",
-    "sha256": "2aacdaa150ec43dca043b77a8394470403399030c38949fdf280e6ff428dd12a",
-    "size": 241892,
+    "sha256": "47a6967b48c355c82e5c8f2b1d43257d9558b5cb80be19ed15879a3f27578132",
+    "size": 241935,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -13365,14 +13571,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.5.1",
-    "sha256": "ef67aca680d373e959bcfd3ad75c0eb492e36b1f11526abcaa97c7ead472c1b2",
-    "size": 318315,
+    "version": "1.6.0",
+    "sha256": "e569d4a044e8c45499cc27d121f08b71036cfe41fb518fddb1e2cc115c2857b9",
+    "size": 327397,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.5.1",
+      "version": "1.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -14080,6 +14286,133 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "notes.export.v1",
+          "title": "Export a note as a file",
+          "description": "Gives a note as a file to save: Markdown (the note's text under a short header with its title and tags) or a web page that stands alone, with every character of the note escaped. Answers the file's name and its text. Changes nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "markdown",
+                  "html"
+                ],
+                "description": "markdown (the default) or html, a web page that needs no other file"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "fileName": {
+                "type": "string",
+                "description": "A name for the file, made from the note's title"
+              },
+              "mime": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "description": "The whole file"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fileName",
+              "mime",
+              "text"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.import.v1",
+          "title": "Import Markdown files as notes",
+          "description": "Adds each .md file as a new plain note. The title is the heading the file opens with; a file that opens with anything else gets its file name on top as a heading. No note is changed or replaced. A file whose text is already a note here is skipped unless duplicates is keep. Answers the notes it made and every file it skipped, each with the reason.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 50,
+                "description": "The files, at most 50 at a time",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "The file's name, ending in .md or .markdown"
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "The file's text, at most 200,000 characters"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "text"
+                  ]
+                }
+              },
+              "duplicates": {
+                "type": "string",
+                "enum": [
+                  "skip",
+                  "keep"
+                ],
+                "description": "skip (the default) leaves out a file whose text is already a note and says so; keep adds it as another note"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "files"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "imported": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "description": "One per new note: the file it came from, the note's id and its title"
+              },
+              "skipped": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "description": "One per file left out: the file, a code (not_markdown, empty, too_long, not_text, unreadable, duplicate, not_saved), the reason in words and, for a duplicate, the note that already holds the text"
+              }
+            },
+            "required": [
+              "imported",
+              "skipped"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Adds each Markdown file as a new note. No note is changed or replaced"
+          }
         }
       ],
       "widgets": [
@@ -14300,8 +14633,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.4.1",
-    "sha256": "3894375ba0a062fdebe864b0cd65413437aae61cdef3d37efbacc978f6c995c2",
-    "size": 621454,
+    "sha256": "43b82ae351332730466e677e1cb459a0aec3a2cb72431db2ce5772430a7df463",
+    "size": 622151,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -14771,14 +15104,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.2.0",
-    "sha256": "e89afde4004a8e842e3464ce2498b62ff9f685da483fbfe34c709c78c4cba1d4",
-    "size": 742013,
+    "version": "1.2.1",
+    "sha256": "a621b1f5228930cb12e821b39dc6f71fd10aad62c6716632bcddd6c7facbd4e2",
+    "size": 759417,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -15462,6 +15795,10 @@
           "reason": "Share a PDF you choose for review in a Portal project, and open teammates' review links with their comments (optional: reading PDFs works without it)"
         },
         {
+          "id": "shell.views",
+          "reason": "Open Notes when you choose Save PDF to Notes or Kept about this PDF"
+        },
+        {
           "id": "shell.sidebar",
           "reason": "Show the PDFs you pin in Mini's sidebar",
           "privacy": "private"
@@ -15472,8 +15809,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.4.1",
-    "sha256": "7a0042877ca6c95b11eaef4ac5a2babd5a3a2f7ffa21c845d7172b992a2495da",
-    "size": 207089,
+    "sha256": "5546001c5a497f7aa9cb68805006d2131e281681594e7377390dad7cffafc538",
+    "size": 207152,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -16721,8 +17058,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "6d6a0a47ad09f0bab9e19c1beceb8dda1660fc8db3f8849f310042393d02d1b8",
-    "size": 281823,
+    "sha256": "8ef9643c29e626b3df875e39b208749c8f486f27a0c53a70de33de967e2f6cda",
+    "size": 293582,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -17023,7 +17360,7 @@
         {
           "key": "labsPocket",
           "type": "boolean",
-          "title": "Labs: Pocket Mini",
+          "title": "Labs: one-thumb commands on a phone",
           "description": "On a phone, one button under your thumb fans out the commands you most likely want next for the app Remote follows, on an arc; the last stop searches every command the bar offers. It mirrors for a left hand and can dock to the bar. It runs only what the bar already offers. Off by default; also in Settings › Labs.",
           "default": false
         }
@@ -17051,14 +17388,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.1.0",
-    "sha256": "19dcfbfd29c80f30f44820c77030b68b08cfb4a6852d8dafa4ff1d756e36d04d",
-    "size": 182012,
+    "version": "0.2.0",
+    "sha256": "309b81bd10933e137e5174ca333aa58c083e4a8fb21071c96767c97e425aa671",
+    "size": 195932,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -17298,8 +17635,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "d79f98ba89f4189caca13881fdff586bf69541ec5147f5a5b0a73bc0e356ee42",
-    "size": 192410,
+    "sha256": "88e0e1f804ddd3b0a93f37b52f229302ef16ade514f41e7c5cddc1dde572ae57",
+    "size": 204469,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -17669,8 +18006,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.2",
-    "sha256": "7ad3663d2d3da75dfc0c863fe11073776f632ee794d29e5fc88dc33ed2d29975",
-    "size": 316908,
+    "sha256": "a701d511fbba6884054ebcf58111062607713f1e79bdc80ef3df84627da72d1d",
+    "size": 316947,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -18484,8 +18821,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "6c21d8e80a9e7027810c833ad01296890857301578f9980988edcb16bf783676",
-    "size": 362886,
+    "sha256": "3e600c22d9285d6c2f041c26e621b98c7947da5697dd5c005bd86e773b586d23",
+    "size": 368205,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -18886,12 +19223,6 @@
       "topbar": {
         "actions": [
           {
-            "id": "tab",
-            "title": "New tab",
-            "icon": "plus",
-            "action": "terminal.start.v1"
-          },
-          {
             "id": "clear",
             "title": "Clear",
             "icon": "x",
@@ -19145,6 +19476,52 @@
           "default": 13
         },
         {
+          "key": "scheme",
+          "type": "enum",
+          "title": "Colour scheme",
+          "description": "mini follows Mini's light or dark theme; midnight and paper are always dark or light; contrast is a high-contrast palette. A profile can pick its own.",
+          "options": [
+            "mini",
+            "midnight",
+            "paper",
+            "contrast"
+          ],
+          "default": "mini"
+        },
+        {
+          "key": "copyOnSelect",
+          "type": "boolean",
+          "title": "Copy on select",
+          "description": "Copy the selection to the clipboard as soon as you release the mouse.",
+          "default": false
+        },
+        {
+          "key": "pasteGuard",
+          "type": "boolean",
+          "title": "Confirm multi-line paste",
+          "description": "Ask before pasting several lines into a shell that would run them at once.",
+          "default": true
+        },
+        {
+          "key": "persistHistory",
+          "type": "boolean",
+          "title": "Remember command history",
+          "description": "Keep the commands you type across restarts, in Terminal's own storage on this computer. Lines that look like passwords, tokens or keys are never kept. Off: history is forgotten when Terminal closes.",
+          "default": false
+        },
+        {
+          "key": "keepShells",
+          "type": "enum",
+          "title": "Keep terminals after quitting Mini",
+          "options": [
+            "off",
+            "ask",
+            "on"
+          ],
+          "description": "off: terminals end when Mini quits. on: they keep running in the background and come back, with their recent output, the next time Mini starts. ask: same, and Mini asks at each quit whether to keep them. Applies to terminals you open from now on. Not available on Windows.",
+          "default": "off"
+        },
+        {
           "key": "fontFamily",
           "type": "string",
           "title": "Font",
@@ -19171,8 +19548,8 @@
         {
           "key": "scrollback",
           "type": "number",
-          "title": "Scrollback lines",
-          "description": "Lines kept for scrolling and Find, per session (500 to 100000). More lines use more memory.",
+          "title": "Lines kept for scrolling back",
+          "description": "Scrollback: lines kept for scrolling and Find, per session (500 to 100000). More lines use more memory.",
           "default": 5000
         },
         {
@@ -19181,20 +19558,6 @@
           "title": "Smooth scrolling",
           "description": "Animate scrolling with the wheel or trackpad.",
           "default": false
-        },
-        {
-          "key": "copyOnSelect",
-          "type": "boolean",
-          "title": "Copy on select",
-          "description": "Copy the selection to the clipboard as soon as you release the mouse.",
-          "default": false
-        },
-        {
-          "key": "pasteGuard",
-          "type": "boolean",
-          "title": "Confirm multi-line paste",
-          "description": "Ask before pasting several lines into a shell that would run them at once.",
-          "default": true
         },
         {
           "key": "minContrast",
@@ -19206,34 +19569,14 @@
         {
           "key": "renderer",
           "type": "enum",
-          "title": "Renderer",
-          "description": "auto uses the GPU (WebGL) when the webview supports it and falls back to the page renderer; dom always uses the page renderer.",
+          "title": "Graphics",
+          "description": "Renderer: auto uses the GPU (WebGL) when the webview supports it and falls back to the page renderer; dom always uses the page renderer.",
           "options": [
             "auto",
             "webgl",
             "dom"
           ],
           "default": "auto"
-        },
-        {
-          "key": "scheme",
-          "type": "enum",
-          "title": "Colour scheme",
-          "description": "mini follows Mini's light or dark theme; midnight and paper are always dark or light; contrast is a high-contrast palette. A profile can pick its own.",
-          "options": [
-            "mini",
-            "midnight",
-            "paper",
-            "contrast"
-          ],
-          "default": "mini"
-        },
-        {
-          "key": "persistHistory",
-          "type": "boolean",
-          "title": "Remember command history",
-          "description": "Keep the commands you type across restarts, in Terminal's own storage on this computer. Lines that look like passwords, tokens or keys are never kept. Off: history is forgotten when Terminal closes.",
-          "default": false
         },
         {
           "key": "fileLinks",
@@ -19245,8 +19588,8 @@
         {
           "key": "commandMarks",
           "type": "boolean",
-          "title": "Command marks",
-          "description": "With shell integration on, mark each prompt so Cmd+Up and Cmd+Down jump between commands, and flag commands that failed.",
+          "title": "Marks beside commands",
+          "description": "Command marks: with shell integration on, mark each prompt so Cmd+Up and Cmd+Down jump between commands, and flag commands that failed.",
           "default": true
         },
         {
@@ -19269,18 +19612,6 @@
           "title": "Shell integration",
           "description": "Lets Terminal see where each command starts and ends, so it can mark commands, jump between prompts and notice coding agents. It only adds hooks for zsh, bash and fish while the session runs, and edits none of your files. Sessions that are already open keep what they started with until you reopen them.",
           "default": true
-        },
-        {
-          "key": "keepShells",
-          "type": "enum",
-          "title": "Keep terminals after quitting Mini",
-          "options": [
-            "off",
-            "ask",
-            "on"
-          ],
-          "description": "off: terminals end when Mini quits. on: they keep running in the background and come back, with their recent output, the next time Mini starts. ask: same, and Mini asks at each quit whether to keep them. Applies to terminals you open from now on. Not available on Windows.",
-          "default": "off"
         },
         {
           "key": "agentDetect",
@@ -19401,14 +19732,14 @@
   },
   {
     "packageId": "dev.mini.vault",
-    "version": "1.1.0",
-    "sha256": "8c6ef0e68741456111e7fa17206612d1ea30e45b5c1af0e2a1493080ef956be9",
-    "size": 134395,
+    "version": "1.2.0",
+    "sha256": "4032653e3a013ca708259f39e382a1addac84540b2579e62eed1a24692921c78",
+    "size": 153848,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
       "name": "Vault",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19459,6 +19790,59 @@
             ]
           },
           "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "vault.login.save.v1",
+          "title": "Save a login",
+          "description": "Saves one login for a website: a new login when the vault has none for that site and sign-in name, or a new password for the one it has when the password differs. Mini asks the person before anything is written, and the answer never holds the password. Used by the Browser's Save login offer; agents may not save logins.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "site": {
+                "type": "string",
+                "description": "The website the login is for, such as example.com."
+              },
+              "username": {
+                "type": "string",
+                "description": "The sign-in name, such as an email address. May be empty."
+              },
+              "password": {
+                "type": "string",
+                "description": "The password to keep. It is never logged or sent back."
+              }
+            },
+            "required": [
+              "site",
+              "password"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "description": "created, updated or unchanged."
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "site": {
+                "type": "string"
+              },
+              "username": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "id"
+            ]
+          },
+          "sideEffect": "local",
           "handler": "worker"
         }
       ],
@@ -19515,8 +19899,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "b379a7fe876c2baa4d3b5d2bb329f886b921614857c0a4316219e4f50fde0715",
-    "size": 176776,
+    "sha256": "73d92187185cb7442e8175362748cc6a7f49acc52f9d2065d99afefd5e0aa658",
+    "size": 183702,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
@@ -19738,7 +20122,7 @@
           "key": "wake",
           "type": "enum",
           "title": "When a session starts",
-          "description": "listen: start listening at once. tap: open the island and wait until you tap the orb. (A spoken wake word is not available yet.)",
+          "description": "listen: start listening at once. tap: open Voice and wait until you tap the orb. (A spoken wake word is not available yet.)",
           "options": [
             "listen",
             "tap"
@@ -19749,7 +20133,7 @@
           "key": "afterReply",
           "type": "enum",
           "title": "After Mini answers",
-          "description": "close: fold the island away. listen: keep listening for a follow-up.",
+          "description": "close: close Voice. listen: keep listening for a follow-up.",
           "options": [
             "close",
             "listen"
@@ -19897,7 +20281,7 @@
               },
               {
                 "id": "target",
-                "title": "Replies go to",
+                "title": "Talk to",
                 "subtitle": "Your main agent",
                 "icon": "agent",
                 "open": {
