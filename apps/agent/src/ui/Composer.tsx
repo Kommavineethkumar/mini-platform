@@ -1584,7 +1584,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           {askOpen && <SteerAsk text={text} onPick={pickHow} onCancel={backToBox} />}
           {modelCheckFailed && <div class="ag-slash-unknown" role="status">
             <span>Could not check available models. You can still write a draft.</span>
-            <Button size="sm" kind="ghost" disabled={retryingModelCheck} onClick={retryModelCheck}>
+            <Button size="sm" kind="ghost" busy={retryingModelCheck} onClick={retryModelCheck}>
               {retryingModelCheck ? "Checking models…" : "Retry model check"}
             </Button>
           </div>}
