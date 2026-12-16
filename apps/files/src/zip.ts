@@ -17,6 +17,9 @@ export const MAX_ZIP_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_UNZIP_TOTAL_BYTES = 50 * 1024 * 1024;
 /** The most Files reads to make one zip. The finished zip must still fit in MAX_ZIP_BYTES. */
 export const MAX_ZIP_INPUT_BYTES = 20 * 1024 * 1024;
+// These caps are sized for the worker: a 64 MB heap and an interpreter. Run there on a busy 4-core machine, the largest
+// extraction (a 9.3 MB zip to 50 MB) took about 30 s and the largest compression (20 MB to a 9.4 MB zip) about 24 s,
+// which is why both actions ask for a 5 minute time limit in the manifest.
 const MAX_ZIP_DEPTH = 32;
 
 const NOTHING = "Nothing was extracted.";
@@ -50,14 +53,15 @@ export function bytesToBase64(bytes: Uint8Array): string {
 }
 
 export function base64ToBytes(text: string): Uint8Array {
-  const src = encoder.encode(text);
-  let len = src.length;
-  while (len && src[len - 1] === 61) len--;
+  // Read straight from the string: a second copy of a 13 MB string would not fit beside the work in the worker's heap.
+  let len = text.length;
+  while (len && text.charCodeAt(len - 1) === 61) len--;
   if (len % 4 === 1) throw new Error("Files could not read this file's bytes.");
   const out = new Uint8Array(Math.floor(len * 3 / 4));
   let o = 0, acc = 0, bits = 0;
   for (let i = 0; i < len; i++) {
-    const v = B64_VALUE[src[i] as number] as number;
+    const code = text.charCodeAt(i);
+    const v = code < 256 ? B64_VALUE[code] as number : 255;
     if (v === 255) throw new Error("Files could not read this file's bytes.");
     acc = ((acc << 6) | v) & 0xffffff;
     bits += 6;
@@ -276,7 +280,8 @@ export function deflate(src: Uint8Array): Uint8Array | null {
   }
   put(litCode[256] as number, litLen[256] as number);
   if (cnt) put(0, 8 - cnt);
-  return op < n ? out.subarray(0, op) : null;
+  // A copy of just the packed bytes, so the larger working buffer is let go.
+  return op < n ? out.slice(0, op) : null;
 }
 
 // ---- writing a zip ----

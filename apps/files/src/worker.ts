@@ -63,6 +63,8 @@ const kv = {
 const hostPath = (path: string) => path ? `${WORKSPACE}/${path}` : WORKSPACE;
 const stat = (ctx: WorkerCtx, path: string) => ctx.cap<{ exists?: boolean; kind?: string; size?: number; mtime?: number | null }>("host.fs", "stat", { path: hostPath(path) });
 const listWire = async (ctx: WorkerCtx, path: string) => (await ctx.cap<{ entries?: EntryWire[] }>("host.fs", "list", { path: hostPath(path) })).entries ?? [];
+/** A file's exact bytes. The base64 text they arrive as is let go here, so the caller never holds both. */
+const readBytes = async (ctx: WorkerCtx, path: string) => base64ToBytes((await ctx.cap<{ content: string }>("host.fs", "read", { path: hostPath(path), encoding: "base64" })).content);
 const readWire = async (ctx: WorkerCtx, path: string) => ctx.cap<{ content: string; size?: number }>("host.fs", "read", { path: hostPath(path) });
 
 async function checkpointRows(ctx: WorkerCtx): Promise<StoredCheckpoint[]> {
@@ -647,20 +649,21 @@ export default defineWorker<FilesActions>({
       for (const rel of plan.folders) zip.add(`${name}/${rel}`, null);
     }
     for (const file of plan.files) {
-      let content: string;
-      try { ({ content } = await ctx.cap<{ content: string }>("host.fs", "read", { path: hostPath(file.rel ? `${from}/${file.rel}` : from), encoding: "base64" })); }
+      let data: Uint8Array;
+      try { data = await readBytes(ctx, file.rel ? `${from}/${file.rel}` : from); }
       catch (error) {
         // The host itself keeps some credential files closed. Those stay out, like the ones Files blocks.
         if (source.kind !== "dir" || (error as { code?: unknown } | null)?.code !== "forbidden") throw error;
         plan.skipped++;
         continue;
       }
-      zip.add(file.rel ? `${name}/${file.rel}` : name, base64ToBytes(content));
+      zip.add(file.rel ? `${name}/${file.rel}` : name, data);
       files++;
       if (zip.size > MAX_ZIP_BYTES) throw coded("invalid_input", `The zip of “${name}” would be larger than ${formatBytes(MAX_ZIP_BYTES)}, the most Files can write. Nothing was compressed.`);
     }
-    const bytes = zip.finish();
-    const content = bytesToBase64(bytes);
+    const size = zip.size;
+    // The bytes are let go once they are text, so only one copy of the zip waits for the write.
+    const content = bytesToBase64(zip.finish());
     const dot = source.kind === "dir" ? -1 : name.lastIndexOf(".");
     const zipName = `${dot > 0 ? name.slice(0, dot) : name}.zip`;
     for (let attempt = 0; ; attempt++) {
@@ -668,7 +671,7 @@ export default defineWorker<FilesActions>({
       try {
         // "create" never replaces: a name taken since the listing fails here and the next one is tried.
         await ctx.cap("host.fs", "create", { path: hostPath(to), content, encoding: "base64" });
-        return { path: to, from, files, bytes: bytes.length, skipped: plan.skipped };
+        return { path: to, from, files, bytes: size, skipped: plan.skipped };
       } catch (error) {
         if (attempt >= 4 || !(await stat(ctx, to)).exists) throw error;
       }
@@ -687,8 +690,7 @@ export default defineWorker<FilesActions>({
     const want = name.slice(0, -4).trim() || "zip";
     if (inTrash(joinPath(folder, want).toLowerCase())) throw coded("invalid_input", TRASH_MANAGED);
     requireOutsideTrash(joinPath(folder, want));
-    const { content } = await ctx.cap<{ content: string }>("host.fs", "read", { path: hostPath(from), encoding: "base64" });
-    const bytes = base64ToBytes(content);
+    const bytes = await readBytes(ctx, from);
     // Every item is checked here, before anything is written: paths that leave the folder, links, sizes and counts.
     let items = readZip(bytes);
     // One folder at the top of the zip becomes the new folder itself, so "docs.zip" does not unpack to "docs/docs".
@@ -714,9 +716,8 @@ export default defineWorker<FilesActions>({
       for (const item of wanted) {
         if (item.dir) continue;
         // One file at a time, each stopped at the size the zip promised and checked against the zip's checksum.
-        const data = unzipItem(bytes, item);
-        await ctx.cap("host.fs", "create", { path: hostPath(`${to}/${item.path}`), content: bytesToBase64(data), encoding: "base64", createDirs: true });
-        files++; total += data.length;
+        await ctx.cap("host.fs", "create", { path: hostPath(`${to}/${item.path}`), content: bytesToBase64(unzipItem(bytes, item)), encoding: "base64", createDirs: true });
+        files++; total += item.size;
       }
     } catch (error) {
       const failure = error as { message?: unknown; code?: unknown } | null;
