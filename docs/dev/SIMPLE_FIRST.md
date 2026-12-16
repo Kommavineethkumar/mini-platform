@@ -32,7 +32,7 @@ Mini is used in many places and cultures. Words, icons and colours do not mean t
    else is secondary, ghost, or in a menu. Two buttons that do the same thing is a bug: keep one.
 2. **Budgets for what shows by default.**
    * A toolbar or header shows **at most about 6 controls** (plus the primary action). The rest go in one "More" menu.
-   * A navigation list (sidebar, Settings, an app's side tabs) shows **at most about 10 rows** before a "More" group.
+   * A navigation list (sidebar, Settings, an app's side tabs) shows **at most about 10 rows** before a "More" group. The sidebar as a whole stays within about 10 rows; each chat, task or session list keeps about five of them in sight so several lists fit in that budget.
    * A row of tabs shows **at most about 5 tabs**. The rest go behind a "More" tab, select or menu.
    * A menu shows **at most about 10 rows**; longer lists open more rows in place with a "More…" row.
    * A settings card shows **at most about 6 rows**; the rest go under a "More options" disclosure.

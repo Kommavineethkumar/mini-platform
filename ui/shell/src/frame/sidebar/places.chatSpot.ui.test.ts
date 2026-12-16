@@ -83,6 +83,13 @@ describe("the Places section draws a pinned chat's spot", () => {
     expect(first.title).toBe("Ring buffers\nYour spot is halfway down");
   });
 
+  it("still lists a chat that keeps a place after it folds into Earlier", async () => {
+    const others = [1, 2, 3, 4, 5, 6].map((i) => ({ appId: SPOTS_AGENT_APP, id: `n${i}`, kind: "chat", title: `Newer ${i}`, lastActiveAt: 999_000 - i }) as SbEntry);
+    state.entries.value = [chat({ lastActiveAt: 1 }), ...others];
+    await show();
+    expect(root.querySelectorAll(".sb-place")).toHaveLength(3);
+  });
+
   it("only shows: a press still goes back to the place, and nothing shows with Gravity off", async () => {
     setPlaceMarks(chatMarks, SPOTS_AGENT_APP);
     await show();

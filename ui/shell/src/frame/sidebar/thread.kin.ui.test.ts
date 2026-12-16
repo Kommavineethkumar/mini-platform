@@ -20,7 +20,7 @@ import { ThreadList } from "./Thread";
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 const B = "dev.mini.browser";
-const T = 1_800_000_000_000;
+const T = new Date(2027, 0, 15, 15, 0).getTime(); // local mid-afternoon, so the fold's part-of-day cutoff never lands on T in any time zone
 const v = (id: string, appId = id): ViewItem => ({ id, appId, viewId: "main", slot: "pane" });
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, capabilities: [], views: [{ id: "main", title: name, slots: ["pane", "dock", "sidebar-panel"] }] } }) as never;
 const tab = (id: string, extra: Partial<SbEntry> = {}): SbEntry => ({ appId: B, id, kind: "tab", title: `Page ${id}`, openedAt: T - 60_000, ownerInstance: "b", ...extra });

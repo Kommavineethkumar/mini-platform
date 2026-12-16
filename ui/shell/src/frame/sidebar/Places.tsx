@@ -27,7 +27,7 @@ export const PLACES_SECTION = "places";
 
 /** The places in the sidebar: pinned tabs (the favourites), then apps' pinned items that keep a place (Notes' pinned notes), then pinned Agent chats. */
 export const placesOfArc = (arc: ArcModel): Place[] =>
-  placesOf([...arc.pins, ...arc.sections.filter((s) => s.id.startsWith("item:")).flatMap((s) => flatten(s.nodes)), ...arc.sections.filter((s) => s.id === "chat").flatMap((s) => flatten(s.nodes))]);
+  placesOf([...arc.pins, ...arc.sections.filter((s) => s.id.startsWith("item:")).flatMap((s) => flatten(s.nodes)), ...arc.sections.filter((s) => s.id === "chat").flatMap((s) => flatten([...s.nodes, ...s.earlier]))]);
 
 /** Show the place's tab, then bring it back to where the person was on the page (when the Browser offers a way). */
 export async function openPlace(p: Place): Promise<void> {
