@@ -363,7 +363,7 @@ Saving a skill to the person's own skills folder. Reserved for Mini's own Agent 
 
 ## portal.api and browser.data
 
-`portal.api` proxies requests to the person's connected portal as them. `browser.data` reads browser history and bookmarks. Both are reserved for first-party apps (the Portal app, Team board, the Browser) or granted by an administrator's rule; the portal's package scan flags `portal.api`. Third-party apps should not plan around them.
+`portal.api` proxies requests to the person's connected portal as them. `browser.data` reads browser history and bookmarks. Both are reserved for first-party apps (the Portal app, Team board, the Browser) or granted by an administrator's rule; the portal's package scan flags `portal.api`. Third-party apps should not plan around them. A first-party reader that asks the same GET again and again (a tree walked a folder at a time) may pass `maxAgeMs` (up to 60000) to `portal.api/request`: the host then answers again with what it got for the same app, account, context and path no longer ago than that, and drops it on any write to that portal (HOST_API).
 
 ## host.metrics and system.read
 

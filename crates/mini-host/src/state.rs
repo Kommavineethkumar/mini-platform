@@ -416,6 +416,8 @@ pub struct HostState {
     pub ui_dir: Option<PathBuf>,
     /// Published org policy and team skills of the connected portals (orgdata.rs).
     pub org_cache: Mutex<crate::orgdata::OrgCache>,
+    /// `portal.api` GET answers kept for the callers that asked with `maxAgeMs` (portal_reads.rs).
+    pub portal_reads: Mutex<crate::portal_reads::PortalReads>,
     /// MCP servers the host uses as a client (mcp_client.rs).
     pub mcp: Arc<crate::mcp_client::McpHub>,
     /// Background Mini: the pause, what the desktop reported, requests to show a window (background.rs).
