@@ -20,6 +20,7 @@ import { HandsUp, ReactionFloat } from "./liveSignals";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
 import { SessionTitle, useSaveState } from "./SessionTitle";
 import { LaneSwitch, laneStep, useNarrow, useSwipe } from "./LaneSwitch";
+import { UndoNotice, useUndo } from "./undo";
 
 type Order = "written" | "votes";
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "Oldest first" }, { value: "votes", label: "Most votes first" }];
@@ -779,6 +780,8 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   }, [board, ready, me.id]);
 
   const failed = useCallback((what: string) => (e: unknown) => setNotice({ text: `${what}: ${explain(e)}`, tone: "error" }), []);
+  // A deleted card can be put back for a few seconds, votes and all.
+  const { offer: undoOffer, offerUndo, undo, drop: dropUndo, hold: holdUndo } = useUndo<Item>(room);
   const renameTo = useMemo(() => rename && ((title: string, base: string) => track(rename(title, base))), [rename, track]);
   const renameFailed = useCallback((e: unknown) => failed("The title was not changed")(e), [failed]);
   const host = useCallback((p: Promise<{ ok: true } | { ok: false; reason: string }> | undefined) => {
@@ -839,14 +842,20 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
       const { room: r, entries, spot: sp, canShow: cs, live: lv } = ctxRef.current;
       if (!r) return;
       if (sp === c.id && cs) host(lv?.spotlight(null));
-      track(r.batch(removalOf(entries, c.id))).catch(failed("The card was not deleted"));
+      const ops = removalOf(entries, c.id);
+      const ids = new Set(ops.map((o) => o.id));
+      const gone = entries.filter((e) => ids.has(e.id)).map((e) => ({ id: e.id, value: e.value }));
+      gone.sort((a, b) => (a.id === c.id ? -1 : b.id === c.id ? 1 : 0));
+      const offered = !r.readOnly && gone[0]?.id === c.id ? offerUndo(r, { text: "Card deleted", items: gone }) : null;
+      if (offered) setNotice((n) => (n?.tone === "ok" ? null : n));
+      track(r.batch(ops)).catch((e: unknown) => { if (offered?.()) dropUndo(); failed("The card was not deleted")(e); });
     },
     show(id) { host(ctxRef.current.live?.spotlight(id)); },
     look(id) {
       // The live session deduplicates focus and clears it on stop; an idle gesture does not publish.
       ctxRef.current.live?.lookAt(id);
     },
-  }), [failed, host, patchCard, track]);
+  }), [failed, host, patchCard, track, offerUndo, dropUndo]);
 
   // Dragging a card to another lane: the drop goes through act.move, as the menu's "Move to" does. Escape puts it back.
   const [dragging, setDragging] = useState<Dragging | null>(null);
@@ -924,9 +933,20 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   const copy = async () => {
     const ok = await copyRecap();
     if (ok === null) return;
+    dropUndo();
     setNotice(ok ? { text: "Summary copied. Paste it into a note or a message.", tone: "ok" } : { text: "The summary could not be copied: Mini was not allowed to use the clipboard.", tone: "error" });
   };
   const recap = useMemo(() => recapOf(board), [board]);
+
+  // The undo notice yields to anything that needs the person more: an error, or a card draft to review.
+  const undoShown = !!undoOffer && !rs.readOnly && notice?.tone !== "error" && !showDraft;
+  const undoRemoval = () => {
+    const back = undoOffer?.items[0]?.id;
+    void track(undo()).then((ok) => {
+      // The card comes back where it was, and the keyboard goes with it.
+      if (ok && back) setTimeout(() => lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(back)}"]`)?.focus(), 0);
+    }, failed("The card could not be put back"));
+  };
 
   // "/" anywhere outside a field puts the pointer in the first lane's add field, as search does elsewhere in Mini.
   const lanesRef = useRef<HTMLDivElement>(null);
@@ -1019,7 +1039,9 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
 
       {/* One message at a time: a room that failed to open says so before anything else, then a failed action or a
           card draft to review, then being offline, then a quiet confirmation. The room offers no retry, so no Try again. */}
-      {error ? <ErrorNote error={error} /> : notice?.tone === "error" || (notice && !offlineLine) ? (
+      {error ? <ErrorNote error={error} /> : undoShown && undoOffer ? (
+        <UndoNotice text={undoOffer.text} onUndo={undoRemoval} onDismiss={dropUndo} hold={holdUndo} />
+      ) : notice?.tone === "error" || (notice && !offlineLine) ? (
         <Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner>
       ) : offlineLine && (
         <Banner class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{OFFLINE_TEXT}</Banner>

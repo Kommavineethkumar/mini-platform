@@ -39,6 +39,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app.session .heading .kind-item { color: var(--k-ink); }
 
 .creative-notice { flex: none; margin: var(--sp-2) var(--sp-3) 0; }
+/* The undo notice after a removal settles in quietly; under reduced motion it is simply there. */
+.creative-undo { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .creative-undo { animation: none; } }
+:root[data-motion="reduced"] .creative-undo { animation: none; }
 .creative-app .hint { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- the list of sessions */

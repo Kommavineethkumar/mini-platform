@@ -1,0 +1,237 @@
+// @vitest-environment happy-dom
+// Forgiving removals: a deleted card and a session taken off the list can be put back for a few seconds.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CollabRoomState } from "@mini/kit";
+import { Home } from "../src/Home";
+import { voteId, type SessionInfo } from "../src/model";
+import type { Room } from "../src/rooms";
+import { Session } from "../src/Session";
+import { UNDO_MS } from "../src/undo";
+
+const fx = vi.hoisted(() => ({ room: undefined as unknown }));
+
+vi.mock("@mini/sdk", async original => {
+  const sdk = await original<typeof import("@mini/sdk")>();
+  return {
+    ...sdk,
+    mini: {
+      collab: {
+        scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }),
+        onScope: () => () => {},
+        room: async () => fx.room,
+      },
+      settings: {},
+      on: () => () => {},
+      ui: { setTitle: () => {} },
+    },
+    liveSession: () => ({
+      snapshot: () => ({
+        state: null, phase: "idle", people: [], hands: [], bursts: [],
+        me: { id: "me", name: "Rico", hand: false, host: false },
+        hostHere: false, canStart: true, canControl: false, canTakeOver: false,
+      }),
+      subscribe: () => () => {},
+      close() {},
+      spotlight: vi.fn(async () => ({ ok: true })),
+      lookAt: vi.fn(),
+    }),
+  };
+});
+
+type Row = { id: string; value: unknown };
+type Listener = (e: Record<string, unknown>) => void;
+
+/** A room whose writes land in `rows`, as the real one does, and that can report status and access changes. */
+function fakeRoom(rows: Row[], self = { id: "me", name: "Rico" }) {
+  const watch = new Map<string, Set<Listener>>();
+  const emit = (event: string, e: Record<string, unknown>) => { for (const cb of watch.get(event) ?? []) cb(e); };
+  const room = {
+    scope: { kind: "personal", key: "k", label: { workspace: "k" }, self },
+    status: "live" as string, readOnly: false,
+    capabilities: { canArrange: true, canRead: true },
+    entries: () => [...rows], arrangement: () => ({}), presence: () => [],
+    setPresence: vi.fn(), arrange: async () => {},
+    subscribe(event: string, cb: Listener) {
+      if (!watch.has(event)) watch.set(event, new Set());
+      watch.get(event)!.add(cb);
+      return () => { watch.get(event)?.delete(cb); };
+    },
+    emit,
+    changed: () => emit("change", {}),
+    get: (id: string) => rows.find(e => e.id === id), close: vi.fn(),
+    patch: vi.fn(async () => {}),
+    update: vi.fn(async (id: string, value: unknown) => { rows.push({ id, value }); room.changed(); }),
+    remove: vi.fn(async (id: string) => { const i = rows.findIndex(e => e.id === id); if (i >= 0) rows.splice(i, 1); room.changed(); }),
+    batch: vi.fn(async (ops: { op: string; id: string; value?: unknown }[]) => {
+      for (const o of ops) {
+        const i = rows.findIndex(e => e.id === o.id);
+        if (o.op === "del" && i >= 0) rows.splice(i, 1);
+        if (o.op === "set") rows.push({ id: o.id, value: o.value });
+      }
+      room.changed();
+    }),
+  };
+  return room;
+}
+
+let root: HTMLDivElement;
+beforeEach(() => { localStorage.clear(); root = document.body.appendChild(document.createElement("div")); });
+afterEach(async () => {
+  vi.useRealTimers();
+  await act(() => render(null, root));
+  root.remove();
+  for (const n of document.body.querySelectorAll("[role=menu]")) n.remove();
+});
+
+const named = (name: string) => [...document.querySelectorAll<HTMLElement>("button")]
+  .find(b => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === name);
+const click = (el: Element | null | undefined) => act(async () => { expect(el, "element to click").toBeTruthy(); (el as HTMLElement).click(); });
+const undoNotice = () => root.querySelector(".creative-undo");
+const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+
+describe("a session taken off the list", () => {
+  const session = (id: string, title: string): Row => ({
+    id, value: { title, kind: "meeting", by: { id: "amy", name: "Amy Lee" }, at: 1_700_000_000_000 } satisfies SessionInfo,
+  });
+  let room: ReturnType<typeof fakeRoom>;
+  let rows: Row[];
+
+  function show(readOnly = false) {
+    const state = { entries: [...rows], peers: [], status: "live", readOnly } as unknown as CollabRoomState<SessionInfo, unknown>;
+    return act(() => render(<Home room={room as unknown as Room<SessionInfo>} state={state} error={null} now={Date.now()} onOpen={() => {}} />, root));
+  }
+  beforeEach(() => {
+    rows = [session("s1", "Planning"), session("s2", "Retro")];
+    room = fakeRoom(rows);
+    room.changed = () => { void show(); };
+  });
+
+  it("says so with Undo, and Undo puts the same session back", async () => {
+    await show();
+    const value = rows[0].value;
+    await click(named("Remove Planning from this list"));
+    expect(room.remove).toHaveBeenCalledWith("s1");
+    expect(undoNotice()?.textContent).toContain("Session removed from the list");
+    const undo = named("Undo");
+    expect(undo?.tagName).toBe("BUTTON");
+    await click(undo);
+    await flush();
+    expect(room.update).toHaveBeenCalledWith("s1", value);
+    expect(rows.find(r => r.id === "s1")?.value).toBe(value);
+    expect(undoNotice()).toBeNull();
+  });
+
+  it("goes away by itself after six seconds", async () => {
+    vi.useFakeTimers();
+    await show();
+    await click(named("Remove Planning from this list"));
+    expect(undoNotice()).not.toBeNull();
+    await act(() => { vi.advanceTimersByTime(UNDO_MS - 100); });
+    expect(undoNotice()).not.toBeNull();
+    await act(() => { vi.advanceTimersByTime(200); });
+    expect(undoNotice()).toBeNull();
+    expect(room.update).not.toHaveBeenCalled();
+  });
+
+  it("offers back only the latest removal", async () => {
+    vi.useFakeTimers();
+    await show();
+    await click(named("Remove Planning from this list"));
+    await act(() => { vi.advanceTimersByTime(4000); });
+    await click(named("Remove Retro from this list"));
+    expect(root.querySelectorAll(".creative-undo")).toHaveLength(1);
+    // The second removal has its own six seconds.
+    await act(() => { vi.advanceTimersByTime(4000); });
+    expect(undoNotice()).not.toBeNull();
+    await click(named("Undo"));
+    expect(room.update).toHaveBeenCalledTimes(1);
+    expect(room.update.mock.calls[0][0]).toBe("s2");
+  });
+
+  it("does not restore over a session that is back already", async () => {
+    await show();
+    await click(named("Remove Planning from this list"));
+    rows.push(session("s1", "Planning again"));
+    await click(named("Undo"));
+    expect(room.update).not.toHaveBeenCalled();
+    expect(undoNotice()).toBeNull();
+  });
+
+  it("drops the offer when the room closes", async () => {
+    await show();
+    await click(named("Remove Planning from this list"));
+    room.status = "closed";
+    await act(() => room.emit("status", { status: "closed" }));
+    expect(undoNotice()).toBeNull();
+  });
+
+  it("shows nothing to someone who can only read", async () => {
+    await show(true);
+    expect(named("Remove Planning from this list")).toBeUndefined();
+    expect(undoNotice()).toBeNull();
+  });
+});
+
+describe("a deleted card", () => {
+  const by = { id: "me", name: "Rico" };
+  const card = (id: string, text: string): Row => ({ id, value: { t: "card", text, lane: "ideas", by, at: 1 } });
+  const vote = (cardId: string, who: { id: string; name: string }): Row => ({ id: voteId(cardId, who.id), value: { t: "vote", card: cardId, by: who, at: 2 } });
+
+  async function open(rows: Row[]) {
+    const room = fakeRoom(rows);
+    fx.room = room;
+    await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+    await flush();
+    return room;
+  }
+  const deleteCard = async (text: string) => {
+    await click(named(`More for ${text}`));
+    await click([...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(i => i.textContent?.trim() === "Delete"));
+    await flush();
+  };
+  const cardTexts = () => [...root.querySelectorAll(".card .card-text")].map(c => c.textContent);
+
+  it("comes back with the same id, text and votes", async () => {
+    const amy = { id: "amy", name: "Amy" };
+    const rows = [card("c1", "Hack week"), card("c2", "Customer day"), vote("c1", amy)];
+    const room = await open(rows);
+    await deleteCard("Hack week");
+    expect(cardTexts()).toEqual(["Customer day"]);
+    expect(undoNotice()?.textContent).toContain("Card deleted");
+    await click(named("Undo"));
+    await flush();
+    expect(room.batch).toHaveBeenLastCalledWith([
+      { op: "set", id: "c1", value: expect.objectContaining({ t: "card", text: "Hack week" }) },
+      { op: "set", id: voteId("c1", "amy"), value: expect.objectContaining({ t: "vote", card: "c1" }) },
+    ]);
+    expect(cardTexts()).toContain("Hack week");
+    expect(undoNotice()).toBeNull();
+  });
+
+  it("goes away by itself after six seconds", async () => {
+    await open([card("c1", "Hack week")]);
+    vi.useFakeTimers();
+    await deleteCard("Hack week");
+    expect(undoNotice()).not.toBeNull();
+    await act(() => { vi.advanceTimersByTime(UNDO_MS + 10); });
+    expect(undoNotice()).toBeNull();
+  });
+
+  it("drops the offer when the person can no longer write", async () => {
+    const room = await open([card("c1", "Hack week")]);
+    await deleteCard("Hack week");
+    room.readOnly = true;
+    await act(() => room.emit("access", { readOnly: true }));
+    expect(undoNotice()).toBeNull();
+  });
+
+  it("drops the offer when the delete fails, and says the error instead", async () => {
+    const room = await open([card("c1", "Hack week")]);
+    room.batch.mockImplementationOnce(async () => { throw new Error("No network"); });
+    await deleteCard("Hack week");
+    expect(undoNotice()).toBeNull();
+    expect(root.textContent).toContain("The card was not deleted: No network");
+  });
+});

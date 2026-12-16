@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, rovingNext, Spinner, useFieldId, type CollabRoomState } from "@mini/kit";
 import { defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
 import { explain, ME, type Room } from "./rooms";
+import { UndoNotice, useUndo } from "./undo";
 
 const KIND_ITEMS = KINDS.map((k) => ({ value: k }));
 /** Where this device remembers the kind the person last chose for a new session. */
@@ -180,8 +181,23 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
     }
   };
 
+  // A session taken off the list can be put back for a few seconds, with the same link and details.
+  const { offer: undoOffer, offerUndo, undo, drop: dropUndo, hold: holdUndo } = useUndo<SessionInfo>(room);
   const forget = (row: Listed) => {
-    room?.remove(row.session).catch((e: unknown) => setNotice(`The session could not be removed from the list: ${explain(e)}`));
+    if (!room || rs.readOnly) return;
+    const entry = rs.entries.find((e) => e.id === row.session);
+    const offered = entry ? offerUndo(room, { text: "Session removed from the list", items: [{ id: entry.id, value: entry.value }] }) : null;
+    room.remove(row.session).catch((e: unknown) => {
+      if (offered?.()) dropUndo();
+      setNotice(`The session could not be removed from the list: ${explain(e)}`);
+    });
+  };
+  const undoForget = () => {
+    const back = undoOffer?.items[0]?.id;
+    undo().then((ok) => {
+      // The row comes back where it was, and the keyboard goes with it.
+      if (ok && back) setTimeout(() => document.querySelector<HTMLElement>(`[data-session="${CSS.escape(back)}"] .session-open`)?.focus(), 0);
+    }, (e: unknown) => setNotice(`The session could not be put back on the list: ${explain(e)}`));
   };
 
   const showAll = (label: string, from: HTMLElement) => {
@@ -200,7 +216,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
         <h2>{label}</h2>
         <ul>
           {shown.map((row) => (
-            <li key={row.session} class={`session-row ${row.kind}${arriving(row.session) ? " arrive" : ""}`}>
+            <li key={row.session} data-session={row.session} class={`session-row ${row.kind}${arriving(row.session) ? " arrive" : ""}`}>
               <button type="button" class="session-open" title={`Started by ${row.by.name}`} onClick={() => onOpen(row)}>
                 <span class="session-title">
                   <span class="t">{row.title}</span>
@@ -239,6 +255,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
       {/* One message at a time, the most pressing first. */}
       {error ? <ErrorNote error={error} />
         : notice ? <Banner class="creative-notice" tone="danger" role="alert" onDismiss={() => setNotice(null)}>{notice}</Banner>
+        : undoOffer && !rs.readOnly ? <UndoNotice text={undoOffer.text} onUndo={undoForget} onDismiss={dropUndo} hold={holdUndo} />
         : refused ? <Banner class="creative-notice" tone="danger" role="alert">The session you were sent to could not be opened: its link is not one Creative understands.</Banner>
         : null}
 
