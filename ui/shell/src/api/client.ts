@@ -586,7 +586,7 @@ export const api = {
 
   // accounts
   accounts: () => req<any[]>("GET", "/api/v1/accounts"),
-  connectAccount: (b: { portalUrl: string; email: string; password: string; inviteToken?: string; name?: string; register?: boolean; setupCode?: string; recoveryCode?: string }, init?: RequestInit) => req<any>("POST", "/api/v1/accounts", b, init),
+  connectAccount: (b: { portalUrl: string; email: string; password: string; inviteToken?: string; name?: string; register?: boolean; setupCode?: string; recoveryCode?: string; twoStepCode?: string }, init?: RequestInit) => req<any>("POST", "/api/v1/accounts", b, init),
   removeAccount: (id: string) => req("DELETE", `/api/v1/accounts/${id}`),
   /** Re-read the account's organisations and workspaces from its portal (after something was created there). */
   refreshAccount: (id: string) => req<AccountNode>("POST", `/api/v1/accounts/${id}/refresh`),

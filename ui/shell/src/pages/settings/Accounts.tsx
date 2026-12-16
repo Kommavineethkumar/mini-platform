@@ -10,7 +10,8 @@ import { useAction, useLoad, useWatch } from "../common/hooks";
 import { plural } from "../common/format";
 import { Code, ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { DEMO_COMMAND, accountStatus, canChangeSessions, passwordBody, passwordChangeError, passwordDoneText, signOutElsewhereError, signedOutElsewhereText, validatePasswordChange, type PasswordForm, connectBody, connectDoneText, connectLabel, connectedToDemo, demoConnectInitial, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "./accountsLogic";
+import { DEMO_COMMAND, accountStatus, canChangeSessions, passwordBody, passwordChangeError, passwordDoneText, signOutElsewhereError, signedOutElsewhereText, validatePasswordChange, type PasswordForm, connectBody, connectDoneText, connectLabel, connectedToDemo, demoConnectInitial, normalisePortalUrl, parseInvite, twoStepAsk, twoStepAskText, validateSignIn, type ConnectForm } from "./accountsLogic";
+import { DevicesDialog, TwoStepDialog } from "./AccountSignIn";
 import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { DOOR_CONTINUE, DoorButtons, DoorPanel, LobbyPanel, doorApplies, useDoorGate, useLobby } from "./Door";
 import type { InvitePreview } from "../../state/door";
@@ -103,12 +104,13 @@ function AccountCard({ first, acct, tree, toast, orgRules, onLeave, onOpen }: { 
 }
 
 /**
- * What a person rarely needs for an account they are signed in to: change its password, and sign out everywhere else.
+ * What a person rarely needs for an account they are signed in to: change its password, two-step sign-in, sign one
+ * device out, and sign out everywhere else.
  * Behind "More" (docs/dev/SIMPLE_FIRST.md); Settings search opens it (`ROW_IDS.accounts`, search.ts). Not shown for the
  * account Mini manages itself, or while this computer is signed out or waiting for approval.
  */
 export function AccountMore({ acct, first, toast }: { acct: AccountNode; first: boolean; toast: PageProps["toast"] }) {
-  const [dialog, setDialog] = useState<"password" | "sessions" | undefined>();
+  const [dialog, setDialog] = useState<"password" | "sessions" | "two-step" | "devices" | undefined>();
   if (!canChangeSessions(acct)) return null;
   const id = (base: string) => (first ? base : `${base}-${acct.id}`);
   return (
@@ -116,11 +118,18 @@ export function AccountMore({ acct, first, toast }: { acct: AccountNode; first: 
       <MoreOptions summary="More" name={id("account-more")}>
         <Setting id={id("account-password")} title="Change password" sub="Your other devices are signed out of this account. This computer stays signed in."
           control={<Button onClick={() => setDialog("password")}>Change password…</Button>} />
+        <Setting id={id("account-two-step")} title="Two-step sign-in" sub="Signing in asks for a code from an authenticator app on your phone, as well as your password."
+          help="If you lose your phone, a recovery code signs you in. If you lose those too, an administrator can give you a one-time reset code."
+          control={<Button onClick={() => setDialog("two-step")}>Two-step sign-in…</Button>} />
+        <Setting id={id("account-devices")} title="Your devices" sub="See where this account is signed in, and sign out one device."
+          control={<Button onClick={() => setDialog("devices")}>Show devices…</Button>} />
         <Setting id={id("account-sessions")} title="Sign out everywhere else" sub="Ends this account's sign-ins on your other devices and browsers. This computer stays signed in."
           help="Use this if you lost a device or signed in somewhere you no longer use."
           control={<Button onClick={() => setDialog("sessions")}>Sign out everywhere else…</Button>} />
       </MoreOptions>
       {dialog === "password" && <ChangePasswordDialog acct={acct} onClose={() => setDialog(undefined)} onDone={(text) => { setDialog(undefined); toast(text); }} />}
+      {dialog === "two-step" && <TwoStepDialog acct={acct} onClose={() => setDialog(undefined)} onDone={(text) => { setDialog(undefined); toast(text); }} />}
+      {dialog === "devices" && <DevicesDialog acct={acct} onClose={() => setDialog(undefined)} toast={toast} />}
       {dialog === "sessions" && <SignOutElsewhereDialog acct={acct} onClose={() => setDialog(undefined)} onDone={(text) => { setDialog(undefined); toast(text); }} />}
     </>
   );
@@ -214,9 +223,11 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
   const editVersion = useRef(0);
   const composing = useRef(false);
   const [f, setF] = useState<ConnectForm>({ mode: "signin", portal: "", email: "", password: "", name: "", invite: "", ...initial });
-  const [errs, setErrs] = useState<ReturnType<typeof validateConnect>>({});
+  const [errs, setErrs] = useState<ReturnType<typeof validateSignIn>>({});
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ConnectFailure | undefined>();
+  /** The portal answered the password with "now the code" (two-step sign-in): the form shows the code field from then on. */
+  const [twoStep, setTwoStep] = useState(false);
   /** How many times the person stopped a join that was still waiting; a stop is neither a success nor an error. */
   const [stopped, setStopped] = useState(0);
   const attempt = useRef<{ id: number; pending?: boolean; abort?: AbortController }>({ id: 0 });
@@ -228,7 +239,7 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
   useEffect(() => abandon, []);
   /** Wraps the fields, so focus can be moved to the first field, an invalid one, or the one an error names. */
   const root = useRef<HTMLDivElement>(null);
-  const [focusReq, setFocusReq] = useState<{ n: number; field?: ConnectFailure["field"] | "invalid" | "first" }>({ n: 1, field: "first" });
+  const [focusReq, setFocusReq] = useState<{ n: number; field?: ConnectFailure["field"] | "invalid" | "first" | "code" }>({ n: 1, field: "first" });
   const askFocus = (field: NonNullable<typeof focusReq.field>) => setFocusReq((x) => ({ n: x.n + 1, field }));
   // A stale network error goes when the connection comes back; the person's input is never touched.
   useEffect(() => {
@@ -242,15 +253,18 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
       const next = { ...x, ...patch };
       if (next.portal !== x.portal) { delete next.setupCode; delete next.recoveryCode; }
       if (next.mode !== x.mode) delete next.recoveryCode;
+      // The code belongs to one account on one portal: another address, email or way to connect starts over.
+      if (next.portal !== x.portal || next.email !== x.email || next.mode !== x.mode) delete next.twoStepCode;
       return next;
     });
+    if ("portal" in patch || "email" in patch || "mode" in patch) setTwoStep(false);
     setErrs({});
     setFailure(undefined);
   };
   const go = async () => {
     if (attempt.current.pending || composing.current) return;
     editVersion.current++;
-    const e = validateConnect(f);
+    const e = validateSignIn(f, twoStep);
     setErrs(e);
     if (Object.keys(e).length) { askFocus("invalid"); return; }
     const body = connectBody(f);
@@ -262,10 +276,20 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
     try {
       const res = await api.connectAccount(body, abort ? { signal: abort.signal } : undefined);
       if (attempt.current.id !== id) return;
-      setF((x) => ({ ...x, password: "", recoveryCode: "" }));
+      setF((x) => ({ ...x, password: "", recoveryCode: "", twoStepCode: "" }));
       onDone(connectDoneText(f.mode), res);
     } catch (err) {
       if (attempt.current.id === id) {
+        // Two-step sign-in: the password was right and the portal wants the code, or the code was not right. The
+        // password stays in the form (in memory only) so the same sign-in can be sent again with the code.
+        const ask = f.mode === "signin" ? twoStepAsk(err) : undefined;
+        if (ask) {
+          setTwoStep(true);
+          setF((x) => ({ ...x, twoStepCode: "" }));
+          setFailure(ask === "invalid" ? { message: twoStepAskText(ask) } : undefined);
+          askFocus("code");
+          return;
+        }
         const failed = connectError(err);
         // The one-time code may already have been consumed if a response was lost.
         // Never send it again automatically; offer an ordinary sign-in first.
@@ -307,12 +331,12 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
   }, [busy]);
   useEffect(() => {
     if (!focusReq.field) return;
-    const q = { invalid: '[aria-invalid="true"]', first: "input", portal: '[name="portal"]', email: '[name="email"]', password: '[name="password"]', invite: '[name="invite"]' }[focusReq.field];
+    const q = { invalid: '[aria-invalid="true"]', first: "input", portal: '[name="portal"]', email: '[name="email"]', password: '[name="password"]', invite: '[name="invite"]', code: '[name="twoStepCode"]' }[focusReq.field];
     const el = root.current?.querySelector<HTMLInputElement>(q) ?? root.current?.querySelector<HTMLInputElement>("input");
     el?.focus();
     if (focusReq.field === "password") el?.select();
   }, [focusReq]);
-  return { f, set, errs, go, busy, stopped, cancel, root, editVersion, composing, error: failure?.message, detail: failure?.detail, atFault: atFault(failure?.field) };
+  return { f, set, errs, go, busy, stopped, cancel, root, editVersion, composing, twoStep, error: failure?.message, detail: failure?.detail, atFault: atFault(failure?.field) };
 }
 
 /** Visible progress while the portal is checked: a spinner and Cancel at once, and a longer-wait line after a few seconds. */
@@ -344,6 +368,8 @@ export function ConnectFields({ c, onSubmit }: { c: ReturnType<typeof useConnect
       <Field label="Email" name="email" invalid={c.atFault.includes("email")} describedBy={CONNECT_ERROR_ID} type="email" onEnter={go} value={f.email} onInput={(v) => set({ email: v })} error={errs.email} />
       <Field label={f.mode === "signin" ? "Password" : "Choose a password"} name="password" invalid={c.atFault.includes("password")} describedBy={CONNECT_ERROR_ID} type="password" value={f.password} onInput={(v) => set({ password: v })} onEnter={go} error={errs.password}
         hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Your portal token is kept in the vault.</span>} />
+      {f.mode === "signin" && c.twoStep && <Field label="Code" name="twoStepCode" mono value={f.twoStepCode ?? ""} onInput={(v) => set({ twoStepCode: v })} onEnter={go} error={errs.twoStepCode}
+        hint="This account uses two-step sign-in. Enter the 6-digit code from your authenticator app. If you lost the app, enter one of your recovery codes." />}
       {f.mode === "signin" && <div class="hint" data-testid="forgot-password">Forgot your local portal password? Ask the server operator to verify your identity and issue a one-time recovery code, then choose Recover account. For single sign-on, contact your identity provider.</div>}
       {f.mode === "recover" && <Field label="One-time recovery code" name="recoveryCode" type="password" value={f.recoveryCode ?? ""} onInput={(v) => set({ recoveryCode: v })} onEnter={go} error={errs.recoveryCode} hint="The operator gives this to you privately. It expires in 15 minutes. If sign-in fails after a reset, sign in with your new password instead of retrying the code." />}
       {f.mode === "create" && <Field label="Setup code (optional)" name="setupCode" type="password" value={f.setupCode ?? ""} onInput={(v) => set({ setupCode: v })} onEnter={go}
