@@ -50,8 +50,11 @@ export interface LiveHooks {
   onHistory?(): void;
   /** Labs, Co-pilot terminal: the person's own command history in Terminal, newest first (suggestions only; never sent anywhere). */
   copilotHistory?(): readonly string[];
-  /** A line was typed and submitted at this session's prompt (never from a full-screen program or an echo-off prompt). */
-  onCommand?(line: string, id: string): void;
+  /**
+   * A line was typed and submitted in this session (never from a full-screen program or an echo-off prompt). `atPrompt`: the
+   * shell marks its prompts (OSC 133) and was at one, not running a command, so the line went to the shell itself.
+   */
+  onCommand?(line: string, id: string, atPrompt: boolean): void;
   /** Any other app shortcut pressed inside the terminal (tabs, splits, prompt jumps, ...). */
   onShortcut?(sc: Shortcut): void;
   /** Keystrokes typed into this session (for broadcast input to the other panes of the tab). */
@@ -636,7 +639,8 @@ export class LiveSession {
     if (buf.type === "alternate") return;
     const prompt = buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? "";
     if (isSecretPrompt(prompt)) return;
-    for (const l of lines) this.o.hooks.onCommand(l, this.id);
+    const atPrompt = this.integrated && !this.marks.running;
+    for (const l of lines) this.o.hooks.onCommand(l, this.id, atPrompt);
   }
 
   /**

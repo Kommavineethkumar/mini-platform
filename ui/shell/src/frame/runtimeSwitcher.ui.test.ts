@@ -138,3 +138,59 @@ it("says how to start when there is no other window", async () => {
   expect(document.querySelector(".rsw-note")!.textContent).toContain("No other windows yet");
   expect(button("Merge all into this window")!.disabled).toBe(true);
 });
+
+it("returns from a row action to list navigation before Enter", async () => {
+  await open();
+  const list = document.querySelector<HTMLElement>(".rsw-list");
+  const action = button("Close window", rows()[0]);
+  if (!list || !action) throw new Error("Expected window list and current window control");
+  action.focus();
+  expect(document.activeElement).toBe(action);
+  await act(() => { action.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+  expect(document.activeElement).toBe(list);
+  expect(rows()[1]?.getAttribute("aria-selected")).toBe("true");
+  key("Enter");
+  expect(focus).toHaveBeenCalledExactlyOnceWith("win_2");
+  expect(pull).not.toHaveBeenCalled();
+});
+
+it("moves from the exact button's window, not the previously selected row", async () => {
+  await open();
+  const list = document.querySelector<HTMLElement>(".rsw-list");
+  const action = button("Focus", rows()[2]);
+  if (!list || !action) throw new Error("Expected window list and peer control");
+  action.focus();
+  expect(rows()[0]?.getAttribute("aria-selected")).toBe("true");
+  await act(() => { action.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
+  expect(document.activeElement).toBe(list);
+  expect(rows()[1]?.getAttribute("aria-selected")).toBe("true");
+  expect(focus).not.toHaveBeenCalled();
+});
+
+it("leaves modified, composing and consumed arrows on the exact button", async () => {
+  await open();
+  const action = button("Close window", rows()[0]);
+  if (!action) throw new Error("Expected the current window control");
+  action.focus();
+  for (const init of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { isComposing: true }, { keyCode: 229 }, {}]) {
+    const event = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true, ...init });
+    if (Object.keys(init).length === 0) event.preventDefault();
+    await act(() => { action.dispatchEvent(event); });
+    expect(document.activeElement).toBe(action);
+    expect(rows()[0]?.getAttribute("aria-selected")).toBe("true");
+  }
+  expect(focus).not.toHaveBeenCalled();
+  expect(pull).not.toHaveBeenCalled();
+});
+
+it("ignores a delayed arrow from a button that no longer owns focus", async () => {
+  await open();
+  const list = document.querySelector<HTMLElement>(".rsw-list");
+  const action = button("Close window", rows()[0]);
+  if (!list || !action) throw new Error("Expected window list and current window control");
+  list.focus();
+  await act(() => { action.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+  expect(document.activeElement).toBe(list);
+  expect(rows()[0]?.getAttribute("aria-selected")).toBe("true");
+  expect(focus).not.toHaveBeenCalled();
+});

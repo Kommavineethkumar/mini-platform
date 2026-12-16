@@ -28,7 +28,7 @@ export function tabsWidget(state: Pick<TabsState, "tabs" | "activeId"> | undefin
   if (!shown.length) {
     return {
       kind: "empty" as const, ...base,
-      empty: { text: snoozed ? `All ${plural(snoozed, "tab")} are snoozed. They come back on their own.` : "No tabs open. Open the Browser to start." },
+      empty: { text: snoozed === 1 ? "Your only tab is snoozed. It comes back on its own." : snoozed ? `All ${snoozed} tabs are snoozed. They come back on their own.` : "No tabs open. Open the Browser to start." },
       glance: { text: snoozed ? `${snoozed} snoozed` : "No tabs", icon: "globe" },
     };
   }

@@ -371,15 +371,15 @@ export function dryUndo(run: CapitalDryRun): string | null {
 }
 
 /** The page a dry run belongs to, and the record or ghost it outlines there. */
-export interface DryTarget { tab: "Today" | "Backlog" | "Agent Queue"; id: string | null; ghost: boolean }
+export interface DryTarget { tab: "Today" | "Backlog" | "Agent queue"; id: string | null; ghost: boolean }
 export function dryTarget(run: CapitalDryRun, today: string): DryTarget | null {
   switch (run.kind) {
     case "plan": return run.date === today ? { tab: "Today", id: null, ghost: true } : null;
     case "close": case "deleteHour": return str(run.hour.date) === today ? { tab: "Today", id: run.hour.id, ghost: false } : null;
     case "add": return { tab: "Backlog", id: null, ghost: true };
     case "complete": case "update": case "deleteItem": return { tab: "Backlog", id: run.item.id, ghost: false };
-    case "queue": return { tab: "Agent Queue", id: null, ghost: true };
-    case "task": return { tab: "Agent Queue", id: run.task.id, ghost: false };
+    case "queue": return { tab: "Agent queue", id: null, ghost: true };
+    case "task": return { tab: "Agent queue", id: run.task.id, ghost: false };
     default: return null;
   }
 }

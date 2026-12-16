@@ -36,7 +36,7 @@ export function surfaceRefusal(s: SurfaceBoardState): string | null {
   if (s.copy) return "This is a copy of a board.";
   if (s.readOnly) return "This board is view only.";
   if (s.status === "loading" || s.status === "closed") return "The board is not open yet.";
-  if (s.full) return "This canvas is full.";
+  if (s.full) return "This board is full.";
   return null;
 }
 

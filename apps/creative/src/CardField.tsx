@@ -1,0 +1,113 @@
+// The field a card is written in: the lane's add field and a card's edit field.
+//
+// It grows with what is typed, up to about six lines, then scrolls. Enter sends the card; Shift+Enter starts a new line,
+// which a card keeps (its text is drawn with white-space: pre-wrap). Under the field, one quiet line says so while the
+// field is in use, and says how many characters are left once the card is near its limit.
+import type { ComponentChildren } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { fieldSpellcheck, motionLevel, pointerKind } from "@mini/kit";
+import { LIMITS } from "./model";
+
+/** How many lines the field grows to before it scrolls. */
+export const FIELD_LINES = 6;
+/** How long the on-screen keyboard takes to open before the field is brought back into sight, in ms. */
+export const KEYBOARD_SETTLE = 300;
+/** The counter shows from this many characters left. */
+export const NEAR_LIMIT = 20;
+/** A paste of this many lines (one card each) is offered as separate cards. */
+export const PASTE_CARDS = { min: 2, max: 10 } as const;
+
+/** The cards a pasted text would make: one per line that is not blank, each kept within a card's limit. */
+export function pastedCards(text: string): string[] {
+  return text.split(/\r\n|\r|\n/).map((l) => l.trim()).filter((l) => l !== "").map((l) => l.slice(0, LIMITS.text));
+}
+
+/** What the counter says, or null while the card is not near its limit. */
+export function charsLeft(text: string): string | null {
+  const left = Math.max(0, LIMITS.text - text.length);
+  return left <= NEAR_LIMIT ? `${left} left` : null;
+}
+
+let seq = 0;
+
+export function CardField(props: {
+  ariaLabel: string; value: string; onInput: (v: string) => void; onEnter: () => void;
+  placeholder?: string; trailing?: ComponentChildren; onPaste?: (e: ClipboardEvent) => void;
+  /** Shown in the line under the field in place of the new-line hint (the lane's "Add N cards"). */
+  offer?: ComponentChildren;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const [id] = useState(() => `card-field-${++seq}`);
+  const [focused, setFocused] = useState(false);
+  const shown = useRef<number | null>(null);
+
+  // Fit the height to the text. The new height is measured at "auto", then the field steps back to the height it had
+  // so the change can ease (CSS turns the easing off under reduced motion).
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const cs = getComputedStyle(el);
+    const line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.4 || 20;
+    const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const max = line * FIELD_LINES + pad;
+    const before = el.style.height;
+    el.style.height = "auto";
+    const want = el.scrollHeight;
+    // Nothing to measure (not laid out yet, or a test DOM): leave the field at its one-line size.
+    if (!want) { el.style.height = before; return; }
+    const next = Math.min(want, max);
+    el.style.overflowY = want > max ? "auto" : "hidden";
+    if (shown.current !== null && shown.current !== next) {
+      el.style.height = `${shown.current}px`;
+      void el.offsetHeight;
+    }
+    el.style.height = `${next}px`;
+    shown.current = next;
+  }, [props.value]);
+
+  // On a phone or tablet the on-screen keyboard opens over the lower part of the page, where the add field sits: once
+  // it has opened, the field scrolls just far enough to be in sight again.
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (settle.current) clearTimeout(settle.current); }, []);
+  const onFocus = () => {
+    setFocused(true);
+    if (pointerKind() !== "coarse") return;
+    if (settle.current) clearTimeout(settle.current);
+    settle.current = setTimeout(() => {
+      settle.current = null;
+      const el = ref.current;
+      if (el && document.activeElement === el) el.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+    }, KEYBOARD_SETTLE);
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    props.onEnter();
+  };
+
+  const left = charsLeft(props.value);
+  const hint = props.offer ?? (focused && props.value !== "" ? <span class="field-hint">Shift+Enter for a new line</span> : null);
+  const foot = hint !== null || left !== null;
+  return (
+    <div class="card-field">
+      <div class="card-field-box">
+        <textarea
+          ref={ref} class="inp card-input" rows={1} value={props.value} placeholder={props.placeholder} aria-label={props.ariaLabel}
+          spellcheck={fieldSpellcheck("textarea")} aria-describedby={foot ? `${id}-foot` : undefined}
+          onInput={(e) => props.onInput((e.currentTarget as HTMLTextAreaElement).value)}
+          onKeyDown={onKeyDown} onPaste={props.onPaste} onFocus={onFocus} onBlur={() => setFocused(false)}
+        />
+        {props.trailing && <span class="card-field-trailing">{props.trailing}</span>}
+      </div>
+      {foot && (
+        <div id={`${id}-foot`} class="card-field-foot">
+          {hint}
+          <span class="grow" />
+          {left !== null && <span class="chars-left">{left}</span>}
+        </div>
+      )}
+    </div>
+  );
+}

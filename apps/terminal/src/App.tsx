@@ -4,7 +4,7 @@ import { type PtySession, mini } from "@mini/sdk";
 import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, textPx } from "@mini/kit";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
-import { CommandHistory, HISTORY_KEY } from "./history";
+import { CommandHistory, HISTORY_KEY, HistoryFeed } from "./history";
 import { CALL_TYPE_COMMAND, plainCallLine, typeRefusal, type PaneNow } from "./callType";
 import { callLineIn, openInBar, openedNote, useCopyCall, watchCopyCall, type OpenLine } from "./callOpen";
 import { watchDpr } from "./dpr";
@@ -178,6 +178,7 @@ export function App() {
   const [snippets, setSnippets] = useState<Snippet[]>([]);
   const dragTab = useRef<number | null>(null);
   const history = useRef(new CommandHistory()).current;
+  const historyFeed = useRef(new HistoryFeed(history)).current;
   const searchHistory = useCallback((q: string) => history.search(q), [history]);
   const settingsRef = useRef<TermSettings>(readSettings(mini.settings));
   const findRef = useRef<FindState>(FIND_CLOSED);
@@ -320,7 +321,7 @@ export function App() {
     onLink: (uri) => { void mini.intents.send({ intent: "open.url", data: linkData(uri, activeRef.current, sessionsRef.current) }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {}); },
     onFindResults: (index, count, id) => setFind((f) => (f.open && f.query && findRef.current.open && activeRef.current === id ? { ...f, index, count } : f)),
     onHistory: () => openHistory(),
-    onCommand: (line) => { history.add(line); saveHistory(); },
+    onCommand: (line, id, atPrompt) => { if (historyFeed.typed(line, id, atPrompt)) saveHistory(); },
     copilotHistory: () => history.list(),
     onShortcut: (sc) => shortcut(sc),
     onFocus: (id) => focusPane(id),
@@ -475,7 +476,7 @@ export function App() {
       setSessions((cur) => (cur && sameSessions(cur, ordered) ? cur : ordered));
       sessionsRef.current = ordered;
       const ids = ordered.map((s) => s.id);
-      for (const [id, s] of live.current) if (!ids.includes(id)) { s.dispose(); live.current.delete(id); }
+      for (const [id, s] of live.current) if (!ids.includes(id)) { s.dispose(); live.current.delete(id); historyFeed.forget(id); }
       let next: Tab[];
       if (!restored.current) {
         restored.current = true;
@@ -592,7 +593,7 @@ export function App() {
         try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
         closedIds.current.add(id);
       }
-      live.current.get(id)?.dispose(); live.current.delete(id);
+      live.current.get(id)?.dispose(); live.current.delete(id); historyFeed.forget(id);
       delete schemes.current[id];
       const tabsBefore = tabsRef.current;
       const at = tabsBefore.findIndex((t) => panes(t.layout).includes(id));
@@ -1115,6 +1116,13 @@ export function App() {
       sessionsRef.current = next;
       setSessions(next);
     });
+    // With shell integration the shell says which command it finished (`pty.command`), even one completed with Tab, and
+    // which it left out of its own history (`command: null`). Only this view's sessions go into this workspace's history.
+    const offCommand = mini.on("pty.command", (e) => {
+      const id = String(e.id);
+      if (!live.current.has(id) && !sessionsRef.current.some((session) => session.id === id)) return;
+      if (historyFeed.finished(id, e.command)) saveHistory();
+    });
     const offParams = mini.on("params", (params) => {
       requestedSession = sessionParam(params);
       if (!requestedSession) return;
@@ -1195,7 +1203,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => {
-      dead = true; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offOut(); offType();
+      dead = true; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offOut(); offType();
       clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key);
       for (const session of new Set([...live.current.values(), ...opening.current])) session.dispose();
       live.current.clear();

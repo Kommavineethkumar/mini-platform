@@ -1,0 +1,155 @@
+// @vitest-environment happy-dom
+// The draw loop gliding shapes to where Align, Distribute or Tidy put them, with the connectors they hold following,
+// and a freshly drawn connector growing along its line: the doc and hit-testing have the end state at once, the
+// picture eases there, and the board stops asking for frames once it has.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CanvasRoom } from "../src/collab";
+import type { Doc, Shape, ShapeId } from "../src/model";
+import { GLIDE_MS, GROW_MS } from "../src/motion";
+import { createSnapper } from "../src/snap";
+import { Layout } from "../src/spatial";
+import type { Mode } from "../src/tools";
+import { useDrawLoop, type DrawLoopApi, type DrawLoopHost } from "../src/useDrawLoop";
+import { FIXED_PALETTE, connector, recorder, rect } from "./fixtures/boards";
+
+const A = "a:1" as ShapeId, B = "a:2" as ShapeId, L = "a:3" as ShapeId;
+const sized = <T extends HTMLElement>(node: T): T => {
+  Object.defineProperty(node, "clientWidth", { value: 800 });
+  Object.defineProperty(node, "clientHeight", { value: 600 });
+  return node;
+};
+
+let api: DrawLoopApi, host: DrawLoopHost, el: HTMLElement, frames: Map<number, () => void>, clock = 0;
+let drawn: ReturnType<typeof recorder>[];
+const flush = () => { const due = [...frames.values()]; frames.clear(); for (const cb of due) cb(); };
+const later = (ms: number) => { clock += ms; flush(); };
+function Probe() { api = useDrawLoop(host); return null; }
+
+/** A and B joined by a line from A's right side to B's left; B lower down, as before an Align top. */
+const board = (by: number): Doc => new Map<ShapeId, Shape>([
+  [A, rect({ x: 10, y: 20 })], [B, rect({ x: 300, y: by })],
+  [L, connector({ from: { shape: A, side: "right" }, to: { shape: B, side: "left" }, toHead: "none" })],
+]) as Doc;
+/** Where the pin on B's top-left corner is put, in screen pixels: B as drawn. */
+let pin: HTMLElement;
+const pinY = () => Number(/translate\([^,]+, ([-\d.]+)px\)/.exec(pin.style.transform)?.[1]);
+/** The y of the line's end near B's left side, in the last paint. */
+const lineEndY = () => {
+  const ends = drawn[drawn.length - 1]!.calls.filter((c) => c.op === "lineTo" && Math.abs((c.args[0] as number) - 300) < 12);
+  return ends.length ? (ends[ends.length - 1]!.args[1] as number) : NaN;
+};
+
+beforeEach(() => {
+  let n = 0;
+  clock = 0;
+  frames = new Map();
+  vi.stubGlobal("requestAnimationFrame", (cb: () => void) => { frames.set(++n, cb); return n; });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
+  vi.spyOn(performance, "now").mockImplementation(() => clock);
+  el = document.createElement("div");
+  document.body.append(el);
+  const canvas = document.createElement("canvas"), stage = sized(document.createElement("div"));
+  drawn = [];
+  (canvas as unknown as { getContext: unknown }).getContext = () => { const r = recorder(); drawn.push(r); return r.g; };
+  el.append(stage);
+  const store = { current: new Layout() };
+  store.current.update(board(200));
+  pin = document.createElement("div");
+  pin.dataset.shape = B;
+  const annot = document.createElement("div");
+  annot.append(pin);
+  host = {
+    roomRef: { current: { readOnly: false, presence: () => [] } as unknown as CanvasRoom },
+    store, mode: { current: { kind: "idle" } as Mode }, vpRef: { current: { x: 0, y: 0, zoom: 1 } }, selRef: { current: [] },
+    snapper: createSnapper(), canvasRef: { current: canvas }, stageRef: { current: stage }, annotPinsRef: { current: annot },
+    palette: { current: FIXED_PALETTE }, canvasRect: { current: null }, frameReq: { current: 0 }, dirty: { current: true },
+    mindOver: () => null, deps: [],
+  };
+  act(() => { render(<Probe />, el); });
+  flush();
+});
+afterEach(() => {
+  act(() => render(null, el));
+  el.remove();
+  document.documentElement.removeAttribute("data-motion");
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+/** Align top, as the app does it: the draw loop hears first, then the doc moves B up at once. */
+const alignTop = () => {
+  act(() => api.glide([A, B]));
+  host.store.current.update(board(20));
+  api.invalidate();
+};
+
+describe("useDrawLoop glide", () => {
+  it("a shape Align moved glides there over a few frames, the line it holds follows, then frames stop", () => {
+    expect(pinY()).toBe(200);
+    expect(lineEndY()).toBeCloseTo(250);
+    alignTop();
+    // The doc and hit-testing have the end state at once.
+    expect(host.store.current.bounds(B)?.y).toBe(20);
+    expect(api.moved().size).toBe(0);
+    later(GLIDE_MS / 2);
+    const midPin = pinY(), midLine = lineEndY();
+    expect(midPin).toBeGreaterThan(20);
+    expect(midPin).toBeLessThan(200);
+    expect(midLine).toBeCloseTo(midPin + 50);
+    expect(frames.size).toBe(1);
+    later(GLIDE_MS);
+    expect(pinY()).toBe(20);
+    expect(lineEndY()).toBeCloseTo(70);
+    expect(frames.size).toBe(0);
+  });
+
+  it("with reduced motion the shape is in place at once, and no extra frame is asked for", () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    alignTop();
+    later(1);
+    expect(pinY()).toBe(20);
+    expect(frames.size).toBe(0);
+  });
+
+  it("a drag that starts mid-glide takes over at once", () => {
+    alignTop();
+    later(GLIDE_MS / 4);
+    host.mode.current = { kind: "dragging", ids: [A], moved: false, dx: 0, dy: 0, written: { x: 0, y: 0 } } as unknown as Mode;
+    api.invalidate();
+    later(1);
+    expect(pinY()).toBe(20);
+    expect(frames.size).toBe(0);
+  });
+});
+
+describe("useDrawLoop grow", () => {
+  const free = new Map<ShapeId, Shape>([[L, connector({ from: { x: 0, y: 555 }, to: { x: 100, y: 555 }, toHead: "none" })]]) as Doc;
+  const tipX = () => {
+    const tips = drawn[drawn.length - 1]!.calls.filter((c) => c.op === "lineTo" && c.args[1] === 555);
+    return tips.length ? (tips[tips.length - 1]!.args[0] as number) : NaN;
+  };
+
+  it("a connector just drawn grows from its start to its end, then frames stop", () => {
+    host.store.current.update(free);
+    act(() => api.grow(L));
+    later(GROW_MS / 2);
+    expect(tipX()).toBeGreaterThan(0);
+    expect(tipX()).toBeLessThan(100);
+    expect(frames.size).toBe(1);
+    later(GROW_MS);
+    expect(tipX()).toBe(100);
+    expect(frames.size).toBe(0);
+  });
+
+  it("with reduced motion it is drawn whole at once", () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    host.store.current.update(free);
+    act(() => api.grow(L));
+    api.invalidate();
+    later(1);
+    expect(tipX()).toBe(100);
+    expect(frames.size).toBe(0);
+  });
+});

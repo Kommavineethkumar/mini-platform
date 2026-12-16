@@ -14,7 +14,7 @@ try {
     await frame.getByText("completed", {exact:false}).first().waitFor();
   });
   await check("renders weekly patterns", async () => {
-    await frame.getByRole("button", {name:"7-Day Patterns"}).click();
+    await frame.getByRole("button", {name:"7-day patterns"}).click();
     // 324c9f61 turned the "1 closed hours · ..." sentence into a KPI list: <dt>Closed hours</dt><dd>1</dd>. Waits for exactly 1.
     const closedHours = frame.locator("dl[aria-label='This week'] .kpi").filter({has: frame.locator("dt", {hasText: /^Closed hours$/})});
     await closedHours.locator("dd", {hasText: /^1$/}).waitFor();
@@ -31,7 +31,7 @@ try {
     assert.equal(await frame.getByText("Small task", {exact:true}).count(), 0);
   });
   await check("imports and exports v1 backup", async () => {
-    await frame.getByRole("button", {name:"History & Backup"}).click();
+    await frame.getByRole("button", {name:"History & backup"}).click();
     await frame.getByLabel("Import backup").setInputFiles({name:"backup.json", mimeType:"application/json", buffer:Buffer.from(JSON.stringify({version:1, exportedAt:new Date().toISOString(), hours:[{id:"imported", date:"2026-01-01", intention:"Imported hour"}], backlog:[], tasks:[]}))});
     await frame.getByText("Imported hour", {exact:false}).waitFor();
     const downloadPromise = page.waitForEvent("download");
@@ -52,7 +52,7 @@ try {
     await target.frame.getByRole("button",{name:"Save close-out"}).click();
     await target.frame.getByLabel("Actual activity").waitFor({state:"hidden"});
     const downloadPromise=target.page.waitForEvent("download");
-    await target.frame.getByRole("button",{name:"History & Backup"}).click();
+    await target.frame.getByRole("button",{name:"History & backup"}).click();
     await target.frame.getByRole("button",{name:"Export JSON"}).click();
     const download=await downloadPromise;
     const data=JSON.parse(await (await import("node:fs/promises")).readFile(await download.path(),"utf8"));

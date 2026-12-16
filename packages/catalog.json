@@ -14397,8 +14397,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.4.1",
-    "sha256": "3894375ba0a062fdebe864b0cd65413437aae61cdef3d37efbacc978f6c995c2",
-    "size": 621454,
+    "sha256": "782f386acfdb8813d2755cf6d2af2106fa2aa0897ffb8f0f6278142c3e9ab845",
+    "size": 622669,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -14868,14 +14868,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.2.0",
-    "sha256": "e89afde4004a8e842e3464ce2498b62ff9f685da483fbfe34c709c78c4cba1d4",
-    "size": 742013,
+    "version": "1.2.1",
+    "sha256": "590558930e68be51faadd23f51a192d492322cfea69b14c7c368265895abcebf",
+    "size": 759545,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -15557,6 +15557,10 @@
         {
           "id": "portal.api",
           "reason": "Share a PDF you choose for review in a Portal project, and open teammates' review links with their comments (optional: reading PDFs works without it)"
+        },
+        {
+          "id": "shell.views",
+          "reason": "Open Notes when you choose Save PDF to Notes or Kept about this PDF"
         },
         {
           "id": "shell.sidebar",

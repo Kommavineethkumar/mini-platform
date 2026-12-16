@@ -28,6 +28,9 @@ export interface PresentModeProps {
   onExit: () => void;
 }
 
+/** How long the slide counter in the corner stays after the last mouse move or key press. */
+export const COUNTER_IDLE_MS = 2500;
+
 const NEXT = new Set(["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"]);
 const BACK = new Set(["ArrowLeft", "ArrowUp", "PageUp"]);
 
@@ -43,6 +46,20 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, from = 
   const [deckOpen, setDeckOpen] = useState(false);
   const [full, setFull] = useState(false);
   const root = useRef<HTMLElement>(null);
+  // The quiet "Slide 3 of 8" in the corner: shown on a mouse move or a key press, gone after a short rest.
+  const [awake, setAwake] = useState(true);
+  const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wake = () => {
+    if (idle.current !== null) clearTimeout(idle.current);
+    idle.current = setTimeout(() => { idle.current = null; setAwake(false); }, COUNTER_IDLE_MS);
+    setAwake(true);
+  };
+  const wakeRef = useRef(wake);
+  wakeRef.current = wake;
+  useEffect(() => {
+    wakeRef.current();
+    return () => { if (idle.current !== null) clearTimeout(idle.current); idle.current = null; };
+  }, []);
   const deck = useRef<HTMLUListElement>(null);
   const beforeDeck = deck.current;
   const active = beforeDeck?.ownerDocument.activeElement;
@@ -89,6 +106,7 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, from = 
     // On the window, before the board's own keys: while presenting, a key never reaches the tools.
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing) return;
+      wakeRef.current();
       const t = e.target as HTMLElement | null;
       // A dialog over the show (the command menu) has the keys while it is open.
       if (t?.closest?.('[role="dialog"], [role="alertdialog"]')) return;
@@ -150,7 +168,7 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, from = 
   const said = offlineNote ?? waitingNote ?? (noSlide ? empty
     : here.slide ? [count && `Slide ${count}`, title].filter(Boolean).join(": ") : follow ? empty : count);
   return (
-    <section ref={root} class="canvas-present" aria-label="Presentation" tabIndex={-1} data-mini-region="presentation" data-mini-region-label="Presentation" data-following={follow ? "" : undefined}>
+    <section ref={root} class="canvas-present" aria-label="Presentation" tabIndex={-1} onPointerMove={wake} onPointerDown={wake} data-mini-region="presentation" data-mini-region-label="Presentation" data-following={follow ? "" : undefined}>
       {/* The layer over the stage: a press goes on, and nothing reaches the tools. Out of the tab order and hidden from
           assistive technology, which have the Next button below; the press leaves focus where it was. */}
       <button type="button" class="canvas-present-stage" tabIndex={-1} aria-hidden="true" onMouseDown={(e) => e.preventDefault()} onClick={() => go(1)} />
@@ -192,6 +210,8 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, from = 
         <Button size="sm" kind="ghost" onClick={onExit}>Exit</Button>
       </div>
       </>)}
+      {/* Seen only: the status below says the slide once each time it changes. */}
+      {count && here.slide !== null && <div class="canvas-present-counter num" aria-hidden="true" data-awake={awake ? "" : undefined}>Slide {count}</div>}
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
     </section>
   );

@@ -29,7 +29,7 @@ const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null
 const host = document.createElement("div"); document.body.append(host);
 const row = (i: number, back: number, over: Record<string, unknown> = {}) => ({ id: `h${i}`, date: day(back), status: "completed", category: "Learning", workMode: "human", startTime: "09:00", score: 3, output: "", interruptions: 0, ...over });
 async function mount() { await act(async () => { render(<App />, host); }); await act(async () => { await Promise.resolve(); }); }
-async function openPatterns() { await act(async () => { must([...host.querySelectorAll<HTMLButtonElement>("nav button")].find((b) => b.textContent === "7-Day Patterns")).click(); }); }
+async function openPatterns() { await act(async () => { must([...host.querySelectorAll<HTMLButtonElement>("nav button")].find((b) => b.textContent === "7-day patterns")).click(); }); }
 async function press(el: Element) { await act(async () => { (el as HTMLElement).click(); }); }
 async function width(w: number) {
   await act(async () => { (window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM.setViewport({ width: w, height: 800 }); window.dispatchEvent(new Event("resize")); });

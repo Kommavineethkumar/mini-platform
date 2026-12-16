@@ -4,6 +4,9 @@ export const MANIFEST_SCHEMA = "mini.app/v1";
 
 // Offline Agent replay artifact shared by the evaluator and the Portal preview.
 export * from "./agent-rehearsal";
+// Browser engines (CONTRACT § 3.6): the manifest `engine` block, off-screen page ops and events, `GET /api/v1/engines` rows.
+import type { EngineBlock, EngineChangedEvent, EngineProgressEvent, WebviewFrameEvent } from "./engines";
+export * from "./engines";
 
 // App kinds, the `pack` block and `extends` (docs/design/app-kinds.md; AK1, AK13): derivation and validation in ./kinds.
 import type { AppKind, Extends, PackBlock } from "./kinds";
@@ -154,8 +157,8 @@ export interface Manifest {
   topbar?: TopbarBlock;
   /** A short note shown once to each person the first time they open this version (Labs: First look; plain text only). */
   intro?: IntroBlock;
-  /** Engine packs, the older way: the engine block at the top level. New packs use `pack.engine`; read it with `engineBlock(manifest)`. */
-  engine?: Record<string, unknown>;
+  /** Engine packs, the older way: the engine block at the top level (CONTRACT § 3.6). New packs use `pack.engine`; read it with `engineBlock(manifest)`. */
+  engine?: EngineBlock;
 }
 
 /**
@@ -759,6 +762,12 @@ export interface HostEventMap {
   "schedule.paused": { id: string; reason: string; failures: number };
   "service.exited": { appId: string; id: string; code: number | null; signal: string | null; expected: boolean };
   "pty.exit": { id: string; exitCode: number | null };
+  /**
+   * With shell integration, a command the shell in terminal `id` finished: its line (null when the shell's own history left
+   * it out, such as a line typed with a leading space), exit code and the folder it started in. Terminal text: keep it only
+   * where the person asked for it.
+   */
+  "pty.command": { id: string; command: string | null; exitCode: number | null; cwd: string };
   /** A terminal's coding agent started, changed status or ended (`agent: null`). Same shape as `info().agent`. */
   "pty.agent": {
     id: string;
@@ -777,6 +786,10 @@ export interface HostEventMap {
   "trust.changed": { line?: string; ended?: string[] };
   "vault.status": { locked: boolean };
   "install.review": { review: Record<string, unknown> };
+  /** A picture of one of the app's own off-screen pages (CONTRACT § 3.6); ack it with `frameAck`. */
+  "webview.frame": WebviewFrameEvent;
+  "engine.progress": EngineProgressEvent;
+  "engine.changed": EngineChangedEvent;
 }
 /** A host event with its typed payload: `HostEvent<"service.exited">`. */
 export type HostEvent<K extends keyof HostEventMap = keyof HostEventMap> = MiniEvent & { type: K } & HostEventMap[K];

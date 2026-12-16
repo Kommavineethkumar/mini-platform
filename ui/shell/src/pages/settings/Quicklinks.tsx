@@ -2,7 +2,7 @@
 // `{query}` in the URL is what you type after the name in ⌘K. Saved when a row is complete and valid.
 import { useState } from "preact/hooks";
 import { Button, IconButton, formatShortcut } from "@mini/kit";
-import { hasQuery, parseQuicklinks, QUICKLINKS_KEY, safeUrl, type Quicklink } from "../../state/quicklinks";
+import { hasQuery, parseQuicklinks, QUICKLINK_URL_MAX, QUICKLINKS_KEY, safeUrl, type Quicklink } from "../../state/quicklinks";
 
 export interface QuicklinksProps { value: unknown; save: (key: string, value: unknown) => Promise<void> }
 
@@ -13,6 +13,7 @@ export function quicklinkError(d: Draft, all: readonly Draft[]): string | undefi
   if (!d.title.trim() && !d.url.trim()) return undefined;
   if (!d.title.trim()) return `Give it a name to type in ${formatShortcut("Mod+K")}.`;
   if (!safeUrl(d.url)) return "Use a web address starting with https:// (or mailto:).";
+  if (d.url.trim().length > QUICKLINK_URL_MAX) return "This address is too long. Use a shorter one.";
   if (all.filter((x) => x.title.trim().toLowerCase() === d.title.trim().toLowerCase()).length > 1) return "Two quicklinks share this name.";
   return undefined;
 }

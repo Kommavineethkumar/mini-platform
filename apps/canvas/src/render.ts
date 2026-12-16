@@ -4,10 +4,11 @@ import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { arrowhead, type ConnectorPath } from "./connector";
 import { kindName } from "./kinds";
 import { isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type ShapeId } from "./model";
+import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
-import { FRAME_LABEL, LINE, TEXT_SIZE, wrapLines } from "./textLayout";
-import type { Viewport } from "./tools";
+import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, wrapLines } from "./textLayout";
+import type { Handle, Viewport } from "./tools";
 import { isTranslation, type Mat, type Pt } from "./transform";
 
 export interface Palette {
@@ -42,7 +43,72 @@ export interface Scene {
   guides?: readonly Guide[];
   /** Paint the dot grid behind the shapes. Only the live board asks for it: pictures and exports are drawn without. */
   grid?: boolean;
+  /** Shapes just placed, settling in (motion.ts `arrival`): drawn a little smaller about their middle, and fainter. Live board only. */
+  arriving?: ReadonlyMap<ShapeId, { scale: number; alpha: number }>;
+  /** Selection outlines fading in (motion.ts `selectionFade`), by shape. Live board only. */
+  selectionAlpha?: ReadonlyMap<ShapeId, number>;
+  /** Shapes just taken off the board, fading away (motion.ts `leaving`), in paint order, over the rest. Live board only. */
+  leaving?: readonly Ghost[];
+  /** How opaque the snap guides are: below 1 while guides a drag let go of fade out. */
+  guideAlpha?: number;
+  /** Connectors just drawn, growing from their start (motion.ts `growth`): how much of each line shows, 0..1. Live board only. */
+  growing?: ReadonlyMap<ShapeId, number>;
+  /**
+   * The size of the shape being drawn ("240 × 120"), in a small pill beside the pointer at `at` (canvas coordinates);
+   * `alpha` below 1 while it fades once the drag lets go. Live board only: pictures, exports and print never show it.
+   */
+  readout?: { text: string; at: { x: number; y: number }; alpha?: number } | null;
+  /**
+   * How the resize handles look: `grow` draws a handle larger (the one under the pointer, easing in and out; motion.ts
+   * `handleGrow`), and while `active` is dragged it is drawn at full size and the others faded. Live board only.
+   */
+  handleLook?: { grow?: Partial<Record<Handle, number>>; active?: Handle | null } | null;
+  /** Where the one dashed box around several selected shapes is drawn, while it eases after the selection changed; otherwise it is drawn around them. */
+  groupBox?: Rect | null;
 }
+
+/** The box around several selected shapes, as drawn (`moved` first): null for fewer than two, or none that shows. */
+export function selectionBounds(layout: Layout, moved: ReadonlyMap<ShapeId, Placed>, ids: readonly ShapeId[]): Rect | null {
+  if (ids.length < 2) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const id of ids) {
+    if (layout.hidden.has(id)) continue;
+    const p = moved.get(id), b = p ? placedBounds(p) : layout.bounds(id);
+    if (!b) continue;
+    x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
+  }
+  return x0 <= x1 && y0 <= y1 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+
+/** How far the size pill sits from the pointer, and how far it keeps from the edge of the board, in screen pixels. */
+export const READOUT_GAP = 14;
+const READOUT_EDGE = 4;
+
+/** The size pill beside the pointer, in screen pixels: the same size at every zoom, and kept inside the board. */
+function drawReadout(g: CanvasRenderingContext2D, r: NonNullable<Scene["readout"]>, vp: Viewport, size: { w: number; h: number; dpr: number }, pal: Palette) {
+  g.save();
+  g.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
+  if (r.alpha !== undefined) g.globalAlpha = r.alpha;
+  g.font = `600 11px ${pal.font}`;
+  const w = g.measureText(r.text).width + 12, h = 20;
+  const sx = (r.at.x - vp.x) * vp.zoom + READOUT_GAP, sy = (r.at.y - vp.y) * vp.zoom + READOUT_GAP;
+  const x = Math.max(READOUT_EDGE, Math.min(sx, size.w - w - READOUT_EDGE)), y = Math.max(READOUT_EDGE, Math.min(sy, size.h - h - READOUT_EDGE));
+  g.fillStyle = pal.ink;
+  g.beginPath();
+  if (typeof g.roundRect === "function") g.roundRect(x, y, w, h, h / 2); else g.rect(x, y, w, h);
+  g.fill();
+  g.fillStyle = pal.ground;
+  g.textBaseline = "middle";
+  g.fillText(r.text, x + 6, y + h / 2);
+  g.restore();
+}
+
+/** A shape no longer on the board, as it was last drawn: a box by its world transform, a connector by its line. */
+export type Departed =
+  | { shape: BoxShape; m: Mat; clips: readonly Clip[] }
+  | { shape: Connector; line: ConnectorPath; clips: readonly Clip[] };
+/** A shape fading away: as it was last drawn, drawn `scale` times as large about its middle, `alpha` opaque. */
+export type Ghost = Departed & { scale: number; alpha: number };
 
 export { TEXT_SIZE };
 const layouts = new Map<string, string[]>();
@@ -108,7 +174,7 @@ function path(g: CanvasRenderingContext2D, kind: BoxKind, r: Rect) {
 
 /** Text in the middle of a shape, wrapped to its width less a margin, cut off at its box. */
 function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palette) {
-  const pad = Math.min(12, box.w / 8), lines = layout(g, text, Math.max(1, box.w - pad * 2)), step = TEXT_SIZE * LINE;
+  const pad = labelPad(box.w), lines = layout(g, text, Math.max(1, box.w - pad * 2)), step = TEXT_SIZE * LINE;
   g.save();
   g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
   g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
@@ -262,12 +328,18 @@ function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: numb
   g.restore();
 }
 
-/** The eight resize handles of `r`, in the space the context is drawing in (spatial.ts `handleAt` hit-tests the same squares). */
-function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number) {
-  const half = 4 / zoom;
-  for (const [, x, y] of handlePoints(r)) {
+/**
+ * The eight resize handles of `r`, in the space the context is drawing in (spatial.ts `handleAt` hit-tests the same
+ * squares). One under the pointer or in hand is drawn larger; while one is in hand the others are faded.
+ */
+function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number, look?: Scene["handleLook"]) {
+  const active = look?.active ?? null, base = g.globalAlpha;
+  for (const [h, x, y] of handlePoints(r)) {
+    const half = (4 / zoom) * (h === active ? HANDLE_HOVER_SCALE : look?.grow?.[h] ?? 1), faded = active !== null && h !== active;
+    if (faded) { g.save(); g.globalAlpha = base * HANDLE_IDLE_ALPHA; }
     g.fillStyle = pal.ground; g.fillRect(x - half, y - half, half * 2, half * 2);
     g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent; g.strokeRect(x - half, y - half, half * 2, half * 2);
+    if (faded) g.restore();
   }
 }
 
@@ -364,6 +436,12 @@ class DotBatch {
   }
 }
 
+/** `m`, then made `k` times as large about the point `cx`, `cy` of the shape's own box. */
+function scaledAbout(m: Mat, cx: number, cy: number, k: number): Mat {
+  const c = { x: m[0] * cx + m[2] * cy + m[4], y: m[1] * cx + m[3] * cy + m[5] };
+  return [m[0] * k, m[1] * k, m[2] * k, m[3] * k, c.x + (m[4] - c.x) * k, c.y + (m[5] - c.y) * k];
+}
+
 /** Draw a frame. Returns how many shapes were drawn (what culling let through). */
 export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, size: { w: number; h: number; dpr: number }, pal: Palette): number {
   const { layout, moved } = scene, { doc, tree } = layout, zoom = vp.zoom;
@@ -379,7 +457,11 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   const hidden = layout.hidden;
   const hasHidden = hidden.size > 0;
   const boundsOf = (id: ShapeId): Rect | undefined => { const p = hasMoved ? moved.get(id) : undefined; return p ? placedBounds(p) : layout.bounds(id); };
-  const lineOf = (id: ShapeId): ConnectorPath | null | undefined => { const p = hasMoved ? moved.get(id) : undefined; return p ? ("path" in p ? p.path : null) : layout.path(id); };
+  const growing = scene.growing;
+  const lineOf = (id: ShapeId): ConnectorPath | null | undefined => {
+    const p = hasMoved ? moved.get(id) : undefined, line = p ? ("path" in p ? p.path : null) : layout.path(id), part = growing?.get(id);
+    return line && part !== undefined ? { ...line, points: partLine(line.points, part) } : line;
+  };
   const list: ShapeId[] = [];
   if (layout.index.isFullView(view)) {
     // Zoomed out over the whole board: walk tree.order directly in exact paint order (zero grid scan, zero O(N log N) sort).
@@ -425,14 +507,30 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     }
     under = want;
   };
-  const editing = scene.editing;
+  const editing = scene.editing, arriving = scene.arriving;
   for (const id of list) {
     const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
     cutTo(p ? p.clips : layout.clipOf(id));
     if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === editing); continue; }
     const m = p ? p.m : layout.transform(id)!;
     if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, m, pal, zoom); continue; }
+    const a = arriving?.get(id);
+    if (a) {
+      g.save();
+      g.globalAlpha = a.alpha;
+      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing);
+      g.restore();
+      continue;
+    }
     drawShape(g, s, m, pal, zoom, id === editing);
+  }
+  for (const ghost of scene.leaving ?? []) {
+    cutTo(ghost.clips);
+    g.save();
+    g.globalAlpha = ghost.alpha;
+    if ("line" in ghost) drawConnector(g, ghost.shape, ghost.line, pal, zoom, false);
+    else drawShape(g, ghost.shape, scaledAbout(ghost.m, ghost.shape.w / 2, ghost.shape.h / 2, ghost.scale), pal, zoom, false);
+    g.restore();
   }
   cutTo(NO_CLIP);
 
@@ -447,16 +545,14 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       if (first) { tag(g, b.x - 4 / zoom, b.y - 4 / zoom, p.name, color, pal, zoom); first = false; }
     }
   }
-  for (const id of scene.selection) {
-    const b = boundsOf(id), line = lineOf(id);
-    if (!b || layout.hidden.has(id)) continue;
+  const drawSelected = (id: ShapeId, b: Rect, line: ConnectorPath | null | undefined, alpha: number) => {
     if (line) {
       // A selected connector: its line again in the selection colour, and a round grip on each end to drag it elsewhere.
-      g.save(); g.strokeStyle = pal.accent; g.lineWidth = 3 / zoom; g.globalAlpha = 0.5; g.beginPath();
+      g.save(); g.strokeStyle = pal.accent; g.lineWidth = 3 / zoom; g.globalAlpha = 0.5 * alpha; g.beginPath();
       trace(g, line.points);
       g.stroke(); g.restore();
       if (scene.handles && scene.selection.length === 1) for (const p of [line.from.p, line.to.p]) grip(g, p, pal, zoom);
-      continue;
+      return;
     }
     const p = moved.get(id), at = p ? p.shape : doc.get(id), s = boxed(at), m = p ? p.m : layout.transform(id);
     // A placeholder is selected, moved and deleted, never resized: its size is its own build's to set.
@@ -466,15 +562,28 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       g.save();
       g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
       outline(g, ownBox(s), pal.accent, zoom, false);
-      if (resizable) handles(g, ownBox(s), pal, zoom);
+      if (resizable) handles(g, ownBox(s), pal, zoom, scene.handleLook);
       g.restore();
-      continue;
+      return;
     }
     outline(g, b, pal.accent, zoom, false);
-    if (resizable) handles(g, b, pal, zoom);
+    if (resizable) handles(g, b, pal, zoom, scene.handleLook);
+  };
+  const fading = scene.selectionAlpha;
+  for (const id of scene.selection) {
+    const b = boundsOf(id), line = lineOf(id);
+    if (!b || layout.hidden.has(id)) continue;
+    const alpha = fading?.get(id);
+    if (alpha !== undefined) { g.save(); g.globalAlpha = alpha; }
+    drawSelected(id, b, line, alpha ?? 1);
+    if (alpha !== undefined) g.restore();
   }
+  // Several shapes selected: one dashed box around them all, so they read as one selection.
+  const group = scene.selection.length > 1 ? scene.groupBox ?? selectionBounds(layout, moved, scene.selection) : null;
+  if (group) outline(g, group, pal.accent, zoom, true);
   if (scene.guides?.length) {
     g.save();
+    if (scene.guideAlpha !== undefined) g.globalAlpha = scene.guideAlpha;
     g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent;
     g.beginPath();
     for (const l of scene.guides) { g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2); }
@@ -501,5 +610,6 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     g.fillStyle = pal.sel; g.fillRect(m.x, m.y, m.w, m.h);
     g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent; g.strokeRect(m.x, m.y, m.w, m.h);
   }
+  if (scene.readout) drawReadout(g, scene.readout, vp, size, pal);
   return list.length;
 }

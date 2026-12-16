@@ -1,0 +1,153 @@
+// Typing into a box on the board: where the editor's words sit so they line up with the words the board draws (render.ts
+// `label` for a shape's centred label, the top-left lines of a text shape), how tall a sticky or text box must be to hold
+// what is typed, the height it is drawn at while it grows there, and where the caret lands when a double-click opens
+// the editor. The layout is pure, with the width of a piece of text from whoever calls; the growth is one small piece
+// of shared state, read by the draw loop (useDrawLoop.ts) and written by the editor (BoardView.tsx).
+import { canvasTextMeasure } from "./exportImage";
+import { fitEase } from "./motion";
+import type { Pt } from "./tools";
+import { LINE, TEXT_SIZE, labelPad, wrapLines } from "./textLayout";
+import type { ShapeId } from "./model";
+
+/** The width of a piece of text at the board's text size. */
+export type Measure = (text: string) => number;
+
+const STEP = TEXT_SIZE * LINE;
+/** Room under the last line of a text shape, as the text tool has always left. */
+const TEXT_TAIL = 8;
+
+/** Whether typing into this kind of box grows it: only a sticky note and a text shape. */
+export const grows = (kind: string | undefined): kind is "sticky" | "text" => kind === "sticky" || kind === "text";
+
+/** How far a centred label sits in from the sides of its box (textLayout.ts, shared with render.ts and the SVG export). */
+export { labelPad };
+
+/**
+ * Where the editor's words go in a `w` by `h` box of `kind`, in board units: the side padding, the padding above the
+ * first line and the alignment. A text shape's lines start at its top-left corner; the canvas's "top" baseline sits half
+ * a line's leading higher than a text field's first line, so `top` is that much above the box. Any other box centres
+ * its label both ways, as render.ts `label` does.
+ */
+export function editorLayout(kind: string, text: string, w: number, h: number, measure: Measure): { side: number; top: number; centre: boolean } {
+  if (kind === "text") return { side: 0, top: -((LINE - 1) / 2) * TEXT_SIZE, centre: false };
+  const n = Math.max(1, linesOf(kind, text, w, measure).length);
+  return { side: labelPad(w), top: Math.max(0, (h - n * STEP) / 2), centre: true };
+}
+
+/** The lines `text` wraps to in a box of `kind` that is `w` wide, as the board draws them. */
+export function linesOf(kind: string, text: string, w: number, measure: Measure): string[] {
+  return wrapLines(text, kind === "text" ? w : Math.max(1, w - labelPad(w) * 2), measure);
+}
+
+/** How tall a sticky or text box `w` wide and `h` tall must be to hold `text`: never less than `h`. */
+export function heightFor(kind: string, text: string, w: number, h: number, measure: Measure): number {
+  if (!grows(kind)) return h;
+  const n = linesOf(kind, text, w, measure).length;
+  const need = kind === "text" ? Math.ceil(n * STEP) + TEXT_TAIL : Math.ceil(n * STEP + labelPad(w) * 2);
+  return Math.max(h, need);
+}
+
+/**
+ * Where in `text` the caret goes for a press at `at`, in board units from the box's top-left corner: on the line under
+ * the press, between the two letters nearest it. Lines are laid out as `linesOf` and `editorLayout` place them.
+ */
+export function caretAt(kind: string, text: string, w: number, h: number, measure: Measure, at: Pt): number {
+  const { side, top, centre } = editorLayout(kind, text, w, h, measure);
+  const inner = kind === "text" ? w : Math.max(1, w - side * 2);
+  // Each wrapped line with where it starts in `text`. wrapLines works per paragraph and drops only white space.
+  const rows: { line: string; start: number }[] = [];
+  let para = 0;
+  for (const p of text.split("\n")) {
+    let from = 0;
+    for (const line of wrapLines(p, inner, measure)) {
+      const i = line ? p.indexOf(line, from) : from;
+      const at0 = i < 0 ? from : i;
+      rows.push({ line, start: para + at0 });
+      from = at0 + line.length;
+    }
+    para += p.length + 1;
+  }
+  if (!rows.length) return 0;
+  const row = rows[Math.min(rows.length - 1, Math.max(0, Math.floor((at.y - top) / STEP)))]!;
+  const left = side + (centre ? (inner - measure(row.line)) / 2 : 0);
+  let best = 0, gap = Infinity;
+  for (let k = 0; k <= row.line.length; k++) {
+    const d = Math.abs(left + measure(row.line.slice(0, k)) - at.x);
+    if (d < gap) { gap = d; best = k; }
+  }
+  return row.start + best;
+}
+
+const measures = new Map<string, Measure>();
+/** The width of text in `font` at the board's text size, measured on a canvas (estimated where there is none). */
+export function measureFor(font: string): Measure {
+  let m = measures.get(font);
+  if (!m) {
+    const t = canvasTextMeasure(font);
+    m = (text) => t.width(text, TEXT_SIZE);
+    measures.set(font, m);
+  }
+  return m;
+}
+/** The font the board draws text in, read from the element's theme. */
+export function fontOf(el: Element | null | undefined): string {
+  const css = el && typeof getComputedStyle === "function" ? getComputedStyle(el).getPropertyValue("--font").trim() : "";
+  return css || "system-ui, sans-serif";
+}
+
+// The box being typed into, while it grows: from what height, to what, since when, and for which text.
+let live: { id: ShapeId; from: number; to: number; since: number; text: string } | null = null;
+let field: HTMLTextAreaElement | null = null;
+const listeners = new Set<() => void>();
+const tell = () => { for (const f of listeners) f(); };
+
+/**
+ * The box `id`, `base` tall when the editor opened, should be `to` tall to hold `text`. It eases there from wherever it
+ * is drawn now, or is there at once when `instant` (reduced motion).
+ */
+export function growTo(id: ShapeId, base: number, to: number, text: string, t: number, instant: boolean): void {
+  const same = live?.id === id;
+  if (same && live!.to === to) { live!.text = text; return; }
+  const from = instant ? to : same ? (shownHeight(id, t)?.h ?? base) : base;
+  live = { id, from, to, since: t, text };
+  tell();
+}
+/** The editor closed: the box is drawn from the doc again. */
+export function endGrow(): void {
+  if (!live) return;
+  live = null;
+  tell();
+}
+/** How tall the box being typed into is drawn at `t`, and whether it is still easing; null when it is not growing. */
+export function shownHeight(id: ShapeId, t: number): { h: number; easing: boolean } | null {
+  if (!live || live.id !== id) return null;
+  const e = fitEase(live.from, live.to, t - live.since);
+  return e === null ? { h: live.to, easing: false } : { h: e, easing: true };
+}
+/** The height the box ends at when `text` is what was typed into it, as the editor last worked it out. */
+export function grownFor(id: ShapeId, text: string): number | null {
+  return live && live.id === id && live.text === text ? live.to : null;
+}
+/** Run `f` whenever the growing box changes, so the board is painted again; returns what stops it. */
+export function onGrow(f: () => void): () => void {
+  listeners.add(f);
+  return () => { listeners.delete(f); };
+}
+
+/** The editor's field, so the draw loop can size it with the box it covers. */
+export function setEditorField(el: HTMLTextAreaElement | null): void { field = el; }
+/** Size the editor for `id` to `px` tall on screen, keeping its height in step with the box drawn under it. */
+export function sizeEditor(id: ShapeId, px: number): void {
+  if (field?.isConnected && field.dataset["shape"] === id) field.style.height = `${px}px`;
+}
+
+// Where a double-click opened the editor, so the caret goes there rather than at the end.
+let aimed: { id: ShapeId; at: Pt } | null = null;
+/** A double-click at `at` (board units) is opening the editor on `id`. */
+export function aimCaret(id: ShapeId, at: Pt): void { aimed = { id, at }; }
+/** Where the double-click that opened the editor on `id` was, once; null when it was opened some other way. */
+export function takeAim(id: ShapeId): Pt | null {
+  const a = aimed;
+  aimed = null;
+  return a && a.id === id ? a.at : null;
+}

@@ -135,7 +135,7 @@ it("keeps one More in the header and folds the order, the summary and the people
   expect(header().textContent).toContain("Brainstorm · 2 cards");
 
   await click(named(header(), "More"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Oldest first", "Most votes first", "Copy summary", "Show people"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Copy summary", "Show people", "Oldest first", "Most votes first"]);
   expect(item("Oldest first")?.getAttribute("aria-current")).toBe("true");
   expect(root.querySelector(".lane .card .card-text")?.textContent).toBe("Customer day");
   await click(item("Most votes first"));
@@ -173,7 +173,7 @@ it("keeps move, edit and delete behind each card's More", async () => {
   await click(more());
   await click(item("Edit"));
   expect(card("Customer day")).toBeUndefined();
-  expect(root.querySelector('input[aria-label="Card text"]')).not.toBeNull();
+  expect(root.querySelector('textarea[aria-label="Card text"]')).not.toBeNull();
 });
 
 it("offers to put a card on screen to the host of a running session", async () => {
@@ -181,7 +181,7 @@ it("offers to put a card on screen to the host of a running session", async () =
   await open();
   expect(root.querySelector('aside[aria-label="People"]')).not.toBeNull();
   await click(named(cardOf("Hack week"), "More for Hack week"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Show to everyone", "Edit", "Move to Shortlist", "Move to Decided", "Delete"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Voted by Amy", "Put on screen", "Edit", "Move to Shortlist", "Move to Decided", "Delete"]);
 });
 
 it("does not label a pending edit to the spotlighted card as what everyone sees", async () => {
@@ -192,7 +192,7 @@ it("does not label a pending edit to the spotlighted card as what everyone sees"
     ? { ...row, pending: true, value: { ...row.value, text: "Pending customer day edit" } } : row));
   expect(card("Pending customer day edit")).toBeTruthy();
   const stage = root.querySelector("section.stage");
-  expect(stage?.getAttribute("aria-label")).toBe("Spotlight update pending");
+  expect(stage?.getAttribute("aria-label")).toBe("On screen for everyone, edit waiting for confirmation");
   expect(stage?.textContent).toContain("This edit is waiting for confirmation.");
   expect(stage?.textContent).not.toContain("Pending customer day edit");
   expect(named(stage ?? root, "Take off screen")).toBeTruthy();
@@ -218,14 +218,14 @@ it("shows the confirmed spotlight lane after a move settles without a new entry 
   }));
   await click(named(cardOf("Customer day"), "More for Customer day"));
   await click(item("Move to Shortlist"));
-  expect(root.querySelector('[aria-label="Spotlight update pending"]')).not.toBeNull();
+  expect(root.querySelector('[aria-label="On screen for everyone, edit waiting for confirmation"]')).not.toBeNull();
   expect(room.patch).toHaveBeenCalledTimes(1);
   const settle = confirm;
   if (!settle) throw new Error("Expected exactly one pending move");
   await act(async () => { settle(); });
   await vi.waitFor(() => expect(root.querySelector('[aria-label="On screen for everyone"]')?.textContent)
-    .toContain("Shown to everyoneCustomer dayShortlist · Rico"));
-  expect(root.querySelector('[aria-label="Spotlight update pending"]')).toBeNull();
+    .toContain("On screen for everyoneCustomer dayShortlist · Rico"));
+  expect(root.querySelector('[aria-label="On screen for everyone, edit waiting for confirmation"]')).toBeNull();
   expect(room.patch).toHaveBeenCalledTimes(1);
 });
 
@@ -235,7 +235,7 @@ it("draws an empty lane as its title and its add field", async () => {
   expect(shortlist.querySelector(".count")).toBeNull();
   expect(shortlist.textContent).not.toContain("Nothing here yet.");
   expect(named(shortlist, "Add to the shortlist")).toBeUndefined();
-  const field = shortlist.querySelector('input[aria-label="Add to the shortlist"]') as HTMLInputElement;
+  const field = shortlist.querySelector('textarea[aria-label="Add to the shortlist"]') as HTMLInputElement;
   await act(() => { field.value = "Pilot in March"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(named(shortlist, "Add to the shortlist")).toBeTruthy();
   expect(lane("Ideas").querySelector(".count")?.textContent).toBe("2");
@@ -248,14 +248,14 @@ it("draws an empty lane's space as a quiet picture that puts the pointer in its 
   expect(well.getAttribute("aria-hidden")).toBe("true");
   expect(well.textContent?.trim()).toBe("");
   await act(() => { well.click(); });
-  expect(document.activeElement).toBe(shortlist.querySelector('input[aria-label="Add to the shortlist"]'));
+  expect(document.activeElement).toBe(shortlist.querySelector('textarea[aria-label="Add to the shortlist"]'));
   expect(lane("Ideas").querySelector(".lane-well")).toBeNull();
 });
 
 it("keeps the add field focused after a card is added with its + button", async () => {
   const room = await open();
   const ideas = lane("Ideas");
-  const field = ideas.querySelector('input[aria-label="Add an idea"]') as HTMLInputElement;
+  const field = ideas.querySelector('textarea[aria-label="Add an idea"]') as HTMLInputElement;
   await act(() => { field.value = "Team lunch"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   const plus = named(ideas, "Add an idea");
   plus?.focus();
@@ -267,7 +267,7 @@ it("keeps the add field focused after a card is added with its + button", async 
 
 async function pendingCard() {
   const room = await open();
-  const field = lane("Ideas").querySelector<HTMLInputElement>(".lane-add input");
+  const field = lane("Ideas").querySelector<HTMLInputElement>(".lane-add textarea");
   if (!field?.form) throw new Error("Missing add form");
   const form = field.form;
   const type = (value: string) => act(() => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -367,7 +367,7 @@ it("keeps a draft but cannot silently undo another person's card edit", async ()
   const room = await open(entries);
   await click(named(cardOf("Customer day"), "More for Customer day"));
   await click(item("Edit"));
-  const input = root.querySelector<HTMLInputElement>('input[aria-label="Card text"]');
+  const input = root.querySelector<HTMLInputElement>('textarea[aria-label="Card text"]');
   if (!input?.form) throw new Error("Missing edit form");
   const form = input.form;
   await act(() => { input.value = "Local draft"; input.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -379,11 +379,11 @@ it("keeps a draft but cannot silently undo another person's card edit", async ()
   expect(room.patch).not.toHaveBeenCalled();
   expect(named(root, "Save")?.hasAttribute("disabled")).toBe(true);
   expect(root.querySelector(".card-edit [role=alert]")?.textContent).toContain("Peer revision");
-  expect(root.querySelector<HTMLInputElement>(".card-edit input")?.value).toBe("Local draft");
+  expect(root.querySelector<HTMLInputElement>(".card-edit textarea")?.value).toBe("Local draft");
   await click(named(root, "Cancel"));
   await click(named(cardOf("Peer revision"), "More for Peer revision"));
   await click(item("Edit"));
-  const next = root.querySelector<HTMLInputElement>(".card-edit input");
+  const next = root.querySelector<HTMLInputElement>(".card-edit textarea");
   if (!next) throw new Error("Missing reopened editor");
   expect(next.value).toBe("Peer revision");
   await act(() => { next.value = "Agreed revision"; next.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -565,7 +565,7 @@ it("offers a few first cards on a new board, adds one as a real card, and stops 
 
   await click(chips[1]);
   expect(room.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ t: "card", text: "What problem are we solving?", lane: "ideas" }));
-  expect(document.activeElement).toBe(ideas.querySelector('input[aria-label="Add an idea"]'));
+  expect(document.activeElement).toBe(ideas.querySelector('textarea[aria-label="Add an idea"]'));
 });
 
 it("keeps the suggested first card when its save cannot be confirmed", async () => {
@@ -574,7 +574,7 @@ it("keeps the suggested first card when its save cannot be confirmed", async () 
   room.update.mockImplementationOnce(() => new Promise<void>((_, fail) => { reject = fail; }));
   const ideas = lane("Ideas");
   const starter = ideas.querySelector<HTMLButtonElement>(".starter");
-  const field = ideas.querySelector<HTMLInputElement>(".lane-add input");
+  const field = ideas.querySelector<HTMLInputElement>(".lane-add textarea");
   const submitted = starter?.querySelector("span:not([aria-hidden])")?.textContent?.trim();
   expect(submitted).toBeTruthy();
   await click(starter);
@@ -592,7 +592,7 @@ it("does not offer first cards once the board has any card", async () => {
 
 it("puts the pointer in the first lane's add field when / is pressed outside a field", async () => {
   await open();
-  const first = lane("Ideas").querySelector('input[aria-label="Add an idea"]') as HTMLInputElement;
+  const first = lane("Ideas").querySelector('textarea[aria-label="Add an idea"]') as HTMLInputElement;
   expect(first.getAttribute("aria-keyshortcuts")).toBe("/");
   expect(lane("Ideas").querySelector(".key-hint")?.textContent).toBe("/");
   expect(lane("Shortlist").querySelector(".key-hint")).toBeNull();
@@ -602,7 +602,7 @@ it("puts the pointer in the first lane's add field when / is pressed outside a f
   expect(document.activeElement).toBe(first);
 
   // Typing "/" into a field types it: the shortcut leaves fields alone.
-  const other = lane("Shortlist").querySelector("input") as HTMLInputElement;
+  const other = lane("Shortlist").querySelector("textarea") as HTMLTextAreaElement;
   other.focus();
   await slash(other);
   expect(document.activeElement).toBe(other);
@@ -610,7 +610,7 @@ it("puts the pointer in the first lane's add field when / is pressed outside a f
 
 it("clears a typed card with Escape, then lets go of the field", async () => {
   await open();
-  const field = lane("Ideas").querySelector('input[aria-label="Add an idea"]') as HTMLInputElement;
+  const field = lane("Ideas").querySelector('textarea[aria-label="Add an idea"]') as HTMLInputElement;
   field.focus();
   await act(() => { field.value = "Half a thought"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(lane("Ideas").querySelector(".key-hint")).toBeNull();

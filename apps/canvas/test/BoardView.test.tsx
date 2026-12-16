@@ -88,7 +88,7 @@ describe("the board view", () => {
     await open();
     const card = el.querySelector(".hint.first-run");
     expect(card?.querySelector(".first-run-title")?.textContent).toBe("Start your board");
-    expect(card?.querySelector(".first-run-step")?.textContent).toBe("Pick a tool and drag on the canvas to draw.");
+    expect(card?.querySelector(".first-run-step")?.textContent).toBe("Pick a tool and drag on the board to draw.");
     // The keys are the toolbar's own: S, R and T pick those tools, and the command menu's shortcut opens it.
     const keys = [...(card?.querySelectorAll(".first-run-key") ?? [])].map((k) => k.textContent);
     expect(keys.slice(0, 3)).toEqual(["S Sticky note", "R Rectangle", "T Text"]);
@@ -138,10 +138,46 @@ describe("the board view", () => {
     if (!active) throw new Error("Missing open Canvas room");
     const room = active;
     await act(() => room.close());
-    await vi.waitFor(() => expect(el.textContent).toContain("This canvas is no longer available."));
+    await vi.waitFor(() => expect(el.textContent).toContain("This board is no longer available."));
     expect(el.querySelector("canvas")?.hidden).toBe(true);
     expect(el.querySelector("ul.layers")).toBeNull();
-    expect(el.textContent).not.toContain("Nothing on this canvas yet.");
+    expect(el.textContent).not.toContain("Nothing on this board yet.");
+  });
+
+  it("slides the Layers pane out when closed, out of reach, and gives focus back to More", async () => {
+    await open({ "me1:1": rect() });
+    await boardAction("Layers", el);
+    await tick();
+    const close = el.querySelector<HTMLButtonElement>('button[aria-label="Close layers"]');
+    if (!close) throw new Error("no Close layers button");
+    close.focus();
+    await act(() => close.click());
+    const pane = el.querySelector(".layers-pane");
+    expect(pane?.hasAttribute("data-leaving")).toBe(true);
+    expect(pane?.hasAttribute("inert")).toBe(true);
+    expect(pane?.getAttribute("aria-hidden")).toBe("true");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("More");
+    await vi.waitFor(() => expect(el.querySelector(".layers-pane")).toBeNull());
+  });
+
+  it("closes the Layers pane on Escape once nothing is selected, as its close button does", async () => {
+    await open({ "me1:1": rect() });
+    await boardAction("Layers", el);
+    await tick();
+    const row = el.querySelector<HTMLButtonElement>("ul.layers button");
+    if (!row) throw new Error("no Layers row");
+    row.focus();
+    // A selected shape: the first Escape lets go of it and the pane stays.
+    await act(() => row.click());
+    expect(el.querySelector("canvas")?.getAttribute("aria-label")).toContain("1 selected");
+    const press = () => act(() => { row.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await press();
+    expect(el.querySelector("canvas")?.getAttribute("aria-label")).not.toContain("selected");
+    expect(el.querySelector(".layers-pane")?.hasAttribute("data-leaving")).toBe(false);
+    await press();
+    expect(el.querySelector(".layers-pane")?.hasAttribute("data-leaving")).toBe(true);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("More");
+    await vi.waitFor(() => expect(el.querySelector(".layers-pane")).toBeNull());
   });
 
   it("preserves focused Layers below the first chunk when the room adds and removes a shape", async () => {

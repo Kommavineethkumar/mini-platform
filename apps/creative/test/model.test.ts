@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   boardOf, itemProblem, KINDS, laneOf, LANES, LIMITS, listSessions, newSessionId, oneLine, parseParams, removalOf, roomOf, sameSession,
-  SESSION_ID, sessionProblem, STARTERS, summaryOf, voteId, type Card, type Entry, type Item, type SessionInfo, type Vote,
+  SESSION_ID, sessionProblem, STARTERS, timeLeft, voteId, type Card, type Entry, type Item, type SessionInfo, type Vote,
 } from "../src/model";
 
 const rico = { id: "u1", name: "Rico" };
@@ -153,16 +153,6 @@ describe("words", () => {
     expect(oneLine("  Two\nlines  here ")).toBe("Two lines here");
     expect(oneLine("x".repeat(80), 10)).toBe(`${"x".repeat(9)}…`);
   });
-
-  it("writes the session up as Markdown", () => {
-    const b = boardOf([card("a", { text: "Team offsite\nin Lisbon" }), card("b", { text: "Hack week", by: nova, at: T0 + 1 }), vote("a", rico), vote("a", nova), vote("b", rico)], "brainstorm", "u1");
-    expect(summaryOf("Offsite ideas", "brainstorm", b)).toBe([
-      "# Offsite ideas", "", "Brainstorm · 2 cards", "",
-      "## Ideas", "", "- Team offsite in Lisbon (2 votes) — Rico", "- Hack week (1 vote) — Nova", "",
-      "## Shortlist", "", "Nothing here.", "",
-      "## Decided", "", "Nothing here.", "",
-    ].join("\n"));
-  });
 });
 
 describe("first cards for a new board", () => {
@@ -177,5 +167,16 @@ describe("first cards for a new board", () => {
         }
       }
     }
+  });
+});
+
+describe("timeLeft", () => {
+  it("says the time left in plain words, a part minute counting as a whole one", () => {
+    expect(timeLeft(T0 + 12 * 60_000, T0)).toBe("12 min left");
+    expect(timeLeft(T0 + 30_000, T0)).toBe("1 min left");
+    expect(timeLeft(T0 + HOUR, T0)).toBe("1 hr left");
+    expect(timeLeft(T0 + HOUR + 5 * 60_000, T0)).toBe("1 hr 5 min left");
+    expect(timeLeft(T0, T0)).toBe("");
+    expect(timeLeft(T0 - 1, T0)).toBe("");
   });
 });

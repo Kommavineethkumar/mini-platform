@@ -3,7 +3,7 @@
 use super::*;
 use crate::scan::ScanResult;
 use mini_contract::ScopeKind;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 fn semver_of(v: &str) -> semver::Version {
     semver::Version::parse(v).unwrap_or_else(|_| semver::Version::new(0, 0, 0))
@@ -227,7 +227,14 @@ fn request_listing_inner(tx: &mut dyn Tx, user: &User, package_id: &str, version
                 .to_string(),
         ));
     }
-    let auto = perm::can(tx, user, Perm::Approve, &target)?;
+    // An org whose publishing policy says `reviewOwnPublish` has every project publish reviewed by someone else,
+    // maintainers' own included (P46-WS1); `decide` then refuses the requester.
+    let review_own = input.scope_kind == ScopeKind::Project
+        && match org_id.as_deref() {
+            Some(o) => perm::org_policy(tx, o)?.review_own_publish,
+            None => false,
+        };
+    let auto = !review_own && perm::can(tx, user, Perm::Approve, &target)?;
     let now = now_ms();
     let l = Listing {
         id: new_id("lst"),
@@ -471,6 +478,13 @@ fn can_review(tx: &mut dyn Tx, user: &User, l: &Listing) -> MiniResult<bool> {
     Ok(l.status == ListingStatus::Pending && perm::can(tx, user, Perm::Approve, &scope_target(l))?)
 }
 
+/// Anyone who can see a project may read (and download, to try) its pending listings, but not decide them (P46-WS1).
+fn can_read_pending_in_project(tx: &mut dyn Tx, user: &User, l: &Listing) -> MiniResult<bool> {
+    Ok(l.status == ListingStatus::Pending
+        && l.scope_kind == ScopeKind::Project
+        && perm::can(tx, user, Perm::ViewProject, &scope_target(l))?)
+}
+
 /// Download authorization: publisher, a visible approved listing of that version, or a reviewer of
 /// a pending listing of that version. Returns the version row (blob key and sha256).
 pub fn authorize_download(tx: &mut dyn Tx, user: &User, package_id: &str, version: &str) -> MiniResult<PackageVersion> {
@@ -489,7 +503,7 @@ pub fn authorize_download(tx: &mut dyn Tx, user: &User, package_id: &str, versio
         if ok {
             break;
         }
-        if can_review(tx, user, l)? {
+        if can_review(tx, user, l)? || can_read_pending_in_project(tx, user, l)? {
             ok = true;
             break;
         }
@@ -565,9 +579,29 @@ pub fn list_versions(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value
 
 // ---------------------------------------------------------------- approvals
 
-/// Pending listings the caller can decide. `scope=public` is the operator queue.
-pub fn pending(tx: &mut dyn Tx, user: &User, org: Option<&str>, scope: Option<&str>) -> MiniResult<Value> {
+/// Pending listings the caller can decide. `scope=public` is the operator queue. With `project`, every pending
+/// listing of that project, for anyone who can see the project: read only, deciding still needs `Approve` (P46-WS1).
+pub fn pending(tx: &mut dyn Tx, user: &User, org: Option<&str>, scope: Option<&str>, project: Option<&str>) -> MiniResult<Value> {
     let scope = scope.filter(|s| !s.is_empty()).map(crate::model::parse_scope).transpose()?;
+    if let Some(p) = project.filter(|s| !s.is_empty()) {
+        if scope.is_some_and(|s| s != ScopeKind::Project) {
+            return Err(MiniError::invalid("The project filter only works with scope=project."));
+        }
+        let p = orgs::find_project(tx, p)?;
+        perm::require(tx, user, Perm::ViewProject, &Target::Project(p.id.clone()))?;
+        if let Some(o) = org.filter(|s| !s.is_empty()) {
+            if find_org(tx, o)?.id != p.org_id {
+                return Err(MiniError::invalid("That project is not in that organization."));
+            }
+        }
+        let mut out = Vec::new();
+        for l in tx.listings(Some(ListingStatus::Pending), Some(&p.org_id))? {
+            if l.scope_kind == ScopeKind::Project && l.scope_id.as_deref() == Some(p.id.as_str()) {
+                out.push(listing_json(tx, &l)?);
+            }
+        }
+        return Ok(json!({"listings": out}));
+    }
     let org_id = match org.filter(|s| !s.is_empty()) {
         Some(o) => {
             let o = find_org(tx, o)?;
@@ -598,6 +632,68 @@ pub struct DecideIn {
     pub note: Option<String>,
     #[serde(default)]
     pub availability: Option<String>,
+    /// Capability ids the reviewer looked at; on a project listing, approve needs every new or widened one (P46-WS1).
+    #[serde(default)]
+    pub acknowledged: Option<Vec<String>>,
+}
+
+/// What one capability reaches, as its manifest entry states it: hosts, roots and whether it may write.
+#[derive(Debug, Default)]
+struct CapReach {
+    hosts: BTreeSet<String>,
+    roots: BTreeSet<String>,
+    write: bool,
+}
+
+/// The capabilities of a stored manifest by id. Absent `hosts` or `roots` count as none (as Builder reads them), a
+/// single-string `roots` as a list of one, and only `mode: "rw"` writes. An id listed twice reaches the union.
+fn cap_reach(manifest: &Value) -> BTreeMap<String, CapReach> {
+    let strings = |v: Option<&Value>| -> Vec<String> {
+        match v {
+            Some(Value::Array(a)) => a.iter().filter_map(|x| x.as_str().map(String::from)).collect(),
+            Some(Value::String(s)) => vec![s.clone()],
+            _ => Vec::new(),
+        }
+    };
+    let mut out: BTreeMap<String, CapReach> = BTreeMap::new();
+    for c in manifest.get("capabilities").and_then(Value::as_array).into_iter().flatten() {
+        let Some(id) = c.get("id").and_then(Value::as_str) else { continue };
+        let r = out.entry(id.to_string()).or_default();
+        r.hosts.extend(strings(c.get("hosts")));
+        r.roots.extend(strings(c.get("roots")));
+        r.write |= c.get("mode").and_then(Value::as_str) == Some("rw");
+    }
+    out
+}
+
+/// Capability ids of `next` that are new against `prev`, or reach a host or root `prev` did not, or write where `prev`
+/// only read. With no `prev` every capability is new. Narrowing or removing needs no acknowledgement.
+fn new_or_widened(next: &Value, prev: Option<&Value>) -> Vec<String> {
+    let before = prev.map(cap_reach).unwrap_or_default();
+    cap_reach(next)
+        .into_iter()
+        .filter(|(id, r)| match before.get(id) {
+            None => true,
+            Some(b) => !r.hosts.is_subset(&b.hosts) || !r.roots.is_subset(&b.roots) || (r.write && !b.write),
+        })
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// The newest approved version of `l`'s package in the same project scope (other than `l`), skipping versions the
+/// operator blocked: the one a reviewer compares capabilities against.
+fn last_approved_in_scope(tx: &mut dyn Tx, l: &Listing) -> MiniResult<Option<PackageVersion>> {
+    let mut best: Option<PackageVersion> = None;
+    for o in tx.listings_for_package(&l.package_id)? {
+        if o.id == l.id || o.status != ListingStatus::Approved || o.scope_kind != l.scope_kind || o.scope_id != l.scope_id {
+            continue;
+        }
+        let Some(v) = tx.version(&o.package_id, &o.version)? else { continue };
+        if v.blocked_at.is_none() && best.as_ref().is_none_or(|b| semver_of(&v.version) > semver_of(&b.version)) {
+            best = Some(v);
+        }
+    }
+    Ok(best)
 }
 
 pub fn decide(tx: &mut dyn Tx, user: &User, id: &str, input: DecideIn) -> MiniResult<Value> {
@@ -605,6 +701,16 @@ pub fn decide(tx: &mut dyn Tx, user: &User, id: &str, input: DecideIn) -> MiniRe
     let target = scope_target(&l);
     perm::require(tx, user, Perm::Approve, &target)?;
     let note = input.note.map(|n| n.trim().chars().take(2000).collect::<String>()).filter(|n| !n.is_empty());
+    // trimmed, without blanks or repeats, at most 200 ids of 200 characters
+    let acknowledged = input.acknowledged.map(|ids| {
+        let mut seen = BTreeSet::new();
+        ids.into_iter()
+            .map(|i| i.trim().chars().take(200).collect::<String>())
+            .filter(|i| !i.is_empty() && seen.insert(i.clone()))
+            .take(200)
+            .collect::<Vec<String>>()
+    });
+    let mut project_ack: Option<Value> = None;
     let now = now_ms();
     match input.decision.as_str() {
         "approve" | "reject" => {
@@ -623,6 +729,32 @@ pub fn decide(tx: &mut dyn Tx, user: &User, id: &str, input: DecideIn) -> MiniRe
                 }
                 perm::require(tx, user, Perm::RequireListing, &target)?;
             }
+            // The workshop's review gate on project listings, held here so a hand-made call cannot skip it (P46-WS1).
+            if l.scope_kind == ScopeKind::Project {
+                if l.requested_by == user.id {
+                    return Err(MiniError::forbidden("Someone other than the person who submitted this has to review it."));
+                }
+                if input.decision == "reject" && note.is_none() {
+                    return Err(MiniError::invalid("Say why it is rejected, so the author knows what to change."));
+                }
+                if input.decision == "approve" {
+                    let ver = tx.version(&l.package_id, &l.version)?.ok_or_else(|| MiniError::not_found("Version not found."))?;
+                    let prev = last_approved_in_scope(tx, &l)?;
+                    let given: Vec<String> = acknowledged.clone().unwrap_or_default();
+                    let missing: Vec<String> = new_or_widened(&ver.manifest, prev.as_ref().map(|p| &p.manifest))
+                        .into_iter()
+                        .filter(|id| !given.contains(id))
+                        .collect();
+                    if !missing.is_empty() {
+                        return Err(MiniError::invalid(format!(
+                            "Acknowledge the new or widened permissions before approving: {}.",
+                            missing.join(", ")
+                        ))
+                        .with_detail(json!({"missing": missing, "against": prev.map(|p| p.version)})));
+                    }
+                    project_ack = Some(json!({"acknowledged": given, "against": prev.map(|p| p.version)}));
+                }
+            }
             l.status = if input.decision == "approve" { ListingStatus::Approved } else { ListingStatus::Rejected };
         }
         "block" => {
@@ -640,16 +772,12 @@ pub fn decide(tx: &mut dyn Tx, user: &User, id: &str, input: DecideIn) -> MiniRe
     l.decided_at = Some(now);
     l.note = note;
     tx.update_listing(&l)?;
-    audit(
-        tx,
-        l.org_id.as_deref(),
-        Some(user),
-        &format!("listing.{}", input.decision),
-        "listing",
-        &l.id,
-        json!({"packageId": l.package_id, "version": l.version, "availability": l.availability, "note": l.note,
-               "scopeKind": l.scope_kind, "scopeId": l.scope_id}),
-    )?;
+    let mut detail = json!({"packageId": l.package_id, "version": l.version, "availability": l.availability, "note": l.note,
+               "scopeKind": l.scope_kind, "scopeId": l.scope_id});
+    if let Some(Value::Object(ack)) = project_ack {
+        detail.as_object_mut().expect("object").extend(ack);
+    }
+    audit(tx, l.org_id.as_deref(), Some(user), &format!("listing.{}", input.decision), "listing", &l.id, detail)?;
     Ok(json!({"listing": listing_json(tx, &l)?}))
 }
 

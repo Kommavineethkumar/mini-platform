@@ -726,6 +726,24 @@ fn find_pack(state: &HostState, id: &str) -> MiniResult<(InstalledApp, EngineSpe
     Ok((app, spec?))
 }
 
+/// Engine packs the catalogue bundled with Mini offers, as `(id, name, engine block)`, read once. A row whose engine block
+/// is not valid is left out: it could not be installed as an engine anyway.
+fn catalog_packs() -> &'static [(String, String, EngineSpec)] {
+    static CACHE: OnceLock<Vec<(String, String, EngineSpec)>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        let mut rows: Vec<(String, String, EngineSpec)> = crate::apps::parse_local_catalog()
+            .into_iter()
+            .filter_map(|p| {
+                let spec = EngineSpec::parse(p.manifest.engine_block()?).ok()?;
+                Some((p.listing.package_id, p.manifest.name, spec))
+            })
+            .collect();
+        rows.sort_by(|a, b| a.0.cmp(&b.0));
+        rows.dedup_by(|a, b| a.0 == b.0);
+        rows
+    })
+}
+
 /// A pack that can open pages now → how to start it.
 fn usable(state: &HostState, id: &str) -> MiniResult<(InstalledApp, EngineSpec, Launch)> {
     let (app, spec) = find_pack(state, id)?;
@@ -861,6 +879,46 @@ impl Engines {
         self.system.as_ref().is_some_and(|s| s.ops().contains(&op))
     }
 
+    /// The fields of a registry row that come from a pack's engine block, the same for an installed pack and one the
+    /// catalogue offers: family, version, `downloadBytes` (this computer's artifact), whether it can be used and why not,
+    /// staleness (ER1), features (DRM empty: only a probe of the running browser fills it), channel, signer and source.
+    fn spec_fields(&self, e: &mut Value, spec: &EngineSpec, enabled: bool, local: bool) {
+        let art = spec.artifact();
+        let stale = spec.min_upstream.as_deref().and_then(|d| er1::staleness(d, now_ms() / 86_400_000));
+        let reason = if !enabled {
+            Some("This engine is turned off.".to_string())
+        } else if let Some((days, er1::Level::Refused)) = stale {
+            er1::staleness_text(days, er1::Level::Refused)
+        } else if art.is_none() && !local {
+            Some(format!("This engine has no build for this computer ({}).", platform()))
+        } else if spec.family != "chromium" {
+            Some("Mini cannot run WebKit engine packs yet.".to_string())
+        } else {
+            None
+        };
+        e["family"] = json!(spec.family);
+        e["version"] = json!(spec.version);
+        e["downloadBytes"] = json!(art.map(|a| a.size));
+        e["available"] = json!(reason.is_none());
+        e["reason"] = json!(reason);
+        e["features"] = spec.features_json();
+        if let Some(md) = &spec.min_upstream {
+            e["minUpstream"] = json!(md);
+        }
+        if let Some((days, level)) = stale {
+            e["staleDays"] = json!(days);
+            e["stale"] = json!(level.as_str());
+            e["warning"] = json!(er1::staleness_text(days, level));
+        }
+        e["features"]["automation"] = autoplan::features();
+        if self.chromium.has_file_picker() {
+            e["features"]["automation"]["filePicker"] = json!(true);
+        }
+        e["channel"] = json!(spec.channel);
+        e["signer"] = json!(spec.signer);
+        e["source"] = json!(spec.source);
+    }
+
     /// `GET /api/v1/engines`.
     pub fn list(&self, state: &HostState) -> MiniResult<Vec<Value>> {
         let selected = current(state);
@@ -895,63 +953,31 @@ impl Engines {
             "offscreen": false,
         })];
         let downloads = self.downloads.lock().unwrap().clone();
+        let progress_of = |id: &str| downloads.get(id).map(|(p, _)| json!({ "phase": p.phase, "received": p.received, "total": p.total, "error": p.error }));
+        let mut installed: Vec<String> = Vec::new();
         for (app, spec) in packs(state)? {
+            installed.push(app.id.clone());
             if self.cef.enabled() && app.id == "dev.mini.engine.chromium" {
                 continue;
             }
-            let progress = downloads.get(&app.id).map(|(p, _)| json!({ "phase": p.phase, "received": p.received, "total": p.total, "error": p.error }));
             let root = pack_root(&self.profile, &app.id);
             let local = local_override(&app.id).is_some();
             let mut e = json!({
                 "id": app.id, "label": app.manifest.name, "builtIn": false, "installed": true, "enabled": app.enabled,
-                "platform": platform(), "selected": selected == app.id, "download": progress, "local": local,
+                "platform": platform(), "selected": selected == app.id, "download": progress_of(&app.id), "local": local,
                 "diskBytes": du_cached(&root), "offscreen": true,
                 "running": self.chromium.running(&app.id),
             });
             match spec {
                 Ok(spec) => {
-                    let art = spec.artifact();
-                    let downloaded = local || is_downloaded(&self.profile, &app.id, &spec);
-                    let stale = spec.min_upstream.as_deref().and_then(|d| er1::staleness(d, now_ms() / 86_400_000));
-                    let reason = if !app.enabled {
-                        Some("This engine is turned off.".to_string())
-                    } else if let Some((days, er1::Level::Refused)) = stale {
-                        er1::staleness_text(days, er1::Level::Refused)
-                    } else if art.is_none() && !local {
-                        Some(format!("This engine has no build for this computer ({}).", platform()))
-                    } else if spec.family != "chromium" {
-                        Some("Mini cannot run WebKit engine packs yet.".to_string())
-                    } else {
-                        None
-                    };
-                    e["family"] = json!(spec.family);
-                    e["version"] = json!(spec.version);
-                    e["downloaded"] = json!(downloaded);
-                    e["downloadBytes"] = json!(art.map(|a| a.size));
-                    e["available"] = json!(reason.is_none());
-                    e["reason"] = json!(reason);
-                    e["features"] = spec.features_json();
+                    self.spec_fields(&mut e, &spec, app.enabled, local);
+                    e["downloaded"] = json!(local || is_downloaded(&self.profile, &app.id, &spec));
                     // DRM comes from asking the browser itself (probed on its first start, kept per version).
                     let probed = self.chromium.drm_of(&app.id).or_else(|| er1::read_drm_cache(&er1::drm_cache_path(&pack_root(&self.profile, &app.id), &spec.version)));
                     e["features"]["drm"] = json!(probed.clone().unwrap_or_default());
                     e["features"]["drmProbed"] = json!(probed.is_some());
-                    if let Some(md) = &spec.min_upstream {
-                        e["minUpstream"] = json!(md);
-                    }
-                    if let Some((days, level)) = stale {
-                        e["staleDays"] = json!(days);
-                        e["stale"] = json!(level.as_str());
-                        e["warning"] = json!(er1::staleness_text(days, level));
-                    }
-                    e["features"]["automation"] = autoplan::features();
-                    if self.chromium.has_file_picker() {
-                        e["features"]["automation"]["filePicker"] = json!(true);
-                    }
                     // Why this engine last failed to start (cleared when it next starts): Settings shows it with "Try again".
                     e["startError"] = self.chromium.start_error(&app.id).unwrap_or(Value::Null);
-                    e["channel"] = json!(spec.channel);
-                    e["signer"] = json!(spec.signer);
-                    e["source"] = json!(spec.source);
                 }
                 Err(err) => {
                     e["family"] = Value::Null;
@@ -962,6 +988,24 @@ impl Engines {
                 }
             }
             e["features"]["page"] = chromium_page_features();
+            out.push(e);
+        }
+        // EUX7: engine packs the bundled catalogue offers but this Mini has not installed, so a fresh profile can offer
+        // Chromium. Picking one installs the pack, then downloads its engine; `downloadBytes` is this computer's artifact.
+        for (id, name, spec) in catalog_packs() {
+            if installed.contains(id) || (self.cef.enabled() && id == "dev.mini.engine.chromium") {
+                continue;
+            }
+            let local = local_override(id).is_some();
+            let mut e = json!({
+                "id": id, "label": name, "builtIn": false, "installed": false, "downloaded": false,
+                "platform": platform(), "selected": selected == *id, "download": progress_of(id), "local": local,
+                "diskBytes": du_cached(&pack_root(&self.profile, id)), "offscreen": true, "running": [],
+                "startError": null,
+            });
+            self.spec_fields(&mut e, spec, true, local);
+            e["features"]["drmProbed"] = json!(false);
+            e["features"]["page"] = page_features();
             out.push(e);
         }
         if self.cef.enabled() {
@@ -2597,6 +2641,9 @@ async fn list_engines(State(s): State<S>, Extension(e): Extension<Arc<Engines>>,
     }
     Ok(Json(json!({
         "engines": e.list(&s)?, "current": current(&s), "platform": platform(),
+        // EUX7: the list already has an `installed: false` row for each engine pack the bundled catalogue offers, so a
+        // shell need not merge the catalogue in itself.
+        "catalogPacks": true,
         // Developer mode (D21): on for real (chosen and not locked), and whether the organisation lets it be turned on.
         "developerMode": devmode::effective(&s), "developerModeAllowed": devmode::allowed(&s),
     })))

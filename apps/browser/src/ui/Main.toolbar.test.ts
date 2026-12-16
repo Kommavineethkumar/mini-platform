@@ -207,6 +207,24 @@ it("disables Open in system browser on the internal New Tab page", async () => {
   } finally { outside.mockRestore(); }
 });
 
+it("greys Back and Forward only where the page's engine says there is nowhere to go (EUX2)", async () => {
+  await call("toolbar.hosted", { on: false, tabs: false });
+  const { openTab } = await import("../tabActions");
+  const { pages } = await import("../pages");
+  let id = "";
+  await act(async () => { id = await openTab("https://history-buttons.invalid/two"); });
+  const button = (label: string) => must(root.querySelector<HTMLButtonElement>(`.br-bar button[aria-label="${label}"]`));
+  const report = async (canBack: boolean | undefined, canForward: boolean | undefined) => {
+    // What `navigated {canGoBack, canGoForward}` leaves on the page (pages.engines.test.ts covers the event itself).
+    await act(async () => { pages.value = { ...pages.value, [id]: { ...pages.value[id], canBack, canForward } }; await new Promise((r) => setTimeout(r, 0)); });
+    return [button("Back").disabled, button("Forward").disabled];
+  };
+  expect(await report(true, false)).toEqual([false, true]);
+  expect(await report(false, true)).toEqual([true, false]);
+  // An engine that does not know (the built-in one today) leaves both usable, as before.
+  expect(await report(undefined, undefined)).toEqual([false, false]);
+});
+
 it.each(["same tab navigated", "selected another tab"] as const)("does not open an unreviewed address in the system browser (%s)", async change => {
   await call("toolbar.hosted", { on: false, tabs: false });
   const { openTab } = await import("../tabActions");
@@ -765,7 +783,7 @@ it.each([
   try {
     await act(() => { pages.value = { ...previous, [id]: { ...previous[id], wvId: "fixture-only" } }; });
     await call("toolbar.item", { id: "site" });
-    expect(list).toHaveBeenCalledExactlyOnceWith({ site: "login-fixture.invalid" });
+    await vi.waitFor(() => expect(list).toHaveBeenCalledExactlyOnceWith({ site: "login-fixture.invalid" }));
     await vi.waitFor(() => expect(popup()?.querySelector('[role="alert"]')?.textContent).toBe(notice));
     expect(must(popup()).textContent).not.toContain("No saved login");
     expect(fill).not.toHaveBeenCalled();
@@ -774,12 +792,46 @@ it.each([
     await dismiss();
     expect(popup()).toBeNull();
     await call("toolbar.item", { id: "site" });
-    expect(list).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2));
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
     expect(must(popup()).textContent).not.toContain("Saved logins");
     expect(popup()?.querySelector('[role="alert"]')).toBeNull();
     expect(fill).not.toHaveBeenCalled();
   } finally { await dismiss(); list.mockRestore(); fill.mockRestore(); pages.value = previous; }
+});
+
+it("Site information says it waits while Vault asks to list (CR SEC2), and asks nothing when Vault's status says it is empty", async () => {
+  const { pages } = await import("../pages");
+  await call("toolbar.commit", { text: "https://login-fixture.invalid/", row: null, alt: false, meta: false });
+  const id = must(tabs.value.activeId);
+  const previous = pages.peek();
+  let listed: (v: { id: string; title: string }[]) => void = () => {};
+  const status = vi.spyOn(mini.vault, "status").mockResolvedValue({ locked: false, count: 1 });
+  const list = vi.spyOn(mini.vault, "list").mockReturnValueOnce(new Promise((r) => { listed = r; }));
+  const popup = () => document.querySelector('[role="menu"][aria-label="Site information"]');
+  const waiting = () => popup()?.querySelector('[role="status"][aria-live="polite"]')?.textContent;
+  const dismiss = () => act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  try {
+    await act(() => { pages.value = { ...previous, [id]: { ...previous[id], wvId: "fixture-only" } }; });
+    await call("toolbar.item", { id: "site" });
+    await vi.waitFor(() => expect(waiting()).toBe("Looking in Vault. Waiting for your approval…"));
+    await act(async () => { listed([]); await new Promise((r) => setTimeout(r, 30)); });
+    expect(must(popup()).textContent).not.toContain("Saved logins");
+
+    // A denied list is said plainly.
+    await dismiss();
+    list.mockRejectedValueOnce(Object.assign(new Error("The request was denied."), { code: "request_denied" }));
+    await call("toolbar.item", { id: "site" });
+    await vi.waitFor(() => expect(popup()?.querySelector('[role="alert"]')?.textContent).toBe("The request to use Vault was declined, so Vault didn’t share saved logins."));
+
+    // An empty (or locked) vault is not listed: nobody is asked.
+    await dismiss();
+    status.mockResolvedValue({ locked: false, count: 0 });
+    await call("toolbar.item", { id: "site" });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(must(popup()).textContent).not.toContain("Saved logins");
+  } finally { await dismiss(); list.mockRestore(); status.mockRestore(); pages.value = previous; }
 });
 
 it.each(["held Escape", "legacy composing Escape"] as const)("keeps Peek open after closing Find and receiving %s", async key => {
@@ -803,10 +855,10 @@ it.each(["held Escape", "legacy composing Escape"] as const)("keeps Peek open af
   if (key === "legacy composing Escape") Object.defineProperty(held, "keyCode", { value: 229 });
   await act(() => { window.dispatchEvent(held); });
   expect(tabs.peek().activeId).toBe(preview);
-  expect(root.querySelector('[aria-label="Link preview"]')).not.toBeNull();
+  expect(root.querySelector('[aria-label="Temporary link tab"]')).not.toBeNull();
   await act(() => { window.dispatchEvent(escapeKey()); });
   expect(tabs.peek().activeId).toBe(source);
-  expect(root.querySelector('[aria-label="Link preview"]')).toBeNull();
+  expect(root.querySelector('[aria-label="Temporary link tab"]')).toBeNull();
 });
 
 it.each([

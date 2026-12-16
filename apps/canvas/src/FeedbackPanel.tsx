@@ -329,7 +329,7 @@ export function FeedbackPanel(p: FeedbackProps) {
     } catch (e) {
       if (liveRoom.current !== room || liveFocus.current !== focus) return;
       setProblem(e instanceof CollabConflictError ? "This thread changed. Review its current state before resolving or reopening it."
-        : isCollabPermissionError(e) ? "Your access to this canvas is view only, so the thread was not updated." : explain(e));
+        : isCollabPermissionError(e) ? "Your access to this board is view only, so the thread was not updated." : explain(e));
     } finally {
       pending.delete(v.id);
       if (liveRoom.current === room) repaintResolution(n => n + 1);
@@ -346,7 +346,13 @@ export function FeedbackPanel(p: FeedbackProps) {
   const title = focus ? `Comments on ${p.frameName(focus)}` : "Comments";
 
   return (
-    <aside class="chat feedback" aria-label={title} data-mini-region="feedback" data-mini-region-label="Comments">
+    <aside class="chat feedback" aria-label={title} data-mini-region="feedback" data-mini-region-label="Comments" onKeyDown={(e) => {
+      // Escape closes Comments (on a phone, the sheet) as its close button does, unless a field, menu or dialog used it.
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.repeat || closeReview) return;
+      e.preventDefault();
+      e.stopPropagation();
+      requestClose();
+    }}>
       <header class="chat-head">
         <h2 class="chat-title" tabIndex={-1} ref={heading}>{title}</h2>
         <span class="group">
@@ -373,10 +379,10 @@ export function FeedbackPanel(p: FeedbackProps) {
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading comments</p>}
       {roomVisible && (
         <div class="chat-log">
-          {state.status === "offline" && <p class="chat-note" role="status">You’re offline. Comments may be out of date.</p>}
+          {state.status === "offline" && <p class="chat-note" role="status">You are offline. Comments may be out of date.</p>}
           {shown.length > 0 && <p class="chat-note" role="status">
             {state.status === "offline"
-              ? `Cached comments: ${open} open, ${resolved} resolved${unconfirmed ? `, ${unconfirmed} awaiting confirmation` : ""}.`
+              ? `Saved on this device: ${open} open, ${resolved} resolved${unconfirmed ? `, ${unconfirmed} awaiting confirmation` : ""}.`
               : unconfirmed ? `${open} open, ${resolved} resolved, ${unconfirmed} awaiting confirmation`
                 : <>{open ? plural(open, "open thread") : "Every thread is resolved"}{resolved ? `, ${resolved} resolved` : ""}</>}
           </p>}
@@ -429,8 +435,8 @@ export function FeedbackPanel(p: FeedbackProps) {
           </ol>
         </div>
       )}
-      {roomVisible && readOnly && <p class="chat-note" role="note">You can read these comments but not add to them: your access to this canvas is view only.</p>}
-      {roomVisible && !readOnly && roomFull && <p class="chat-note" role="note">This canvas holds the most comments it can ({COLLAB_LIMITS.roomEntries}). Older threads stay; nothing new can be added.</p>}
+      {roomVisible && readOnly && <p class="chat-note" role="note">You can read these comments but not add to them: your access to this board is view only.</p>}
+      {roomVisible && !readOnly && roomFull && <p class="chat-note" role="note">This board holds the most comments it can ({COLLAB_LIMITS.roomEntries}). Older threads stay; nothing new can be added.</p>}
       {roomVisible && room && focus && (
         draftKey && draftStorage
           ? <SavedFeedbackComposer key={JSON.stringify([draftStorage.workspace, draftKey])} storageKey={draftKey} storage={draftStorage} room={room}
@@ -581,7 +587,7 @@ function SavedFeedbackComposer(p: {
           const verify = () => {
             if (!p.canSend()) throw new Error("The comment editor closed or changed. Your draft was kept.");
             if (feedbackDraftKey(p.room, p.room.scope.self?.id ?? p.me.id, target.id, target.kind) !== p.storageKey || p.room.readOnly) {
-              throw new Error("The comment was not submitted because the canvas or your access changed.");
+              throw new Error("The comment was not submitted because the board or your access changed.");
             }
             if (target.kind === "frame" && !p.frameExists?.(target.id)) {
               throw new Error("This frame was removed. Your comment was not submitted.");

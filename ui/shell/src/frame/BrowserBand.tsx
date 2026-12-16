@@ -531,7 +531,7 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
     }
     const active = suggestedFor.current === currentText.current ? rows : [];
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      if (!active.length) return;
+      if (!active.length || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
       e.preventDefault(); moved.current = true;
       const from = selection.current < 0 && e.key === "ArrowUp" ? 0 : selection.current;
       setSel((from + (e.key === "ArrowDown" ? 1 : -1) + active.length) % active.length);

@@ -1,0 +1,123 @@
+// The keyboard shortcuts sheet: every key the board knows, in four plain groups, opened with "?" (while nothing is
+// being typed), from the More menu, or from the command menu. Its rows are read from the toolbar's table (kinds.ts),
+// the Arrange menu's (Tidy.tsx) and the key map (keymap.ts, navigation.tsx), so it never names a key that does
+// nothing; keymap tests check each row against the real handlers. Keys are spelled the way the first-run card does
+// (⌘Z on a Mac, Ctrl+Z elsewhere). The kit's Dialog traps focus, closes on Escape or a press outside, and hands focus back.
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Dialog, Kbd } from "@mini/kit";
+import { hintText } from "./CommandMenu";
+import { commands } from "./commands";
+import type { ToolEntry } from "./kinds";
+import { MENU_SHORTCUT, isTyping } from "./navigation";
+import { TIDY_ITEMS } from "./Tidy";
+
+/** The key that opens the sheet. */
+export const HELP_KEY = "?";
+/** The arrow keys, as one row: the sheet names them once rather than four times. */
+export const ARROWS = "Arrow keys";
+/** Shift held during a pointer gesture: drawing keeps a square or a straight line, resizing keeps the proportions. */
+export const SHIFT = "Shift";
+
+/** One row: what happens, and the keys (in the platform's spelling, `Mod+Z`) that do it, any one of them. */
+export interface KeyRow { label: string; keys: readonly string[]; hold?: boolean }
+export interface KeyGroup { title: "Tools" | "Edit" | "Selection" | "View"; rows: KeyRow[] }
+
+/** The sheet's rows. A view-only board leaves out the keys that change it; `comment` adds the Agent's comment key. */
+export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly ToolEntry[]; readOnly: boolean; comment: boolean }): KeyGroup[] {
+  const groups: KeyGroup[] = [];
+  if (!readOnly) {
+    groups.push({ title: "Tools", rows: tools.filter((t) => t.key).map((t) => ({ label: t.label, keys: [t.key.toUpperCase()] })) });
+    groups.push({ title: "Edit", rows: [
+      { label: "Undo", keys: ["Mod+Z"] },
+      { label: "Redo", keys: ["Mod+Shift+Z", "Mod+Y"] },
+      { label: "Duplicate", keys: ["Mod+D"] },
+      { label: "Delete", keys: ["Delete", "Backspace"] },
+      { label: "Type in a sticky note or text", keys: ["Enter"] },
+    ] });
+  }
+  const selection: KeyRow[] = [
+    { label: "Select all", keys: ["Mod+A"] },
+    { label: "Clear the selection", keys: ["Escape"] },
+  ];
+  if (!readOnly) {
+    selection.push(
+      { label: "Move a little", keys: [ARROWS] },
+      { label: "Move further", keys: [`Shift+${ARROWS}`] },
+      { label: "Add a connected shape", keys: [`Alt+${ARROWS}`] },
+      { label: "Bring to front", keys: ["]"] },
+      { label: "Send to back", keys: ["["] },
+      ...TIDY_ITEMS.map((it) => ({ label: it.label, keys: [it.keys] })),
+    );
+    if (comment) selection.push({ label: "Comment for the Agent", keys: ["C"] });
+  }
+  groups.push({ title: "Selection", rows: selection });
+  const view: KeyRow[] = [
+    { label: "Command menu", keys: [MENU_SHORTCUT, "/"] },
+    { label: "Keyboard shortcuts", keys: [HELP_KEY] },
+    { label: "Drag to move around the board", keys: ["Space"], hold: true },
+  ];
+  if (!readOnly) {
+    view.push(
+      { label: "While dragging, snap to the grid only", keys: ["Mod"], hold: true },
+      { label: "While dragging, turn snapping off", keys: ["`"], hold: true },
+      // Read by the pointer, not the key map (tools.ts `step`): Shift at a press or move squares the box or turns the line.
+      { label: "While drawing, keep a square or a straight line", keys: [SHIFT], hold: true },
+      { label: "While resizing, keep the proportions", keys: [SHIFT], hold: true },
+    );
+  }
+  groups.push({ title: "View", rows: view });
+  return groups;
+}
+
+/** Whether the sheet is open, and the "?" key and the command menu row that open it. Off while presenting. */
+export function useKeyboardHelp(enabled: boolean): { open: boolean; show: () => void; close: () => void } {
+  const [open, setOpen] = useState(false);
+  const live = useRef(enabled);
+  live.current = enabled;
+  useEffect(() => { if (!enabled) setOpen(false); }, [enabled]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== HELP_KEY || e.isComposing || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (isTyping(t)) return;
+      const dialog = t?.closest?.('[role="dialog"], [role="alertdialog"]');
+      // Another dialog keeps its keys; in this one, "?" closes it again.
+      if (dialog && !dialog.classList.contains("canvas-keys")) return;
+      if (!live.current && !dialog) return;
+      e.preventDefault();
+      setOpen(!dialog);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => commands.register({
+    id: "help.keys", label: "Keyboard shortcuts", shortcut: HELP_KEY, keywords: ["keys", "help", "hotkeys", "list"],
+    enabled: (ctx) => !ctx.presenting, run: () => setOpen(true),
+  }), []);
+  return { open, show: () => setOpen(true), close: () => setOpen(false) };
+}
+
+export function KeyboardHelpSheet({ groups, onClose }: { groups: readonly KeyGroup[]; onClose: () => void }) {
+  return (
+    <Dialog title="Keyboard shortcuts" sub="These work while the board has focus." width={440} onClose={onClose} class="canvas-keys">
+      {groups.map((g) => (
+        <section key={g.title} class="canvas-keys-group" aria-label={g.title}>
+          <h3>{g.title}</h3>
+          <dl>
+            {g.rows.map((r) => (
+              <div key={r.label}>
+                <dt>{r.label}</dt>
+                <dd>
+                  {r.hold && <span class="canvas-keys-or">Hold</span>}
+                  {r.keys.map((k, i) => (
+                    <span key={k}>{i > 0 && <span class="canvas-keys-or">or</span>}<Kbd>{hintText(k)}</Kbd></span>
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
+    </Dialog>
+  );
+}

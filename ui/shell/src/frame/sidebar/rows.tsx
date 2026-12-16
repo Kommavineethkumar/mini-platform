@@ -299,7 +299,7 @@ export function SnoozeMenu({ e, x, y, onClose, onPick }: { e: SbEntry; x: number
   const choices = snoozeChoices(now.value);
   return (
     <Popover x={x} y={y} width={232} onClose={onClose} label="Snooze until">
-      <div class="sb-mh">Snooze Until</div>
+      <div class="sb-mh">Snooze until</div>
       {choices.map((c) => (
         <MenuItem key={c.id} icon={c.icon} shortcut={c.hint} onClick={() => { onClose(); void sidebarCommand(e, "snooze", { until: c.until }); }}>{c.label}</MenuItem>
       ))}

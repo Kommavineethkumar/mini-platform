@@ -46,7 +46,7 @@ describe("Voice when its microphone is taken away", () => {
     expect(isMicTaken(e)).toBe(true);
     expect(explainMic(e)).toBe(MIC_TAKEN);
     expect(MIC_TAKEN.kind).toBe("mic_grant");
-    expect(copyFor({ ...stateOf(), error: MIC_TAKEN }, "error", "listen").action).toEqual({ id: "retry", label: "Allow Microphone" });
+    expect(copyFor({ ...stateOf(), error: MIC_TAKEN }, "error", "listen").action).toEqual({ id: "retry", label: "Allow microphone" });
     expect(isMicTaken(new Error("The microphone was stopped."))).toBe(false);
   });
 

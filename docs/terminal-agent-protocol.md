@@ -145,6 +145,7 @@ startup files, which are not edited. It prints:
 |---|---|
 | `OSC 133 ; A` | a prompt is shown |
 | `OSC 7771 ; cmd ; <base64 of the command line>` | just before a command runs |
+| `OSC 7771 ; nokeep ;` | right after `cmd`, when the line is not to be kept in a command history (see below) |
 | `OSC 7771 ; alias ; <base64 of what the first word stands for>` | right after `cmd`, when the first word is an alias |
 | `OSC 133 ; C` | the command starts |
 | `OSC 133 ; D ; <exit code>` | the command ended |
@@ -155,6 +156,9 @@ its `C` comes before `cmd`; the terminal accepts either order. In bash the boots
 and reads your login files itself; if you set your own `DEBUG` trap (and do not use bash-preexec), command starts
 are not reported. Other programs, and bash started with arguments other than `-l`, `--login` or `-i`, start
 exactly as without shell integration.
+
+`nokeep` is sent for a line typed with a leading space (all three shells) and, in bash, for any line its own history
+did not take (`HISTCONTROL`, history turned off).
 
 ## What apps read
 
@@ -170,6 +174,12 @@ exactly as without shell integration.
 
 The host event `pty.agent` `{id, agent}` goes to the app that owns the terminal when an agent starts, changes
 status or ends (`agent: null`). Changes closer together than a quarter of a second arrive as one.
+
+The host event `pty.command` `{id, command, exitCode, cwd}` (added 2026-12-16) goes to the app that owns the terminal
+when a command the shell named (`cmd`) ends (`133;D`): its line, its exit code (null when the shell gave none) and the
+folder it started in. `command` is null when the shell sent `nokeep`. A command that never reports an end sends
+nothing, and a terminal no app owns tells no one. It is terminal text like `command` above: the host keeps none of it.
+Terminal uses it for its command history, which it keeps only where the person turned that on.
 
 `spawn` and `update` take `agentPatterns: [{pattern, agent}]` for commands of your own. `pattern` is matched
 against the whole command line: a glob when it has `*`, `?` or `[`, otherwise the start of the line. `agent` is a

@@ -217,7 +217,7 @@ try {
   await frame.hover(".rc-card");
   await frame.locator('.rc-card button:has-text("Use")').first().click();
   await frame.click('aside button:has-text("Make it a routine")');
-  await frame.waitForSelector("aside >> text=Agent not available", { timeout: 15000 });
+  await frame.waitForSelector("aside >> text=The Agent app isn't available", { timeout: 15000 });
 } finally {
   await bare.close();
 }

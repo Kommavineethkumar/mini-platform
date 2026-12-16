@@ -1,0 +1,210 @@
+// @vitest-environment happy-dom
+// Writing a card: the field grows with the text, Enter sends and Shift+Enter starts a new line, a quiet counter shows
+// near the limit, and a paste of a few lines offers to add them as separate cards.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Session } from "../src/Session";
+import { CardField, charsLeft, pastedCards } from "../src/CardField";
+import { LIMITS } from "../src/model";
+
+const fx = vi.hoisted(() => ({ room: undefined as unknown }));
+vi.mock("@mini/sdk", async original => {
+  const sdk = await original<typeof import("@mini/sdk")>();
+  const me = { id: "me", name: "Rico", hue: null, me: true, host: false, hand: null, reaction: null, focus: null };
+  const snap = {
+    state: null, phase: "idle", people: [me], hands: [], bursts: [], me: { id: "me", name: "Rico", hand: false, host: false },
+    hostHere: false, canStart: true, canControl: false, canTakeOver: false,
+  };
+  return {
+    ...sdk,
+    mini: {
+      collab: { scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }), onScope: () => () => {}, room: async () => fx.room },
+      settings: {}, on: () => () => {}, ui: { setTitle: () => {} },
+    },
+    liveSession: () => ({ snapshot: () => snap, subscribe: () => () => {}, close() {}, lookAt: vi.fn() }),
+  };
+});
+
+const by = { id: "me", name: "Rico" };
+function fakeRoom() {
+  const entries = [{ id: "c1", value: { t: "card", text: "Hack week", lane: "ideas", by, at: 1 } }];
+  return {
+    scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status: "live", readOnly: false,
+    capabilities: { canArrange: true, canRead: true },
+    entries: () => [...entries], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
+    subscribe: () => () => {}, get: (id: string) => entries.find((e) => e.id === id), close: vi.fn(),
+    patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
+  };
+}
+
+let root: HTMLDivElement;
+beforeEach(() => { root = document.body.appendChild(document.createElement("div")); });
+afterEach(async () => { await act(() => render(null, root)); root.remove(); for (const n of document.body.querySelectorAll("[role=menu]")) n.remove(); });
+
+async function open() {
+  const room = fakeRoom();
+  fx.room = room;
+  await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  return room;
+}
+const lane = (title: string) => root.querySelector(`section.lane[aria-label="${title}"]`) as HTMLElement;
+const addField = () => lane("Ideas").querySelector<HTMLTextAreaElement>(".lane-add textarea") as HTMLTextAreaElement;
+const type = (el: HTMLTextAreaElement, value: string) => act(() => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
+const key = (el: HTMLElement, k: string, init: KeyboardEventInit = {}) => {
+  const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init });
+  act(() => { el.dispatchEvent(e); });
+  return e;
+};
+const paste = (el: HTMLTextAreaElement, text: string) => act(() => {
+  const e = new Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
+  Object.defineProperty(e, "clipboardData", { value: { getData: (t: string) => (t === "text/plain" ? text : "") } });
+  el.dispatchEvent(e);
+  // The browser then inserts the text and fires input.
+  el.value = text;
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+});
+const button = (scope: ParentNode, name: string) => [...scope.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);
+
+it("writes cards in a one-line field that grows: Enter adds, Shift+Enter keeps a new line", async () => {
+  const room = await open();
+  const field = addField();
+  expect(field.tagName).toBe("TEXTAREA");
+  expect(field.getAttribute("rows")).toBe("1");
+  await type(field, "First line\nSecond line");
+  const shifted = key(field, "Enter", { shiftKey: true });
+  expect(shifted.defaultPrevented).toBe(false);
+  expect(room.update).not.toHaveBeenCalled();
+  const sent = key(field, "Enter");
+  expect(sent.defaultPrevented).toBe(true);
+  expect(room.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ t: "card", text: "First line\nSecond line", lane: "ideas" }));
+  expect(field.value).toBe("");
+});
+
+it("does not send while a word is still being composed", async () => {
+  const room = await open();
+  const field = addField();
+  await type(field, "Kanji");
+  key(field, "Enter", { isComposing: true } as KeyboardEventInit);
+  expect(room.update).not.toHaveBeenCalled();
+});
+
+it("says Shift+Enter for a new line only while the field is in use and has text", async () => {
+  await open();
+  const field = addField();
+  const hint = () => lane("Ideas").querySelector(".field-hint")?.textContent ?? null;
+  await type(field, "Idea");
+  expect(hint()).toBeNull();
+  await act(() => { field.focus(); });
+  expect(hint()).toBe("Shift+Enter for a new line");
+  expect(hint()).not.toContain("!");
+  await type(field, "");
+  expect(hint()).toBeNull();
+  await type(field, "Idea");
+  await act(() => { field.blur(); });
+  expect(hint()).toBeNull();
+});
+
+it("saves an edited card with Enter and keeps its new lines", async () => {
+  const room = await open();
+  const card = root.querySelector<HTMLElement>(".card") as HTMLElement;
+  card.focus();
+  key(card, "e");
+  const edit = root.querySelector<HTMLTextAreaElement>(".card-edit textarea") as HTMLTextAreaElement;
+  expect(document.activeElement).toBe(edit);
+  await type(edit, "Hack week\nin March");
+  key(edit, "Enter");
+  expect(room.patch).toHaveBeenCalledWith("c1", { text: "Hack week\nin March" }, expect.anything());
+});
+
+it("shows a quiet count in words only within 20 characters of the limit", async () => {
+  expect(charsLeft("a".repeat(LIMITS.text - 21))).toBeNull();
+  expect(charsLeft("a".repeat(LIMITS.text - 20))).toBe("20 left");
+  expect(charsLeft("a".repeat(LIMITS.text))).toBe("0 left");
+  await open();
+  const field = addField();
+  await type(field, "a".repeat(LIMITS.text - 30));
+  expect(lane("Ideas").querySelector(".chars-left")).toBeNull();
+  await type(field, "a".repeat(LIMITS.text - 7));
+  const left = lane("Ideas").querySelector(".chars-left");
+  expect(left?.textContent).toBe("7 left");
+  // Told to a screen reader with the field, not only shown.
+  const foot = field.getAttribute("aria-describedby");
+  expect(foot && document.getElementById(foot)?.contains(left as Node)).toBe(true);
+  await type(field, "a".repeat(LIMITS.text + 40));
+  expect(field.value.length).toBe(LIMITS.text);
+  expect(lane("Ideas").querySelector(".chars-left")?.textContent).toBe("0 left");
+});
+
+it("offers to add a pasted list of 2 to 10 lines as one card each", async () => {
+  const room = await open();
+  const field = addField();
+  field.focus();
+  await paste(field, "Team lunch\n\n  Hack day  \r\nOffsite\n");
+  expect(pastedCards("Team lunch\n\n  Hack day  \r\nOffsite\n")).toEqual(["Team lunch", "Hack day", "Offsite"]);
+  const offer = button(lane("Ideas"), "Add 3 cards");
+  expect(offer).toBeTruthy();
+  // The offer takes the hint's place: one line, one button.
+  expect(lane("Ideas").querySelector(".field-hint")).toBeNull();
+  await act(() => { offer?.click(); });
+  expect((room.update.mock.calls as unknown as [string, { text: string }][]).map((c) => c[1].text)).toEqual(["Team lunch", "Hack day", "Offsite"]);
+  expect(field.value).toBe("");
+  expect(button(lane("Ideas"), "Add 3 cards")).toBeUndefined();
+  expect(document.activeElement).toBe(field);
+});
+
+it("pastes as text when the paste is one line or more than ten, and puts the offer away once you type", async () => {
+  const room = await open();
+  const field = addField();
+  await paste(field, "Just one idea");
+  expect(lane("Ideas").querySelector(".card-field-foot button")).toBeNull();
+  await type(field, "");
+  const eleven = Array.from({ length: 11 }, (_, i) => `Idea ${i + 1}`).join("\n");
+  await paste(field, eleven);
+  expect(field.value).toBe(eleven);
+  expect(lane("Ideas").querySelector(".card-field-foot button")).toBeNull();
+  await type(field, "");
+  await paste(field, "One\nTwo");
+  expect(button(lane("Ideas"), "Add 2 cards")).toBeTruthy();
+  await type(field, "One\nTwo and more");
+  expect(button(lane("Ideas"), "Add 2 cards")).toBeUndefined();
+  // Enter still adds what is in the field as one card.
+  key(field, "Enter");
+  expect(room.update).toHaveBeenCalledTimes(1);
+  expect(room.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ text: "One\nTwo and more" }));
+});
+
+it("grows to about six lines, then scrolls", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  let value = "One";
+  const draw = () => render(<CardField ariaLabel="Card text" value={value} onInput={() => {}} onEnter={() => {}} />, host);
+  await act(() => draw());
+  const el = host.querySelector("textarea") as HTMLTextAreaElement;
+  // happy-dom does no layout: give the field a line height and a content height to measure.
+  el.style.lineHeight = "20px";
+  el.style.paddingTop = "6px";
+  el.style.paddingBottom = "6px";
+  let content = 32;
+  Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => content });
+  value = "One\nTwo"; content = 52;
+  await act(() => draw());
+  expect(el.style.height).toBe("52px");
+  expect(el.style.overflowY).toBe("hidden");
+  value = "1\n2\n3\n4\n5\n6\n7\n8\n9"; content = 192;
+  await act(() => draw());
+  expect(el.style.height).toBe("132px");
+  expect(el.style.overflowY).toBe("auto");
+  await act(() => render(null, host));
+  host.remove();
+});
+
+it("eases the field's height only with full motion", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { resolve } = await import("node:path");
+  const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8");
+  expect(css).toMatch(/\.card-input \{[^}]*transition: height var\(--dur-fast\) var\(--ease\)/);
+  const reduced = css.split("\n").filter((l) => l.startsWith("@media (prefers-reduced-motion: reduce)")).join("\n");
+  expect(reduced).toMatch(/\.creative-app \.card-input \{ transition: none; \}/);
+  expect(css).toContain(':root[data-motion="reduced"] .creative-app .card-input { transition: none; }');
+});

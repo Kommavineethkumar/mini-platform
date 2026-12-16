@@ -1,0 +1,216 @@
+//! Restoring a removed member (`POST /orgs/{o}/members/{u}/restore`) and listing the people who can still be
+//! restored (`GET /orgs/{o}/members?status=removed`).
+
+use crate::common;
+use common::*;
+use serde_json::json;
+
+const DAY: i64 = 86_400_000;
+
+fn restore_path(org: &str, user: &str) -> String {
+    format!("/orgs/{org}/members/{user}/restore")
+}
+
+fn remove(p: &TestPortal, by: &str, org: &str, user: &str) -> Resp {
+    p.call("DELETE", &format!("/orgs/{org}/members/{user}"), Some(by), None)
+}
+
+/// Moves the removal back in time, as if it had happened `ago` ms ago.
+fn removed_ago(p: &TestPortal, org: &str, user: &str, ago: i64) {
+    let state = p.portal.as_ref().unwrap().state().clone();
+    let (org, user) = (org.to_string(), user.to_string());
+    p.rt.block_on(state.store.write(move |tx| {
+        let mut m = tx.org_member(&org, &user)?.expect("member row");
+        m.offboard_at = Some(mini_portal::mini_contract::now_ms() - ago);
+        tx.upsert_org_member(&m)
+    }))
+    .unwrap();
+}
+
+fn restore_rows(p: &TestPortal, op: &str, org: &str) -> usize {
+    let a = p.ok(p.get(&format!("/orgs/{org}/audit?action=member.restore&limit=500"), op));
+    a["audit"].as_array().unwrap().len()
+}
+
+fn status_of(p: &TestPortal, op: &str, org: &str, user: &str) -> String {
+    let all = p.ok(p.get(&format!("/orgs/{org}/members?status=removed"), op));
+    let active = p.ok(p.get(&format!("/orgs/{org}/members"), op));
+    [all, active]
+        .iter()
+        .flat_map(|v| v["members"].as_array().unwrap().clone())
+        .find(|m| m["userId"] == user)
+        .map(|m| m["status"].as_str().unwrap().to_string())
+        .unwrap_or_else(|| "gone".into())
+}
+
+#[test]
+fn restore_keeps_the_role_writes_one_audit_row_and_is_idempotent() {
+    let p = start();
+    let w = world(&p);
+    let (_, ana) = p.join(&w.op, &w.org, "ana@acme.test", "approver", &[&w.eng]);
+    p.ok(remove(&p, &w.op, &w.org, &ana));
+    assert_eq!(status_of(&p, &w.op, &w.org, &ana), "removed");
+
+    let r = p.ok(p.post(&restore_path(&w.org, &ana), &w.op, json!({})));
+    assert_eq!(r["member"]["userId"], ana.as_str());
+    assert_eq!(r["member"]["status"], "active");
+    assert_eq!(r["member"]["role"], "approver", "the previous role comes back");
+    assert!(r["member"]["offboardAt"].is_null());
+    assert!(r["member"]["transferTo"].is_null());
+    assert_eq!(restore_rows(&p, &w.op, &w.org), 1);
+
+    // again: the same answer, no second audit row
+    let again = p.ok(p.post(&restore_path(&w.org, &ana), &w.op, json!({})));
+    assert_eq!(again["member"], r["member"]);
+    assert_eq!(restore_rows(&p, &w.op, &w.org), 1);
+    assert_eq!(status_of(&p, &w.op, &w.org, &ana), "active");
+
+    // a person who was never removed is just as fine
+    let (_, ben) = p.join(&w.op, &w.org, "ben@acme.test", "member", &[]);
+    assert_eq!(p.post(&restore_path(&w.org, &ben), &w.op, json!({})).0, 200);
+    assert_eq!(restore_rows(&p, &w.op, &w.org), 1);
+}
+
+#[test]
+fn restore_is_refused_for_the_wrong_people_and_the_wrong_state() {
+    let p = start();
+    let w = world(&p);
+    let (member, _) = p.join(&w.op, &w.org, "mia@acme.test", "member", &[]);
+    let (admin, _) = p.join(&w.op, &w.org, "priya@acme.test", "admin", &[]);
+    let (olga, olga_id) = p.join(&w.op, &w.org, "olga@acme.test", "owner", &[]);
+    let (_, ana) = p.join(&w.op, &w.org, "ana@acme.test", "member", &[]);
+    let (outsider, v) = p.register("out@else.test", "Out", None);
+    let outsider_id = v["user"]["id"].as_str().unwrap().to_string();
+    p.ok(remove(&p, &w.op, &w.org, &ana));
+
+    // someone without ManageMembers, and someone outside the org
+    let r = p.post(&restore_path(&w.org, &ana), &member, json!({}));
+    assert_eq!(r.0, 403, "{}", r.1);
+    assert_eq!(r.1["error"]["code"], "forbidden");
+    // the org does not exist for someone outside it
+    assert_eq!(p.post(&restore_path(&w.org, &ana), &outsider, json!({})).0, 404);
+    assert_eq!(status_of(&p, &w.op, &w.org, &ana), "removed");
+
+    // an admin cannot bring back an owner; an owner can
+    p.ok(remove(&p, &w.op, &w.org, &olga_id));
+    let r = p.post(&restore_path(&w.org, &olga_id), &admin, json!({}));
+    assert_eq!(r.0, 403, "{}", r.1);
+    assert_eq!(r.1["error"]["message"], "Only an owner can restore an owner.");
+    assert_eq!(status_of(&p, &w.op, &w.org, &olga_id), "removed");
+    let r = p.ok(p.post(&restore_path(&w.org, &olga_id), &w.op, json!({})));
+    assert_eq!(r["member"]["role"], "owner");
+    assert_eq!(restore_rows(&p, &w.op, &w.org), 1);
+    let _ = olga;
+
+    // unknown user, and a person who was never a member
+    assert_eq!(p.post(&restore_path(&w.org, "usr_nobody"), &w.op, json!({})).0, 404);
+    assert_eq!(p.post(&restore_path(&w.org, &outsider_id), &w.op, json!({})).0, 404);
+
+    // someone still being offboarded is not removed yet
+    let future = mini_portal::mini_contract::now_ms() + 3_600_000;
+    let (_, sam) = p.join(&w.op, &w.org, "sam@acme.test", "member", &[]);
+    p.ok(p.post(&format!("/orgs/{}/members/{sam}/offboard", w.org), &w.op, json!({"at": future})));
+    let r = p.post(&restore_path(&w.org, &sam), &w.op, json!({}));
+    assert_eq!(r.0, 409, "{}", r.1);
+    assert_eq!(r.1["error"]["detail"]["code"], "not_removed");
+}
+
+#[test]
+fn restore_after_the_window_is_refused_and_the_person_is_not_listed() {
+    let p = start();
+    let w = world(&p);
+    let (_, ana) = p.join(&w.op, &w.org, "ana@acme.test", "member", &[]);
+    let (_, ben) = p.join(&w.op, &w.org, "ben@acme.test", "member", &[]);
+    p.ok(remove(&p, &w.op, &w.org, &ana));
+    p.ok(remove(&p, &w.op, &w.org, &ben));
+    removed_ago(&p, &w.org, &ana, 30 * DAY + 1000);
+    removed_ago(&p, &w.org, &ben, 29 * DAY + DAY / 2);
+
+    let r = p.post(&restore_path(&w.org, &ana), &w.op, json!({}));
+    assert_eq!(r.0, 409, "{}", r.1);
+    assert_eq!(r.1["error"]["detail"]["code"], "restore_window_passed");
+    assert!(r.1["error"]["message"].as_str().unwrap().contains("30 days"));
+    assert_eq!(restore_rows(&p, &w.op, &w.org), 0);
+
+    // the listing: only Ben, with the days he has left (half a day rounds up to 1)
+    let l = p.ok(p.get(&format!("/orgs/{}/members?status=removed", w.org), &w.op));
+    let rows = l["members"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{l}");
+    let b = &rows[0];
+    assert_eq!(b["userId"], ben.as_str());
+    assert_eq!(b["role"], "member");
+    assert_eq!(b["email"], "ben@acme.test");
+    assert_eq!(b["daysLeft"], 1);
+    let removed_at = b["removedAt"].as_i64().unwrap();
+    assert_eq!(b["restoreUntil"].as_i64().unwrap(), removed_at + 30 * DAY);
+    assert_eq!(p.post(&restore_path(&w.org, &ben), &w.op, json!({})).0, 200);
+}
+
+#[test]
+fn the_listing_counts_whole_days_and_is_read_like_the_members_list() {
+    let p = start();
+    let w = world(&p);
+    let (guest, _) = p.join(&w.op, &w.org, "gus@acme.test", "guest", &[]);
+    let (_, ana) = p.join(&w.op, &w.org, "ana@acme.test", "admin", &[]);
+    p.ok(remove(&p, &w.op, &w.org, &ana));
+    let l = p.ok(p.get(&format!("/orgs/{}/members?status=removed", w.org), &w.op));
+    assert_eq!(l["members"][0]["daysLeft"], 30);
+    assert_eq!(l["members"][0]["role"], "admin", "the previous role");
+    removed_ago(&p, &w.org, &ana, 10 * DAY + 3_600_000);
+    let l = p.ok(p.get(&format!("/orgs/{}/members?status=removed", w.org), &w.op));
+    assert_eq!(l["members"][0]["daysLeft"], 20);
+    // the default list is unchanged: no removed people, no window fields
+    let all = p.ok(p.get(&format!("/orgs/{}/members", w.org), &w.op));
+    assert!(all["members"].as_array().unwrap().iter().all(|m| m["status"] == "active" && m.get("daysLeft").is_none()));
+    // whoever may read the members list may read this one; a stranger may not
+    assert_eq!(p.get(&format!("/orgs/{}/members?status=removed", w.org), &guest).0, 200);
+    let (stranger, _) = p.register("who@else.test", "Who", None);
+    assert_eq!(p.get(&format!("/orgs/{}/members?status=removed", w.org), &stranger).0, 404);
+}
+
+#[test]
+fn a_restored_person_signs_in_again_and_gets_none_of_the_old_seats_back() {
+    let p = start();
+    let w = world(&p);
+    let (old, ana) = p.join(&w.op, &w.org, "ana@acme.test", "member", &[&w.eng]);
+    p.ok(p.get("/me", &old));
+    assert_eq!(p.get(&format!("/workspaces/{}", w.eng), &old).0, 200);
+    p.ok(remove(&p, &w.op, &w.org, &ana));
+    assert_eq!(p.get("/me", &old).0, 401);
+
+    p.ok(p.post(&restore_path(&w.org, &ana), &w.op, json!({})));
+    assert_eq!(p.get("/me", &old).0, 401, "the old token stays dead");
+    let login = p.ok(p.call(
+        "POST",
+        "/auth/login",
+        None,
+        Some(json!({"email": "ana@acme.test", "password": "correct horse"})),
+    ));
+    let fresh = login["token"].as_str().unwrap().to_string();
+    assert_ne!(fresh, old);
+    p.ok(p.get("/me", &fresh));
+    let org = p.ok(p.get(&format!("/orgs/{}/members", w.org), &fresh));
+    assert!(org["members"].as_array().unwrap().iter().any(|m| m["userId"] == ana.as_str()));
+    assert_eq!(p.get(&format!("/workspaces/{}", w.eng), &fresh).0, 404, "the workspace seat is not restored");
+}
+
+#[test]
+fn remove_and_restore_in_either_order_leave_a_clear_result() {
+    let p = start();
+    let w = world(&p);
+    let (_, ana) = p.join(&w.op, &w.org, "ana@acme.test", "member", &[]);
+    // restore first (still active): a no-op; the removal that lands next works
+    assert_eq!(p.post(&restore_path(&w.org, &ana), &w.op, json!({})).0, 200);
+    assert_eq!(remove(&p, &w.op, &w.org, &ana).0, 200);
+    // removing twice answers as it always has
+    assert_eq!(remove(&p, &w.op, &w.org, &ana).0, 404);
+    // restore, then a second restore and a removal that race behind it
+    assert_eq!(p.post(&restore_path(&w.org, &ana), &w.op, json!({})).0, 200);
+    assert_eq!(p.post(&restore_path(&w.org, &ana), &w.op, json!({})).0, 200);
+    assert_eq!(restore_rows(&p, &w.op, &w.org), 1);
+    assert_eq!(remove(&p, &w.op, &w.org, &ana).0, 200);
+    assert_eq!(status_of(&p, &w.op, &w.org, &ana), "removed");
+    // and they can be restored again: the window starts at the latest removal
+    assert_eq!(p.post(&restore_path(&w.org, &ana), &w.op, json!({})).0, 200);
+    assert_eq!(restore_rows(&p, &w.op, &w.org), 2);
+}

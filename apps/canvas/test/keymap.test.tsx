@@ -154,6 +154,26 @@ describe("the board's keys", () => {
     expect(did()).toEqual([`quickAdd("${dir}")`]);
   });
 
+  it("Enter types into the one selected sticky or text box, and nothing else", () => {
+    const S = "a:3" as ShapeId, T = "a:4" as ShapeId;
+    host.store.current.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })], [S, rect({ kind: "sticky" })], [T, rect({ kind: "text", fill: "none", stroke: "none" })]]) as Doc);
+    host.selRef.current = [A];
+    expect(press({ key: "Enter" })).toBe(false);
+    host.selRef.current = [S, T];
+    expect(press({ key: "Enter" })).toBe(false);
+    expect(did()).toEqual([]);
+    host.selRef.current = [S];
+    expect(press({ key: "Enter" })).toBe(true);
+    host.selRef.current = [T];
+    press({ key: "Enter" });
+    expect(did()).toEqual([`dispatch(${JSON.stringify({ type: "edit", id: S })})`, `dispatch(${JSON.stringify({ type: "edit", id: T })})`]);
+    // Not from the layer list, where Enter presses the row; not on a read-only board.
+    press({ key: "Enter" }, layers);
+    room.readOnly = true;
+    press({ key: "Enter" });
+    expect(did()).toHaveLength(2);
+  });
+
   it("Alt+arrow adds nothing with two selected, or on a read-only board", () => {
     host.selRef.current = [A, B];
     press({ key: "ArrowRight", alt: true });

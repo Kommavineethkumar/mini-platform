@@ -63,7 +63,7 @@
       "screencast"
     ],
     "features": {
-      "extensions": null,
+      "extensions": false,
       "devtools": "cdp",
       "widevine": false,
       "codecs": [

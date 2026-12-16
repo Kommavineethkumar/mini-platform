@@ -786,7 +786,7 @@ it("recovers when the Agent Work controller cannot open without moving an assign
     await act(() => render(<WorkView c={c} s={s} />, root));
     await vi.waitFor(() => expect(root.textContent).toContain("Could not open Agent Work"));
     expect(root.querySelector('[aria-label="Scheduled runs waiting for you"]')).not.toBeNull();
-    const retry = must(button(root, "Retry Agent Work"), "Work Retry");
+    const retry = must(button(root, "Check again"), "Work Retry");
     await act(() => { retry.click(); retry.click(); });
     expect(loadWork).toHaveBeenCalledTimes(2);
     await act(() => render(<WorkView c={c} s={{ ...s, work: { loading: false, team: true, bots: [] } }} />, root));

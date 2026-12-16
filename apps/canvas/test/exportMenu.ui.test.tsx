@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { ExportMenu, frameInFocus } from "../src/ExportMenu";
+import { ExportMenu, exportSaid, frameInFocus } from "../src/ExportMenu";
 import { canvasTextMeasure, exportPng } from "../src/exportImage";
 import type { BoxShape, Doc, Shape, ShapeId } from "../src/model";
 import type { Palette } from "../src/render";
@@ -183,7 +183,7 @@ describe("downloading", () => {
     expect(svg).not.toContain("<b>");
     // The page's ground is painted unless the person asks for a see-through picture.
     expect(svg).toContain('fill="#ffffff"/>');
-    expect(say).toHaveBeenCalledWith("SVG downloaded.", true);
+    expect(say).toHaveBeenCalledWith("Saved as canvas-selection.svg", true);
   });
 
   it("exports only the frame just chosen, not the previously selected whole board", async () => {
@@ -304,7 +304,7 @@ describe("downloading", () => {
     finishFresh(new Blob(["fresh picture"], { type: "image/png" }));
     await settle();
     expect(w.downloads.map(d => d.name)).toEqual(["canvas-board.png"]);
-    expect(fresh.say).toHaveBeenCalledExactlyOnceWith("PNG downloaded.", true);
+    expect(fresh.say).toHaveBeenCalledExactlyOnceWith("Saved as canvas-board.png", true);
   });
 
   it("finishes an older PNG download without announcing over a newer export", async () => {
@@ -314,14 +314,17 @@ describe("downloading", () => {
     await click(button());
     await click(item("Download PNG"));
     const finishPng = found(queued.shift(), "the first PNG encode");
+    // The menu waits on the PNG; Export closes it, and opens it again for the next export.
+    await click(button());
+    expect(items()).toHaveLength(0);
     await click(button());
     await click(item("Download SVG"));
     await settle();
-    expect(say).toHaveBeenCalledExactlyOnceWith("SVG downloaded.", true);
+    expect(say).toHaveBeenCalledExactlyOnceWith("Saved as canvas-selection.svg", true);
     finishPng(new Blob(["picture"], { type: "image/png" }));
     await settle();
     expect(w.downloads.map(d => d.name)).toEqual(["canvas-selection.svg", "canvas-selection.png"]);
-    expect(say).toHaveBeenCalledExactlyOnceWith("SVG downloaded.", true);
+    expect(say).toHaveBeenCalledExactlyOnceWith("Saved as canvas-selection.svg", true);
   });
 
   it("a frame's file is named after the frame, and a see-through picture has no ground", async () => {
@@ -371,7 +374,7 @@ describe("downloading", () => {
     expect(c.calls.filter((x) => x.op === "setTransform").map((x) => x.args)).toContainEqual([2, 0, 0, 2, 32, 32]);
     expect(c.calls.filter((x) => x.op === "fillText").map((x) => x.args[0])).toEqual(["Plan", "<b>hi</b>"]);
     expect(c.calls.filter((x) => x.op === "=fillStyle").map((x) => x.args[0])).toContain("#ffffff");
-    expect(say).toHaveBeenCalledWith("PNG downloaded.", true);
+    expect(say).toHaveBeenCalledWith("Saved as canvas-board.png", true);
   });
 
   it("a single frame's PNG is cropped to the frame, its name and the padding, as its SVG is (one bounds rule)", async () => {
@@ -402,13 +405,13 @@ describe("downloading", () => {
     await click(button());
     await click(item("Download PNG"));
     await settle();
-    expect(a.say).toHaveBeenCalledWith("Could not make the PNG here.", false);
+    expect(a.say).toHaveBeenCalledWith("Could not export. Try again.", false);
     expect(downloads).toHaveLength(0);
     const b = mount(board(), [], null);
     await click(button());
     await click(item("Download SVG"));
     await settle();
-    expect(b.say).toHaveBeenCalledWith("Could not make the SVG here.", false);
+    expect(b.say).toHaveBeenCalledWith("Could not export. Try again.", false);
     expect(downloads).toHaveLength(0);
   });
 });
@@ -441,6 +444,73 @@ describe("Copy as PNG", () => {
     await settle();
     expect(say).toHaveBeenCalledTimes(2);
     expect(say.mock.calls[1]).toEqual(["Could not copy the picture here. Download the PNG instead.", false]);
+  });
+});
+
+describe("while an export is made", () => {
+  it("the pressed row says Exporting… with a spinner, every export row waits, and the menu closes once it is done", async () => {
+    const queued: ((blob: Blob | null) => void)[] = [];
+    const w = world(complete => queued.push(complete));
+    const { say } = mount(board(), []);
+    await click(button());
+    const before = items().length;
+    await click(item("Download PNG"));
+    // Still open, the same rows in the same place: only the pressed one changed its words.
+    expect(items()).toHaveLength(before);
+    const busy = item("Exporting…");
+    expect(busy.disabled).toBe(true);
+    expect(busy.textContent).toBe("Exporting…");
+    expect(busy.querySelector('[aria-hidden="true"] .mini-spin')).not.toBeNull();
+    expect(item("Download SVG").disabled).toBe(true);
+    expect(item("Copy as PNG").disabled).toBe(true);
+    expect(items().some(b => b.textContent === "Download PNG")).toBe(false);
+    // A second press while it works makes no second file.
+    await click(busy);
+    expect(queued).toHaveLength(1);
+    expect(say).not.toHaveBeenCalled();
+    found(queued.shift(), "the PNG encode")(new Blob(["picture"], { type: "image/png" }));
+    await settle();
+    expect(items()).toHaveLength(0);
+    expect(w.downloads.map(d => d.name)).toEqual(["canvas-board.png"]);
+    expect(say).toHaveBeenCalledExactlyOnceWith("Saved as canvas-board.png", true);
+  });
+
+  it("the person can close the menu while it works, and still hears how it went, once", async () => {
+    const queued: ((blob: Blob | null) => void)[] = [];
+    world(complete => queued.push(complete));
+    const { say } = mount(board(), []);
+    await click(button());
+    await click(item("Download PNG"));
+    await click(button());
+    expect(items()).toHaveLength(0);
+    // Opened again while the first one works: a fresh menu, nothing waiting in it.
+    await click(button());
+    expect(item("Download PNG").disabled).toBe(false);
+    await click(button());
+    found(queued.shift(), "the PNG encode")(null);
+    await settle();
+    expect(say).toHaveBeenCalledExactlyOnceWith("Could not export. Try again.", false);
+  });
+
+  it("an SVG is written at once: the menu closes with no busy row", async () => {
+    world();
+    const { say } = mount(board(), [id(3)]);
+    await click(button());
+    await click(item("Download SVG"));
+    expect(items()).toHaveLength(0);
+    expect(document.querySelector(".mini-spin")).toBeNull();
+    await settle();
+    expect(say).toHaveBeenCalledExactlyOnceWith("Saved as canvas-selection.svg", true);
+  });
+
+  it("says the file's real name, and one plain line when it fails", () => {
+    expect(exportSaid("png", "ok", "canvas-q3-plan.png")).toBe("Saved as canvas-q3-plan.png");
+    expect(exportSaid("svg", "ok", "canvas-board.svg")).toBe("Saved as canvas-board.svg");
+    expect(exportSaid("png", "failed")).toBe("Could not export. Try again.");
+    expect(exportSaid("svg", "failed")).toBe("Could not export. Try again.");
+    expect(exportSaid("png", "empty")).toBe("Nothing there to export.");
+    expect(exportSaid("copy", "ok")).toBe("Copied as PNG.");
+    expect(exportSaid("copy", "empty")).toBe("Nothing there to copy.");
   });
 });
 

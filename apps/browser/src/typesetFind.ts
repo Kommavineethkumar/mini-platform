@@ -1,7 +1,6 @@
-// Typeset Reader (Labs, `labsTypeset`): find in page while the typeset article is shown. The Browser's find bar normally
-// searches the web page behind Reader; with the typeset page in front, it searches the article you are reading instead, so a
-// match lands where you can see it (on the right page, when the article is shown as pages). The view (ui/Typeset.tsx) puts its
-// finder here while it is shown and takes it away when it goes; ui/Main.tsx asks it before asking the page. All on this device.
+// Typeset Reader (Labs, `labsTypeset`): Find searches the article you are reading, so a match lands where you can see it
+// (on the right page, when the article is shown as pages). The view (ui/Typeset.tsx) provides its finder only while shown.
+// Main searches the original web page only when it is in front, never as a fallback from a Reader view. All on this device.
 import { signal } from "@preact/signals";
 
 /** What the find bar shows: whether there was a match, how many, and which one is shown (from 1). */

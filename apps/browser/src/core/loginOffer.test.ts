@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LOGIN_FIELD_SCRIPT, canOfferLogin, dismissKey, loginOfferFor, readLoginField } from "./loginOffer";
+import { LOGIN_FIELD_SCRIPT, canOfferLogin, dismissKey, loginOfferFor, readLoginField, vaultGlance, vaultRefusal } from "./loginOffer";
 
 const tab = { id: "t1", url: "https://northwind.example/login" };
 const page = { wvId: "wv1", loading: false };
@@ -50,5 +50,28 @@ describe("login offer (BRW-31)", () => {
     const dismissed = new Set([dismissKey("t1", "https://northwind.example/login#top")]);
     expect(loginOfferFor(tab, page, "password", dismissed)).toBeNull();
     expect(loginOfferFor({ ...tab, url: "https://northwind.example/login/2fa" }, page, "password", dismissed)).not.toBeNull();
+  });
+});
+
+describe("Vault's per-use question (CR SEC2)", () => {
+  it("says a declined or unanswered request plainly, and leaves every other answer to its own message", () => {
+    const err = (code: string) => Object.assign(new Error("host words"), { code });
+    expect(vaultRefusal(err("request_denied"), "fill")).toBe("The request to use Vault was declined, so the login wasn’t filled.");
+    expect(vaultRefusal(err("request_expired"), "fill")).toBe("Nobody answered Vault’s request in time, so the login wasn’t filled.");
+    expect(vaultRefusal(err("request_denied"), "list")).toBe("The request to use Vault was declined, so Vault didn’t share saved logins.");
+    expect(vaultRefusal(err("request_expired"), "list")).toBe("Nobody answered Vault’s request in time, so Vault didn’t share saved logins.");
+    // A login for another site is `forbidden`, with the host's own plain message.
+    expect(vaultRefusal(err("forbidden"), "fill")).toBeUndefined();
+    expect(vaultRefusal(undefined, "list")).toBeUndefined();
+  });
+
+  it("lists only when Vault's status (never asked) says there may be something to list", async () => {
+    expect(await vaultGlance({ status: async () => ({ locked: false, count: 3 }) })).toBe("listable");
+    expect(await vaultGlance({ status: async () => ({ locked: false, count: 0 }) })).toBe("empty");
+    expect(await vaultGlance({ status: async () => ({ locked: true, count: 0 }) })).toBe("locked");
+    // An older host or SDK without status: list as before.
+    expect(await vaultGlance({ status: async () => { throw Object.assign(new Error("vault has no operation status."), { code: "not_found" }); } })).toBe("listable");
+    expect(await vaultGlance({})).toBe("listable");
+    expect(await vaultGlance(undefined)).toBe("listable");
   });
 });

@@ -3,7 +3,7 @@ import { applyDownload, fileName, inProgress, statusLine, storable } from "./dow
 import { canPlace, claim, heartbeat, lostTabs, ownerOf, OWNER_TTL, release } from "./ownership";
 import { addPrompt, dropForTab, dropPrompt, forget, originLabel, parsePrompt, permissionPhrase, remember, remembered } from "./prompts";
 import { loadPercent } from "./progress";
-import { fallbackIcon, validIcon, MAX_ICON } from "./icon";
+import { fallbackIcon, siteLetter, validIcon, MAX_ICON } from "./icon";
 import { fieldText, pageTitle, securityOf } from "./url";
 
 describe("downloads", () => {
@@ -118,6 +118,16 @@ describe("progress, icons, addresses", () => {
     expect(loadPercent(0.62)).toBe(62);
     expect(loadPercent(1)).toBe(100);
     expect(loadPercent(2)).toBe(100);
+  });
+  it("a site's letter comes from its name, not a subdomain in front of it", () => {
+    expect(siteLetter("en.wikipedia.org")).toBe("W");
+    expect(siteLetter("developer.mozilla.org")).toBe("M");
+    expect(siteLetter("news.ycombinator.com")).toBe("Y");
+    expect(siteLetter("www.bbc.co.uk")).toBe("B");
+    expect(siteLetter("github.com")).toBe("G");
+    expect(siteLetter("localhost:8080")).toBe("L");
+    expect(siteLetter("127.0.0.1")).toBe("1");
+    expect(siteLetter("")).toBe("?");
   });
   it("fallback icons are small SVG data URLs; only small image data URLs count as real icons", () => {
     const u = fallbackIcon("https://github.com/x");

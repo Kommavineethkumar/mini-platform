@@ -16,7 +16,7 @@ import { isBox, isConnector, type BoxKind, type BoxShape, type Connector, type D
 import { capOf, LINE_DASH, lineWeight, TEXT_SIZE, type Palette } from "./render";
 import { exportScene, type ExportScene, type ExportScope } from "./exportScope";
 import { HEX_INSET, type Layout } from "./spatial";
-import { FRAME_LABEL, LINE, wrapLines, type TextMeasure } from "./textLayout";
+import { FRAME_LABEL, LINE, labelPad, wrapLines, type TextMeasure } from "./textLayout";
 import { isTranslation } from "./transform";
 
 export interface SvgOptions {
@@ -151,7 +151,7 @@ function labelled(body: ShapeWriter): ShapeWriter {
   return (s, box, cx, id) => {
     const out = body(s, box, cx, id);
     if (!s.text) return out;
-    const pad = Math.min(12, box.w / 8), clip = cx.uid("clip");
+    const pad = labelPad(box.w), clip = cx.uid("clip");
     const lines = wrapLines(s.text, Math.max(1, box.w - pad * 2), (t) => cx.text.width(t, TEXT_SIZE));
     out.push(`<clipPath id="${clip}"><rect ${boxAttrs(box)}/></clipPath>`, centred(lines, box.x + box.w / 2, box.y + box.h / 2, cx, clip));
     return out;

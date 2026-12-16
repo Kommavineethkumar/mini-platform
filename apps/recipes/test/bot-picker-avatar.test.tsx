@@ -89,7 +89,7 @@ it("shows the list at once from seeds, without waiting for a slow picture", asyn
   const { root, face } = await pick([row("a", { look: { seed: "s1", hue: 210, picture: true } })], "a", { a: () => new Promise(() => {}) });
   expect(root.querySelector("button.mini-listbox")?.textContent).toContain("a");
   expect(hueOf(face())).toBe("210");
-  expect(root.textContent).not.toContain("Loading Bots");
+  expect(root.textContent).not.toContain("Loading bots");
 });
 
 const openList = async (root: HTMLElement) => {
@@ -134,12 +134,12 @@ it("can retry a temporarily unavailable Bot list without closing its containing 
   const root = document.body.appendChild(document.createElement("div"));
   try {
     await act(() => render(<BotPicker label="Bot" value="saved-bot" savedTitle="Saved bot" onChange={onChange} />, root));
-    await vi.waitFor(() => expect(root.textContent).toContain("Agent not available"));
+    await vi.waitFor(() => expect(root.textContent).toContain("The Agent app isn't available"));
     expect(root.querySelector("button.mini-listbox")?.textContent).toContain("Saved bot");
     const retry = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Retry listing Bots");
     expect(retry).toBeDefined();
     await act(() => { retry?.click(); retry?.click(); });
-    await vi.waitFor(() => expect(root.textContent).not.toContain("Agent not available"));
+    await vi.waitFor(() => expect(root.textContent).not.toContain("The Agent app isn't available"));
     expect(bots).toHaveBeenCalledTimes(2);
     expect(onChange).not.toHaveBeenCalled();
     const rows = await openList(root);

@@ -917,3 +917,88 @@ it("keeps a team draft on incidental dismissal and still honors explicit Cancel"
   expect(root.querySelector('[role="dialog"]')).toBeNull();
   expect(state.patchTeam).not.toHaveBeenCalled();
 });
+
+it.each(["viewer", "member"] as const)("does not say somebody is outside the team when the exact listed workspace role conflicts with the session directory (%s)", async role => {
+  const alpha = ws("engineering", "General", "member", { slug: "engineering-room" });
+  const beta = ws("design-team", "General", role, { slug: "design-room" });
+  state.workspaces = [alpha, beta];
+  state.meWorkspaces = [alpha];
+  await mount();
+  const open = () => root.querySelector<HTMLButtonElement>('button[aria-label="Open General (design-room)"]');
+  await vi.waitFor(() => expect(open()).not.toBeNull());
+  expect(open()?.closest("li")?.textContent).toContain(role === "viewer" ? "Viewer" : "Member");
+  await act(() => open()?.click());
+  await findText("at:workspaces:design-team");
+  await findText("All your workspaces");
+  await findText("P1");
+  const current = root.querySelector('ul[aria-label="Workspaces"] [aria-current="true"]');
+  expect(current?.textContent).toContain("design-room");
+  expect(root.textContent).not.toContain("Edit team");
+  expect(state.requests).toEqual([
+    "GET /me", "GET /orgs/acme", "GET /orgs/acme/members",
+    "GET /orgs/acme/workspace-access", "GET /orgs/acme/workspaces",
+    "GET /workspaces/engineering/members", "GET /workspaces/engineering/projects",
+    "GET /workspaces/design-team/members", "GET /workspaces/design-team/projects",
+  ]);
+  console.info(JSON.stringify({ role, visible: root.textContent?.match(/Workspace role not confirmed|You are not a member of this workspace/)?.[0], requests: state.requests }));
+  expect(root.textContent).not.toContain("You are not a member of this workspace");
+  expect(root.textContent).toContain("Workspace role not confirmed");
+});
+
+
+it.each([
+  { role: "viewer", sessionRole: "viewer", words: "You are a viewer" },
+  { role: "member", sessionRole: "member", words: "You are a member" },
+  { role: "viewer", sessionRole: "member", words: "Workspace role not confirmed" },
+  { role: undefined, sessionRole: undefined, words: "You are not a member of this workspace" },
+])("preserves exact linked workspace role facts for $role and $sessionRole", async ({ role, sessionRole, words }) => {
+  state.workspaces = [ws("product", "Product", role)];
+  state.meWorkspaces = sessionRole ? [ws("product", "Product", sessionRole)] : [];
+  await act(() => render(h(Harness, { workspace: "product" }), root));
+  await findText(words);
+  expect(root.textContent).not.toContain("Edit team");
+  expect(state.requests).toEqual([
+    "GET /me", "GET /orgs/acme", "GET /orgs/acme/members", "GET /orgs/acme/workspaces",
+    "GET /workspaces/product/projects", "GET /workspaces/product/members",
+  ]);
+});
+
+it.each([undefined, "member"] as const)("retains the neutral role while the same workspace refreshes and after an outage ($sessionRole)", async sessionRole => {
+  state.workspaces = [ws("design", "Design", "viewer"), ws("engineering", "Engineering", "member")];
+  state.meWorkspaces = [...(sessionRole ? [ws("design", "Design", sessionRole)] : []), ws("engineering", "Engineering", "member")];
+  await act(() => render(h(Harness, { workspace: "design" }), root));
+  await findText("Workspace role not confirmed");
+  const selected = () => root.querySelector('ul[aria-label="Workspaces"] [aria-current="true"]');
+  expect(selected()?.textContent).toContain("Design");
+  let rejectRead!: (reason: unknown) => void;
+  const held = new Promise((_, reject) => { rejectRead = reject; });
+  const directory = vi.fn(() => held);
+  state.directoryRead = directory;
+  const duringStart = state.requests.length;
+  const neutral = () => root.textContent?.includes("Workspace role not confirmed") ?? false;
+  let during: boolean;
+  try {
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tree"] } })); });
+    await vi.waitFor(() => expect(directory).toHaveBeenCalledTimes(1));
+    during = neutral();
+    expect(selected()?.textContent).toContain("Design");
+  } finally {
+    await act(() => rejectRead({ status: 503, message: "Fixture workspace list temporarily unavailable" }));
+  }
+  await findText("Fixture workspace list temporarily unavailable");
+  expect(selected()?.textContent).toContain("Design");
+  const failed = neutral();
+  expect(state.requests.slice(duringStart)).toEqual([
+    "GET /orgs/acme/workspaces", "GET /workspaces/design/projects", "GET /workspaces/design/members",
+  ]);
+  const other = [...root.querySelectorAll<HTMLButtonElement>('ul[aria-label="Workspaces"] button')].find(b => b.textContent?.includes("Engineering"));
+  if (!other) throw new Error("Expected the existing ordinary Engineering row");
+  await act(() => other.click());
+  await findText("You are a member");
+  expect(selected()?.textContent).toContain("Engineering");
+  expect(neutral()).toBe(false);
+  expect(state.requests.every(r => r.startsWith("GET "))).toBe(true);
+  console.info(JSON.stringify({ showingSameScopeDuringHold: during, showingSameScopeAfterFailure: failed, selectedAfter: "engineering", requests: state.requests }));
+  expect(during).toBe(true);
+  expect(failed).toBe(true);
+});

@@ -20,7 +20,21 @@ export const svgDataUrl = (svg: string) => "data:image/svg+xml," + encodeURIComp
 
 /** First letter a person would read as the site's initial. */
 export function siteLetter(host: string): string {
-  return (host.replace(/^[^a-z0-9]+/i, "")[0] ?? "?").toUpperCase();
+  return (siteName(host).replace(/^[^a-z0-9]+/i, "")[0] ?? "?").toUpperCase();
+}
+
+/**
+ * The part of a host a person reads as the site's name: "wikipedia" for en.wikipedia.org, "ycombinator" for
+ * news.ycombinator.com, "bbc" for www.bbc.co.uk. An address, a one-word host or a port is kept as it is.
+ */
+function siteName(host: string): string {
+  const h = host.replace(/:\d+$/, "").toLowerCase();
+  if (!h.includes(".") || /^[\d.]+$/.test(h) || h.startsWith("[")) return h;
+  const [tld = "", second = "", third = ""] = h.split(".").filter(Boolean).reverse();
+  if (!second) return h;
+  // A country code under a short generic label (co.uk, com.au, ne.jp): the name is one label further left.
+  if (third && tld.length === 2 && second.length <= 3) return third;
+  return second;
 }
 
 /** Icon for a tab that has no real favicon yet. */

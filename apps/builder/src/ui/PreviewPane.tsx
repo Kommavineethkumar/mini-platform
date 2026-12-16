@@ -8,7 +8,7 @@ import { usePreview, type RunResult } from "./usePreview";
 import { BotSimulator } from "./BotSimulator";
 import { WidgetSimulator } from "./WidgetTile";
 
-const TAB_LABEL: Record<PreviewTab, string> = { view: "View", widget: "Widget Preview", command: "Command", alert: "Alert", skill: "Skill", simulator: "Bot conversation & flow simulator" };
+const TAB_LABEL: Record<PreviewTab, string> = { view: "View", widget: "Widget preview", command: "Command", alert: "Alert", skill: "Skill", simulator: "Bot conversation & flow simulator" };
 
 /** `only` shows that one tab and no tab bar: the Widget and Bot sections of the side nav each own one stage of the preview. */
 export function PreviewPane({ draft, theme, onTheme, active = true, only, saves = 0, onSaveReload }: {

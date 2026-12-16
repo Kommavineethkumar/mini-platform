@@ -24,6 +24,7 @@ import { Garden } from "./Garden";
 import { StreetView } from "./Street";
 import { readStreetView, saveStreetView, type StreetView as StreetMode } from "./streetModel";
 import { AppDetail } from "./AppDetail";
+import { EngineFacts } from "./EngineFacts";
 import { AppSettings, focusAreas } from "./AppSettings";
 import { FileDialog } from "./FileDialog";
 import { OfflineNote, useOnline } from "./OfflineNote";
@@ -44,7 +45,7 @@ import { BlockWords } from "./BlockWords";
 import { AddsToFoot } from "./AddOnParts";
 import { ThemeShelf } from "./ThemeShelf";
 import { InstalledUseLine } from "./InstalledUseLine";
-import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, appHue, noticesOf, scopeFilterOptions, type KindFilter, type LibTab, type RichEntry } from "./logic";
+import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, appHue, noticesOf, scopeFilterOptions, enginePackView, isEnginePack, type EnginePackView, type EngineRowFacts, type KindFilter, type LibTab, type RichEntry } from "./logic";
 import { openLedgerLinkOr } from "../../frame/PaneTouch";
 
 const BROWSER_ID = "dev.mini.browser";
@@ -259,6 +260,22 @@ export function LibraryPage(props: PageProps) {
   const updates = useMemo(() => entries.filter(e => e.packageId === BROWSER_ID ? !!browserUpdate : e.updateAvailable)
     .map(e => e.packageId === BROWSER_ID && browserUpdate ? browserUpdate : e), [entries, browserUpdate]);
   const counts = useMemo(() => kindCounts(entries), [entries]);
+  // EUX1: an engine pack's card names the engine and its download size from the host's engines list, read only when the
+  // catalogue offers an engine pack.
+  const offersEngine = entries.some(isEnginePack);
+  const engineRows = useLoad<EngineRowFacts[]>(() => offersEngine ? api.engines() : Promise.resolve([]), [offersEngine, catalogVersion.value]);
+  // Settings › Browser engine's "Get from Library" opens `library {appId}` for a pack that is not installed: the Library
+  // installs it there (with the usual confirm and review), then goes back to Settings to download the engine.
+  const packToGet = appId && !apps.data?.some((a) => a.id === appId)
+    ? entries.find((e) => e.packageId === appId && !e.installed && !(e as WithSaved<RichEntry>).savedAt && isEnginePack(e)) : undefined;
+  const [backToEngine, setBackToEngine] = useState(false);
+  const askedFor = useRef<unknown>();
+  useEffect(() => {
+    if (!packToGet || askedFor.current === props.params) return;
+    askedFor.current = props.params;
+    setBackToEngine(true);
+    getNow(packToGet);
+  }, [packToGet, props.params]); // eslint-disable-line react-hooks/exhaustive-deps
   // A kind with nothing in it is not a filter yet: its chip shows once it has apps, or while it is the one pressed.
   const kindChips = KIND_CHIPS.filter((c) => c.value === "all" || counts[c.value] > 0 || kind === c.value);
   const tabEntries = tab === "updates" ? updates : entries;
@@ -266,7 +283,9 @@ export function LibraryPage(props: PageProps) {
   const entry = tab === "updates" && selected === catalogKey({ packageId: BROWSER_ID, source: "local" })
     ? browserUpdate : entries.find(e => catalogKey(e) === selected);
 
-  if (appId) {
+  // An id that is not installed here may be a pack to get: wait for the catalogue's first answer before showing app settings.
+  if (appId && !packToGet && !apps.data?.some((a) => a.id === appId) && !catalog.data && catalog.loading) return <Page><Body><Loading /></Body></Page>;
+  if (appId && !packToGet && !(backToEngine && flow)) {
     // "Change it by pointing" opens an app's settings at a section, with a row to light (frame/layoutEdit/pointFrame.ts).
     // Round one hundred and forty-five: Open in Library on a stopped widget also names the areas it stopped for (ids, never shown).
     const focus = typeof p.section === "string" ? { section: p.section, row: typeof p.row === "string" ? p.row : undefined, at: p.at, areas: focusAreas(p.areas) } : undefined;
@@ -282,7 +301,10 @@ export function LibraryPage(props: PageProps) {
       openLedger={(at) => props.navigate("settings", { section: "agent", row: "trust", areasOf: at })} />;
   }
 
+  const openEngineSettings = () => props.navigate("settings", { section: "engine" });
   const get = (e: WithSaved<RichEntry>) => {
+    // EUX1: an engine pack is set up in Settings › Browser engine, not installed here as an app.
+    if (isEnginePack(e)) { setSelected(undefined); openEngineSettings(); return; }
     if (e.savedAt) { props.toast(`${e.name} can’t be installed while ${sourceLabel(e.source, tree.data)} is offline.`, undefined, "error"); return; }
     getNow(e);
   };
@@ -377,7 +399,7 @@ export function LibraryPage(props: PageProps) {
     if (streetOn && tab === "apps" && streetMode === "street") {
       return <StreetView entries={shown} tree={tree.data} onGet={get} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onSettings={openSettings} />;
     }
-    return <CatalogGrid entries={shown} all={entries} sources={sources} tree={tree.data} apps={apps.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
+    return <CatalogGrid entries={shown} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
   };
 
   return (
@@ -441,9 +463,10 @@ export function LibraryPage(props: PageProps) {
         <div ref={panel} class="lib-panel">{body()}</div>
       </Body>
 
-      {entry && <AppDetail entry={entry} all={entries} tree={tree.data} onClose={() => setSelected(undefined)} onGet={() => { setSelected(undefined); get(entry); }} onUpdate={() => { setSelected(undefined); update(entry); }} onSettings={() => openSettings(entry.packageId)}
+      {entry && <AppDetail entry={entry} engine={enginePackView(entry, engineRows.data)} all={entries} tree={tree.data} onClose={() => setSelected(undefined)} onGet={() => { setSelected(undefined); get(entry); }} onUpdate={() => { setSelected(undefined); update(entry); }} onSettings={() => openSettings(entry.packageId)}
         openApp={(id, view, params) => props.openApp(id, view, params)} onChanged={refresh} toast={props.toast} />}
-      {flow && <InstallFlow target={flow} tree={tree.data} toast={props.toast} onClose={() => setFlow(undefined)} onCheckUpdates={() => { setFlow(undefined); refresh(); }} onDone={() => { setFlow(undefined); refresh(); }} />}
+      {flow && <InstallFlow target={flow} tree={tree.data} toast={props.toast} onClose={() => { setFlow(undefined); setBackToEngine(false); }} onCheckUpdates={() => { setFlow(undefined); refresh(); }}
+        onDone={() => { setFlow(undefined); refresh(); if (backToEngine) { setBackToEngine(false); openEngineSettings(); } }} />}
       {fileDlg && <FileDialog onClose={() => setFileDlg(false)} onInstall={(path) => { setFileDlg(false); setFlow({ source: { kind: "file", path }, name: path.split(/[\\/]/).pop()?.replace(/\.minipkg$/i, "") || "package" }); }} />}
       {sourcesDlg && <CatalogSourcesDialog rows={sourceList} busy={catalog.loading} onRetry={() => void catalog.reload()} onClose={() => setSourcesDlg(false)}
         goAccounts={() => { setSourcesDlg(false); props.navigate("settings", { section: "accounts" }); }} />}
@@ -461,9 +484,11 @@ export function LibraryPage(props: PageProps) {
  * grid reflows with the window), Home and End go to a row's ends (the grid's with Ctrl or ⌘), Enter or Space opens a card's
  * details. Tab from the focused card reaches its own Get or Update button, then leaves the grid.
  */
-export function CatalogGrid({ entries, all, sources, tree, apps, selected, onOpen, onGet, onUpdate, mayStartUpdate }: {
+export function CatalogGrid({ entries, all, sources, tree, apps, engines, selected, onOpen, onGet, onUpdate, mayStartUpdate }: {
   /** Every entry, filters aside: an add-on's foot names its host app from them (LIB-14). */
   all?: RichEntry[];
+  /** The host's engines list (EUX1): an engine pack's card takes its size and availability from it. */
+  engines?: readonly EngineRowFacts[];
   entries: RichEntry[]; sources?: Map<string, string[]>; tree: ContextsTree | undefined; apps?: ShellApp[]; selected?: string;
   onOpen: (e: RichEntry) => void; onGet: (e: RichEntry) => void; onUpdate: (e: RichEntry) => void;
   mayStartUpdate?: (e: RichEntry) => boolean;
@@ -476,7 +501,7 @@ export function CatalogGrid({ entries, all, sources, tree, apps, selected, onOpe
     <>
       <div {...grid.props} class="lib-grid" role="list" aria-label="Apps">
         {visible.map((e, i) => (
-          <CatalogCard key={catalogKey(e)} entry={e} all={all ?? entries} sources={sources ? cardSources(e, sources) : [e.source]} tree={tree} installedApp={apps?.find((a) => a.id === e.packageId)} selected={catalogKey(e) === selected}
+          <CatalogCard key={catalogKey(e)} entry={e} engine={enginePackView(e, engines)} all={all ?? entries} sources={sources ? cardSources(e, sources) : [e.source]} tree={tree} installedApp={apps?.find((a) => a.id === e.packageId)} selected={catalogKey(e) === selected}
             tabIndex={grid.tabIndex(i)} onOpen={() => onOpen(e)} onGet={() => onGet(e)} onUpdate={() => onUpdate(e)} mayStartUpdate={mayStartUpdate ? () => mayStartUpdate(e) : undefined} />
         ))}
       </div>
@@ -486,8 +511,8 @@ export function CatalogGrid({ entries, all, sources, tree, apps, selected, onOpe
 }
 
 /** One card: its name is the button that opens the details, stretched over the card (styles.css `.lib-open`), so a press anywhere opens it; Get and Update sit above. */
-function CatalogCard({ entry: e, all, sources, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex, mayStartUpdate }: {
-  entry: WithSaved<RichEntry>; all: RichEntry[]; sources: string[]; tree: ContextsTree | undefined; installedApp?: ShellApp; onOpen: () => void; onGet: () => void; onUpdate: () => void; selected: boolean; tabIndex: 0 | -1;
+function CatalogCard({ entry: e, engine, all, sources, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex, mayStartUpdate }: {
+  entry: WithSaved<RichEntry>; engine?: EnginePackView; all: RichEntry[]; sources: string[]; tree: ContextsTree | undefined; installedApp?: ShellApp; onOpen: () => void; onGet: () => void; onUpdate: () => void; selected: boolean; tabIndex: 0 | -1;
   mayStartUpdate?: () => boolean;
 }) {
   const status = entryStatus(e, tree);
@@ -507,7 +532,7 @@ function CatalogCard({ entry: e, all, sources, tree, installedApp, onOpen, onGet
       <div class="lib-top">
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={40} />
         <div class="lib-name">
-          <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum${block ? ` ${id}-blk` : ""}`} onClick={onOpen}><span class="lib-open-t">{e.name}</span></button>
+          <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum${block ? ` ${id}-blk` : ""}`} onClick={onOpen}><span class="lib-open-t">{engine?.label ?? e.name}</span></button>
           <div id={`${id}-by`} class="lib-by muted">{entryByline(e, tree)}</div>
         </div>
         {showUpdate && !updateButton && <UpdateButton appId={e.packageId} offer={offer} tabIndex={tabIndex} mayStart={mayStartUpdate} />}
@@ -520,11 +545,13 @@ function CatalogCard({ entry: e, all, sources, tree, installedApp, onOpen, onGet
             : status?.kind === "danger" && !e.updateAvailable ? null
             : e.updateAvailable ? <Button size="sm" kind="primary" label={`Update ${e.name}`} tabIndex={tabIndex} onClick={onUpdate}>Update</Button>
             : status ? <Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill>
+            : engine ? <Button size="sm" label={`Set up ${engine.label} in Settings, Browser engine`} tabIndex={tabIndex} onClick={onGet}>Set up</Button>
             : e.savedAt ? <Pill kind="warn">Offline</Pill>
             : <Button size="sm" label={`Get ${e.name}`} tabIndex={tabIndex} onClick={onGet}>Get</Button>}
         </>}
       </div>
       <div id={`${id}-sum`} class="lib-sum muted">{e.summary || e.description}</div>
+      {engine && <EngineFacts engine={engine} />}
       {can && <div class="lib-sum muted" data-testid="lib-can">{can}</div>}
       {e.installed && !dev && showUpdate && <UpdateStatus appId={e.packageId} name={e.name} offer={offer} mayStart={mayStartUpdate} />}
       {block && <BlockWords id={`${id}-blk`} block={block} />}

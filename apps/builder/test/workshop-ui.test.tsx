@@ -359,3 +359,66 @@ describe("Portal reviewer test availability", () => {
     expect([...vi.mocked(document.body.append).mock.calls.flat()].some((n) => n instanceof HTMLIFrameElement)).toBe(false);
   });
 });
+
+describe("exact local submission fingerprint", () => {
+  it("shows the reviewer fingerprint on the author's exact revision without leaking another decision", async () => {
+    const kv = memoryKv();
+    await submitAs(await open(kv, ASHA));
+    const unmount = async () => { await act(async () => render(null, root)); };
+    await unmount(); await show(await open(kv, BEN));
+    const first = present((await (await open(kv, ASHA)).mine())[0]);
+    await click("Review Support triage 1.0.0");
+    expect(present(byLabel("Review of Support triage 1.0.0")).textContent).toContain(first.sha256.slice(0, 12));
+    await type(root.querySelector("#ws-reason") as HTMLTextAreaElement, "Clarify the first triage step");
+    await click("Reject");
+
+    await unmount(); await submitAs(await open(kv, ASHA), "1.0.1");
+    await unmount();
+    const author = await open(kv, ASHA), rows = await author.mine();
+    const v1 = present(rows.find((r) => r.id === first.id)), v2 = present(rows.find((r) => r.version === "1.0.1"));
+    expect(v1).toMatchObject({ status: "rejected", reason: "Clarify the first triage step", sha256: first.sha256 });
+    expect(v2.status).toBe("pending");
+    expect(v2.sha256).not.toBe(v1.sha256);
+    await show(author);
+    const mine = present(byLabel("My submissions"));
+    const item = (id: string) => present([...mine.querySelectorAll("[data-submission]")].find((el) => el.getAttribute("data-submission") === id));
+    for (const r of [v1, v2]) {
+      const receipt = present(item(r.id).querySelector("details"));
+      expect(receipt.open).toBe(false);
+      expect(receipt.querySelector("summary")?.textContent).toContain(r.sha256.slice(0, 12));
+      expect(receipt.querySelector("code")?.textContent).toBe(r.sha256);
+    }
+    expect(item(v1.id).textContent).toContain("Clarify the first triage step");
+    expect(item(v2.id).textContent).not.toContain("Clarify the first triage step");
+
+    await unmount(); await show(await open(kv, DEE));
+    expect(byLabel("Review queue")).toBeNull();
+    expect(text()).not.toContain("Clarify the first triage step");
+    expect(text()).not.toContain("Package fingerprint");
+  });
+
+  it("offers no fingerprint for invalid or missing values, a different author, or an ordinary Portal list", async () => {
+    const kv = memoryKv();
+    const author = await open(kv, ASHA);
+    await submitAs(author);
+    const row = present((await author.mine())[0]);
+    const own = vi.spyOn(author, "mine");
+    for (const value of ["", "not-a-sha256", "f".repeat(63), "f".repeat(65)]) {
+      own.mockResolvedValue([{ ...row, sha256: value }]);
+      render(null, root);
+      await show(author);
+      expect(present(byLabel("My submissions")).querySelector("details")).toBeNull();
+    }
+    own.mockResolvedValue([{ ...row, author: BEN.id }]);
+    render(null, root);
+    await show(author);
+    expect(present(byLabel("My submissions")).querySelector("details")).toBeNull();
+
+    const { store } = syntheticPortal(ASHA);
+    vi.spyOn(store, "mine").mockResolvedValue([row]);
+    render(null, root);
+    await show(store);
+    expect(present(byLabel("My submissions")).textContent).toContain(row.version);
+    expect(present(byLabel("My submissions")).querySelector("details")).toBeNull();
+  });
+});

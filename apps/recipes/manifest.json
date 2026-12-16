@@ -703,6 +703,10 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "wait": {
+            "type": "boolean",
+            "description": "Answer once the run has finished, with its record. Off: answer as soon as it starts."
           }
         },
         "required": [

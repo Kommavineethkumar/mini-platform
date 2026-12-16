@@ -30,13 +30,18 @@ _mini_cwd() {
   printf '\e]7;file://%s%s\a' "${HOST-}" "$out"
 }
 
-# Before a command runs: its text, what its first word stands for if that is an alias, then the start mark.
+# Before a command runs: its text, a note when it is not to be kept, what its first word stands for if that is an
+# alias, then the start mark.
 _mini_preexec() {
   emulate -L zsh
   local line=${1[1,4096]} word value first n=0
   local -a words
   if (( $+commands[base64] )); then
     printf '\e]7771;cmd;%s\a' "$(_mini_b64 "$line")"
+    # A line typed with a leading space is never kept in Mini's command history (zsh's HIST_IGNORE_SPACE habit).
+    if [[ $line == [[:space:]]* ]]; then
+      printf '\e]7771;nokeep;\a'
+    fi
     # Split into an array first: a one-word line is a plain string, and [1] of that is its first letter.
     words=(${(z)line})
     word=${words[1]-}

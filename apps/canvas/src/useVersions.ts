@@ -159,11 +159,11 @@ export interface PlaceDeps {
 export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; receipts: number; problem?: string } | { problem: string; unconfirmed?: true }> {
   const old = d.doc.get(d.proposal.frame);
   if (!isBox(old) || old.kind !== "frame") return { problem: "The frame this version answers was removed." };
-  if (!roomFits(d.count, d.proposal.shapes.length + 1)) return { problem: "This canvas is too full to hold another version. Delete some shapes first." };
+  if (!roomFits(d.count, d.proposal.shapes.length + 1)) return { problem: "This board is too full to hold another version. Delete some shapes first." };
   const label = versionLabel(frameLabel(old), d.round + 1);
   const made = versionOps(d.doc, d.tree, d.proposal, label, d.nextId);
   const placement = made && await d.commit(made.ops);
-  if (!made || placement === "not-started") return { problem: "The next version could not be placed: your access to this canvas may be view only." };
+  if (!made || placement === "not-started") return { problem: "The next version could not be placed: your access to this board may be view only." };
   if (placement !== "confirmed") return { unconfirmed: true,
     problem: "Mini could not confirm the whole next version, so its history record and comment receipts were not shared. Check the board before placing another version." };
   const late: string[] = [];
