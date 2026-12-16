@@ -16,7 +16,7 @@
 | `mini app publish <file.minipkg> --scope SCOPE [--required] [--account ID]` | Publish through the running Mini with the portal account you are signed in to |
 | `mini app publish <file.minipkg> --scope SCOPE --portal URL [--token-file FILE\|--token-stdin] [--list-only] [--json]` | Publish straight to a portal, for scripts |
 | `mini completions bash\|zsh\|fish` | Print a completion script for your shell |
-| `mini update [--check] [--json] [--profile DIR]` | Look for a newer Mini through the running Mini, and install it where Mini can replace itself |
+| `mini update [--check] [--even-if-off] [--json] [--profile DIR]` | Look for a newer Mini through the running Mini and say what it found. It never downloads or installs: you do that in Mini |
 
 ## new
 
@@ -56,7 +56,7 @@ What the signature does today: an install checks it against the publisher keys t
 
 ## update
 
-`mini update --check` asks the running Mini to look at the release page and prints what Settings > About shows: "Mini 1.3.0 is available. You have 1.2.0.", or that this is the latest version, or that the release page could not be reached. `mini update` without `--check` goes on to install the newer Mini, but only on a copy that offers **Install and restart** in About (a Mac app bundle, the `install.sh` Linux binary, an AppImage, with the window running). There it downloads the update, the host checks it against the project's release key, puts it in place and restarts Mini. On any other copy (a package manager install, Windows, `mini serve` without a window) it installs nothing and prints the sentence About shows there, with the release page. `--json` prints the host's status instead of the sentence. The command needs a running Mini, and an agent using the command line (`--as-agent`) is refused.
+`mini update --check` asks the running Mini to look at the release page and prints what Settings > About shows: "Mini 1.3.0 is available. You have 1.2.0.", or that this is the latest version, or that the release page could not be reached. `mini update` without `--check` adds where to install it: on a copy that offers **Install and restart** in About (a Mac app bundle, the `install.sh` Linux binary, an AppImage, with the window running) it says to open Settings > About in Mini and press the button; on any other copy (a package manager install, Windows, `mini serve` without a window) it prints the sentence About shows there, with the release page. The command never downloads or installs a newer Mini. Replacing Mini and restarting it is something you answer in Mini's own window: the running Mini refuses a download or an install asked for from the command line, because every script on the computer and an agent's shell tool can run `mini` too. If you turned off **Check automatically** in Settings > About, `mini update` does not look at the release page either: it says so and prints what the last check found, if anything. `mini update --even-if-off` looks once anyway. `--json` prints the host's status instead of the sentence. The command needs a running Mini, and an agent using the command line (`--as-agent`) is refused.
 
 ## publish
 

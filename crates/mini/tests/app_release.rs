@@ -561,14 +561,14 @@ fn an_install_checks_the_signature_mini_app_sign_wrote() {
 }
 
 #[test]
-fn update_check_reports_through_the_running_mini_and_installs_nothing_it_cannot() {
+fn update_reports_through_the_running_mini_and_installs_nothing() {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let profile = dir.path().join("profile");
     let host = host_knowing_the_test_key(&rt, &profile);
     let version = env!("CARGO_PKG_VERSION");
     // A test build names no release page, so there is nothing to check or install: both forms say the sentence About shows.
-    for args in [vec!["update", "--check"], vec!["update"]] {
+    for args in [vec!["update", "--check"], vec!["update"], vec!["update", "--check", "--even-if-off"]] {
         let mut all = args.clone();
         all.extend(["--profile", s(&profile)]);
         let r = run(&all);
@@ -582,6 +582,9 @@ fn update_check_reports_through_the_running_mini_and_installs_nothing_it_cannot(
     let status: Value = serde_json::from_slice(&r.stdout).unwrap_or_else(|_| panic!("{}", text(&r)));
     assert_eq!(status["current"], version);
     assert_eq!(status["install"]["supported"], false, "a host without a window never replaces itself: {status}");
+    // The help says what the command never does, and names the flag that looks past the off switch.
+    let help = text(&run(&["update", "--help"]));
+    assert!(help.contains("never downloads or installs") && help.contains("Install and restart") && help.contains("--even-if-off"), "{help}");
     let r = run(&["update", "--bogus"]);
     assert!(!r.status.success(), "{}", text(&r));
     // No running Mini: a plain refusal, nothing else.
