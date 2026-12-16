@@ -4,7 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { App, type Host } from "../src/ui/App";
 import { draftOf } from "../src/core/blueprints";
-import { layoutFromDescription } from "../src/core/draftCreate";
+import { canReplaceVisualLayout, layoutFromDescription } from "../src/core/draftCreate";
 import { Store } from "../src/core/persist";
 import { applyVisual, block, visualOf } from "../src/core/visual";
 
@@ -574,4 +574,45 @@ it("carries the Compose description into the current Visual project once, withou
     expect(document.activeElement).not.toBe(visual()); // ordinary navigation does not request handoff focus
     verifyNoWork();
   } finally { act(() => render(null, root)); root.remove(); }
+});
+
+
+it.each([false, true])("keeps generated names in sync unless source was hand-edited (%s)", async (manual) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const start = { ...draftOf("focus"), name: "Original title", projectId: "project:rename" };
+  const built = applyVisual(start, { ...visualOf(start), blocks: [{ ...block("Button"), text: "Open board", action: "canvas.widget.boards.v1" }] });
+  const initial = { ...built, files: {
+    ...built.files, styles: "/* preserve this separate stylesheet */\n",
+    ...(manual ? { worker: "// Custom worker change\n" + built.files.worker } : {}),
+  } };
+  const store = new Store(null);
+  const save = vi.spyOn(store, "save").mockResolvedValue(undefined);
+  const host: Host = { store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {} };
+  try {
+    await act(async () => render(<App initial={initial} host={host} />, root));
+    await act(async () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Visual")!.click());
+    const name = root.querySelector<HTMLInputElement>('input[aria-label="Project name"]')!;
+    await act(async () => {
+      name.focus();
+      name.value = "Renamed project";
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(document.activeElement).toBe(name);
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    const renamed = save.mock.calls[0]![0];
+    expect(renamed.name).toBe("Renamed project");
+    expect(renamed.projectId).toBe(initial.projectId);
+    expect(renamed.id).toBe(initial.id);
+    expect(renamed.surfaces).toBe(initial.surfaces);
+    expect(renamed.capabilities).toBe(initial.capabilities);
+    expect(renamed.visual).toBe(initial.visual);
+    expect(renamed.files.styles).toBe(initial.files.styles);
+    expect(canReplaceVisualLayout(renamed)).toBe(!manual);
+    if (manual) expect(renamed.files).toBe(initial.files);
+    else {
+      expect(renamed.files).toEqual(applyVisual({ ...initial, name: renamed.name }, built.visual!).files);
+      expect(renamed.files.view).toBe(initial.files.view);
+      expect(renamed.files.worker).toContain(renamed.name);
+    }
+  } finally { render(null, root); root.remove(); }
 });

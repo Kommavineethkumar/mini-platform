@@ -240,13 +240,17 @@ export function VisualStudio({
           width={260}
           value={draft.name}
           onInput={(name) => {
-            set({
+            const renamed = {
               ...draft,
               name,
               ...(!draft.visual && !draft.projectId
                 ? { id: suggestId({ name, publisherId: draft.publisherId }) }
                 : {}),
-            });
+            };
+            // Keep generated names in sync without rebuilding any hand-edited files.
+            set(draft.visual && canReplaceVisualLayout(draft)
+              ? { ...renamed, files: applyVisual(renamed, draft.visual).files }
+              : renamed);
           }}
         />
       </div>
