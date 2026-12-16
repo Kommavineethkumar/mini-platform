@@ -239,6 +239,30 @@ it("draws an empty lane as its title and its add field", async () => {
   expect(lane("Ideas").querySelector(".count")?.textContent).toBe("2");
 });
 
+it("draws an empty lane's space as a quiet picture that puts the pointer in its add field", async () => {
+  await open();
+  const shortlist = lane("Shortlist");
+  const well = shortlist.querySelector(".lane-well") as HTMLElement;
+  expect(well.getAttribute("aria-hidden")).toBe("true");
+  expect(well.textContent?.trim()).toBe("");
+  await act(() => { well.click(); });
+  expect(document.activeElement).toBe(shortlist.querySelector('input[aria-label="Add to the shortlist"]'));
+  expect(lane("Ideas").querySelector(".lane-well")).toBeNull();
+});
+
+it("keeps the add field focused after a card is added with its + button", async () => {
+  const room = await open();
+  const ideas = lane("Ideas");
+  const field = ideas.querySelector('input[aria-label="Add an idea"]') as HTMLInputElement;
+  await act(() => { field.value = "Team lunch"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  const plus = named(ideas, "Add an idea");
+  plus?.focus();
+  await click(plus);
+  expect(room.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ t: "card", text: "Team lunch", lane: "ideas" }));
+  expect(document.activeElement).toBe(field);
+  expect(field.value).toBe("");
+});
+
 it("has nothing to sort or copy on an empty board", async () => {
   await open([]);
   const readout = header().querySelector(".heading .muted")?.textContent;

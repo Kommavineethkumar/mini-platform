@@ -18,6 +18,13 @@ export type Kind = (typeof KINDS)[number];
 
 export const KIND_ICON: Record<Kind, string> = { meeting: "users", brainstorm: "zap", build: "code", review: "eye" };
 export const KIND_LABEL: Record<Kind, string> = { meeting: "Meeting", brainstorm: "Brainstorm", build: "Build session", review: "Review" };
+/** What each kind is for, in one line: shown where someone chooses a kind for the first time. */
+export const KIND_HINT: Record<Kind, string> = {
+  meeting: "An agenda, notes and the actions people agree on.",
+  brainstorm: "Collect ideas, vote, and keep the best ones.",
+  build: "Track what to build, what is being built and what is done.",
+  review: "Say what works, ask questions and list what to change.",
+};
 
 export interface Lane { id: string; title: string; add: string }
 

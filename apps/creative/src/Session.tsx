@@ -112,27 +112,34 @@ interface LaneProps { view: LaneView; laneOptions: LaneOption[]; readonly: boole
 
 const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd }: LaneProps) {
   const [text, setText] = useState("");
+  const form = useRef<HTMLFormElement>(null);
   const { lane, cards } = view;
   const chunk = useAutoChunk(cards.length, { initial: 40, step: 40, resetKey: lane.id });
   const visibleCards = chunk.hasMore ? cards.slice(0, chunk.shown) : cards;
+  const field = () => form.current?.querySelector<HTMLInputElement>("input") ?? null;
   const add = () => {
     const t = text.trim();
     if (t === "") return;
     onAdd(lane.id, t);
     setText("");
+    // The + button goes away with the text it sent: the field keeps focus so the next card can follow straight away.
+    field()?.focus();
   };
   return (
     <section class="lane" aria-label={lane.title}>
       <h2>{lane.title}{cards.length > 0 && <span class="count">{cards.length}</span>}</h2>
-      {/* An empty lane you can write to says nothing: its add field is the way in, kept at the foot where it stays. */}
-      {cards.length === 0 ? (readonly ? <p class="lane-empty muted">Nothing here yet.</p> : <span class="grow" />) : (
+      {/* An empty lane you can write to says nothing: its add field is the way in, kept at the foot where it stays.
+          The dashed space above it is only a picture of where cards go; pressing it puts the pointer in that field. */}
+      {cards.length === 0 ? (readonly ? <p class="lane-empty muted">Nothing here yet.</p> : (
+        <div class="lane-well" aria-hidden="true" onClick={() => field()?.focus()}><Icon name="plus" size={16} /></div>
+      )) : (
         <ul>
           {visibleCards.map((c) => <CardItem key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act} />)}
           {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
         </ul>
       )}
       {!readonly && (
-        <form class="lane-add" onSubmit={(e) => { e.preventDefault(); add(); }}>
+        <form ref={form} class="lane-add" onSubmit={(e) => { e.preventDefault(); add(); }}>
           <Field ariaLabel={lane.add} placeholder={lane.add} value={text} onInput={(v) => setText(v.slice(0, LIMITS.text))} />
           {text.trim() !== "" && <IconButton icon="plus" label={lane.add} onClick={add} />}
         </form>
