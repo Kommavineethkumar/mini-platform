@@ -1,5 +1,5 @@
 import { Inspector } from "./Inspector";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useEdgeCue } from "./edgeCue";
 import { Button, Dialog, Field, Icon, Segmented, Select, Toolbar, ToolbarButton } from "@mini/kit";
 import { CopyButton } from "./CopyButton";
@@ -92,12 +92,20 @@ export function VisualStudio({
     change({ blocks: [...visual.blocks, next] });
     select(next.id);
   };
-  const move = (id: string, to: number) => {
+  // Moving a keyed DOM node can drop focus to the body. Restore only the control that requested the move.
+  const moveFocus = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const el = moveFocus.current;
+    moveFocus.current = null;
+    if (el?.isConnected && document.activeElement === document.body) el.focus();
+  }, [visual.blocks]);
+  const move = (id: string, to: number, control?: HTMLElement) => {
+    const from = visual.blocks.findIndex((b) => b.id === id);
+    if (from < 0 || to < 0 || to >= visual.blocks.length || from === to) return;
+    if (control && control === document.activeElement) moveFocus.current = control;
     const next = [...visual.blocks];
-    const from = next.findIndex((b) => b.id === id);
-    if (from < 0) return;
     const [item] = next.splice(from, 1);
-    next.splice(Math.max(0, to), 0, item!);
+    next.splice(to, 0, item!);
     change({ blocks: next });
   };
   const start = (intent: VisualProject["intent"]) => {
@@ -472,9 +480,12 @@ export function VisualStudio({
                     }}
                     onClick={() => select(b.id)}
                     onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
                       if (e.key === "Enter") select(b.id);
-                      if (e.altKey && e.key === "ArrowUp") move(b.id, i - 1);
-                      if (e.altKey && e.key === "ArrowDown") move(b.id, i + 1);
+                      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+                        e.preventDefault();
+                        move(b.id, i + (e.key === "ArrowUp" ? -1 : 1), e.currentTarget);
+                      }
                     }}
                   >
                     {visual.intent === "bot" && <small>{b.kind}</small>}
@@ -507,7 +518,7 @@ export function VisualStudio({
                           aria-label="Move block up"
                           onClick={(e) => {
                             e.stopPropagation();
-                            move(b.id, i - 1);
+                            move(b.id, i - 1, e.currentTarget);
                           }}
                         >
                           ↑
@@ -516,7 +527,7 @@ export function VisualStudio({
                           aria-label="Move block down"
                           onClick={(e) => {
                             e.stopPropagation();
-                            move(b.id, i + 1);
+                            move(b.id, i + 1, e.currentTarget);
                           }}
                         >
                           ↓

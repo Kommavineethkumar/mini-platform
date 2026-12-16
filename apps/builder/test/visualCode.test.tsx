@@ -106,3 +106,52 @@ it("previews the current visual draft without opening Code, converting it or los
     expect(loadWorkshop).not.toHaveBeenCalled();
   } finally { render(null, root); root.remove(); }
 });
+
+it("keeps boundaries and editor keys out of layout history, and moves the focused block one step at a time", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const kv = { get: vi.fn(async () => null), set: vi.fn(async () => {}) };
+  const host: Host = { store: new Store(kv), fs: null, fsState: Promise.resolve("standalone"),
+    theme: () => "light", onTheme: () => {}, setTitle: () => {} };
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name)!;
+  const blocks = () => [...root.querySelectorAll<HTMLElement>(".canvas-block")];
+  const key = async (el: HTMLElement, key: string, extra?: KeyboardEventInit) => {
+    const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, altKey: true, key, ...extra });
+    await act(async () => { el.focus(); el.dispatchEvent(e); });
+    return e.defaultPrevented;
+  };
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await act(async () => render(<App initial={draftOf("focus")} host={host} />, root));
+    await act(async () => button("Visual").click());
+    const [hero, card, last] = blocks();
+    await key(hero, "ArrowUp");
+    await key(last, "ArrowDown");
+    await key(hero, "Enter", { altKey: false });
+    await act(async () => hero.querySelector<HTMLButtonElement>('[aria-label="Move block up"]')!.click());
+    await act(async () => { await vi.advanceTimersByTimeAsync(450); });
+    expect(kv.set).not.toHaveBeenCalled();
+    expect(button("Undo").disabled).toBe(true);
+
+    const editor = hero.querySelector<HTMLElement>('[role="textbox"]')!;
+    expect(await key(editor, "ArrowDown")).toBe(false);
+    expect(document.activeElement).toBe(editor);
+    expect(await key(hero, "ArrowDown", { isComposing: true })).toBe(false);
+    expect(blocks().map(b => b.getAttribute("aria-label"))).toEqual(["Hero: Make something useful", "Card: Card", "Button: Button"]);
+    expect(button("Undo").disabled).toBe(true);
+
+    expect(await key(hero, "ArrowDown")).toBe(true);
+    expect(blocks()[0]).toBe(card);
+    expect(blocks()[1]).toBe(hero);
+    expect(blocks()[2]).toBe(last);
+    expect(document.activeElement).toBe(hero);
+    await act(async () => button("Undo").click());
+    expect(blocks()[0]?.getAttribute("aria-label")).toBe("Hero: Make something useful");
+    expect(button("Undo").disabled).toBe(true);
+    await key(blocks()[0]!, "ArrowUp");
+    expect(button("Redo").disabled).toBe(false);
+  } finally {
+    act(() => render(null, root));
+    vi.useRealTimers();
+    root.remove();
+  }
+});
