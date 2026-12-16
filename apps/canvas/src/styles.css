@@ -54,6 +54,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .layers button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 .canvas-app .toast-wrap { position: absolute; left: 50%; bottom: calc(16px + var(--bottom-inset, 0px)); transform: translateX(-50%); max-width: calc(100% - 24px); z-index: 10; }
+/* This readout does not move the paste destination or capture the next pointer action. */
+.canvas-app .toast-wrap.with-paste-status { width: max-content; pointer-events: none; }
+.canvas-app .mind-paste-status button, .canvas-app .mind-paste-status + .mini-toast { pointer-events: auto; }
+.canvas-app .mind-paste-status + .mini-toast { margin-top: var(--sp-1); }
 
 .canvas-app .chat { flex: none; display: flex; flex-direction: column; width: 300px; max-width: 50%; min-height: 0; border-left: 1px solid var(--hair); background: var(--side); }
 .canvas-app .chat-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); }
