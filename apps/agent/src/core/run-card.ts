@@ -55,7 +55,9 @@ export function cardLine(raw: unknown, max = CARD_TITLE): string {
     out += c < 0x20 || (c >= 0x7f && c <= 0x9f) || (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2069) || c === 0xfeff ? " " : ch;
   }
   const one = out.replace(/\s+/g, " ").trim();
-  return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one;
+  // Counted in whole characters, so the cut never leaves half an emoji behind.
+  const chars = [...one];
+  return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : one;
 }
 
 const stateOf = (s: string): CardStepState => (s === "done" ? "done" : s === "in_progress" ? "now" : s === "blocked" ? "blocked" : "next");

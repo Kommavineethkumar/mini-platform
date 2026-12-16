@@ -99,4 +99,15 @@ describe("Capital's dry runs", () => {
       expect(checkActionPreview(a.preview, a.input).ok).toBe(true);
     }
   });
+
+  it("says \"an\" before a number of minutes that starts with a vowel sound", () => {
+    const add = (minutes: number) => dry("backlog.add", { title: "Draft", category: "Learning", energy: "Low", minutes })?.label;
+    expect(add(8)).toBe("Would add an 8-minute opportunity to the backlog");
+    expect(add(11)).toBe("Would add an 11-minute opportunity to the backlog");
+    expect(add(18)).toBe("Would add an 18-minute opportunity to the backlog");
+    expect(add(80)).toBe("Would add an 80-minute opportunity to the backlog");
+    expect(add(10)).toBe("Would add a 10-minute opportunity to the backlog");
+    expect(add(110)).toBe("Would add a 110-minute opportunity to the backlog");
+    expect(dry("backlog.delete", { id: "b1" }, ctx({ backlog: [{ ...item, minutes: 8 }] }))?.label).toBe("Would delete an 8-minute opportunity from the backlog");
+  });
 });
