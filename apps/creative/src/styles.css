@@ -211,7 +211,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The card keys, said once in one quiet line after a card is reached from the keyboard. */
 .creative-app .keys-line { flex: none; margin: 0 var(--sp-3) var(--sp-2); font-size: var(--fs-sm); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .card-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.creative-app .card-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+/* Editing a card: the card keeps its reading height (set while editing), and the field fades in over it rather than the
+   card jumping; any growth past that height is instant, so nothing animates height. */
+.creative-app .card { box-sizing: border-box; }
+.creative-app .card-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
+/* After a save: a check and the word Saved, then it fades away on its own. */
+@keyframes creative-saved { 0% { opacity: 0; } 15%, 70% { opacity: 1; } 100% { opacity: 0; } }
+.creative-app .saved-mark { display: inline-flex; align-items: center; gap: var(--sp-05, 3px); flex: none; color: var(--muted); font-size: var(--fs-sm); animation: creative-saved var(--dur-loop-fast) var(--ease, ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .creative-app .card-edit, .creative-app .saved-mark { transition: none; animation: none; } }
+:root[data-motion="reduced"] .creative-app .card-edit, :root[data-motion="reduced"] .creative-app .saved-mark { transition: none; animation: none; }
 .creative-app .card-edit > :first-child { flex: 1 1 100%; min-width: 0; }
 .creative-app .card-foot { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .creative-app .card-foot .by { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

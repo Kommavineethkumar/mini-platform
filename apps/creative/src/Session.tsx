@@ -42,13 +42,16 @@ export const LANDED_MS = 1600;
 export const STAGE_EXIT_MS = 200;
 /** How long a card someone else just added stays marked as new. */
 export const ARRIVED_MS = 3000;
+/** How long the quiet "Saved" tick stays on a card after its new text is saved (its CSS fade is --dur-loop-fast). */
+export const SAVED_MS = 1200;
 const NONE: ReadonlySet<string> = new Set();
 
 interface CardActions {
   /** `said`: pressed from the keyboard on the card, so the result is read out once it lands. */
   vote(c: CardView, said?: boolean): void;
   move(c: CardView, lane: string): void;
-  rewrite(c: CardView, text: string): void;
+  /** Settles true once the new text is stored, false when it was not (the board says why). */
+  rewrite(c: CardView, text: string): Promise<boolean>;
   remove(c: CardView): void;
   show(id: string | null): void;
   look(id: string): void;
@@ -143,9 +146,21 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const el = useRef<HTMLLIElement>(null);
   // Set on each press: whether a drag that follows may pick the card up (see grabbable).
   const grab = useRef(true);
-  // Editing started with E puts the pointer in the field, and Save, Cancel or Escape hands the keyboard back to the card.
+  // Editing puts the pointer in the field, and Save, Cancel or Escape hands the keyboard back to the card.
   const keyEdit = useRef(false);
   const editing = draft !== null;
+  // The card keeps the height it had while reading, so the field takes its place without the card jumping; any growth
+  // then follows the field as it fades in.
+  const [hold, setHold] = useState<number | null>(null);
+  // The quiet "Saved" tick: a new key each save, so a second save plays it again.
+  const [saved, setSaved] = useState(0);
+  useEffect(() => {
+    if (!saved) return;
+    const t = setTimeout(() => setSaved(0), SAVED_MS);
+    return () => clearTimeout(t);
+  }, [saved]);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
   useEffect(() => {
     if (!keyEdit.current) return;
     if (editing) el.current?.querySelector<HTMLTextAreaElement>(".card-edit textarea")?.focus();
@@ -165,11 +180,20 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const short = oneLine(card.text, 40);
   // A room refresh must not turn a peer's newer text into the base of our older draft.
   const changed = draft !== null && draft.base.text !== card.text;
+  const startEdit = () => {
+    const h = el.current?.getBoundingClientRect().height;
+    setHold(h ? Math.round(h) : null);
+    keyEdit.current = true;
+    setDraft({ base: card, text: card.text });
+  };
+  const stopEdit = () => { keyEdit.current = true; setHold(null); setDraft(null); };
   const save = () => {
     if (!draft || changed || readonly) return;
     const text = draft.text.trim();
-    if (text !== "" && text !== card.text) act.rewrite({ ...view, card: draft.base }, text);
-    setDraft(null);
+    if (text !== "" && text !== card.text) {
+      void act.rewrite({ ...view, card: draft.base }, text).then((ok) => { if (ok && alive.current) setSaved((n) => n + 1); });
+    }
+    stopEdit();
   };
   const votes = view.votes === 1 ? "1 vote" : `${view.votes} votes`;
   // Each row closes the menu first, then acts.
@@ -183,7 +207,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     if (readonly || e.repeat) return;
     const k = e.key.toLowerCase();
     if (k === "v") { e.preventDefault(); act.vote(view, true); }
-    else if (k === "e") { e.preventDefault(); keyEdit.current = true; setDraft({ base: card, text: card.text }); }
+    else if (k === "e") { e.preventDefault(); startEdit(); }
   };
   // A second way to move a card, beside its menu: pick it up with a mouse or pen and drop it on another lane.
   const canDrag = onDrag !== undefined && !readonly && draft === null && menu === null;
@@ -203,13 +227,12 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const onEditKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
     e.preventDefault();
-    keyEdit.current = true;
-    setDraft(null);
+    stopEdit();
   };
 
   return (
     <li
-      ref={el} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}`} data-card={view.id}
+      ref={el} style={hold !== null ? { minHeight: `${hold}px` } : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}`} data-card={view.id}
       tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={readonly ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : "ArrowUp ArrowDown ArrowLeft ArrowRight V E"}
       draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => onDrag?.(null)}
       onPointerDown={(e) => { grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
@@ -221,11 +244,12 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           <CardField ariaLabel="Card text" value={draft.text} onInput={(v) => setDraft({ ...draft, text: v.slice(0, LIMITS.text) })} onEnter={save} />
           {changed && <p class="card-text" role="alert">This card changed. Copy your draft before cancelling to review the new text: {card.text}</p>}
           <Button size="sm" kind="primary" type="submit" disabled={readonly || changed || draft.text.trim() === ""}>Save</Button>
-          <Button size="sm" onClick={() => setDraft(null)}>Cancel</Button>
+          <Button size="sm" onClick={stopEdit}>Cancel</Button>
         </form>
       )}
       <div class="card-foot">
         <span class="by">{card.by.name}</span>
+        {saved > 0 && <span key={saved} class="saved-mark"><Icon name="check" size={12} />Saved</span>}
         {onScreen && <span class="on-screen"><Icon name="eye" size={12} />On screen</span>}
         {arrived && <span class="new-mark" title={`Just added by ${card.by.name}`}><span class="new-dot" aria-hidden="true" />New</span>}
         {landed && <span class="landed-mark"><Icon name="move" size={12} />Moved here</span>}
@@ -250,7 +274,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {canShow && (
             <MenuItem icon={onScreen ? "eyeoff" : "eye"} onClick={pick(() => act.show(onScreen ? null : view.id))}>{onScreen ? "Take off screen" : "Show to everyone"}</MenuItem>
           )}
-          <MenuItem icon="edit" onClick={pick(() => setDraft({ base: card, text: card.text }))}>Edit</MenuItem>
+          <MenuItem icon="edit" onClick={pick(startEdit)}>Edit</MenuItem>
           {laneOptions.filter((o) => o.value !== lane.id).map((o) => (
             <MenuItem key={o.value} icon="move" onClick={pick(() => act.move(view, o.value))}>{`Move to ${o.label}`}</MenuItem>
           ))}
@@ -884,8 +908,8 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
 
   const patchCard = useCallback((c: CardView, change: Partial<Pick<Card, "lane" | "text">>, failure: string) => {
     const r = ctxRef.current.room;
-    if (!r) return;
-    void track(r.patch(c.id, change, c.card)).catch(failed(failure)).finally(() => {
+    if (!r) return Promise.resolve(false);
+    return track(r.patch(c.id, change, c.card)).then(() => true, (e: unknown) => { failed(failure)(e); return false; }).finally(() => {
       // An unchanged merge receipt clears pending without emitting a card change.
       if (ctxRef.current.room === r && ctxRef.current.spot === c.id) repaintSpotlight(n => n + 1);
     });
@@ -918,9 +942,15 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     move(c, lane) {
       if (lane === c.card.lane) return;
       movedByMe.current = c.id;
-      patchCard(c, { lane }, "The card was not moved");
+      void patchCard(c, { lane }, "The card was not moved");
     },
-    rewrite(c, text) { patchCard(c, { text }, "The card was not changed"); },
+    rewrite(c, text) {
+      return patchCard(c, { text }, "The card was not changed").then((ok) => {
+        // One polite line for everyone using a screen reader; the card shows the tick.
+        if (ok) setSaid(`Saved ${oneLine(text, 40)}`);
+        return ok;
+      });
+    },
     remove(c) {
       const { room: r, entries, spot: sp, canShow: cs, live: lv } = ctxRef.current;
       if (!r) return;
