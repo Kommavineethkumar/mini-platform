@@ -131,4 +131,15 @@ describe("suggestGroupNameFor", () => {
     expect(suggestGroupNameFor(tabs, ["Github"], "")).toBe("Group 2");
     expect(suggestGroupNameFor(tabs, ["Github"], "Group 7")).toBe("Group 7");
   });
+  it("a name cut at the limit never splits a letter outside the basic plane", () => {
+    const word = "a" + "\u{1d4d0}".repeat(30);
+    const lone = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+    const t = (url: string) => ({ url, title: `${word} notes`, private: false, agent: false });
+    const name = suggestGroupNameFor([t("http://localhost/a"), t("http://localhost/b")], [], "");
+    expect(name.length).toBeLessThanOrEqual(40);
+    expect(lone.test(name)).toBe(false);
+    const second = suggestGroupNameFor([t("http://localhost/a"), t("http://localhost/b")], [name], "");
+    expect(lone.test(second)).toBe(false);
+    expect(second.length).toBeLessThanOrEqual(40);
+  });
 });

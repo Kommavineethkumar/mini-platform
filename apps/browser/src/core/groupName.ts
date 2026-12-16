@@ -70,13 +70,20 @@ const counts = (t: NameTab) => !t.private && !t.agent;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** The first `max` UTF-16 units of `s`, never leaving half of a letter outside the basic plane at the end. */
+function clip(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const hi = s.charCodeAt(max - 1);
+  return s.slice(0, hi >= 0xd800 && hi <= 0xdbff ? max - 1 : max);
+}
+
 /** `base`, or `base 2`, `base 3` … when another group already has that name; cut to `MAX_GROUP_NAME`. */
 function unique(base: string, taken: ReadonlySet<string>): string {
-  const first = base.slice(0, MAX_GROUP_NAME).trimEnd();
+  const first = clip(base, MAX_GROUP_NAME).trimEnd();
   if (!taken.has(norm(first))) return first;
   for (let n = 2; n <= taken.size + 2; n++) {
     const suffix = ` ${n}`;
-    const name = first.slice(0, MAX_GROUP_NAME - suffix.length).trimEnd() + suffix;
+    const name = clip(first, MAX_GROUP_NAME - suffix.length).trimEnd() + suffix;
     if (!taken.has(norm(name))) return name;
   }
   return first;
@@ -84,7 +91,7 @@ function unique(base: string, taken: ReadonlySet<string>): string {
 
 /** The name `current` already is for `base` (the base itself or with a number after it), so a name that is still right is kept. */
 const stillFits = (current: string, base: string) => {
-  const c = norm(current), b = norm(base.slice(0, MAX_GROUP_NAME).trimEnd());
+  const c = norm(current), b = norm(clip(base, MAX_GROUP_NAME).trimEnd());
   return c === b || new RegExp(`^${b.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\d+$`).test(c);
 };
 
