@@ -99,8 +99,9 @@ it("explains the four kinds in one line each when there are no sessions yet", as
     expect(k.querySelector(".kind-hint")?.textContent?.trim()).not.toBe("");
     expect(k.textContent).not.toContain("!");
   }
-  // The guide only explains: the one way to start stays the form above.
-  expect(root.querySelector('ul[aria-label="Kinds of session"] button')).toBeNull();
+  // Each kind is a secondary start card; the form's "Open session" stays the one primary button.
+  expect(root.querySelectorAll('ul[aria-label="Kinds of session"] button.kind-start')).toHaveLength(KINDS.length);
+  expect(root.querySelector('ul[aria-label="Kinds of session"] .btn-primary, ul[aria-label="Kinds of session"] [class*="primary"]')).toBeNull();
 });
 
 it("starts with the pointer in the new session field when there are no sessions yet", async () => {

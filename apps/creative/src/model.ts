@@ -26,6 +26,13 @@ export const KIND_HINT: Record<Kind, string> = {
   review: "Say what works, ask questions and list what to change.",
 };
 
+/** The title a session gets when someone starts it in one click, without naming it: its kind and the short date, such
+ *  as "Brainstorm · Dec 16". The date follows the person's locale (or `locale`), so the words stay translatable. */
+export function defaultTitle(kind: Kind, now: number, locale?: string): string {
+  const day = new Date(now).toLocaleDateString(locale, { month: "short", day: "numeric" });
+  return `${KIND_LABEL[kind]} · ${day}`;
+}
+
 export interface Lane { id: string; title: string; add: string }
 
 /** The lanes of each kind of session. A card always starts in the first one. */

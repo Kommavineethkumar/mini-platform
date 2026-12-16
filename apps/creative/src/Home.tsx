@@ -1,7 +1,7 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, rovingNext, Spinner, useFieldId, type CollabRoomState } from "@mini/kit";
-import { filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
+import { defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
 import { explain, ME, type Room } from "./rooms";
 
 const KIND_ITEMS = KINDS.map((k) => ({ value: k }));
@@ -157,8 +157,8 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
     form.current?.querySelector<HTMLInputElement>("input")?.focus();
   }, [empty, room]);
 
-  const start = async () => {
-    const named = title.trim();
+  // The form and the start cards share this one path: one start at a time, the same notice when it fails, the same open.
+  const start = async (named: string, of: Kind, fromForm: boolean) => {
     if (!room || room.status === "closed" || rs.readOnly || pending.current || named === "") return;
     const request = { room };
     pending.current = request;
@@ -166,10 +166,10 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
     setNotice(null);
     try {
       const session = newSessionId(Date.now(), Math.random());
-      await room.update(session, { title: named, kind, by: room.scope.self ?? ME, at: Date.now() });
+      await room.update(session, { title: named, kind: of, by: room.scope.self ?? ME, at: Date.now() });
       if (pending.current !== request) return;
-      setTitle("");
-      onOpen({ session, title: named, kind });
+      if (fromForm) setTitle("");
+      onOpen({ session, title: named, kind: of });
     } catch (e) {
       if (pending.current === request) setNotice(`The session could not be started: ${explain(e)}`);
     } finally {
@@ -245,7 +245,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
       {room && (rs.readOnly ? (
         <p class="hint">You can join the sessions here. Your role cannot start one.</p>
       ) : (
-        <form ref={form} class="new" onSubmit={(e) => { e.preventDefault(); void start(); }}>
+        <form ref={form} class="new" onSubmit={(e) => { e.preventDefault(); void start(title.trim(), kind, true); }}>
           <Field label="New session" value={title} onInput={(v) => setTitle(v.slice(0, LIMITS.title))} placeholder="What is it about?" />
           <Button kind="primary" icon="plus" type="submit" disabled={busy || title.trim() === ""}>{busy ? "Starting…" : "Open session"}</Button>
           <KindChoice value={kind} onChange={chooseKind} back={() => form.current?.querySelector<HTMLInputElement>("input")?.focus()} />
@@ -273,13 +273,18 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
         <Empty
           icon="zap"
           title="No sessions yet"
-          sub={rs.readOnly ? "Choose Join in Mini on a live event in the Schedule." : "Give a session a title above and choose its kind, or choose Join in Mini on a live event in the Schedule."}
-          action={(
+          sub={rs.readOnly ? "Choose Join in Mini on a live event in the Schedule." : "Choose a kind below to start one now, or give it a title above."}
+          action={rs.readOnly ? undefined : (
             <ul class="kinds-guide" aria-label="Kinds of session">
+              {/* One press starts a session of that kind with a plain default title, through the same path as the form. */}
               {KINDS.map((k) => (
                 <li key={k} class={`kind-guide ${k}`}>
-                  <span class="kind-chip"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span>
-                  <span class="kind-hint">{KIND_HINT[k]}</span>
+                  <button type="button" class="kind-start" data-kind={k} disabled={busy} aria-label={`Start ${KIND_LABEL[k]}`}
+                    aria-describedby={`kind-start-hint-${k}`} onClick={() => void start(defaultTitle(k, Date.now()), k, false)}>
+                    <span class="kind-chip"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span>
+                    <span id={`kind-start-hint-${k}`} class="kind-hint">{KIND_HINT[k]}</span>
+                    <span class="kind-start-go" aria-hidden="true">Start<Icon name="right" size={12} /></span>
+                  </button>
                 </li>
               ))}
             </ul>
