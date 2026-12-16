@@ -385,7 +385,8 @@ h1, h2, h3, p { margin: 0; }
   font-size: calc(12.5px * var(--text-scale));
   box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
 }
-.field > input:focus-visible, .field textarea:focus-visible, .input-action input:focus-visible {
+/* The secret box's own input drops its outline, so the box shows the ring. */
+.field > input:focus-visible, .field textarea:focus-visible, .input-action input:focus-visible, .secret-box:has(input:focus-visible) {
   outline: none;
   box-shadow: 0 0 0 1.5px var(--focus-ring);
 }

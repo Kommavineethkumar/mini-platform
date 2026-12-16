@@ -397,11 +397,11 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .hl-small { padding-bottom: var(--sp-2); box-shadow: none; }
 .hl-page { margin-top: var(--sp-4); }
 .hl-page-head { display: flex; flex-direction: column; margin-bottom: var(--sp-15); }
-.hl-page-title { font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.hl-page-title { font-weight: var(--fw-semibold); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .hl-page-head .hl-meta { margin-top: 0; }
 /* Where a page came from (its tab's Kin opener): one quiet line, the title a link-like button that opens it. */
 .hl-from { font-size: var(--fs-meta); opacity: .75; margin: 0 0 var(--sp-15); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hl-from-link { all: unset; font-weight: 600; }
+.hl-from-link { all: unset; font-weight: var(--fw-semibold); }
 button.hl-from-link { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 button.hl-from-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: var(--r-2xs); }
 /* A narrow pane: the highlights gather under the article instead of beside it. */
@@ -647,15 +647,15 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .reader.typeset.sans .ts-in { font-family: var(--sans); }
 .reader.typeset.mono .ts-in { font-family: var(--mono); }
 .reader.typeset .ts-head { margin-bottom: calc(var(--ts-lh) * 2); }
-.reader.typeset h1.ts-title { font-size: var(--ts-title); line-height: var(--ts-title-lh); font-weight: 500; letter-spacing: -.012em; margin: 0; text-wrap: balance; }
+.reader.typeset h1.ts-title { font-size: var(--ts-title); line-height: var(--ts-title-lh); font-weight: var(--fw-medium); letter-spacing: -.012em; margin: 0; text-wrap: balance; }
 .reader.typeset .ts-meta { font-size: var(--ts-small); line-height: var(--ts-lh); font-variant-caps: all-small-caps; letter-spacing: .06em; opacity: .7; margin: 0; }
 .reader.typeset .ts-in p { margin: 0; line-height: var(--ts-lh); }
 .reader.typeset .ts-in p.ts-indent { text-indent: calc(var(--ts-lh) * 1); }
-.reader.typeset .ts-in p.ts-drop::first-letter { float: left; font-size: calc(var(--ts-lh) * 2.35); line-height: calc(var(--ts-lh) * 2); margin: calc(var(--ts-lh) * .06) calc(var(--ts-base) * .12) 0 0; font-weight: 500; }
+.reader.typeset .ts-in p.ts-drop::first-letter { float: left; font-size: calc(var(--ts-lh) * 2.35); line-height: calc(var(--ts-lh) * 2); margin: calc(var(--ts-lh) * .06) calc(var(--ts-base) * .12) 0 0; font-weight: var(--fw-medium); }
 .reader.typeset .ts-in p.ts-drop::first-line { font-variant-caps: small-caps; letter-spacing: .03em; }
-.reader.typeset .ts-in h2 { font-size: var(--ts-h2); line-height: var(--ts-h2-lh); font-weight: 600; margin: calc(var(--ts-lh) * 2) 0 calc(var(--ts-lh) * 1); text-wrap: balance; }
-.reader.typeset .ts-in h3 { font-size: var(--ts-h3); line-height: var(--ts-h3-lh); font-weight: 600; margin: calc(var(--ts-lh) * 1) 0 0; font-style: italic; }
-.reader.typeset .ts-in :is(h4, h5, h6) { font-size: var(--ts-h4); line-height: var(--ts-h4-lh); font-weight: 600; margin: calc(var(--ts-lh) * 1) 0 0; font-variant-caps: small-caps; letter-spacing: .04em; }
+.reader.typeset .ts-in h2 { font-size: var(--ts-h2); line-height: var(--ts-h2-lh); font-weight: var(--fw-semibold); margin: calc(var(--ts-lh) * 2) 0 calc(var(--ts-lh) * 1); text-wrap: balance; }
+.reader.typeset .ts-in h3 { font-size: var(--ts-h3); line-height: var(--ts-h3-lh); font-weight: var(--fw-semibold); margin: calc(var(--ts-lh) * 1) 0 0; font-style: italic; }
+.reader.typeset .ts-in :is(h4, h5, h6) { font-size: var(--ts-h4); line-height: var(--ts-h4-lh); font-weight: var(--fw-semibold); margin: calc(var(--ts-lh) * 1) 0 0; font-variant-caps: small-caps; letter-spacing: .04em; }
 .reader.typeset .ts-in blockquote { margin: calc(var(--ts-lh) * 1) 0; padding: 0 0 0 calc(var(--ts-lh) * 1); border-left: 0; opacity: 1; line-height: var(--ts-lh); font-style: italic; }
 .reader.typeset .ts-in ul, .reader.typeset .ts-in ol { margin: calc(var(--ts-lh) * 1) 0; padding: 0 0 0 calc(var(--ts-lh) * 1); line-height: var(--ts-lh); }
 .reader.typeset .ts-in pre { margin: calc(var(--ts-lh) * 1) 0; font-size: var(--ts-small); line-height: calc(var(--ts-lh) * .75); }
@@ -666,7 +666,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .reader.typeset .ts-fig-missing { display: flex; align-items: center; justify-content: center; min-height: calc(var(--ts-lh) * 3); padding: calc(var(--ts-lh) * .5); box-sizing: border-box;
   border: 1px dashed var(--ts-rule); border-radius: var(--r-xs); font-family: var(--sans); font-size: var(--ts-small); text-align: center; opacity: .75; }
 /* Note references: the label is drawn by CSS, so it is not part of the text a selection measures. */
-.reader.typeset .ts-ref { all: unset; cursor: pointer; vertical-align: super; line-height: 0; font-size: calc(var(--ts-base) * .66); font-variant-numeric: lining-nums; font-weight: 600; padding: 0 calc(var(--ts-base) * .08); color: var(--accent); text-indent: 0; }
+.reader.typeset .ts-ref { all: unset; cursor: pointer; vertical-align: super; line-height: 0; font-size: calc(var(--ts-base) * .66); font-variant-numeric: lining-nums; font-weight: var(--fw-semibold); padding: 0 calc(var(--ts-base) * .08); color: var(--accent); text-indent: 0; }
 .reader.typeset .ts-ref::after { content: attr(data-n); }
 .reader.typeset .ts-ref:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; border-radius: var(--r-2xs); }
 /* A narrow pane: notes sit under their paragraph, like footnotes. */
@@ -676,7 +676,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .reader.typeset .ts-note { margin: 0 0 calc(var(--ts-lh) * .5); border-radius: var(--r-2xs); transition: background-color var(--dur-fast); }
 .reader.typeset .ts-note:focus { outline: none; }
 .reader.typeset .ts-note.ts-lit { background: color-mix(in srgb, var(--accent) 16%, transparent); }
-.reader.typeset .ts-note-n { font-variant-numeric: lining-nums; font-weight: 600; margin-right: var(--sp-1); color: var(--accent); }
+.reader.typeset .ts-note-n { font-variant-numeric: lining-nums; font-weight: var(--fw-semibold); margin-right: var(--sp-1); color: var(--accent); }
 .reader.typeset .ts-margin { font-style: italic; }
 .reader.typeset .ts-mine { margin: 0 0 calc(var(--ts-lh) * .5); padding-left: var(--sp-2); border-left: 3px solid var(--hl); font-family: var(--sans); }
 .reader.typeset .ts-mine-text { all: unset; display: block; cursor: text; white-space: pre-line; }
