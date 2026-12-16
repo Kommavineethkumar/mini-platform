@@ -17,13 +17,16 @@ let revisionFixture = false;
 let fixtureLatest = 2;
 let fixtureAuthor = "me";
 let fixtureUser = "me";
+let duplicateDestination: { workspace: string; projectId: string } | undefined;
 const originalPage = { url: "https://old.example/pricing", title: "Original pricing", note: "Original note", excerpt: "Original exact quote",
   kind: "quote", addedAt: 1, capturedAt: 2, pageHash: "f1:0123456789abcdef" };
 type PostBody = { content: string; submissionId?: string; baseRevision?: number; [key: string]: unknown };
 type PortalReply = { content: string; receipt: { snapshotId: string } };
 const request = vi.fn(async (_account: string, method: string, path: string, _body?: PostBody) => {
   if (path === "/me" && discoveryError) { const error = discoveryError; discoveryError = undefined; throw error; }
-  if (path === "/me") return { user: { id: fixtureUser }, researchPacketRevisions: versioned, researchPacketClosure: closureSupported ? 1 : undefined, researchPacketPrepareReceipt: prepareSupported ? 1 : undefined, orgs: [{ id: "org-1", name: "Pilot", workspaces: [{ id: "ws-1", name: "Working", projects: [{ id: "p-1", name: "Research" }, { id: "p-2", name: "Other project" }] }] }] };
+  if (path === "/me") return { user: { id: fixtureUser }, researchPacketRevisions: versioned, researchPacketClosure: closureSupported ? 1 : undefined, researchPacketPrepareReceipt: prepareSupported ? 1 : undefined, orgs: [{ id: "org-1", name: "Pilot", workspaces: [{ id: "ws-1", name: "Working", projects: [{ id: "p-1", name: "Research" }, { id: "p-2", name: "Other project" }] },
+    ...(duplicateDestination ? [{ id: "ws-dup", name: duplicateDestination.workspace, projects: [{ id: duplicateDestination.projectId, name: "Research" }] }] : []),
+  ] }] };
   if (nextAction) { const next = nextAction; nextAction = undefined; return next(); }
   if (revisionFixture && method === "GET" && path === "/snapshots/saved-revision-2") return {
     snapshot: { id: revisionLink.snapshotId, projectId: "p-1", createdBy: { id: fixtureAuthor }, packetLineage: { packetId: revisionLink.packetId, revision: 2 } },
@@ -128,7 +131,7 @@ beforeEach(async () => {
   compareMany.mockClear();
   stored.clear();
   client.context = initialContext;
-  versioned = false; nextAction = undefined; discoveryError = undefined;
+  versioned = false; nextAction = undefined; discoveryError = undefined; duplicateDestination = undefined;
   closureSupported = false; prepareSupported = false; revisionFixture = false; fixtureLatest = 2; fixtureAuthor = "me"; fixtureUser = "me";
   excerpt = "Current article text";
   root = document.createElement("div");
@@ -477,10 +480,81 @@ it("confirms the legacy destination as a standalone packet, and disables edits u
   }
   expect(posts()[0]?.[3]).toMatchObject({ projectId: "p-1" });
   await vi.waitFor(() => expect(document.body.textContent).toContain("Packet sent"));
-  expect(document.body.textContent).toContain("can view “Research”");
+  expect(document.body.textContent).toContain("can view “Research · Pilot / Working”");
   expect(packet.revision).toBe(1);
   expect(document.body.textContent).toContain("standalone packet");
   expect(document.body.textContent).not.toContain("This is revision");
+});
+
+async function chooseSameNamedDestination() {
+  const select = await vi.waitFor(() => need(root.querySelector<HTMLSelectElement>("select"), "Project picker"));
+  expect([...select.options].map(o => o.textContent)).toContain("Research · Pilot / Working");
+  expect([...select.options].map(o => o.textContent)).toContain("Research · Pilot / Field Studies");
+  await act(() => { select.value = "p-dup"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(select.value).toBe("p-dup");
+}
+
+it.each([false, true])("names the same exact workspace in picker, review and receipt (versioned: %s)", async withHistory => {
+  versioned = withHistory;
+  duplicateDestination = { workspace: "Field Studies", projectId: "p-dup" };
+  await openDialog();
+  await chooseSameNamedDestination();
+  expect.soft(preview()?.textContent).toContain("the project “Research · Pilot / Field Studies”");
+  expect.soft(preview()?.textContent).not.toContain("Pilot / Working");
+  expect(posts()).toEqual([]);
+  await send();
+  await vi.waitFor(() => expect(root.textContent).toContain("Packet sent"));
+  expect.soft(root.textContent).toContain("can view “Research · Pilot / Field Studies”");
+  expect.soft(root.textContent).not.toContain("Pilot / Working");
+  expect(posts()).toHaveLength(1);
+  const [, , path, body] = posts()[0]!;
+  if (withHistory) {
+    expect(path).toMatch(/^\/projects\/p-dup\/research-packets\//);
+    expect(Object.keys(body ?? {}).sort()).toEqual(["baseRevision", "entries", "submissionId", "title"]);
+  } else {
+    expect(path).toBe("/orgs/org-1/snapshots");
+    expect(body?.projectId).toBe("p-dup");
+    expect(Object.keys(body ?? {}).sort()).toEqual(["content", "kind", "projectId", "title", "visibility"]);
+  }
+  expect(JSON.stringify(body)).not.toContain("Field Studies");
+});
+
+it("requires a fresh review when an exact selected destination is renamed before sending", async () => {
+  duplicateDestination = { workspace: "Field Studies", projectId: "p-dup" };
+  await openDialog();
+  await chooseSameNamedDestination();
+  duplicateDestination.workspace = "Field Notes";
+  await send();
+  expect(posts()).toEqual([]);
+  expect(root.textContent).toContain("Review the updated preview before sending.");
+  expect.soft(preview()?.textContent).toContain("the project “Research · Pilot / Field Notes”");
+  expect.soft(preview()?.textContent).not.toContain("Pilot / Field Studies");
+  await send();
+  await vi.waitFor(() => expect(root.textContent).toContain("Packet sent"));
+  expect.soft(root.textContent).toContain("can view “Research · Pilot / Field Notes”");
+  expect(posts()).toHaveLength(1);
+  expect(posts()[0]?.[3]?.projectId).toBe("p-dup");
+});
+
+it.each([true, false])("names the exact recoverable project only when known (directory match: %s)", async known => {
+  versioned = true;
+  duplicateDestination = { workspace: "Field Studies", projectId: "p-dup" };
+  await openDialog();
+  await chooseSameNamedDestination();
+  failAction(new Error("Publication response was lost"));
+  await send();
+  await vi.waitFor(() => expect(root.textContent).toContain("Check packet send"));
+  expect(posts()).toHaveLength(1);
+  if (!known) duplicateDestination.projectId = "replacement";
+  await openDialog(false);
+  await vi.waitFor(() => expect(root.textContent).toContain("Check packet send"));
+  expect.soft(root.textContent).toContain(known ? "for “Research · Pilot / Field Studies”" : "for the previous send");
+  await click("Check Portal");
+  await vi.waitFor(() => expect(root.textContent).toContain("Packet sent"));
+  expect.soft(root.textContent).toContain(known ? "can view “Research · Pilot / Field Studies”" : "can view the project");
+  expect(root.textContent).not.toContain("Pilot / Working");
+  expect(posts()).toHaveLength(1);
+  expect(request.mock.calls.some(([, method, path]) => method === "GET" && /^\/projects\/p-dup\/research-packets\/.+\/submissions\//.test(path))).toBe(true);
 });
 
 it("sends two explicitly new packets with the same title as independent Portal histories", async () => {

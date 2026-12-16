@@ -17,7 +17,8 @@ type Row = PacketCandidate & { id: string; source: "tab" | "bookmark" | "saved" 
 type PickedPage = Pick<Row, "id" | "url" | "title" | "note" | "private" | "excerpt">;
 const pageKey = (page: PickedPage) => JSON.stringify([page.id, page.url, !!page.private]);
 const pinPage = ({ id, url, title, note, private: isPrivate, excerpt }: Row): PickedPage => ({ id, url, title, note, private: isPrivate, excerpt });
-type Saved = { projectName?: string; revision?: number; readable: boolean; legacy?: Sent };
+const destinationLabel = ({ projectName, orgName, workspaceName }: ProjectChoice) => `${projectName} · ${orgName} / ${workspaceName}`;
+type Saved = { destination?: string; revision?: number; readable: boolean; legacy?: Sent };
 type DialogProps = { revisionLink?: PacketRevisionLink; excerptOf: (tabId: string) => string | undefined; onClose: () => void };
 
 function statusOf(error: unknown): number {
@@ -215,7 +216,8 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   }, [account, revisionLink]);
 
   const target = choices?.find((c) => c.projectId === (revisionLink?.projectId ?? project));
-  const checkedProject = choices?.find((c) => c.projectId === checking?.projectId)?.projectName;
+  const checkedProject = choices?.find((c) => c.projectId === checking?.projectId);
+  const checkedDestination = checkedProject && destinationLabel(checkedProject);
 
   const draftScopeFor = (choice: ProjectChoice | undefined): PacketDraftScope | null => scope && choice?.draftOwner ? {
     ...scope, author: choice.draftOwner, projectId: choice.projectId,
@@ -388,7 +390,9 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       if (!row) return null; // Do not replace a selected page or silently drop it from a reviewed send.
       selected.push({ ...row, note: notes[pageKey(page)] ?? row.note });
     }
-    return packetShare(selected, target, { title, excerpts, now: openedAt, revision: revisionLink ? revisionLink.revision + 1 : undefined });
+    // Use the same display label as the picker. The packet request still addresses the exact project ID.
+    return packetShare(selected, { projectId: target.projectId, projectName: destinationLabel(target) },
+      { title, excerpts, now: openedAt, revision: revisionLink ? revisionLink.revision + 1 : undefined });
   };
   const renderedDraftRevision = draftRevision.current;
   const plan = planFor(rows);
@@ -576,12 +580,12 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
         const receipt = await publishPacket(mini.portal, scope.account, address, plan.packet);
         if (isCurrent()) {
           setPending(address);
-          setSaved({ projectName: target.projectName, revision: receipt.revision, readable: receipt.readable });
+          setSaved({ destination: destinationLabel(latest), revision: receipt.revision, readable: receipt.readable });
         }
       } else {
         if (await hasDraftPreparation(mini.kv, scope) || !await noSavedCopy() || !unchanged()) return;
         const legacy = await sendPacket(mini.portal, scope.account, target.orgId, plan.request);
-        if (isCurrent()) setSaved({ projectName: target.projectName, legacy, readable: true });
+        if (isCurrent()) setSaved({ destination: destinationLabel(latest), legacy, readable: true });
       }
     } catch (e) {
       const status = statusOf(e);
@@ -643,7 +647,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       else mayForget = true;
       if (!isCurrent()) return;
       const receipt = await lookupPacket(mini.portal, scope.account, checking);
-      if (isCurrent()) setSaved({ projectName: checkedProject, revision: receipt.revision, readable: receipt.readable });
+      if (isCurrent()) setSaved({ destination: checkedDestination, revision: receipt.revision, readable: receipt.readable });
     } catch (e) {
       if (!isCurrent()) return;
       const absent = statusOf(e) === 404;
@@ -677,7 +681,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
 
   if (sent) {
     const legacy = sent.legacy;
-    const projectLabel = sent.projectName ? `“${sent.projectName}”` : "the project";
+    const projectLabel = sent.destination ? `“${sent.destination}”` : "the project";
     return (
       <Dialog title={sent.readable ? "Packet sent" : "Packet was saved"} sub={sent.readable
         ? `Everyone who can view ${projectLabel} can open it, read-only, from Shared in the Portal.`
@@ -694,7 +698,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   if (checking && isManagedPacketId(checking.submissionId)) return <PacketSendChecks onClose={onClose} />;
 
   if (checking) return (
-    <Dialog title="Check packet send" sub={checkedProject ? `Check what Portal saved for “${checkedProject}”.` : "Check what Portal saved for the previous send."}
+    <Dialog title="Check packet send" sub={checkedDestination ? `Check what Portal saved for “${checkedDestination}”.` : "Check what Portal saved for the previous send."}
       width={480} footer={<><Button onClick={onClose} disabled={busy}>Close</Button><Button kind="primary" disabled={busy} onClick={() => void checkSend()}>{busy ? "Checking…" : "Check Portal"}</Button></>}>
       <div style={{ fontSize: "var(--fs-sm)" }}>Checking never sends the packet again. You can close this and check again in this workspace later.</div>
       {error && <div role="alert" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)", marginTop: "var(--sp-15)" }}>{error}</div>}
@@ -772,9 +776,9 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
         This destination cannot accept packet revisions right now. Your draft is still here.{" "}
         <Button disabled={busy} onClick={() => void refreshRevisionSupport()}>Check Portal again</Button>
       </div>}
-      {revisionLink && base && target?.versionedPackets && <div role="status">Based on revision {revisionLink.revision}. This sends a new copy to {target?.projectName ?? "the original project"} without changing the earlier one.</div>}
+      {revisionLink && base && target?.versionedPackets && <div role="status">Based on revision {revisionLink.revision}. This sends a new copy to {destinationLabel(target)} without changing the earlier one.</div>}
       {!revisionLink && choices && choices.length > 0 && (
-        <Select label="Project" value={project} disabled={busy} options={[...(!project ? [{ value: "", label: "Choose a project" }] : []), ...choices.map((c) => ({ value: c.projectId, label: `${c.projectName} · ${c.orgName} / ${c.workspaceName}` }))]} onChange={value => editPacket(() => setProject(value))} />
+        <Select label="Project" value={project} disabled={busy} options={[...(!project ? [{ value: "", label: "Choose a project" }] : []), ...choices.map((c) => ({ value: c.projectId, label: destinationLabel(c) }))]} onChange={value => editPacket(() => setProject(value))} />
       )}
       {draftAllowed && <section aria-label="Private packet draft" style={{ marginBlock: "var(--sp-2)" }}>
         <Button size="sm" disabled={composing || busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(saveDraft)}>Save draft on this device</Button>{" "}
