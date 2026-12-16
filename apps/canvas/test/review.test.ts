@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { newThread, validNote, type Thread, type ThreadId, type ThreadView } from "../src/feedback";
 import { buildTree, type Doc, type BoxShape as Shape, type ShapeId } from "../src/model";
 import {
-  LABS_REVIEW_ROUND, fieldValue, frameOf, numberPatch, patchOps, pinOf, pinTally, reviewRoundOn, shapeName, shared, textPatch,
+  LABS_REVIEW_ROUND, fieldValue, frameOf, frameTitle, layerName, numberPatch, patchOps, pinOf, pinTally, reviewRoundOn, shapeName, shared, textPatch,
   threadsAt, toRadians,
 } from "../src/review";
 
@@ -73,6 +73,25 @@ describe("Inspect", () => {
     expect(shapeName(doc.get(R))).toBe("Rectangle");
     expect(shapeName(shape({ kind: "text", text: "  " }))).toBe("Text");
     expect(shapeName(undefined)).toBe("a removed shape");
+  });
+
+  it("names a layer row by its kind, then a short snippet of its own words", () => {
+    expect(layerName(shape({ kind: "sticky", text: "Ship the draft" }))).toBe("Sticky note: Ship the draft");
+    expect(layerName(shape({ kind: "sticky", text: "Ask the whole team about the launch date" }))).toBe("Sticky note: Ask the whole team about…");
+    expect(layerName(shape({ kind: "sticky", text: "Exactly twenty-four char" }))).toBe("Sticky note: Exactly twenty-four char");
+    expect(layerName(shape({ kind: "frame", text: "Plan for spring" }))).toBe("Frame: Plan for spring");
+    expect(layerName(shape({ kind: "text", text: "\n  Good   morning\nsecond" }))).toBe("Text: Good morning");
+    expect(layerName(shape({ kind: "sticky" }))).toBe("Sticky note");
+    expect(layerName(shape({ kind: "sticky", text: "  \n " }))).toBe("Sticky note");
+    expect(layerName({ kind: "gizmo", text: "from a newer build" })).toBe("gizmo");
+  });
+
+  it("names a frame in Comments by its title, keeping the number when it is missing or shared", () => {
+    expect(frameTitle(shape({ kind: "frame", text: "Plan for spring\nnotes" }), "Frame 1")).toBe("Plan for spring");
+    expect(frameTitle(shape({ kind: "frame" }), "Frame 2")).toBe("Frame 2");
+    expect(frameTitle(shape({ kind: "frame", text: "Plan" }), "Frame 2", true)).toBe("Plan (Frame 2)");
+    expect(frameTitle(undefined, "a removed frame")).toBe("a removed frame");
+    expect(frameTitle(shape({ kind: "sticky", text: "Not a frame" }), "Frame 3")).toBe("Frame 3");
   });
 });
 
