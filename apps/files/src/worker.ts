@@ -1,9 +1,9 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, formatBytes, isImage, isPdf, previewOf, contentHash, unifiedDiff } from "./core";
+import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_COPY_FILE_BYTES, MAX_COPY_ITEMS, MAX_COPY_TOTAL_BYTES, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, TRASH_DIR, TRASH_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, type TrashItem, formatBytes, isImage, isPdf, nextFreeName, previewOf, contentHash, unifiedDiff } from "./core";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
 import { checkpointNameShown } from "./checkpointName";
-import { type FilesUndo, undoBookmark, undoRename, undoRestore, undoWrite } from "./undo";
+import { type FilesUndo, undoBookmark, undoMove, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 
 export type FilesActions = {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; entries: FileEntry[] } };
@@ -12,6 +12,12 @@ export type FilesActions = {
   "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean; expectedRevision?: string }; output: { path: string; bytes: number; checkpointId?: string; revision?: string; undo?: FilesUndo } };
   "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number } };
   "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string; trackingIncomplete?: true; undo?: FilesUndo } };
+  "files.trash.v1": { input: { path: string }; output: { item: TrashItem; undo?: FilesUndo } };
+  "files.trash.list.v1": { input: undefined; output: { items: TrashItem[] } };
+  "files.trash.restore.v1": { input: { id: string }; output: { path: string; from: string; keptBoth: boolean } };
+  "files.trash.empty.v1": { input: undefined; output: { removed: number } };
+  "files.copy.v1": { input: { path: string; to?: string }; output: { path: string; from: string; files: number; bytes: number; skipped: number } };
+  "files.move.v1": { input: { path: string; to: string }; output: { path: string; from: string; trackingIncomplete?: true; undo?: FilesUndo } };
   "files.checkpoint.create.v1": { input: { path: string; label?: string }; output: { checkpoint: Checkpoint; deduplicated: boolean } };
   "files.checkpoint.list.v1": { input: { path?: string; limit?: number } | undefined; output: { checkpoints: Checkpoint[] } };
   "files.checkpoint.diff.v1": { input: { id: string }; output: { checkpoint: Checkpoint; diff: string; currentExists: boolean; review: RestoreReview } };
@@ -178,6 +184,112 @@ function limitNumber(value: unknown, fallback: number, max: number) {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(1, Math.floor(value))) : fallback;
 }
 
+/** Bookmarks, Recent and checkpoints follow a renamed or moved file or folder (and anything inside it). False when some could not be updated. */
+async function retrack(ctx: WorkerCtx, from: string, to: string): Promise<boolean> {
+  const moved = (p: string) => p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p;
+  try {
+    const [bookmarks, recent, rows] = await Promise.all([
+      kv.get<string[]>(ctx, BOOKMARK_KEY),
+      kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY),
+      checkpointRows(ctx),
+    ]);
+    const writes: Promise<unknown>[] = [];
+    if (bookmarks?.some((p) => moved(p) !== p)) {
+      writes.push(kv.set(ctx, BOOKMARK_KEY, bookmarks.map(moved)));
+    }
+    if (recent?.some((r) => moved(r.path) !== r.path)) {
+      writes.push(kv.set(ctx, RECENT_KEY, recent.map((r) => ({ ...r, path: moved(r.path) }))));
+    }
+    for (const row of rows) {
+      if (moved(row.path) !== row.path) {
+        writes.push(kv.set(ctx, CHECKPOINT_PREFIX + row.id, { ...row, path: moved(row.path) }));
+      }
+    }
+    return !(await Promise.allSettled(writes)).some(result => result.status === "rejected");
+  } catch {
+    return false;
+  }
+}
+
+const leafOf = (path: string) => path.split("/").at(-1) ?? path;
+const inTrash = (path: string) => path === TRASH_DIR || path.startsWith(`${TRASH_DIR}/`);
+const TRASH_MANAGED = "Trash is managed by Files. Open Trash to put items back or empty it.";
+const TRASH_ID = /^t_[0-9a-z-]{1,64}$/i;
+const isConflict = (error: unknown) => (error as { code?: unknown } | null)?.code === "conflict";
+
+/** A path a person or an agent may copy, move or trash: inside the workspace, not blocked, not the workspace folder, not Trash. */
+function requireItemPath(input: unknown, rootMessage: string): string {
+  const path = requireSafePath(input);
+  if (!path) throw coded("invalid_input", rootMessage);
+  if (inTrash(path)) throw coded("invalid_input", TRASH_MANAGED);
+  return path;
+}
+
+/** The folder something is copied or moved into: it must exist, be a folder, and not be Trash. */
+async function requireFolder(ctx: WorkerCtx, input: unknown): Promise<string> {
+  const folder = requireSafePath(input);
+  if (inTrash(folder)) throw coded("invalid_input", TRASH_MANAGED);
+  if (folder) {
+    const meta = await stat(ctx, folder);
+    if (!meta.exists) throw coded("not_found", `The folder ${folder} does not exist.`);
+    if (meta.kind !== "dir") throw coded("invalid_input", `${folder} is not a folder.`);
+  }
+  return folder;
+}
+
+/**
+ * Rename `from` to `name` inside `folder`, or to the next free "name 2" when that is taken. The host refuses a rename
+ * onto anything that exists (overwrite is never passed), so losing a race for a name means trying the next one.
+ */
+async function renameToFreeName(ctx: WorkerCtx, from: string, folder: string, name: string, kind: string): Promise<string> {
+  for (let attempt = 0; ; attempt++) {
+    const taken = (await listWire(ctx, folder)).map((e) => e.name);
+    const to = joinPath(folder, nextFreeName(name, taken, kind));
+    try {
+      await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(to) });
+      return to;
+    } catch (error) {
+      if (!isConflict(error) || attempt >= 4) throw error;
+    }
+  }
+}
+
+type CopyPlan = { folders: string[]; files: { rel: string; size: number }[]; bytes: number; skipped: number };
+
+/** Walk what would be copied without reading it, so a copy that is too big is refused before anything is written. */
+async function planCopy(ctx: WorkerCtx, from: string, kind: string, size: number): Promise<CopyPlan> {
+  const plan: CopyPlan = { folders: [], files: [], bytes: 0, skipped: 0 };
+  const tooMany = () => coded("invalid_input", `This folder holds more than ${MAX_COPY_ITEMS} items, the most Files can copy at once. Nothing was copied.`);
+  const add = (rel: string, name: string, bytes: number) => {
+    if (bytes > MAX_COPY_FILE_BYTES) throw coded("invalid_input", `“${name}” is larger than ${formatBytes(MAX_COPY_FILE_BYTES)}, the most Files can copy. Nothing was copied.`);
+    plan.files.push({ rel, size: bytes });
+    plan.bytes += bytes;
+    if (plan.bytes > MAX_COPY_TOTAL_BYTES) throw coded("invalid_input", `This folder is larger than ${formatBytes(MAX_COPY_TOTAL_BYTES)}, the most Files can copy at once. Nothing was copied.`);
+  };
+  if (kind !== "dir") { add("", leafOf(from), size); return plan; }
+  const todo = [{ rel: "", depth: 0 }];
+  while (todo.length) {
+    const dir = todo.pop()!;
+    for (const entry of await listWire(ctx, dir.rel ? `${from}/${dir.rel}` : from)) {
+      const rel = dir.rel ? `${dir.rel}/${entry.name}` : entry.name;
+      // What Files never opens (secrets, keys), links and odd names stay behind; the caller is told how many.
+      if (pathSafety(`${from}/${rel}`).blocked || entry.name.includes("\\") || (entry.kind !== "dir" && entry.kind !== "file") || dir.depth >= 32) { plan.skipped++; continue; }
+      if (plan.folders.length + plan.files.length >= MAX_COPY_ITEMS) throw tooMany();
+      if (entry.kind === "dir") { plan.folders.push(rel); todo.push({ rel, depth: dir.depth + 1 }); }
+      else add(rel, entry.name, entry.size);
+    }
+  }
+  return plan;
+}
+
+/** Trash rows, newest first. */
+async function trashRows(ctx: WorkerCtx): Promise<TrashItem[]> {
+  const keys = await kv.keys(ctx, TRASH_PREFIX);
+  const rows = await Promise.all(keys.map((key) => kv.get<TrashItem>(ctx, key)));
+  return rows.filter((row): row is TrashItem => !!row && typeof row.id === "string" && typeof row.from === "string" && typeof row.name === "string")
+    .sort((a, b) => b.trashedAt - a.trashedAt || (a.id < b.id ? -1 : 1));
+}
+
 export default defineWorker<FilesActions>({
   async "files.list.v1"(input, ctx) {
     const path = requireSafePath(input?.path ?? "");
@@ -185,6 +297,7 @@ export default defineWorker<FilesActions>({
     const wire = await listWire(ctx, path);
     const entries = wire.filter((entry) => input?.includeHidden || !entry.name.startsWith("."))
       .filter((entry) => input?.includeGit || entry.name !== ".git")
+      .filter((entry) => path || entry.name !== TRASH_DIR)
       .map((entry) => {
         const rel = path ? `${path}/${entry.name}` : entry.name;
         // Listed names are literal: a backslash is not another directory separator inside one entry.
@@ -220,7 +333,7 @@ export default defineWorker<FilesActions>({
       for (const entry of entries) {
         if (filesScanned >= MAX_SEARCH_FILES || results.length >= 200) { truncated = true; break; }
         const rel = dir.path ? `${dir.path}/${entry.name}` : entry.name;
-        if (pathSafety(rel).blocked || (!input.includeHidden && entry.name.startsWith(".")) || entry.name === ".git") continue;
+        if (pathSafety(rel).blocked || (!input.includeHidden && entry.name.startsWith(".")) || entry.name === ".git" || inTrash(rel)) continue;
         if (entry.name.includes("\\")) { truncated = true; continue; }
         if (entry.kind === "dir") {
           if (dir.depth < depthLimit) todo.push({ path: rel, depth: dir.depth + 1 });
@@ -370,34 +483,145 @@ export default defineWorker<FilesActions>({
     } else {
       await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(to) });
     }
-    // Bookmarks, Recent and checkpoints follow a renamed file or folder (and anything inside it).
-    const moved = (p: string) => p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p;
     // The disk rename is already confirmed, even if updating Files' saved references fails independently.
-    try {
-      const [bookmarks, recent, rows] = await Promise.all([
-        kv.get<string[]>(ctx, BOOKMARK_KEY),
-        kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY),
-        checkpointRows(ctx),
-      ]);
-      const writes: Promise<unknown>[] = [];
-      if (bookmarks?.some((p) => moved(p) !== p)) {
-        writes.push(kv.set(ctx, BOOKMARK_KEY, bookmarks.map(moved)));
-      }
-      if (recent?.some((r) => moved(r.path) !== r.path)) {
-        writes.push(kv.set(ctx, RECENT_KEY, recent.map((r) => ({ ...r, path: moved(r.path) }))));
-      }
-      for (const row of rows) {
-        if (moved(row.path) !== row.path) {
-          writes.push(kv.set(ctx, CHECKPOINT_PREFIX + row.id, { ...row, path: moved(row.path) }));
-        }
-      }
-      if ((await Promise.allSettled(writes)).some(result => result.status === "rejected")) {
-        return { path: to, from, trackingIncomplete: true };
-      }
-    } catch {
-      return { path: to, from, trackingIncomplete: true };
-    }
+    if (!await retrack(ctx, from, to)) return { path: to, from, trackingIncomplete: true };
     const undo = undoRename(from, to);
+    return { path: to, from, ...(undo ? { undo } : {}) };
+  },
+
+  async "files.trash.v1"(input, ctx) {
+    const from = requireItemPath(input?.path, "The workspace folder itself cannot be moved to Trash.");
+    const source = await stat(ctx, from);
+    if (!source.exists) throw coded("not_found", `${from} no longer exists.`);
+    const name = leafOf(from);
+    const id = `t_${crypto.randomUUID()}`;
+    const item: TrashItem = { id, name, from, kind: source.kind ?? "file", size: source.kind === "dir" ? 0 : source.size ?? 0, trashedAt: Date.now() };
+    const slot = `${TRASH_DIR}/${id}`;
+    // Tell git to leave Trash alone. A convenience: Trash works without it.
+    try { if (!(await stat(ctx, `${TRASH_DIR}/.gitignore`)).exists) await ctx.cap("host.fs", "create", { path: hostPath(`${TRASH_DIR}/.gitignore`), content: "*\n", createDirs: true }); } catch { /* optional */ }
+    // Each item gets its own folder, so two items with one name never meet. The row is written first: a move that
+    // succeeds is then always listed, and a move that fails takes its row back.
+    await ctx.cap("host.fs", "mkdir", { path: hostPath(slot), recursive: true });
+    await kv.set(ctx, TRASH_PREFIX + id, item);
+    try {
+      await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(`${slot}/${name}`) });
+    } catch (error) {
+      try { await kv.remove(ctx, TRASH_PREFIX + id); await ctx.cap("host.fs", "remove", { path: hostPath(slot) }); } catch { /* an empty slot is harmless */ }
+      throw error;
+    }
+    try {
+      const recent = await kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY);
+      const kept = recent?.filter((r) => r.path !== from && !r.path.startsWith(`${from}/`));
+      if (recent && kept && kept.length !== recent.length) await kv.set(ctx, RECENT_KEY, kept);
+    } catch { /* Recent is optional. */ }
+    return { item, undo: undoTrash(item) };
+  },
+
+  async "files.trash.list.v1"(_input, ctx) {
+    return { items: await trashRows(ctx) };
+  },
+
+  async "files.trash.restore.v1"(input, ctx) {
+    const gone = () => coded("not_found", "That item is no longer in Trash.");
+    if (typeof input?.id !== "string" || !TRASH_ID.test(input.id)) throw gone();
+    const item = await kv.get<TrashItem>(ctx, TRASH_PREFIX + input.id);
+    if (!item || item.id !== input.id) throw gone();
+    // The row is Files' own, but it is still checked like any other path before it is used.
+    const from = requireItemPath(item.from, "That item is no longer in Trash.");
+    const name = requireLeafName(item.name);
+    const slot = `${TRASH_DIR}/${item.id}`;
+    const held = await stat(ctx, `${slot}/${name}`);
+    if (!held.exists) { await kv.remove(ctx, TRASH_PREFIX + item.id); throw gone(); }
+    const folder = parentPath(from);
+    if (folder) {
+      const parent = await stat(ctx, folder);
+      if (parent.exists && parent.kind !== "dir") throw coded("invalid_input", `“${name}” cannot go back: ${folder} is no longer a folder. It is still in Trash.`);
+      if (!parent.exists) await ctx.cap("host.fs", "mkdir", { path: hostPath(folder), recursive: true });
+    }
+    const path = await renameToFreeName(ctx, `${slot}/${name}`, folder, leafOf(from), held.kind ?? item.kind);
+    try { await ctx.cap("host.fs", "remove", { path: hostPath(slot) }); } catch { /* an empty slot is harmless */ }
+    await kv.remove(ctx, TRASH_PREFIX + item.id);
+    return { path, from, keptBoth: path !== from };
+  },
+
+  async "files.trash.empty.v1"(_input, ctx) {
+    let slots: EntryWire[] = [];
+    if ((await stat(ctx, TRASH_DIR)).exists) slots = (await listWire(ctx, TRASH_DIR)).filter((entry) => entry.name !== ".gitignore");
+    const left = new Set<string>();
+    let removed = 0;
+    for (const slot of slots) {
+      // Only ever a direct child of the Trash folder, by the exact name the host listed.
+      if (!slot.name || /[\\/]/.test(slot.name) || slot.name === "." || slot.name === "..") { left.add(slot.name); continue; }
+      try { await ctx.cap("host.fs", "remove", { path: hostPath(`${TRASH_DIR}/${slot.name}`), recursive: true }); removed++; }
+      catch { left.add(slot.name); }
+    }
+    for (const key of await kv.keys(ctx, TRASH_PREFIX)) if (!left.has(key.slice(TRASH_PREFIX.length))) await kv.remove(ctx, key);
+    if (left.size) throw new Error(`Files could not delete ${left.size} ${left.size === 1 ? "item" : "items"} from Trash. The rest of Trash was emptied.`);
+    return { removed };
+  },
+
+  async "files.copy.v1"(input, ctx) {
+    const from = requireItemPath(input?.path, "The workspace folder itself cannot be copied.");
+    const folder = input.to === undefined ? parentPath(from) : await requireFolder(ctx, input.to);
+    if (folder === from || folder.startsWith(`${from}/`)) throw coded("invalid_input", "A folder cannot be copied into itself.");
+    const source = await stat(ctx, from);
+    if (!source.exists) throw coded("not_found", `${from} no longer exists.`);
+    if (source.kind !== "dir" && source.kind !== "file") throw coded("invalid_input", `${from} is a link, which Files does not copy.`);
+    const plan = await planCopy(ctx, from, source.kind, source.size ?? 0);
+    const name = leafOf(from);
+    const copyFile = async (rel: string, to: string) => {
+      // base64 both ways, so a picture or any other file that is not text arrives byte for byte. "create" never replaces.
+      const { content } = await ctx.cap<{ content: string }>("host.fs", "read", { path: hostPath(rel ? `${from}/${rel}` : from), encoding: "base64" });
+      await ctx.cap("host.fs", "create", { path: hostPath(to), content, encoding: "base64" });
+    };
+    let to = "", copied = source.kind === "dir" ? 0 : 1;
+    for (let attempt = 0; !to; attempt++) {
+      const candidate = joinPath(folder, nextFreeName(name, (await listWire(ctx, folder)).map((e) => e.name), source.kind));
+      try {
+        if (source.kind === "dir") {
+          const made = await ctx.cap<{ created?: boolean }>("host.fs", "mkdir", { path: hostPath(candidate), recursive: false });
+          if (made?.created === false) throw new Error(`Files could not find a free name for the copy of “${name}”. Try again.`);
+        } else await copyFile("", candidate);
+        to = candidate;
+      } catch (error) {
+        // Something took the name first: nothing was written under it, so try the next one.
+        if (attempt >= 4 || !(await stat(ctx, candidate)).exists) throw error;
+      }
+    }
+    if (source.kind === "dir") {
+      try {
+        for (const rel of plan.folders) await ctx.cap("host.fs", "mkdir", { path: hostPath(`${to}/${rel}`), recursive: true });
+        for (const file of plan.files) {
+          try { await copyFile(file.rel, `${to}/${file.rel}`); copied++; }
+          catch (error) {
+            // The host itself keeps some credential files closed. Those stay behind like the ones Files blocks.
+            if ((error as { code?: unknown } | null)?.code !== "forbidden") throw error;
+            plan.skipped++; plan.bytes -= file.size;
+          }
+        }
+      } catch (error) {
+        const why = (error as { message?: unknown } | null)?.message;
+        const tail = typeof why === "string" && why ? ` ${why}` : "";
+        // `to` did not exist before this call made it, so removing it only removes this call's own partial copy.
+        try { await ctx.cap("host.fs", "remove", { path: hostPath(to), recursive: true }); }
+        catch { throw new Error(`Files could not finish copying “${name}”. A partial copy may remain at ${to}.${tail}`); }
+        throw new Error(`Files could not finish copying “${name}”, so the partial copy was removed.${tail}`);
+      }
+    }
+    return { path: to, from, files: copied, bytes: plan.bytes, skipped: plan.skipped };
+  },
+
+  async "files.move.v1"(input, ctx) {
+    const from = requireItemPath(input?.path, "The workspace folder itself cannot be moved.");
+    const folder = await requireFolder(ctx, input.to);
+    const name = leafOf(from);
+    if (folder === from || folder.startsWith(`${from}/`)) throw coded("invalid_input", "A folder cannot be moved into itself.");
+    if (folder === parentPath(from)) throw coded("invalid_input", `“${name}” is already in that folder.`);
+    const source = await stat(ctx, from);
+    if (!source.exists) throw coded("not_found", `${from} no longer exists.`);
+    const to = await renameToFreeName(ctx, from, folder, name, source.kind ?? "file");
+    if (!await retrack(ctx, from, to)) return { path: to, from, trackingIncomplete: true };
+    const undo = undoMove(from, to);
     return { path: to, from, ...(undo ? { undo } : {}) };
   },
 

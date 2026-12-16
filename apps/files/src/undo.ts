@@ -9,9 +9,11 @@
 // - A restore that kept the file first ("Before restore"): put that back, under the same check.
 // - A rename: rename it back (the rename refuses when the old name has been taken since).
 // - A bookmark added or removed: the other one, only when it changed the list.
-// A new file, a write with no file before it or with `checkpoint: false`, and a checkpoint kept offer none: Files has no
-// action that deletes, and a kept checkpoint changes no file. Pure.
-import { contentHash } from "./core";
+// - A move to Trash: put it back from Trash (a name taken since then keeps both).
+// - A move to another folder: move it back, only when it kept its name there.
+// A new file, a write with no file before it or with `checkpoint: false`, a copy and a checkpoint kept offer none: the
+// only action that deletes is "empty Trash", which the bar never runs as an undo, and a kept checkpoint changes no file. Pure.
+import { contentHash, type TrashItem } from "./core";
 import { parentPath } from "./policy";
 
 export interface FilesUndo { action: string; input: Record<string, unknown>; title: string }
@@ -70,4 +72,15 @@ export function undoBookmark(path: string, added: boolean, before: readonly stri
   return added
     ? { action: "files.bookmark.remove.v1", input: { path }, title: `Remove the bookmark on ${quoted(path)}` }
     : { action: "files.bookmark.add.v1", input: { path }, title: `Bookmark ${quoted(path)} again` };
+}
+
+/** Put a trashed item back where it came from. */
+export function undoTrash(item: Pick<TrashItem, "id" | "name">): FilesUndo {
+  return { action: "files.trash.restore.v1", input: { id: item.id }, title: `Put ${quoted(item.name)} back from Trash` };
+}
+
+/** Move `to` back into the folder it came from, only when it kept its name (a clash renamed it, and moving back would rename it again). */
+export function undoMove(from: string, to: string): FilesUndo | undefined {
+  if (!from || !to || from === to || (from.split("/").at(-1) ?? from) !== (to.split("/").at(-1) ?? to)) return undefined;
+  return { action: "files.move.v1", input: { path: to, to: parentPath(from) }, title: `Move ${quoted(to, 28)} back to ${quoted(parentPath(from), 28)}` };
 }
