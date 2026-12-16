@@ -1,3 +1,5 @@
+import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
+import { canReplaceVisualLayout } from "../core/draftCreate";
 import type { Draft } from "../core/types";
 import type {
   VisualProject,
@@ -23,7 +25,28 @@ export function Inspector({
   change(patch: Partial<VisualProject>): void;
   onRemove(): void;
 }) {
-  const action = actions.find((a) => a.id === current?.action);
+  const widgetData = current && draft.surfaces.includes("widget") &&
+    ["Metric", "List", "Chart"].includes(current.kind);
+  const choices = widgetData ? actions.filter((a) => a.sideEffect === "none") : actions;
+  const action = choices.find((a) => a.id === current?.action);
+  const unlisted = current?.action && !action;
+  const hasSelection = !!current;
+  const canEditConnection = useMemo(() => !hasSelection || canReplaceVisualLayout(draft), [draft, hasSelection]);
+  const connectionHeading = useRef<HTMLHeadingElement>(null);
+  const restoreAfterDisconnect = useRef<string>();
+  useLayoutEffect(() => {
+    const blockId = restoreAfterDisconnect.current;
+    restoreAfterDisconnect.current = undefined;
+    if (blockId && blockId === current?.id && !current?.action && document.activeElement === document.body) {
+      connectionHeading.current?.focus();
+    }
+  }, [current?.id, current?.action]);
+  let actionHint: string | undefined;
+  if (!canEditConnection) actionHint = "This draft has hand-edited files. Change connections in Code to keep your edits.";
+  else if (unlisted) actionHint = "This block keeps its saved connection even though the action isn’t listed here.";
+  else if (!actions.length) actionHint = "You can still edit and preview this layout.";
+  else if (!choices.length) actionHint = "Widget data needs a read-only action. None are listed here.";
+  else if (visual.intent === "app") actionHint = "Preview simulates actions. Permissions still apply in an installed app.";
   return (
     <aside class="studio-inspector" aria-label="Inspector">
       <h3>Inspector</h3>
@@ -65,33 +88,37 @@ export function Inspector({
             options={(["left", "center", "right"] as const).map((a) => ({ value: a, label: a }))}
             onChange={(align) => update({ align })}
           />
-          <h4>Connect action / data</h4>
-          <Select
-            label="When this block runs"
-            value={current.action ?? ""}
-            options={[
-              { value: "", label: "Choose an action" },
-              ...actions
-                .filter(
-                  (a) =>
-                    !draft.surfaces.includes("widget") ||
-                    !["Metric", "List", "Chart"].includes(current.kind) ||
-                    a.sideEffect === "none",
-                )
-                .map((a) => ({ value: a.id, label: `${a.appName} · ${a.title}` })),
-            ]}
-            onChange={(action) => update({ action, input: {} })}
-          />
-          {!actions.length && (
-            <p class="muted">
-              Open Builder inside Mini to connect your installed apps.
-            </p>
+          <h4 tabIndex={-1} ref={connectionHeading}>Connect action / data</h4>
+          <div>
+            <Select
+              label="When this block runs"
+              value={action?.id ?? ""}
+              disabled={!canEditConnection || !choices.length}
+              hint={actionHint}
+              options={[
+                ...(!action ? [{ value: "", label: unlisted ? "Saved action not listed" : choices.length ? "Choose an action" : "No actions listed" }] : []),
+                ...choices.map((a) => ({ value: a.id, label: `${a.appName} · ${a.title}` })),
+              ]}
+              onChange={(id) => {
+                if (!canEditConnection || !id || id === current.action || !choices.some((a) => a.id === id)) return;
+                update({ action: id, input: {} });
+              }}
+            />
+            {current.action && (
+              <Button size="sm" kind="ghost" disabled={!canEditConnection} onClick={(e) => {
+                if (!canEditConnection) return;
+                if (e.currentTarget === document.activeElement) restoreAfterDisconnect.current = current.id;
+                update({ action: undefined, input: undefined });
+              }}>Disconnect action</Button>
+            )}
+          </div>
+          {canEditConnection && (
+            <ActionInputs
+              schema={action?.input}
+              value={current.input ?? {}}
+              onChange={(input) => update({ input })}
+            />
           )}
-          <ActionInputs
-            schema={action?.input}
-            value={current.input ?? {}}
-            onChange={(input) => update({ input })}
-          />
           <Button onClick={onRemove}>Remove block</Button>
         </>
       ) : (

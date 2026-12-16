@@ -262,3 +262,121 @@ it("keeps keyboard focus-only canvas visits out of draft storage and Undo", asyn
     root.remove();
   }
 });
+
+it("explains the action choices for this block without dropping a saved connection", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const start = draftOf("focus");
+  const read = { id: "canvas.widget.boards.v1", appName: "Canvas", title: "List boards", sideEffect: "none", input: { properties: { unpublishedLabel: { type: "string", title: "Label" } } } };
+  const write = { id: "notes.save.v1", appName: "Notes", title: "Save note", sideEffect: "local" };
+  const initial = applyVisual(start, { ...visualOf(start), blocks: [
+    block("Button"), block("Metric"), { ...block("List"), action: read.id, input: { unpublishedLabel: "Private draft" } },
+  ] });
+  const host: Host = { store: new Store(null), fs: null, fsState: Promise.resolve("standalone"),
+    theme: () => "light", onTheme: () => {}, setTitle: () => {} };
+  const catalog = (actions: import("../src/core/visual").InstalledAction[]) => act(async () => render(<App initial={initial} host={{ ...host, actions }} />, root));
+  const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  const select = (kind: string) => act(async () => root.querySelector<HTMLElement>(`.canvas-block.kind-${kind}`)!.click());
+  const picker = () => {
+    const label = [...root.querySelectorAll("label")].find(l => l.textContent === "When this block runs")!;
+    return root.querySelector<HTMLSelectElement>("#" + label.htmlFor)!;
+  };
+  const hint = () => document.getElementById(picker().getAttribute("aria-describedby")!)?.textContent;
+  const disconnect = () => act(async () => { button("Disconnect action").focus(); button("Disconnect action").click(); });
+  const field = () => root.querySelector<HTMLInputElement>("input[aria-label=Label]") ??
+    [...root.querySelectorAll("label")].filter(l => l.textContent === "Label").map(l => root.querySelector<HTMLInputElement>("#" + l.htmlFor))[0];
+  try {
+    await catalog([]);
+    await act(async () => button("Visual").click());
+    await select("button");
+    expect(picker().disabled).toBe(true);
+    expect(hint()).toContain("still edit and preview");
+    expect(button("Disconnect action")).toBeUndefined();
+    expect(root.textContent).not.toContain("Open Builder inside Mini");
+
+    await catalog([write]);
+    expect(picker().disabled).toBe(false);
+    expect(hint()).toContain("Preview simulates");
+    await select("metric");
+    expect(picker().disabled).toBe(true);
+    expect(hint()).toContain("read-only");
+    expect(picker().textContent).not.toContain(write.title);
+
+    await select("list");
+    expect(picker().disabled).toBe(true);
+    expect(hint()).toContain("saved connection");
+    expect(button("Disconnect action")).toBeDefined();
+    await catalog([read, write]);
+    expect(picker().disabled).toBe(false);
+    expect(picker().value).toBe(read.id);
+    expect(picker().textContent).not.toContain(write.title);
+    expect(hint()).toContain("installed app");
+    expect(field()?.value).toBe("Private draft");
+    expect(button("Undo").disabled).toBe(true);
+
+    // A missing catalog entry must not change a draft or prevent an explicit disconnect.
+    await catalog([]);
+    await disconnect();
+    expect(document.activeElement?.textContent).toBe("Connect action / data");
+    expect(button("Disconnect action")).toBeUndefined();
+    expect(picker().selectedOptions[0]?.textContent).toBe("No actions listed");
+    expect(button("Undo").disabled).toBe(false);
+    await catalog([read, write]);
+    expect(picker().value).toBe("");
+    expect(field()).toBeUndefined();
+
+    await act(async () => button("Undo").click());
+    expect(picker().value).toBe(read.id);
+    expect(field()?.value).toBe("Private draft");
+    expect(button("Undo").disabled).toBe(true);
+    await disconnect(); // The same explicit control also works for a listed connection.
+    expect(picker().value).toBe("");
+    expect(field()).toBeUndefined();
+    await act(async () => button("Undo").click());
+    expect(picker().value).toBe(read.id);
+    expect(field()?.value).toBe("Private draft");
+  } finally { act(() => render(null, root)); root.remove(); }
+});
+
+it.each(["disconnect", "change"] as const)("does not overwrite handwritten source when a connection would %s", async (operation) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const writes = vi.fn(async () => {});
+  const action = { id: "canvas.widget.boards.v1", appName: "Canvas", title: "List boards", sideEffect: "none",
+    input: { properties: { owned: { type: "string", title: "Owned" } } } };
+  const next = { ...action, id: "canvas.widget.other.v1", title: "Other boards" };
+  const start = draftOf("focus");
+  const base = applyVisual(start, { ...visualOf(start), blocks: [{ ...block("Button"), action: action.id, input: { owned: "Keep me" } }] });
+  const handwritten = base.files.view + "\n// Keep these handwritten edits";
+  const initial = { ...base, files: { ...base.files, view: handwritten } };
+  const host: Host = { store: new Store({ get: vi.fn(async () => null), set: writes }), fs: null,
+    fsState: Promise.resolve("standalone"), theme: () => "light",
+    onTheme: () => {}, setTitle: () => {}, actions: operation === "disconnect" ? [] : [action, next] };
+  const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await act(async () => render(<App initial={initial} host={host} />, root));
+    await act(async () => button("Visual").click());
+    await act(async () => root.querySelector<HTMLElement>(".canvas-block.kind-button")!.click());
+    const label = [...root.querySelectorAll("label")].find(l => l.textContent === "When this block runs")!;
+    const picker = root.querySelector<HTMLSelectElement>("#" + label.htmlFor)!;
+    await act(async () => {
+      if (operation === "disconnect") button("Disconnect action").click();
+      else {
+        picker.value = next.id;
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      await vi.advanceTimersByTimeAsync(450);
+    });
+    expect(button("Undo").disabled).toBe(true);
+    expect(writes).not.toHaveBeenCalled();
+    expect(button("Disconnect action").disabled).toBe(true);
+    expect(picker.disabled).toBe(true);
+    expect(document.getElementById(picker.getAttribute("aria-describedby")!)?.textContent).toMatch(/hand-edited.*Code/i);
+    expect(root.textContent).not.toContain("Owned");
+    await act(async () => button("Code").click());
+    await vi.waitFor(() => expect(root.querySelector<HTMLTextAreaElement>(".editor textarea")?.value).toBe(handwritten));
+  } finally {
+    act(() => render(null, root));
+    vi.useRealTimers();
+    root.remove();
+  }
+});
