@@ -1,9 +1,9 @@
 // Command bar actions for the Browser's tab menus: Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site, Copy page
-// link as Markdown, Print page, Save page as PDF, Reopen closed tabs, Switch to your last tab. They are
+// link as Markdown, Print page, Save page as PDF, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group. They are
 // manifest actions answered by the Browser view (ui/Main.tsx) and run what the menu rows run, so the Undo and Bring back toasts, the
 // planner's refusals for private and agent tabs, and the double-press guards are the same. Nothing here reads or names a page.
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
-import { REOPEN_ALL_ACTION, TIDY_ACTION } from "./core/sidebar";
+import { BOOKMARK_TABS_GROUP, BOOKMARK_TABS_WINDOW, REOPEN_ALL_ACTION, TIDY_ACTION } from "./core/sidebar";
 import { closedTabsOn } from "./closedTabsLab";
 import { canCloseUnpinned, closeUnpinnedWithUndo } from "./closeUndo";
 import { printNowRefusal, printTab, savePdfTab } from "./printPage";
@@ -15,7 +15,7 @@ import { activate, switchableTabs } from "./tabActions";
 
 export const PALETTE_ACTION_IDS = [
   "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.copyMarkdownLink.v1", "browser.page.print.v1", "browser.page.savePdf.v1", "browser.tabs.reopenAll.v1",
-  "browser.tabs.recent.v1",
+  "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1",
 ] as const;
 type PaletteActionId = (typeof PALETTE_ACTION_IDS)[number];
 
@@ -63,6 +63,15 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
       // The menu row only shows with this lab on; without it the row would always say there is nothing to reopen.
       if (!closedTabsOn.peek()) throw refuse("Turn on Closed tabs in the sidebar in Labs first.");
       await handleSidebarCommand("sidebar.action", { id: tab.id, action: REOPEN_ALL_ACTION });
+      return { ok: true };
+    case "browser.tabs.bookmarkAll.v1":
+      if (!tab) throw refuse("Open a web page first.");
+      await handleSidebarCommand("sidebar.action", { id: tab.id, action: BOOKMARK_TABS_WINDOW });
+      return { ok: true };
+    case "browser.tabs.bookmarkGroup.v1":
+      if (!tab) throw refuse("Open a web page first.");
+      if (!tab.group) throw refuse("Put this tab in a group first.");
+      await handleSidebarCommand("sidebar.action", { id: tab.id, action: BOOKMARK_TABS_GROUP });
       return { ok: true };
     case "browser.tabs.recent.v1": {
       // The tab in front just before this one, among the tabs the keyboard may switch to (the same rule as Ctrl+Tab).

@@ -12,7 +12,7 @@ vi.mock("../mini", async (orig) => ({ ...(await orig<typeof import("../mini")>()
 
 import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
-import { boot, dispatch, settings, tabs } from "../state";
+import { boot, bookmarks, dispatch, settings, tabs } from "../state";
 import { downloads, toasts } from "../live";
 import { wv } from "../webview";
 import { pages, visible } from "../pages";
@@ -20,13 +20,14 @@ import { siteMutes } from "../siteMute";
 import { AGENT_ACTION_NAMES } from "../agent";
 import { PALETTE_ACTION_IDS } from "../paletteActions";
 import { closedTabsOn } from "../closedTabsLab";
+import { KV } from "../core/types";
 import type { TabAction } from "../core/tabs";
 import manifest from "../../manifest.json";
 
 const IDS = {
   close: "browser.tabs.closeUnpinned.v1", tidy: "browser.tabs.tidy.v1", mute: "browser.site.mute.v1",
   markdown: "browser.page.copyMarkdownLink.v1", print: "browser.page.print.v1", savePdf: "browser.page.savePdf.v1", reopen: "browser.tabs.reopenAll.v1",
-  recent: "browser.tabs.recent.v1",
+  recent: "browser.tabs.recent.v1", bookmarkAll: "browser.tabs.bookmarkAll.v1", bookmarkGroup: "browser.tabs.bookmarkGroup.v1",
 } as const;
 const DAY = 86_400_000;
 type Handler = (input: unknown, ctx?: UiHandlerCtx) => Promise<unknown>;
@@ -397,5 +398,55 @@ describe("who may run them", () => {
     await fresh(() => open("a"));
     expect(await run(IDS.mute, ctxOf(user))).toEqual({ muted: true });
     expect(await run(IDS.mute)).toEqual({ muted: false });
+  });
+});
+
+describe("Bookmark all tabs and Bookmark this group", () => {
+  // The saved bookmarks outlive a test, so each one starts with none.
+  beforeEach(async () => { await mini.kv.set(KV.bookmarks, { folders: [], items: [] }); bookmarks.value = { folders: [], items: [] }; });
+
+  it("are command bar actions with plain titles, answered by the view and kept to the person", () => {
+    const actions = (manifest as unknown as { actions: Array<{ id: string; title: string; handler: string; sideEffect: string }> }).actions;
+    expect(actions.find((a) => a.id === IDS.bookmarkAll)).toMatchObject({ title: "Bookmark all tabs", handler: "ui", sideEffect: "local" });
+    expect(actions.find((a) => a.id === IDS.bookmarkGroup)).toMatchObject({ title: "Bookmark this group", handler: "ui", sideEffect: "local" });
+    expect(PALETTE_ACTION_IDS).toContain(IDS.bookmarkAll);
+    expect(PALETTE_ACTION_IDS).toContain(IDS.bookmarkGroup);
+  });
+
+  it("refuse an assistant, and a task", async () => {
+    await fresh(() => open("a"), () => open("b"));
+    for (const id of [IDS.bookmarkAll, IDS.bookmarkGroup]) {
+      expect(await refusal(id, ctxOf({ kind: "agent" }))).toMatchObject({ code: "conflict", message: "Only you can run this from the command bar." });
+      expect(await refusal(id, ctxOf(user, { task: "t1" }))).toMatchObject({ code: "conflict" });
+    }
+    expect(bookmarks.peek().items).toEqual([]);
+  });
+
+  it("save every open page into a new folder, with the one Remove folder toast", async () => {
+    await fresh(() => open("a"), () => open("b"));
+    expect(await run(IDS.bookmarkAll, ctxOf(user))).toEqual({ ok: true });
+    expect(bookmarks.peek().items.map((b) => b.url).sort()).toEqual(["https://a.example/", "https://b.example/"]);
+    expect(bookmarks.peek().folders).toHaveLength(1);
+    expect(toast.mock.calls.at(-1)?.[1]).toBe("Remove folder");
+  });
+
+  it("say what is missing: a group for the group action, a second page for either", async () => {
+    await fresh(() => open("a"), () => open("b"));
+    expect(await refusal(IDS.bookmarkGroup, ctxOf(user))).toMatchObject({ code: "conflict", message: "Put this tab in a group first." });
+    await fresh(() => open("solo"));
+    expect(await refusal(IDS.bookmarkAll, ctxOf(user))).toMatchObject({ code: "conflict", message: "There are no other pages to bookmark." });
+    await fresh(() => open("hush", { private: true }), () => open("b"));
+    await front("hush");
+    expect(await refusal(IDS.bookmarkAll, ctxOf(user))).toMatchObject({ code: "conflict" });
+  });
+
+  it("save only the group's pages", async () => {
+    await fresh(() => open("a"), () => open("b"), () => open("c"));
+    await dispatch({ type: "createGroup", id: "g1", name: "Trip", tabId: "a" });
+    await dispatch({ type: "setGroup", id: "b", group: "g1" });
+    await front("a");
+    expect(await run(IDS.bookmarkGroup, ctxOf(user))).toEqual({ ok: true });
+    expect(bookmarks.peek().items.map((b) => b.url).sort()).toEqual(["https://a.example/", "https://b.example/"]);
+    expect(bookmarks.peek().folders.map((f) => f.name)).toEqual(["Trip"]);
   });
 });

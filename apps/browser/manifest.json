@@ -2306,6 +2306,46 @@
       "handler": "ui"
     },
     {
+      "id": "browser.tabs.bookmarkAll.v1",
+      "title": "Bookmark all tabs",
+      "description": "Saves every open web page into one new bookmarks folder. Pages that are already bookmarked stay where they are, and private tabs are left out. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Saves your open pages into a new bookmarks folder" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.tabs.bookmarkGroup.v1",
+      "title": "Bookmark this group",
+      "description": "Saves the pages of the group the tab in front is in into one new bookmarks folder named after the group. Pages that are already bookmarked stay where they are. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Saves this group's pages into a new bookmarks folder" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.widget.tabs.v1",
       "title": "Open tabs widget",
       "description": "The tabs that are open now (never private tabs), as a widget.",
