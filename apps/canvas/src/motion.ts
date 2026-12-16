@@ -184,3 +184,12 @@ export function selectionBoxEase(elapsed: number): number | null {
 /** The box `k` (0..1) of the way from `a` to `b`. */
 export const betweenRects = (a: Rect, b: Rect, k: number): Rect =>
   k <= 0 ? a : k >= 1 ? b : { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, w: a.w + (b.w - a.w) * k, h: a.h + (b.h - a.h) * k };
+
+/** How long a sticky or text box takes to grow to fit what is typed into it. */
+export const FIT_MS = 120;
+
+/** The height of a box growing from `from` to `to`, `elapsed` ms after it started; null once it has got there. */
+export function fitEase(from: number, to: number, elapsed: number): number | null {
+  if (!(elapsed < FIT_MS) || from === to) return null;
+  return from + (to - from) * easeOutCubic(Math.max(0, elapsed) / FIT_MS);
+}

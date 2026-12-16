@@ -15,6 +15,7 @@ import { readPalette } from "./palette";
 import { draw, selectionBounds, type Departed, type Ghost, type Palette, type Scene } from "./render";
 import type { Guide, createSnapper } from "./snap";
 import { placedBounds, type Layout, type Placed } from "./spatial";
+import { onGrow, shownHeight, sizeEditor } from "./textFit";
 import { CLICK_SLOP, angleTo, drawnTo, keepAspect, rectFrom, squareTo, type Handle, type Mode, type Pt, type Tip, type Viewport } from "./tools";
 import { applyLinear, invert } from "./transform";
 
@@ -101,7 +102,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
    * Where shapes are drawn away from the doc; `extra` shifts some top-level shapes further, by a world offset, and
    * `resized` is the box to draw the shape being resized at, when not where the hand has it (easing as Shift goes down or up).
    */
-  const placedWith = (extra?: ReadonlyMap<ShapeId, { dx: number; dy: number }>, resized?: Rect | null): Map<ShapeId, Placed> => {
+  const placedWith = (extra?: ReadonlyMap<ShapeId, { dx: number; dy: number }>, resized?: Rect | null, tall?: { id: ShapeId; h: number } | null): Map<ShapeId, Placed> => {
     const layout = store.current, { doc, tree } = layout, changes = new Map<ShapeId, Shape>();
     const shift = (ids: ShapeId[], dx: number, dy: number, further = false) => {
       for (const id of topLevel(tree, ids.filter((i) => doc.has(i)))) {
@@ -121,6 +122,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       if (isConnector(s) && op?.op === "update") changes.set(m.id, { ...s, ...op.patch } as Shape);
     }
     if (extra) for (const [id, o] of extra) shift([id], o.dx, o.dy, true);
+    // A sticky or text box growing to hold what is being typed into it (textFit.ts).
+    if (tall && m.kind === "editingText" && m.id === tall.id) { const s = doc.get(tall.id); if (isBox(s) && s.h !== tall.h) changes.set(tall.id, { ...s, h: tall.h }); }
     return changes.size ? layout.preview(changes) : new Map();
   };
   const moved = (): Map<ShapeId, Placed> => placedWith();
@@ -397,7 +400,9 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     palette.current ??= readPalette(stage);
     const m = mode.current, layout = store.current, { doc } = layout, t = now(), glidingNow = gliding(t, m.kind === "idle");
     const inFlight = drafting(t, m, shown().zoom), readout = readoutNow(t, inFlight.readout, m);
-    const placed = glidingNow?.size || inFlight.resized ? placedWith(glidingNow ?? undefined, inFlight.resized) : moved();
+    const fit = m.kind === "editingText" ? shownHeight(m.id, t) : null, tall = fit && m.kind === "editingText" ? { id: m.id, h: fit.h } : null;
+    if (tall) sizeEditor(tall.id, tall.h * shown().zoom);
+    const placed = glidingNow?.size || inFlight.resized || tall ? placedWith(glidingNow ?? undefined, inFlight.resized, tall) : moved();
     placePins(placed);
     welcome(t, doc, selRef.current);
     const growingNow = growing(t, doc), settling = arriving(t, doc), fadingIn = fading(t, selRef.current, m.kind === "idle" || m.kind === "editingText");
@@ -426,7 +431,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     }, shown(), { w, h, dpr }, palette.current);
     host.afterPaint?.();
     // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
-    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing) invalidate();
+    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing) invalidate();
   };
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);
@@ -447,8 +452,10 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     // The theme lives in classes and attributes on <html>: read its colours again when they change.
     const mo = new MutationObserver(() => { palette.current = null; invalidate(); });
     mo.observe(document.documentElement, { attributes: true });
+    const offGrow = onGrow(invalidate);
     invalidate();
     return () => {
+      offGrow();
       ro?.disconnect();
       mo.disconnect();
       window.removeEventListener("resize", clearRect);

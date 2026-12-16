@@ -32,6 +32,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       { label: "Redo", keys: ["Mod+Shift+Z", "Mod+Y"] },
       { label: "Duplicate", keys: ["Mod+D"] },
       { label: "Delete", keys: ["Delete", "Backspace"] },
+      { label: "Type in a sticky note or text", keys: ["Enter"] },
     ] });
   }
   const selection: KeyRow[] = [

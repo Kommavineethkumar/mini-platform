@@ -17,7 +17,7 @@ import type { Navigation } from "./navigation";
 import type { Picture, Target } from "./annotate";
 import type { Placed } from "./spatial";
 import { mini, type Kv, } from "@mini/sdk";
-import { AutoChunkSentinel, Badge, Button, CollabStatusPill, DoorCursor, DoorwayStack, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, CollabStatusPill, DoorCursor, DoorwayStack, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, reducedMotion, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
@@ -25,7 +25,7 @@ import type { EditConfirmation } from "./edits";
 import { shapeName, threadsAt } from "./review";
 import { fullMessage, type CanvasRoom, type Coords } from "./collab";
 import {
-  textOf, type Rect, type Shape, type ShapeId, type Tree,
+  isBox, textOf, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
 import { TOOL_ENTRIES, kindName } from "./kinds";
 import { readPalette } from "./palette";
@@ -48,6 +48,7 @@ import { prefersLessMotion, revealLayerRow } from "./deleteNotice";
 import { PANE_EXIT_MS, leavingProps, useLeaving } from "./useLeaving";
 import { BoardOverview, type OverviewApi } from "./Overview";
 import { ColourBar } from "./ColourBar";
+import { takeAim, caretAt, editorLayout, endGrow, fontOf, grownFor, grows, growTo, heightFor, measureFor, setEditorField } from "./textFit";
 import { BoardLoading } from "./BoardLoading";
 import { useZoomStirring } from "./zoomReadout";
 import { freshSince, markerOf, newFromOthers, replay } from "./commentMotion";
@@ -217,6 +218,20 @@ export function typeHere(kind: string | undefined): string | undefined {
   return kind === "sticky" || kind === "text" ? "Type here" : undefined;
 }
 
+/**
+ * Where the editor goes over a box being typed into, on screen: over the box, with its words placed as the board draws
+ * them (textFit.ts `editorLayout`), `h` tall in board units. A growing box's height is kept in step by the draw loop.
+ */
+export function editorStyle(kind: string, text: string, box: Rect, h: number, vp: Viewport, measure: (t: string) => number): JSX.CSSProperties {
+  const z = vp.zoom, { side, top, centre } = editorLayout(kind, text, box.w, h, measure);
+  const shift = centre ? 0 : top;
+  return {
+    left: (box.x - vp.x) * z, top: (box.y + shift - vp.y) * z, width: Math.max(40, box.w * z), minHeight: box.h * z, fontSize: TEXT_SIZE * z,
+    ...(centre ? { paddingTop: top * z, paddingLeft: side * z, paddingRight: side * z, textAlign: "center" } : {}),
+    ...(grows(kind) ? {} : { height: h * z }),
+  };
+}
+
 export function BoardView(p: BoardViewProps): JSX.Element {
   const { incomplete, setIncomplete, textConflicts } = p;
   const {
@@ -239,6 +254,18 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const [shown, setShown] = useState(true);
   useEffect(() => mini.onActive?.(setShown), []);
   const composingText = useRef<HTMLTextAreaElement | null>(null);
+  // Typing into a sticky or text box grows it to hold the words (textFit.ts): the board eases the box taller, never
+  // shorter, and the editor's words sit where the board draws them, so nothing jumps as the editor opens or closes.
+  const editingShape = editing ? store.current.doc.get(editing) : undefined;
+  const editBox = isBox(editingShape) && editingShape.kind !== "frame" ? editingShape : undefined;
+  const textMeasure = measureFor(palette.current?.font ?? fontOf(stageRef.current));
+  useLayoutEffect(() => {
+    const s = editing ? store.current.doc.get(editing) : undefined;
+    if (!editing || !isBox(s) || !grows(s.kind)) { endGrow(); return; }
+    const t = typeof performance !== "undefined" ? performance.now() : Date.now();
+    growTo(editing, s.h, heightFor(s.kind, draft, s.w, s.h, textMeasure), draft, t, reducedMotion());
+  }, [editing, draft]);
+  useEffect(() => () => endGrow(), []);
   // Comment markers (commentMotion.ts): a new one drops in, and the Comments count pops when someone else adds a comment.
   // What is already there when a board's comments open is taken in quietly; another board starts afresh.
   const commentsKey = room ? JSON.stringify([room.scope.key, room.name]) : "";
@@ -502,8 +529,19 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           )}
           {editing && editShape && (
             <textarea class="text-edit" aria-label="Text" data-shape={editing} value={draft}
-              placeholder={typeHere(store.current.doc.get(editing)?.kind)} ref={(el) => { if (el && document.activeElement !== el) el.focus(); }}
-              style={{ left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: TEXT_SIZE * vp.zoom }}
+              placeholder={typeHere(store.current.doc.get(editing)?.kind)} ref={(el) => {
+                setEditorField(el);
+                if (!el || document.activeElement === el) return;
+                el.focus();
+                // A double-click puts the caret where it pressed; Enter, or a box just made, puts it after the words.
+                const at = takeAim(editing);
+                const caret = at && editBox
+                  ? caretAt(editBox.kind, el.value, editShape.w, grownFor(editing, el.value) ?? editShape.h, textMeasure, { x: at.x - editShape.x, y: at.y - editShape.y })
+                  : el.value.length;
+                el.setSelectionRange(caret, caret);
+              }}
+              style={editBox ? editorStyle(editBox.kind, draft, editShape, grownFor(editing, draft) ?? editShape.h, vp, textMeasure)
+                : { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: TEXT_SIZE * vp.zoom }}
               onInput={(e) => setDraft(e.currentTarget.value)}
               onCompositionStart={(e) => { composingText.current = e.currentTarget; }}
               onCompositionEnd={(e) => {

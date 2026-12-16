@@ -12,6 +12,7 @@ import { boxAtPoint, endAt, handleAt, hitTest, ownBox, within, type Layout } fro
 import type { SnapKeys } from "./Tidy";
 import { handleCursor, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
 import { turnOf } from "./transform";
+import { aimCaret, fontOf, grownFor, heightFor, measureFor } from "./textFit";
 import type { EditHistoryApi } from "./useEditHistory";
 import { ZOOM_MAX, ZOOM_MIN, type ViewportApi } from "./useViewport";
 
@@ -277,17 +278,19 @@ export function usePointerInput(host: PointerHost): PointerApi {
       const mindOps = s && mind.text(id, text);
       if (mindOps) { if (mindOps.length) commit(mindOps, fresh.current === id); }
       else if (isKnown(s)) {
-        const lines = text.split("\n").length;
+        // A sticky or text box keeps the height it grew to while typed into (textFit.ts), and never gets shorter.
+        const tall = () => isBox(s) ? grownFor(id, text) ?? heightFor(s.kind, text, s.w, s.h, measureFor(fontOf(hostRef.current.canvasRef.current))) : 0;
         // Only a text shape is its text: emptied it goes, and it grows to hold what was typed. Elsewhere text is a label.
         const saveText = (patch: { text: string; h?: number }, extend = false) => {
           if (commitText) commitText(id, patch, extend);
           else commit([{ op: "update", id, patch }], extend);
         };
         if (s.kind !== "text") {
-          if (text !== (s.text ?? "")) saveText({ text });
+          const h = s.kind === "sticky" ? tall() : 0;
+          if (text !== (s.text ?? "")) saveText(isBox(s) && h > s.h ? { text, h } : { text });
         }
         else if (!text.trim()) commit(removeOps(store.current.doc, store.current.tree, [id]), fresh.current === id);
-        else if (text !== s.text) saveText({ text, h: Math.max(s.h, Math.ceil(lines * TEXT_SIZE * 1.3) + 8) }, fresh.current === id);
+        else if (text !== s.text) saveText({ text, h: Math.max(s.h, Math.ceil(text.split("\n").length * TEXT_SIZE * 1.3) + 8, tall()) }, fresh.current === id);
       }
     }
     fresh.current = null;
@@ -502,7 +505,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     // Text is typed into anything but a frame: a text shape's words, a shape's or a connector's label. A kind this
     // build does not know has no text it can vouch for, so nothing opens on it.
     const s = hit ? layout.doc.get(hit) : undefined;
-    if (hit && isKnown(s) && s.kind !== "frame") dispatch({ type: "edit", id: hit });
+    if (hit && isKnown(s) && s.kind !== "frame") { aimCaret(hit, at); dispatch({ type: "edit", id: hit }); }
   };
 
   return { dispatch, finishText, keepRemovedText, local, sendCursor, present, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };

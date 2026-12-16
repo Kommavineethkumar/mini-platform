@@ -155,6 +155,18 @@ describe("the colour bar on its own", () => {
     expect(commit.mock.calls[0]).toEqual([[{ op: "update", id: "a", patch: { fill: "private", stroke: "private" } }]]);
   });
 
+  it("remembers a sticky's colour for the next new sticky, and not a rectangle's", () => {
+    localStorage.removeItem("canvas.stickyColour");
+    const { stage } = mount();
+    act(() => { stage.querySelector<HTMLButtonElement>('button[aria-label="Purple"]')?.click(); });
+    expect(localStorage.getItem("canvas.stickyColour")).toBeNull();
+    const notes = new Map<ShapeId, Shape>([["s" as ShapeId, rect({ kind: "sticky", fill: "progress", stroke: "none", x: 100, y: 200 })]]) as Doc;
+    const sticky = mount({ doc: notes, bounds: (id) => notes.get(id) as BoxShape | undefined, selection: ["s" as ShapeId] }).stage;
+    act(() => { sticky.querySelector<HTMLButtonElement>('button[aria-label="Purple"]')?.click(); });
+    expect(localStorage.getItem("canvas.stickyColour")).toBe("private");
+    localStorage.removeItem("canvas.stickyColour");
+  });
+
   it("is not shown when off (read-only, presenting, typing), with nothing selected, or for text alone", () => {
     expect(mount({ off: true }).stage.querySelector(".colour-bar")).toBeNull();
     expect(mount({ selection: [] }).stage.querySelector(".colour-bar")).toBeNull();

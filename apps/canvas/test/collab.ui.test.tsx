@@ -750,12 +750,13 @@ describe("Canvas in a team workspace", () => {
     await drag([185, 172], [175, 167]);
     await tick(150);
     expect(mine().value).toMatchObject({ parent: { id: "asha1:1" }, x: 30, y: 40, w: 90, h: 55 });
-    // The text field opens over a text shape inside the frame, at its place on the canvas.
+    // The text field opens over a text shape inside the frame, at its place on the canvas (lifted by the field's half
+    // leading, 2.4 at this zoom, so its words sit where the board draws them).
     await click(tab("Text"));
     await pointer("pointerdown", 200, 220); await pointer("pointerup", 200, 220);
     await tick();
     const field = need(host.querySelector<HTMLTextAreaElement>("textarea.text-edit"), "host.querySelector<HTMLTextAreaElement>('textarea.");
-    expect([field.style.left, field.style.top]).toEqual(["240px", "260px"]);
+    expect([field.style.left, field.style.top]).toEqual(["240px", "257.6px"]);
     await act(async () => { field.value = "Inside"; field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new FocusEvent("blur")); });
     await tick(150);
     expect(asha.entries().find((e) => e.value.kind === "text")?.value).toMatchObject({ parent: { id: "asha1:1" }, x: 100, y: 120, text: "Inside" });
