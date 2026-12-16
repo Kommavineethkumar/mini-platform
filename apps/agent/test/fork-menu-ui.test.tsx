@@ -123,7 +123,9 @@ describe("The ⋯ menu on a message and an answer", () => {
     expect(document.querySelector('[role="menu"]')).toBeNull();
     expect(c.state.convs.length).toBe(1);
     await click(ansMenus[1]);
-    expect(menuItems()).toEqual(["Copy", "Save to Notes", "Fork from here"]);
+    // The answer's copy icon is always in view under it, so its menu does not offer Copy a second time.
+    expect(menuItems()).toEqual(["Save to Notes", "Fork from here"]);
+    expect(root.querySelectorAll('[aria-label="Copy reply"]')).toHaveLength(2);
     expect(document.querySelector('[role="menu"] .s')?.textContent).toBe("New chat with the history up to this answer");
   });
 
@@ -182,7 +184,7 @@ describe("The ⋯ menu on a message and an answer", () => {
     } finally { selected.removeAllRanges(); }
   });
 
-  it("Copy puts the message, or the answer's reply, on the clipboard and says so", async () => {
+  it("Copy puts the message on the clipboard and says so; the answer's copy icon does the same for the reply", async () => {
     const { c, toasts } = await setup();
     await seed(c, chat());
     await show(c);
@@ -194,11 +196,9 @@ describe("The ⋯ menu on a message and an answer", () => {
     expect(write).toHaveBeenLastCalledWith("Write a note");
     expect(toasts).toContain("Message copied");
     expect(document.querySelector('[role="menu"]')).toBeNull();
-    await click(root.querySelectorAll('[aria-label="More actions for this answer"]')[0]);
-    await click(btn("Copy"));
+    await click(root.querySelectorAll('[aria-label="Copy reply"]')[0]);
     await settle();
     expect(write).toHaveBeenLastCalledWith("3 vendors over budget.");
-    expect(toasts).toContain("Answer copied");
   });
 
   it("lets a pending clipboard copy finish without closing a later Fork review or stealing focus", async () => {
@@ -211,21 +211,21 @@ describe("The ⋯ menu on a message and an answer", () => {
     const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
     try {
-      const menu = root.querySelectorAll('[aria-label="More actions for this answer"]')[0];
+      const menu = root.querySelectorAll('[aria-label="More actions for this message"]')[0];
       await click(menu);
       await click(btn("Copy"));
-      await vi.waitFor(() => expect(write).toHaveBeenCalledExactlyOnceWith("3 vendors over budget."));
-      expect(toasts).not.toContain("Answer copied");
+      await vi.waitFor(() => expect(write).toHaveBeenCalledExactlyOnceWith("Compare Q3 invoices to budget"));
+      expect(toasts).not.toContain("Message copied");
       await key("Escape");
       await click(menu);
-      await click(btn("Fork from hereNew chat with the history up to this answer"));
+      await click(btn("Fork from hereNew chat with the history up to this message"));
       const review = must(document.querySelector('[role="dialog"][aria-label="Fork from here"]'));
       const cancel = must(btn("Cancel", review));
       cancel.focus();
 
       await act(async () => { finish(); await pending; });
 
-      expect(toasts).toContain("Answer copied");
+      expect(toasts).toContain("Message copied");
       expect(review.isConnected).toBe(true);
       expect(document.activeElement).toBe(cancel);
       expect(c.state.convs).toHaveLength(1);
@@ -250,19 +250,19 @@ describe("The ⋯ menu on a message and an answer", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
     Object.defineProperty(document, "execCommand", { value: fallback, configurable: true });
     try {
-      await click(root.querySelectorAll('[aria-label="More actions for this answer"]')[0]);
+      await click(root.querySelectorAll('[aria-label="More actions for this message"]')[0]);
       await click(btn("Copy"));
-      expect(write).toHaveBeenCalledExactlyOnceWith("3 vendors over budget.");
+      expect(write).toHaveBeenCalledExactlyOnceWith("Compare Q3 invoices to budget");
       if (scenario === "leave chat") await act(() => render(null, root));
       if (scenario === "copy a newer item") {
-        await click(root.querySelectorAll('[aria-label="More actions for this message"]')[0]);
+        await click(root.querySelectorAll('[aria-label="More actions for this message"]')[1]);
         await click(btn("Copy"));
         await vi.waitFor(() => expect(toasts).toEqual(["Message copied"]));
       }
       await act(async () => { rejectFirst(new Error("Fixture clipboard rejected the first write")); await pending.catch(() => {}); });
       await settle();
       expect(fallback).toHaveBeenCalledTimes(scenario === "keep current item" ? 1 : 0);
-      expect(toasts).toEqual(scenario === "copy a newer item" ? ["Message copied"] : scenario === "keep current item" ? ["Answer copied"] : []);
+      expect(toasts).toEqual(scenario === "copy a newer item" ? ["Message copied"] : scenario === "keep current item" ? ["Message copied"] : []);
       expect(failures).toEqual([]);
       expect(sent).toEqual([]);
     } finally {

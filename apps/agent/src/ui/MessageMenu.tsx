@@ -1,6 +1,7 @@
-// AGT-23 · The ⋯ menu on a message or an answer: Copy, and Fork from here behind a small card that says what the new
-// chat keeps. Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent
-// does not run. There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
+// AGT-23 · The ⋯ menu on a message or an answer: Copy (on a message; an answer has its copy icon always in view, so the menu
+// does not offer it twice), Save to Notes, and Fork from here behind a small card that says what the new chat keeps.
+// Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
+// There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
 import { Button, Icon, IconButton } from "@mini/kit";
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -68,7 +69,7 @@ function ForkCard({ c, itemId, onClose, current }: { c: Controller; itemId: stri
 export interface MessageMenuProps {
   c: Controller;
   itemId: string;
-  /** What Copy puts on the clipboard; Copy is left out when there is none. */
+  /** What Copy puts on the clipboard (a message's menu; Copy is left out when there is none), and what Save to Notes takes. */
   text: string;
   /** "message" for yours, "answer" for the agent's. */
   what: "message" | "answer";
@@ -134,7 +135,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes }: Messa
     close();
     const ok = await copying;
     if (!current()) return;
-    if (ok) toast(c, what === "answer" ? "Answer copied" : "Message copied");
+    if (ok) toast(c, "Message copied");
     else toastError(c, "Could not copy: the clipboard is not available here.");
   };
   const toNotes = () => {
@@ -152,7 +153,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes }: Messa
         <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "fork" ? " wide" : ""}`} data-seam-item={open.kind === "menu" ? itemId : undefined} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": "Fork from here" })}>
           {open.kind === "menu" ? (
             <>
-              {text && <button type="button" role="menuitem" class="mrow" onClick={() => void copy()}><span class="l"><Icon name="copy" size={13} />Copy</span></button>}
+              {text && what === "message" && <button type="button" role="menuitem" class="mrow" onClick={() => void copy()}><span class="l"><Icon name="copy" size={13} />Copy</span></button>}
               {notes && text.trim() && (
                 <button type="button" role="menuitem" class="mrow" onClick={toNotes}>
                   <span class="l"><Icon name="note" size={13} />{SAVE_TO_NOTES_LABEL}</span>
