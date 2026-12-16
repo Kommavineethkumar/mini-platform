@@ -10,7 +10,7 @@ import { materialField } from "../state/glass";
 import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
 import { findItem, type ViewItem } from "../state/layout";
-import { activeContext, closeView, connection, contexts, expectQuietOpen, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
+import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
 import { answerInPlace } from "../pages/requests/route";
 import { openLedgerLinkInPane } from "./PaneTouch";
 import { appMotion } from "../state/motion";
@@ -665,7 +665,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "closeView":
           // An app may close only its own view, the one this frame shows, and only while it is on screen (a parked frame's
           // view is not in front of the person). Like Close view (Mod+W): the layout decides what fills the space.
-          if (!hid && findItem(layout.peek(), it.id)) closeView(it.id);
+          if (!hid && findItem(layout.peek(), it.id)) closeViewGlided(it.id);
           break;
         case "events.sub":
           reg.ctx.eventSubs = new Set(msg.types);

@@ -173,12 +173,12 @@ button { -webkit-tap-highlight-color: transparent; }
 /* ---------------------------------------------------------------- the page card (design brief D1)
    One raised plate behind the top band and the stage: the band is its top strip and the panes are its page, so the card is
    the only raised thing on the window. It is a pseudo-element, so it takes no pointer and sits under the band's content and
-   the panes (it is the shell's first child). --card-gap is the room around it,
-   --card-strip the strip's colour and --card-ink the strip's ink (the page's own colour sets them).
+   the panes (it is the shell's first child). --card-gap is the room around it; --card-right is how much the side panel takes
+   off its right edge, --card-strip the strip's colour and --card-ink the strip's ink (the page's own colour sets them).
    The plate paints --ground, which is opaque on every platform (vibrancy only shows through the sidebar and the gutter). */
 .shell::before { content: ""; display: var(--card-display, block); position: absolute; pointer-events: none;
   left: calc(var(--sbw) + var(--safe-left)); top: calc(var(--safe-top) + var(--card-gap)); bottom: calc(var(--safe-bottom) + var(--card-gap));
-  right: calc(var(--safe-right) + var(--card-gap));
+  right: calc(var(--safe-right) + var(--card-gap) + max(0px, var(--card-right, 0px) - var(--side-hide, 0px)));
   border-radius: var(--stage-r); box-shadow: var(--card-lift);
   background:
     linear-gradient(color-mix(in srgb, var(--card-ink, var(--ink)) 8%, transparent), color-mix(in srgb, var(--card-ink, var(--ink)) 8%, transparent)) 0 calc(var(--band-h) - var(--card-gap) - 1px) / 100% 1px no-repeat,
@@ -676,14 +676,38 @@ body { overscroll-behavior: none; }
 .panes[data-dock="first"][data-cols="1"] > .pane:not([data-dock]) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .panes[data-dock="first"]:not([data-cols="1"]) > .pane[data-dock] { border-bottom-right-radius: 0; }
 .panes:not([data-cols="1"]) > .pane:not([data-focus="1"]), .panes[data-dock] > .pane:not([data-focus="1"]) { box-shadow: none; }
-/* The Agent panel as the rightmost column (frame/agentPlane.ts) is a pane like the one beside it: the same card, the same square
-   seam, the same header strip. Its header is merged: the shell draws only the strip (`.phead-under`, Panes.tsx) and the app's own
-   row sits on it, so the pane body and the frame over it are clear and the agent document leaves the strip's height unpainted.
-   `inherit` makes the frame's colour scheme the shell's, so the document's transparent canvas is not given an opaque backdrop. */
+/* The Agent panel as the rightmost column sits on the plane, not on a card (design brief D5). frame/agentPlane.ts sets `data-plane` on
+   the pane and `--card-right`; Panes.tsx marks `data-plane-edge` on the pane before it (it keeps the card's rounded corner) and
+   `data-plane-grip` on the grip between them; the rules below act on those only while the pane is clear. `--card-right` makes the
+   card behind the panes stop at the seam. None of this is set under reduced transparency, increased contrast, forced colours, a
+   platform without backdrop or a stage with no card: the panel is then the solid card. */
+@media (forced-colors: none) {
+  /* The panel wears the same page colour and header as the view beside it (Settings, a page), so the two columns read as one
+     surface; only its frame is clear, so that colour shows through the agent document. */
+  :root .shell .panes > .pane[data-plane] { background: var(--ground); box-shadow: none; border-radius: var(--pane-r); }
+  :root .shell .panes > .pane[data-plane] > .pbody { background: transparent; }
+  /* `inherit` makes the frame's colour scheme the shell's, so the agent document's own transparent canvas is not given an opaque backdrop. */
+  .fl-host[data-plane], .fl-host[data-plane] > iframe { background: transparent; }
+  .fl-host[data-plane] > iframe { color-scheme: inherit; }
+  :root .shell .panes:has(> .pane[data-plane]) > .pane[data-plane-edge] { border-top-right-radius: var(--pane-r); border-bottom-right-radius: var(--pane-r); }
+  .shell .panes:has(> .pane[data-plane]) > .grip.v[data-plane-grip]:not(:hover, :focus-visible, .on)::before { background: transparent; }
+  /* The top bar runs over both the card and the panel, so with the panel on the plane the card starts under the bar: no page-
+     coloured strip behind only part of it. The bar keeps the plane's own ink (the page's strip ink is for a strip that is gone). */
+  .shell:has(> .main .panes > .pane[data-plane])::before { top: calc(var(--safe-top) + var(--band-h)); background: var(--ground); }
+  .shell:has(> .main .panes > .pane[data-plane]) > .topband { --card-strip: initial; --card-ink: initial; --card-ink-muted: initial; }
+}
+/* The side column's header is merged (frame/agentPlane.ts): the shell draws only the strip every pane wears (`.phead-under`,
+   Panes.tsx) and the app's own row sits on it, so the top bar is one colour across the split. The pane body and the frame over
+   it are clear there; the agent document leaves the strip's height unpainted. `inherit` keeps the frame's colour scheme the
+   shell's, so its transparent canvas is not given an opaque backdrop. */
 .pane > .phead.phead-under { position: absolute; left: 0; right: 0; top: 0; box-sizing: content-box; height: max(36px, var(--hit)); padding: 0; }
 .pane[data-merged] > .pbody { background: transparent; }
 .fl-host[data-merged], .fl-host[data-merged] > iframe { background: transparent; }
 .fl-host[data-merged] > iframe { color-scheme: inherit; }
+/* The side column glides in and out (frame/sideGlide.ts): `--side-hide` is how much of it is still off-screen. Its track gives
+   that up (Panes.tsx) while the panel keeps its whole width and rides in from the window's edge; the card's edge above follows. */
+.shell.side-gliding .panes { transition: none !important; }
+.shell.side-gliding .panes > .pane[data-side-col] { width: calc(100% + var(--side-hide, 0px)); }
 .shell[data-stage="full-skin"] .panes { border-radius: 0; background: none; }
 /* One view on the stage (store soloPane): the band names it and carries its controls while keeping the continuous shell
    plane (sidebar, top band and 10 px stage border) unified around the rounded inset pane card. */

@@ -437,7 +437,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useExit(root);
   useExit(scrim);
   // Native pages are drawn above the shell: swap them for pictures while the inline palette is open.
-  useEffect(() => (standalone ? undefined : occlude("palette")), [standalone]);
+  // A layout effect: the hold is asked for before the palette is first painted, not a frame after.
+  useLayoutEffect(() => (standalone ? undefined : occlude("palette")), [standalone]);
   // openWorkspaceSearch(query) while the palette is already open: search that, in the "All" scope.
   const seed = standalone ? "" : paletteSeed.value;
   useEffect(() => { if (seed) { setQ(seed); setScope("all"); } }, [seed]);

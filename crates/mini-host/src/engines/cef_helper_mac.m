@@ -2218,6 +2218,37 @@ static OpStatus run_op(NSDictionary *cmd) {
           p_cef_string_utf16_clear(&q);
         }
       }
+    } else if ([op isEqualToString:@"ime"]) {
+      // Composed text from the system's text input (a dead key, an accent, an input method), sent by the view in
+      // place of the keys that made it. "compose" shows text that is not final yet (selStart/selEnd: the selection
+      // inside it, UTF-16 offsets), "commit" types final text over it, "cancel" drops it, "finish" keeps it as typed.
+      NSString *kind = [cmd[@"kind"] isKindOfClass:[NSString class]] ? cmd[@"kind"] : @"";
+      NSString *text = [cmd[@"text"] isKindOfClass:[NSString class]] ? cmd[@"text"] : @"";
+      if (!host) {
+        status = OP_NOT_READY;
+      } else if ([kind isEqualToString:@"compose"] || [kind isEqualToString:@"commit"]) {
+        // An invalid range means "the current composition, or the caret".
+        cef_range_t none;
+        none.from = UINT32_MAX;
+        none.to = UINT32_MAX;
+        cef_string_t t;
+        cef_str_set_ns(&t, text);
+        if ([kind isEqualToString:@"compose"]) {
+          cef_range_t sel;
+          sel.from = [cmd[@"selStart"] unsignedIntValue];
+          sel.to = [cmd[@"selEnd"] unsignedIntValue];
+          host->ime_set_composition(host, &t, 0, NULL, &none, &sel);
+        } else {
+          host->ime_commit_text(host, &t, &none, 0);
+        }
+        p_cef_string_utf16_clear(&t);
+      } else if ([kind isEqualToString:@"cancel"]) {
+        host->ime_cancel_composition(host);
+      } else if ([kind isEqualToString:@"finish"]) {
+        host->ime_finish_composing_text(host, 0);
+      } else {
+        status = OP_BAD_ARGS;
+      }
     } else if ([op isEqualToString:@"eval"]) {
       // Runs the script in the page's main world (not an isolated one) and answers with what it computed, through
       // `evalResult`. awaitPromise lets a script return a promise; returnByValue sends a plain JSON value, not a handle.

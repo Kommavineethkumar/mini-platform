@@ -1138,6 +1138,20 @@ export function openCore(page: string, sub = "", params: Record<string, unknown>
 }
 export function navigate(r: string) { const [p = "", ...rest] = r.split("/"); openCore(p, rest.join("/")); }
 
+/** Set by the frame (Panes.tsx): glides the Agent side column out, then calls back to close it. False: nothing to glide. */
+let closeGlide: ((id: string, close: () => void) => boolean) | null = null;
+export function setCloseGlide(fn: typeof closeGlide) { closeGlide = fn; }
+/** Set by the frame: the next Agent side column to mount was asked for just now, so it glides in. */
+let openGlide: (() => void) | null = null;
+export function setOpenGlide(fn: typeof openGlide) { openGlide = fn; }
+/**
+ * Close a view the person asked to close: the Agent side column glides out first (the close itself then lands a moment
+ * later); anything else closes at once. Code that needs the layout changed when it returns calls `closeView`.
+ */
+export function closeViewGlided(id: string) {
+  if (closeGlide?.(id, () => { if (findItem(layout.peek(), id)) closeView(id); })) return;
+  closeView(id);
+}
 export function closeView(id: string) {
   const r = lClose(layout.value, id);
   // The last view of a runtime window takes the window with it.
@@ -1309,8 +1323,9 @@ export function toggleAgentPanel() {
   const ag = agentApp.value;
   if (!ag) { toast("Install an agent app to use the side panel.", { icon: "agent" }); return; }
   const step = agentPanelStep(layout.value, { id: ag.id, views: ag.manifest.views }, focused.peek(), BROWSER_APP_ID);
-  if (step.kind === "close") closeView(step.id);
-  else if (step.kind === "page") {
+  if (step.kind === "close") { closeViewGlided(step.id); return; }
+  openGlide?.();
+  if (step.kind === "page") {
     const itemId = step.itemId;
     void import("../frame/appCommand").then((m) => m.notifyView(itemId, "browser.askAgent")).catch(() => {});
   } else openView({ appId: ag.id, ...(step.viewId ? { viewId: step.viewId } : {}), slot: "pane", placement: "beside" });

@@ -14,6 +14,7 @@ import { sayGlow } from "../state/saylandStore";
 import { signal } from "@preact/signals";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PlaneDragPhase, planeEligible, trackPlane } from "./agentPlane";
+import { SIDE_HIDE, armSideGlide, glideSideIn, glideSideOut } from "./sideGlide";
 import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, longTip, reducedMotion as kitReducedMotion } from "@mini/kit";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
@@ -27,6 +28,7 @@ import {
   appById, apps as appList, detentCaught, dragging, firstRunShown, recents, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, launchable, layout, layoutHistory, maxPanes,
   moveItem, openBeside, openCore, openView, peerWindows, phoneMode, sendViews, setLayout, sidebarShown, slotsOf, soloPane, tabletMode, tearOff, titles, winH, winW, islands,
 } from "../state/store";
+import { setCloseGlide, setOpenGlide } from "../state/store";
 import { tabletSplit } from "../state/tabletRooms";
 import { phoneStepsFor, shownStep } from "../state/phoneShell";
 import { needsComputerItem } from "../state/phoneShellStore";
@@ -114,6 +116,9 @@ export function paneAnchorRect(id: string): PaneAnchorRect | null {
 const reducedMotion = () => kitReducedMotion();
 
 // ---------------------------------------------------------------- arrange (keyboard + menu paths)
+// The Agent side column glides out before it closes and in when it is asked for (sideGlide.ts); the store asks through these.
+setCloseGlide(glideSideOut);
+setOpenGlide(armSideGlide);
 const paneEl = (id: string) => document.querySelector(`[data-pane="${id}"]`) as HTMLElement | null;
 const slotEl = (i: number) => document.querySelector(`.slot-empty[data-slot="${i}"]`) as HTMLElement | null;
 const visibleSlots = () => { const l = layout.value; return columnSlots(l, l.mode); };
@@ -344,7 +349,7 @@ export function startSoloMove(e: PointerEvent, item: ViewItem) {
   startPaneMove(e, item, document.querySelector<HTMLElement>(`.panes [data-pane="${esc}"]`));
 }
 
-export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver }: { item: ViewItem; style: Record<string, string | number>; focusedPane: boolean; multi: boolean; pos?: "first" | "mid" | "last"; /** Alone on the stage: the band names it, so it draws no header; under a frame there is no band, so the frame's head is still drawn. */ bare?: boolean; /** Rooms on a tablet (labs.tabletrooms): this pane waits as the slide-over, out or in. */ slideOver?: "open" | "shut"}) {
+export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, edge }: { item: ViewItem; style: Record<string, string | number>; focusedPane: boolean; multi: boolean; pos?: "first" | "mid" | "last"; /** Alone on the stage: the band names it, so it draws no header; under a frame there is no band, so the frame's head is still drawn. */ bare?: boolean; /** Rooms on a tablet (labs.tabletrooms): this pane waits as the slide-over, out or in. */ slideOver?: "open" | "shut"; /** The pane just before the Agent panel on the plane: it keeps the page card's rounded right corners (styles.css). */ edge?: boolean }) {
   const ref = useRef<HTMLElement>(null);
   const onDown = (e: PointerEvent) => startPaneMove(e, item, ref.current);
   // A pane that opens settles into its place (paneSettle.ts). Not the tablet slide-over, a pane a sidebar drop snaps in or one
@@ -359,7 +364,7 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver }: 
   useLayoutEffect(() => {
     if (attached && ref.current && !slideOver) attachPane(ref.current, pos === "first" ? -1 : 1);
   }, [attached]);
-  // The Agent panel as the rightmost column is the side column (agentPlane.ts).
+  // The Agent panel as the rightmost column sits on the plane, not on a card (agentPlane.ts, design brief D5).
   const onPlane = planeEligible(item, pos, !!slideOver);
   const def = frameDef(packFrame.value);
   // There it is a side column with one header row, like the sidebar: the app's row carries the controls (its More button opens
@@ -371,9 +376,11 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver }: 
   useLayoutEffect(() => {
     if (!onPlane || !ref.current) return undefined;
     const head = merged ? { onMenu: openPlaneMenu, onDrag: relayPaneMove(item, () => ref.current) } : undefined;
-    return trackPlane(ref.current, item.id, head);
+    return trackPlane(ref.current, PANE_GAP, item.id, head);
   }, [onPlane, merged]);
   useEffect(() => { if (!merged) setPlaneMenu(null); }, [merged]);
+  // The side column glides in when the person has just asked for it (sideGlide.ts).
+  useLayoutEffect(() => { if (onPlane && ref.current) glideSideIn(ref.current); }, [onPlane]);
 
   const lifting = dragging.value === item.id;
   const came = lastAbsorbed.value;
@@ -384,7 +391,7 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver }: 
   const dimmed = paneDimmed(item.id, focusDimmed.value, focusLit.value, focusOnePane.value, focusDimActive.value);
   const lit = focusDimActive.value && focusLit.value === item.id;
   return (
-    <section ref={ref} id={`pane-${item.id}`} class={`pane${lifting ? " lifting" : ""}${absorbing ? " absorbing" : ""}${attaching ? " attaching" : ""}`} data-pane={item.id} data-pos={pos} data-working={islands.value[item.appId]?.kind === "working" ? "" : undefined} data-dock={item.slot === "dock" ? "" : undefined} data-mini-region={item.slot === "dock" ? "shell.dock" : "shell.pane"} data-mini-region-label={item.slot === "dock" ? "Dock" : "Pane"} data-bare={bare ? "" : undefined} data-skin-target={skin?.kind === "view" && skin.id === item.id ? "true" : undefined} data-from={absorbing ? came!.from : undefined} data-focus={focusedPane && multi ? "1" : undefined} data-bar-anchor={barAnchorPane.value === item.id ? "" : undefined} data-focus-dim={dimmed ? "" : undefined} data-focus-lit={lit ? "" : undefined} data-slide-over={slideOver} data-sayland={sayGlow.value === item.id ? "" : undefined} style={style}
+    <section ref={ref} id={`pane-${item.id}`} class={`pane${lifting ? " lifting" : ""}${absorbing ? " absorbing" : ""}${attaching ? " attaching" : ""}`} data-pane={item.id} data-pos={pos} data-working={islands.value[item.appId]?.kind === "working" ? "" : undefined} data-dock={item.slot === "dock" ? "" : undefined} data-mini-region={item.slot === "dock" ? "shell.dock" : "shell.pane"} data-mini-region-label={item.slot === "dock" ? "Dock" : "Pane"} data-bare={bare ? "" : undefined} data-plane-edge={edge ? "" : undefined} data-side-col={onPlane ? "" : undefined} data-skin-target={skin?.kind === "view" && skin.id === item.id ? "true" : undefined} data-from={absorbing ? came!.from : undefined} data-focus={focusedPane && multi ? "1" : undefined} data-bar-anchor={barAnchorPane.value === item.id ? "" : undefined} data-focus-dim={dimmed ? "" : undefined} data-focus-lit={lit ? "" : undefined} data-slide-over={slideOver} data-sayland={sayGlow.value === item.id ? "" : undefined} style={style}
       aria-label={`${itemTitle(item).app}${titles.value[item.id]?.title ? ` · ${titles.value[item.id]!.title}` : ""}${rimLabel(item.id)}`}
       onAnimationEnd={absorbing || attaching ? (e) => { if (e.target !== e.currentTarget) return; if (absorbing) lastAbsorbed.value = null; else if ((e as AnimationEvent).animationName === "seam-magnet-flash") lastAttached.value = null; } : undefined}
       onPointerDownCapture={() => focusView(item.id)}>
@@ -698,7 +705,9 @@ export function Panes() {
     ? lastSize >= MIN_PANE ? lastSize : SIDE_COLUMN_W // a size under MIN_PANE is a preset weight, not pixels
     : null;
   trackMetaRef.current = { mode: l.mode, tablet, phone, colW, vis, sideW };
-  const templateCols = narrow ? "minmax(0, 1fr)" : pixelTracks(colW.slice(0, vis), stageW, MIN_PANE, PANE_GAP, sideW) ?? tracks.cols;
+  const pxCols = narrow ? null : pixelTracks(colW.slice(0, vis), stageW, MIN_PANE, PANE_GAP, sideW);
+  // The side column's track gives up what its glide still hides (sideGlide.ts); at rest that is nothing.
+  const templateCols = narrow ? "minmax(0, 1fr)" : pxCols ? (sideW === null ? pxCols : pxCols.replace(/(\d+)px$/, `calc($1px - var(${SIDE_HIDE}, 0px))`)) : tracks.cols;
   const rowsTemplate = phone ? "minmax(0, 1fr)" : templateRows;
   /** Sizes each grip had when it got focus (Escape puts them back). */
   const atFocus = useRef<Record<string, number[]>>({});
@@ -894,6 +903,15 @@ export function Panes() {
   const extInsert = extOn && !sparse && cols.length > 0 && cols.length < Math.min(3, maxPanes.value);
   const extDock = !!extApp && appSlotsOf(extApp).includes("dock");
   const colPos = (i: number) => (vis < 2 ? undefined : i === 0 ? "first" as const : i >= vis - 1 ? "last" as const : "mid" as const);
+  // The slot of the Agent panel when it sits clear on the plane (agentPlane.ts); the pane and grip before it are marked here, and
+  // styles.css only acts on them while that pane really is clear.
+  const planeAt = (() => {
+    for (const r of rendered) {
+      const at = r.slot === "pane" ? slotIndex.get(r.id) : undefined;
+      if (at !== undefined && planeEligible(r, colPos(at), r.id === slideItem?.id)) return at;
+    }
+    return -1;
+  })();
   // Living seams (labs): the dividers something crossed this session. Not while a pane, tab or sidebar row is being dragged.
   const seamsOn = labSeams.value && dragId === null && !tabDrag.value && !extOn;
   // A crossing between panes further apart is on every divider it went over; a dock under the first column counts as that column.
@@ -920,7 +938,7 @@ export function Panes() {
     {phone && <PhoneStrip steps={phoneList} shown={phoneShown} away={phoneAway} />}
     <div ref={stageRef} class={`panes${extOn ? " ext-drag" : ""}`} role="group" aria-label="Workspace" data-cols={tablet && n > 1 ? undefined : n} data-tablet={tablet ? n : undefined} data-narrow={narrow ? "" : undefined} data-phone={phone ? "" : undefined} data-away={phone && phoneAway.length ? "" : undefined} data-switch={switchable.length > 1 || phone ? "" : undefined} data-dock={dock ? (spanAll ? "all" : "first") : undefined} style={{ gridTemplateColumns: templateCols, gridTemplateRows: rowsTemplate }}>
       {rendered.map((it) => (
-        <Pane key={it.id} item={it} focusedPane={it.id === focusId} multi={cols.length + (dock ? 1 : 0) > 1} pos={it.slot === "pane" ? colPos(slotIndex.get(it.id) ?? 0) : undefined} bare={it.id === soloId}
+        <Pane key={it.id} edge={planeAt > 0 && it.slot === "pane" && slotIndex.get(it.id) === planeAt - 1} item={it} focusedPane={it.id === focusId} multi={cols.length + (dock ? 1 : 0) > 1} pos={it.slot === "pane" ? colPos(slotIndex.get(it.id) ?? 0) : undefined} bare={it.id === soloId}
           style={it.slot === "dock" && dock ? dockStyle : it.id === slideItem?.id ? {} : place(slotIndex.get(it.id) ?? 0)} slideOver={it.id === slideItem?.id ? (slideOut ? "open" : "shut") : undefined} />
       ))}
       {/* The first-run choice stands in for the empty pane: never both, one on top of the other. */}
@@ -929,7 +947,7 @@ export function Panes() {
       {Array.from({ length: vis - 1 }, (_, i) => {
         const v = colValue(i);
         return (
-          <div key={`g${i}`} class="grip v" role="separator" aria-orientation="vertical" aria-label={`Resize ${names[i]} and ${names[i + 1]}`} tabIndex={0}
+          <div key={`g${i}`} class="grip v" data-plane-grip={i === planeAt - 1 ? "" : undefined} role="separator" aria-orientation="vertical" aria-label={`Resize ${names[i]} and ${names[i + 1]}`} tabIndex={0}
             aria-valuemin={v.min} aria-valuemax={v.max} aria-valuenow={v.now} aria-valuetext={v.text} aria-controls={slots[i] ? `pane-${slots[i]!.id}` : undefined}
             style={{ gridColumn: 2 * i + 2, gridRow: spanAll ? "1" : "1 / -1" }}
             onPointerDown={(e) => startColResize(e as PointerEvent, i)} onKeyDown={(e) => keyGrip(e as KeyboardEvent, i)} onFocus={() => gripFocus(i)}

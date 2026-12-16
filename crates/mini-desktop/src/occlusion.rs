@@ -311,9 +311,11 @@ impl Occlusion {
 
     fn start_capturing(&mut self, gen: u64, visible: Vec<String>, now: Instant) -> Vec<Effect> {
         if visible.is_empty() {
-            // Nothing to cover: the shell still learns it may show its overlay at once.
+            // No picture to take: the shell still learns it may show its overlay at once. `visible` counts only the
+            // system's own page views; a built-in Chromium page is a view of another kind and has no picture, so it is
+            // hidden first, or it would stay in front of the overlay.
             self.state = State::Hidden { gen };
-            return vec![Effect::Paint { gen, shots: vec![] }];
+            return vec![Effect::Hide, Effect::Paint { gen, shots: vec![] }];
         }
         self.state = State::Capturing { gen, waiting: visible.iter().cloned().collect(), shots: vec![], deadline: now + SNAPSHOT_TIMEOUT };
         vec![Effect::Snapshot { gen, ids: visible }]
@@ -434,9 +436,12 @@ mod tests {
     }
 
     #[test]
-    fn no_pages_means_nothing_to_hide() {
+    fn with_no_pictures_to_take_pages_are_still_hidden_before_the_overlay_shows() {
+        // A window whose only pages are built-in Chromium ones has nothing in `visible`, yet they must not stay in
+        // front of the overlay: Hide comes first, then the shell is told it may show.
         let mut o = Occlusion::new();
-        assert_eq!(o.on(vec![], true, Instant::now()), vec![Effect::Paint { gen: 1, shots: vec![] }]);
+        assert_eq!(o.on(vec![], true, Instant::now()), vec![Effect::Hide, Effect::Paint { gen: 1, shots: vec![] }]);
+        assert!(o.hiding(), "the shell is not made to wait for a second hide");
         assert!(o.painted(1).is_empty(), "already settled");
         assert_eq!(o.off(), vec![Effect::Show, Effect::Clear { gen: 1 }]);
     }
