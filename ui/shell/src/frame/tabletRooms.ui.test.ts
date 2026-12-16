@@ -9,11 +9,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ViewItem } from "../state/layout";
 import { columns, maxPanesFor } from "../state/layout";
+import { emptyHistory } from "../state/layoutHistory";
 import { labTabletRooms } from "../state/labs";
 import { __resetRoomsForTests, currentRoomId, rooms, saveAsRoom } from "../state/roomsStore";
 import { folded, sidebarEntries } from "../state/sidebar";
-import { apps, coarsePointer, focusedId, layout, layoutHistory, maxPanes, tabletMode, winH, winW } from "../state/store";
+import { apps, coarsePointer, contexts, focusedId, layout, layoutHistory, maxPanes, tabletMode, winH, winW } from "../state/store";
 import { closeRoomsSheet, installSwipes, openRoomsSheet, roomsSheetOpen, slideOpen, wireTabletRooms } from "../state/tabletRoomsStore";
+import { paneRunners } from "./paneCommands";
 import { Panes } from "./Panes";
 import { RoomsSheetMount, TabletRoomsButton } from "./TabletRooms";
 import { TABLET_COMMANDS, TABLET_PALETTE_COMMANDS } from "./tabletRoomsCommands";
@@ -85,6 +87,7 @@ beforeEach(() => {
   sidebarEntries.value = [];
   folded.value = new Set();
   layout.value = THREE;
+  layoutHistory.value = emptyHistory;
   focusedId.value = "b";
   __resetRoomsForTests("");
   root = document.createElement("div");
@@ -102,6 +105,7 @@ afterEach(() => {
   __resetRoomsForTests("");
   layout.value = { mode: 1, items: [] };
   apps.value = [];
+  contexts.value = null;
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -216,6 +220,56 @@ describe("with the lab on", () => {
     expect(slideOpen.value).toBe(false);
     expect(pane("t").getAttribute("data-slide-over")).toBe("shut");
     expect(document.activeElement).toBe(root.querySelector(".tr-slide-tab"));
+    expect(focusedId.value).toBe("b");
+  });
+
+  it("after closing the slide-over, Swap with next pane acts on the visible pane, not the hidden one", () => {
+    sizeWindow(800);
+    draw(h(Panes, {}));
+    act(() => q<HTMLButtonElement>(".tr-slide-tab").click());
+    act(() => q<HTMLButtonElement>('[aria-label="Close the slide-over (Terminal)"]').click());
+    expect(pane("t").getAttribute("data-slide-over")).toBe("shut");
+    const swap = paneRunners["pane.swapNext"];
+    if (!swap) throw new Error("missing swap command");
+    act(() => swap());
+    expect(order()).toEqual(["n", "b", "t"]);
+  });
+
+  it("opening Rooms over the slide-over then dismissing restores the previous right pane", () => {
+    sizeWindow(800);
+    focusedId.value = "n";
+    draw(h("div", null, h(Panes, {}), h(TabletRoomsButton, {}), h(RoomsSheetMount, {})));
+    act(() => q<HTMLButtonElement>(".tr-slide-tab").click());
+    expect(focusedId.value).toBe("t");
+    act(() => q<HTMLButtonElement>(".tr-band-btn").click());
+    act(() => q<HTMLButtonElement>(".tr-grab").click());
+    expect(slideOpen.value).toBe(false);
+    expect(focusedId.value).toBe("n");
+  });
+
+  it("the palette falls back to a visible pane if the previous pane was replaced, but respects a deliberate dock focus", () => {
+    sizeWindow(800);
+    focusedId.value = "n";
+    act(() => cmd("tabletrooms.slide")());
+    layout.value = { mode: 3, items: [v("b", "browser"), v("new", "notes"), v("t", "term"), { ...v("dock", "notes"), slot: "dock" }] };
+    act(() => cmd("tabletrooms.slide")());
+    expect(focusedId.value).toBe("b");
+    act(() => cmd("tabletrooms.slide")());
+    act(() => { focusedId.value = "dock"; });
+    act(() => cmd("tabletrooms.slide")());
+    expect(focusedId.value).toBe("dock");
+  });
+
+  it("does not carry the previous focus into a workspace that reuses the same pane ids", () => {
+    sizeWindow(800);
+    const workspace = (id: string) => ({ local: [{ id, name: id }], accounts: [], active: { workspace: id } });
+    contexts.value = workspace("local:one");
+    focusedId.value = "n";
+    act(() => cmd("tabletrooms.slide")());
+    act(() => { contexts.value = workspace("local:two"); });
+    expect(focusedId.value).toBe("t");
+    act(() => { openRoomsSheet(); });
+    expect(focusedId.value).toBe("b");
   });
 
   it("focusing one of the side-by-side panes puts the slide-over back", () => {

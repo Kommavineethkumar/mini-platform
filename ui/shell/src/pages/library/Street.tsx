@@ -46,7 +46,12 @@ export function StreetView({ entries, tree, onGet, onUpdate, onDetails, onSettin
   // Walking up to a door moves focus into it, so its name is read and its buttons are next.
   useEffect(() => { if (open) doorHead.current?.focus(); }, [open?.key]);
 
-  const enter = (s: Shop) => { setStop({ key: s.key, fallback: index.get(s.key) ?? 0 }); setDoor(s.key); };
+  const enter = (s: Shop) => {
+    setStop({ key: s.key, fallback: index.get(s.key) ?? 0 });
+    // Re-entering the same shop does not change the key that triggers the focus effect.
+    if (door === s.key) doorHead.current?.focus();
+    else setDoor(s.key);
+  };
   const back = () => {
     if (!open) return;
     const i = index.get(open.key) ?? 0;

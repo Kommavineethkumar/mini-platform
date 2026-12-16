@@ -129,6 +129,23 @@ describe("the street on its own", () => {
     expect(document.activeElement).toBe(shop("Team board"));
   });
 
+  it("returns focus to an already open door when the same shop is activated again", () => {
+    const calls = mount({ entries: [entry({ name: "Dune", source: "local", scopeKind: "public", scopeId: undefined })], tree: undefined });
+    const dune = shop("Dune");
+    dune.focus();
+    key(dune, "Enter");
+    const heading = must(door().querySelector(".st-door-name"));
+    expect(document.activeElement).toBe(heading);
+    // Shift+Tab from the door returns to the street's one tab stop.
+    for (const k of ["Enter", " "]) {
+      dune.focus();
+      key(dune, k);
+      expect(document.activeElement === heading).toBe(true);
+      expect(dune.getAttribute("aria-expanded")).toBe("true");
+    }
+    for (const callback of Object.values(calls)) expect(callback).not.toHaveBeenCalled();
+  });
+
   it("keeps the walked-to shop as the tab stop across a catalogue refresh", async () => {
     const fakeListing = (name: string) => entry({ name, source: "local", publisher: "Fictional maker", scopeKind: "public", scopeId: undefined });
     const before = [fakeListing("Braid"), fakeListing("Dune"), fakeListing("Forge")];
