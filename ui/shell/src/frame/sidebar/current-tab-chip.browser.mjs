@@ -42,7 +42,7 @@ try {
   assert.equal(at, true, 'the chip takes the press');
 
   // A native double-click on a row lands on its button (what the Rename handler listens to).
-  await page.evaluate(() => { window.hits = []; document.querySelectorAll('button.sb-r').forEach((b) => b.addEventListener('dblclick', () => window.hits.push(b.getAttribute('aria-label')))); });
+  await page.evaluate(() => { window.hits = []; for (const b of document.querySelectorAll('button.sb-r')) b.addEventListener('dblclick', () => window.hits.push(b.getAttribute('aria-label'))); });
   await page.locator('button.sb-r', { hasText: 'tab-1' }).first().dblclick();
   assert.deepEqual(await page.evaluate(() => window.hits), ['Open tab-1'], 'a double-click reaches the row button once');
   console.log('current-tab-chip: ok');
