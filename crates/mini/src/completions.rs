@@ -21,6 +21,7 @@ pub const VERBS: &[Verb] = &[
     verb("doctor", &[]),
     verb("relay", &["status", "start", "stop", "test", "sessions", "pair", "revoke"]),
     verb("accounts", &["list", "disconnect"]),
+    verb("update", &[]),
     verb("open", &[]),
     verb("tabs", &[]),
     verb("snapshot", &[]),

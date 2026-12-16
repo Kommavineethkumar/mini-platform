@@ -37,6 +37,28 @@ The review is the most important text you write. Good reasons say what the perso
 
 An app with a different publisher or source for an id that is already installed is refused (`app_id_taken`) unless the person chooses to **replace** it, in which case the review warns that the old app and all its data will be removed. An app that declares an action id another installed app declares is refused too (`action_id_taken`), which is one more reason to prefix action ids with your own name.
 
+## Signing: what Mini checks at install
+
+Signing is optional. `mini app sign <file.minipkg> --key key.pem` puts your signature into the package (see [the CLI page](cli.md#sign)). When a package is installed, Mini looks at that signature before anything is stored or unpacked:
+
+| The package | What Mini does | What the person reads |
+| --- | --- | --- |
+| Has no signature | Installs it as before | From a file: "Not signed. Mini cannot check who made it." |
+| Is signed by a key this Mini knows, and the files match | Installs it as before | "Signed by a publisher this Mini knows." |
+| Is signed by a key this Mini does not know | Always asks first, even when the app needs no permission | "Signed by an unknown publisher. Mini cannot check who made it." |
+| Carries a known key's id, but the files do not match the signature | Refuses it | "This package was changed after it was signed, or was not signed by the publisher it names, so it was not installed." |
+| Has a signature file Mini cannot read, or more than one | Refuses it | "The signature in this package cannot be read…" or "This package has more than one signature file…" |
+
+**Where the keys Mini knows come from.** From the build, and nowhere else. A Mini knows the publisher keys that were compiled into it: the build variable `MINI_PUBLISHER_KEYS`, a comma-separated list of `keyid=publickey` (the key id you sign with and the public key `mini app sign` prints, in hex). It is set where Mini's release key (`MINI_MINISIGN_PUBKEY`) is set, by whoever builds that Mini. A key is never taken from the package, from a catalog entry, from a Portal or from a profile folder, and a key id names exactly one key. The check itself is the one `mini-trust` makes for a catalog key: an Ed25519 signature over the package's content digest.
+
+What this means today:
+
+* The release builds set no publisher key yet, so every signed package from a file is shown as signed by an unknown publisher, and Mini asks. Someone who builds their own Mini (an organisation, a distribution) can list the keys they trust.
+* A signature by an unknown key proves nothing: Mini cannot check it, so it cannot tell whether such a package was changed. Tampering is detected only for keys the Mini knows.
+* A signature does not replace the review. The permissions are still shown and still yours to allow.
+* Installs from the bundled catalog and from a Portal are checked against the catalog's checksum as before. A signature in such a package is still checked: one that does not match is refused, and an unknown signer does not add a question, because the catalog already vouched for those exact bytes.
+* A listing does not show the signature yet, and an update is not required to be signed by the key that signed the installed version.
+
 ## Scopes: who is it for
 
 An **install scope** says who gets the app. A **publish scope** says who may find it, and who must approve it.

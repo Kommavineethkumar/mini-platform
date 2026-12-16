@@ -162,7 +162,7 @@ pub fn run(mut p: lexopt::Parser) -> Result<()> {
         hex::encode(signed.content_digest),
         path.display()
     );
-    println!("note: Mini does not check this signature when a package is installed yet. A verifier needs your public key and key id.");
+    println!("note: a Mini checks this signature at install only if it was built with your key id and public key; any other Mini says \"Signed by an unknown publisher\" and asks.");
     Ok(())
 }
 

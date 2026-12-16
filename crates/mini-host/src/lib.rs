@@ -141,6 +141,8 @@ pub struct HostBuilder {
     pub profile_dir: PathBuf,
     pub port: u16,
     pub dev: bool,
+    /// The publisher keys a package signature is checked with; default: the ones compiled into the build.
+    pub publishers: mini_trust::package::PublisherKeys,
     pub role: String,
     pub capabilities: Vec<Arc<dyn Capability>>,
     pub worker: Option<Arc<dyn WorkerExecutor>>,
@@ -190,6 +192,7 @@ impl HostBuilder {
             profile_dir: profile_dir.into(),
             port: DEFAULT_PORT,
             dev: false,
+            publishers: apps::release_signature::built_in_publishers(),
             role: "server".into(),
             capabilities: Vec::new(),
             worker: None,
@@ -222,6 +225,11 @@ impl HostBuilder {
     }
     pub fn dev(mut self, dev: bool) -> Self {
         self.dev = dev;
+        self
+    }
+    /// Replace the publisher keys compiled into the build (tests, or an embedder with its own trusted configuration).
+    pub fn publishers(mut self, keys: mini_trust::package::PublisherKeys) -> Self {
+        self.publishers = keys;
         self
     }
     /// `desktop` or `server` (reported by `/status`).
@@ -378,6 +386,7 @@ impl HostBuilder {
             port: AtomicU16::new(0),
             app_file_grants: Default::default(),
             dev: self.dev,
+            publishers: self.publishers.clone(),
             role: self.role.clone(),
             desktop_capabilities: Default::default(),
             started: Instant::now(),

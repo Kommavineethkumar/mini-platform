@@ -11,6 +11,7 @@
 //! mini approve <id> | deny <id>  [--note TEXT] [--json] [--profile DIR]      (the person's; refused with --as-agent)
 //! mini skills [list] [--builtin] | get <name|id> | stub <name> | stub --dir DIR [--force]  [--json] [--profile DIR]
 //! mini backup --out FILE.minibackup [--no-vault] [secret flags] | mini restore FILE.minibackup [secret flags]
+//! mini update [--check] [--json] [--profile DIR]
 //! mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--profile DIR]
 //! mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST] [--surfaces widget,status] [--script] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
 //! mini app check [<folder>|<file.minipkg>] [--json]
@@ -46,6 +47,7 @@ mod doctor;
 mod guides;
 mod relay;
 mod shortcuts;
+mod updatecmd;
 
 use anyhow::{anyhow, bail, Context as _, Result};
 use lexopt::prelude::*;
@@ -62,6 +64,10 @@ const USAGE: &str = "Usage:
   mini relay pair [--scope full|read-only] [--json] [--profile DIR]
   mini relay revoke <id> [--json] [--profile DIR]    manage remote access through the local host
   mini accounts list | disconnect <id> [--profile DIR]  connected accounts, managed on this machine
+  mini update [--check] [--json] [--profile DIR]     look for a newer Mini through the running Mini and say what it found.
+                                                     Without --check, install it where Mini can replace itself (the
+                                                     copies that offer Install and restart in Settings > About);
+                                                     elsewhere say how to update this copy
   mini open <url> | tabs | snapshot | click <ref> | text  browser shortcuts
   mini ask <prompt...|-> [--chat ID] [--mode ask|read|full] [--plan|--review] [--model M]
                          [--max-steps N] [--dry-run] [--json] [--no-wait]
@@ -111,8 +117,8 @@ const USAGE: &str = "Usage:
                                                      package.json, or COMMAND); exit 1 when either fails
   mini app sign <file.minipkg> --key FILE [--key-id ID] [--out FILE]
                                                      add your signature (signature.json) to a package. FILE holds an Ed25519
-                                                     private key in PEM form and is never printed. Mini does not check
-                                                     signatures when a package is installed yet
+                                                     private key in PEM form and is never printed. An install checks
+                                                     the signature against the publisher keys built into that Mini
   mini app publish <file.minipkg> --scope user|public|org:ID|workspace:ID|project:ID [--required] [--account ID]
                                                      publish through the running Mini, with the portal account you are signed
                                                      in to. The portal lists it at once or keeps it for an approver; the
@@ -245,6 +251,7 @@ fn run() -> Result<()> {
             "doctor" => doctor::run(p),
             "relay" => relay::run(p),
             "accounts" => accounts::run(p),
+            "update" => updatecmd::run(p),
             "repl" => shortcuts::repl(p),
             "ask" => agentcmd::ask(p),
             "runs" => agentcmd::runs(p),
@@ -917,6 +924,11 @@ fn publisher_name(p: &Value) -> &str {
     p.as_str().or_else(|| p["name"].as_str()).filter(|s| !s.is_empty()).unwrap_or("an unknown publisher")
 }
 
+/// The host's one sentence about a package's own signature (signed by a known publisher, an unknown one, or not signed).
+fn signature_line(signature: &Value) -> Option<&str> {
+    signature["line"].as_str().filter(|l| !l.is_empty())
+}
+
 fn app_install(mut p: lexopt::Parser) -> Result<()> {
     let mut file: Option<PathBuf> = None;
     let mut scope = "user".to_string();
@@ -947,8 +959,18 @@ fn app_install(mut p: lexopt::Parser) -> Result<()> {
     }
     let app = if r["status"] == "review" {
         let review = &r["review"];
-        println!("{} {} by {} asks for:", review["name"].as_str().unwrap_or("?"), review["version"].as_str().unwrap_or(""), publisher_name(&review["publisher"]));
+        if let Some(line) = signature_line(&review["signature"]) {
+            println!("{line}");
+        }
         let mut asked = Vec::new();
+        let asks = review["capabilities"].as_array().is_some_and(|caps| caps.iter().any(|c| c["autoGranted"] != true));
+        println!(
+            "{} {} by {}{}",
+            review["name"].as_str().unwrap_or("?"),
+            review["version"].as_str().unwrap_or(""),
+            publisher_name(&review["publisher"]),
+            if asks { " asks for:" } else { " asks for no permission." }
+        );
         for c in review["capabilities"].as_array().into_iter().flatten() {
             if c["autoGranted"] == true {
                 continue;
@@ -959,9 +981,9 @@ fn app_install(mut p: lexopt::Parser) -> Result<()> {
         }
         if !yes {
             if !std::io::stdin().is_terminal() {
-                bail!("this app needs permissions; run again with --yes, or install it from the Mini window");
+                bail!("this install needs your answer; run again with --yes, or install it from the Mini window");
             }
-            print!("Allow and install? [y/N] ");
+            print!("{} [y/N] ", if asks { "Allow and install?" } else { "Install?" });
             std::io::stdout().flush()?;
             let mut line = String::new();
             std::io::stdin().lock().read_line(&mut line)?;
@@ -976,6 +998,9 @@ fn app_install(mut p: lexopt::Parser) -> Result<()> {
         }
         r["app"].clone()
     } else {
+        if let Some(line) = signature_line(&r["signature"]) {
+            println!("{line}");
+        }
         r["app"].clone()
     };
     println!("Installed {} {} ({})", app["name"].as_str().unwrap_or("?"), app["version"].as_str().unwrap_or(""), app["scope"]["kind"].as_str().unwrap_or(""));

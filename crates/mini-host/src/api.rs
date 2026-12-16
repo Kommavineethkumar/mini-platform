@@ -1062,11 +1062,12 @@ async fn install(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<InstallBod
         replace: b.replace,
         trust_first_party: b.trust_first_party && c.is_user(),
     };
-    let outcome = tokio::task::spawn_blocking(move || apps::begin_install_with_options(&s2, bytes, scope, &source, false, false, options))
+    let (outcome, signature) = tokio::task::spawn_blocking(move || apps::begin_install_described(&s2, bytes, scope, &source, false, false, options))
         .await
         .map_err(|e| err(ErrorCode::Internal, e.to_string()))??;
     Ok(match outcome {
-        apps::InstallOutcome::Installed(app) => Json(json!({ "status": "installed", "app": apps::app_json(&app) })).into_response(),
+        // `signature`: what Mini can say about the package's own signature (verified, unknown or unsigned), also in a review.
+        apps::InstallOutcome::Installed(app) => Json(json!({ "status": "installed", "app": apps::app_json(&app), "signature": signature })).into_response(),
         apps::InstallOutcome::Review(review) => {
             s.emit(Event::new("install.review", json!({ "review": review })));
             Json(json!({ "status": "review", "review": review })).into_response()
@@ -1499,11 +1500,17 @@ async fn listing_file(State(s): State<S>, Path((id, file)): Path<(String, String
 }
 
 /// `GET /api/v1/app-update`: Mini's own version, the newer one if the last check found it, and when it looked.
+/// The four app-update routes are the person's: the shell, or the command line run by the person (`mini update`). An agent
+/// speaking through the command line (`x-mini-as-agent`), an app and an external agent are refused.
 async fn app_update_status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
-    c.need_shell()?;
+    c.need_sc()?;
+    let shell = c.is_shell();
     ok(off_worker(move || {
         // The shell asking is the sign that this version's window works: an update on probation is confirmed here.
-        crate::app_update_install::confirm_started(&s);
+        // The command line asking says nothing about the window, so it confirms nothing.
+        if shell {
+            crate::app_update_install::confirm_started(&s);
+        }
         Ok(app_update::status(&s))
     })
     .await?)
@@ -1511,21 +1518,21 @@ async fn app_update_status(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
 
 /// `POST /api/v1/app-update/check`: look now (the person asked, so the off switch does not apply). Offline is a normal answer.
 async fn app_update_check(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
-    c.need_shell()?;
+    c.need_sc()?;
     ok(app_update::check(&s, true).await?)
 }
 
 /// `POST /api/v1/app-update/download`: fetch the newer Mini, check it against the release key and hold it ready. Returns at once with
 /// the stage `downloading`; the end arrives as an `app.update.stage` event.
 async fn app_update_download(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
-    c.need_shell()?;
+    c.need_sc()?;
     ok(crate::app_update_stage::download(&s).await?)
 }
 
 /// `POST /api/v1/app-update/install`: check the held download against the release key again, put it in place of the installed
 /// Mini (the old one is kept) and answer with the status. The desktop restarts Mini on the `app.update.installed` event.
 async fn app_update_install(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
-    c.need_shell()?;
+    c.need_sc()?;
     ok(crate::app_update_install::install(&s).await?)
 }
 
