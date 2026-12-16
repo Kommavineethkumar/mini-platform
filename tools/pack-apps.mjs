@@ -72,23 +72,28 @@ export function validateDist(_dist, files, manifest) {
  * (tools/listing.mjs, shared with the host's install check).
  */
 const PRECOMPRESSED = /\.(?:woff2|png|jpe?g|webp|avif|gz|br|mp3|ogg|mp4|webm)$/i;
-const zipLevel = (name) => (PRECOMPRESSED.test(name) ? 0 : 9);
+function defaultPackLevel() {
+  const n = Number(process.env.MINI_PACK_LEVEL);
+  return Number.isInteger(n) && n >= 0 && n <= 9 ? n : 9;
+}
+const zipLevel = (name, lvl) => (PRECOMPRESSED.test(name) ? 0 : lvl);
 
 export function packDir(dist, listingDir) {
   const files = listFiles(dist);
   const manifest = JSON.parse(readFileSync(join(dist, "manifest.json"), "utf8"));
   validateDist(dist, files, manifest);
+  const lvl = defaultPackLevel();
   const entries = {};
-  for (const f of files) entries[f] = [new Uint8Array(readFileSync(join(dist, f))), { level: zipLevel(f), mtime: FIXED_TIME }];
+  for (const f of files) entries[f] = [new Uint8Array(readFileSync(join(dist, f))), { level: zipLevel(f, lvl), mtime: FIXED_TIME }];
   if (listingDir && existsSync(listingDir) && !files.some((f) => f.startsWith("listing/"))) {
     for (const f of listFiles(listingDir)) {
       const name = `listing/${f}`;
-      entries[name] = [new Uint8Array(readFileSync(join(listingDir, f))), { level: zipLevel(name), mtime: FIXED_TIME }];
+      entries[name] = [new Uint8Array(readFileSync(join(listingDir, f))), { level: zipLevel(name, lvl), mtime: FIXED_TIME }];
     }
   }
   const found = Object.entries(entries).filter(([name]) => name.startsWith("listing/")).map(([name, [b]]) => describeListing(name, b));
   try { checkListing(found); } catch (e) { throw new Error(`listing: ${e.message}`); }
-  const bytes = fflate().zipSync(entries, { level: 9, mtime: FIXED_TIME });
+  const bytes = fflate().zipSync(entries, { level: lvl, mtime: FIXED_TIME });
   if (bytes.length > MAX_PACKAGE) throw new Error(`package is ${bytes.length} bytes (max ${MAX_PACKAGE})`);
   return { bytes, manifest };
 }

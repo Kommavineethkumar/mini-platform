@@ -1105,6 +1105,9 @@ export async function runBuild(argv = process.argv.slice(2), root = REPO_ROOT) {
 
       // 2. Incremental JS workspace + app packing (imported after deps are installed)
       const jsStart = performance.now();
+      if (opts.mode !== "release-dist" && !process.env.MINI_PACK_LEVEL) {
+        process.env.MINI_PACK_LEVEL = "1";
+      }
       const cacheRootForJs = getCacheRoot(root);
       if (!opts.force) hydrateJsSeed(root, cacheRootForJs);
       reporter.spin("Checking JS workspace...");
