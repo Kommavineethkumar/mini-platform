@@ -5,7 +5,8 @@
 // Zoom buttons, zoom keys and Zoom to fit ease the picture to where they send it (motion.ts). The viewport itself
 // (`vpRef`, `vp`) is at the destination at once, so everything that reads it (hit-testing, places, labels) sees where
 // the board is going; only what is painted (`shownRef`) travels there. A wheel, a pinch, a pan or a press on the board
-// ends the easing on the spot, and with reduced motion there is none.
+// ends the easing on the spot, and with reduced motion there is none. A new destination while the picture is still on
+// its way starts from where the picture is, and keeps moving rather than stopping first (it eases out from there).
 import { reducedMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { easeOutCubic, sameView, tweenViewport, ZOOM_EASE_MS } from "./motion";
@@ -14,6 +15,13 @@ import type { Pt, Viewport } from "./tools";
 
 export const ZOOM_MIN = 0.1, ZOOM_MAX = 8, VP_DEBOUNCE_MS = 100;
 export const HOME: Viewport = { x: -40, y: -40, zoom: 1 };
+
+/** How `easeTo` moves: how long it takes, its curve, and whether a press ends it (presenting: a press is Next). */
+export interface EaseHow {
+  ms?: number;
+  curve?: (t: number) => number;
+  keepOnPress?: boolean;
+}
 
 /** What the hook needs from the app. All of it is read when a call is made, never at render. */
 export interface ViewportHost {
@@ -38,7 +46,7 @@ export interface ViewportApi {
   /** Zoom by `factor` about the middle of the stage, easing there. */
   zoomBy(factor: number): void;
   /** Go to `v`, easing the picture there as Zoom to fit does (none with reduced motion). */
-  easeTo(v: Viewport): void;
+  easeTo(v: Viewport, how?: EaseHow): void;
   /** Show the whole board, never zoomed in past 1, easing there; an empty board goes HOME. */
   fit(): void;
   onWheel(e: WheelEvent): void;
@@ -91,7 +99,8 @@ export function useViewport(host: ViewportHost): ViewportApi {
     setViewport({ zoom, x: v.x + p.x / v.zoom - p.x / zoom, y: v.y + p.y / v.zoom - p.y / zoom }, immediate);
   };
   /** Go to `v` at once, and let the picture ease there from where it is now. */
-  const easeTo = (v: Viewport) => {
+  const easeTo = (v: Viewport, how: EaseHow = {}) => {
+    const moving = ease.current !== null;
     const from = shownRef.current, s = host.stageRef.current, w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
     setViewport(v, true);
     const to = vpRef.current;
@@ -99,21 +108,24 @@ export function useViewport(host: ViewportHost): ViewportApi {
     const caf = typeof cancelAnimationFrame === "function" ? cancelAnimationFrame : null;
     if (!raf || !caf || typeof window === "undefined" || !w || !h || reducedMotion() || sameView(from, to)) return;
     const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
-    const start = now();
+    const start = now(), ms = how.ms ?? ZOOM_EASE_MS;
+    // Already on its way: keep going (fast at first) instead of slowing to a stop and starting again.
+    const curve = moving ? easeOutCubic : how.curve ?? easeOutCubic;
     // A press anywhere is a new gesture: the picture is where the board is before it lands.
     const onPress = () => settle();
+    const press = !how.keepOnPress;
     const step = () => {
       const e = ease.current;
       if (!e) return;
-      const t = (now() - start) / ZOOM_EASE_MS;
+      const t = (now() - start) / ms;
       if (t >= 1 || vpRef.current !== to) { settle(); return; }
-      shownRef.current = tweenViewport(from, to, easeOutCubic(t), w, h);
+      shownRef.current = tweenViewport(from, to, curve(t), w, h);
       host.invalidate();
       e.frame = raf(step);
     };
-    const e = { frame: 0, stop: () => { caf(e.frame); window.removeEventListener("pointerdown", onPress, true); } };
+    const e = { frame: 0, stop: () => { caf(e.frame); if (press) window.removeEventListener("pointerdown", onPress, true); } };
     ease.current = e;
-    window.addEventListener("pointerdown", onPress, true);
+    if (press) window.addEventListener("pointerdown", onPress, true);
     shownRef.current = from;
     host.invalidate();
     e.frame = raf(step);

@@ -8,6 +8,8 @@ import type { Viewport } from "./tools";
 
 /** How long the view takes to ease to a zoom button's, a zoom key's or Zoom to fit's destination. */
 export const ZOOM_EASE_MS = 220;
+/** How long the view takes to glide from one slide to the next while presenting. */
+export const SLIDE_EASE_MS = 320;
 /** How long a shape just placed takes to settle in. */
 export const ARRIVE_MS = 140;
 /** How long a selection outline and its handles take to fade in. */
@@ -19,6 +21,12 @@ const unit = (t: number): number => (Number.isFinite(t) ? Math.min(1, Math.max(0
 
 /** Fast at first and gentle at the end: 0 at 0, 1 at 1, never outside 0..1. */
 export const easeOutCubic = (t: number): number => { const u = 1 - unit(t); return 1 - u * u * u; };
+
+/** Gentle at both ends: 0 at 0, 1 at 1, never outside 0..1. The slide glide uses it. */
+export const easeInOutCubic = (t: number): number => {
+  const k = unit(t);
+  return k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2;
+};
 
 /**
  * The viewport `t` (0..1, already eased) of the way from `from` to `to` in a `w` by `h` stage. The zoom moves by equal
