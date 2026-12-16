@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Reader, layer 2</title>
+<defs>
+  <linearGradient id="reader-body-2" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#FF6279"/>
+    <stop offset="0.53" stop-color="#FC788C"/>
+    <stop offset="1" stop-color="#EC2241"/>
+  </linearGradient>
+</defs>
+<path d="M34 58Q44 51 61 52V9Q46 7 34 14Z" fill="url(#reader-body-2)"/>
+</svg>

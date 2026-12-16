@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Dusk</title>
+<g>
+<defs>
+  <linearGradient id="theme-dusk-body-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#EB80FF"/>
+    <stop offset="0.53" stop-color="#F178FC"/>
+    <stop offset="1" stop-color="#DB22EC"/>
+  </linearGradient>
+</defs>
+<path d="M10 43A22 22 0 0 1 54 43Z" fill="url(#theme-dusk-body-1)"/>
+</g>
+<g>
+<path d="M6 44H58M18 55H46" fill="none" stroke="#901D9A" stroke-linecap="round" stroke-linejoin="round" stroke-width="6"/>
+</g>
+<g>
+<path d="M32 6V11M8 15L12 19M56 15L52 19" fill="none" stroke="#901D9A" stroke-linecap="round" stroke-linejoin="round" stroke-width="6"/>
+</g>
+</svg>

@@ -1,1 +1,66 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><title>Mini</title><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#383841"/><stop offset="1" stop-color="#1c1c23"/></linearGradient><linearGradient id="h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".30"/><stop offset=".5" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#fff" stop-opacity=".13"/></linearGradient></defs><filter id="sh" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="14"/></filter><rect x="100" y="112" width="824" height="824" rx="185" fill="#000" opacity=".38" filter="url(#sh)"/><rect x="100" y="100" width="824" height="824" rx="185" fill="url(#g)"/><rect x="103" y="103" width="818" height="818" rx="182" fill="none" stroke="url(#h)" stroke-width="6"/><path d="M287.0 734.0V434.0M287.0 509.0A75.0 75.0 0 0 1 437.0 509.0V734.0M437.0 509.0A75.0 75.0 0 0 1 587.0 509.0V734.0M737.0 434.0V734.0" fill="none" stroke="#f6f6f9" stroke-width="86.0" stroke-linecap="round" stroke-linejoin="round"/><circle cx="737.0" cy="302.0" r="55.0" fill="#fc9e3d"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><title>Mini</title><defs><linearGradient id="mini-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#211742"/><stop offset="1" stop-color="#101124"/></linearGradient><linearGradient id="mini-rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".30"/><stop offset=".5" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#fff" stop-opacity=".13"/></linearGradient></defs><filter id="mini-shadow" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="14"/></filter><rect x="100" y="112" width="824" height="824" rx="185" fill="#000" opacity=".38" filter="url(#mini-shadow)"/>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#mini-tile)"/><rect x="103" y="103" width="818" height="818" rx="182" fill="none" stroke="url(#mini-rim)" stroke-width="6"/>
+<g transform="translate(512 512) scale(9.156) translate(-32 -32)">
+<g>
+<defs>
+  <linearGradient id="mini-petal-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="30.5" y2="33.1">
+    <stop offset="0" stop-color="#FFE489"/>
+    <stop offset="1" stop-color="#FC9E3D"/>
+  </linearGradient>
+</defs>
+<circle cx="32" cy="16" r="14" fill="url(#mini-petal-1)"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="mini-petal-2" gradientUnits="userSpaceOnUse" x1="50.4" y1="9.8" x2="30.3" y2="31.2">
+    <stop offset="0" stop-color="#FFE489"/>
+    <stop offset="1" stop-color="#FC9E3D"/>
+  </linearGradient>
+</defs>
+<circle cx="45.9" cy="24" r="14" fill="url(#mini-petal-2)"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="mini-petal-3" gradientUnits="userSpaceOnUse" x1="60.4" y1="36.8" x2="31.8" y2="30.1">
+    <stop offset="0" stop-color="#FFE489"/>
+    <stop offset="1" stop-color="#FC9E3D"/>
+  </linearGradient>
+</defs>
+<circle cx="45.9" cy="40" r="14" fill="url(#mini-petal-3)"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="mini-petal-4" gradientUnits="userSpaceOnUse" x1="42" y1="59" x2="33.5" y2="30.9">
+    <stop offset="0" stop-color="#FFE489"/>
+    <stop offset="1" stop-color="#FC9E3D"/>
+  </linearGradient>
+</defs>
+<circle cx="32" cy="48" r="14" fill="url(#mini-petal-4)"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="mini-petal-5" gradientUnits="userSpaceOnUse" x1="13.6" y1="54.2" x2="33.7" y2="32.8">
+    <stop offset="0" stop-color="#FFE489"/>
+    <stop offset="1" stop-color="#FC9E3D"/>
+  </linearGradient>
+</defs>
+<circle cx="18.1" cy="40" r="14" fill="url(#mini-petal-5)"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="mini-petal-6" gradientUnits="userSpaceOnUse" x1="3.6" y1="27.2" x2="32.2" y2="33.9">
+    <stop offset="0" stop-color="#FFE489"/>
+    <stop offset="1" stop-color="#FC9E3D"/>
+  </linearGradient>
+</defs>
+<circle cx="18.1" cy="24" r="14" fill="url(#mini-petal-6)"/>
+</g>
+<g>
+<circle cx="32" cy="32" r="18" fill="#FC9E3D"/>
+</g>
+<g>
+<circle cx="26" cy="31" r="4" fill="#211742"/>
+<circle cx="38" cy="31" r="4" fill="#211742"/>
+</g>
+</g>
+</svg>

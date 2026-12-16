@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Editor</title>
+<g>
+<path d="M23 12L6 32L23 52" fill="none" stroke="#1D8C9A" stroke-linecap="round" stroke-linejoin="round" stroke-width="12"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="editor-body-2" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#69E7FF"/>
+    <stop offset="0.53" stop-color="#78EDFC"/>
+    <stop offset="1" stop-color="#22D4EC"/>
+  </linearGradient>
+</defs>
+<path d="M41 12L58 32L41 52" fill="none" stroke="url(#editor-body-2)" stroke-linecap="round" stroke-linejoin="round" stroke-width="12"/>
+</g>
+</svg>

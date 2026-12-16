@@ -202,6 +202,14 @@ pub fn scan(bytes: &[u8]) -> ScanResult {
         }
         None => r.add(Level::Info, "no_icon", "No icon declared."),
     }
+    for layer in manifest.icon_layers.iter().flatten() {
+        let layer = layer.trim_start_matches("./");
+        match read_entry(&mut zip, layer, MAX_ICON_BYTES) {
+            Some(b) if std::str::from_utf8(&b).is_ok_and(|s| s.contains("<svg")) => {}
+            Some(_) => r.add(Level::Warn, "icon_layer_not_svg", format!("Icon layer {layer} is not an SVG; it will not be shown.")),
+            None => r.add(Level::Warn, "icon_layer_missing", format!("Icon layer {layer} is missing or larger than 64 KB.")),
+        }
+    }
 
     // capability risk flags
     for c in &manifest.capabilities {
@@ -299,6 +307,21 @@ mod tests {
         let r = scan(&pkg);
         assert!(r.ok(), "{:?}", r.findings);
         assert_eq!(r.sha256.len(), 64);
+    }
+
+    #[test]
+    fn warns_about_a_missing_or_non_svg_icon_layer() {
+        let m = manifest(json!({"iconLayers": ["icon/1.svg", "icon/2.svg", "icon/3.svg"]}));
+        let pkg = build_package(&[
+            ("manifest.json", &m), ("ui/index.html", b"x"),
+            ("icon/1.svg", b"<svg/>"), ("icon/2.svg", b"not a picture"),
+        ])
+        .unwrap();
+        let r = scan(&pkg);
+        assert!(r.ok(), "{:?}", r.findings);
+        let codes: Vec<_> = r.findings.iter().map(|f| f.code.as_str()).collect();
+        assert!(codes.contains(&"icon_layer_not_svg") && codes.contains(&"icon_layer_missing"));
+        assert_eq!(codes.iter().filter(|c| c.starts_with("icon_layer")).count(), 2);
     }
 
     #[test]

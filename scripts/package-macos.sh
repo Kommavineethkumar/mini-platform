@@ -121,6 +121,10 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$exe" "$app/Contents/MacOS/mini"
 chmod 755 "$app/Contents/MacOS/mini"
 cp "$ROOT/assets/brand/mini.icns" "$app/Contents/Resources/Mini.icns"
+# The layered glass icon (Icon Composer), compiled by `node tools/app-icons/build.mjs --brand` and kept in the
+# repository, so packaging needs no Apple tools. A macOS that knows glass icons draws it (CFBundleIconName); an older
+# one, and anything that asks for a file, uses Mini.icns above (CFBundleIconFile).
+cp "$ROOT/assets/brand/Assets.car" "$app/Contents/Resources/Assets.car"
 cp "$NOTICES" "$app/Contents/Resources/THIRD_PARTY_NOTICES.md"   # inside the bundle, so the signature covers it
 cp "$LICENSE_FILE" "$app/Contents/Resources/LICENSE"
 cp "$NOTICE_FILE" "$app/Contents/Resources/NOTICE"

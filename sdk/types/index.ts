@@ -103,7 +103,10 @@ export interface Manifest {
   schema: "mini.app/v1";
   id: string; name: string; version: string;
   publisher: { id: string; name: string };
-  description?: string; icon?: string; category?: string; audience?: "any" | "person";
+  description?: string; icon?: string;
+  /** Layered icon: 1 to 12 `.svg` files inside the package, back to front, for example `["icon/1-back.svg", "icon/2-body.svg"]`. */
+  iconLayers?: string[];
+  category?: string; audience?: "any" | "person";
   entry: { ui?: string; worker?: string };
   views: ViewDef[]; actions: ActionDef[]; capabilities: CapabilityRequest[]; settings?: SettingDef[];
   roles?: string[];

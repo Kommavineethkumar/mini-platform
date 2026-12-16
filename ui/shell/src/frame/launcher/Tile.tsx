@@ -7,6 +7,7 @@ import type { ArrangeOption, ArrangeTarget } from "../../state/launcherArrange";
 import { categoryIcon, togglePin, type LauncherGroupId } from "../../state/launcher";
 import { UpdateButton } from "../UpdateButton";
 import { ArrangeBar } from "./ArrangeBar";
+import { useIconLayers } from "./tileIcon";
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /** The number key as aria-keyshortcuts writes it: Meta+1 on macOS, Control+1 elsewhere. */
@@ -40,6 +41,7 @@ export interface TileProps {
 export function Tile({ row, group, index, arranging, options, lift, gap, digit, isDefault, onOpen, onArrange, onToggleArrange, onDragStart }: TileProps) {
   const { app, pinned } = row;
   const name = app.manifest.name;
+  const iconLayers = useIconLayers(app);
   const what = app.manifest.description ?? app.manifest.category ?? "";
   return (
     <>
@@ -48,7 +50,7 @@ export function Tile({ row, group, index, arranging, options, lift, gap, digit, 
         <button type="button" class="lc-open" id={launcherOptionId(app.id)} onClick={() => onOpen(row)} onPointerDown={(e) => onDragStart(row, group, e as unknown as PointerEvent)}
           aria-keyshortcuts={`${digit ? `${keyName(digit)} ` : ""}${group === "pinned" ? "Alt+Enter Alt+Shift+ArrowLeft Alt+Shift+ArrowRight" : "Alt+Enter"}`}
           title={`${name}\n${row.badges.map((b) => b.label).join(" · ")}${row.required ? "\nRequired by your organisation" : ""}`}>
-          <span class="lc-ico" aria-hidden="true"><AppIcon src={api.iconUrl(app.id)} size={group === "pinned" ? 44 : 28} fallback={categoryIcon(app)} /></span>
+          <span class="lc-ico" aria-hidden="true"><AppIcon src={api.iconUrl(app.id)} size={group === "pinned" ? 44 : 28} fallback={categoryIcon(app)} layers={iconLayers} /></span>
           <span class="lc-t">
             <span class="lc-n">{name}</span>
             {what && <span class="lc-s"><span class="d">{what}</span></span>}

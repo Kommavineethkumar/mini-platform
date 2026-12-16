@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 /// Top-level manifest fields this version of Mini knows. `mini app check` warns about any other.
 pub const KNOWN_FIELDS: &[&str] = &[
-    "$schema", "schema", "id", "name", "version", "publisher", "description", "icon", "category", "entry", "views", "actions", "capabilities",
+    "$schema", "schema", "id", "name", "version", "publisher", "description", "icon", "iconLayers", "category", "entry", "views", "actions", "capabilities",
     "settings", "orgSettings", "roles", "needsComputer", "minHost", "maxHost", "dataVersion", "hostApi", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind", "audience",
     "extends", "contributes", "webExtension", "pack", "background", "topbar", "intro",
 ];
@@ -53,6 +53,9 @@ pub fn manifest_json_schema() -> Value {
             },
             "description": string("One or two plain sentences for the Library."),
             "icon": string("Path of a 16-pixel-grid stroke icon inside the package, for example icon.svg."),
+            "iconLayers": { "type": "array", "minItems": 1, "maxItems": crate::ICON_LAYERS_MAX, "uniqueItems": true,
+                "description": "Layered icon: .svg files inside the package, back to front, for example icon/1-back.svg.",
+                "items": { "type": "string", "maxLength": crate::ICON_LAYER_PATH_MAX } },
             "category": string("browser, agent, developer, productivity, communication, data, admin or other."),
             "audience": { "enum": ["any", "person"], "default": "any", "description": "Where the app may be required or shared: any (default) or person-only." },
             "kind": { "enum": kinds, "description": "Optional. The kind is derived from the rest of the manifest; declare it only to say what you mean. A kind that disagrees is an install error. See developer/kinds.md." },
@@ -261,7 +264,7 @@ mod tests {
     fn the_schema_lists_exactly_the_fields_the_manifest_has() {
         // Adding a field to `Manifest` breaks this destructuring on purpose: add it to the schema and KNOWN_FIELDS too.
         let Manifest {
-            schema: _, id: _, name: _, version: _, publisher: _, description: _, icon: _, category: _, entry: _, views: _, actions: _,
+            schema: _, id: _, name: _, version: _, publisher: _, description: _, icon: _, icon_layers: _, category: _, entry: _, views: _, actions: _,
             capabilities: _, settings: _, org_settings: _, roles: _, needs_computer: _, min_host: _, max_host: _, data_version: _, host_api: _, engine: _, widgets: _, intents: _, skills: _,
             provides: _, consumes: _, retention: _, kind: _, extends: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, audience: _, intro: _,
         } = Manifest::default();
@@ -271,7 +274,7 @@ mod tests {
         props.sort();
         known.sort();
         assert_eq!(props, known);
-        assert_eq!(known.len(), 38, "37 manifest fields plus $schema");
+        assert_eq!(known.len(), 39, "38 manifest fields plus $schema");
     }
 
     #[test]

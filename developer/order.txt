@@ -5,6 +5,7 @@ quickstart.md
 concepts.md
 kinds.md
 manifest.md
+app-icons.md
 surfaces.md
 widgets.md
 top-bar-and-privacy.md

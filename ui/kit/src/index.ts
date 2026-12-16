@@ -16,6 +16,7 @@ export * from "./botAvatar";
 export * from "./toasts";
 export * from "./overlay";
 export * from "./motion";
+export { ICON_STACK_MIN, IconStack, layerSrc } from "./iconStack";
 export * from "./exit";
 export * from "./bump";
 export * from "./settle";

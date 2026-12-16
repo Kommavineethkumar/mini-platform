@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Files</title>
+<g>
+<path d="M4 47V16Q4 8 12 8H24L33 16H51Q59 16 59 24V47Z" fill="#1D589A"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="files-body-2" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#42BDFF"/>
+    <stop offset="0.53" stop-color="#78B6FC"/>
+    <stop offset="1" stop-color="#2280EC"/>
+  </linearGradient>
+</defs>
+<path d="M4 49L8 31Q9 25 16 25H55Q63 25 61 33L57 50Q56 56 48 56H11Q3 56 4 49" fill="url(#files-body-2)"/>
+</g>
+</svg>

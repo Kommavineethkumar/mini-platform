@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Chromium · developer preview, layer 2</title>
+<defs>
+  <linearGradient id="browser-chromium-body-2" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#94FFCB"/>
+    <stop offset="0.53" stop-color="#78FCCE"/>
+    <stop offset="1" stop-color="#22ECA5"/>
+  </linearGradient>
+</defs>
+<path d="M9 16Q14 8 28 5L37 16L26 26L28 35L16 38L18 54Q-5 39 9 16M54 16Q68 37 45 56L35 38L46 33L42 25Z" fill="url(#browser-chromium-body-2)"/>
+</svg>

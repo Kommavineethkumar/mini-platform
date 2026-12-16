@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Portal, layer 2</title>
+<defs>
+  <linearGradient id="portal-body-2" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#92ADFF"/>
+    <stop offset="0.53" stop-color="#788AFC"/>
+    <stop offset="1" stop-color="#223DEC"/>
+  </linearGradient>
+</defs>
+<rect x="23" y="4" width="36" height="54" rx="6" fill="url(#portal-body-2)"/>
+</svg>

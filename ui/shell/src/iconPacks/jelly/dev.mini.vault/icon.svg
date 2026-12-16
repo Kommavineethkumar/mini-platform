@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Vault</title>
+<g>
+<defs>
+  <linearGradient id="vault-body-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#BCCFEF"/>
+    <stop offset="0.53" stop-color="#78AFFC"/>
+    <stop offset="1" stop-color="#2276EC"/>
+  </linearGradient>
+</defs>
+<rect x="5" y="5" width="54" height="54" rx="12" fill="url(#vault-body-1)"/>
+</g>
+<g>
+<path d="M32 13V20M15 42L21 38M49 42L43 38" fill="none" stroke="#1D519A" stroke-linecap="round" stroke-linejoin="round" stroke-width="6"/>
+</g>
+<g>
+<circle cx="32" cy="32" r="16" fill="#1D519A"/>
+</g>
+<g>
+<circle cx="32" cy="32" r="7" fill="#FFFDF6"/>
+</g>
+</svg>

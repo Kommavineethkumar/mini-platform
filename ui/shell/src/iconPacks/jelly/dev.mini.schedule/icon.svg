@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Schedule</title>
+<g>
+<defs>
+  <linearGradient id="schedule-body-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#639FFF"/>
+    <stop offset="0.53" stop-color="#78BAFC"/>
+    <stop offset="1" stop-color="#2287EC"/>
+  </linearGradient>
+</defs>
+<rect x="5" y="9" width="54" height="50" rx="10" fill="url(#schedule-body-1)"/>
+</g>
+<g>
+<path d="M9 24H55" fill="none" stroke="#1D5C9A" stroke-linecap="round" stroke-linejoin="round" stroke-width="7"/>
+</g>
+<g>
+<circle cx="22" cy="41" r="5" fill="#1D5C9A"/>
+</g>
+<g>
+<circle cx="42" cy="41" r="5" fill="#1D5C9A"/>
+</g>
+<g>
+<path d="M18 5V15M46 5V15" fill="none" stroke="#1D5C9A" stroke-linecap="round" stroke-linejoin="round" stroke-width="7"/>
+</g>
+</svg>

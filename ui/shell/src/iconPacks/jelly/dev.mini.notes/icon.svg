@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Notes</title>
+<g>
+<defs>
+  <linearGradient id="notes-body-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#FFE951"/>
+    <stop offset="0.53" stop-color="#FCE878"/>
+    <stop offset="1" stop-color="#ECCE22"/>
+  </linearGradient>
+</defs>
+<rect x="8" y="8" width="48" height="52" rx="10" fill="url(#notes-body-1)"/>
+</g>
+<g>
+<path d="M20 29H44M20 42H34" fill="none" stroke="#9A871D" stroke-linecap="round" stroke-linejoin="round" stroke-width="6"/>
+</g>
+<g>
+<path d="M21 5V15M43 5V15" fill="none" stroke="#9A871D" stroke-linecap="round" stroke-linejoin="round" stroke-width="6"/>
+</g>
+</svg>

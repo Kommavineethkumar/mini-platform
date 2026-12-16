@@ -151,6 +151,12 @@ function miniBootScript(): Plugin {
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const ID = /^[a-z0-9.-]{3,100}$/;
 
+/** True for a plain relative `.svg` path: no `.`/`..`/empty segments, no absolute, drive or backslash paths. */
+function isIconLayerPath(v: unknown): boolean {
+  return typeof v === "string" && v.length > 4 && v.length <= 200 && /\.svg$/i.test(v) && !v.startsWith("/")
+    && !/[\\:\0]/.test(v) && !v.split("/").some((seg) => seg === "" || seg === "." || seg === "..");
+}
+
 /** Problems with a manifest that the host would reject at install time. Empty array = fine. */
 export function checkManifest(m: any): string[] {
   const p: string[] = [];
@@ -160,6 +166,15 @@ export function checkManifest(m: any): string[] {
   if (typeof m.name !== "string" || !m.name) p.push("name is required");
   if (typeof m.version !== "string" || !SEMVER.test(m.version)) p.push("version must be semver (1.0.0)");
   if (!m.publisher || typeof m.publisher.id !== "string" || typeof m.publisher.name !== "string") p.push("publisher {id, name} is required");
+  // Icon layers: the same rules as mini-contract's Manifest::validate (1 to 12 distinct .svg files inside the package).
+  if (m.iconLayers !== undefined) {
+    const layers = m.iconLayers;
+    if (!Array.isArray(layers) || layers.length < 1 || layers.length > 12) p.push("iconLayers needs 1 to 12 entries");
+    else {
+      for (const l of layers) if (!isIconLayerPath(l)) p.push(`iconLayers entry ${JSON.stringify(l)} must be an .svg file inside the package (no .., no absolute path)`);
+      if (new Set(layers).size !== layers.length) p.push("iconLayers lists a file twice");
+    }
+  }
   // `entry` may be left out: packs and extensions have no UI and no worker.
   if (m.entry !== undefined && (!m.entry || typeof m.entry !== "object")) p.push("entry must be an object {ui?, worker?}");
   for (const [i, v] of (Array.isArray(m.views) ? m.views : []).entries()) if (!v?.id || !Array.isArray(v.slots) || !v.slots.length) p.push(`views[${i}] needs id and slots`);
@@ -230,6 +245,13 @@ function miniPackage(root: string, outDir: string, uiOutDir: string, isolated: b
       const icon = join(root, manifest.icon ?? "icon.svg");
       if (existsSync(icon)) copyFileSync(icon, join(dist, manifest.icon ?? "icon.svg"));
       else console.warn(`[mini] no ${manifest.icon ?? "icon.svg"} found: the app will get a default icon`);
+      // A listed layer that is missing fails the build, naming the file: a layered icon with a hole is never shipped.
+      for (const layer of Array.isArray(manifest.iconLayers) ? (manifest.iconLayers as string[]) : []) {
+        const from = join(root, layer);
+        if (!existsSync(from)) throw new Error(`[mini] manifest.iconLayers lists ${layer} but ${from} does not exist`);
+        mkdirSync(dirname(join(dist, layer)), { recursive: true });
+        copyFileSync(from, join(dist, layer));
+      }
 
       const staticDir = join(root, "static");
       if (existsSync(staticDir)) cpSync(staticDir, dist, { recursive: true });
