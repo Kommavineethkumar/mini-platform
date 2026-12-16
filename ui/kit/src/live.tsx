@@ -228,6 +228,11 @@ export function LiveBar(p: LiveBarProps): JSX.Element | null {
   const [ending, setEnding] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const timerBtn = useRef<HTMLSpanElement>(null);
+  // The five reactions wait behind one "React" button, so the bar stays inside the Simple First budget of about six
+  // controls (docs/dev/SIMPLE_FIRST.md). The button wears the last reaction sent, so sending it again is one step more.
+  const [reacting, setReacting] = useState<{ x: number; y: number } | null>(null);
+  const [lastReaction, setLastReaction] = useState<LiveReactionLike>("agree");
+  const reactBtn = useRef<HTMLSpanElement>(null);
   // Never more than the countdown's own length: this clock may be a moment behind the one that
   // started it, and a five minute countdown must not open on 5:01.
   const left = live && state.timer
@@ -240,7 +245,7 @@ export function LiveBar(p: LiveBarProps): JSX.Element | null {
   useEffect(() => {
     if (!snap.canControl) { setEnding(false); setMenu(null); }
   }, [snap.canControl]);
-  useEffect(() => { if (!live) setNotice(null); }, [live]);
+  useEffect(() => { if (!live) { setNotice(null); setReacting(null); } }, [live]);
 
   if (!state) return null;
 
@@ -268,6 +273,11 @@ export function LiveBar(p: LiveBarProps): JSX.Element | null {
     setMenu(menu ? null : { x: r?.left ?? 8, y: (r?.bottom ?? 8) + 4 });
   };
   const pick = (minutes: number): void => { setMenu(null); run(session.setTimer(minutes)); };
+  const openReactions = (): void => {
+    const r = reactBtn.current?.getBoundingClientRect();
+    setReacting(reacting ? null : { x: r?.left ?? 8, y: (r?.bottom ?? 8) + 4 });
+  };
+  const react = (kind: LiveReactionLike): void => { setReacting(null); setLastReaction(kind); session.react(kind); };
 
   const kind = kindLabels?.[state.kind] ?? state.kind;
   const host = snap.me.host ? "You are hosting" : snap.hostHere ? `Hosted by ${state.host.name}` : "The host has left";
@@ -313,11 +323,11 @@ export function LiveBar(p: LiveBarProps): JSX.Element | null {
 
       <div class="live-bar-group" role="group" aria-label="Your hand and reactions">
         <Button size="sm" icon="hand" class="live-hand" pressed={snap.me.hand} onClick={() => { session.raiseHand(!snap.me.hand); }}>Raise hand</Button>
-        {REACTIONS.map((r) => (
-          <button key={r} type="button" class="live-react" aria-label={LIVE_REACTION_MARKS[r].label} title={LIVE_REACTION_MARKS[r].label} onClick={() => { session.react(r); }}>
-            <span aria-hidden="true">{LIVE_REACTION_MARKS[r].glyph}</span>
-          </button>
-        ))}
+        <span ref={reactBtn} class="live-bar-anchor">
+          <Button size="sm" class="live-react-open" label="React" haspopup="menu" expanded={reacting !== null} onClick={openReactions}>
+            <span aria-hidden="true">{LIVE_REACTION_MARKS[lastReaction].glyph}</span> React
+          </Button>
+        </span>
       </div>
 
       {snap.canControl && (
@@ -350,6 +360,16 @@ export function LiveBar(p: LiveBarProps): JSX.Element | null {
               <MenuItem icon="x" onClick={() => { setMenu(null); run(session.clearTimer()); }}>Clear the countdown</MenuItem>
             </>
           )}
+        </Popover>
+      )}
+
+      {reacting && (
+        <Popover x={reacting.x} y={reacting.y} width={180} label="Reactions" onClose={() => setReacting(null)}>
+          {REACTIONS.map((r) => (
+            <MenuItem key={r} onClick={() => react(r)}>
+              <span aria-hidden="true">{LIVE_REACTION_MARKS[r].glyph}{"\u00a0"}</span>{LIVE_REACTION_MARKS[r].label}
+            </MenuItem>
+          ))}
         </Popover>
       )}
 

@@ -468,6 +468,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .vote { min-width: 44px; }
   .creative-app .lane-switch > button { min-height: max(44px, var(--seg-h)); }
   .creative-app .card .ib, .creative-app .lane-add .ib, .creative-app .card-edit .btn { min-width: 44px; min-height: 44px; }
+  /* The live bar's own controls (Raise hand, React, Timer, End) and the reactions menu (a portal, outside .creative-app). */
+  .creative-app .live-bar .btn, .mini-menu[aria-label="Reactions"] .mi { min-height: 44px; }
   .creative-app .lane-switch > button { transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
   .creative-app .starter { transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
   /* The card menu shows on any touch screen, not only where nothing can hover. */
