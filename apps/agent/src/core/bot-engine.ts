@@ -805,7 +805,13 @@ function capDeadLetters(list: DeadLetterEntry[]): { list: DeadLetterEntry[]; evi
   let over = list.length - MAX_DEAD_LETTERS;
   if (over <= 0) return { list, evicted: [] };
   const drop = new Set<string>();
-  for (let i = list.length - 1; i >= 0 && over > 0; i--) if (isSettledLetter(list[i]!)) (drop.add(list[i]!.id), over--);
+  for (let i = list.length - 1; i >= 0 && over > 0; i--) {
+    const e = list[i];
+    if (e && isSettledLetter(e)) {
+      drop.add(e.id);
+      over--;
+    }
+  }
   if (over > 0) return undefined;
   return { list: list.filter((e) => !drop.has(e.id)), evicted: [...drop] };
 }
@@ -1151,7 +1157,10 @@ export function sameDeadLetterEvidence(entry: DeadLetterEntry, reviewed: DeadLet
  */
 export async function reconcileDeadLetterRetry(store: KvStore, id: string, now: number, o: { decision?: "resolved" | "pending" | "discarded"; reviewed?: DeadLetterEvidence } = {}): Promise<DeadLetterReconcile> {
   const current = entries(await store.get(K.botDlq)).find((e) => e.id === id);
-  if (!current) return await refuseLegacy(store, id), { status: "not_found" };
+  if (!current) {
+    await refuseLegacy(store, id);
+    return { status: "not_found" };
+  }
   if (o.reviewed && !sameDeadLetterEvidence(current, o.reviewed)) return { status: "changed" };
   if (current.status !== "retrying") return { status: "not_retrying" };
   const claim = await store.get<unknown>(K.lock(current.conversationId));
@@ -1169,12 +1178,18 @@ export async function reconcileDeadLetterRetry(store: KvStore, id: string, now: 
   const legacy = !current.retryAttempt;
   // A legacy retry's run cannot be told from any other: while anything holds the bot, it may be that run.
   if (admittedHere || (runId && runIds.has(runId)) || (legacy && runIds.size)) return { status: "held" };
-  if (!legacy && !runId && now - current.retryAttempt!.at < ADMISSION_GRACE_MS) return { status: "held" };
+  if (current.retryAttempt && !runId && now - current.retryAttempt.at < ADMISSION_GRACE_MS) return { status: "held" };
   let result: DeadLetterReconcile = { status: "not_retrying" };
   await changeDeadLetter(store, id, (e) => {
     // Re-checked in the swap: the entry must still be this attempt's.
-    if (o.reviewed && !sameDeadLetterEvidence(e, o.reviewed)) return (result = { status: "changed" }), undefined;
-    if (e.status !== "retrying" || e.retryAttempt?.id !== attemptId || e.retryAttempt?.runId !== runId) return (result = { status: "not_retrying" }), undefined;
+    if (o.reviewed && !sameDeadLetterEvidence(e, o.reviewed)) {
+      result = { status: "changed" };
+      return undefined;
+    }
+    if (e.status !== "retrying" || e.retryAttempt?.id !== attemptId || e.retryAttempt?.runId !== runId) {
+      result = { status: "not_retrying" };
+      return undefined;
+    }
     if (!runId && !legacy) {
       const next: DeadLetterEntry = { ...withoutRetry(e), status: "pending" };
       result = { status: "released", entry: next };
@@ -1204,7 +1219,10 @@ export async function discardDeadLetter(store: KvStore, id: string): Promise<Dea
   const { after } = await changeDeadLetter(store, id, (e) => {
     refused = undefined;
     if (e.status === "discarded") return undefined;
-    if (e.status === "retrying" && (!e.retryAttempt || e.retryAttempt.runId || e.outcomeUnknown)) return (refused = e), undefined;
+    if (e.status === "retrying" && (!e.retryAttempt || e.retryAttempt.runId || e.outcomeUnknown)) {
+      refused = e;
+      return undefined;
+    }
     return { ...withoutRetry(e), status: "discarded" };
   });
   if (refused) {

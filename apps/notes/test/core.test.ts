@@ -93,6 +93,9 @@ describe("action items", () => {
   it("extracts unchecked list items, including nested and numbered items, in order", () => {
     expect(extractActionItems("# Meeting\n- [ ]  First  \n  * [ ] Nested\n    12. [ ] Numbered\n- [x] Done\n* [X] Also done\n- [ ]\n- [ ]    \n[ ] Not a list\n- [ ]Last")).toEqual(["First", "Nested", "Numbered"]);
   });
+  it("extracts every unchecked task the preview shows as a tick box: `+` bullets and `1)` numbers too", () => {
+    expect(extractActionItems("+ [ ] Plus\n1) [ ] Paren\n+ [x] Done")).toEqual(["Plus", "Paren"]);
+  });
   it("ignores matching fenced code blocks, including longer fences and unclosed fences", () => {
     const markdown = ["- [ ] Before", "````ts", "- [ ] Hidden", "```", "- [ ] Still hidden", "````", "  ~~~markdown", "* [ ] Hidden too", "  ~~~", "1. [ ] After", "~~~", "- [ ] Unclosed"].join("\n");
     expect(extractActionItems(markdown)).toEqual(["Before", "After"]);

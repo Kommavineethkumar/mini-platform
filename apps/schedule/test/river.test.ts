@@ -292,6 +292,12 @@ describe("the next two islands", () => {
     expect(islandsWords(inside, true).gap).toBe("A and B overlap for 30 minutes");
   });
 
+  it("counts only the time both run when the second island ends inside the first", () => {
+    const inside = nextIslands([o("A", at(5, 10), at(5, 12)), o("B", at(5, 10, 30), at(5, 11))], at(5, 9));
+    expect(inside.gap).toBe(-30);
+    expect(islandsWords(inside, true).gap).toBe("A and B overlap for 30 minutes");
+  });
+
   it("looks only at the rest of today", () => {
     const tomorrow = [...day, o("Tomorrow's standup", at(6, 9), at(6, 9, 15))];
     const last = nextIslands(tomorrow, at(5, 16, 30));

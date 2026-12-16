@@ -17,7 +17,7 @@ interface ToastItem { id: number; text: string; icon: string; undo?: ToastUndo }
 let toasts: ToastItem[] = [];
 let toastSeq = 0;
 const toastSubs = new Set<() => void>();
-const emitToasts = () => toastSubs.forEach((f) => f());
+const emitToasts = () => toastSubs.forEach((f) => { f(); });
 
 /** `undo` puts a way back on the toast (instead of Dismiss) and keeps it up for 12 seconds so it can be reached. */
 export function toast(text: string, kind: "ok" | "error" = "ok", undo?: ToastUndo) {
@@ -61,12 +61,12 @@ export function confirmDialog(o: { title: string; body?: ComponentChildren; conf
       if (confirmReq !== request) return;
       confirmReq = null;
       request.resolve(false);
-      confirmSubs.forEach((f) => f());
+      confirmSubs.forEach((f) => { f(); });
     };
     confirmReq?.resolve(false);
     confirmReq = request;
     signal?.addEventListener("abort", dismiss, { once: true });
-    confirmSubs.forEach((f) => f());
+    confirmSubs.forEach((f) => { f(); });
   });
 }
 

@@ -356,7 +356,7 @@ const CATS: Category[] = ["notes", "browser", "developer", "team", "other"];
 const MODES: Mode[] = ["ask", "full", "read"];
 
 export function slugify(s: string): string {
-  return s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "recipe";
+  return s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "recipe";
 }
 
 /** Does `action` match one of the recipe's allowed ids or `prefix.*` patterns? */

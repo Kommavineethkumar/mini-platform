@@ -143,6 +143,14 @@ describe("Thread (Day lens)", () => {
     const yesterday = buildThread([tab("old", { group: { id: "old", title: "Old" }, lastActiveAt: t(18, 0, 23) }), ...entries], NOW, name);
     expect(yesterday.earlier?.label).toBe("Earlier");
   });
+  it("never folds a stack holding a row that needs the person, though an old run alone does not hold one", () => {
+    const earlierTitles = (extra: SbEntry[]) => buildThread([...entries.filter((e) => e.kind !== "chat"), ...extra], NOW, name).earlier?.beads.map((b) => b.pile.title);
+    const run = (state: SbEntry["state"]): SbEntry => ({ appId: AGENT, id: "r1", kind: "run", title: "Book the venue", lastActiveAt: t(9, 30), state });
+    // A run waiting on the person (the agent's row, not working) keeps its stack on the spine.
+    expect(earlierTitles([run({ agent: true })])).toEqual(["Trip to San Francisco"]);
+    expect(earlierTitles([run(undefined)])).toEqual(["Chats and runs", "Trip to San Francisco"]);
+    expect(earlierTitles([tab("Seat map", { group: trip, state: { unread: true }, lastActiveAt: t(9, 5) })])).toBeUndefined();
+  });
   it("keeps pinned tabs in the favourites, loose tabs in the tray and snoozed ones under Later", () => {
     expect(titles(m.loose)).toEqual(["Hacker News", "Lo-fi beats"]);
     expect(m.looseActive).toBe(false);

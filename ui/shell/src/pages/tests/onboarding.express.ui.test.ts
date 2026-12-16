@@ -10,8 +10,9 @@ import { applyWorkspaceName, Done, ModelStep, OnboardingPage, PortalHelp } from 
 import { DEFAULT_APPS, PROGRESS_KEY } from "../onboarding/logic";
 import { setupDraft } from "../../state/setupDraft";
 import { apps as appsSignal } from "../../state";
+import { must } from "../../testSupport";
 
-const entry = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: id[0]!.toUpperCase() + id.slice(1), publisher: "Mini", description: `${id} app`, category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
+const entry = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: must(id[0]).toUpperCase() + id.slice(1), publisher: "Mini", description: `${id} app`, category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
 const catalog = () => [...DEFAULT_APPS.map((id) => entry(id)), entry("engine.chromium")];
 const dp = (o: Partial<DataProtectionStatus> = {}): DataProtectionStatus => ({ state: "ready", keystore: { backend: "x", level: "Standard", available: true }, recoveryPending: false, recovery: { acknowledged: false }, migration: { needed: false, unsealed: 0, running: false }, ...o });
 const found: ProviderDiscovery = {
@@ -171,11 +172,11 @@ describe("Welcome and the opening steps", () => {
     await settle();
     const radios = [...document.querySelectorAll('[role="radiogroup"] [role="radio"]')];
     expect(radios.map((r) => r.textContent)).toEqual([expect.stringContaining("Just me for now"), expect.stringContaining("Join my organisation"), expect.stringContaining("Set up a team portal")]);
-    expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
+    expect(must(radios[0]).getAttribute("aria-checked")).toBe("true");
     expect(radios.map((r) => r.getAttribute("tabindex"))).toEqual(["0", "-1", "-1"]);
-    await act(() => { radios[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
-    expect(document.querySelector('[data-mode="org"] [role="radio"]')!.getAttribute("aria-checked")).toBe("true");
-    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY)!)).toMatchObject({ start: "org", step: "team" });
+    await act(() => { must(radios[0]).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    expect(must(document.querySelector('[data-mode="org"] [role="radio"]')).getAttribute("aria-checked")).toBe("true");
+    expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "org", step: "team" });
     auditAria();
   });
 
@@ -196,10 +197,10 @@ describe("Welcome and the opening steps", () => {
     localStorage.setItem(PROGRESS_KEY, JSON.stringify({ v: 1, start: "me", step: "apps" }));
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
     await settle();
-    expect(setupDraft.value!.apps.map((a) => a.id).sort()).toEqual(DEFAULT_APPS.map((x) => `dev.mini.${x}`).sort());
-    expect(new Set(setupDraft.value!.apps.map((a) => a.state))).toEqual(new Set(["queued"]));
+    expect(must(setupDraft.value).apps.map((a) => a.id).sort()).toEqual(DEFAULT_APPS.map((x) => `dev.mini.${x}`).sort());
+    expect(new Set(must(setupDraft.value).apps.map((a) => a.state))).toEqual(new Set(["queued"]));
     await click(document.querySelector('[data-app="dev.mini.notes"]'));
-    expect(setupDraft.value!.apps.map((a) => a.id)).not.toContain("dev.mini.notes");
+    expect(must(setupDraft.value).apps.map((a) => a.id)).not.toContain("dev.mini.notes");
   });
 
   it("keeps both starter-app changes made before the picker repaints", async () => {
@@ -250,7 +251,7 @@ describe("Welcome and the opening steps", () => {
     expect(document.querySelectorAll('.onb-row[data-state="installed"]')).toHaveLength(DEFAULT_APPS.length);
     expect(text()).toContain("You are set");
     expect(text()).toContain("Quick start done");
-    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY)!)).toMatchObject({ start: "me", step: "done", express: true });
+    expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "me", step: "done", express: true });
     // The recovery key is offered, not required.
     expect(document.querySelector('[data-recovery="pending"]')?.textContent).toContain("Save recovery key");
     expect(button(/Start using Mini|Open Dashboard/)?.disabled).toBe(false);
@@ -291,7 +292,7 @@ describe("Welcome and the opening steps", () => {
     await click(button(/^Get started/));
     expect(text()).toContain("Name your workspace");
     expect(text()).toContain("Step 1 of 5");
-    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY)!)).toMatchObject({ start: "me", step: "workspace" });
+    expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "me", step: "workspace" });
   });
 });
 
@@ -300,8 +301,8 @@ describe("Done: install progress and review fallback", () => {
     mockHost({ review: true });
     await act(() => { render(h(Done, { ...ctx({ info: { index: 5, total: 5 } }), picked: ["dev.mini.notes", "dev.mini.terminal"] }), root); });
     await settle(60);
-    expect(document.querySelector('[data-app="dev.mini.notes"]')!.getAttribute("data-state")).toBe("installed");
-    expect(document.querySelector('[data-app="dev.mini.terminal"]')!.getAttribute("data-state")).toBe("review");
+    expect(must(document.querySelector('[data-app="dev.mini.notes"]')).getAttribute("data-state")).toBe("installed");
+    expect(must(document.querySelector('[data-app="dev.mini.terminal"]')).getAttribute("data-state")).toBe("review");
     expect(text()).toContain("Review permissions");
     expect(document.querySelector('[aria-live="polite"]')).toBeTruthy();
   });
@@ -377,13 +378,13 @@ describe("Model step: zero-config", () => {
     expect(document.querySelector('[data-detect="env:OPENAI_API_KEY"]')).toBeNull(); // not present
     expect(document.querySelector('[data-detect="env:ANTHROPIC_API_KEY"] button')).toBeNull(); // nothing to connect
     expect(document.querySelector('[data-detect="env:ANTHROPIC_API_KEY"]')?.textContent).toContain("Ready");
-    expect(document.querySelector('[role="status"][aria-live="polite"]')!.textContent).toContain("Found Ollama and Anthropic, ready to use.");
+    expect(must(document.querySelector('[role="status"][aria-live="polite"]')).textContent).toContain("Found Ollama and Anthropic, ready to use.");
     expect(m.auto).not.toHaveBeenCalled();
     await click(document.querySelector('[data-detect="rt:ollama"] button'));
     await settle();
     expect(m.auto).toHaveBeenCalledTimes(1);
     expect(m.auto).toHaveBeenCalledWith({ kind: "ollama" });
-    expect(document.querySelector('[data-detect="rt:ollama"]')!.textContent).toContain("Connected");
+    expect(must(document.querySelector('[data-detect="rt:ollama"]')).textContent).toContain("Connected");
     expect(text()).not.toContain("The key is in the vault");
     expect(text()).toMatch(/Browser, Notes, Files, Editor, Terminal, Recipes, Vault and Team Board work right away/);
     auditAria();

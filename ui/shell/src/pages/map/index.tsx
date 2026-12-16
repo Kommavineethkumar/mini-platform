@@ -100,7 +100,7 @@ function WorkspaceFrame({ frame, tiles, selected, loading, onOpen }: { frame: Fr
         <span style={{ flex: 1 }} />
         {frame.active && <Pill kind="ok" dot>Open</Pill>}
       </div>
-      {loading ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Loading…</div>
+      {loading ? <Loading rows={2} />
         : tiles.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-35) var(--sp-1)" }}>Empty workspace</div>
         : (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-2)" }}>

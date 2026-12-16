@@ -55,9 +55,9 @@ describe("fuzzy quick open", () => {
   });
   it("positions stay on the matched letters after a letter whose lowercase is longer (İ)", () => {
     const path = "docs/İstanbul notes.md";
-    const m = fuzzy("notes", path)!;
-    expect(m.positions.map((i) => path[i]).join("")).toBe("notes");
-    expect(fuzzy("md", "İ.md")!.positions).toEqual([2, 3]);
+    const m = fuzzy("notes", path);
+    expect(m?.positions.map((i) => path[i]).join("")).toBe("notes");
+    expect(fuzzy("md", "İ.md")?.positions).toEqual([2, 3]);
   });
   it("is case-insensitive and honours the limit", () => {
     expect(rankFiles(files, "APP", 1)).toHaveLength(1);

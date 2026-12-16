@@ -33,7 +33,7 @@ export function copyPath(path: string, n: number): string {
 
 /** Where a snippet that was never saved would live: its name made safe for a file, with an extension from its language. */
 export function draftPath(name: string, lang: Lang): string {
-  let safe = name.replace(/[\p{Cc}\p{Cf}/\\:*?"<>|]+/gu, "-").replace(/\s+/g, " ").trim().replace(/^\.+/, "").slice(0, 80).trim();
+  let safe = name.replace(/[\p{Cc}\p{Cf}/\\:*?"<>|]+/gu, "-").replace(/\s+/g, " ").trim().replace(/^\.+/, "").slice(0, 80).replace(/[\uD800-\uDBFF]$/, "").trim(); // never half of an emoji
   if (!safe) safe = "Untitled";
   if (!extname(safe)) safe = `${safe}.${(lang && EXT[lang]) || "txt"}`;
   try { return relPath(safe) || "Untitled.txt"; } catch { return "Untitled.txt"; }

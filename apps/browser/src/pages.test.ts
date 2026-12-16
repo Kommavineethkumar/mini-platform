@@ -3,19 +3,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
 let roleNow: string | null = null;
-let handler: ((e: any) => void) | null = null;
+let handler: ((e: unknown) => void) | null = null;
 let onPressure: ((e: { level: "critical" }) => void) | undefined;
 const emit = (e: unknown) => { if (!handler) throw new Error("no webview handler"); handler(e); };
 let n = 0;
 const wv = {
-  create: vi.fn(async (_a: any) => ({ id: `wv${++n}` })),
+  create: vi.fn(async (_a: unknown) => ({ id: `wv${++n}` })),
   navigate: vi.fn(async () => ({})), setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
   back: vi.fn(async () => ({})), forward: vi.fn(async () => ({})), reload: vi.fn(async () => ({})), stop: vi.fn(async () => ({})),
-  syncCookies: vi.fn(async () => ({})), adopt: vi.fn(async (): Promise<any> => ({ adopted: false })),
+  syncCookies: vi.fn(async () => ({})), adopt: vi.fn(async (): Promise<object> => ({ adopted: false })),
   close: vi.fn(async () => ({})), zoom: vi.fn(async () => ({})), find: vi.fn(async () => ({ found: true })),
-  eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
+  eval: vi.fn(async (_id: string, _s: string): Promise<unknown> => ({})),
   capture: vi.fn(), list: vi.fn(), cancelDownload: vi.fn(),
-  onEvent: vi.fn((fn: any) => { handler = fn; return () => {}; }),
+  onEvent: vi.fn((fn: (e: unknown) => void) => { handler = fn; return () => {}; }),
 };
 
 vi.mock("./webview", () => ({ wv }));
@@ -51,13 +51,16 @@ const S = await import("./state");
 const PS = await import("./profileState");
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
-const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
+const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as Parameters<typeof S.dispatch>[0]);
+/** The page leases the view keeps under browser.owners, as the tests read them back. */
+type Owners = Record<string, { instance?: string } & Record<string, unknown>>;
 
 let stop: (() => void)[] = [];
 beforeEach(async () => {
-  stop.forEach((s) => s()); stop = [];
+  for (const s of stop) s();
+  stop = [];
   store.clear(); n = 0; handler = null; roleNow = null;
-  Object.values(wv).forEach((f) => (f as any).mockClear?.());
+  for (const f of Object.values(wv)) f.mockClear();
   wv.create.mockImplementation(async () => ({ id: `wv${++n}` }));
   wv.list.mockReset();
   for (const id of new Set([...Object.keys(P.pages.value), ...Object.keys(P.iframeSrc.value)])) await P.closePage(id);
@@ -65,7 +68,7 @@ beforeEach(async () => {
   S.history.value = [];
   P.mode.value = "unknown"; P.visible.value = true; P.cover.value = false;
   const el = document.createElement("div");
-  (el as any).getBoundingClientRect = () => ({ left: 10, top: 40, width: 800, height: 600, right: 810, bottom: 640 });
+  el.getBoundingClientRect = () => ({ left: 10, top: 40, width: 800, height: 600, right: 810, bottom: 640 }) as DOMRect;
   P.setContainer(el);
   stop = P.startPageEffects();
 });
@@ -921,7 +924,7 @@ describe("several Browser views never place the same page twice", () => {
     await P.takePage("a");
     await vi.waitFor(() => expect(wv.create).toHaveBeenCalledTimes(1));
     expect(P.pages.value.a?.elsewhere).toBe(false);
-    expect((store.get("browser.owners") as any).a.instance).toBe("i1");
+    expect((store.get("browser.owners") as Owners).a?.instance).toBe("i1");
   });
 
   it("a stale holder (no heartbeat) does not block", async () => {
@@ -941,7 +944,7 @@ describe("several Browser views never place the same page twice", () => {
     await P.ownershipBeat();
     expect(wv.close).toHaveBeenCalledWith("wv1");
     expect(P.pages.value.a).toMatchObject({ elsewhere: true });
-    expect((store.get("browser.owners") as any).b.instance).toBe("i1");
+    expect((store.get("browser.owners") as Owners).b?.instance).toBe("i1");
   });
 });
 
