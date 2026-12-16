@@ -129,6 +129,14 @@ describe("a file written in one zone reads back the same in another", () => {
     });
   });
 
+  it("keeps UTC by either of its names", () => inZone("America/New_York", () => {
+    const events = [{ id: "u", value: event({ zone: "UTC", repeat: "daily" }) }, { id: "e", value: event({ zone: "Etc/UTC" }) }];
+    const text = toIcs(events, { now: NOW });
+    expect(text).toContain("DTSTART;TZID=UTC:20250610T070000");
+    expect(block(text.replace(/\r\n /g, ""), "UTC")).toEqual(["BEGIN:VTIMEZONE", "TZID:UTC", "BEGIN:STANDARD", "DTSTART:19700101T000000", "TZOFFSETFROM:+0000", "TZOFFSETTO:+0000", "END:STANDARD", "END:VTIMEZONE"]);
+    expect(read(text).events).toEqual(events);
+  }));
+
   it("keeps a zone this device does not know", () => inZone("Europe/Berlin", () => {
     const events = [{ id: "odd", value: event({ zone: "Mars/Olympus", repeat: "daily" }) }, { id: "odd-one", value: event({ zone: "Mars/Olympus" }) }];
     expect(read(toIcs(events, { now: NOW })).events).toEqual(events);

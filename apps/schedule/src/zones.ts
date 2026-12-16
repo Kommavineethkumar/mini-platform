@@ -182,7 +182,7 @@ export function zoneOfTzid(tzid: string): string | undefined {
   const windows = WINDOWS_LOWER.get(name.toLowerCase());
   if (windows) return knownZone(windows) ? windows : knownZone(OLDER_NAME[windows]) ? OLDER_NAME[windows] : undefined;
   // "Z" and bare abbreviations are not places; only a Region/City name (or UTC itself) is taken from a file.
-  if (/^(UTC|Etc\/UTC|GMT|Etc\/GMT)$/i.test(name)) return "UTC";
+  if (/^(UTC|GMT)$/i.test(name)) return "UTC";
   const parts = name.split("/").filter(Boolean);
   for (const take of [3, 2]) {
     if (parts.length < take) continue;
