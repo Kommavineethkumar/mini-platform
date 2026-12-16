@@ -1,93 +1,235 @@
 # Mini
 
-Mini is a small desktop core plus mini apps. The core is the shell: workspaces, layout, the sidebar (Browser, Day or Stacks layout), approvals, activity, settings. Everything else is an app installed from a catalog: Browser, Agent, Terminal, Editor, Notes, Portal, Team board, Recipes, Voice, Island and a preview Chromium engine. Organisations run a **Portal** that hosts their catalog, members, policies and templates. Anyone can build an app, keep it local or submit it. A project manager or an org admin approves the submission, depending on its scope.
+Mini is a small desktop app with a browser, an AI agent, a terminal and notes, all in one window. Its core is small. Everything else is a mini app that you install, turn off or remove in the same way. Agents use the actions of your apps and ask before anything external or destructive.
 
-Every agent turn that changes files can be undone: the turn shows a receipt (files, lines added and removed) with Undo, which asks once and leaves any file you edited since untouched.
+Mini is in beta for macOS, Windows and Linux. [Install Mini](#install), then [try the demo](#try-the-demo).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/shell-dark.png">
+  <img src="docs/assets/readme/shell-home.png" alt="The Mini window: a sidebar of apps on the left and the Notes app open on the right">
+</picture>
 
 ## Install
 
-Visit the [Mini download page](https://mini-platform-downloads.web.app/) for beta availability, the release verification key, and version-specific downloads. You can also [build Mini from source](#build).
+Get Mini from the [download page](https://mini-platform-downloads.web.app/) or the [public releases](https://github.com/Kommavineethkumar/mini-releases/releases). The first public beta may not be published yet, so check there first. The beta installers are not notarized or code-signed, so your system may warn you the first time you open Mini.
 
-The no-fee Mac beta uses a universal build for Apple silicon and Intel. macOS may report an unidentified developer on first open. The direct Windows beta can trigger SmartScreen's unknown-publisher prompt. The Linux x64 Debian package targets Ubuntu 24.04-era systems and depends on WebKitGTK 4.1.
+| System | You need | What to expect |
+| --- | --- | --- |
+| macOS | macOS 13 or later, Apple silicon or Intel (one universal build) | Drag **Mini Platform.app** to Applications. macOS may report an unidentified developer on first open. |
+| Windows | Windows 10 or 11, x64 | Run the setup EXE or use the portable ZIP. Setup installs WebView2 if it is missing. SmartScreen may show an unknown-publisher prompt. |
+| Linux | x64, Ubuntu 24.04 or similar, with GTK 3 and WebKitGTK 4.1 | Install the Debian package with `apt`. |
 
-1. On the release page, choose the macOS disk image, Windows x64 installer, or Linux package listed for your system. Download it along with `SHA256SUMS`.
-2. If the release includes `SHA256SUMS.minisig`, download it too. Obtain Mini’s trusted minisign public key file from the maintainer through a separate channel and save it as `mini.pub`. From the download folder, run `minisign -Vm SHA256SUMS -p mini.pub` to authenticate the checksum file.
-3. Use the hash command in the release notes to check your download against its filename in `SHA256SUMS`. Continue only if the hash matches and any supplied signature verifies. If your operating system blocks installation, contact the maintainer with the version and warning text.
+<details>
+<summary>Check your download before you install it</summary>
 
-For a command-line install, use the installer script attached to that version, verify its checksum, and run the version-specific command in the release notes. To uninstall, use `sh install.sh --uninstall` on macOS or Linux, or `.\install.ps1 -Uninstall` in PowerShell. Your data stays in place.
+1. Put the package, `SHA256SUMS` and `SHA256SUMS.minisig` from one release in the same folder.
+2. Download [`mini.pub`](https://mini-platform-downloads.web.app/mini.pub). Check that its SHA-256 matches the digest published in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md), which you should confirm through a separate channel you trust.
+3. In that folder, run `minisign -Vm SHA256SUMS -p mini.pub`.
+4. Hash the package and compare the result with its line in `SHA256SUMS`:
+   - macOS: `shasum -a 256 FILE`
+   - Windows: `Get-FileHash -Algorithm SHA256 -LiteralPath FILE`
+   - Linux: `sha256sum FILE`
 
-## Run Mini
+Continue only if the hash matches and the signature verifies. If your system blocks the install, contact the maintainer with the version and the warning text.
 
-Mini ships as **one native binary**, `mini`:
+**From the command line.** Download `install.sh` (macOS, Linux) or `install.ps1` (Windows) from the release page (in a checkout they are in `scripts/`), read it, then run `sh install.sh` or `.\install.ps1`. No admin rights are needed. Running it again updates Mini.
 
-| Command | What it runs |
-| --- | --- |
-| `mini` | The desktop app: a native window (WKWebView on macOS) with the host inside |
-| `mini serve [--port 7410] [--profile DIR] [--dev]` | The same host without a window, on 127.0.0.1 |
-| `mini portal [--data DIR] [--listen 127.0.0.1:7420] [--public-url URL] [--seed-demo]` | A Portal server (SQLite) |
-| `mini mcp [--name "Claude Code"]` | MCP over stdio, so external agents can use Mini |
-| `mini logs [--tail N] [--path]` | Print the last lines of Mini's log file (secrets removed) or the log folder; see [docs/dev/LOGS.md](docs/dev/LOGS.md) |
-| `mini call <action> [json] [--as-agent NAME]`, `mini app install <file.minipkg>` | Developer CLI |
+**Uninstall.** Run `sh install.sh --uninstall` or `.\install.ps1 -Uninstall`. If you installed the app yourself, remove it the usual way (delete the app, or use Settings › Apps on Windows). Your data stays in place.
 
-## Build
-
-You need Rust (stable, via [rustup](https://rustup.rs)) and Node.js 20 or newer. pnpm is enabled through corepack.
-
-```sh
-scripts/build.sh              # release build with the window  -> target/release/mini
-scripts/build.sh --headless   # without the window (servers)
-```
-
-On Linux the window also needs `libwebkit2gtk-4.1-dev` and `libgtk-3-dev`. On macOS no extra packages are needed.
+</details>
 
 ## Try the demo
 
-```sh
-# 1. A portal with the Acme demo org. It prints one-time passwords for admin@, priya@, sara@, rahul@, lena@ and vinny@acme.test
-target/release/mini portal --data ~/mini-demo-portal --seed-demo
+Mini comes with a made-up company, Acme, so you can see an organisation workspace without any setup. First [install Mini](#install) or [build it](#build-from-source). The commands below use `target/release/mini`; if you installed Mini, use its `mini` binary instead.
 
-# 2. Mini itself
-target/release/mini
+1. In a terminal, start a demo portal and leave it running. It prints a one-time password for each demo account, so copy the one for `admin@acme.test`.
+   ```sh
+   target/release/mini portal --data ~/mini-demo-portal --listen 127.0.0.1:7421 --seed-demo
+   ```
+2. In a second terminal, start Mini.
+   ```sh
+   target/release/mini
+   ```
+3. In Mini, open **Settings › Accounts › Connect a portal**. Enter `http://127.0.0.1:7421`, `admin@acme.test` and the password from step 1.
+4. Use the workspace switcher in the sidebar to move between **Personal** and **Acme › Engineering › Mini 1.4**. ("Mini 1.4" is a demo project name, not the app version.)
+
+When you are done, press Ctrl-C in the portal terminal to stop it.
+
+## What you get
+
+**A calm shell.** The sidebar holds your workspaces, chats and tabs. Choose a sidebar layout in Settings › Appearance. Rarely used controls sit under "More", so each screen shows one clear next step.
+
+![A short recording of Mini: Notes, a terminal and the sidebar](docs/assets/readme/demo.gif)
+
+**Library and apps.** Every app ships inside the `mini` binary. You find them in the Library and install or turn them on there.
+
+![The Library, where you find and install apps](docs/assets/readme/library.png)
+
+![The Notes app with a saved note, next to the sidebar](docs/assets/readme/app-notes.png)
+
+**Organisations.** An organisation can run its own portal with a catalog of apps, members, policies and templates. Anyone can build an app and keep it local or submit it for approval.
+
+<img src="docs/assets/readme/portal.png" width="49%" alt="The Portal app: the members of an organisation and its admin pages">
+<img src="docs/assets/readme/workspace.png" width="49%" alt="An Acme workspace (Engineering) with the Board app showing a project's tasks in columns">
+
+**Settings.** Appearance, accounts, background running, diagnostics and more, with search.
+
+![Settings, with a search box and grouped pages](docs/assets/readme/settings.png)
+
+**Undo for agent changes.** Every agent turn that changes files shows a receipt (files, lines added and removed) with Undo. Undo asks once and leaves any file you edited since untouched.
+
+### Apps
+
+| App | What it does |
+| --- | --- |
+| Agent | Chat with Mini. It uses your apps' actions and asks before sensitive ones. |
+| Browser | Tabs in the sidebar, snooze, groups, private browsing, reader mode and find. |
+| Terminal | Real shells with tabs, split panes and profiles. |
+| Editor | A small code editor for your workspace folder. |
+| Notes | Markdown notes with checklists, #tags and [[links]]. |
+| Files, Reader, Vault | Browse and preview files, read PDFs, manage vault items and 2FA codes. |
+| Recipes, Voice, Builder | Reusable tasks, talking to the agent with a shortcut, making your own app from a blueprint. |
+| Portal, Board, Schedule, Check-ins, Canvas, Creative | Team tools: organisations, a shared task board, the team week, project check-ins, a sketch board and brainstorm sessions. |
+| Dashboard, Island, Remote, System Monitor | Your start page, a live activity strip at the top of the window, a remote control, and how much memory, CPU and disk Mini uses. |
+| Capital, Focus, Moldable, Dusk | Private hours planning, a focus timer, custom views for the inspector and an extra colour theme. |
+| Chromium browser (developer preview) | An optional Chromium browser. Mini downloads Chrome for Testing from Google the first time you use it. |
+
+### Recent changes
+
+- **Background running.** Settings › General › Background can keep Mini running with no window and start it at login. The menu bar shows live requests and activity, and on a Mac the same activity can show at the notch.
+- **Voice.** A simpler Voice screen with one main button. Rarely changed rows sit under "More options".
+- **The agent browses quietly.** It opens pages in a tab behind yours and shows a preview card in the chat.
+- **Browser.** Middle-click a history row, start-page tile or address suggestion to open it in a background tab. You can rename tab groups.
+- **Schedule.** Join a meeting from the sidebar or the Dashboard reminder.
+- **Calmer screens.** Rarely used controls in Agent, Browser, Terminal, Board, Schedule, Voice and the island moved under "More".
+
+## Run Mini
+
+Mini ships as one native binary, `mini`:
+
+| Command | What it does |
+| --- | --- |
+| `mini` | Open the desktop app: a native window with the host inside |
+| `mini serve [--port N] [--profile DIR] [--dev]` | The same host without a window, on 127.0.0.1 |
+| `mini portal [--data DIR] [--listen 127.0.0.1:7420] [--public-url URL] [--seed-demo] [--closed]` | Run a portal server (SQLite) |
+| `mini mcp [--name NAME] [--compact]` | Let other AI assistants use Mini (over stdio) |
+| `mini logs [--tail N] [--portal] [--path]` | Print the last lines of Mini's log (secrets removed), or the log folder. See [docs/dev/LOGS.md](docs/dev/LOGS.md). |
+| `mini call <action> [json] [--as-agent NAME] [--no-wait] [--key KEY]` | Run an action on the running host |
+| `mini app new\|check\|schema\|pack\|dev\|install` | Build, check and install apps |
+
+Run `mini --help` for every command and flag, and `mini --version` for the version.
+
+## Build from source
+
+You need:
+
+- Rust. The repo pins 1.99.1 in `rust-toolchain.toml`, and [rustup](https://rustup.rs) installs it for you.
+- Node.js 20 or newer (CI uses 22).
+- pnpm, through corepack (`corepack enable pnpm`).
+
+```sh
+scripts/build.sh              # release build with the window -> target/release/mini
+scripts/build.sh --headless   # without the window (servers)
+scripts/build.sh --debug      # debug build -> target/debug/mini (used by the tests below)
 ```
 
-In Mini, open **Settings › Accounts › Connect a portal**. Enter `http://127.0.0.1:7420`, then `admin@acme.test` and the password the portal printed. Use the workspace switcher in the sidebar to move between **Personal** (local, only yours) and **Acme › Engineering › Mini 1.4**. Joining Acme installs the org's required app (Agent) from the org template and suggests the others. The **Portal** app is where an org is run: members, approvals, catalog review, policies, audit.
-
-Pick a sidebar layout from the sidebar's ⋯ menu (Browser, Day, Stacks). Install **Voice** and **Island** from the Library and use Voice's shortcut (⌘⇧Space by default) for voice in the top bar. With **Keep Mini running in the background** on (Settings > General > Background), the menu-bar icon opens a live popover: requests you can allow or deny in place, running activities with their buttons, and the widgets and quick actions you chose under Customize…; the icon carries a dot while something is waiting. On a Mac, **Show the island at the notch** puts the same live activity at the MacBook notch. Team board fields and templates are set by org admins in the Portal app (App settings) or in the board's settings.
-
-Data lives in `~/Library/Application Support/Mini` on macOS and `~/.local/share/mini` on Linux. Set `MINI_HOME` to use another folder.
+On macOS no extra packages are needed, and you can double-click `Build Mini.command`. On Linux the window also needs `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libsoup-3.0-dev` and `libjavascriptcoregtk-4.1-dev`.
 
 ## External agents
 
-Mini is an MCP server. For example, with Claude Code:
+Claude Code, Codex, Cursor or any other AI assistant that supports MCP can use the actions of the apps you have installed. Mini must be running.
 
 ```sh
 claude mcp add mini -- /path/to/mini mcp --name "Claude Code"
 ```
 
-Mini asks you to approve the agent once. After that, the agent can use the actions of your installed apps. Your rules, agent mode and org policy apply, and anything risky waits in **Requests**. See [docs/EXTERNAL_AGENTS.md](docs/EXTERNAL_AGENTS.md).
+The first time, the agent appears in **Requests** as a guest. Approve it with **Connect** and it keeps that connection. Your rules, agent mode and organisation policy still apply, and anything risky waits in **Requests**. See [docs/EXTERNAL_AGENTS.md](docs/EXTERNAL_AGENTS.md).
+
+<details>
+<summary>More about external agents</summary>
+
+- With many apps installed, add `--compact`. The agent then gets five tools (`mini_list_apps`, `mini_list_actions`, `mini_recent_activity`, `mini_wait_request` and `mini_call`) instead of one tool per action.
+- Clients that speak HTTP can use `http://127.0.0.1:7410/mcp` with a bearer token. See the doc above for setup.
+- From a script: `mini call <action> '{"json":"input"}' --as-agent NAME`. Exit status 0 means done, 1 an error and 2 waiting for your approval in Mini.
+- `mini requests` lists what waits for you. `mini approve <id>` and `mini deny <id>` answer from the command line.
+- To run Mini's own agent through Claude Code, Codex or Pi, see [docs/AGENT_HARNESSES.md](docs/AGENT_HARNESSES.md).
+
+</details>
 
 ## Build your own app
 
-An app is a folder with `manifest.json`, a UI and optionally a `worker.js` for headless actions. See [docs/APPS.md](docs/APPS.md). Package it to `.minipkg`, then install it locally or publish it to a portal scope (project, workspace, org).
+An app is a folder with a `manifest.json`, a UI and, if you want, a `src/worker.ts` for headless actions. You build inside a checkout of this repo, because the SDK packages (`@mini/kit`, `@mini/sdk`, `@mini/types`) are not published yet. You need Node.js 20 or newer and pnpm.
+
+```sh
+mini app new hello --dir apps
+pnpm install && pnpm --filter @mini-app/hello build
+mini app check apps/hello
+mini app pack apps/hello --out hello.minipkg
+mini app install hello.minipkg
+```
+
+`mini app dev apps/hello` reloads the app while you edit it. Start with [developer/welcome.md](developer/welcome.md). Packaging and publishing are in [docs/APPS.md](docs/APPS.md).
+
+## Where your data lives
+
+Mini keeps your data on your computer, in one folder, and its logs in another:
+
+| System | Data | Logs |
+| --- | --- | --- |
+| macOS | `~/Library/Application Support/Mini` | `~/Library/Logs/Mini/` |
+| Windows | `%APPDATA%\Mini` | `%LOCALAPPDATA%\Mini\logs\` |
+| Linux | `$XDG_DATA_HOME/mini` or `~/.local/share/mini` | `$XDG_STATE_HOME/mini/logs/` or `~/.local/state/mini/logs/` |
+
+Set `MINI_HOME` to use another data folder. The host listens only on `127.0.0.1`. Secrets stay in the vault and never reach apps or models. In the app, Settings › Diagnostics has the log actions.
 
 ## Layout
 
+<details>
+<summary>What is in this repo</summary>
+
+```text
+crates/     Rust workspace (12): mini (the one binary) · mini-host · mini-desktop · mini-portal · mini-mcp
+            · mini-runtime (QuickJS) · mini-caps · mini-store · mini-contract
+            · mini-assets (embedded shell and bundled apps) · mini-seal (data at rest) · mini-trust (release verification)
+ui/         kit (tokens, components) · shell (the core UI) · genui
+sdk/        js (@mini/sdk) · types (@mini/types)
+apps/       26 apps: agent, browser, terminal, editor, notes, portal, … (each with a manifest.json)
+packages/   catalog.json; built .minipkg files go in packages/.local (not in git) and are embedded into the binary
+developer/  docs for people building apps for Mini
+docs/       ARCHITECTURE · CONTRACT · HOST_API · PORTAL_API · APPS · EXTERNAL_AGENTS · research/ · dev/ (contributor guides)
+tools/      build, test, lint and release helpers: pack-apps.mjs · e2e-demo.py · shell-shots.mjs · gate.sh · dev-host/
+scripts/    build, install and package scripts
+packaging/  installers and service files
+assets/     brand icons and browser automation scripts
 ```
-crates/   mini (binary) · mini-host · mini-desktop · mini-portal · mini-mcp · mini-runtime (QuickJS) · mini-caps · mini-store · mini-contract
-ui/       kit (tokens, components) · shell (the core UI)
-sdk/      js (@mini/sdk) · types
-apps/     agent · browser · editor · notes · portal · terminal
-packages/ built .minipkg files embedded into the binary as the bundled catalog
-docs/     ARCHITECTURE · CONTRACT · HOST_API · PORTAL_API · APPS · EXTERNAL_AGENTS · research/BROWSER_ENGINES
-tools/    pack-apps.mjs · e2e-demo.py · shell-shots.mjs · dev-host
-```
+
+A fuller map is in [docs/dev/REPO_LAYOUT.md](docs/dev/REPO_LAYOUT.md). Its tables are partly out of date.
+
+</details>
 
 ## Tests
 
 ```sh
 cargo test --workspace --exclude mini-desktop
 pnpm -r test
+tools/gate.sh --fast    # quick loop: case check, typecheck, lint, JS tests, cargo test
+```
+
+<details>
+<summary>End-to-end checks (need a debug build)</summary>
+
+Run `scripts/build.sh --debug` first.
+
+```sh
 python3 tools/e2e-demo.py target/debug/mini    # portal + host + apps + agents + MCP, through the real binary
 node tools/shell-shots.mjs target/debug/mini   # the real shell in headless Chrome, with screenshots
-tools/desktop-check.sh target/debug/mini       # the real desktop window (WebKit) under Xvfb (Linux)
+tools/desktop-check.sh target/debug/mini       # the real desktop window under Xvfb (Linux only)
 ```
+
+</details>
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full checks.
+
+## Licence
+
+Mini is licensed under the [Apache License 2.0](LICENSE) (see [NOTICE](NOTICE)). Third-party software it includes is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
