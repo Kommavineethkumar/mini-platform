@@ -3286,3 +3286,45 @@ describe("Sending before the model list arrives", () => {
     await done();
   });
 });
+
+describe("a saved copy of a message the chat already shows", () => {
+  async function chatWith(text: string) {
+    const { c, data, mini } = await make();
+    await c.send(text);
+    await c.session.idle();
+    const id = c.state.conv!.id;
+    const at = Math.max(...c.state.conv!.items.map((it) => (it.kind === "user" ? it.at : 0)));
+    c.dispose();
+    return { id, at, data, mini, init: c.init };
+  }
+  const reopen = async (s: Awaited<ReturnType<typeof chatWith>>) => {
+    const again = new Controller(s.mini as never, s.init);
+    await again.load({ conversationId: s.id });
+    return again;
+  };
+
+  it("is not shown when the person's last message in the thread is that same text, and a send is not blocked by it", async () => {
+    const s = await chatWith("hello");
+    // Left over from a stop that used to save one: made before the message was in the thread.
+    s.data.set(`failed-send:${s.id}`, { id: "q1", text: "hello", how: "queue", queuedAt: s.at - 1 });
+    const again = await reopen(s);
+    expect(again.state.failedSend).toBeUndefined();
+    expect(await again.send("and then?")).toBe(true);
+    await again.session.idle();
+    expect(again.state.error).toBeUndefined();
+    again.dispose();
+  });
+
+  it("is still shown when the message is not in the thread, or only an earlier one with the same words is", async () => {
+    const s = await chatWith("hello");
+    s.data.set(`failed-send:${s.id}`, { id: "q2", text: "something else", how: "queue", queuedAt: s.at - 1 });
+    const other = await reopen(s);
+    expect(other.state.failedSend).toMatchObject({ text: "something else" });
+    other.dispose();
+    // Made after the last "hello": a later send of the same words that did not reach the chat.
+    s.data.set(`failed-send:${s.id}`, { id: "q3", text: "hello", how: "queue", queuedAt: s.at + 1 });
+    const later = await reopen(s);
+    expect(later.state.failedSend).toMatchObject({ id: "q3", text: "hello" });
+    later.dispose();
+  });
+});

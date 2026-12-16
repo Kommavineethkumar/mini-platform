@@ -175,6 +175,19 @@ const pendingOf = (outbox: unknown): Queued | undefined => {
   const live = (outbox as Queued[]).filter((q) => !!q && !q.transfer);
   return live.find((q) => q.admitted) ?? live[0];
 };
+/**
+ * Whether the thread already shows the message of saved copy `q`: its last turn from the person has the same words and was
+ * sent after the copy was made. The thread has its own way back for it (Retry, Continue), so the copy is not shown (an
+ * older one left by a stop that used to save one). It is left in storage as it is: only the person's Restore or Clear
+ * ever deletes a saved copy.
+ */
+const shownInThread = (conv: Conversation, q: Queued): boolean => {
+  // A copy that cannot be placed in time, or a bot's journaled message, is never judged: it stays shown.
+  if (q.id.startsWith("out_") || q.queuedAt === undefined) return false;
+  const mine = conv.items.flatMap((it) => (it.kind === "user" ? [it] : []));
+  const last = mine[mine.length - 1];
+  return !!last && last.text.trim() === q.text.trim() && last.at >= q.queuedAt;
+};
 /** The stable operation id of the move of journaled bot message `journalId` into Unsent messages, and its record's id:
  *  every retry and every recovery of that move finds the same record, so it is never restored twice. */
 const transferOf = (journalId: string) => `xfer_${journalId}`;
@@ -2117,7 +2130,7 @@ export class Controller {
       return true;
     })();
     if (Array.isArray(outbox) && outbox.some((q) => q?.transfer)) void this.settleTransfers(id);
-    const failedSend = pendingOf(outbox) ?? failedSendFallback;
+    const failedSend = pendingOf(outbox) ?? (failedSendFallback && !shownInThread(conv, failedSendFallback) ? failedSendFallback : undefined);
     // Its unsent chips kept from before a reload (or a view that closed) come back with it.
     const [runsOk] = await Promise.all([loadRunsP, this.adoptChatUnsent(id), refreshListP]);
     if (!runsOk || seq !== this.navSeq || !isCurrent()) return false;
