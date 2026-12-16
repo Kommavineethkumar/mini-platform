@@ -60,6 +60,7 @@ export const TAB_MOVE_MS = 1000;
 export function createPopupManager(env: PopupEnv) {
   const entries: Entry[] = [];
   let attached = false;
+  let detached = 0;
   let poll: unknown = null;
   let hadFocus = false;
   let lastPress: FocusableLike | null = null;
@@ -197,8 +198,10 @@ export function createPopupManager(env: PopupEnv) {
     if (poll !== null) env.clearInterval(poll);
     poll = null;
     lastFocus = null;
-    // The click listener outlives the menu by one click: it is what swallows the closing press's click.
-    env.setTimeout(() => { if (!attached && typeof env.win?.removeEventListener === "function") env.win.removeEventListener("click", onClick, true); }, SWALLOW_CLICK_MS + 50);
+    // The click listener outlives the menu by one click: it is what swallows the closing press's click. Only the last
+    // close tidies up: an earlier menu's timer must not take the listener away while a later press still waits for its click.
+    const mine = ++detached;
+    env.setTimeout(() => { if (!attached && mine === detached && typeof env.win?.removeEventListener === "function") env.win.removeEventListener("click", onClick, true); }, SWALLOW_CLICK_MS + 50);
   }
 
   // ---- what had focus before (the trigger)
