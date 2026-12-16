@@ -217,6 +217,16 @@ const TRASH_MANAGED = "Trash is managed by Files. Open Trash to put items back o
 const TRASH_ID = /^t_[0-9a-z-]{1,64}$/i;
 const isConflict = (error: unknown) => (error as { code?: unknown } | null)?.code === "conflict";
 
+/**
+ * A safe path that is not Trash or inside it. Only the Trash actions touch `.mini-trash`: anything else written, renamed
+ * or listed there would leave Trash's list of what it holds out of step with the folder.
+ */
+function requireOutsideTrash(input: unknown): string {
+  const path = requireSafePath(input);
+  if (inTrash(path)) throw coded("invalid_input", TRASH_MANAGED);
+  return path;
+}
+
 /** A path a person or an agent may copy, move or trash: inside the workspace, not blocked, not the workspace folder, not Trash. */
 function requireItemPath(input: unknown, rootMessage: string): string {
   const path = requireSafePath(input);
@@ -291,7 +301,7 @@ async function trashRows(ctx: WorkerCtx): Promise<TrashItem[]> {
 
 export default defineWorker<FilesActions>({
   async "files.list.v1"(input, ctx) {
-    const path = requireSafePath(input?.path ?? "");
+    const path = requireOutsideTrash(input?.path ?? "");
     if (path) { const folder = await stat(ctx, path); if (!folder.exists || folder.kind !== "dir") throw coded(folder.exists ? "invalid_input" : "not_found", `${path} is not an accessible folder.`); }
     const wire = await listWire(ctx, path);
     const entries = wire.filter((entry) => input?.includeHidden || !entry.name.startsWith("."))
@@ -411,7 +421,7 @@ export default defineWorker<FilesActions>({
   },
 
   async "files.write.v1"(input, ctx) {
-    const path = requireSafePath(input?.path);
+    const path = requireOutsideTrash(input?.path);
     if (typeof input?.content !== "string") throw new Error('"content" must be text.');
     const bytes = encoder.encode(input.content).byteLength;
     if (bytes > MAX_FILE_BYTES) throw new Error(`Writes are limited to ${formatBytes(MAX_FILE_BYTES)}.`);
@@ -439,7 +449,7 @@ export default defineWorker<FilesActions>({
   },
 
   async "files.create.v1"(input, ctx) {
-    const path = requireSafePath(input?.path);
+    const path = requireOutsideTrash(input?.path);
     const name = requireLeafName(path.split("/").at(-1));
     const content = input.content ?? "";
     if (typeof content !== "string") throw new Error('"content" must be text.');
@@ -456,10 +466,10 @@ export default defineWorker<FilesActions>({
   },
 
   async "files.rename.v1"(input, ctx) {
-    const from = requireSafePath(input?.path);
+    const from = requireOutsideTrash(input?.path);
     if (!from) throw new Error("The workspace folder itself cannot be renamed.");
     const name = requireLeafName(input.name);
-    const to = requireSafePath(joinPath(parentPath(from), name));
+    const to = requireOutsideTrash(joinPath(parentPath(from), name));
     if (to === from) return { path: to, from };
     const source = await stat(ctx, from);
     if (!source.exists) throw coded("not_found", `${from} no longer exists.`);
@@ -626,7 +636,7 @@ export default defineWorker<FilesActions>({
   },
 
   async "files.checkpoint.create.v1"(input, ctx) {
-    const path = requireSafePath(input?.path);
+    const path = requireOutsideTrash(input?.path);
     return makeCheckpoint(ctx, path, input.label ?? "Checkpoint");
   },
 
@@ -650,7 +660,7 @@ export default defineWorker<FilesActions>({
 
   async "files.checkpoint.restore.v1"(input, ctx) {
     const checkpoint = await getCheckpoint(ctx, input.id);
-    const path = requireSafePath(checkpoint.path);
+    const path = requireOutsideTrash(checkpoint.path);
     const content = await kv.get<string>(ctx, checkpoint.contentKey);
     if (content === null) throw new Error("The checkpoint content is no longer available.");
     const current = await stat(ctx, path);
