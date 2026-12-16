@@ -974,6 +974,9 @@ pub async fn proxy(
     if dedicated_progress_transport_path(path) {
         return Err(MiniError::not_found("Agent progress needs its dedicated transport."));
     }
+    if credential_path(path) {
+        return Err(MiniError::not_found("Sign-in and passwords go through Settings, not the portal proxy."));
+    }
     let acct = account(state, account_id)?;
     let full = match query {
         Some(q) if !q.is_empty() => format!("{path}?{q}"),
@@ -1004,6 +1007,37 @@ fn dedicated_progress_transport_path(path: &str) -> bool {
     let route = path.split('?').next().unwrap_or("");
     let mut parts = route.split('/').filter(|s| !s.is_empty() && *s != ".");
     matches!((parts.next(), parts.next(), parts.next()), (Some("projects"), Some(_), Some("agent-progress")))
+}
+
+/// The portal's `auth/…` routes take or change the account's password and sign sessions in and out. An app with
+/// `portal.api` holds the account's token, so through the proxy it could test passwords against the account's
+/// sign-in budget or change the password; only the host's own account endpoints call these.
+fn credential_path(path: &str) -> bool {
+    let route = path.split('?').next().unwrap_or("");
+    route.split('/').find(|s| !s.is_empty() && *s != ".").is_some_and(|s| s.eq_ignore_ascii_case("auth"))
+}
+
+#[cfg(test)]
+#[test]
+fn proxy_refuses_credential_routes() {
+    for p in ["auth/password", "/auth/verify-password", "./auth/logout", "AUTH/login", "auth"] {
+        assert!(credential_path(p), "{p}");
+    }
+    for p in ["me", "orgs/o1/auth-settings", "author/x", "projects/p/auth"] {
+        assert!(!credential_path(p), "{p}");
+    }
+}
+
+/// Change the account's password on its portal. The portal checks `current` against its sign-in budget and signs
+/// out every other session of the account; this computer's token stays valid, so nothing here needs to change.
+pub async fn change_password(state: &S, account_id: &str, current: &str, new_password: &str) -> MiniResult<Value> {
+    let acct = account(state, account_id)?;
+    validate_recovery_origin(&acct.portal_url)?;
+    credential_post(
+        api(&acct.portal_url, "auth/password"),
+        Some(token(state, &acct)?),
+        json_body(&json!({ "currentPassword": current, "newPassword": new_password })),
+    ).await?.into_result()
 }
 
 // ---------------------------------------------------------------- who writes (`via`, `viaApp`)

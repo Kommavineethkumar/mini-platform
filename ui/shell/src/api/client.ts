@@ -568,6 +568,9 @@ export const api = {
   removeAccount: (id: string) => req("DELETE", `/api/v1/accounts/${id}`),
   /** Re-read the account's organisations and workspaces from its portal (after something was created there). */
   refreshAccount: (id: string) => req<AccountNode>("POST", `/api/v1/accounts/${id}/refresh`),
+  /** Change the account's portal password; the portal signs out its other sessions and this computer stays signed in. */
+  changeAccountPassword: (id: string, currentPassword: string, newPassword: string) =>
+    req<{ ok: true; otherSessionsRevoked: number }>("POST", `/api/v1/accounts/${encodeURIComponent(id)}/password`, { currentPassword, newPassword }),
   // Environments are client-local: plain HTTP to this host, never through the relay (an `init` with anything beyond `signal`
   // makes `RelayRpc.request` hand the call to HTTP). Failures reject with a `HostError` (`code`, `message`).
   environments: () => req<{ environments: EnvironmentView[] }>("GET", "/api/v1/environments", undefined, HTTP_ONLY),

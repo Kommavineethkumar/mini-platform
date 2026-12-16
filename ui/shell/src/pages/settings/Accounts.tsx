@@ -5,12 +5,12 @@ import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Se
 import { api } from "../../api/client";
 import { apps as appsSignal, refreshApps, refreshContexts, rulesTick, switchContext } from "../../state";
 import { useContexts } from "../common/data";
-import { connectError, type ConnectFailure } from "../common/errors";
+import { changePasswordError, connectError, type ConnectFailure } from "../common/errors";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { plural } from "../common/format";
 import { Code, ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { DEMO_COMMAND, accountStatus, connectBody, connectDoneText, connectLabel, connectedToDemo, demoConnectInitial, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "./accountsLogic";
+import { DEMO_COMMAND, accountStatus, connectBody, connectDoneText, connectLabel, connectedToDemo, demoConnectInitial, normalisePortalUrl, parseInvite, PASSWORD_MIN, passwordChangedText, validateConnect, validatePasswordChange, type ConnectForm } from "./accountsLogic";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { DOOR_CONTINUE, DoorButtons, DoorPanel, LobbyPanel, doorApplies, useDoorGate, useLobby } from "./Door";
 import type { InvitePreview } from "../../state/door";
@@ -38,7 +38,7 @@ export function Accounts(props: PageProps) {
         <SettingGroup id="no-accounts">
           <div style={{ padding: "var(--sp-35) 0" }}><Empty icon="org" title="Just you, on this computer" sub="Connect a portal to join an organisation. You get its shared workspaces and apps, and it can manage settings like agent rules." action={<Button kind="primary" onClick={() => setConnect({})}>Connect a portal</Button>} /></div>
         </SettingGroup>
-      ) : t.accounts.map((a, i) => <AccountCard first={i === 0} acct={a} tree={t} orgRules={(rules.data ?? []).filter((r) => r.source !== "local")} onLeave={() => { act.setError(undefined); setLeaving(a); }} onOpen={(ws) => void switchContext(ws)} />)}
+      ) : t.accounts.map((a, i) => <AccountCard first={i === 0} acct={a} tree={t} orgRules={(rules.data ?? []).filter((r) => r.source !== "local")} onLeave={() => { act.setError(undefined); setLeaving(a); }} onOpen={(ws) => void switchContext(ws)} onToast={props.toast} />)}
 
       {t && <DemoOrg connected={connectedToDemo(t.accounts)} onConnect={() => setConnect(demoConnectInitial())} />}
 
@@ -67,15 +67,19 @@ export function DemoOrg({ connected, onConnect }: { connected: boolean; onConnec
   );
 }
 
-function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen }: { first: boolean; acct: AccountNode; tree: ContextsTree; orgRules: { source: string }[]; onLeave: () => void; onOpen: (c: { account: string; org: string; workspace: string }) => void }) {
+function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen, onToast }: { first: boolean; acct: AccountNode; tree: ContextsTree; orgRules: { source: string }[]; onLeave: () => void; onOpen: (c: { account: string; org: string; workspace: string }) => void; onToast: (text: string) => void }) {
   const required = appsSignal.value.filter((a) => a.required);
   const status = acct.status ?? "connected";
   const shown = accountStatus(status);
   const who = acct.orgs.length === 1 ? acct.orgs[0]!.name : "your organisation";
+  const [changing, setChanging] = useState(false);
   return (
     <SettingGroup id={first ? "account" : `account-${acct.id}`} title={acct.user.name || acct.user.email} sub={`${acct.user.email} · ${acct.portalUrl.replace(/^https?:\/\//, "")}`}>
       <Setting id={first ? "account-status" : `account-status-${acct.id}`} title="Signed in" sub={shown.hint ?? (acct.orgs.length === 0 ? "This account is not in an organisation yet." : "Leaving removes this organisation's data from this computer.")}
         control={<div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}><Pill kind={shown.kind} dot>{shown.label}</Pill><Button kind="danger" onClick={onLeave}>Leave…</Button></div>} />
+      <Setting id={first ? "account-password" : `account-password-${acct.id}`} title="Password" sub="Changing it signs out your other devices. This computer stays signed in."
+        control={<Button onClick={() => setChanging(true)}>Change…</Button>} />
+      {changing && <ChangePasswordDialog accountId={acct.id} onClose={() => setChanging(false)} onDone={(text) => { setChanging(false); onToast(text); }} />}
       {acct.orgs.map((o) => (
         <div style={{ padding: "var(--sp-1) 0 var(--sp-2)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", marginBottom: "var(--sp-15)" }}>
@@ -100,6 +104,42 @@ function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen }: { first: 
     </SettingGroup>
   );
 }
+
+/** Change the account's portal password. The portal checks the current one against its sign-in limit and signs out the other sessions. */
+export function ChangePasswordDialog({ accountId, onClose, onDone }: { accountId: string; onClose: () => void; onDone: (text: string) => void }) {
+  const [f, setF] = useState({ current: "", next: "", confirm: "" });
+  const [shown, setShown] = useState<ReturnType<typeof validatePasswordChange>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const set = (patch: Partial<typeof f>) => { setF((x) => ({ ...x, ...patch })); setShown({}); setError(undefined); };
+  const go = async () => {
+    if (busy) return;
+    const errs = validatePasswordChange(f);
+    setShown(errs);
+    if (Object.keys(errs).length) return;
+    setBusy(true);
+    try {
+      const r = await api.changeAccountPassword(accountId, f.current, f.next);
+      onDone(passwordChangedText(r.otherSessionsRevoked));
+    } catch (e) {
+      setError(changePasswordError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog title="Change password" sub="Your other devices will be signed out. This computer stays signed in." width={440} onClose={busy ? undefined : onClose}
+      footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button kind="primary" onClick={() => void go()} disabled={busy}>{busy ? "Changing…" : "Change password"}</Button></>}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+        <Field label="Current password" name="currentPassword" type="password" value={f.current} onInput={(v) => set({ current: v })} onEnter={() => void go()} error={shown.current} invalid={!!error} describedBy={CHANGE_PASSWORD_ERROR_ID} autoFocus />
+        <Field label="New password" name="newPassword" type="password" value={f.next} onInput={(v) => set({ next: v })} onEnter={() => void go()} error={shown.next} hint={`At least ${PASSWORD_MIN} characters.`} />
+        <Field label="Type the new password again" name="confirmPassword" type="password" value={f.confirm} onInput={(v) => set({ confirm: v })} onEnter={() => void go()} error={shown.confirm} />
+        <ErrorNote id={CHANGE_PASSWORD_ERROR_ID} error={error} />
+      </div>
+    </Dialog>
+  );
+}
+const CHANGE_PASSWORD_ERROR_ID = "change-password-error";
 
 /** The fields a failure points at: a wrong password is "email or password", so both; other errors name one field. */
 const atFault = (field: ConnectFailure["field"]): ReadonlyArray<"portal" | "email" | "password" | "invite"> => (field === "password" ? ["email", "password"] : field ? [field] : []);
