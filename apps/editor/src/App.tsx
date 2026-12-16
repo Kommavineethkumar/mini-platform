@@ -1965,11 +1965,19 @@ export function App() {
           {!tab && (
             <div class="center"><div class="welcome">
               <span class="welcome-icon" aria-hidden="true"><Icon name="code" size={20} /></span>
-              <h2 class="welcome-t">{tabs.length ? "Select a tab" : "Open a file"}</h2>
-              <p class="welcome-s">Pick a file from the sidebar, press {formatShortcut("Mod+P")} to jump by name, or {formatShortcut("Mod+Shift+F")} to find in files.</p>
-              <div class="welcome-a">
-                <Button kind="primary" icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
-              </div>
+              <h2 class="welcome-t">{tabs.length ? "Select a tab" : dirs[""]?.entries?.length === 0 ? "No files yet" : "Open a file"}</h2>
+              {/* An empty workspace folder has no file to pick or find, so the welcome offers to make the first one. */}
+              {!tabs.length && dirs[""]?.entries?.length === 0 ? <>
+                <p class="welcome-s">This workspace folder is empty. Start with a new file.</p>
+                <div class="welcome-a">
+                  <Button kind="primary" icon="plus" onClick={openNewFile}>New file</Button>
+                </div>
+              </> : <>
+                <p class="welcome-s">Pick a file from the sidebar, press {formatShortcut("Mod+P")} to jump by name, or {formatShortcut("Mod+Shift+F")} to find in files.</p>
+                <div class="welcome-a">
+                  <Button kind="primary" icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
+                </div>
+              </>}
             </div></div>
           )}
 
