@@ -65,3 +65,61 @@ export function useOverlayReady(capMs = OVERLAY_READY_CAP_MS): boolean {
   }, []);
   return ok;
 }
+
+// ---------------------------------------------------------------- where an overlay box is (for a host's mask)
+
+/** A box in viewport CSS px. */
+export interface OverlayEdges { left: number; top: number; right: number; bottom: number }
+
+/**
+ * Where an overlay box is now and where it comes to rest, as one box. An entrance animation draws the box through a
+ * transform (`.mini-menu` grows from `scale(0.97) translateY(-2px)`), so `getBoundingClientRect` is a little off its resting
+ * place until it ends, and a mask cut from it would leave the edge of the menu under a native page until the next measure.
+ *
+ * The resting box is solved from the transform, not waited for. For `M = (a, 0, 0, d, e, f)` about the origin `(ox, oy)`
+ * (px from the box's own top left) a point `x` of the box is drawn at `x' = L + ox + a·(x − L − ox) + e`, so the drawn left
+ * edge is `B = L + ox·(1 − a) + e` and the width is `a·w`; hence `L = B − e − ox·(1 − a)` and `w = B.width / a` (the same on
+ * y with `d`, `f`). The union of both boxes covers every frame of the animation that moves toward rest. Any other
+ * transform (a rotation, a flip, a skew) or a missing `DOMMatrixReadOnly` leaves the drawn box as it is.
+ */
+export function restingBox(el: Element, drawn: DOMRect = el.getBoundingClientRect()): OverlayEdges {
+  const out: OverlayEdges = { left: drawn.left, top: drawn.top, right: drawn.right, bottom: drawn.bottom };
+  const view = el.ownerDocument?.defaultView;
+  if (!view || typeof view.DOMMatrixReadOnly !== "function") return out;
+  const style = view.getComputedStyle(el);
+  const t = style.transform;
+  if (!t || t === "none") return out;
+  let m: DOMMatrixReadOnly;
+  try { m = new view.DOMMatrixReadOnly(t); } catch { return out; }
+  if (!m.is2D || m.b !== 0 || m.c !== 0 || !(m.a > 0) || !(m.d > 0)) return out;
+  const [ox = 0, oy = 0] = style.transformOrigin.split(" ").map((v) => Number.parseFloat(v));
+  if (!Number.isFinite(ox) || !Number.isFinite(oy)) return out;
+  const left = drawn.left - m.e - ox * (1 - m.a);
+  const top = drawn.top - m.f - oy * (1 - m.d);
+  const right = left + drawn.width / m.a, bottom = top + drawn.height / m.d;
+  if (![left, top, right, bottom].every(Number.isFinite)) return out;
+  return { left: Math.min(out.left, left), top: Math.min(out.top, top), right: Math.max(out.right, right), bottom: Math.max(out.bottom, bottom) };
+}
+
+/** The longest a host waits for a frame before measuring anyway: a webview that is behind native pages, or idle, may run
+ *  animation frames late (WebKit throttles them), and a mask that waits on one leaves part of a menu hidden for seconds. */
+export const OVERLAY_FRAME_MS = 16;
+
+/**
+ * Calls `fn` once on the next animation frame, or after `OVERLAY_FRAME_MS` if no frame comes first. Returns the cancel
+ * function. `win` defaults to the global window.
+ */
+export function nextOverlayFrame(fn: () => void, win: (Window & typeof globalThis) | null | undefined = typeof window === "undefined" ? undefined : window): () => void {
+  let done = false;
+  let raf = 0;
+  const run = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    if (raf) win?.cancelAnimationFrame?.(raf);
+    fn();
+  };
+  const timer = setTimeout(run, OVERLAY_FRAME_MS);
+  if (typeof win?.requestAnimationFrame === "function") raf = win.requestAnimationFrame(run);
+  return () => { if (done) return; done = true; clearTimeout(timer); if (raf) win?.cancelAnimationFrame?.(raf); };
+}
