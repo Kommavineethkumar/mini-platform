@@ -4,7 +4,7 @@
 // picture eases there, and the board stops asking for frames once it has.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanvasRoom } from "../src/collab";
 import type { Doc, Shape, ShapeId } from "../src/model";
 import { GLIDE_MS, GROW_MS } from "../src/motion";
@@ -37,8 +37,12 @@ let pin: HTMLElement;
 const pinY = () => Number(/translate\([^,]+, ([-\d.]+)px\)/.exec(pin.style.transform)?.[1]);
 /** The y of the line's end near B's left side, in the last paint. */
 const lineEndY = () => {
-  const ends = drawn[drawn.length - 1]!.calls.filter((c) => c.op === "lineTo" && Math.abs((c.args[0] as number) - 300) < 12);
-  return ends.length ? (ends[ends.length - 1]!.args[1] as number) : NaN;
+  const lastPaint = drawn.at(-1);
+  assert(lastPaint, "The board should have painted");
+  const ends = lastPaint.calls.filter((c) => c.op === "lineTo" && Math.abs((c.args[0] as number) - 300) < 12);
+  const y = ends.at(-1)?.args[1];
+  assert(typeof y === "number", "The last paint should include the end of the line");
+  return y;
 };
 
 beforeEach(() => {
@@ -127,8 +131,12 @@ describe("useDrawLoop glide", () => {
 describe("useDrawLoop grow", () => {
   const free = new Map<ShapeId, Shape>([[L, connector({ from: { x: 0, y: 555 }, to: { x: 100, y: 555 }, toHead: "none" })]]) as Doc;
   const tipX = () => {
-    const tips = drawn[drawn.length - 1]!.calls.filter((c) => c.op === "lineTo" && c.args[1] === 555);
-    return tips.length ? (tips[tips.length - 1]!.args[0] as number) : NaN;
+    const lastPaint = drawn.at(-1);
+    assert(lastPaint, "The board should have painted");
+    const tips = lastPaint.calls.filter((c) => c.op === "lineTo" && c.args[1] === 555);
+    const x = tips.at(-1)?.args[0];
+    assert(typeof x === "number", "The last paint should include the connector tip");
+    return x;
   };
 
   it("a connector just drawn grows from its start to its end, then frames stop", () => {

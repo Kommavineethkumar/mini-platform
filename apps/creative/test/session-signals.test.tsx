@@ -4,6 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BURST_MS, FLOAT_MAX, FLOAT_MS, HandsUp, handsUpText, ReactionFloat, reactedText, STILL_MS } from "../src/liveSignals";
+import { requireFixture } from "./requireFixture";
 
 const fx = vi.hoisted(() => ({ level: "full" as "full" | "reduced" | "off" }));
 vi.mock("@mini/kit", async original => ({ ...(await original<typeof import("@mini/kit")>()), motionLevel: () => fx.level }));
@@ -46,7 +47,7 @@ describe("ReactionFloat", () => {
     act(() => render(<ReactionFloat live={live.session as never} />, host));
     expect(host.querySelector(".react-float")).toBeNull();
     live.set({ bursts: [burst("a1", "Priya")] });
-    const layer = host.querySelector(".react-float")!;
+    const layer = requireFixture(host.querySelector(".react-float"), "reaction layer");
     expect(layer.getAttribute("aria-hidden")).toBe("true");
     expect(layer.querySelectorAll(".react-float-mark")).toHaveLength(1);
     act(() => { vi.advanceTimersByTime(FLOAT_MS); });
@@ -60,7 +61,7 @@ describe("ReactionFloat", () => {
     live.set({ bursts: [burst("old", "Sam"), burst("m1", "Rico", true)] });
     expect(host.querySelector(".react-float")).toBeNull();
     act(() => { vi.advanceTimersByTime(BURST_MS); });
-    expect(host.querySelector('[aria-live="polite"]')!.textContent).toBe("");
+    expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("");
   });
 
   it("keeps at most three on screen and says the burst once, politely", () => {
@@ -69,7 +70,7 @@ describe("ReactionFloat", () => {
     live.set({ bursts: [burst("a", "Priya"), burst("b", "Sam")] });
     live.set({ bursts: [burst("a", "Priya"), burst("b", "Sam"), burst("c", "Lee"), burst("d", "Priya")] });
     expect(host.querySelectorAll(".react-float-mark")).toHaveLength(FLOAT_MAX);
-    const status = host.querySelector('[aria-live="polite"]')!;
+    const status = requireFixture(host.querySelector('[aria-live="polite"]'), "polite status");
     expect(status.getAttribute("aria-live")).toBe("polite");
     expect(status.textContent).toBe("");
     act(() => { vi.advanceTimersByTime(BURST_MS); });
@@ -83,8 +84,8 @@ describe("ReactionFloat", () => {
     live.set({ bursts: [burst("a", "Priya")] });
     expect(host.querySelector(".react-float-mark")).toBeNull();
     act(() => { vi.advanceTimersByTime(BURST_MS); });
-    expect(host.querySelector(".react-float-line")!.textContent).toBe("Priya reacted");
-    expect(host.querySelector('[aria-live="polite"]')!.textContent).toBe("Priya reacted");
+    expect(host.querySelector(".react-float-line")?.textContent).toBe("Priya reacted");
+    expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Priya reacted");
     act(() => { vi.advanceTimersByTime(STILL_MS); });
     expect(host.querySelector(".react-float")).toBeNull();
   });
@@ -96,9 +97,9 @@ describe("HandsUp", () => {
     act(() => render(<HandsUp live={live.session as never} />, host));
     expect(host.querySelector(".hands-up")).toBeNull();
     live.set({ hands: [{ id: "p", name: "Priya", me: false }] });
-    expect(host.querySelector(".hands-up")!.textContent).toBe("1 hand up");
+    expect(host.querySelector(".hands-up")?.textContent).toBe("1 hand up");
     live.set({ hands: [{ id: "p", name: "Priya", me: false }, { id: "s", name: "Sam", me: false }] });
-    expect(host.querySelector(".hands-up")!.textContent).toBe("2 hands up");
+    expect(host.querySelector(".hands-up")?.textContent).toBe("2 hands up");
     live.set({ hands: [] });
     expect(host.querySelector(".hands-up")).toBeNull();
   });

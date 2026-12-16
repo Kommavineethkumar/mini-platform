@@ -3,6 +3,7 @@ import {
   boardOf, itemProblem, KINDS, laneOf, LANES, LIMITS, listSessions, newSessionId, oneLine, parseParams, removalOf, roomOf, sameSession,
   SESSION_ID, sessionProblem, STARTERS, summaryOf, timeLeft, voteId, type Card, type Entry, type Item, type SessionInfo, type Vote,
 } from "../src/model";
+import { requireFixture } from "./requireFixture";
 
 const rico = { id: "u1", name: "Rico" };
 const nova = { id: "u2", name: "Nova" };
@@ -115,7 +116,7 @@ describe("boardOf", () => {
 
   it("keeps a card of another kind in the first lane", () => {
     const b = boardOf([card("a", { lane: "ideas" })], "review", "u1");
-    expect(b.lanes[0]!.cards.map((c) => c.id)).toEqual(["a"]);
+    expect(requireFixture(b.lanes[0], "first board lane").cards.map((c) => c.id)).toEqual(["a"]);
     expect(laneOf(card("a").value as Card, "review")).toBe(LANES.review[0]);
     expect(laneOf(card("a", { lane: "change" }).value as Card, "review").title).toBe("To change");
   });
@@ -123,16 +124,17 @@ describe("boardOf", () => {
   it("counts a person once per card and knows my vote", () => {
     const twice: Entry<Item> = { id: "dup", value: { t: "vote", card: "a", by: nova, at: T0 + 9 } };
     const b = boardOf([card("a"), card("b"), vote("a", nova, T0 + 2), vote("a", rico, T0 + 1), twice, vote("gone", rico)], "brainstorm", "u2");
-    const a = b.lanes[0]!.cards[0]!;
+    const lane = requireFixture(b.lanes[0], "first board lane");
+    const a = requireFixture(lane.cards[0], "first card");
     expect([a.votes, a.mine, a.voters]).toEqual([2, true, ["Rico", "Nova"]]);
-    expect(b.lanes[0]!.cards[1]).toMatchObject({ votes: 0, mine: false });
+    expect(lane.cards[1]).toMatchObject({ votes: 0, mine: false });
     expect(b.votes).toBe(2);
   });
 
   it("goes by votes when asked, written order breaking ties", () => {
     const entries = [card("a", { at: T0 + 1 }), card("b", { at: T0 + 2 }), card("c", { at: T0 + 3 }), vote("c", rico), vote("c", nova), vote("b", rico)];
-    expect(boardOf(entries, "brainstorm", "u1", true).lanes[0]!.cards.map((c) => c.id)).toEqual(["c", "b", "a"]);
-    expect(boardOf(entries, "brainstorm", "u1").lanes[0]!.cards.map((c) => c.id)).toEqual(["a", "b", "c"]);
+    expect(requireFixture(boardOf(entries, "brainstorm", "u1", true).lanes[0], "first vote-sorted lane").cards.map((c) => c.id)).toEqual(["c", "b", "a"]);
+    expect(requireFixture(boardOf(entries, "brainstorm", "u1").lanes[0], "first creation-sorted lane").cards.map((c) => c.id)).toEqual(["a", "b", "c"]);
   });
 
   it("skips entries that are not ours", () => {

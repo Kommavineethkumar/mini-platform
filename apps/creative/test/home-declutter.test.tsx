@@ -36,15 +36,15 @@ it("chooses the kind of session with one row of choices", async () => {
   expect(form.querySelector("select")).toBeNull();
   const group = form.querySelector('[role="radiogroup"][aria-label="Kind of session"]') as HTMLElement;
   expect(group).not.toBeNull();
-  expect([...group.querySelectorAll('[role="radio"]')].map((o) => o.textContent)).toEqual(KINDS.map((k) => KIND_LABEL[k]));
-  expect(group.querySelector('[aria-checked="true"]')?.textContent).toBe("Brainstorm");
+  expect([...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((o) => o.labels?.[0]?.textContent)).toEqual(KINDS.map((k) => KIND_LABEL[k]));
+  expect(group.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.labels?.[0]?.textContent).toBe("Brainstorm");
   expect(root.querySelector("[role=tab]")).toBeNull();
 });
 
 it("starts a session of the kind chosen", async () => {
   await show();
   const title = root.querySelector('input[placeholder="What is it about?"]') as HTMLInputElement;
-  const review = root.querySelector('form [role="radio"][data-kind="review"]') as HTMLButtonElement;
+  const review = root.querySelector('form input[type="radio"][data-kind="review"]') as HTMLInputElement;
   await act(() => { title.value = "Design crit"; title.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(() => { review.click(); });
   await act(async () => { (root.querySelector("form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });

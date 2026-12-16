@@ -693,7 +693,7 @@ export function App() {
   const nav = useNavigation({
     boardOffline: rs.status === "offline",
     ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly: readOnly || past.open, selection: past.open ? [] : selection, layout: () => store.current, stage: () => stageRef.current,
-    viewport: () => vpRef.current, setViewport, setSelection, commit: (ops) => commit(ops), zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, board: copyBoard,
+    viewport: () => vpRef.current, setViewport, easeTo, setSelection, commit: (ops) => commit(ops), zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, board: copyBoard,
     commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
     skipStillPending: id => roomRef.current?.get(id)?.pending === true,
     // Links (navigation.tsx): where this board lives, going to another board, and keeping what is being typed before a link is followed.

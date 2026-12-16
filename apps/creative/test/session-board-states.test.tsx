@@ -6,6 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { OFFLINE_TEXT, Session, SKELETON_DELAY_MS } from "../src/Session";
+import { requireFixture } from "./requireFixture";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown as Promise<unknown> }));
 vi.mock("@mini/sdk", async original => {
@@ -120,7 +121,7 @@ it("says once, calmly, that the person is offline, with no Try again the room ca
   expect(notices()).toHaveLength(1);
   expect(notices()[0]?.textContent).toContain(OFFLINE_TEXT);
   expect(notices()[0]?.textContent).not.toContain("!");
-  expect([...notices()[0]!.querySelectorAll("button")].map((b) => b.textContent?.trim())).not.toContain("Try again");
+  expect([...requireFixture(notices()[0], "board notice").querySelectorAll("button")].map((b) => b.textContent?.trim())).not.toContain("Try again");
   expect(notices()[0]?.querySelector("[role=alert], [aria-live=assertive]")).toBeNull();
   // The cards stay where they are while offline.
   expect(root.querySelector(".card .card-text")?.textContent).toBe("Hack week");
@@ -138,16 +139,16 @@ it("gives way to a failed change while offline, and comes back once that is dism
   await flush();
   expect(notices()[0]?.textContent).toContain(OFFLINE_TEXT);
 
-  await act(() => { root.querySelector<HTMLButtonElement>("header.bar h1 .title-button")!.click(); });
-  const input = root.querySelector<HTMLInputElement>("header.bar .title-input")!;
+  await act(() => { requireFixture(root.querySelector<HTMLButtonElement>("header.bar h1 .title-button"), "session title button").click(); });
+  const input = requireFixture(root.querySelector<HTMLInputElement>("header.bar .title-input"), "title input");
   await act(() => { input.value = "Spring offsite"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-  await act(() => { input.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  await act(() => { requireFixture(input.form, "title form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
   await flush();
   expect(notices()).toHaveLength(1);
   expect(notices()[0]?.textContent).toContain("The title was not changed");
   expect(root.textContent).not.toContain(OFFLINE_TEXT);
 
-  await act(() => { notices()[0]!.querySelector<HTMLButtonElement>(".mini-banner-dismiss button")!.click(); });
+  await act(() => { requireFixture(requireFixture(notices()[0], "board notice").querySelector<HTMLButtonElement>(".mini-banner-dismiss button"), "notice dismiss button").click(); });
   await flush();
   expect(notices()).toHaveLength(1);
   expect(notices()[0]?.textContent).toContain(OFFLINE_TEXT);

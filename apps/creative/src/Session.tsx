@@ -8,7 +8,7 @@ import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
-  AutoChunkSentinel, Banner, Button, CollabStatusPill, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover, PresenceStack,
+  AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover,
   useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
 } from "@mini/kit";
 import {
@@ -17,9 +17,11 @@ import {
 } from "./model";
 import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
 import { HandsUp, ReactionFloat } from "./liveSignals";
+import { PeopleHere } from "./PeopleHere";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
 import { SessionTitle, useSaveState } from "./SessionTitle";
 import { LaneSwitch, laneStep, useNarrow, useSwipe } from "./LaneSwitch";
+import { UndoNotice, useUndo } from "./undo";
 
 type Order = "written" | "votes";
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "Oldest first" }, { value: "votes", label: "Most votes first" }];
@@ -40,13 +42,16 @@ export const LANDED_MS = 1600;
 export const STAGE_EXIT_MS = 200;
 /** How long a card someone else just added stays marked as new. */
 export const ARRIVED_MS = 3000;
+/** How long the quiet "Saved" tick stays on a card after its new text is saved (its CSS fade is --dur-loop-fast). */
+export const SAVED_MS = 1200;
 const NONE: ReadonlySet<string> = new Set();
 
 interface CardActions {
   /** `said`: pressed from the keyboard on the card, so the result is read out once it lands. */
   vote(c: CardView, said?: boolean): void;
   move(c: CardView, lane: string): void;
-  rewrite(c: CardView, text: string): void;
+  /** Settles true once the new text is stored, false when it was not (the board says why). */
+  rewrite(c: CardView, text: string): Promise<boolean>;
   remove(c: CardView): void;
   show(id: string | null): void;
   look(id: string): void;
@@ -141,9 +146,21 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const el = useRef<HTMLLIElement>(null);
   // Set on each press: whether a drag that follows may pick the card up (see grabbable).
   const grab = useRef(true);
-  // Editing started with E puts the pointer in the field, and Save, Cancel or Escape hands the keyboard back to the card.
+  // Editing puts the pointer in the field, and Save, Cancel or Escape hands the keyboard back to the card.
   const keyEdit = useRef(false);
   const editing = draft !== null;
+  // The card keeps the height it had while reading, so the field takes its place without the card jumping; any growth
+  // then follows the field as it fades in.
+  const [hold, setHold] = useState<number | null>(null);
+  // The quiet "Saved" tick: a new key each save, so a second save plays it again.
+  const [saved, setSaved] = useState(0);
+  useEffect(() => {
+    if (!saved) return;
+    const t = setTimeout(() => setSaved(0), SAVED_MS);
+    return () => clearTimeout(t);
+  }, [saved]);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
   useEffect(() => {
     if (!keyEdit.current) return;
     if (editing) el.current?.querySelector<HTMLTextAreaElement>(".card-edit textarea")?.focus();
@@ -163,11 +180,20 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const short = oneLine(card.text, 40);
   // A room refresh must not turn a peer's newer text into the base of our older draft.
   const changed = draft !== null && draft.base.text !== card.text;
+  const startEdit = () => {
+    const h = el.current?.getBoundingClientRect().height;
+    setHold(h ? Math.round(h) : null);
+    keyEdit.current = true;
+    setDraft({ base: card, text: card.text });
+  };
+  const stopEdit = () => { keyEdit.current = true; setHold(null); setDraft(null); };
   const save = () => {
     if (!draft || changed || readonly) return;
     const text = draft.text.trim();
-    if (text !== "" && text !== card.text) act.rewrite({ ...view, card: draft.base }, text);
-    setDraft(null);
+    if (text !== "" && text !== card.text) {
+      void act.rewrite({ ...view, card: draft.base }, text).then((ok) => { if (ok && alive.current) setSaved((n) => n + 1); });
+    }
+    stopEdit();
   };
   const votes = view.votes === 1 ? "1 vote" : `${view.votes} votes`;
   // Each row closes the menu first, then acts.
@@ -181,7 +207,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     if (readonly || e.repeat) return;
     const k = e.key.toLowerCase();
     if (k === "v") { e.preventDefault(); act.vote(view, true); }
-    else if (k === "e") { e.preventDefault(); keyEdit.current = true; setDraft({ base: card, text: card.text }); }
+    else if (k === "e") { e.preventDefault(); startEdit(); }
   };
   // A second way to move a card, beside its menu: pick it up with a mouse or pen and drop it on another lane.
   const canDrag = onDrag !== undefined && !readonly && draft === null && menu === null;
@@ -201,13 +227,12 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const onEditKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
     e.preventDefault();
-    keyEdit.current = true;
-    setDraft(null);
+    stopEdit();
   };
 
   return (
     <li
-      ref={el} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}`} data-card={view.id}
+      ref={el} style={hold !== null ? { minHeight: `${hold}px` } : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}`} data-card={view.id}
       tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={readonly ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : "ArrowUp ArrowDown ArrowLeft ArrowRight V E"}
       draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => onDrag?.(null)}
       onPointerDown={(e) => { grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
@@ -219,11 +244,12 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           <CardField ariaLabel="Card text" value={draft.text} onInput={(v) => setDraft({ ...draft, text: v.slice(0, LIMITS.text) })} onEnter={save} />
           {changed && <p class="card-text" role="alert">This card changed. Copy your draft before cancelling to review the new text: {card.text}</p>}
           <Button size="sm" kind="primary" type="submit" disabled={readonly || changed || draft.text.trim() === ""}>Save</Button>
-          <Button size="sm" onClick={() => setDraft(null)}>Cancel</Button>
+          <Button size="sm" onClick={stopEdit}>Cancel</Button>
         </form>
       )}
       <div class="card-foot">
         <span class="by">{card.by.name}</span>
+        {saved > 0 && <span key={saved} class="saved-mark"><Icon name="check" size={12} />Saved</span>}
         {onScreen && <span class="on-screen"><Icon name="eye" size={12} />On screen</span>}
         {arrived && <span class="new-mark" title={`Just added by ${card.by.name}`}><span class="new-dot" aria-hidden="true" />New</span>}
         {landed && <span class="landed-mark"><Icon name="move" size={12} />Moved here</span>}
@@ -248,7 +274,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {canShow && (
             <MenuItem icon={onScreen ? "eyeoff" : "eye"} onClick={pick(() => act.show(onScreen ? null : view.id))}>{onScreen ? "Take off screen" : "Show to everyone"}</MenuItem>
           )}
-          <MenuItem icon="edit" onClick={pick(() => setDraft({ base: card, text: card.text }))}>Edit</MenuItem>
+          <MenuItem icon="edit" onClick={pick(startEdit)}>Edit</MenuItem>
           {laneOptions.filter((o) => o.value !== lane.id).map((o) => (
             <MenuItem key={o.value} icon="move" onClick={pick(() => act.move(view, o.value))}>{`Move to ${o.label}`}</MenuItem>
           ))}
@@ -524,17 +550,70 @@ function LiveHeader({ live, opening, onPeople, onStart }: { live: LiveSession; o
 
 interface StageView { id: string; text: string; lane: string; by: string }
 
+/** The Full view button's hint: what it does and its key. */
+export const FULL_VIEW_TITLE = "Show the card on screen big (F)";
+/** The line shown when the host takes the card off screen while someone has it in Full view, and how long it stays. */
+export const OFF_SCREEN_TEXT = "The host took this card off screen.";
+export const OFF_SCREEN_MS = 3000;
+const PENDING_TEXT = "This edit is waiting for confirmation. Teammates may still see the previous version.";
+
+/** How big Full view draws a card's text: the shorter the text, the larger the type (styles.css, `.focus-text`). */
+export const focusSize = (text: string): "short" | "medium" | "long" => text.length <= 60 ? "short" : text.length <= 200 ? "medium" : "long";
+
 /** The card on screen for everyone: the moment the room looks at together. A new card settles in; see `.stage`. */
-function Stage({ view, pending, canShow, onTakeOff }: { view: StageView; pending: boolean; canShow: boolean; onTakeOff: () => void }) {
+function Stage({ view, pending, canShow, onTakeOff, onFull }: { view: StageView; pending: boolean; canShow: boolean; onTakeOff: () => void; onFull: () => void }) {
   return (
     <section class="stage" aria-label={pending ? "Spotlight update pending" : "On screen for everyone"} aria-live="polite">
       <span class="stage-label"><Icon name="eye" size={12} />Shown to everyone</span>
-      {pending ? <p class="stage-text pending">This edit is waiting for confirmation. Teammates may still see the previous version.</p> : <>
+      {pending ? <p class="stage-text pending">{PENDING_TEXT}</p> : <>
         <p class="stage-text">{view.text}</p>
         <span class="muted stage-meta">{view.lane} · {view.by}</span>
       </>}
-      {canShow && <Button size="sm" icon="eyeoff" onClick={onTakeOff}>Take off screen</Button>}
+      <span class="stage-actions">
+        <Button size="sm" icon="window" class="stage-full" title={FULL_VIEW_TITLE} haspopup="dialog" onClick={onFull}>Full view</Button>
+        {canShow && <Button size="sm" icon="eyeoff" onClick={onTakeOff}>Take off screen</Button>}
+      </span>
     </section>
+  );
+}
+
+/**
+ * Full view: the card on screen, drawn big over the whole window for people who want to read it from afar. It follows
+ * the host: another card put on screen settles in here the way it does on the stage, and Session closes it when the
+ * card goes off screen. Voting works as on the card itself, and only where the board can be written to.
+ */
+function FocusView({ view, card, pending, readonly, onVote, onClose }: {
+  view: StageView; card: CardView | undefined; pending: boolean; readonly: boolean; onVote: (c: CardView) => void; onClose: () => void;
+}) {
+  const votes = voteCount(card?.votes ?? 0);
+  const short = oneLine(view.text, 40);
+  return (
+    <Dialog
+      label="Full view of the card on screen" class="creative-focus" onClose={onClose}
+      footer={<>
+        {card && (
+          <button
+            type="button" class="vote focus-vote" aria-pressed={card.mine} disabled={readonly}
+            aria-label={`${card.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
+            title={card.voters.length ? `Voted by ${card.voters.join(", ")}` : "No votes yet"}
+            onClick={() => onVote(card)}
+          >
+            <Icon name="up" size={14} /><span class="vote-n">{card.votes}</span>
+          </button>
+        )}
+        <span class="grow" />
+        <Button onClick={onClose} title="Close Full view (Esc or F)">Close</Button>
+      </>}
+    >
+      <div class="focus-body" aria-live="polite">
+        {/* Keyed by the card, so another card put on screen settles in afresh, as on the stage. */}
+        <div key={view.id} class="focus-swap">
+          <span class="stage-label"><Icon name="eye" size={14} />Shown to everyone</span>
+          {pending ? <p class="focus-text pending">{PENDING_TEXT}</p> : <p class={`focus-text ${focusSize(view.text)}`}>{view.text}</p>}
+          <span class="muted focus-meta">Lane: {view.lane} · {view.by}</span>
+        </div>
+      </div>
+    </Dialog>
   );
 }
 
@@ -717,6 +796,10 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     [shownCard, spot, kind],
   );
   const stageLeaving = useStageExit(stageView);
+  // Full view of the card on screen. It closes itself when the card goes off screen, with one plain line saying why.
+  const [full, setFull] = useState(false);
+  const stageId = stageView?.id ?? null;
+  const fullOpen = full && stageView !== null;
   const showPeople = people ?? (running || peers.length > 0);
   // The order only matters once a vote could change it; copying needs a card; the people list needs the live layer.
   const sortable = board.votes > 0 || order === "votes";
@@ -778,7 +861,34 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     arrivedTimers.current.add(t);
   }, [board, ready, me.id]);
 
+  useEffect(() => {
+    if (!full || stageId !== null) return;
+    setFull(false);
+    setNotice({ text: OFF_SCREEN_TEXT, tone: "ok" });
+  }, [full, stageId]);
+  useEffect(() => {
+    if (notice?.text !== OFF_SCREEN_TEXT) return;
+    const t = setTimeout(() => setNotice((n) => (n === notice ? null : n)), OFF_SCREEN_MS);
+    return () => clearTimeout(t);
+  }, [notice]);
+  // F opens or closes Full view from anywhere on the session screen: never while typing, with a modifier held, or
+  // while another dialog or a menu has the keyboard.
+  const hasStage = stageId !== null;
+  useEffect(() => {
+    if (!hasStage) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "f" || e.defaultPrevented || e.isComposing || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || typingIn(e.target)) return;
+      if (document.querySelector('[role="menu"], [role="dialog"]:not(.creative-focus), [role="alertdialog"]')) return;
+      e.preventDefault();
+      setFull((f) => !f);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [hasStage]);
+
   const failed = useCallback((what: string) => (e: unknown) => setNotice({ text: `${what}: ${explain(e)}`, tone: "error" }), []);
+  // A deleted card can be put back for a few seconds, votes and all.
+  const { offer: undoOffer, offerUndo, undo, drop: dropUndo, hold: holdUndo } = useUndo<Item>(room);
   const renameTo = useMemo(() => rename && ((title: string, base: string) => track(rename(title, base))), [rename, track]);
   const renameFailed = useCallback((e: unknown) => failed("The title was not changed")(e), [failed]);
   const host = useCallback((p: Promise<{ ok: true } | { ok: false; reason: string }> | undefined) => {
@@ -798,8 +908,8 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
 
   const patchCard = useCallback((c: CardView, change: Partial<Pick<Card, "lane" | "text">>, failure: string) => {
     const r = ctxRef.current.room;
-    if (!r) return;
-    void track(r.patch(c.id, change, c.card)).catch(failed(failure)).finally(() => {
+    if (!r) return Promise.resolve(false);
+    return track(r.patch(c.id, change, c.card)).then(() => true, (e: unknown) => { failed(failure)(e); return false; }).finally(() => {
       // An unchanged merge receipt clears pending without emitting a card change.
       if (ctxRef.current.room === r && ctxRef.current.spot === c.id) repaintSpotlight(n => n + 1);
     });
@@ -832,21 +942,33 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     move(c, lane) {
       if (lane === c.card.lane) return;
       movedByMe.current = c.id;
-      patchCard(c, { lane }, "The card was not moved");
+      void patchCard(c, { lane }, "The card was not moved");
     },
-    rewrite(c, text) { patchCard(c, { text }, "The card was not changed"); },
+    rewrite(c, text) {
+      return patchCard(c, { text }, "The card was not changed").then((ok) => {
+        // One polite line for everyone using a screen reader; the card shows the tick.
+        if (ok) setSaid(`Saved ${oneLine(text, 40)}`);
+        return ok;
+      });
+    },
     remove(c) {
       const { room: r, entries, spot: sp, canShow: cs, live: lv } = ctxRef.current;
       if (!r) return;
       if (sp === c.id && cs) host(lv?.spotlight(null));
-      track(r.batch(removalOf(entries, c.id))).catch(failed("The card was not deleted"));
+      const ops = removalOf(entries, c.id);
+      const ids = new Set(ops.map((o) => o.id));
+      const gone = entries.filter((e) => ids.has(e.id)).map((e) => ({ id: e.id, value: e.value }));
+      gone.sort((a, b) => (a.id === c.id ? -1 : b.id === c.id ? 1 : 0));
+      const offered = !r.readOnly && gone[0]?.id === c.id ? offerUndo(r, { text: "Card deleted", items: gone }) : null;
+      if (offered) setNotice((n) => (n?.tone === "ok" ? null : n));
+      track(r.batch(ops)).catch((e: unknown) => { if (offered?.()) dropUndo(); failed("The card was not deleted")(e); });
     },
     show(id) { host(ctxRef.current.live?.spotlight(id)); },
     look(id) {
       // The live session deduplicates focus and clears it on stop; an idle gesture does not publish.
       ctxRef.current.live?.lookAt(id);
     },
-  }), [failed, host, patchCard, track]);
+  }), [failed, host, patchCard, track, offerUndo, dropUndo]);
 
   // Dragging a card to another lane: the drop goes through act.move, as the menu's "Move to" does. Escape puts it back.
   const [dragging, setDragging] = useState<Dragging | null>(null);
@@ -924,9 +1046,20 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   const copy = async () => {
     const ok = await copyRecap();
     if (ok === null) return;
+    dropUndo();
     setNotice(ok ? { text: "Summary copied. Paste it into a note or a message.", tone: "ok" } : { text: "The summary could not be copied: Mini was not allowed to use the clipboard.", tone: "error" });
   };
   const recap = useMemo(() => recapOf(board), [board]);
+
+  // The undo notice yields to anything that needs the person more: an error, or a card draft to review.
+  const undoShown = !!undoOffer && !rs.readOnly && notice?.tone !== "error" && !showDraft;
+  const undoRemoval = () => {
+    const back = undoOffer?.items[0]?.id;
+    void track(undo()).then((ok) => {
+      // The card comes back where it was, and the keyboard goes with it.
+      if (ok && back) setTimeout(() => lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(back)}"]`)?.focus(), 0);
+    }, failed("The card could not be put back"));
+  };
 
   // "/" anywhere outside a field puts the pointer in the first lane's add field, as search does elsewhere in Mini.
   const lanesRef = useRef<HTMLDivElement>(null);
@@ -999,7 +1132,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
           <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}</p>
         </div>
         <span class="grow" />
-        {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={() => setPeople(true)} /> : <PresenceStack peers={peers} onOverflow={() => setPeople(true)} />)}
+        {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={() => setPeople(true)} /> : <PeopleHere peers={peers} onOverflow={() => setPeople(true)} />)}
         {room && live && <HandsUp live={live} />}
         {room && <CollabStatusPill scope={room.scope} peers={peers} status={rs.status} compact />}
         {room && hasMenu && <IconButton icon="more" label="More" haspopup="menu" expanded={menu !== null} onClick={(e) => setMenu(menu ? null : menuAt(e))} />}
@@ -1019,7 +1152,9 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
 
       {/* One message at a time: a room that failed to open says so before anything else, then a failed action or a
           card draft to review, then being offline, then a quiet confirmation. The room offers no retry, so no Try again. */}
-      {error ? <ErrorNote error={error} /> : notice?.tone === "error" || (notice && !offlineLine) ? (
+      {error ? <ErrorNote error={error} /> : undoShown && undoOffer ? (
+        <UndoNotice text={undoOffer.text} onUndo={undoRemoval} onDismiss={dropUndo} hold={holdUndo} />
+      ) : notice?.tone === "error" || (notice && !offlineLine) ? (
         <Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner>
       ) : offlineLine && (
         <Banner class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{OFFLINE_TEXT}</Banner>
@@ -1036,7 +1171,10 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
         <>
           <LiveHeader live={live} opening={opening} onPeople={() => setPeople(true)} onStart={start} />
           {/* Keyed by the card, so another card put on screen settles in afresh. */}
-          {stageView && <Stage key={stageView.id} view={stageView} pending={shownPending} canShow={canShow} onTakeOff={() => act.show(null)} />}
+          {stageView && <Stage key={stageView.id} view={stageView} pending={shownPending} canShow={canShow} onTakeOff={() => act.show(null)} onFull={() => setFull(true)} />}
+          {fullOpen && stageView && (
+            <FocusView view={stageView} card={cards.get(stageView.id)} pending={shownPending} readonly={rs.readOnly} onVote={act.vote} onClose={() => setFull(false)} />
+          )}
           {!stageView && stageLeaving && (
             <section class="stage leaving" aria-hidden="true">
               <span class="stage-label"><Icon name="eye" size={12} />Shown to everyone</span>

@@ -49,6 +49,7 @@ import { PANE_EXIT_MS, leavingProps, useLeaving } from "./useLeaving";
 import { BoardOverview, type OverviewApi } from "./Overview";
 import { ColourBar } from "./ColourBar";
 import { BoardLoading } from "./BoardLoading";
+import { useZoomStirring } from "./zoomReadout";
 
 /** The Agent's place in the kit presence palette: its cursor is always this colour, with its name beside it. */
 const AGENT_HUE = 5;
@@ -391,6 +392,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (placeBoard(room) && kv) moreRest.push({ label: "Pin this board", icon: "bookmark", check: pinnedNow, run: () => void togglePin() });
   moreRest.push({ label: "Keyboard shortcuts", icon: "keyboard", shortcut: "?", run: keysHelp.show });
 
+  // The toolbar readout marks a zoom under way (zoomReadout.ts); it is the one place the zoom is shown.
+  const zoomStirring = useZoomStirring(vp.zoom);
+
   return (
     <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined}>
       <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
@@ -412,7 +416,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           </span>
         )}
         <span class="group">
-          <Button size="sm" kind="ghost" label={`Zoom to fit, now ${Math.round(vp.zoom * 100)}%`} onClick={fit}><span class="num">{Math.round(vp.zoom * 100)}%</span></Button>
+          <Button size="sm" kind="ghost" label={`Zoom to fit, now ${Math.round(vp.zoom * 100)}%`} onClick={fit}><span class="num zoom-readout" data-stirring={zoomStirring ? "" : undefined}>{Math.round(vp.zoom * 100)}%</span></Button>
           {!unavailable && <ExportMenu room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayDone} onCopyMermaid={mermaid.copy}
             palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} />}
           {room && (

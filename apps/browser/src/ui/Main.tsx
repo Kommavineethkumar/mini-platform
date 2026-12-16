@@ -190,7 +190,11 @@ const shellSidebar = signal<boolean | null>(null);
 /** The shell carries this view's bar in the top band (`toolbar.hosted`): the in-pane bar and tab strip step aside. */
 const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: false });
 
-type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login"; x: number; y: number; pageSource?: PageActionSource };
+type ReaderMenuSource = { tabId: string; visit: ReaderState & { state: "ready" }; retired: boolean };
+type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login"; x: number; y: number; pageSource?: PageActionSource; readerSource?: ReaderMenuSource };
+
+const currentReaderMenu = (source: ReaderMenuSource) =>
+  !source.retired && activeTab.value?.id === source.tabId && readerFor(source.tabId) === source.visit;
 
 type HeldPersonalScope = { source: PageActionSource; profile?: string; reason: string };
 
@@ -1098,6 +1102,22 @@ export function Main() {
   const open = (kind: NonNullable<Menu>["kind"], el: Element, width: number) => setMenu(menu?.kind === kind ? null : {
     kind, ...anchorBelow(el, width), ...(kind === "more" && tab ? { pageSource: capturePageActionSource(tab.id) } : {}),
   });
+  function openReaderSettings(pos: { x: number; y: number }, toggle = false) {
+    if (!tab || rd?.state !== "ready") return;
+    const readerSource = { tabId: tab.id, visit: rd, retired: false };
+    if (!currentReaderMenu(readerSource)) return;
+    setMenu((m) => toggle && m?.kind === "reader" ? null : { kind: "reader", ...pos, readerSource });
+  }
+  const openedReaderMenu = menu?.kind === "reader" ? menu.readerSource : undefined;
+  useLayoutEffect(() => {
+    if (!openedReaderMenu) return;
+    const off = effect(() => {
+      if (currentReaderMenu(openedReaderMenu)) return;
+      openedReaderMenu.retired = true;
+      setMenu((m) => m?.readerSource === openedReaderMenu ? null : m);
+    });
+    return () => { off(); openedReaderMenu.retired = true; };
+  }, [openedReaderMenu]);
 
   // --- the shell's top band: what it shows of this view, and what its presses do (docs/design/browser-chrome-in-topbar.md)
   const closed = closedCount.value;
@@ -1217,7 +1237,7 @@ export function Main() {
         case "focusPage": focusSurface(info?.wvId); break;
         case "bookmark": await toggleBookmark(); break;
         case "reader": await toggleReader(); break;
-        case "readerSettings": pop("reader", 280); break;
+        case "readerSettings": openReaderSettings(popupAt(anchor, 280, innerWidth)); break;
         case "zoom": case "zoom:reset": changePageZoom("reset"); break;
         case "zoom:out": changePageZoom("out"); break;
         case "zoom:in": changePageZoom("in"); break;
@@ -1396,7 +1416,7 @@ export function Main() {
         {showEngineChip && <Chip class="eng-chip" label={`${shortName(engInfo)}. How Mini browses`} title="How Mini browses" lead={engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />} onClick={(e) => open("engine", e.currentTarget as Element, 280)}>{shortName(engInfo)}</Chip>}
         {agentDriving && !narrow && <Chip tone="agent" size="sm" icon="agent" title="The agent is using this tab">Agent</Chip>}
         {web && zoomed !== 1 && <Chip class="zoom-chip" icon="search" label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => changePageZoom("reset")}>{Math.round(zoomed * 100)}%</Chip>}
-        {rd?.state === "ready" && <Chip icon="reader" label="Reader settings" onClick={(e) => open("reader", e.currentTarget as Element, 280)}>Reader</Chip>}
+        {rd?.state === "ready" && <Chip icon="reader" label="Reader settings" onClick={(e) => openReaderSettings(anchorBelow(e.currentTarget as Element, 280), true)}>Reader</Chip>}
         {rd && <IconButton icon="reader" label="Leave reader mode" active onClick={() => void toggleReader()} disabled={!web} />}
         {placeStep && web && <IconButton icon="pin" label={placeStep.label} active={placeStep.active} onClick={pressPlace} />}
         <IconButton icon="star" label={bookmarked ? "Edit bookmark" : "Bookmark this page"} active={!!bookmarked} color={bookmarked ? "var(--agent)" : undefined} onClick={() => void toggleBookmark()} disabled={!web} />
@@ -1673,10 +1693,22 @@ export function Main() {
       {menu?.kind === "site" && tab && <SitePanel tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onEngine={() => setMenu((m) => m && { ...m, kind: "engine" })} />}
       {/* Labs, X-ray: the address field shield's quick view, with Site information for the rest (BRW-20). */}
       {menu?.kind === "cuts" && tab && <CutQuick tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onMore={() => setMenu({ kind: "site", x: menu.x, y: menu.y })} />}
-      {menu?.kind === "reader" && (
-        <Popup label="Reader settings" x={menu.x} y={menu.y} width={280} onClose={() => setMenu(null)}>
-          <LazyReaderControls prefs={prefs} typeset={settings.value.labsTypeset} onChange={setPrefs}
-            onRewrite={settings.value.labsRewrite && tab && !tab.private && rd?.state === "ready" ? () => { setMenu(null); openRewrite(tab.id, rd.article, false); } : undefined} onAsk={() => { setMenu(null); const current = tab && activeTab.value?.id === tab.id ? readerFor(tab.id) : undefined; if (current?.state === "ready") ask(`Summarise "${current.article.title}"`, current.article); }} />
+      {menu?.kind === "reader" && openedReaderMenu && currentReaderMenu(openedReaderMenu) && (
+        <Popup label="Reader settings" x={menu.x} y={menu.y} width={280}
+          onClose={() => setMenu((m) => m?.readerSource === openedReaderMenu ? null : m)}>
+          <LazyReaderControls prefs={prefs} typeset={settings.value.labsTypeset}
+            onChange={(p) => { if (currentReaderMenu(openedReaderMenu)) setPrefs(p); }}
+            onRewrite={settings.value.labsRewrite && tab && !tab.private ? () => {
+              if (!currentReaderMenu(openedReaderMenu)) return;
+              setMenu(null);
+              openRewrite(openedReaderMenu.tabId, openedReaderMenu.visit.article, false);
+            } : undefined}
+            onAsk={() => {
+              if (!currentReaderMenu(openedReaderMenu)) return;
+              setMenu(null);
+              const { article } = openedReaderMenu.visit;
+              ask(`Summarise "${article.title}"`, article);
+            }} />
         </Popup>
       )}
       {pointedOut && <LazyDesignPickDialog />}

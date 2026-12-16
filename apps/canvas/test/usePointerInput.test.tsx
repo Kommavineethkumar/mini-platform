@@ -314,4 +314,21 @@ describe("usePointerInput", () => {
       expect(host.mode.current.kind).toBe("dragging");
     });
   });
+
+  it("Shift pressed or let go mid-draw, without moving, squares the shape being drawn and then frees it", () => {
+    host.toolRef.current = "rect";
+    api.onPointerDown(at(10, 10));
+    api.onPointerMove(at(60, 30));
+    expect(host.mode.current).toMatchObject({ kind: "drawing", to: { x: 60, y: 30 }, square: false });
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" })); });
+    expect(host.mode.current).toMatchObject({ kind: "drawing", to: { x: 60, y: 30 }, square: true });
+    act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { key: "Shift" })); });
+    expect(host.mode.current).toMatchObject({ kind: "drawing", square: false });
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" })); });
+    api.onPointerUp(at(60, 30, { shiftKey: true }));
+    expect(host.create).toHaveBeenCalledWith("rect", { x: 10, y: 10, w: 50, h: 50 });
+    // With nothing in hand, Shift does nothing.
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" })); });
+    expect(host.mode.current).toEqual({ kind: "idle" });
+  });
 });

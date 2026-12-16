@@ -19,11 +19,15 @@ import { commands, pushRecent, readRecents, type Command, type CommandContext } 
 import { boundsOfAll, fitViewport, type BoundsSource } from "./fit";
 import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_NO_BOARD, encodeLink, linkIsHere, linkOfParams, linkTooMany, planLink, resolveLink, type LinkPlace, type LinkTarget } from "./links";
 import { frameOf } from "./review";
+import { easeInOutCubic, SLIDE_EASE_MS } from "./motion";
 import { drawnOrder, textOf, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
 import { PresentMode } from "./PresentMode";
 import { slideOrder, slidesSkipped, toggleSkip, type PresentState } from "./slides";
 import type { Tool, Viewport } from "./tools";
+import type { EaseHow } from "./useViewport";
 import "./navigation.css";
+
+const SLIDE_GLIDE: EaseHow = { ms: SLIDE_EASE_MS, curve: easeInOutCubic, keepOnPress: true };
 
 /** The menu's own key, in the platform's spelling. */
 export const MENU_SHORTCUT = "Mod+J";
@@ -42,6 +46,8 @@ export interface NavigationHost {
   stage: () => HTMLElement | null;
   viewport: () => Viewport;
   setViewport: (v: Viewport, immediate?: boolean) => void;
+  /** Go to `v` with the picture gliding there (useViewport). Absent: the slide changes at once. */
+  easeTo?: ((v: Viewport, how?: EaseHow) => void) | undefined;
   setSelection: (ids: ShapeId[]) => void;
   /** Change the board, as one undo step. False when nothing was written (a view-only board). */
   commit: (ops: DocOp[]) => boolean;
@@ -181,12 +187,14 @@ export function useNavigation(host: NavigationHost): Navigation {
   const name = (id: ShapeId): string => textOf(doc.get(id))?.trim() || host.frameName(id);
 
   /** Pan and zoom so these shapes fill the stage. False when none of them has a box. */
-  const frameOn = (ids: readonly ShapeId[], pad: number, cap = Infinity): boolean => {
+  const frameOn = (ids: readonly ShapeId[], pad: number, cap = Infinity, glide?: EaseHow): boolean => {
     const h = live.current, st = h.stage();
     const b = boundsOfAll(h.layout(), ids);
     if (!b) return false;
     const w = st?.clientWidth ?? 0, ht = st?.clientHeight ?? 0;
-    if (w && ht) h.setViewport(fitViewport(b, { width: w, height: ht, pad, zoomMin: h.zoom.min, zoomMax: Math.min(h.zoom.max, cap) }), true);
+    if (!w || !ht) return true;
+    const to = fitViewport(b, { width: w, height: ht, pad, zoomMin: h.zoom.min, zoomMax: Math.min(h.zoom.max, cap) });
+    if (glide && h.easeTo) h.easeTo(to, glide); else h.setViewport(to, true);
     return true;
   };
   const goTo = (ids: readonly ShapeId[]) => {
@@ -442,7 +450,9 @@ export function useNavigation(host: NavigationHost): Navigation {
     window.addEventListener("resize", measure);
     return () => { ro?.disconnect(); window.removeEventListener("resize", measure); };
   }, [presenting]);
-  useEffect(() => { if (presenting && shown && before.current) frameOn([shown], 24); }, [presenting, shown, boxKey, stageSize, slideTick]);
+  // The view glides from slide to slide (instant with reduced motion); a key pressed on the way sets off from where the
+  // picture is. A press on the stage is Next, so it does not cut the glide short.
+  useEffect(() => { if (presenting && shown && before.current) frameOn([shown], 24, Infinity, SLIDE_GLIDE); }, [presenting, shown, boxKey, stageSize, slideTick]);
 
   // Following ends when the presenter stops or leaves: their presence no longer carries a presentation.
   const leaveRef = useRef(leave);

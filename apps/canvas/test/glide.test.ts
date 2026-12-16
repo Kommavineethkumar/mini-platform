@@ -1,12 +1,13 @@
 // Shapes gliding to where Align, Distribute or Tidy put them, and a freshly drawn connector growing along its line:
 // the pure arithmetic of both.
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { GLIDE_MS, GROW_MS, glideOffset, growth, partLine } from "../src/motion";
 
 describe("glideOffset", () => {
   it("starts the whole way back, eases to nothing, and is null once arrived", () => {
     expect(glideOffset(0, 100, -40)).toEqual({ dx: 100, dy: -40 });
-    const mid = glideOffset(GLIDE_MS / 2, 100, -40)!;
+    const mid = glideOffset(GLIDE_MS / 2, 100, -40);
+    assert(mid !== null, "Glide should still be active halfway through");
     expect(mid.dx).toBeGreaterThan(0);
     expect(mid.dx).toBeLessThan(50); // eased out: more than half way there at half the time
     expect(mid.dy / mid.dx).toBeCloseTo(-0.4);
@@ -22,7 +23,8 @@ describe("glideOffset", () => {
   it("only ever gets closer", () => {
     let last = Infinity;
     for (let t = 0; t < GLIDE_MS; t += 10) {
-      const o = glideOffset(t, 50, 0)!;
+      const o = glideOffset(t, 50, 0);
+      assert(o !== null, `Glide should still be active at ${t}ms`);
       expect(o.dx).toBeLessThanOrEqual(last);
       last = o.dx;
     }
@@ -32,7 +34,8 @@ describe("glideOffset", () => {
 describe("growth", () => {
   it("grows from nothing to nearly all, then is null", () => {
     expect(growth(0)).toBe(0);
-    const mid = growth(GROW_MS / 2)!;
+    const mid = growth(GROW_MS / 2);
+    assert(mid !== null, "Growth should still be active halfway through");
     expect(mid).toBeGreaterThan(0.5);
     expect(mid).toBeLessThan(1);
     expect(growth(GROW_MS)).toBeNull();

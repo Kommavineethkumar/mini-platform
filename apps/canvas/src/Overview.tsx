@@ -247,7 +247,7 @@ export function useOverview(host: OverviewHost): OverviewApi {
 export function BoardOverview({ ov }: { ov: OverviewApi }): JSX.Element {
   return (
     <div ref={ov.mounted} class="canvas-overview" aria-hidden="true" title="Overview: click or drag to move around the board">
-      <canvas ref={ov.canvasRef} aria-hidden="true" style={{ width: OVERVIEW_W, height: OVERVIEW_H }} {...ov.handlers} />
+      <canvas ref={ov.canvasRef} style={{ width: OVERVIEW_W, height: OVERVIEW_H }} {...ov.handlers} />
     </div>
   );
 }

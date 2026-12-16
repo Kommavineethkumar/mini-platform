@@ -449,6 +449,52 @@ it("drops an extraction whose returned document differs from the requested one",
   expect(button("Leave reader mode")).toBeNull();
 });
 
+it.each(["Reader chip", "hosted Reader settings"] as const)("retires %s and its Ask action when the visible article closes", async from => {
+  const openAgent = vi.fn();
+  Object.assign(mini, { ui: { ...originalUi, openView: openAgent } });
+  const menu = () => document.querySelector('[role="menu"][aria-label="Reader settings"]');
+  const openSettings = async () => {
+    if (from === "Reader chip") await click("Reader settings");
+    else {
+      expect(toolbarItem).toBeTypeOf("function");
+      await act(async () => { await toolbarItem?.({ id: "readerSettings" }); });
+    }
+    await vi.waitFor(() => expect(askAboutArticle()).toBeDefined());
+  };
+
+  vi.mocked(fetchArticle).mockResolvedValueOnce(result("Reader original"));
+  await startReader();
+  await articleVisible("Reader original");
+  await openSettings();
+  const former = askAboutArticle();
+  expect(former).toBeDefined();
+  former?.focus();
+  await act(async () => {
+    former?.dispatchEvent(new KeyboardEvent("keydown", { key: "R", code: "KeyR", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  });
+  expect(menu()).toBeNull();
+  expect(former?.isConnected).toBe(false);
+  expect(openAgent).not.toHaveBeenCalled();
+
+  if (from === "hosted Reader settings") {
+    await act(async () => { await toolbarItem?.({ id: "readerSettings" }); });
+    expect(menu()).toBeNull();
+  }
+  vi.mocked(fetchArticle).mockResolvedValueOnce(result("Reader replacement at the same address"));
+  await startReader();
+  await articleVisible("Reader replacement at the same address");
+  expect(menu()).toBeNull();
+  expect(openAgent).not.toHaveBeenCalled();
+  await openSettings();
+  await act(() => askAboutArticle()?.click());
+  expect(openAgent).toHaveBeenCalledExactlyOnceWith({
+    app: "dev.mini.agent", view: "panel", slot: "pane", params: {
+      prompt: 'Summarise "Reader replacement at the same address"',
+      page: { url: A, title: "Reader replacement at the same address", text: "Reader replacement at the same address" },
+    },
+  });
+});
+
 it("drops previous article text when a frame completes without a start callback at the same address", async () => {
   const send = vi.spyOn(mini.intents, "send").mockResolvedValue({ ok: true, status: "handled", results: [] } as never);
   const ask = vi.fn(async () => ({}));

@@ -4,7 +4,7 @@
 // command menu has a row for it.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanvasRoom } from "../src/collab";
 import { commands, type CommandContext } from "../src/commands";
 import { TOOL_ENTRIES } from "../src/kinds";
@@ -143,15 +143,19 @@ describe("the sheet", () => {
     expect(s?.getAttribute("aria-label")).toBe("Keyboard shortcuts");
     expect(s?.textContent).toContain("Tools");
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    expect(s?.contains(document.activeElement)).toBe(true);
-    press("Escape", document.activeElement ?? s!);
+    const focused = document.activeElement;
+    assert(focused, "Focus should move to the shortcuts sheet");
+    expect(s?.contains(focused)).toBe(true);
+    press("Escape", focused);
     expect(sheet()).toBeNull();
     expect(document.activeElement).toBe(before);
   });
 
   it('"?" in the sheet closes it too, and a press outside closes it', () => {
     press("?", before, { shiftKey: true });
-    press("?", sheet()!, { shiftKey: true });
+    const shortcuts = sheet();
+    assert(shortcuts, "The shortcuts sheet should be open");
+    press("?", shortcuts, { shiftKey: true });
     expect(sheet()).toBeNull();
     press("?", before, { shiftKey: true });
     act(() => { document.querySelector<HTMLElement>(".mini-scrim")?.click(); });

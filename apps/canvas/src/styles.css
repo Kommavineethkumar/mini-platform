@@ -98,8 +98,16 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The overview (Overview.tsx): the whole board, small, in the corner; faded out until some of the board is out of view. */
 .canvas-app .canvas-overview { position: absolute; right: var(--sp-3); bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); z-index: 3; overflow: hidden; border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); opacity: 0; pointer-events: none; transition: opacity var(--dur-layout, 140ms) var(--ease, ease-out); } /* style-ok: above the comment markers (2), below the follow list (4) */
 .canvas-app .canvas-overview[data-shown] { opacity: 1; pointer-events: auto; }
-.canvas-app .canvas-overview canvas { display: block; cursor: pointer; touch-action: none; }
+.canvas-app .stage .canvas-overview canvas { display: block; cursor: pointer; touch-action: none; }
 :root[data-motion="reduced"] .canvas-app .canvas-overview { transition: none; }
+:root[data-motion="reduced"] .canvas-app .canvas-present-counter { transition: none; }
+/* The zoom readout in the toolbar (zoomReadout.ts): a thin line under the number fades in while the zoom changes and away
+   once it rests. Decoration only (no text, no pointer events); the button's label is what a screen reader hears. */
+.canvas-app .zoom-readout { position: relative; }
+.canvas-app .zoom-readout::after { content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; border-radius: var(--r-pill); background: var(--accent); opacity: 0; transform: scaleX(.4); pointer-events: none; transition: opacity var(--dur-slow) var(--ease), transform var(--dur-slow) var(--ease); }
+.canvas-app .zoom-readout[data-stirring]::after { opacity: 1; transform: none; }
+:root[data-motion="reduced"] .canvas-app .zoom-readout::after { transition: none; }
+@media print { .canvas-app .zoom-readout::after { display: none; } }
 .canvas-app .fb-pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; }
 .canvas-app .fb-pin { position: absolute; left: 0; top: 0; pointer-events: auto; min-width: 24px; height: 24px; padding: 0 var(--sp-15); border: 2px solid var(--ground); border-radius: var(--r-xl) var(--r-xl) var(--r-xl) 3px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; cursor: pointer; box-shadow: var(--pop-shadow); }
 .canvas-app .fb-pin[data-resolved] { background: var(--ok-wash); color: var(--ok-ink); border-color: var(--ok); }
@@ -230,7 +238,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .review-swatch[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* The colour bar over the selection (ColourBar.tsx): six chips drawn as the shapes are (wash inside, line around), the current one with a check.
    Its size is BAR_SIZE in recolour.ts: keep the two in step. It pops in from just below (or above, when it sits under the selection). */
-.canvas-app .colour-bar { position: absolute; z-index: 3; box-sizing: border-box; display: flex; gap: 2px; height: 36px; padding: 4px; border-radius: var(--r-lg); background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); animation: canvas-bar-in var(--dur-layout, 140ms) var(--ease, ease-out) both; } /* style-ok: stacks above .fb-pins (2), below .toast-wrap (10) */
+.canvas-app .colour-bar { position: absolute; z-index: 3; box-sizing: border-box; display: flex; gap: 2px; height: 36px; min-inline-size: 0; margin: 0; padding: 4px; border: 0; border-radius: var(--r-lg); background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); animation: canvas-bar-in var(--dur-layout, 140ms) var(--ease, ease-out) both; } /* style-ok: stacks above .fb-pins (2), below .toast-wrap (10) */
 .canvas-app .colour-bar[data-below] { animation-name: canvas-bar-in-below; }
 @keyframes canvas-bar-in { from { opacity: 0; transform: translateY(4px) scale(.96); } to { opacity: 1; transform: none; } }
 @keyframes canvas-bar-in-below { from { opacity: 0; transform: translateY(-4px) scale(.96); } to { opacity: 1; transform: none; } }
@@ -305,6 +313,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .text-edit { animation: none; }
   .canvas-app .colour-bar { animation: none; }
   .canvas-app .canvas-overview { transition: none; }
+  .canvas-app .canvas-present-counter { transition: none; }
+  .canvas-app .zoom-readout::after { transition: none; }
 }
 /* Forced colours (Windows contrast themes): washes and shadows are dropped there, so the newer pieces keep an edge or a
    state with system colours, as the kit does (tokens.css). The colour chips all look alike there; each keeps its name

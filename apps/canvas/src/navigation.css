@@ -21,6 +21,11 @@
 .canvas-app .canvas-present-stage { position: absolute; inset: 0; margin: 0; padding: 0; border: 0; background: none; cursor: default; }
 .canvas-app .canvas-present-empty { position: relative; margin: auto; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--pop); color: var(--muted); }
 .canvas-app .canvas-present-bar { position: relative; display: flex; align-items: center; gap: var(--sp-1); max-width: calc(100% - var(--sp-6)); margin-bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); padding: var(--sp-1) var(--sp-15); border: 1px solid var(--hair); border-radius: min(var(--c-pop-r, var(--r-md)), 12px); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); } /* style-ok: popover radius clamp (12px) so a short panel never becomes a stadium */
+/* The quiet slide counter in the top corner: it fades in on a mouse move or key press and out after a rest. Never in the
+   way (no pointer), and printed pictures leave it out. */
+.canvas-app .canvas-present-counter { position: absolute; top: var(--sp-3); right: var(--sp-3); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--c-pop-c, var(--pop)); color: var(--muted); font-size: var(--fs-meta); pointer-events: none; opacity: 0; transition: opacity var(--dur-slow) var(--ease); }
+.canvas-app .canvas-present-counter[data-awake] { opacity: 1; }
+@media print { .canvas-app .canvas-present-counter { display: none; } }
 .canvas-app .canvas-present-count { min-width: 5ch; text-align: center; color: var(--muted); font-size: var(--fs-meta); }
 .canvas-app .canvas-present-title { min-width: 0; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--sp-1); }
 .canvas-app .canvas-present-deck { position: relative; box-sizing: border-box; width: min(280px, calc(100% - 24px)); max-height: 40%; overflow-y: auto; margin: 0 0 var(--sp-1); padding: var(--sp-1); list-style: none; border: 1px solid var(--hair); border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }

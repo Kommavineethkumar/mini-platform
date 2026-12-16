@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, rovingNext, Spinner, useFieldId, type CollabRoomState } from "@mini/kit";
 import { defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
 import { explain, ME, type Room } from "./rooms";
+import { UndoNotice, useUndo } from "./undo";
 
 const KIND_ITEMS = KINDS.map((k) => ({ value: k }));
 /** Where this device remembers the kind the person last chose for a new session. */
@@ -28,7 +29,7 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
   const [ready, setReady] = useState(false);
   const hintId = useFieldId("kind-hint");
   useLayoutEffect(() => {
-    const on = group.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+    const on = group.current?.querySelector<HTMLInputElement>("input:checked")?.closest("label");
     if (!on || on.offsetWidth === 0) { setBox(undefined); return; }
     setBox({ x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight });
   }, [value]);
@@ -36,6 +37,12 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
   useEffect(() => { if (box && !ready) { const r = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(r); } }, [box, ready]);
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
+    // Enter on a choice must not submit the title form.
+    if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
+      e.preventDefault();
+      e.target.click();
+      return;
+    }
     const key = e.key === "ArrowDown" ? "ArrowRight" : e.key === "ArrowUp" ? "ArrowLeft" : e.key;
     const next = rovingNext(KIND_ITEMS, value, key);
     if (!next) return;
@@ -49,11 +56,12 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
         class={`kind-seg ${value}${box ? " measured" : ""}${ready ? " ready" : ""}`} onKeyDown={onKeyDown}>
         {box && <span class="kind-thumb" aria-hidden="true" style={{ width: box.w, height: box.h, transform: `translate(${box.x}px, ${box.y}px)` }} />}
         {KINDS.map((k) => (
-          <button key={k} type="button" role="radio" data-kind={k} aria-checked={k === value} tabIndex={k === value ? 0 : -1}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={(e) => { onChange(k); if (e.detail > 0) back(); }}>
+          <label key={k} class="kind-option">
+            <input type="radio" name="kind" value={k} data-kind={k} checked={k === value} tabIndex={k === value ? 0 : -1}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => { onChange(k); if (e.detail > 0) back(); }} />
             <Icon name={KIND_ICON[k]} size={14} />{KIND_LABEL[k]}
-          </button>
+          </label>
         ))}
       </div>
       <p id={hintId} class="kind-pick-hint">{KIND_HINT[value]}</p>
@@ -72,7 +80,7 @@ function typingIn(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable) return true;
   const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  return (tag === "INPUT" && target.getAttribute("type") !== "radio") || tag === "TEXTAREA" || tag === "SELECT";
 }
 
 const SHORT: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
@@ -180,8 +188,23 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
     }
   };
 
+  // A session taken off the list can be put back for a few seconds, with the same link and details.
+  const { offer: undoOffer, offerUndo, undo, drop: dropUndo, hold: holdUndo } = useUndo<SessionInfo>(room);
   const forget = (row: Listed) => {
-    room?.remove(row.session).catch((e: unknown) => setNotice(`The session could not be removed from the list: ${explain(e)}`));
+    if (!room || rs.readOnly) return;
+    const entry = rs.entries.find((e) => e.id === row.session);
+    const offered = entry ? offerUndo(room, { text: "Session removed from the list", items: [{ id: entry.id, value: entry.value }] }) : null;
+    room.remove(row.session).catch((e: unknown) => {
+      if (offered?.()) dropUndo();
+      setNotice(`The session could not be removed from the list: ${explain(e)}`);
+    });
+  };
+  const undoForget = () => {
+    const back = undoOffer?.items[0]?.id;
+    undo().then((ok) => {
+      // The row comes back where it was, and the keyboard goes with it.
+      if (ok && back) setTimeout(() => document.querySelector<HTMLElement>(`[data-session="${CSS.escape(back)}"] .session-open`)?.focus(), 0);
+    }, (e: unknown) => setNotice(`The session could not be put back on the list: ${explain(e)}`));
   };
 
   const showAll = (label: string, from: HTMLElement) => {
@@ -200,7 +223,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
         <h2>{label}</h2>
         <ul>
           {shown.map((row) => (
-            <li key={row.session} class={`session-row ${row.kind}${arriving(row.session) ? " arrive" : ""}`}>
+            <li key={row.session} data-session={row.session} class={`session-row ${row.kind}${arriving(row.session) ? " arrive" : ""}`}>
               <button type="button" class="session-open" title={`Started by ${row.by.name}`} onClick={() => onOpen(row)}>
                 <span class="session-title">
                   <span class="t">{row.title}</span>
@@ -239,6 +262,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
       {/* One message at a time, the most pressing first. */}
       {error ? <ErrorNote error={error} />
         : notice ? <Banner class="creative-notice" tone="danger" role="alert" onDismiss={() => setNotice(null)}>{notice}</Banner>
+        : undoOffer && !rs.readOnly ? <UndoNotice text={undoOffer.text} onUndo={undoForget} onDismiss={dropUndo} hold={holdUndo} />
         : refused ? <Banner class="creative-notice" tone="danger" role="alert">The session you were sent to could not be opened: its link is not one Creative understands.</Banner>
         : null}
 
