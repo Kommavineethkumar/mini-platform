@@ -54,6 +54,14 @@ export function liveTab(key: string, group = false): SbEntry | null {
   return canRenameTab(e) ? e : null;
 }
 
+/**
+ * Whether a double-click or F2 on a tab row means "rename": not with Cmd, Ctrl, Shift or Alt held (those belong to picking and
+ * range gestures), and not while the pair lab is on (a tap on a tab there already has its own meaning).
+ */
+export function wantsRenameGesture(ev: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }, pairLabOn: boolean): boolean {
+  return !pairLabOn && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey;
+}
+
 /** Open the dialog for `e`, when it may be renamed. */
 export function askToRename(e: SbEntry): void {
   if (canRenameTab(e)) renameTabAsk.value = { key: keyOf(e), current: e.title };
