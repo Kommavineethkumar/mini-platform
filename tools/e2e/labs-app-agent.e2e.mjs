@@ -320,14 +320,28 @@ try {
     await idle();
     await agent.getByText("The checklist run has finished.").first().waitFor();
 
-    // Your tools as chips: Ensemble, turned on from its button, is a chip whose × turns it off.
+    // Your tools as chips: Double-check, turned on from Mode, is a chip whose × turns it off.
     // The completed-run notice can cover the toolbar until it fades.
     await page.locator(".mini-toast").first().waitFor({ state: "hidden" });
-    await agent.locator("button.pick.ensemble:visible").first().click();
-    const off = agent.getByRole("button", { name: "Turn Ensemble off", exact: true });
+    const mode = agent.getByRole("button", { name: /^Mode:/ });
+    const menu = agent.getByRole("menu", { name: "Mode", exact: true });
+    const doubleCheck = menu.getByRole("menuitemcheckbox", { name: /^Double-check\b/ });
+    await mode.click();
+    await doubleCheck.waitFor();
+    assert.equal(await doubleCheck.getAttribute("aria-checked"), "false", "Double-check is initially off");
+    await doubleCheck.click();
+    await until("Double-check to be on", async () => (await doubleCheck.getAttribute("aria-checked")) === "true");
+    await doubleCheck.press("Escape");
+    await menu.waitFor({ state: "hidden" });
+    const off = agent.locator(".composer .chips").getByRole("button", { name: "Turn Double-check off", exact: true });
     await off.waitFor();
     await off.click();
-    await until("the Ensemble chip to go", async () => (await off.count()) === 0);
+    await until("the Double-check chip to go", async () => (await off.count()) === 0);
+    await mode.click();
+    await doubleCheck.waitFor();
+    assert.equal(await doubleCheck.getAttribute("aria-checked"), "false", "the chip turned Double-check off in the menu");
+    await doubleCheck.press("Escape");
+    await menu.waitFor({ state: "hidden" });
     // Dictation is offered only where the browser can recognise speech; headless Chrome has the API but no microphone.
     const canDictate = await agent.locator("body").evaluate(() => "SpeechRecognition" in window || "webkitSpeechRecognition" in window);
     assert.equal(await agent.getByRole("button", { name: "Dictate", exact: true }).count(), canDictate ? 1 : 0, "on: a Dictate button exactly where speech recognition exists");

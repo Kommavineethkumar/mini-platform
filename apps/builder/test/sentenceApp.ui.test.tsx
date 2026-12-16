@@ -124,6 +124,44 @@ describe("From sentence to app in Builder", () => {
     expect(root.querySelector("[data-source]")?.textContent).toMatch(/not a plan Builder could use/);
   });
 
+  it.each([false, true])("requires the edited sentence to form before publishing (request pending: %s)", async (pending) => {
+    const { fs } = fakeFs();
+    let finish = (_answer: string) => {};
+    const reply = new Promise<string>((resolve) => { finish = resolve; });
+    const ask = vi.fn().mockReturnValueOnce(reply).mockResolvedValue("not json");
+    await open({ ...on, ask, fs, fsState: Promise.resolve("ready") });
+    await press("From a sentence");
+    await press("Timer");
+    const field = at(root.querySelector<HTMLTextAreaElement>("#sa-in"));
+    const publish = () => at(button("Publish…"));
+    const complete = async () => {
+      await act(async () => { finish("not json"); });
+      await vi.waitFor(() => expect(root.querySelector('[aria-label="What I heard"]')).toBeTruthy());
+    };
+    if (!pending) {
+      await complete();
+      expect(publish().disabled).toBe(false);
+    }
+    const updated = at(EXAMPLES[2]).text;
+    await act(() => {
+      field.value = updated;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    if (pending) await complete();
+    expect(publish().disabled).toBe(true);
+    expect(root.textContent).toContain("Form the edited sentence before publishing.");
+    await press("Publish…");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(fs.stat).not.toHaveBeenCalled();
+    expect(fs.write).not.toHaveBeenCalled();
+    await press("Form it");
+    await vi.waitFor(() => expect(publish().disabled).toBe(false));
+    expect(ask).toHaveBeenLastCalledWith(agentPrompt(updated));
+    await press("Publish…");
+    expect(at(document.querySelector('[role="dialog"]')).textContent).not.toContain("Publish Focus timer");
+    expect(fs.write).not.toHaveBeenCalled();
+  });
+
   it("publishes through one review sheet: Just me by default, nothing written before Submit", async () => {
     const { fs, written } = fakeFs();
     await formTimer({ fs, fsState: Promise.resolve("ready") });

@@ -237,6 +237,27 @@ describe("following the Focus app", () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
+  it("keeps the newer block’s digest when an older Focus app completion returns late", async () => {
+    let finish: () => void = () => undefined;
+    invoke.mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({ status: "ok", output: {}, invocation: "old" });
+    }));
+    line("working", "Focus · 50m left");
+    toast("Old block");
+    const old = endFocus("you");
+    vi.setSystemTime(T0 + 60_000);
+    expect(startFocus()).toBe(true);
+    toast("New block");
+    const newest = await endFocus("you");
+    focusDigestOpen.value = false;
+    finish();
+    expect((await old)?.entries.map((e) => e.text)).toEqual(["Old block"]);
+    expect(focusDigest.value).toEqual(newest);
+    expect(focusDigest.value?.entries.map((e) => e.text)).toEqual(["New block"]);
+    expect(focusDigestOpen.value).toBe(false);
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
   it("finishes the Focus app's timer when you end its block early, and says so when it cannot", async () => {
     line("working", "Focus · 25m left");
     await endFocus("you");
