@@ -10,6 +10,7 @@ import { nightCrewOn } from "../core/nightcrew";
 import { INTERACTION_MODES, type Mode } from "../core/types";
 import { modelKey } from "../platform/common";
 import { openView } from "./common";
+import { pickRunPause, runPauseState, runPauseWords } from "./runPause";
 import { keepMore, keepSpot, pinChat } from "./chatPlace";
 import type { ChatFilter, Controller, UiState } from "./controller";
 
@@ -115,6 +116,11 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   }
   for (const m of ["ask", "full", "read"] as Mode[]) {
     out.push({ id: `mode.${m}`, label: `Permissions: ${MODE_LABEL[m]}`, group: "Mode", icon: "shield", sub: s.mode === m ? "Current" : undefined, words: "permission mode", run: () => c.setMode(m) });
+  }
+  const pause = runPauseState(s);
+  if (pause) {
+    const say = runPauseWords[pause.kind];
+    out.push({ id: "run.pause", label: say.label, group: "Run", icon: say.icon, words: say.words, run: () => { if (sameChat()) pickRunPause(c, pause); } });
   }
   if (s.session.running) {
     const { runId, conversationId } = s.session;
