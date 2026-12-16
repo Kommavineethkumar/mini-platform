@@ -452,8 +452,16 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   }, [failed]);
 
   const copy = async () => {
-    const ok = await copyText(summaryOf(opening.title, kind, boardOf(rs.entries, kind, me.id)));
-    setNotice(ok ? { text: "Summary copied. Paste it into a note or a message.", tone: "ok" } : { text: "The summary could not be copied: Mini was not allowed to use the clipboard.", tone: "error" });
+    if (!room || room !== ctxRef.current.room || room.name !== roomName || !room.capabilities.canRead) return;
+    // A numbered decision is copyable; the card shown while its save is pending is not.
+    const entries = room.entries();
+    const confirmed = entries.filter(entry => !entry.pending && Number.isSafeInteger(entry.seq) && entry.seq > 0);
+    const ok = await copyText(summaryOf(opening.title, kind, boardOf(confirmed, kind, me.id)));
+    if (room !== ctxRef.current.room || !room.capabilities.canRead) return;
+    const copied = confirmed.length === entries.length
+      ? "Summary copied. Paste it into a note or a message."
+      : "Summary copied without changes still awaiting confirmation.";
+    setNotice(ok ? { text: copied, tone: "ok" } : { text: "The summary could not be copied: Mini was not allowed to use the clipboard.", tone: "error" });
   };
 
   const start = useCallback(() => host(ctxRef.current.live?.start({ title: opening.title, kind: opening.kind })), [host, opening.title, opening.kind]);

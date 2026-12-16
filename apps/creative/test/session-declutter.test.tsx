@@ -593,3 +593,56 @@ it("marks only the exact tentative Decided cards and clears each at its unchange
   expect(fx.roomOptions).toHaveBeenCalledTimes(1);
   expect(fx.roomOptions).toHaveBeenCalledWith("s.x1", expect.objectContaining({ notifySetConfirmation: true }));
 });
+
+it("copies only numbered current cards and votes, including an exact decision after confirmation", async () => {
+  fx.clipboard.mockClear(); fx.external.mockClear();
+  const clip = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: fx.clipboard } });
+  try {
+    const room = await open(twoCards().map(row => row.id === "c2" ? { ...row, value: { ...row.value, lane: "shortlist" } }
+      : row.value.t === "vote" ? { ...row, pending: true } : row), true);
+    await click(named(header(), "More"));
+    const pendingCopy = item("Copy summary");
+    expect(pendingCopy).toBeDefined();
+    // The approval may start before the already open menu gets a new render.
+    await act(async () => { room.stageDecision("c2"); pendingCopy!.click(); await Promise.resolve(); });
+    expect(fx.clipboard).toHaveBeenCalledTimes(1);
+    const pending = fx.clipboard.mock.calls[0][0] as string;
+    expect(pending).toContain("Brainstorm · 1 card");
+    expect(pending).toContain("## Ideas\n\n- Hack week — Rico");
+    expect(pending).not.toContain("Customer day");
+    expect(pending).not.toContain("1 vote");
+    expect(root.querySelector(".creative-notice")?.textContent).toContain("without changes still awaiting confirmation");
+
+    await act(() => { room.confirmDecision("c2"); room.confirmDecision("v:c1:amy"); });
+    await click(named(header(), "More"));
+    const confirmedCopy = item("Copy summary");
+    expect(confirmedCopy).toBeDefined();
+    // Likewise, a newly arrived confirmed teammate edit should appear immediately.
+    await act(async () => { room.revise("c1", "Review the pilot"); confirmedCopy!.click(); await Promise.resolve(); });
+    expect(fx.clipboard).toHaveBeenCalledTimes(2);
+    const confirmed = fx.clipboard.mock.calls[1][0] as string;
+    expect(confirmed).toContain("Brainstorm · 2 cards");
+    expect(confirmed).toContain("## Ideas\n\n- Review the pilot (1 vote) — Rico");
+    expect(confirmed).toContain("## Decided\n\n- Customer day — Rico");
+    expect(root.querySelector(".creative-notice")?.textContent).toContain("Summary copied. Paste it into a note or a message.");
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.patch).not.toHaveBeenCalled();
+    expect(room.batch).not.toHaveBeenCalled();
+    expect(fx.external).not.toHaveBeenCalled();
+  } finally { if (clip) Object.defineProperty(navigator, "clipboard", clip); else Reflect.deleteProperty(navigator, "clipboard"); }
+});
+
+it("does not copy from a session menu that is still painted but no longer readable", async () => {
+  fx.clipboard.mockClear();
+  const clip = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: fx.clipboard } });
+  try {
+    const room = await open(twoCards(), true);
+    await click(named(header(), "More"));
+    const retained = item("Copy summary");
+    expect(retained).toBeDefined();
+    await act(() => { room.canRead(false); retained!.click(); });
+    expect(fx.clipboard).not.toHaveBeenCalled();
+  } finally { if (clip) Object.defineProperty(navigator, "clipboard", clip); else Reflect.deleteProperty(navigator, "clipboard"); }
+});
