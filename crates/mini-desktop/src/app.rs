@@ -534,6 +534,18 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         }
     }
 
+    // An update on probation that never confirmed it started (`mini_host::app_update_install`): the previous Mini is back
+    // in place, so start that and end here. Only a launch that will own the profile counts as a start of the new version,
+    // which is why this comes after the second-launch checks above and before the host takes the profile.
+    if desktop_services {
+        if let Some(previous) = mini_host::app_update_install::on_start(&profile) {
+            match previous.spawn() {
+                Ok(()) => return Ok(()),
+                Err(err) => tracing::warn!("could not start the previous Mini after an update that did not start: {err}"),
+            }
+        }
+    }
+
     let (mut event_loop, startup) = crate::platform::event_loop(&profile, desktop_services);
     let proxy = event_loop.create_proxy();
 
@@ -623,6 +635,27 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         rt.spawn(async move {
             if tokio::signal::ctrl_c().await.is_ok() {
                 let _ = proxy.send_event(UserEvent::Quit);
+            }
+        });
+    }
+    // "Install and restart" (Settings > About): the host has put the new Mini in place of this one. Leave a command behind
+    // that starts it once this process has ended, then quit the normal way (views save, the host stops).
+    if desktop_services {
+        let proxy = proxy.clone();
+        let mut events = running.background().events();
+        rt.spawn(async move {
+            loop {
+                match events.recv().await {
+                    Ok(event) if event.kind == "app.update.installed" => {
+                        if let Some(Err(err)) = mini_host::app_update_install::restart_after_install().map(|restart| restart.spawn()) {
+                            tracing::warn!("could not start the new Mini after the update; it starts the next time Mini is opened: {err}");
+                        }
+                        let _ = proxy.send_event(UserEvent::Quit);
+                        break;
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    _ => {}
+                }
             }
         });
     }
