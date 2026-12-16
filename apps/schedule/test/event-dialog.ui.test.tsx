@@ -626,3 +626,38 @@ it("saves notes typed after opening More options", async () => {
   await act(() => button("Create event").click());
   expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ notes: "Bring the draft" }), "everyone");
 });
+
+const labelled = (text: string) => {
+  const label = [...root.querySelectorAll("label")].find(l => l.textContent?.trim() === text);
+  return label ? root.querySelector<HTMLInputElement>(`#${CSS.escape(label.htmlFor)}`) : null;
+};
+const type = (input: HTMLInputElement, value: string) => act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
+
+it("asks how often and how many times only for a series, and saves what was chosen", async () => {
+  const onSave = vi.fn(async () => {});
+  const start = newDraft(new Date(2026, 11, 8, 10).getTime());
+  await show({ onSave, initial: { ...start, title: "Rent", repeat: "monthly" } });
+  expect(labelled("Until")).toBeTruthy();
+  await type(labelled("Every")!, "2");
+  await type(labelled("Or stop after")!, "6");
+  expect(root.textContent).toContain("months");
+  await act(() => { button("Create event").click(); });
+  expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ repeat: "monthly", every: 2, count: 6 }), "everyone");
+
+  await show({ initial: { ...start, title: "Standup", repeat: "weekdays" } }, "weekdays");
+  expect(labelled("Every")).toBeNull();
+  expect(labelled("Or stop after")).toBeTruthy();
+  await show({ initial: { ...start, title: "Once" } }, "single");
+  expect(labelled("Every")).toBeNull();
+  expect(labelled("Until")).toBeNull();
+  expect(labelled("Or stop after")).toBeNull();
+});
+
+it("says what is wrong with every N next to the field and does not save", async () => {
+  const onSave = vi.fn(async () => {});
+  await show({ onSave, initial: { ...newDraft(new Date(2026, 11, 8, 10).getTime()), title: "Rent", repeat: "weekly" } });
+  await type(labelled("Every")!, "0");
+  expect(root.querySelector('[role="alert"]')?.textContent).toBe("Use a whole number from 1 to 99.");
+  await act(() => { button("Create event").click(); });
+  expect(onSave).not.toHaveBeenCalled();
+});

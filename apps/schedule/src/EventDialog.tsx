@@ -4,10 +4,10 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError } from "@mini/sdk";
 import { Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
-import { endsNextDay, eventOf, minuteOfInput, untilProblem, type Draft, type Visibility } from "./form";
+import { countProblem, endsNextDay, eventOf, everyProblem, minuteOfInput, untilProblem, type Draft, type Visibility } from "./form";
 import { meetingLinks, type MeetingLinks } from "./meetingLinks";
 import { openLinksMessage, type OpenedLinks } from "./openLinks";
-import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
+import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
 
 export type SavedTiming = { before: Span; after: Span } | "unavailable";
 export type QueuedEditCheck = { observe: () => (() => boolean) | undefined };
@@ -215,6 +215,9 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const value = eventFor(draft);
   const linkProblem = draft.link.trim() && !isJoinLink(draft.link.trim()) ? "The join link must start with https://" : undefined;
   const repeatProblem = untilProblem(draft);
+  const everyError = everyProblem(draft);
+  const countError = countProblem(draft);
+  const everyUnit = REPEAT_UNIT[draft.repeat];
   const clockError = value && clockProblem(draft, value);
   const problem = clockError || (value ? eventProblem(value) : "Choose a date, a start and an end time.");
   const series = mode === "edit" && initial.repeat !== "none";
@@ -235,7 +238,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   // A missing title is the state of every new event: say so only once they have tried to save.
   const titleProblem = tried && !draft.title.trim() ? "Give the event a title." : undefined;
   // A message about a field under "More options" opens it, so the field is seen; a refused save does the same in save().
-  const needsMore = !!(repeatProblem || linkProblem || leavesSkippedDates);
+  const needsMore = !!(repeatProblem || everyError || countError || linkProblem || leavesSkippedDates);
   useEffect(() => { if (needsMore) setMoreOpen(true); }, [needsMore]);
 
   const submit = async (kind: "save" | "delete", write: () => Promise<QueuedEditCheck | undefined> | Promise<void>) => {
@@ -392,10 +395,19 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
           <Disclosure title="More options" sub={moreOpen ? undefined : "Repeat, people, join link, live session, notes"} open={moreOpen} onToggle={setMoreOpen}>
             <div class="repeat-row">
               <Select label="Repeat" value={draft.repeat} options={REPEAT_OPTIONS} onChange={(repeat) => patch({ repeat })} disabled={readOnly} />
-              {draft.repeat !== "none" && (
-                <Field label="Until" type="date" value={draft.until} onInput={(until) => patch({ until })} disabled={readOnly} error={repeatProblem} hint={draft.until ? undefined : "Leave empty to repeat for ever"} />
+              {everyUnit && (
+                <Field label="Every" type="number" value={draft.every} onInput={(every) => patch({ every })} disabled={readOnly} error={everyError}
+                  trailing={<span class="unit">{draft.every.trim() === "1" || !draft.every.trim() ? everyUnit : `${everyUnit}s`}</span>} />
               )}
             </div>
+            {draft.repeat !== "none" && (
+              <div class="repeat-row">
+                <Field label="Until" type="date" value={draft.until} onInput={(until) => patch({ until })} disabled={readOnly} error={repeatProblem}
+                  hint={draft.until.trim() && draft.count.trim() ? "It ends on whichever comes first" : draft.until.trim() || draft.count.trim() ? undefined : "Leave both empty to repeat for ever"} />
+                <Field label="Or stop after" type="number" value={draft.count} onInput={(count) => patch({ count })} disabled={readOnly} error={countError}
+                  trailing={<span class="unit">{draft.count.trim() === "1" ? "time" : "times"}</span>} />
+              </div>
+            )}
             {series && <p class="when-said">{readOnly && selectedOccurrence ? "The fields above describe the start of the whole series." :
               "This repeats, so a change here applies to the whole series. The date is its first day."}</p>}
             {leavesSkippedDates && <p class="when-said" role="status" aria-label="Weekly cancellations">
@@ -431,7 +443,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
           {linksNote && <p class="when-said" role="status">{linksNote}</p>}
         </fieldset>
         {/* The title, the link and the end of a repeat have their own messages; anything else the event is refused for is said here. */}
-        {tried && problem && !titleProblem && !linkProblem && !repeatProblem && <ErrorNote error={problem} />}
+        {tried && problem && !titleProblem && !linkProblem && !repeatProblem && !everyError && !countError && <ErrorNote error={problem} />}
         {failure && <ErrorNote error={failure} />}
         {queuedEdit && !readOnly && !confirming && !discard && <section aria-label="Queued event edit">
           <p role="status">{!comparison
