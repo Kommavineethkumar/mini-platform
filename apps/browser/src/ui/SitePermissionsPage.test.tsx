@@ -17,6 +17,11 @@ vi.mock("../profileState", () => ({ profiles }));
 const { SitePermissionsPage } = await import("./SitePermissionsPage");
 const { internalPage, pageTitle, parseInput } = await import("../core/url");
 
+// A missing element should fail the test with a clear message.
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value == null) throw new Error(`expected ${what} to be present`);
+  return value;
+}
 let root: HTMLDivElement;
 const show = () => act(() => { render(h(SitePermissionsPage, {}), root); });
 const sites = () => [...root.querySelectorAll<HTMLElement>('[data-testid="site-row"]')];
@@ -51,41 +56,41 @@ describe("SitePermissionsPage", () => {
     expect(sites()[1]?.textContent).toContain("Acme launch");
     const selects = [...(sites()[2]?.querySelectorAll("select") ?? [])];
     expect(selects.map((s) => [s.getAttribute("aria-label"), s.value])).toEqual([["Camera for meet.example", "allow"], ["Location for meet.example", "deny"]]);
-    expect([...selects[0]!.options].map((o) => o.textContent)).toEqual(["Allowed", "Blocked"]);
+    expect([...must(selects[0], "select").options].map((o) => o.textContent)).toEqual(["Allowed", "Blocked"]);
   });
 
   it("changes one answer, in the profile it was given in", () => {
     show();
-    const camera = sites()[2]!.querySelector<HTMLSelectElement>('select[aria-label="Camera for meet.example"]')!;
+    const camera = must(sites()[2], "site row").querySelector<HTMLSelectElement>('select[aria-label="Camera for meet.example"]') as HTMLSelectElement;
     act(() => { camera.value = "deny"; camera.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(rememberAnswer).toHaveBeenCalledWith("https://meet.example", "camera", "deny", undefined);
-    const notes = sites()[1]!.querySelector<HTMLSelectElement>("select")!;
+    const notes = must(sites()[1], "site row").querySelector<HTMLSelectElement>("select") as HTMLSelectElement;
     act(() => { notes.value = "deny"; notes.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(rememberAnswer).toHaveBeenLastCalledWith("https://docs.example", "notifications", "deny", "project-acme");
   });
 
   it("forgets one answer (Ask again), a whole site, and a never-save answer", () => {
     show();
-    act(() => button(sites()[2]!, "Ask again for Camera on meet.example").click());
+    act(() => button(must(sites()[2], "site row"), "Ask again for Camera on meet.example").click());
     expect(forgetAnswer).toHaveBeenCalledWith("https://meet.example", "camera", undefined);
-    act(() => button(sites()[2]!, "Forget every answer for meet.example").click());
+    act(() => button(must(sites()[2], "site row"), "Forget every answer for meet.example").click());
     expect(forgetSiteAnswers).toHaveBeenCalledWith("https://meet.example", undefined);
     expect(offerSaveAgain).not.toHaveBeenCalled();
-    act(() => button(sites()[0]!, "Offer to save logins for bank.example again").click());
+    act(() => button(must(sites()[0], "site row"), "Offer to save logins for bank.example again").click());
     expect(offerSaveAgain).toHaveBeenCalledWith("bank.example");
   });
 
   it("Forget this site also takes a site that has both off the never-save list", () => {
     neverSites.value = ["meet.example"];
     show();
-    act(() => button(sites().at(-1)!, "Forget every answer for meet.example").click());
+    act(() => button(must(sites().at(-1), "site row"), "Forget every answer for meet.example").click());
     expect(forgetSiteAnswers).toHaveBeenCalledWith("https://meet.example", undefined);
     expect(offerSaveAgain).toHaveBeenCalledWith("meet.example");
   });
 
   it("follows the answers as they change, narrows by search, and says so plainly when there are none", () => {
     show();
-    const search = root.querySelector<HTMLInputElement>('input[placeholder="Search sites"]')!;
+    const search = root.querySelector<HTMLInputElement>('input[placeholder="Search sites"]') as HTMLInputElement;
     act(() => { search.value = "meet"; search.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(sites().map((s) => s.querySelector(".sp-host")?.textContent)).toEqual(["meet.example"]);
     act(() => { search.value = "zzz"; search.dispatchEvent(new Event("input", { bubbles: true })); });

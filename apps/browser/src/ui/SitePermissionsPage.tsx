@@ -29,7 +29,7 @@ export function SitePermissionsPage() {
       <p class="sp-lead muted">Answers you asked Mini to remember for a site. Change one here, or take it back and Mini asks again the next time the site wants it.</p>
       {none && (q.trim()
         ? <Empty icon="search" title="No matching sites" sub="Try fewer letters." />
-        : <Empty icon="lock" title="No remembered answers" sub="When you choose Always allow, Always block or Never for this site, the site is listed here. Private tabs never keep one." />)}
+        : <Empty icon="lock" title="No remembered answers" sub="When you ask Mini to remember an answer for a site, or tell it never to offer to save a login there, the site is listed here. Private tabs never keep one." />)}
       <ul class="sp-list" aria-label="Sites with a remembered answer">
         {found.rows.map((row) => (
           <li key={row.key} class="sp-site" data-testid="site-row">

@@ -16,6 +16,11 @@ import { WATCH_RECIPE, WATCH_STARTED, WATCH_WHEN } from "../core/watchPage";
 import { toolbarMenu, type ToolbarInput } from "../core/toolbar";
 import type { TabAction } from "../core/tabs";
 
+// A missing element should fail the test with a clear message.
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value == null) throw new Error(`expected ${what} to be present`);
+  return value;
+}
 type Handler = (input: unknown, ctx?: UiHandlerCtx) => Promise<unknown>;
 const handlers = new Map<string, Handler>();
 let root: HTMLElement;
@@ -39,9 +44,12 @@ const front = (id: string) => dispatch({ type: "activate", id, now: Date.now() }
 const press = (init: KeyboardEventInit) => { const ev = new KeyboardEvent("keydown", { ...init, cancelable: true }); window.dispatchEvent(ev); return ev; };
 const dialog = (title: string) => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((d) => d.getAttribute("aria-label") === title);
 const moreRows = async () => {
-  await act(() => root.querySelector<HTMLButtonElement>('.br-bar button[aria-label="More"]')!.click());
+  await act(() => must(root.querySelector<HTMLButtonElement>('.br-bar button[aria-label="More"]'), "More").click());
   return () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
 };
+const searchDialog = () => must(dialog("Search tabs"), "Search tabs");
+const watchDialog = () => must(dialog("Watch this page"), "Watch this page");
+const handler = (id: string) => must(handlers.get(id), id);
 const rowNamed = (rows: HTMLElement[], text: string) => rows.find((r) => (r.textContent ?? "").startsWith(text));
 const user = { actor: { kind: "user" } } as unknown as UiHandlerCtx;
 
@@ -66,10 +74,10 @@ describe("Search tabs", () => {
     const ev = press({ key: "S", code: "KeyS", ctrlKey: true, shiftKey: true });
     expect(ev.defaultPrevented).toBe(true);
     await until(() => dialog("Search tabs"), "Search tabs");
-    const box = dialog("Search tabs")!.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+    const box = searchDialog().querySelector<HTMLInputElement>('input[role="combobox"]') as HTMLInputElement;
     expect(document.activeElement).toBe(box);
     await act(() => { box.value = "rail.example"; box.dispatchEvent(new Event("input", { bubbles: true })); });
-    const options = [...dialog("Search tabs")!.querySelectorAll('[role="option"]')];
+    const options = [...searchDialog().querySelectorAll('[role="option"]')];
     expect(options.map((o) => o.textContent)).toEqual([expect.stringContaining("Train times to Leeds")]);
     await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 60)); });
     expect(activeTab.value?.id).toBe("rail");
@@ -79,9 +87,9 @@ describe("Search tabs", () => {
   it("arrow keys move through the matches, a click switches, and Escape closes without switching", async () => {
     tabSearchOpen.value = true;
     await until(() => dialog("Search tabs"), "Search tabs");
-    const box = dialog("Search tabs")!.querySelector<HTMLInputElement>('input[role="combobox"]')!;
-    const selected = () => dialog("Search tabs")!.querySelector('[role="option"][aria-selected="true"]')?.textContent ?? "";
-    expect(dialog("Search tabs")!.querySelectorAll('[role="option"]')).toHaveLength(3);
+    const box = searchDialog().querySelector<HTMLInputElement>('input[role="combobox"]') as HTMLInputElement;
+    const selected = () => searchDialog().querySelector('[role="option"][aria-selected="true"]')?.textContent ?? "";
+    expect(searchDialog().querySelectorAll('[role="option"]')).toHaveLength(3);
     expect(selected()).toContain("Prices");
     expect(selected()).toContain("This tab");
     await act(() => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
@@ -92,8 +100,8 @@ describe("Search tabs", () => {
     expect(activeTab.value?.id).toBe("shop");
     tabSearchOpen.value = true;
     await until(() => dialog("Search tabs"), "Search tabs again");
-    const inbox = [...dialog("Search tabs")!.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.includes("Inbox"))!;
-    await act(async () => { inbox.click(); await new Promise((r) => setTimeout(r, 60)); });
+    const inbox = [...searchDialog().querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.includes("Inbox"));
+    await act(async () => { inbox?.click(); await new Promise((r) => setTimeout(r, 60)); });
     expect(activeTab.value?.id).toBe("mail");
   });
 
@@ -103,7 +111,7 @@ describe("Search tabs", () => {
     await front("shop");
     tabSearchOpen.value = true;
     await until(() => dialog("Search tabs"), "Search tabs");
-    const text = dialog("Search tabs")!.textContent ?? "";
+    const text = searchDialog().textContent ?? "";
     expect(text).not.toContain("Secret plans");
     expect(text).not.toContain("Agent errand");
   });
@@ -111,15 +119,15 @@ describe("Search tabs", () => {
   it("is behind More…, and the command bar opens it for a person only", async () => {
     const rows = await moreRows();
     expect(rowNamed(rows(), "Search tabs…")).toBeUndefined();
-    await act(() => rowNamed(rows(), "More…")!.click());
-    await act(() => rowNamed(rows(), "Search tabs…")!.click());
+    await act(() => must(rowNamed(rows(), "More…"), "More…").click());
+    await act(() => must(rowNamed(rows(), "Search tabs…"), "Search tabs…").click());
     await until(() => dialog("Search tabs"), "Search tabs");
     expect(document.querySelector('[role="menu"]')).toBeNull();
     tabSearchOpen.value = false; await settle(20);
-    await act(async () => { expect(await handlers.get("browser.tabs.search.v1")!({}, user)).toEqual({ ok: true }); });
+    await act(async () => { expect(await handler("browser.tabs.search.v1")({}, user)).toEqual({ ok: true }); });
     expect(tabSearchOpen.value).toBe(true);
     tabSearchOpen.value = false;
-    await expect(handlers.get("browser.tabs.search.v1")!({}, { actor: { kind: "agent" } } as unknown as UiHandlerCtx)).rejects.toMatchObject({ code: "conflict" });
+    await expect(handler("browser.tabs.search.v1")({}, { actor: { kind: "agent" } } as unknown as UiHandlerCtx)).rejects.toMatchObject({ code: "conflict" });
     expect(tabSearchOpen.value).toBe(false);
   });
 });
@@ -129,13 +137,13 @@ describe("Site permissions", () => {
     sitePerms.value = { "https://meet.example": { camera: "allow" } };
     const rows = await moreRows();
     expect(rowNamed(rows(), "Site permissions")).toBeUndefined();
-    await act(() => rowNamed(rows(), "More…")!.click());
-    await act(async () => { rowNamed(rows(), "Site permissions")!.click(); await new Promise((r) => setTimeout(r, 60)); });
+    await act(() => must(rowNamed(rows(), "More…"), "More…").click());
+    await act(async () => { must(rowNamed(rows(), "Site permissions"), "Site permissions").click(); await new Promise((r) => setTimeout(r, 60)); });
     expect(activeTab.value?.url).toBe("mini://permissions");
     await until(() => root.querySelector('[data-testid="permissions-page"]'), "the page");
     expect(root.querySelector('[data-testid="site-row"]')?.textContent).toContain("meet.example");
     await front("shop");
-    await act(async () => { await handlers.get("browser.site.permissions.v1")!({}, user); });
+    await act(async () => { await handler("browser.site.permissions.v1")({}, user); });
     expect(activeTab.value?.url).toBe("mini://permissions");
     expect(tabs.value.tabs.filter((t) => t.url === "mini://permissions")).toHaveLength(1);
   });
@@ -150,15 +158,15 @@ describe("Watch this page", () => {
     }) as never));
     const rows = await moreRows();
     expect(rowNamed(rows(), "Watch this page…")).toBeUndefined();
-    await act(() => rowNamed(rows(), "More…")!.click());
-    await act(() => rowNamed(rows(), "Watch this page…")!.click());
+    await act(() => must(rowNamed(rows(), "More…"), "More…").click());
+    await act(() => must(rowNamed(rows(), "Watch this page…"), "Watch this page…").click());
     await until(() => dialog("Watch this page"), "the question");
-    const d = dialog("Watch this page")!;
+    const d = watchDialog();
     expect(d.textContent).toContain("shop.example/prices");
     expect(d.querySelector('[data-testid="watch-when"]')?.textContent).toBe(WATCH_WHEN);
     // Nothing is asked of Recipes until the person says so.
     expect(calls).toEqual([]);
-    await act(async () => { [...d.querySelectorAll("button")].find((b) => b.textContent === "Start watching")!.click(); await new Promise((r) => setTimeout(r, 60)); });
+    await act(async () => { [...d.querySelectorAll("button")].find((b) => b.textContent === "Start watching")?.click(); await new Promise((r) => setTimeout(r, 60)); });
     expect(calls.map((c) => c[0])).toEqual(["recipes.routine.list.v1", "recipes.routine.create.v1"]);
     expect(calls[1]?.[1]).toMatchObject({ recipeId: WATCH_RECIPE, daily: "09:00", inputs: { url: "https://shop.example/prices" } });
     expect(toasts.value.map((t) => t.text)).toContain(WATCH_STARTED);
@@ -169,12 +177,12 @@ describe("Watch this page", () => {
   it("without Recipes nothing starts and the dialog says so; Cancel starts nothing", async () => {
     const call = vi.spyOn(mini, "call").mockImplementation((async () => { throw Object.assign(new Error("No installed app provides recipes.routine.list.v1 here."), { code: "not_found" }); }) as never);
     restore.push(call);
-    await act(async () => { await handlers.get("browser.page.watch.v1")!({}, user); });
+    await act(async () => { await handler("browser.page.watch.v1")({}, user); });
     await until(() => dialog("Watch this page"), "the question");
-    await act(async () => { [...dialog("Watch this page")!.querySelectorAll("button")].find((b) => b.textContent === "Start watching")!.click(); await new Promise((r) => setTimeout(r, 60)); });
-    expect(dialog("Watch this page")!.textContent).toContain("Recipes isn't installed here.");
+    await act(async () => { [...watchDialog().querySelectorAll("button")].find((b) => b.textContent === "Start watching")?.click(); await new Promise((r) => setTimeout(r, 60)); });
+    expect(watchDialog().textContent).toContain("Recipes isn't installed here.");
     expect(call).toHaveBeenCalledTimes(1);
-    await act(() => [...dialog("Watch this page")!.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click());
+    await act(() => [...watchDialog().querySelectorAll("button")].find((b) => b.textContent === "Cancel")?.click());
     await until(() => !watchAsk.value, "the question to close");
     expect(call).toHaveBeenCalledTimes(1);
   });
@@ -183,14 +191,14 @@ describe("Watch this page", () => {
     await open("secret", "https://secret.example/", "Secret", { private: true });
     await front("secret"); await settle(20);
     const rows = await moreRows();
-    await act(() => rowNamed(rows(), "More…")!.click());
+    await act(() => must(rowNamed(rows(), "More…"), "More…").click());
     expect(rowNamed(rows(), "Watch this page…")).toBeUndefined();
-    await expect(handlers.get("browser.page.watch.v1")!({}, user)).rejects.toMatchObject({ code: "conflict", message: "Private tabs can't be watched." });
+    await expect(handler("browser.page.watch.v1")({}, user)).rejects.toMatchObject({ code: "conflict", message: "Private tabs can't be watched." });
     expect(watchAsk.value).toBeNull();
     await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await open("own", "mini://history", "History");
     await front("own"); await settle(20);
-    await expect(handlers.get("browser.page.watch.v1")!({}, user)).rejects.toMatchObject({ message: "Open a web page first." });
+    await expect(handler("browser.page.watch.v1")({}, user)).rejects.toMatchObject({ message: "Open a web page first." });
   });
 });
 
