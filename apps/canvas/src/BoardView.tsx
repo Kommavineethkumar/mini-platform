@@ -43,6 +43,7 @@ import { ExportMenu } from "./ExportMenu";
 import { COLLAB_LIMITS } from "@mini/types";
 import { alsoOnLine, surfaceTargets } from "@mini/types/oneSurface";
 import { CANVAS_APP, NOTES_APP, openLabel } from "./surface";
+import { prefersLessMotion, revealLayerRow } from "./deleteNotice";
 
 /** The Agent's place in the kit presence palette: its cursor is always this colour, with its name beside it. */
 const AGENT_HUE = 5;
@@ -170,6 +171,10 @@ export interface BoardViewProps {
   setReviewOpen: (on: boolean) => void;
   setSelection: (ids: ShapeId[]) => void;
   selectLayer: (id: ShapeId, additive: boolean) => void;
+  /** The words of the notice after a delete, while it shows. */
+  deleted?: string | null;
+  undoDelete?: () => void;
+  dismissDeleted?: () => void;
   setToast: Dispatch<StateUpdater<string | null>>;
   setTool: (t: Tool) => void;
   setWorkshopOpen: (on: boolean) => void;
@@ -537,6 +542,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         </div>}
         {toast && <Toast icon="warn" text={toast} onDismiss={() => setToast(null)} />}
       </div>}
+      {/* One notice at a time: a problem or a paste status outranks the note after a delete. */}
+      {!toast && !mind.pasteStatus && p.deleted && <div class="toast-wrap"><Toast icon="trash" text={p.deleted} action="Undo" onAction={p.undoDelete} onDismiss={p.dismissDeleted} /></div>}
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
       {nav.overlay}
       {mermaid.overlay}
@@ -565,6 +572,15 @@ function LayersList({
   const chunk = useAutoChunk(reversed.length, { initial: 60, step: 60, resetKey: boardKey });
   const visible = chunk.hasMore ? reversed.slice(0, chunk.shown) : reversed;
   const selectedSet = new Set(selection);
+  // A shape picked on the board brings its row into view with a short highlight; a row picked here is already in view.
+  const picked = useRef<ShapeId | null>(null);
+  const opened = useRef(false);
+  const selKey = selection.join("\n");
+  useEffect(() => {
+    if (picked.current === null) revealLayerRow(layersRef.current, selection.at(-1), prefersLessMotion(), opened.current);
+    picked.current = null;
+    opened.current = true;
+  }, [selKey, layersRef]);
   return (
     <ul ref={layersRef} class="layers" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
       {visible.map((id) => {
@@ -573,7 +589,7 @@ function LayersList({
         const on = selectedSet.has(id);
         return (
           <li key={id} style={{ paddingLeft: 8 + depth(store.current.tree, id) * 12 }}>
-            <button type="button" data-layer-id={id} aria-pressed={on} onClick={(e) => selectLayer(id, e.shiftKey)}>{layerName(s)}</button>
+            <button type="button" data-layer-id={id} aria-pressed={on} onClick={(e) => { picked.current = id; selectLayer(id, e.shiftKey); }}>{layerName(s)}</button>
           </li>
         );
       })}

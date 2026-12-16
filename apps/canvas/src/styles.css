@@ -244,6 +244,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .layers-pane, .canvas-app .chat { animation: canvas-slide 200ms var(--ease, ease-out) both; }
 .canvas-app .chat-msg { animation: canvas-msg 160ms var(--ease, ease-out) both; }
 .canvas-app .layers button { transition: background-color var(--dur-fast) var(--ease); }
+/* A shape picked on the board: its Layers row comes into view with a short ring that fades. */
+@keyframes canvas-row-flash { from { box-shadow: inset 0 0 0 2px var(--accent); } to { box-shadow: inset 0 0 0 2px transparent; } }
+.canvas-app .layers button.layer-flash { animation: canvas-row-flash 600ms var(--ease, ease-out) both; }
 /* The first-run card settles in from just below and fades out once the board has something on it. */
 @keyframes canvas-card-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 6px)) scale(.98); } to { opacity: 1; transform: translate(-50%, -50%); } }
 @keyframes canvas-card-out { from { opacity: 1; transform: translate(-50%, -50%); } to { opacity: 0; transform: translate(-50%, calc(-50% - 4px)) scale(.98); } }
@@ -254,5 +257,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .hint.first-run[data-leaving] { animation: none; visibility: hidden; }
   .canvas-app .hint, .canvas-app .toast-wrap, .canvas-app .layers-pane, .canvas-app .chat, .canvas-app .chat-msg { animation: none; }
   .canvas-app .layers button { transition: none; }
+  .canvas-app .layers button.layer-flash { animation: none; }
   .canvas-app .text-edit { animation: none; }
 }

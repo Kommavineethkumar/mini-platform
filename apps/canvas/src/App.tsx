@@ -57,6 +57,7 @@ import { boardOnDevice } from "./linkBoard";
 import { encodeLink, linkOfParams, placeOf } from "./links";
 import { useNavigation } from "./navigation";
 import { useBoardHistory } from "./useBoardHistory";
+import { DELETE_NOTICE_MS, deletedText } from "./deleteNotice";
 
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
@@ -132,6 +133,9 @@ export function App() {
   const [inlineTextWrites, setInlineTextWrites] = useState<{ room: CanvasRoom; epoch: number }[]>([]);
   const conflictId = useRef(0);
   const [toast, setToast] = useState<string | null>(null);
+  // The notice after a delete that offers Undo. It goes as soon as any other step lands in the undo history.
+  const [deleted, setDeleted] = useState<{ n: number; at: number } | null>(null);
+  const deleteLanding = useRef(false);
   const [said, say] = useState("");
   const [layersOpen, setLayersOpen] = useState(false);
   const [chatOpen, setChatOpenState] = useState(() => { try { return wantsChat(mini.view.params); } catch { return false; /* not hosted yet */ } });
@@ -344,12 +348,16 @@ export function App() {
   useLayoutEffect(() => {
     setIncomplete(null);
     setHistoryLen({ undo: 0, redo: 0 });
+    setDeleted(null); deleteLanding.current = false;
     if (!room) return;
     edits.current = boardEdits(room, {
       doc: () => store.current.doc, roomFor,
       current: () => roomRef.current === room && room.status !== "closed",
-      changed: (undo, redo) => setHistoryLen({ undo, redo }),
-      failed: e => { if (!(e instanceof CollabConflictError)) setToast(explain(e)); },
+      changed: (undo, redo) => {
+        setHistoryLen({ undo, redo });
+        if (deleteLanding.current) deleteLanding.current = false; else setDeleted(null);
+      },
+      failed: e => { deleteLanding.current = false; setDeleted(null); if (!(e instanceof CollabConflictError)) setToast(explain(e)); },
       incomplete: setIncomplete,
       replaced() {
         boardEpoch.current++;
@@ -454,7 +462,14 @@ export function App() {
           })) setSelection(ids);
     }, settle);
   };
-  const removeSelection = () => { const { doc, tree } = store.current; if (commit(removeOps(doc, tree, topLevel(tree, selRef.current)))) setSelection([]); };
+  const removeSelection = () => {
+    const { doc, tree } = store.current, ids = topLevel(tree, selRef.current);
+    if (!commit(removeOps(doc, tree, ids))) return;
+    setSelection([]);
+    deleteLanding.current = true;
+    setDeleted({ n: ids.length, at: Date.now() });
+  };
+  const undoDelete = () => { setDeleted(null); travel("undo"); };
   const reorderSelection = (side: "front" | "back") => { const { doc, tree } = store.current; commit(reorder(doc, tree, topLevel(tree, selRef.current), side)); };
   // A nudge moves and nothing else: only letting go of a drag puts a shape in the frame under it or takes it out.
   const nudge = (dx: number, dy: number) => { if (selRef.current.length) commit(moveOps(store.current, selRef.current, dx, dy, false)); };
@@ -599,6 +614,12 @@ export function App() {
   });
 
   // The cursor that was waiting to be sent has no board to go to.
+
+  useEffect(() => {
+    if (!deleted) return;
+    const t = setTimeout(() => setDeleted(null), DELETE_NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [deleted]);
 
   useEffect(() => {
     if (!toast) return;
@@ -1013,6 +1034,7 @@ export function App() {
   };
   return (
     <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer}
+      deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{
         annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
