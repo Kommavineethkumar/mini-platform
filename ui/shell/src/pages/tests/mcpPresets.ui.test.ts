@@ -144,4 +144,23 @@ describe("Add server: Start from", () => {
     await act(async () => { await confirmDlg.value?.run(); }); await settle();
     expect(control("Name")?.value).toBe("figma");
   });
+  it("Save with a locked Vault still tells the person what is missing", async () => {
+    vaultLocked.value = true;
+    const put = vi.spyOn(api, "mcpPut").mockResolvedValue({} as never);
+    await openAdd();
+    await choose("Start from", "slack");
+    await click("Save");
+    expect(put).not.toHaveBeenCalled();
+    expect(text()).toContain("Pick the Slack token from your Vault.");
+  });
+
+  it("picking the token alone does not count as typing, so changing the starting point does not ask", async () => {
+    vi.spyOn(api, "vaultItems").mockResolvedValue([item("vi_1", "Work Slack")] as never);
+    await openAdd();
+    await choose("Start from", "slack");
+    await choose("Slack token", "vi_1");
+    await choose("Start from", "figma");
+    expect(confirmDlg.value).toBeNull();
+    expect(control("Name")?.value).toBe("figma");
+  });
 });

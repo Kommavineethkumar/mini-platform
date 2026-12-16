@@ -134,7 +134,7 @@ function ServerDialog({ editing, draft, others, onClose, onOpenVault, onSaved }:
             options={[{ value: "", label: "By hand" }, ...MCP_PRESETS.map((p) => ({ value: p.id, label: p.name }))]} />
           {preset && (
             <PresetGuide preset={preset} value={tokenId} error={errs.token} onOpenVault={onOpenVault}
-              onPick={(id) => { setTokenId(id); setD({ ...d, env: envWithToken(preset, d.env, id) }); setErrs({ ...errs, token: "" }); }} />
+              onPick={(id) => { const next = { ...d, env: envWithToken(preset, d.env, id) }; setTokenId(id); setD(next); if (JSON.stringify(d) === JSON.stringify(generated)) setGenerated(next); setErrs({ ...errs, token: "" }); }} />
           )}
         </>
       )}
@@ -189,11 +189,11 @@ function PresetGuide({ preset, value, error, onPick, onOpenVault }: { preset: Mc
       <div class="muted" style={{ fontSize: textPx(12.5) }}>{preset.blurb}</div>
       <ol class="set-sub">{preset.steps.map((s) => <li key={s}>{s}</li>)}</ol>
       {locked ? (
-        <div class="muted" style={{ fontSize: textPx(12.5) }}>Unlock your Vault to pick your {preset.tokenLabel}. <Button onClick={onOpenVault}>Open Vault</Button></div>
+        <div class="muted" style={{ fontSize: textPx(12.5) }}>Unlock your Vault to pick your {preset.tokenLabel}. <Button onClick={onOpenVault}>Open Vault</Button>{error && <div role="alert" style={{ color: "var(--danger)" }}>{error}</div>}</div>
       ) : items.error && !items.data ? (
-        <ErrorState error={items.error} cause={items.cause} onRetry={items.reload} title="Mini cannot read your Vault" safe="Nothing was changed." />
+        <><ErrorState error={items.error} cause={items.cause} onRetry={items.reload} title="Mini cannot read your Vault" safe="Nothing was changed." />{error && <div role="alert" style={{ color: "var(--danger)" }}>{error}</div>}</>
       ) : items.data && items.data.length === 0 ? (
-        <div class="muted" style={{ fontSize: textPx(12.5) }}>Your Vault has no keys or logins yet. Save your {preset.tokenLabel} there first. <Button onClick={onOpenVault}>Open Vault</Button></div>
+        <div class="muted" style={{ fontSize: textPx(12.5) }}>Your Vault has no keys or logins yet. Save your {preset.tokenLabel} there first. <Button onClick={onOpenVault}>Open Vault</Button>{error && <div role="alert" style={{ color: "var(--danger)" }}>{error}</div>}</div>
       ) : (
         <Select label={preset.tokenLabel} value={value} onChange={onPick} invalid={!!error} hint={error || undefined}
           options={[{ value: "", label: "Choose an item" }, ...(items.data ?? []).map((i) => ({ value: i.id, label: i.title }))]} />
