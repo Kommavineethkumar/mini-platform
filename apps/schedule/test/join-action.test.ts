@@ -281,7 +281,7 @@ describe("the manifest entry", () => {
   });
 
   it("leaves the version and the other three actions as they were", () => {
-    expect(manifest.version).toBe("0.3.0");
+    expect(manifest.version).toBe("0.3.1");
     expect(manifest.actions.map((x) => x.id)).toEqual(["schedule.widget.next.v1", "schedule.reminder.tick.v1", "schedule.reminder.sync.v1", JOIN_ACTION]);
   });
 });

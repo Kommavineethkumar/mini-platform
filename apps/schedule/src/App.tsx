@@ -21,7 +21,7 @@ import { draftOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
 import {
   KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
-  monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOfMonth, statusOf, upNext, validEvent, weekDays, zoneSaid,
+  monthWeeks, plannedSpan, repeatSaid, shiftSeries, skipDay, startOfDay, startOfMonth, statusOf, upNext, validEvent, weekDays, zoneSaid,
   type Occurrence, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart,
 } from "./model";
 import {
@@ -119,7 +119,8 @@ const matches = (e: ScheduleEvent, q: string): boolean =>
 function Marks({ occ, hour12 }: { occ: Occurrence; hour12: boolean }) {
   const repeat = repeatSaid(occ.value);
   // Only when a clock in the event's own zone reads differently from this device's.
-  const zone = zoneSaid(occ.value, hour12);
+  // An event drawn on its own zone's days (whole days there) has no other clock time to tell.
+  const zone = occ.wholeDays ? null : zoneSaid(occ.value, hour12);
   if (!repeat && !occ.private && !occ.value.live && !zone) return null;
   return (
     <span class="marks-text">
@@ -661,7 +662,8 @@ export function App() {
     if (!reviewed) return;
     try { reviewedRoom(source, reviewed.seq); }
     catch (e) { setNotice(explain(e)); return; }
-    const series = shiftSeries(source.value, occ.value, to);
+    // An event that is whole days in another zone is drawn on those days here: the change is read back onto its own days.
+    const series = occ.wholeDays ? shiftSeries(source.value, plannedSpan(source.value, occ.value), plannedSpan(source.value, to)) : shiftSeries(source.value, occ.value, to);
     const problem = eventProblem(series);
     if (problem) { setNotice(problem); return; }
     const onlyTime = ignoresDayChange(source.value) && daysBetween(occ.value.start, to.start) !== 0;
