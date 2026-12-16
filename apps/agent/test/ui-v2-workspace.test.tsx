@@ -313,7 +313,7 @@ describe("3 · Composer: @ mentions", () => {
     expect(mentionItems(s, "@or", at("@or")).map((x) => `${x.kind}:${x.label}`)).toEqual(["bot:Orion", "skill:organize", "chat:Orchard"]);
     expect(mentionItems(s, "@memory:ork", at("@memory:ork")).map((x) => x.kind)).toEqual(["memory"]);
     expect(mentionItems(s, "@src/a.ts", at("@src/a.ts"))).toEqual([]);
-    expect(mentionItems(s, "@src/a.ts", at("@src/a.ts"), [{ kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true }]).map((x) => x.kind)).toEqual(["file"]);
+    expect(mentionItems(s, "@src/a.ts", at("@src/a.ts"), [{ kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true, hint: "A file by name or path" }]).map((x) => x.kind)).toEqual(["file"]);
   });
 });
 
