@@ -1714,8 +1714,8 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `models.changed` | `{provider, deleted?}` | the shell bumps `modelsTick`; Settings › Models reloads |
 | `rules.changed` | `{rule}` | the shell bumps `rulesTick`; the rules page reloads |
 | `mcp.changed` | `{server?, deleted?}` | an MCP server was added, changed or removed (CLI, another window, an agent); `mcpTick` |
-| `sidebar.changed` | `{appId, workspace}` | an app published sidebar entries (§ 3.4); the shell refetches them |
-| `schedule.fired` · `schedule.paused` | `{id, status, at}` · `{appId, id, reason}` (§ 3.3) | app-scoped; for the app that set the schedule (`schedule.removed` is an activity row, not an event) |
+| `sidebar.changed` | `{appId, workspace?, …delta}` | an app published sidebar entries (§ 3.4); the shell refetches them. A small change's delta fields are merged in; `workspace` is absent when all of an app's entries were removed |
+| `schedule.fired` · `schedule.paused` | `{id, status, at}` · `{appId, id, reason, failures}` (§ 3.3) | app-scoped; for the app that set the schedule (`schedule.removed` is an activity row, not an event) |
 | `status` | `{appId, item}` | from `notify/status` (§ 5, status items); app-scoped; the shell redraws the top band |
 | `vault.status` | `{locked}` | the shell keeps `vaultLocked` and bumps `vaultTick` |
 | `catalog.changed` | `{workspace, installed, suggested}` | |
@@ -1739,6 +1739,25 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `engine.changed` | `{from, to}` | `browser.engine` switched (§ 3.6) |
 | `engines.changed` | `{id}` | an engine pack was removed, or one whose download was removed still finished installing: reload the engine list. Shell and CLI only; apps do not get it |
 | `channels.changed` | `{id}` | a chat channel changed (configured, forgotten, pairing code minted, an account pending, connected, removed or lapsed, or its run state): refetch `GET /api/v1/channels` (HOST_API.md § Channels). Carries the channel id only. Not app-scoped: the shell and the CLI as the person only |
+| `app.event` | `{name, data?}` | from `POST /api/v1/app-events` (§ 3.15); app-scoped, only the app that sent it |
+| `fs.changed` | `{watchId, path, changes}` | from a `host.fs` `watch` (§ 3.12); app-scoped, for the app that owns the watch |
+| `storage.changed` | `{workspace, key}`, or `{prefix}` | app-scoped: a key in the app's own storage changed (`host.kv`), or retention removed browser history (`{workspace, key}`) or browser agent storage (`{prefix}`) |
+| `running.changed` | `{appId}` | a background work run of that app started, was skipped for overlap, or ended (§ 3.15) |
+| `surfaces.changed` | `{appId, surface, on}` | a surface of an app was switched on or off (§ 3.14) |
+| `widget.changed` | `{key, appId, widget}` | a widget's snapshot changed (§ 3.7) |
+| `models.usage` | `{provider}` | a usage sample was saved for that provider after a turn |
+| `app.update.available` | `{version, url, prerelease}` | a check found a newer release of Mini; sent once per version |
+| `app.update.stage` | `{version, state, error}` | the staged update of Mini moved to another stage; `error` is null unless the step failed |
+| `app.update.failed` | `{appId, version, message}` | an app's update to `version` failed |
+| `data.restored` | `{report}` | a backup was restored |
+| `dataProtection.changed` | `{state: "ready"}`, `{state: "locked", reason: "user_locked"}`, `{autoLock: true}` or `{touchId}` | data protection was unlocked or locked, or its auto-lock or Touch ID setting changed |
+| `memoryPressure` | `{level}`; from the browser engine's governor also `{source, totalMemoryBytes, availableMemoryBytes, memoryUsedPct, cpuUsedPct, effectiveMaxLiveTabs}` | desktop only: the OS memory pressure level changed, or the engine's governor changed its trim level (it sets `source`) |
+| `view.closed` | `{viewInstance}` | desktop only: a view instance closed; the engines close its pages |
+| `relay.sessions.changed` | `{}` | the relay's sessions or paired devices changed |
+| `remote.state` | `{reason, at}` | tagged for the remote app: the state it shows changed; refetch |
+| `wag.issued` | `{server, agentId}` | an Agent ID was issued for an MCP server (§ 3.10) |
+| `wag.rotated` | `{kid, previousKid, previousUntil, preparedKey}`, or `{kid, previousKid, leaked: true}` | the Agent IDs signing key was rotated; the second form when it leaked |
+| `wag.next` | `{nextKid}` | the next Agent IDs key was published ahead of a rotation |
 
 Not emitted by the host today: `view.move`, `view.close`, `run.updated`.
 
