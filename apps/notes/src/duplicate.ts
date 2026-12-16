@@ -16,10 +16,13 @@ import type { DiscardAnswer, DuplicateAnswer, DuplicateRequest } from "@mini/sdk
 export function copyText(text: string): string {
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
-    const m = /^(\s*(?:#{1,6}\s+|[-*+]\s+|>\s+|\d+\.\s+)?)(.*)$/.exec(lines[i] ?? "");
+    // A note with CRLF line ends keeps its "\r" on each line here: `.` does not match it, so read the line without it.
+    const line = lines[i] ?? "";
+    const cr = line.endsWith("\r") ? "\r" : "";
+    const m = /^(\s*(?:#{1,6}\s+|[-*+]\s+|>\s+|\d+\.\s+)?)(.*)$/.exec(cr ? line.slice(0, -1) : line);
     const rest = m?.[2]?.trim() ?? "";
     if (!rest) continue;
-    lines[i] = `${m?.[1] ?? ""}Copy of ${rest}`;
+    lines[i] = `${m?.[1] ?? ""}Copy of ${rest}${cr}`;
     return lines.join("\n");
   }
   return text.trim() ? `Copy of Untitled\n${text}` : "Copy of Untitled";

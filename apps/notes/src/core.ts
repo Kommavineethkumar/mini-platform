@@ -184,7 +184,7 @@ export function extractActionItemLines(markdown: string): { line: number; text: 
       continue;
     }
     if (marker) { fence = marker[1]!; continue; }
-    const item = line.match(/^\s*(?:[-*]|\d+\.)\s+\[ \](?:\s+(.*))?\s*$/);
+    const item = line.match(/^\s*(?:[-*+]|\d+[.)])\s+\[ \](?:\s+(.*))?\s*$/);
     const text = item?.[1]?.trim();
     if (text) items.push({ line: index + 1, text });
   }

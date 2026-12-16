@@ -5,14 +5,15 @@
 // the page card's edge by it, and the app frames are placed in the same frame it is written (as sidebarSlide.ts does).
 import { syncFrameLayerNow } from "./layer/placeNow";
 
-export const SIDE_GLIDE_MS = 180;
+/** A little longer than the sidebar slide: the view beside the panel is resized on the way, and an unhurried edge reads calmer. */
+export const SIDE_GLIDE_MS = 300;
 /** The class the shell wears while the side column glides. */
 export const SIDE_GLIDING = "side-gliding";
 /** The variable the glide writes on the shell: the px of the side column still off-screen. */
 export const SIDE_HIDE = "--side-hide";
 
-/** Smoothstep, the sidebar slide's curve: zero speed at both ends. */
-const ease = (t: number): number => { const c = Math.min(Math.max(t, 0), 1); return c * c * (3 - 2 * c); };
+/** Smootherstep: zero speed and zero acceleration at both ends, so the edge neither jerks away nor stops short. */
+const ease = (t: number): number => { const c = Math.min(Math.max(t, 0), 1); return c * c * c * (c * (c * 6 - 15) + 10); };
 
 function reducedMotion(): boolean {
   const pref = document.documentElement.getAttribute("data-motion");

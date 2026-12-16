@@ -2,7 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { Icon, Pill, Tile, textPx } from "@mini/kit";
 import { LeadTile } from "../../frame/LeadTile";
-import type { EngineCard } from "../settings/engineLogic";
+import { googleNotice, type EngineCard } from "../settings/engineLogic";
 
 /** One selectable engine. An unavailable one stays visible but greyed out, with the reason under it. */
 export function EngineChoice({ card, selected, onPick }: { card: EngineCard; selected: boolean; onPick: () => void }) {
@@ -19,6 +19,7 @@ export function EngineChoice({ card, selected, onPick }: { card: EngineCard; sel
         </span>
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{card.sub}</span>
         {card.note && <span style={{ fontSize: "var(--fs-sm)" }}>{card.note}</span>}
+        {googleNotice(e) && <span class="muted" data-testid="engine-google-notice" style={{ fontSize: "var(--fs-sm)" }}>{googleNotice(e)}</span>}
         <span style={{ display: "flex", flexWrap: "wrap", gap: "3px var(--sp-35)", fontSize: "var(--fs-sm)" }}>
           <Fact icon="download">{card.engine.builtIn ? <><b>0 MB</b> to download</> : <>Download <b>{card.size}</b></>}</Fact>
           <Fact icon="cpu">{card.ram}</Fact>

@@ -75,6 +75,10 @@ export function sellingPoint(e: EngineInfo): string {
 export const PREVIEW_NOTE = "Intended for developers. A testing build (Chrome for Testing); updates come through Mini.";
 export const previewNote = (e: Pick<EngineInfo, "builtIn" | "family">): string | undefined => (!e.builtIn && e.family === "chromium" ? PREVIEW_NOTE : undefined);
 
+/** Whose software the Chromium download is and where its notices are (docs/LICENSING.md, "Chrome for Testing"). Shown where the download is offered, until it is on this computer. */
+export const GOOGLE_NOTICE = "This downloads Chrome for Testing from Google. It is Google software under Google's terms; its open-source notices open at chrome://credits in this engine.";
+export const googleNotice = (e: Pick<EngineInfo, "builtIn" | "family" | "downloaded">): string | undefined => (!e.builtIn && e.family === "chromium" && !e.downloaded ? GOOGLE_NOTICE : undefined);
+
 /**
  * Why an engine that is installed and downloaded still cannot be used: the host's sentence for its last failed start. Only for
  * engines a person can pick (not Built-in, not one that is unavailable for another stated reason).

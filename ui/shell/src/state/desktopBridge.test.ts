@@ -210,6 +210,9 @@ describe("nativeAppMenu builder & palette system presets", () => {
     expect(buildSystemItems(false).map((s) => s.id)).not.toContain("system:clipboardClear");
     expect(formatRelativeTime(1000, 15_000)).toBe("Just now");
     expect(formatRelativeTime(1000, 125_000)).toBe("2m ago");
+    // 45 to 59 seconds is past "Just now" but not yet a whole minute: it reads as one minute, never "0m ago".
+    expect(formatRelativeTime(1000, 51_000)).toBe("1m ago");
+    expect(formatRelativeTime(1000, 61_000)).toBe("1m ago");
   });
 });
 

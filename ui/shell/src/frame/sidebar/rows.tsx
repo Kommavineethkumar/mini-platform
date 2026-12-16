@@ -231,6 +231,30 @@ export function useOpen(id: string, defaultOpen = true) {
 }
 
 /**
+ * The one row older rows fold into ("Earlier today", "Earlier"), opening in place: the tab fold and the chat, task and session
+ * folds are this same row. `noun` is the singular ("chat"), heard with the count; `preview` shows the first three icons while
+ * it is closed, `children` (the folded rows) render while it is open.
+ */
+export function EarlierFold({ label, count, noun, open, onToggle, preview, children }: { label: string; count: number; noun: string; open: boolean; onToggle: () => void; preview?: readonly SbEntry[]; children?: ComponentChildren }) {
+  return (
+    <>
+      <div class="sb-item">
+        <button type="button" class="sb-r dim" aria-expanded={open} onClick={onToggle} aria-label={`${label}, ${count} ${count === 1 ? noun : `${noun}s`}`}>
+          <span class="sb-disc in"><Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
+          <span style={{ display: "flex", color: "var(--sb-label3)" }}><Icon name="history" size={15} /></span>
+          <span class="t">{label}</span>
+          <span class="sb-right">
+            {!open && preview && <span class="sb-fstack">{preview.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>}
+            <span class="sb-meta num">{count}</span>
+          </span>
+        </button>
+      </div>
+      {open && children}
+    </>
+  );
+}
+
+/**
  * The name of an icon-only button for an entry (a favourite tile, a rail tab): its title, as its tooltip shows it, then the
  * state its row would say (state/rowFacts.ts `rowLabel`), so a badge or an unread mark drawn on the icon is heard too.
  */

@@ -164,6 +164,18 @@ describe("reminderText", () => {
     expect(long).toContain("…");
   });
 
+  it("never cuts an emoji in half when it caps a name or the line", () => {
+    const lone = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+    // The 30-unit cap on a name falls between the two halves of the emoji.
+    const named = reminderText(due([mine("e", { ...soon, title: "Sync", host: { id: "u7", name: `${"a".repeat(29)}\u{1F600}tail` } })]), NOW, IDS);
+    expect(named).toBe(`Sync starts in 3 min · with ${"a".repeat(29)}`);
+    expect(named).not.toMatch(lone);
+    // The 150-unit cap on the whole line falls inside a run of emoji (the cut lands on an odd offset).
+    const line = reminderText(due([mine("l", { ...soon, title: `xx${"\u{1F600}".repeat(50)}`, host: { id: "u8", name: "\u{1F600}".repeat(15) } })]), NOW, IDS);
+    expect(line.length).toBeLessThanOrEqual(150);
+    expect(line).not.toMatch(lone);
+  });
+
   it("says 1 min and never 0 min when the start is under a minute away", () => {
     const text = reminderText(dueReminders([mine("s", { start: NOW + 20_000, end: NOW + 30 * MIN })], NOW, IDS, {}), NOW, IDS);
     expect(text).toContain("in 1 min");

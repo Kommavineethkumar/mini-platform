@@ -116,6 +116,13 @@ function onScreen(ctx: FilesDryContext, path: string): FileEntry | undefined | n
 /** What changes from `before` to `after`, read from the same comparison Checkpoints shows, or null when it is too long to tell here. */
 export function changeOf(before: string, after: string): DryChange | null {
   if (lineCount(before) > DIFF_LINES || lineCount(after) > DIFF_LINES) return null;
+  // An empty text holds no lines, but the comparison writes it as one empty line, which would count as a line changed.
+  if ((before === "") !== (after === "")) {
+    const rows = (before || after).split("\n");
+    if (rows[rows.length - 1] === "") rows.pop();
+    const sign = before === "" ? "+" : "-";
+    return changeFromDiff(["--- checkpoint", "+++ current", ...rows.map((row) => `${sign}${row}`)].join("\n"), false);
+  }
   return changeFromDiff(unifiedDiff(before, after, DIFF_LINES), false);
 }
 

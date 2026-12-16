@@ -286,6 +286,10 @@ describe("the next two islands", () => {
     expect(overlapping.gap).toBe(-15);
     expect(islandsWords(overlapping, true).gap).toBe("A and B overlap for 15 minutes");
     expect(islandsWords(overlapping, false).gap).toBe("They overlap for 15 minutes");
+    // B lies wholly inside A: they share B's half hour, not the two hours until A ends.
+    const inside = nextIslands([o("A", at(5, 9), at(5, 12)), o("B", at(5, 10), at(5, 10, 30))], at(5, 8));
+    expect(inside.gap).toBe(-30);
+    expect(islandsWords(inside, true).gap).toBe("A and B overlap for 30 minutes");
   });
 
   it("looks only at the rest of today", () => {

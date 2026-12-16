@@ -9,6 +9,7 @@ import type { Conversation, Run, RunOptions } from "../src/core/types";
 import { branchSlug, validBranch, worktreeBranchName, worktreeConversation, worktreePrompt } from "../src/core/worktree";
 import { changeFiles, changeTotals, gitError, scopeCounts, suggestCommitMessage } from "../src/ui/changes";
 import { SHORTCUTS, shortcutFor } from "../src/ui/CommandPalette";
+import { runMarkdown } from "../src/ui/export";
 import { chatTimeline, dayLabel, waitingEvents } from "../src/ui/timeline";
 
 const wt = { path: "/w/repo/.mini/worktrees/mini-fix-login", branch: "mini/fix-login", base: "main", repo: "/w/repo", createdAt: 5 };
@@ -137,6 +138,16 @@ describe("the chat timeline", () => {
     expect(waitingEvents(ev)).toEqual([]);
     expect(ev.find((e) => e.kind === "approval")).toMatchObject({ label: "Approval interrupted: Save draft", live: false });
     expect(ev.find((e) => e.kind === "question")).toMatchObject({ label: "Question interrupted: Which label?", live: false });
+  });
+  it("never shows 60 seconds in a run's time", () => {
+    const took = (ms: number) => chatTimeline(conv, { r1: run({ status: "done", startedAt: 1000, endedAt: 1000 + ms, steps: [] }) }).find((e) => e.kind === "run")?.detail;
+    expect(took(42_400)).toBe("0 steps · 42 s");
+    expect(took(59_600)).toBe("0 steps · 1 min 0 s");
+    expect(took(90_000)).toBe("0 steps · 1 min 30 s");
+    expect(took(119_700)).toBe("0 steps · 2 min 0 s");
+    const md = (ms: number) => runMarkdown(run({ status: "done", startedAt: 1000, endedAt: 1000 + ms, steps: [] }));
+    expect(md(119_700)).toContain("- Time: 2 min 0 s");
+    expect(md(90_000)).toContain("- Time: 1 min 30 s");
   });
   it("labels days", () => {
     const now = new Date(2026, 10, 16, 12).getTime();

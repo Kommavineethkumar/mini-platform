@@ -103,3 +103,11 @@ it("keeps exact-path correlation when a shared WebKit store reports the completi
   expect(next).toHaveLength(1);
   expect(next[0]).toMatchObject({ id: "first", state: "completed" });
 });
+
+it("a size just under a megabyte is never shown as 1000.0 KB", () => {
+  const row = (receivedBytes: number): Download => ({ id: "d1", name: "a.zip", url: "https://example.com/a.zip", state: "started", startedAt: 0, receivedBytes });
+  expect(statusLine(row(999_949), 0)).toBe("999.9 KB");
+  expect(statusLine(row(999_950), 0)).toBe("1.0 MB");
+  expect(statusLine(row(999_999), 0)).toBe("1.0 MB");
+  expect(statusLine(row(1_000_000), 0)).toBe("1.0 MB");
+});
