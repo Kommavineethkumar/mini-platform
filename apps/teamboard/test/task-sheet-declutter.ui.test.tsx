@@ -74,13 +74,36 @@ it("keeps a quiet task calm: empty optional fields and blockers folded, no More 
   expect(root.querySelector(".kv")?.textContent).toContain("Created by");
   const blockers = must(details("Add a blocker"), "Add a blocker fold");
   expect(blockers.open).toBe(false);
-  expect(blockers.querySelector('[aria-label="Find a task that blocks this one"]')).not.toBeNull();
+  expect(blockers.querySelector<HTMLInputElement>('[aria-label="Find a task that blocks this one"]')?.disabled).toBe(true);
   expect(blockers.textContent).toContain("Nothing is holding this task up.");
   expect(root.querySelector('[aria-label="Blocked by"] .cap')).toBeNull();
   expect(button("Insert decision template")).toBeUndefined();
   expect(button("Mark as decision")).toBeDefined();
   expect(root.querySelector('button[aria-label="More task actions"]')).toBeNull();
   expect(root.querySelectorAll(".mini-sheet .btn.primary, .btn.primary").length).toBeLessThanOrEqual(1);
+});
+
+it("keeps the same blocker search and draft while its native disclosure opens and closes", async () => {
+  await show(task);
+  const fold = must(details("Add a blocker"));
+  const summary = must(fold.querySelector("summary"));
+  const field = must(fold.querySelector<HTMLInputElement>('input[type="search"]'));
+  expect(field.disabled).toBe(true);
+  await act(async () => summary.click());
+  expect(fold.open).toBe(true);
+  expect(field.disabled).toBe(false);
+  await act(() => {
+    field.value = "draft blocker search";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => summary.click());
+  expect(fold.open).toBe(false);
+  expect(field.disabled).toBe(true);
+  await act(async () => summary.click());
+  expect(fold.open).toBe(true);
+  expect(fold.querySelector('input[type="search"]')).toBe(field);
+  expect(field.disabled).toBe(false);
+  expect(field.value).toBe("draft blocker search");
 });
 
 it("opens More details by itself when a hidden field holds a value", async () => {
