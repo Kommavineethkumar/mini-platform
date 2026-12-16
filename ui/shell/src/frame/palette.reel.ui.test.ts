@@ -124,6 +124,23 @@ describe("reel: switch on", () => {
     expect(new Set(invoke.mock.calls.map((c) => c[0].action))).toEqual(new Set(["notes.search.v1", "browser.tabs.list.v1"]));
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])("does not keep a theme when Return confirms IME input (%o)", async (init) => {
+    setThemePack(null); applyThemePack(null);
+    try {
+      act(() => render(h(Palette, {}), root)); await flush();
+      await key("ArrowUp");
+      await type("night");
+      expect(pill()).toBe("Trying Night · ↵ keep · esc put back");
+      const confirm = new KeyboardEvent("keydown", { ...init, key: "Enter", bubbles: true, cancelable: true });
+      act(() => { input().dispatchEvent(confirm); }); await flush();
+      expect(themePackPref.value).toBeNull();
+      expect(paletteOpen.value).toBe(true);
+      expect(confirm.defaultPrevented).toBe(false);
+      await key("Enter", false);
+      expect(themePackPref.value).toBe("night");
+    } finally { setThemePack(null); applyThemePack(null); }
+  });
+
   it("on Themes, typing words that match no card, or turning the lab off, puts back the theme in use", async () => {
     setThemePack(null); applyThemePack(null);
     const html = document.documentElement;
