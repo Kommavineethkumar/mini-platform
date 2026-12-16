@@ -10,7 +10,7 @@ type Snap = Record<string, unknown>;
 const fx = vi.hoisted(() => ({
   room: undefined as unknown,
   snap: undefined as unknown as Record<string, unknown>,
-  lookAt: vi.fn(), clipboard: vi.fn(), external: vi.fn(),
+  lookAt: vi.fn(), clipboard: vi.fn(), external: vi.fn(), roomOptions: vi.fn(),
 }));
 
 vi.mock("@mini/sdk", async original => ({
@@ -19,7 +19,7 @@ vi.mock("@mini/sdk", async original => ({
     collab: {
       scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }),
       onScope: () => () => {},
-      room: async () => fx.room,
+      room: async (name: string, options: unknown) => { fx.roomOptions(name, options); return fx.room; },
     },
     settings: {},
     on: () => () => {},
@@ -87,6 +87,14 @@ function fakeRoom(entries: unknown[], project = false, workspaceId = "platform",
     setRole(role: "viewer" | "member") {
       room.readOnly = role === "viewer"; room.scope.role = role;
       listeners.get("access")?.forEach(fn => fn());
+    },
+    stageDecision(id: string) {
+      rows = rows.map(row => row.id === id ? { ...row, seq: row.seq + .5, pending: true, value: { ...row.value, lane: "decided" } } : row);
+      emit("change");
+    },
+    confirmDecision(id: string) {
+      rows = rows.map(row => { const { pending, ...rest } = row; return row.id === id && pending ? { ...rest, seq: Math.ceil(row.seq) } : row; });
+      emit("change");
     },
     revise(id: string, text: string, numbered = true) {
       rows = rows.map(row => row.id === id ? { ...row, seq: row.seq + Number(numbered), value: { ...row.value, text } } : row);
@@ -550,4 +558,38 @@ it("refuses stale card buttons from a different room, personal scope or a newer 
   await takeBrief("Customer day");
   expect(briefText()).toBe("Customer day");
   noEffects(room);
+});
+
+it("marks only the exact tentative Decided cards and clears each at its unchanged-wording numbered confirmation", async () => {
+  fx.roomOptions.mockClear();
+  const room = await open(twoCards().map(row => row.value.t === "card"
+    ? { ...row, value: { ...row.value, lane: "shortlist" } } : row), true);
+  const status = (text: string) => card(text)?.querySelector('[role="status"]')?.textContent;
+  expect(status("Customer day")).toBeUndefined();
+  await act(() => room.stageDecision("c2"));
+  expect(lane("Decided").textContent).toContain("Customer day");
+  expect(status("Customer day")).toBe("Pending confirmation");
+  expect(status("Hack week")).toBeUndefined();
+  expect(briefButton("Customer day")).toBeUndefined();
+  await act(() => room.stageDecision("c1"));
+  expect(status("Hack week")).toBe("Pending confirmation");
+  await act(() => room.confirmDecision("c2"));
+  expect(status("Customer day")).toBeUndefined();
+  expect(briefButton("Customer day")).toBeDefined();
+  expect(status("Hack week")).toBe("Pending confirmation");
+  expect(briefButton("Hack week")).toBeUndefined();
+
+  // A reconnect alone is not a receipt; a restored queued card remains tentative until confirmed.
+  await act(() => room.statusAs("offline"));
+  expect(status("Hack week")).toBe("Pending confirmation");
+  await act(() => room.statusAs("live"));
+  expect(status("Hack week")).toBe("Pending confirmation");
+  expect(briefButton("Hack week")).toBeUndefined();
+  await act(() => room.confirmDecision("c1"));
+  expect(status("Hack week")).toBeUndefined();
+  expect(briefButton("Hack week")).toBeDefined();
+  expect(room.update).not.toHaveBeenCalled();
+  expect(room.patch).not.toHaveBeenCalled();
+  expect(fx.roomOptions).toHaveBeenCalledTimes(1);
+  expect(fx.roomOptions).toHaveBeenCalledWith("s.x1", expect.objectContaining({ notifySetConfirmation: true }));
 });

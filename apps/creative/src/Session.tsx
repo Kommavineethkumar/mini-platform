@@ -65,9 +65,9 @@ interface CardActions {
 type LaneOption = { value: string; label: string };
 type CardMenu = { at: MenuAt; target: CardMenuTarget; options: LaneOption[] };
 
-interface CardProps { view: CardView; laneOptions: LaneOption[]; lane: Lane; readonly: boolean; onScreen: boolean; canShow: boolean; briefScope?: string; briefId: string; briefCard?: string; act: CardActions }
+interface CardProps { view: CardView; laneOptions: LaneOption[]; lane: Lane; readonly: boolean; onScreen: boolean; canShow: boolean; briefScope?: string; briefId: string; briefCard?: string; pendingDecision: boolean; act: CardActions }
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, briefScope, briefId, briefCard, act }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, briefScope, briefId, briefCard, pendingDecision, act }: CardProps) {
   const [draft, setDraft] = useState<string | null>(null);
   // The menu acts on exactly the card and role it was opened for, not whichever view arrives next.
   const [menu, setMenu] = useState<CardMenu | null>(null);
@@ -126,6 +126,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           <Button size="sm" onClick={() => setDraft(null)}>Cancel</Button>
         </form>
       )}
+      {pendingDecision && <p class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>Pending confirmation</p>}
       <div class="card-foot">
         <span class="by">{card.by.name}</span>
         {onScreen && <span class="on-screen"><Icon name="eye" size={12} />On screen</span>}
@@ -165,9 +166,9 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   );
 });
 
-interface LaneProps { view: LaneView; laneOptions: LaneOption[]; readonly: boolean; spot: string | null; canShow: boolean; briefScope?: string; briefId: string; briefCard?: string; act: CardActions; onAdd: (lane: string, text: string) => void }
+interface LaneProps { view: LaneView; laneOptions: LaneOption[]; readonly: boolean; spot: string | null; canShow: boolean; briefScope?: string; briefId: string; briefCard?: string; pendingDecisions?: ReadonlySet<string>; act: CardActions; onAdd: (lane: string, text: string) => void }
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, briefScope, briefId, briefCard, act, onAdd }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, briefScope, briefId, briefCard, pendingDecisions, act, onAdd }: LaneProps) {
   const [text, setText] = useState("");
   const { lane, cards } = view;
   const chunk = useAutoChunk(cards.length, { initial: 40, step: 40, resetKey: lane.id });
@@ -184,7 +185,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
       {/* An empty lane you can write to says nothing: its add field is the way in, kept at the foot where it stays. */}
       {cards.length === 0 ? (readonly ? <p class="lane-empty muted">Nothing here yet.</p> : <span class="grow" />) : (
         <ul>
-          {visibleCards.map((c) => <CardItem key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} briefScope={briefScope} briefId={briefId} briefCard={briefCard} act={act} />)}
+          {visibleCards.map((c) => <CardItem key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} briefScope={briefScope} briefId={briefId} briefCard={briefCard} pendingDecision={pendingDecisions?.has(c.id) ?? false} act={act} />)}
           {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
         </ul>
       )}
@@ -259,7 +260,7 @@ function LiveHeader({ live, onPeople, onStart }: { live: LiveSession; onPeople: 
 
 export function Session({ opening, onBack }: { opening: Opening; onBack: () => void }) {
   const roomName = roomOf(opening.session);
-  const { room, error } = useRoom<Item>(roomName, validItem);
+  const { room, error } = useRoom<Item>(roomName, validItem, true);
   const rs = useCollabRoom<Item, unknown>(room);
   const [live, setLive] = useState<LiveSession | null>(null);
   const [order, setOrder] = useState<Order>("written");
@@ -293,6 +294,8 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   // While a session runs, everyone sees the lanes of the kind it was started as.
   const kind: Kind = running && isKind(liveKind) ? liveKind : opening.kind;
   const laneOptions = useMemo<LaneOption[]>(() => LANES[kind].map((l) => ({ value: l.id, label: l.title })), [kind]);
+  const pendingDecisions = useMemo(() => new Set(rs.entries.flatMap(entry =>
+    "pending" in entry && entry.pending === true && entry.value.t === "card" && entry.value.lane === "decided" ? [entry.id] : [])), [rs.entries]);
   const board = useMemo(() => boardOf(rs.entries, kind, me.id, order === "votes"), [rs.entries, kind, me.id, order]);
   const cards = useMemo(() => new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, c] as const))), [board]);
   const shown = spot === null ? undefined : cards.get(spot);
@@ -522,7 +525,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
           <div class="lanes">
             {board.lanes.map((l) => (
               <LaneColumn key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} briefScope={l.lane.id === "decided" ? activeScope : undefined}
-                briefId={briefId} briefCard={shownBrief?.target.id} act={act} onAdd={add} />
+                briefId={briefId} briefCard={shownBrief?.target.id} pendingDecisions={l.lane.id === "decided" ? pendingDecisions : undefined} act={act} onAdd={add} />
             ))}
           </div>
           {showPeople && live && (
