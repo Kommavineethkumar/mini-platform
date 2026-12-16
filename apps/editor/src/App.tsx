@@ -1940,7 +1940,7 @@ export function App() {
             const shown = shownReview.current;
             return mounted.current && shown?.review === review && shown.workspace === mini.context?.workspace && shown.project === mini.context?.project;
           };
-          if (current()) void openFile(review.path).catch(e => { if (current()) setError(String(e)); });
+          if (current()) void openFile(review.path).catch(e => { if (current()) setError(e instanceof Error ? e.message : String(e)); });
         }} ghost={review.kind === "rewind" ? {
           drawn: !!ghost?.drawn && ghost.reviewId === review.id,
           note: ghost?.reviewId === review.id ? ghost.note : undefined,

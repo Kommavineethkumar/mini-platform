@@ -265,7 +265,7 @@ export function BoardMentions({
       }
       await refresh();
     } catch (e) {
-      if (active()) setError(String(e));
+      if (active()) setError(e instanceof Error ? e.message : String(e));
     } finally { scope.marking.delete(item.id); }
   };
   return (

@@ -104,7 +104,7 @@ export function VisualStudio({
       set(next);
       select(null);
     } catch (e) {
-      setError(String(e));
+      setError(e instanceof Error ? e.message : String(e));
     }
   };
   const openProject = async (id: string) => {
@@ -113,7 +113,7 @@ export function VisualStudio({
       set(await store.project(id));
       select(null);
     } catch (e) {
-      setError(String(e));
+      setError(e instanceof Error ? e.message : String(e));
     }
   };
   return (
