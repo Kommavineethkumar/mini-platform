@@ -5,19 +5,22 @@ import { act } from "preact/test-utils";
 import { App } from "../src/main";
 
 type Meta = { id: string; kind: string; name: string; site?: string; username?: string; hasTotp: boolean };
-type Sent = { kind: string; name: string; site?: string; username?: string; totpSecret?: string };
+type Sent = { kind: string; name: string; site?: string; username?: string; password?: string; totpSecret?: string };
 const mock = vi.hoisted(() => ({
   locked: false,
   items: [] as Meta[],
   create: vi.fn(),
+  passwords: {} as Record<string, string>,
   remove: vi.fn(),
   listStatus: vi.fn(),
+  cap: vi.fn(),
   handlers: {} as Record<string, (value?: unknown) => void>,
 }));
 vi.mock("@mini/sdk", () => ({ mini: {
   ready: () => Promise.resolve(),
   on: (name: string, cb: (value?: unknown) => void) => { mock.handlers[name] = cb; return () => {}; },
   ui: { setTitle: () => {} },
+  cap: (...args: unknown[]) => mock.cap(...args),
   vault: {
     listStatus: (...args: unknown[]) => mock.listStatus(...args),
     create: (...args: unknown[]) => mock.create(...args),
@@ -60,12 +63,21 @@ beforeEach(() => {
   for (const level of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, level).mockImplementation((...args: unknown[]) => { logged.push(args); });
   mock.locked = false;
   mock.items = [];
-  mock.create.mockReset(); mock.remove.mockReset(); mock.listStatus.mockReset();
+  mock.create.mockReset(); mock.remove.mockReset(); mock.listStatus.mockReset(); mock.cap.mockReset();
+  mock.passwords = {};
+  // What the host does: compares the saved passwords itself and answers with groups of ids.
+  mock.cap.mockImplementation(async (cap: string, op: string) => {
+    if (cap !== "vault" || op !== "reuseReport") throw Object.assign(new Error(`vault has no operation ${op}.`), { code: "not_found" });
+    const byPassword = new Map<string, string[]>();
+    for (const item of mock.items) { const pw = mock.passwords[item.id]; if (pw) byPassword.set(pw, [...(byPassword.get(pw) ?? []), item.id]); }
+    return { groups: [...byPassword.values()].filter(ids => ids.length > 1) };
+  });
   mock.listStatus.mockImplementation(() => Promise.resolve({ items: mock.items, locked: mock.locked }));
   let n = 0;
   mock.create.mockImplementation(async (item: Sent) => {
     const created = { id: `new-${++n}`, kind: item.kind, name: item.name, site: item.site, username: item.username, hasTotp: !!item.totpSecret };
     mock.items = [...mock.items, created];
+    if (item.password) mock.passwords[created.id] = item.password;
     return created;
   });
   mock.remove.mockImplementation(async (id: string) => { mock.items = mock.items.filter(item => item.id !== id); return { ok: true, id }; });
@@ -106,25 +118,32 @@ it("shows what a chosen file holds before anything is saved, then imports and re
   expect(host.querySelector(".transfer-card")).toBeNull();
 });
 
-it("marks logins that reuse a password, and never shows or logs the password", async () => {
-  mock.items = existing();
+it("marks logins that reuse a password, also one saved before Vault was opened, and never shows or logs the password", async () => {
+  mock.items = [...existing(), { id: "v-forum", kind: "login", name: "Forum", site: "https://forum.example", username: "ava", hasTotp: false }];
+  mock.passwords = { "v-forum": SECRET };
   await start();
   await choose("Import logins…");
   await pick(file);
   await press("Import 3 logins");
   const report = cardText();
-  expect(report).toContain("2 of the added logins share a password with another one");
-  expect(report).toContain("Mini never hands saved passwords back");
+  expect(report).toContain("2 of the added logins share a password with another login in your vault");
+  expect(report).toContain("Vault never sees them");
   await press("Done");
-  const marked = [...host.querySelectorAll(".item")].filter(row => row.textContent?.includes("Reused password")).map(row => row.querySelector("strong")?.textContent);
-  expect(marked).toEqual(["Mail", "Shop"]);
+  const marked = () => [...host.querySelectorAll(".item")].filter(row => row.textContent?.includes("Reused password")).map(row => row.querySelector("strong")?.textContent);
+  expect(marked()).toEqual(["Forum", "Mail", "Shop"]);
   await act(async () => row("Mail").click());
-  expect(found("details", host.querySelector(".detail")).textContent).toContain("Uses the same password as Shop.");
-  // Deleting the twin clears the mark.
+  expect(found("details", host.querySelector(".detail")).textContent).toContain("Uses the same password as Forum and Shop.");
+  // Deleting twins clears the marks, down to none when one login is left with that password.
   await act(async () => row("Shop").click());
   await press("Delete");
   await press("Confirm delete");
+  expect(marked()).toEqual(["Forum", "Mail"]);
+  await act(async () => row("Forum").click());
+  await press("Delete");
+  await press("Confirm delete");
   expect(host.textContent).not.toContain("Reused password");
+  // Vault asked Mini for the report and sent no password with the question.
+  expect(mock.cap.mock.calls.every(call => JSON.stringify(call) === '["vault","reuseReport",{}]')).toBe(true);
 
   for (const text of [document.body.innerHTML, JSON.stringify(logged), JSON.stringify({ ...localStorage })]) {
     expect(text).not.toContain(SECRET);
@@ -147,6 +166,30 @@ it("marks a login typed into the form with a password another new login already 
   }
   expect([...host.querySelectorAll(".item")].filter(row => row.textContent?.includes("Reused password"))).toHaveLength(2);
   expect(document.body.innerHTML).not.toContain(SECRET);
+});
+
+it("marks nothing, and says nothing about reuse, when Mini gives no report", async () => {
+  mock.cap.mockRejectedValue(Object.assign(new Error("vault has no operation reuseReport."), { code: "not_found" }));
+  mock.items = existing();
+  await start();
+  await choose("Import logins…");
+  await pick(file);
+  await press("Import 3 logins");
+  expect(cardText()).toContain("Added 3 of 5 rows");
+  expect(cardText()).not.toContain("share a password");
+  await press("Done");
+  expect(host.textContent).not.toContain("Reused password");
+});
+
+it("clears the marks when the vault is locked", async () => {
+  mock.items = [{ id: "a", kind: "login", name: "A", site: "a.example", hasTotp: false }, { id: "b", kind: "login", name: "B", site: "b.example", hasTotp: false }];
+  mock.passwords = { a: SECRET, b: SECRET };
+  await start();
+  expect(host.textContent).toContain("Reused password");
+  mock.locked = true;
+  await choose("Refresh");
+  expect(host.textContent).not.toContain("Reused password");
+  expect(host.textContent).toContain("Your vault is locked");
 });
 
 it("refuses a 50 MB file without reading it, and a file that is not a password export without saving anything", async () => {
@@ -216,7 +259,7 @@ it("exports to CSV only after a warning that the file is not encrypted", async (
   const clicks: string[] = [];
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { clicks.push(this.download); });
   await start();
-  await choose("Export list…");
+  await choose("Export…");
   expect(cardText()).toContain("This file is not encrypted");
   expect(cardText()).toContain("It does not hold passwords");
   expect(createUrl).not.toHaveBeenCalled();
@@ -224,7 +267,7 @@ it("exports to CSV only after a warning that the file is not encrypted", async (
   expect(host.querySelector(".transfer-card")).toBeNull();
   expect(createUrl).not.toHaveBeenCalled();
 
-  await choose("Export list…");
+  await choose("Export…");
   await press("Export unencrypted file");
   expect(createUrl).toHaveBeenCalledTimes(1);
   expect(clicks).toHaveLength(1);
@@ -238,11 +281,75 @@ it("exports to CSV only after a warning that the file is not encrypted", async (
   await press("Done");
 });
 
+const twoLogins = () => [...existing(), { id: "v-mail", kind: "login", name: "Mail", site: "https://mail.example", username: "ava", hasTotp: false }, { id: "v-key", kind: "api_key", name: "Model", site: "OpenAI", hasTotp: false }];
+const chooseWithPasswords = async () => {
+  const radio = found("with passwords", [...host.querySelectorAll<HTMLLabelElement>(".transfer-choice label")].find(l => l.textContent === "Logins with passwords")?.querySelector("input"));
+  await act(async () => { radio.click(); });
+};
+
+it("exports logins with passwords only through Mini: Vault asks, Mini writes the file, and no password reaches Vault", async () => {
+  mock.items = twoLogins();
+  const createUrl = vi.fn(() => "blob:vault-test");
+  Object.defineProperty(URL, "createObjectURL", { value: createUrl, configurable: true });
+  let answer: (value: unknown) => void = () => {};
+  mock.cap.mockImplementation((_cap: string, op: string) => op === "exportLogins" ? new Promise(resolve => { answer = resolve; }) : Promise.resolve({ groups: [] }));
+  await start();
+  await choose("Export…");
+  // The list without passwords stays the first choice.
+  expect(button("Export unencrypted file")).toBeDefined();
+  expect(button("Export logins with passwords")).toBeUndefined();
+  await chooseWithPasswords();
+  expect(cardText()).toContain("This file is not encrypted");
+  expect(cardText()).toContain("Mini writes your 2 logins with their passwords");
+  expect(cardText()).toContain("Mini asks you first, every time");
+  expect(mock.cap.mock.calls.some(call => call[1] === "exportLogins")).toBe(false);
+
+  await press("Export logins with passwords");
+  expect(mock.cap.mock.calls.filter(call => call[1] === "exportLogins")).toEqual([["vault", "exportLogins", {}]]);
+  expect(cardText()).toContain("Waiting for your answer in Mini");
+  expect(found("export button", button("Export logins with passwords")).disabled).toBe(true);
+  await act(async () => { answer({ ok: true, count: 2, fileName: "vault-logins-2026-12-16.csv", folder: "/home/ava/Downloads" }); });
+  await flush();
+  expect(cardText()).toContain("Mini saved 2 logins with their passwords");
+  expect(cardText()).toContain("vault-logins-2026-12-16.csv, in /home/ava/Downloads");
+  expect(cardText()).toContain("It is not encrypted");
+  expect(cardText()).toContain("Delete it as soon as you are done");
+  // Nothing was downloaded from this window: the file never passed through Vault.
+  expect(createUrl).not.toHaveBeenCalled();
+  await press("Done");
+});
+
+it("says so in plain words when the person does not allow the export, or Mini refuses it", async () => {
+  mock.items = twoLogins();
+  const refuse = (error: unknown) => mock.cap.mockImplementation((_cap: string, op: string) => op === "exportLogins" ? Promise.reject(error) : Promise.resolve({ groups: [] }));
+  refuse(Object.assign(new Error("The request was denied."), { code: "request_denied" }));
+  await start();
+  await choose("Export…");
+  await chooseWithPasswords();
+  await press("Export logins with passwords");
+  expect(alertText()).toBe("You didn't allow that in Mini. Try again and choose Allow when Mini asks.");
+  await press("Done");
+
+  refuse(Object.assign(new Error("the vault is locked"), { code: "forbidden" }));
+  await choose("Export…");
+  await chooseWithPasswords();
+  await press("Export logins with passwords");
+  expect(alertText()).toBe("Mini did not export your logins. No file was written. Mini said: the vault is locked");
+});
+
+it("offers no export with passwords when the vault holds no login", async () => {
+  mock.items = [{ id: "v-key", kind: "api_key", name: "Model", site: "OpenAI", hasTotp: false }];
+  await start();
+  await choose("Export…");
+  expect(host.querySelector(".transfer-choice")).toBeNull();
+  expect(button("Export unencrypted file")).toBeDefined();
+});
+
 it("offers import and export only when they apply", async () => {
   await start();
   await openMenu();
   expect(menuRow("Import logins…")).toBeDefined();
-  expect(menuRow("Export list…")).toBeUndefined();
+  expect(menuRow("Export…")).toBeUndefined();
   await closeMenu();
   render(null, host);
   mock.locked = true;
@@ -250,7 +357,7 @@ it("offers import and export only when they apply", async () => {
   await openMenu();
   expect(menuRow("Refresh")).toBeDefined();
   expect(menuRow("Import logins…")).toBeUndefined();
-  expect(menuRow("Export list…")).toBeUndefined();
+  expect(menuRow("Export…")).toBeUndefined();
   await closeMenu();
 });
 

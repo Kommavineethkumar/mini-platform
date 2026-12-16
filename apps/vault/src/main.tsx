@@ -6,8 +6,8 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { entropy, filterItems, generatePassphrase, generatePassword, groups, kindLabel, passphraseEntropy, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { clearCopied, copyText } from "./clipboard";
-import { createReuseTracker, type ReuseTracker } from "./reuse";
-import { ExportCard, ImportCard } from "./Transfer";
+import { reuseGroups, reuseMap } from "./reuse";
+import { ExportCard, ImportCard, type LoginExport } from "./Transfer";
 import "./styles.css";
 
 type VaultState = { status: "connecting" | "unavailable" | "locked"; items: Item[] } | { status: "unlocked"; items: Item[] } | { status: "declined"; items: Item[]; expired: boolean };
@@ -257,17 +257,17 @@ export function App() {
   const [saving, setSaving] = useState(false);
   // The import and export cards. One thing is open at a time: a card, or the new item form.
   const [panel, setPanel] = useState<"import" | "export" | null>(null);
-  // Fingerprints of the passwords saved while Vault is open (reuse.ts). Made on first use, kept in memory only.
-  const reuse = useRef<ReuseTracker | null>(null);
-  const [reuseTick, setReuseTick] = useState(0);
-  const notePasswords = (saved: { id: string; password: string }[]) => {
-    try {
-      reuse.current ??= createReuseTracker();
-      const tracker = reuse.current;
-      for (const { id, password } of saved) tracker.note(id, password);
-      setReuseTick(n => n + 1);
-    } catch { /* no secure randomness here: the marker is left out rather than made with a guessable salt */ }
-  };
+  // Which logins share a password, as Mini's own report says (reuse.ts): groups of item ids, never a password.
+  const [shared, setShared] = useState<string[][]>([]);
+  const reuseRequest = useRef(0);
+  /** Read the report again. Null when Mini could not give one (an older Mini, a locked vault): then nothing is marked. */
+  async function readReuse(): Promise<string[][] | null> {
+    const id = ++reuseRequest.current;
+    let groups: string[][] | null = null;
+    try { groups = reuseGroups(await mini.cap("vault", "reuseReport", {})); } catch { /* no report: no marks */ }
+    if (id === reuseRequest.current) setShared(groups ?? []);
+    return groups;
+  }
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const [genOpen, setGenOpen] = useState(readGenOpen);
   const setGenOpenAndStore = (open: boolean) => { setGenOpen(open); storeGenOpen(open); };
@@ -288,7 +288,7 @@ export function App() {
   const generatedStore = useRef<GeneratedStore>({ secret: "", rating: "", listeners: new Set() }).current;
   const request = useRef(0);
   const items = useMemo(() => filterItems(vault.items, query, filter), [vault.items, query, filter]);
-  const reused = useMemo(() => reuse.current?.groups(vault.items.filter(item => item.kind === "login").map(item => item.id)) ?? new Map<string, string[]>(), [vault.items, reuseTick]);
+  const reused = useMemo(() => reuseMap(shared, vault.items.filter(item => item.kind === "login").map(item => item.id)), [vault.items, shared]);
 
   // Mini holds a vault call until the person answers its approval request, and says nothing meanwhile: after a
   // short delay a call still running is shown as waiting for that answer.
@@ -311,6 +311,7 @@ export function App() {
         const next = result.locked ? { status: "locked" as const, items: [] } : { status: "unlocked" as const, items: appItems(result.items) };
         setVault(next);
         if (selectId && !result.locked) setDetail(next.items.find(item => item.id === selectId) ?? null);
+        if (result.locked) { reuseRequest.current++; setShared([]); } else void readReuse();
       }
     } catch (error) {
       if (id !== request.current) return;
@@ -327,7 +328,7 @@ export function App() {
     let wasVisible = bridgeVisible && docVisible;
     // Leaving the app hides what it shows and drops every code; coming back reads the vault again, so a lock or
     // unlock made in Mini Settings in the meantime shows at once.
-    const leave = () => { clearCopied(); request.current++; setDetail(null); setVault({ status: "connecting", items: [] }); setHideSignal(n => n + 1); };
+    const leave = () => { clearCopied(); request.current++; reuseRequest.current++; setShared([]); setDetail(null); setVault({ status: "connecting", items: [] }); setHideSignal(n => n + 1); };
     const back = () => void refresh();
     const syncVisibility = () => {
       const next = bridgeVisible && docVisible;
@@ -369,7 +370,6 @@ export function App() {
     setForm(blankForm()); setFormError(""); setSaving(true);
     try {
       const created = await waitingOn(mini.vault.create(payload));
-      if (payload.kind === "login") notePasswords([{ id: created.id, password: payload.password }]);
       setFormOpen(false); setDetail(null); setMessage("");
       await refresh(created.id);
     } catch (error) {
@@ -387,7 +387,6 @@ export function App() {
     setDeleteId("");
     try {
       await waitingOn(mini.vault.delete(id));
-      reuse.current?.forget(id);
       setVault(current => current.status === "unlocked" ? { ...current, items: current.items.filter(item => item.id !== id) } : current);
       if (selectedDetail.current?.id === id) { setDetail(null); setMessage(""); }
     } catch (error) {
@@ -397,12 +396,20 @@ export function App() {
 
   function startCreate() { setForm(blankForm()); setFormError(""); setDetailsOpen(false); setNewKind("login"); setPanel(null); setFormOpen(true); }
   function openPanel(next: "import" | "export") { closeForm(); setDetail(null); setPanel(next); }
-  // What an import saved: fingerprint the passwords, read the list again, and answer how many of them are reused.
-  async function imported(saved: { id: string; password: string }[]): Promise<number> {
-    notePasswords(saved);
+  // What an import saved: read the list and Mini's reuse report again, and answer how many of the new logins share a
+  // password with any login in the vault. Null when Mini gave no report.
+  async function imported(saved: string[]): Promise<number | null> {
     await refresh();
-    const groups = reuse.current?.groups(saved.map(s => s.id));
-    return groups ? saved.filter(s => groups.has(s.id)).length : 0;
+    const groups = await readReuse();
+    if (!groups) return null;
+    const sharing = new Set(groups.flat());
+    return saved.filter(id => sharing.has(id)).length;
+  }
+  // Mini writes the file itself, after asking the person; Vault gets the file's name and a count.
+  async function exportLogins(): Promise<LoginExport> {
+    const done = await mini.cap<{ count?: unknown; fileName?: unknown; folder?: unknown } | null>("vault", "exportLogins", {});
+    if (typeof done?.count !== "number" || typeof done.fileName !== "string") throw new Error("Mini did not say whether the file was written. Look in your Downloads folder.");
+    return { count: done.count, fileName: done.fileName, folder: typeof done.folder === "string" && done.folder ? done.folder : "your Downloads folder" };
   }
   function closeForm() { setFormOpen(false); setForm(blankForm()); }
 
@@ -471,7 +478,7 @@ export function App() {
           {vault.status === "unlocked" && <>
             <MenuSep />
             <MenuItem icon="upload" onClick={() => { setMenuAt(null); openPanel("import"); }}>Import logins…</MenuItem>
-            {hasItems && <MenuItem icon="download" onClick={() => { setMenuAt(null); openPanel("export"); }}>Export list…</MenuItem>}
+            {hasItems && <MenuItem icon="download" onClick={() => { setMenuAt(null); openPanel("export"); }}>Export…</MenuItem>}
           </>}
         </Popover>}
 
@@ -489,7 +496,7 @@ export function App() {
         </div>}
 
         {panel === "import" && <ImportCard items={vault.items} hideSignal={hideSignal} create={item => waitingOn(mini.vault.create(item))} onAdded={imported} onClose={() => setPanel(null)} />}
-        {panel === "export" && <ExportCard items={vault.items} onClose={() => setPanel(null)} />}
+        {panel === "export" && <ExportCard items={vault.items} exportLogins={exportLogins} onClose={() => setPanel(null)} />}
 
         {formOpen && <section class="create-card" aria-labelledby="create-title" onKeyDown={e => { if (e.key === "Escape") closeForm(); }}>
           <div class="card-head">
@@ -573,7 +580,7 @@ export function App() {
             </dl>
             {reused.has(detail.id) && <p class="reuse-note">
               <Icon name="warn" size={13} />
-              <span>Uses the same password as {reuseNames(reused.get(detail.id) ?? [], vault.items)}. A different password for each site is safer. <small>Vault compares only passwords added while it is open.</small></span>
+              <span>Uses the same password as {reuseNames(reused.get(detail.id) ?? [], vault.items)}. A different password for each site is safer. <small>Mini compares the passwords inside the vault. Vault never sees them.</small></span>
             </p>}
             {detail.kind === "login" && detail.hasTotp && <TotpCard key={detail.id} itemId={detail.id} waitingOn={waitingOn} onCopy={copyAndReport} onMessage={setMessage} />}
             <div class="delete-area">

@@ -1120,6 +1120,10 @@ fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&V
     if crate::desktop_gate::once_only(r) && !matches!(decision, Decision::AllowOnce | Decision::Deny) {
         return Err(trust_refusal("Pressing or typing in another program can only be allowed once.", "once_only_here"));
     }
+    // A full export of the vault (`vault/exportLogins`): a yes covers that one file, whoever is asked and wherever.
+    if crate::caps::vault_export_once_only(r) && !matches!(decision, Decision::AllowOnce | Decision::Deny) {
+        return Err(trust_refusal("A full export of your vault can only be allowed once.", "once_only_here"));
+    }
     if is_harness_ask(r) {
         // The harness keeps its own lasting choice (spec step 10): "Allow for this conversation" is the card's task offer,
         // and a lasting choice the card did not offer (high risk, or nothing the agent keeps) is refused. An ask from before

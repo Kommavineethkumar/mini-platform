@@ -136,7 +136,7 @@ describe("importing", () => {
     expect(out.total).toBe(4);
     expect(out.skipped.map(s => [s.line, s.reason])).toEqual([[3, "repeat"], [4, "in_vault"], [5, "no_password"]]);
     expect(out.stopped).toBeUndefined();
-    expect(out.created).toEqual([{ id: "v1", password: "one" }]);
+    expect(out.created).toEqual(["v1"]);
     expect(progress).toEqual([1]);
     expect(out.added + out.skipped.length).toBe(out.total);
   });
@@ -176,9 +176,38 @@ describe("importing", () => {
     const secret = "S3cret-never-shown";
     const p = plan(`name,url,username,password\nA,https://a.example,ava,${secret}\nA,https://a.example,ava,${secret}\n,,ava,${secret}\nLong,https://l.example,${"u".repeat(20000)},${secret}\n`);
     const out = await runImport(p, async () => { throw fail("invalid_input", `bad ${secret}`); });
-    const { created, ...report } = out;
-    expect(created).toEqual([]);
-    expect(JSON.stringify([report, p.skipped, skipSummary(out.skipped)])).not.toContain(secret);
+    expect(JSON.stringify([out, p.skipped, skipSummary(out.skipped)])).not.toContain(secret);
+    const saved = await runImport(plan(`name,url,username,password\nA,https://a.example,ava,${secret}\n`), async () => ({ id: "v1" }));
+    expect(saved.created).toEqual(["v1"]);
+    expect(JSON.stringify(saved)).not.toContain(secret);
+  });
+});
+
+describe("the file Mini writes for an export with passwords", () => {
+  // Byte for byte what crates/mini-caps/src/vault_export.rs writes (its test pins the same text).
+  const own = "\ufeffname,url,username,password,totp,note\r\n"
+    + '"Mail, ""main""",https://mail.example,ava,"p,a""ss\nword",JBSWY3DPEHPK3PXP,"two\nlines"\r\n'
+    + "\"'=HYPERLINK(\"\"http://evil.example\"\")\",bank.example,'+15550100,'-starts-with-dash,,\r\n"
+    + "shop.example,shop.example,,''quoted start,,\r\n"
+    + 'pad.example,pad.example,ava," spaces ",,\r\n';
+
+  it("is read back with every password as it was saved", () => {
+    const p = plan(own);
+    expect(p.format).toBe("mini");
+    expect(formatLabel(p.format)).toBe("Mini Vault");
+    expect(p.skipped).toEqual([]);
+    expect(p.logins).toEqual([
+      { line: 2, name: 'Mail, "main"', site: "https://mail.example", username: "ava", password: 'p,a"ss\nword', totpSecret: "JBSWY3DPEHPK3PXP", notes: "two\nlines" },
+      { line: 5, name: '=HYPERLINK("http://evil.example")', site: "bank.example", username: "+15550100", password: "-starts-with-dash" },
+      { line: 6, name: "shop.example", site: "shop.example", username: "", password: "'quoted start" },
+      { line: 7, name: "pad.example", site: "pad.example", username: "ava", password: " spaces " },
+    ]);
+  });
+
+  it("leaves a leading apostrophe alone in a file from anywhere else", () => {
+    const p = plan("name,url,username,password\nA,https://a.example,ava,'-mine\n");
+    expect(p.format).toBe("chrome");
+    expect(p.logins[0]?.password).toBe("'-mine");
   });
 });
 

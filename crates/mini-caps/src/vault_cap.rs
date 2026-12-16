@@ -8,6 +8,9 @@ use serde_json::{json, Value};
 
 pub struct VaultCap;
 
+/// The package id of the Vault app that comes with Mini: the only app that may ask for a full export.
+pub const VAULT_APP_ID: &str = "dev.mini.vault";
+
 fn vault_item_id(args: &Value) -> MiniResult<String> {
     let field = if args.get("id").is_some() { "id" } else { "itemId" };
     Ok(arg_str(args, field)?.to_string())
@@ -37,14 +40,17 @@ impl Capability for VaultCap {
             "delete",
             "generatePassword",
             "checkPassword",
+            "reuseReport",
+            "exportLogins",
         ]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
-            "status" | "list" | "generatePassword" | "checkPassword" => SideEffect::None,
+            "status" | "list" | "generatePassword" | "checkPassword" | "reuseReport" => SideEffect::None,
             "create" | "saveLogin" => SideEffect::Local,
             "delete" => SideEffect::Destructive,
-            "fill" | "use" | "totpCode" => SideEffect::External,
+            // `exportLogins` puts every password in a file outside the vault.
+            "fill" | "use" | "totpCode" | "exportLogins" => SideEffect::External,
             _ => SideEffect::External,
         }
     }
@@ -158,6 +164,34 @@ impl Capability for VaultCap {
                         vault.delete(&id)?;
                         Ok(json!({ "ok": true, "id": id }))
                     }).await.map(json)?
+                }
+                // Which saved logins share a password: `{groups: [[itemId, …], …]}`. The passwords are compared here;
+                // no password, hash or length is in the answer. Refused while locked, and for agents.
+                "reuseReport" => {
+                    if matches!(call.actor, Actor::Agent { .. } | Actor::External { .. }) {
+                        return Err(MiniError::forbidden("agents may not read the reused-password report"));
+                    }
+                    let dir = call.env.profile_dir();
+                    let groups = blocking(move || crate::vault_export::reuse_groups(&Vault::open(&dir)?)).await?;
+                    json(json!({ "groups": groups }))
+                }
+                // The full export: every login with its password, written by the host to a new file in the person's
+                // Downloads folder. The answer is `{ok, count, fileName, folder}`: the passwords never pass through the
+                // app, an event or a log. Only the Vault app itself may ask (the host also checks that it is the copy
+                // that comes with Mini, and asks the person every time: `vault_check` in mini-host).
+                "exportLogins" => {
+                    if !matches!(&call.actor, Actor::App { app_id } if app_id == VAULT_APP_ID) || call.app_id.as_deref() != Some(VAULT_APP_ID) {
+                        return Err(MiniError::forbidden("only the Vault app can export logins with their passwords"));
+                    }
+                    let dir = call.env.profile_dir();
+                    let done = blocking(move || {
+                        let vault = open_unlocked_vault(&dir)?;
+                        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| MiniError::internal("system clock is before Unix epoch"))?.as_secs();
+                        crate::vault_export::export_logins(&vault, &crate::vault_export::downloads_dir()?, now)
+                    })
+                    .await?;
+                    let name = |p: Option<&std::ffi::OsStr>| p.map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    json(json!({ "ok": true, "count": done.count, "fileName": name(done.path.file_name()), "folder": done.path.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default() }))
                 }
                 "fill" => {
                     let webview = arg_str(&call.args, "webviewId")?.to_string();
