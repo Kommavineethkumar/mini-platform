@@ -530,7 +530,7 @@ describe("5 · Command palette and shortcuts", () => {
     const box = dlg.querySelector<HTMLInputElement>("input")!;
     expect(document.activeElement).toBe(box);
     const labels = () => [...dlg.querySelectorAll('[role="option"]')].map((o) => o.querySelector(".t")!.textContent);
-    expect(labels()).toEqual(expect.arrayContaining(["New chat", "Open Tasks", "Switch to Plan", "Keyboard shortcuts", "Use model: Deep", "Template: /bug-hunt"]));
+    expect(labels()).toEqual(expect.arrayContaining(["New chat", "Open Tasks", "Switch to Plan", "Keyboard shortcuts", "Use model: Deep", "Template: /bug-hunt", "Template: /fill"]));
     await type(box, "switch plan");
     expect(labels()).toEqual(["Switch to Plan"]);
     expect(box.getAttribute("aria-activedescendant")).toBe(dlg.querySelector('[role="option"]')!.id);
@@ -632,6 +632,11 @@ describe("5 · Command palette and shortcuts", () => {
     await click(root.querySelector(".ag-palette-item"));
     await settle();
     expect(input().value).toBe("/bug-hunt ");
+    await act(() => c.togglePalette(true));
+    await type(root.querySelector<HTMLInputElement>(".ag-palette-input")!, "/fill");
+    await click(root.querySelector(".ag-palette-item"));
+    await settle();
+    expect(input().value.trimEnd().endsWith("/fill")).toBe(true);
   });
 
   it("lists what applies now: Stop only while a run is going, chat commands only in a chat", async () => {

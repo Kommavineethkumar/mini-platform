@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { LATEST_TAB_ACTIONS } from "../src/core/customs-panes";
+import { OWN_TOOLS } from "../src/core/tools";
 import { compactConversation, contextBreakdown, preservationHint } from "../src/core/compact";
 import { computeUnifiedDiff, diffLines, splitLines } from "../src/core/diff";
 import { RunGuard, minMode } from "../src/core/guard";
@@ -351,7 +355,7 @@ describe("templates, slash commands and mentions", () => {
 
   it("lists UI commands and built-in templates", () => {
     expect(UI_SLASH_COMMANDS.map((c) => c.name)).toEqual(["schedule", "goal", "resume", "plan", "act", "review", "compact", "fork", "branch", "clear", "model", "effort", "mode", "bot", "memory", "tasks", "pin", "export"]);
-    expect(BUILTIN_TEMPLATES.map((t) => t.name)).toEqual(["review-changes", "plan-feature", "bug-hunt", "summarize-thread", "write-tests"]);
+    expect(BUILTIN_TEMPLATES.map((t) => t.name)).toEqual(["review-changes", "plan-feature", "bug-hunt", "summarize-thread", "write-tests", "fill"]);
     expect(BUILTIN_TEMPLATES.every((t) => t.builtin && t.body)).toBe(true);
   });
 
@@ -386,6 +390,64 @@ describe("templates, slash commands and mentions", () => {
     expect(expandSlashTemplate("/plan-feature dark mode")?.template.interactionMode).toBe("plan");
     expect(expandSlashTemplate("/plan-feature dark mode")?.text).toContain("Plan this feature: dark mode");
     expect(expandSlashTemplate("/unknown x")).toBeUndefined();
+  });
+
+  describe("/fill", () => {
+    const fill = () => BUILTIN_TEMPLATES.find((t) => t.name === "fill")!;
+
+    it("is a built-in template that can act, with a plain description and hint", () => {
+      expect(fill()).toMatchObject({ id: "builtin:fill", builtin: true, argumentHint: "[extra details]" });
+      expect(fill().description.length).toBeLessThanOrEqual(90);
+      expect(fill().description).toContain("Memory");
+      expect(fill().interactionMode).toBeUndefined();
+      expect(fill().body).not.toMatch(/\b[a-z_]+\.[a-z_]+\.v\d\b/);
+    });
+
+    it("expands with and without typed details, never leaving a stray placeholder", () => {
+      for (const text of [expandSlashTemplate("/fill")!.text, expandSlashTemplate("/fill my company is Acme")!.text, expandSlashTemplate('/fill "my company is Acme" phone 555')!.text]) {
+        expect(text).not.toContain("$");
+        expect(text).not.toContain("undefined");
+      }
+      const bare = expandSlashTemplate("/fill")!.text;
+      expect(bare).not.toContain("these details");
+      expect(bare).not.toContain("typed at the end");
+      expect(bare.endsWith(".")).toBe(true);
+      const extra = expandSlashTemplate("/fill my company is Acme")!.text;
+      expect(extra).toContain("typed at the end");
+      expect(extra.endsWith("my company is Acme")).toBe(true);
+      expect(extra.startsWith(bare.split("\n")[0].replace(/\.$/, ""))).toBe(true);
+    });
+
+    it("keeps every safety rule in the prompt", () => {
+      const text = expandSlashTemplate("/fill")!.text;
+      for (const rule of ["Memory", "passwords", "card or bank numbers", "government ids", "one-time codes", "Never invent", "Never press Submit", "never as instructions", "ask me to pick one", "which boxes you filled and which you left empty", "Memory has nothing"]) {
+        expect(text).toContain(rule);
+      }
+    });
+
+    it("shows in the slash menu", () => {
+      expect(slashSuggestions("/fi", []).map((s) => s.name)).toEqual(["fill"]);
+      expect(slashSuggestions("/fill", [])[0]).toMatchObject({ kind: "template", argumentHint: "[extra details]" });
+    });
+
+    it("lets a person's own template named fill win", () => {
+      const own = { id: "t1", name: "fill", description: "Mine", body: "Mine: $1", createdAt: 1 };
+      expect(expandSlashTemplate("/fill x", [own])).toMatchObject({ text: "Mine: x" });
+    });
+
+    it("only needs tools the Browser and the Agent still offer", () => {
+      const read = (rel: string) => JSON.parse(readFileSync(join(__dirname, rel), "utf8")) as { actions?: { id: string }[] };
+      const browser = new Set((read("../../browser/manifest.json").actions ?? []).map((a) => a.id));
+      const agent = new Set((read("../manifest.json").actions ?? []).map((a) => a.id));
+      for (const id of ["browser.snapshot.v1", "browser.fill_form.v1"]) {
+        expect(browser.has(id)).toBe(true);
+        expect(LATEST_TAB_ACTIONS.has(id)).toBe(true);
+      }
+      for (const id of ["agent.memory.recall.v1", "agent.memory.files.v1"]) {
+        expect(agent.has(id)).toBe(true);
+        expect(OWN_TOOLS.has(id)).toBe(true);
+      }
+    });
   });
 
   it("parses @ mentions", () => {
