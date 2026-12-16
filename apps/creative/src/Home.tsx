@@ -1,8 +1,9 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, rovingNext, Spinner, useFieldId, type CollabRoomState } from "@mini/kit";
+import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, motionLevel, rovingNext, Spinner, useFieldId, useFlip, type CollabRoomState } from "@mini/kit";
 import { defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
 import { explain, ME, type Room } from "./rooms";
+import { fadeOutRow } from "./slide";
 import { UndoNotice, useUndo } from "./undo";
 
 const KIND_ITEMS = KINDS.map((k) => ({ value: k }));
@@ -91,6 +92,44 @@ function whenText(row: Listed): string {
   return `${new Date(row.starts).toLocaleString(undefined, SHORT)} – ${end}`;
 }
 
+/** Brings a session's row into view when it is off screen: smoothly, or at once under reduced motion. */
+function revealRow(el: HTMLElement) {
+  el.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+}
+
+/** One session in the list. When the session leaves the list (it was removed, here or by someone else), a still
+ *  picture of the row fades where it was; the rows below move up into its place (useFlip in Home). */
+function SessionRow({ row, flip, on, now, arrive, readOnly, gone, onOpen, onForget }: {
+  row: Listed; flip: string; on: boolean; now: number; arrive: boolean; readOnly: boolean;
+  /** The sessions that have just left the list, as Home last rendered it. */
+  gone: { current: ReadonlySet<string> };
+  onOpen: (row: Listed) => void; onForget: (row: Listed) => void;
+}) {
+  const el = useRef<HTMLLIElement>(null);
+  const session = row.session;
+  useLayoutEffect(() => () => { if (gone.current.has(session)) fadeOutRow(el.current); }, [session, gone]);
+  return (
+    <li ref={el} data-session={session} data-flip-key={flip} class={`session-row ${row.kind}${arrive ? " arrive" : ""}`}>
+      <button type="button" class="session-open" title={`Started by ${row.by.name}`} onClick={() => onOpen(row)}>
+        <span class="session-title">
+          <span class="t">{row.title}</span>
+          {/* Only a session on now asks to be joined: the one clear next step on the list. */}
+          {on && <span class="join">Join</span>}
+        </span>
+        <span class="session-meta">
+          {/* A session on now says so in a word beside its dot, and how long it has left; its times stay in the tooltip. */}
+          {on && <span class="live-mark"><span class="live-dot" aria-hidden="true" />Live</span>}
+          <span class="kind-chip"><Icon name={KIND_ICON[row.kind]} size={12} />{KIND_LABEL[row.kind]}</span>
+          {on && row.ends !== undefined && timeLeft(row.ends, now)
+            ? <span class="when" title={whenText(row)}>{timeLeft(row.ends, now)}</span>
+            : <span class="when">{whenText(row)}</span>}
+        </span>
+      </button>
+      {!readOnly && <span class="row-tools"><IconButton icon="x" label={`Remove ${row.title} from this list`} onClick={() => onForget(row)} /></span>}
+    </li>
+  );
+}
+
 export interface HomeProps {
   room: Room<SessionInfo> | null;
   state: CollabRoomState<SessionInfo, unknown>;
@@ -99,9 +138,11 @@ export interface HomeProps {
   onOpen: (o: Opening) => void;
   /** Another app sent the person to a session whose link Creative does not understand. */
   refused?: boolean;
+  /** The session the person has just come back from: its row is brought into view. */
+  back?: string;
 }
 
-export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps) {
+export function Home({ room, state: rs, error, now, onOpen, refused, back }: HomeProps) {
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<Kind>(rememberedKind);
   const chooseKind = (k: Kind) => { setKind(k); rememberKind(k); };
@@ -130,10 +171,39 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
 
   // The time each session was first in the list. Only a row new to the list plays its arrival; one that a search hid
   // and showed again, or that sat past the cap, comes back without moving.
+  // A session that left the list is forgotten here, so when it comes back (Undo) it arrives the same way again.
   const firstSeen = useRef(new Map<string, number>());
   const seenAt = Date.now();
-  for (const r of [...all.now, ...all.next, ...all.earlier]) if (!firstSeen.current.has(r.session)) firstSeen.current.set(r.session, seenAt);
+  const allRows = [...all.now, ...all.next, ...all.earlier];
+  const ids = new Set(allRows.map((r) => r.session));
+  for (const r of allRows) if (!firstSeen.current.has(r.session)) firstSeen.current.set(r.session, seenAt);
   const arriving = (session: string) => seenAt - (firstSeen.current.get(session) ?? seenAt) < ARRIVAL_MS;
+  // The sessions that have just left the list of this same room: their rows fade out where they were. A row a search
+  // hides, or a whole list going with its room, just goes.
+  const was = useRef<{ room: Room<SessionInfo> | null; ids: ReadonlySet<string> }>({ room, ids });
+  const gone = useRef<ReadonlySet<string>>(new Set());
+  gone.current = was.current.room === room && rs.status !== "loading" ? new Set([...was.current.ids].filter((id) => !ids.has(id))) : new Set();
+  for (const id of gone.current) firstSeen.current.delete(id);
+  was.current = { room, ids };
+
+  // The rows below a row that left (or above one that arrived) move to their new place rather than jump. A search
+  // gives every row a fresh key (each row's data-flip-key), so typing in it just shows the rows that match, with
+  // nothing moving.
+  const lists = useRef<HTMLDivElement>(null);
+  const flipFor = (session: string) => `${query}\u0001${session}`;
+  const flipKeys = useMemo(() => [...opened, ...[...list.now, ...list.next, ...list.earlier].map((r) => `${query}\u0001${r.session}`)], [list, query, opened]);
+  useFlip(flipKeys, lists, { selector: ".session-row[data-flip-key]" });
+
+  // A row the person put back, or came back from, is brought into view once it is in the list.
+  const reveal = useRef<string | undefined>(back);
+  useEffect(() => {
+    const id = reveal.current;
+    if (!id) return;
+    const el = document.querySelector<HTMLElement>(`[data-session="${CSS.escape(id)}"]`);
+    if (el) { reveal.current = undefined; revealRow(el); return; }
+    // It is in the list but not shown (past the cap, or hidden by a search): nothing to bring into view.
+    if (ids.has(id)) reveal.current = undefined;
+  });
 
   // "/" on Home goes to the search, when there is one and nothing else has the keyboard.
   useEffect(() => {
@@ -176,7 +246,13 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
       const session = newSessionId(Date.now(), Math.random());
       await room.update(session, { title: named, kind: of, by: room.scope.self ?? ME, at: Date.now() });
       if (pending.current !== request) return;
-      if (fromForm) setTitle("");
+      if (fromForm) {
+        // The field is empty and keeps the keyboard, ready for the next one, should this screen stay.
+        setTitle("");
+        const input = form.current?.querySelector<HTMLInputElement>("input");
+        if (input && form.current?.contains(document.activeElement)) input.focus();
+      }
+      reveal.current = session;
       onOpen({ session, title: named, kind: of });
     } catch (e) {
       if (pending.current === request) setNotice(`The session could not be started: ${explain(e)}`);
@@ -203,7 +279,13 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
     const back = undoOffer?.items[0]?.id;
     undo().then((ok) => {
       // The row comes back where it was, and the keyboard goes with it.
-      if (ok && back) setTimeout(() => document.querySelector<HTMLElement>(`[data-session="${CSS.escape(back)}"] .session-open`)?.focus(), 0);
+      // It arrives as a new row does, and is brought into view first if it is off screen.
+      if (ok && back) setTimeout(() => {
+        const row = document.querySelector<HTMLElement>(`[data-session="${CSS.escape(back)}"]`);
+        if (!row) return;
+        revealRow(row);
+        row.querySelector<HTMLElement>(".session-open")?.focus({ preventScroll: true });
+      }, 0);
     }, (e: unknown) => setNotice(`The session could not be put back on the list: ${explain(e)}`));
   };
 
@@ -223,24 +305,8 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
         <h2>{label}</h2>
         <ul>
           {shown.map((row) => (
-            <li key={row.session} data-session={row.session} class={`session-row ${row.kind}${arriving(row.session) ? " arrive" : ""}`}>
-              <button type="button" class="session-open" title={`Started by ${row.by.name}`} onClick={() => onOpen(row)}>
-                <span class="session-title">
-                  <span class="t">{row.title}</span>
-                  {/* Only a session on now asks to be joined: the one clear next step on the list. */}
-                  {on && <span class="join">Join</span>}
-                </span>
-                <span class="session-meta">
-                  {/* A session on now says so in a word beside its dot, and how long it has left; its times stay in the tooltip. */}
-                  {on && <span class="live-mark"><span class="live-dot" aria-hidden="true" />Live</span>}
-                  <span class="kind-chip"><Icon name={KIND_ICON[row.kind]} size={12} />{KIND_LABEL[row.kind]}</span>
-                  {on && row.ends !== undefined && timeLeft(row.ends, now)
-                    ? <span class="when" title={whenText(row)}>{timeLeft(row.ends, now)}</span>
-                    : <span class="when">{whenText(row)}</span>}
-                </span>
-              </button>
-              {!rs.readOnly && <span class="row-tools"><IconButton icon="x" label={`Remove ${row.title} from this list`} onClick={() => forget(row)} /></span>}
-            </li>
+            <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
+              gone={gone} onOpen={onOpen} onForget={forget} />
           ))}
         </ul>
         {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" onClick={(e) => showAll(label, e.currentTarget as HTMLElement)}>Show {hidden} more</Button>}
@@ -285,9 +351,11 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
           <p class="sr-only" aria-live="polite">{searching ? (found === 1 ? "1 session matches" : found === 0 ? "No sessions match" : `${found} sessions match`) : ""}</p>
         </search>
       )}
-      {section("On now", list.now, true)}
-      {section("Coming up", list.next)}
-      {section("Earlier", list.earlier)}
+      <div ref={lists} class="session-lists">
+        {section("On now", list.now, true)}
+        {section("Coming up", list.next)}
+        {section("Earlier", list.earlier)}
+      </div>
       {count > 0 && searching && found === 0 && (
         <div class="no-match">
           <Empty icon="search" title="No sessions match" sub="No session title has those words." action={<Button size="sm" onClick={clearSearch}>Clear search</Button>} />
