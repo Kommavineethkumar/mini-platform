@@ -184,7 +184,7 @@ describe("the card on screen", () => {
     fx.snap = hosting("a");
     await open([cardRow("a", "Hack week"), cardRow("b", "Customer day")]);
     const first = root.querySelector("section.stage");
-    expect(first?.querySelector(".stage-label")?.textContent).toBe("Shown to everyone");
+    expect(first?.querySelector(".stage-label")?.textContent).toBe("On screen for everyone");
     expect(first?.querySelector(".stage-text")?.textContent).toBe("Hack week");
     expect(first?.querySelector(".stage-meta")?.textContent).toBe("Ideas · Rico");
     await live(hosting("b"));

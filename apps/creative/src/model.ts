@@ -341,20 +341,6 @@ export function oneLine(text: string, max = 60): string {
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 }
 
-/** What the session came to, as Markdown that reads well pasted into a note or a message. */
-export function summaryOf(title: string, kind: Kind, board: Board): string {
-  const out = [`# ${title}`, "", `${KIND_LABEL[kind]} · ${board.cards === 1 ? "1 card" : `${board.cards} cards`}`];
-  for (const { lane, cards } of board.lanes) {
-    out.push("", `## ${lane.title}`, "");
-    if (cards.length === 0) { out.push("Nothing here."); continue; }
-    for (const c of cards) {
-      const votes = c.votes === 0 ? "" : c.votes === 1 ? " (1 vote)" : ` (${c.votes} votes)`;
-      out.push(`- ${c.card.text.replace(/\s+/g, " ").trim()}${votes} — ${c.card.by.name}`);
-    }
-  }
-  return `${out.join("\n")}\n`;
-}
-
 /** How many cards the recap names as the ones with the most votes. */
 export const RECAP_TOP = 3;
 

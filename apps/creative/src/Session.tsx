@@ -69,8 +69,9 @@ interface CardActions {
 type LaneOption = { value: string; label: string };
 
 /** The plain words for the card keys: on the card's own tooltip, and in the line under the board. */
-export const CARD_KEYS = "Arrow keys move between cards, V votes";
-const cardTitle = (readonly: boolean) => readonly ? "Arrow keys move between cards" : "Arrow keys move between cards. V votes, E edits";
+export const CARD_KEYS = "Arrow keys move between cards. V votes, E edits";
+const READ_KEYS = "Arrow keys move between cards";
+const cardTitle = (readonly: boolean) => readonly ? READ_KEYS : CARD_KEYS;
 
 /** Whether a menu or a dialog has the keyboard, so card keys leave it alone. */
 const overlayOpen = () => document.querySelector('[role="menu"], [role="dialog"]') !== null;
@@ -369,7 +370,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
             <MenuSep />
           </>}
           {canShow && (
-            <MenuItem icon={onScreen ? "eyeoff" : "eye"} onClick={pick(() => act.show(onScreen ? null : view.id))}>{onScreen ? "Take off screen" : "Show to everyone"}</MenuItem>
+            <MenuItem icon={onScreen ? "eyeoff" : "eye"} onClick={pick(() => act.show(onScreen ? null : view.id))}>{onScreen ? "Take off screen" : "Put on screen"}</MenuItem>
           )}
           <MenuItem icon="edit" onClick={pick(startEdit)}>Edit</MenuItem>
           {laneOptions.filter((o) => o.value !== lane.id).map((o) => (
@@ -750,6 +751,8 @@ function LiveHeader({ live, opening, onPeople, onStart }: { live: LiveSession; o
 
 interface StageView { id: string; text: string; lane: string; by: string }
 
+/** The label over the card on screen, on the stage and in Full view; the card menu says "Put on screen" and "Take off screen". */
+export const STAGE_LABEL = "On screen for everyone";
 /** The Full view button's hint: what it does and its key. */
 export const FULL_VIEW_TITLE = "Show the card on screen big (F)";
 /** The line shown when the host takes the card off screen while someone has it in Full view, and how long it stays. */
@@ -810,9 +813,9 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
   return (
     <section
       ref={ref} class={`stage${swap ? " swapping" : ""}`} style={swap?.hold ? { minHeight: `${swap.hold}px` } : undefined}
-      aria-label={pending ? "Spotlight update pending" : "On screen for everyone"}
+      aria-label={pending ? `${STAGE_LABEL}, edit waiting for confirmation` : STAGE_LABEL}
     >
-      <span class="stage-label"><Icon name="eye" size={12} />Shown to everyone</span>
+      <span class="stage-label"><Icon name="eye" size={12} />{STAGE_LABEL}</span>
       <div class="stage-swap">
         {/* Keyed by the card, so the new text fades in over the old one, which fades out and is only a picture. */}
         <p key={view.id} class={`stage-text${pending ? " pending" : ""}`}>{pending ? PENDING_TEXT : view.text}</p>
@@ -859,9 +862,9 @@ function FocusView({ view, card, pending, readonly, onVote, onClose }: {
       <div class="focus-body" aria-live="polite">
         {/* Keyed by the card, so another card put on screen settles in afresh, as on the stage. */}
         <div key={view.id} class="focus-swap">
-          <span class="stage-label"><Icon name="eye" size={14} />Shown to everyone</span>
+          <span class="stage-label"><Icon name="eye" size={14} />{STAGE_LABEL}</span>
           {pending ? <p class="focus-text pending">{PENDING_TEXT}</p> : <p class={`focus-text ${focusSize(view.text)}`}>{view.text}</p>}
-          <span class="muted focus-meta">Lane: {view.lane} · {view.by}</span>
+          <span class="muted focus-meta">{view.lane} · {view.by}</span>
         </div>
       </div>
     </Dialog>
@@ -870,7 +873,7 @@ function FocusView({ view, card, pending, readonly, onVote, onClose }: {
 
 /** How long a board may take to load before placeholder lanes show: a fast load never flashes them. */
 export const SKELETON_DELAY_MS = 250;
-export const OFFLINE_TEXT = "You are offline. Changes are kept on this device and sent when you are back.";
+export const OFFLINE_TEXT = "You are offline. Changes are kept on this device and sent when you are back online.";
 
 /** True once `on` has held for `ms` without a break; false again as soon as it stops. */
 function useLate(on: boolean, ms: number): boolean {
@@ -1584,7 +1587,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
           )}
           {!stageView && stageLeaving && (
             <section class="stage leaving" aria-hidden="true">
-              <span class="stage-label"><Icon name="eye" size={12} />Shown to everyone</span>
+              <span class="stage-label"><Icon name="eye" size={12} />{STAGE_LABEL}</span>
               <p class="stage-text">{stageLeaving.text}</p>
               <span class="muted stage-meta">{stageLeaving.lane} · {stageLeaving.by}</span>
             </section>
@@ -1622,7 +1625,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
         </div>
       )}
       {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={copyRecap} ended={ended} session={opening.session} />}
-      {room && keysLine && <p class="keys-line muted">{rs.readOnly ? "Arrow keys move between cards" : CARD_KEYS}</p>}
+      {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
     </main>
