@@ -65,6 +65,28 @@ describe("browser.bookmarks.import.v1", () => {
     expect(JSON.stringify(batches)).not.toContain("soup.example");
   });
 
+  it("imports a Chrome Bookmarks file and a Firefox backup the same way", async () => {
+    const chrome = JSON.stringify({ roots: { bookmark_bar: { type: "folder", name: "Bookmarks bar", children: [
+      { type: "url", name: "Kept", url: "https://kept.example/", date_added: "13370000000000000" },
+      { type: "folder", name: "Recipes", children: [{ type: "url", name: "Soup", url: "https://soup.example/" }, { type: "url", name: "Bad", url: "javascript:alert(1)" }] },
+      { type: "url", name: "Already mine", url: "https://mine.example/" },
+    ] } } });
+    const dry = await imp({ html: chrome, dryRun: true, source: "Chrome" }, ctx({ [KV.bookmarks]: mine }));
+    expect(dry).toMatchObject({ recognized: true, found: 4, added: 2, duplicates: 1, unsafe: 1, newFolders: 1, batch: null });
+    const c = ctx({ [KV.bookmarks]: mine });
+    const r = await imp({ html: chrome, source: "Chrome" }, c);
+    expect(r).toMatchObject({ added: 2, foldersAdded: 1 });
+    expect((c.kv.get(KV.bookmarks) as BookmarksState).items.map((x) => x.url)).toEqual(["https://mine.example/", "https://kept.example/", "https://soup.example/"]);
+    const firefox = JSON.stringify({ root: "placesRoot", children: [{ root: "toolbarFolder", type: "text/x-moz-place-container", title: "Bookmarks Toolbar", children: [{ type: "text/x-moz-place", title: "Fox", uri: "https://fox.example/" }] }] });
+    expect(await imp({ html: firefox, dryRun: true }, ctx())).toMatchObject({ recognized: true, added: 1 });
+  });
+
+  it("says a JSON file that is not a bookmarks file holds no bookmarks", async () => {
+    const c = ctx();
+    expect(await imp({ html: '{"hello":"world"}' }, c)).toMatchObject({ recognized: false, added: 0, batch: null });
+    expect(c.kv.has(KV.bookmarks)).toBe(false);
+  });
+
   it("refuses an empty file and says when a file holds no bookmarks", async () => {
     await expect(imp({ html: "  " }, ctx())).rejects.toMatchObject({ code: "invalid_input" });
     const c = ctx();

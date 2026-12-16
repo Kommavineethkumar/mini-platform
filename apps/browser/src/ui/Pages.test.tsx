@@ -914,7 +914,7 @@ describe("StartPage", () => {
   it("imports a bookmarks file and announces the count", async () => {
     await mount();
     const input = q<HTMLInputElement>('input[type="file"]')!;
-    expect(input.accept).toBe(".html,.htm,text/html");
+    expect(input.accept).toBe(".html,.htm,.json,text/html,application/json");
     const file = new File([CHROME], "bookmarks.html", { type: "text/html" });
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -924,6 +924,27 @@ describe("StartPage", () => {
     expect(S.bookmarks.value.items.length).toBe(4);
     expect(S.bookmarks.value.folders.map((f) => f.name)).toEqual(["Work", "Recipes"]);
     await vi.waitFor(() => expect(q('.imp-status[aria-live="polite"]')!.textContent).toBe("Imported 4 bookmarks into 2 new folders"));
+  });
+
+  it("imports a Chrome Bookmarks file, and says so for a JSON file that is not one", async () => {
+    await mount();
+    const input = must(q<HTMLInputElement>('input[type="file"]'), "the file input");
+    const choose = async (text: string, name: string) => {
+      Object.defineProperty(input, "files", { value: [new File([text], name, { type: "application/json" })], configurable: true });
+      await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    };
+    await choose('{"hello":"world"}', "notes.json");
+    await flush();
+    expect(q(".imp-status")!.textContent).toBe("No bookmarks found in that file");
+    const chrome = JSON.stringify({ roots: { bookmark_bar: { type: "folder", name: "Bookmarks bar", children: [
+      { type: "url", name: "Chrome one", url: "https://chrome-one.example/" },
+      { type: "folder", name: "Trips", children: [{ type: "url", name: "Chrome two", url: "https://chrome-two.example/" }] },
+    ] } } });
+    await choose(chrome, "Bookmarks.json");
+    await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+    await importNow();
+    expect(S.bookmarks.value.items.map((b) => b.title)).toEqual(["Chrome one", "Chrome two"]);
+    expect(S.bookmarks.value.folders.map((f) => f.name)).toEqual(["Trips"]);
   });
 
   it("previews the file's folders first: an unticked folder stays out, Cancel imports nothing (ONB-18)", async () => {

@@ -5,7 +5,7 @@ import { computed, signal, useSignal } from "@preact/signals";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, PageHead, Pill, Segmented, Select, inShell, textPx } from "@mini/kit";
 import { occlude } from "../shell";
-import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml, type BookmarkImport } from "../core/bookmarkImport";
+import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkFile, type BookmarkImport } from "../core/bookmarkImport";
 import { ImportPreviewDialog } from "./ImportPreview";
 import { RenameField, type RenameResult } from "./RenameField";
 import { createPortal } from "preact/compat";
@@ -323,7 +323,7 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
       const html = await file.text();
       if (!current(pick)) { changed(pick); return; }
       // No cap yet: the preview counts every new bookmark, and the cap applies to what is left ticked (selectImport).
-      const imp = parseBookmarkHtml(html, { existing: bookmarks.value.items.map((b) => b.url), max: Number.POSITIVE_INFINITY });
+      const imp = parseBookmarkFile(html, { existing: bookmarks.value.items.map((b) => b.url), max: Number.POSITIVE_INFINITY });
       if (!imp.recognized) { setStatus("No bookmarks found in that file"); return; }
       if (!imp.items.length) { setStatus(importSummary(0, 0, imp.skipped.duplicate, 0)); return; }
       setStatus("");
@@ -349,7 +349,7 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
   return (
     <span class="imp">
       <Button size={size} kind={kind} icon="upload" disabled={busy || !!preview} onClick={() => input.current?.click()}>{label}</Button>
-      <input ref={input} type="file" accept=".html,.htm,text/html" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
+      <input ref={input} type="file" accept=".html,.htm,.json,text/html,application/json" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
       <span class="imp-status" role="status" aria-live="polite">{busy ? "Reading the file…" : status}</span>
       {/* On the page's body, not in here: a header can be a containing block that would trap a fixed dialog. */}
       {preview && createPortal(<ImportPreviewDialog file={preview.file} imp={preview.imp} onImport={(imp) => doImport(preview.pick, imp)} onClose={() => {
