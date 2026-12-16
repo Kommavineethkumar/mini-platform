@@ -28864,3 +28864,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Distinguish checking and a failed read from an unsupported view. Retry only the current existing bounded read, once per click sequence. Ignore retired views and leave access rules and retention unchanged.
 
 **Verification:** Two old-source failures reproduced. All 75 offline tests and Browser TypeScript passed with synthetic data only.
+
+## Prompt 3410: Prove one read-only Mini capability across Notes, Builder, and an external actor
+
+**Status:** Proposed. The Notes and Browser worker fixture, Builder's sample-only preview, and a synthetic external projection have been verified separately. Installed admission, exact external authorization, and export are still unverified. The provider-disabled Mac rehearsal compiled but was not run because the needed network isolation was not proven.
+
+**Prompt:** Reuse the existing `kept.items` capability and `browser.kept.list.v1` read action; do not add a second registry. In disposable profiles with provider discovery disabled and independently verified loopback-only isolation, pin the exact Host version, Browser and consumer packages, their real manifests, and the catalog digests. Seed one synthetic non-private bookmark using a reserved invalid domain. With the Browser pane closed, prove that normally installed Notes can read that single item after explicit review. In Builder, preview the same capability with clearly labeled sample data and no live invocation. Test an installable throwaway Builder package only after the Host floor and exact grants are independently proven and that disposable install is approved. Test a separate synthetic external actor only under its own preauthorized exact action and project scope, never by sharing Notes' grant.
+
+**Acceptance:** Capture one redacted actor/scope/package/action receipt for each successful installed read. With withheld permission or mismatched scope, provider, or version, return no rows and do not dispatch or retry the action. Confirm that an older or same-label unproven Host is ineligible through normal package compatibility checks only; do not test authorization bypasses. Do not export while the Host floor remains unproven. No real accounts, data, credentials, browsing, model calls, expanded grants, release, or deployment.
