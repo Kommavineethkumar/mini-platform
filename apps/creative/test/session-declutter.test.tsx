@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The calm session: one More in the header, one More per card, quiet lanes, and every moved control still reachable.
-import { type CollabStatus, LIVE_KEY } from "@mini/sdk";
+import { CollabError, type CollabStatus, LIVE_KEY } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -69,6 +69,7 @@ function fakeRoom(entries: FixtureEntry[]) {
   const watch = new Set<Listener>();
   const arrangements = new Set<Listener>();
   const statuses = new Set<Listener>();
+  const replacements = new Set<Listener>();
   let status: CollabStatus = "live";
   let arrangement: Record<string, unknown> = {};
   return {
@@ -83,11 +84,12 @@ function fakeRoom(entries: FixtureEntry[]) {
       for (const listener of arrangements) listener({ status });
     },
     subscribe(event: string, cb: Listener) {
-      const listeners = event === "change" ? watch : event === "arrange" ? arrangements : event === "status" ? statuses : undefined;
+      const listeners = event === "change" ? watch : event === "arrange" ? arrangements : event === "status" ? statuses : event === "replaced" ? replacements : undefined;
       listeners?.add(cb);
       return () => { listeners?.delete(cb); };
     },
     change: () => { for (const cb of watch) cb({ status }); },
+    replace: () => { for (const cb of replacements) cb({ status }); },
     setStatus(next: CollabStatus) {
       status = next;
       for (const cb of statuses) cb({ status });
@@ -261,6 +263,95 @@ it("keeps the add field focused after a card is added with its + button", async 
   expect(room.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ t: "card", text: "Team lunch", lane: "ideas" }));
   expect(document.activeElement).toBe(field);
   expect(field.value).toBe("");
+});
+
+async function pendingCard() {
+  const room = await open();
+  const field = lane("Ideas").querySelector<HTMLInputElement>(".lane-add input");
+  if (!field?.form) throw new Error("Missing add form");
+  const form = field.form;
+  const type = (value: string) => act(() => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  const submit = () => act(() => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  let reject: (reason: unknown) => void = () => { throw new Error("Missing pending write"); };
+  room.update.mockImplementationOnce(() => new Promise<void>((_, fail) => { reject = fail; }));
+  await type("First idea");
+  await submit();
+  expect(room.update).toHaveBeenCalledTimes(1);
+  expect(field.value).toBe("");
+  return { room, field, type, submit, fail: (reason: unknown) => act(async () => { reject(reason); }) };
+}
+
+const draft = () => root.querySelector<HTMLInputElement>('input[aria-label="Card draft"]');
+
+it.each([false, true])("keeps a rejected card for copying without disturbing a later draft or focus (moved: %s)", async moved => {
+  const { room, field, type, fail } = await pendingCard();
+  if (moved) {
+    await type("Second idea");
+    named(header(), "More")?.focus();
+  }
+  const focused = document.activeElement;
+  await fail(new CollabError("collab_too_large", "Too large"));
+  expect(draft()?.value).toBe("First idea");
+  expect(draft()?.readOnly).toBe(true);
+  expect(field.value).toBe(moved ? "Second idea" : "");
+  expect(document.activeElement).toBe(focused);
+  expect(room.update).toHaveBeenCalledTimes(1);
+  await click(named(root, "Dismiss card draft"));
+  expect(draft()).toBeNull();
+  expect(field.value).toBe(moved ? "Second idea" : "");
+});
+
+it("keeps an uncertain add separate while the next card succeeds, without posting again", async () => {
+  const { room, field, type, submit, fail } = await pendingCard();
+  await type("Second idea");
+  await submit();
+  expect(room.update).toHaveBeenCalledTimes(2);
+  await fail(new Error("No reply"));
+  expect(root.textContent).toContain("Check the board before adding it again");
+  expect(draft()?.value).toBe("First idea");
+  expect(field.value).toBe("");
+  expect(room.update).toHaveBeenCalledTimes(2);
+});
+
+it.each(["before", "after"])("retires a draft when room access is lost %s rejection", async when => {
+  const { room, fail } = await pendingCard();
+  const error = new CollabError("collab_too_large", "Too large");
+  if (when === "after") {
+    await fail(error);
+    expect(draft()?.value).toBe("First idea");
+  }
+  await act(() => { room.setStatus("access-removed"); room.setStatus("live"); });
+  if (when === "before") await fail(error);
+  expect(draft()).toBeNull();
+});
+
+it("keeps both failed adds until dismissed, in settlement order", async () => {
+  const { room, type, submit, fail } = await pendingCard();
+  room.update.mockRejectedValueOnce(new Error("No reply"));
+  await type("Second idea");
+  await submit();
+  await fail(new Error("No reply"));
+  expect(draft()?.value).toBe("Second idea");
+  await click(named(root, "Dismiss card draft"));
+  expect(draft()?.value).toBe("First idea");
+  await click(named(root, "Dismiss card draft"));
+  expect(draft()).toBeNull();
+  expect(room.update).toHaveBeenCalledTimes(2);
+});
+
+it("never shows the previous room's draft after an in-place replacement", async () => {
+  const { room, fail } = await pendingCard();
+  await act(() => room.replace());
+  await fail(new Error("No reply"));
+  expect(draft()).toBeNull();
+});
+
+it("does not display draft text on a permission refusal", async () => {
+  const { fail } = await pendingCard();
+  await fail(new CollabError("collab_forbidden", "Permission denied"));
+  expect(draft()).toBeNull();
+  expect(root.textContent).not.toContain("First idea");
+  expect(root.textContent).toContain("Check your access");
 });
 
 it("has nothing to sort or copy on an empty board", async () => {
@@ -475,6 +566,23 @@ it("offers a few first cards on a new board, adds one as a real card, and stops 
   await click(chips[1]);
   expect(room.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ t: "card", text: "What problem are we solving?", lane: "ideas" }));
   expect(document.activeElement).toBe(ideas.querySelector('input[aria-label="Add an idea"]'));
+});
+
+it("keeps the suggested first card when its save cannot be confirmed", async () => {
+  const room = await open([]);
+  let reject: (reason: unknown) => void = () => { throw new Error("Missing starter write"); };
+  room.update.mockImplementationOnce(() => new Promise<void>((_, fail) => { reject = fail; }));
+  const ideas = lane("Ideas");
+  const starter = ideas.querySelector<HTMLButtonElement>(".starter");
+  const field = ideas.querySelector<HTMLInputElement>(".lane-add input");
+  const submitted = starter?.querySelector("span:not([aria-hidden])")?.textContent?.trim();
+  expect(submitted).toBeTruthy();
+  await click(starter);
+  expect(room.update).toHaveBeenCalledTimes(1);
+  expect(room.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ text: submitted }));
+  await act(async () => { reject(new Error("No reply")); });
+  expect(draft()?.value).toBe(submitted);
+  expect(document.activeElement).toBe(field);
 });
 
 it("does not offer first cards once the board has any card", async () => {
