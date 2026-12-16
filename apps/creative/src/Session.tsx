@@ -80,13 +80,16 @@ export function cardStep(from: HTMLElement, key: string): HTMLElement | null | u
   const r = from.getBoundingClientRect();
   const mid = r.top + r.height / 2;
   for (let i = lanes.indexOf(here) + step; i >= 0 && i < lanes.length; i += step) {
-    const list = cardsIn(lanes[i]!.querySelector("ul"));
-    if (list.length === 0) continue;
-    let best = list[0]!, bestScore = [Infinity, Infinity];
+    const list = cardsIn(lanes[i]?.querySelector("ul"));
+    const first = list[0];
+    if (!first) continue;
+    let best = first, bestDistance = Infinity, bestOffset = Infinity;
     list.forEach((c, j) => {
       const b = c.getBoundingClientRect();
-      const score = [Math.abs(b.top + b.height / 2 - mid), Math.abs(j - index)];
-      if (score[0]! < bestScore[0]! || (score[0] === bestScore[0] && score[1]! < bestScore[1]!)) { best = c; bestScore = score; }
+      const distance = Math.abs(b.top + b.height / 2 - mid), offset = Math.abs(j - index);
+      if (distance < bestDistance || (distance === bestDistance && offset < bestOffset)) {
+        best = c; bestDistance = distance; bestOffset = offset;
+      }
     });
     return best;
   }

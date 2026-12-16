@@ -66,7 +66,7 @@ function show(rows: Entry<SessionInfo>[]) {
   return act(() => render(<Home room={room} state={state} error={null} now={NOW} onOpen={() => {}} />, root));
 }
 
-const search = () => root.querySelector<HTMLInputElement>('[role="search"] input');
+const search = () => root.querySelector<HTMLInputElement>('search input');
 const type = (text: string) => act(() => { const i = search() as HTMLInputElement; i.value = text; i.dispatchEvent(new Event("input", { bubbles: true })); });
 const titles = (label: string) => [...root.querySelectorAll(`section[aria-label="${label}"] .session-open .t`)].map((t) => t.textContent);
 const button = (name: string) => [...root.querySelectorAll<HTMLElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === name);
@@ -91,7 +91,7 @@ it("filters rows by title as the person types, keeping On now, Coming up and Ear
   // "Session 1" and "Session 10" to "Session 19": eleven rows, shown in full past the cap of eight.
   expect(titles("Earlier")).toHaveLength(11);
   expect(button("Show 3 more")).toBeUndefined();
-  expect(root.querySelector('[role="search"] [aria-live]')?.textContent).toBe("11 sessions match");
+  expect(root.querySelector('search [aria-live]')?.textContent).toBe("11 sessions match");
 });
 
 it("keeps the cap while a search still leaves a long list", async () => {

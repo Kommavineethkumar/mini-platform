@@ -164,7 +164,9 @@ describe("the recap under the board", () => {
     vi.useFakeTimers();
     await act(async () => { button("Copy as text")?.click(); await Promise.resolve(); await Promise.resolve(); });
     expect(writeText).toHaveBeenCalledOnce();
-    const text = writeText.mock.calls[0]![0];
+    const [written] = writeText.mock.calls;
+    if (!written) throw new Error("Missing recap clipboard write");
+    const [text] = written;
     expect(text.startsWith("# Offsite ideas\n\nBrainstorm · ")).toBe(true);
     expect(text).toContain("2026");
     expect(text).toContain("## Ideas\n\n- Hack week (3 votes)\n- Team offsite in Lisbon (1 vote)\n- Quiet Fridays");

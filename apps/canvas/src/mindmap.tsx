@@ -194,13 +194,13 @@ export function useMindMap(host: MindMapHost): MindMap {
     const idle = (c: CommandContext) => !c.presenting;
     const onNode = (c: CommandContext) => c.selection.length === 1 && isMindNode(c.doc.get(c.selection[0] as ShapeId));
     const can = (c: CommandContext) => idle(c) && needsEditable(c);
-    let latestPaste = 0;
     const read = () => {
       const h = live.current, target = h.pasteTarget();
       if (!h.ready || h.readOnly || !target?.()) return;
-      const request = ++latestPaste, notice = ++pasteNotice.current;
+      const notice = ++pasteNotice.current;
       const at = midView(), parent = frameAt(h.layout(), at), viewport = { ...h.viewport() };
-      const current = () => request === latestPaste && target();
+      // A direct outline paste also supersedes a pending command read, not just its success notice.
+      const current = () => pasteNotice.current === notice && target();
       const fail = () => {
         if (current()) live.current.say("Could not read the clipboard here. Click the board and paste with Ctrl+V or Cmd+V instead.", false);
       };
@@ -227,7 +227,7 @@ export function useMindMap(host: MindMapHost): MindMap {
         enabled: (c) => can(c) && onNode(c), run: () => turn(dir),
       })),
     ];
-    return () => { latestPaste++; pasteNotice.current++; for (const u of undo) u(); };
+    return () => { pasteNotice.current++; for (const u of undo) u(); };
   }, [start, pasteOutline, copyOutline, turn]);
 
   // An outline pasted onto the board. The window's own event, as Mermaid's paste is; that one takes Mermaid text first.

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Keyboard-first cards: one Tab stop per lane, arrow keys between cards and lanes, V to vote, E to edit, and a quiet line.
-import { type CollabStatus } from "@mini/sdk";
+import type { CollabStatus } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -99,7 +99,12 @@ async function open(entries: Row[]) {
   return room;
 }
 
-const card = (text: string) => [...root.querySelectorAll<HTMLElement>(".card")].find(c => c.querySelector(".card-text")?.textContent === text);
+function must<T>(value: T | null | undefined, description: string): T {
+  if (value == null) throw new Error(`Missing ${description}`);
+  return value;
+}
+const card = (text: string) => must([...root.querySelectorAll<HTMLElement>(".card")]
+  .find(c => c.querySelector(".card-text")?.textContent === text), `card named "${text}"`);
 const lane = (title: string) => root.querySelector(`section.lane[aria-label="${title}"]`) as HTMLElement;
 const named = (scope: ParentNode, name: string) => [...scope.querySelectorAll<HTMLElement>("button")]
   .find(b => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === name);
@@ -109,10 +114,10 @@ const click = (el: Element | null | undefined) => act(() => { expect(el, "elemen
 const key = (el: Element, k: string, o: KeyboardEventInit = {}) => act(() => {
   el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o }));
 });
-const focus = (el: HTMLElement | undefined) => act(() => {
+const focus = (el: HTMLElement) => act(() => {
   // A real Tab press reaches the document's keydown first.
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
-  el!.focus();
+  el.focus();
 });
 const board = (): Row[] => [
   cardRow("a1", "First idea", "ideas", 1), cardRow("a2", "Second idea", "ideas", 2), cardRow("a3", "Third idea", "ideas", 3),
@@ -133,58 +138,58 @@ async function openLive(entries: Row[]) {
 describe("keyboard on cards", () => {
   it("gives each lane one Tab stop, the first card, and names the keys on the card", async () => {
     await open(board());
-    const stops = [...root.querySelectorAll<HTMLElement>(".card")].filter(c => c.tabIndex === 0).map(c => c.querySelector(".card-text")!.textContent);
+    const stops = [...root.querySelectorAll<HTMLElement>(".card")].filter(c => c.tabIndex === 0).map(c => must(c.querySelector(".card-text"), "card text").textContent);
     expect(stops).toEqual(["First idea", "Short one"]);
-    expect(card("Second idea")!.tabIndex).toBe(-1);
-    expect(card("First idea")!.title).toBe("Arrow keys move between cards. V votes, E edits");
+    expect(card("Second idea").tabIndex).toBe(-1);
+    expect(card("First idea").title).toBe("Arrow keys move between cards. V votes, E edits");
   });
 
   it("moves down and up within a lane, and the Tab stop follows", async () => {
     await open(board());
     await focus(card("First idea"));
-    await key(card("First idea")!, "ArrowDown");
+    await key(card("First idea"), "ArrowDown");
     expect(document.activeElement).toBe(card("Second idea"));
-    expect(card("Second idea")!.tabIndex).toBe(0);
-    expect(card("First idea")!.tabIndex).toBe(-1);
-    await key(card("Second idea")!, "ArrowDown");
-    await key(card("Third idea")!, "ArrowDown");
+    expect(card("Second idea").tabIndex).toBe(0);
+    expect(card("First idea").tabIndex).toBe(-1);
+    await key(card("Second idea"), "ArrowDown");
+    await key(card("Third idea"), "ArrowDown");
     expect(document.activeElement).toBe(card("Third idea"));
-    await key(card("Third idea")!, "ArrowUp");
+    await key(card("Third idea"), "ArrowUp");
     expect(document.activeElement).toBe(card("Second idea"));
   });
 
   it("moves left and right to the nearest card of the next lane with cards", async () => {
     await open(board());
     await focus(card("Second idea"));
-    await key(card("Second idea")!, "ArrowRight");
+    await key(card("Second idea"), "ArrowRight");
     expect(document.activeElement).toBe(card("Short two"));
     // Decided is empty: nothing further right.
-    await key(card("Short two")!, "ArrowRight");
+    await key(card("Short two"), "ArrowRight");
     expect(document.activeElement).toBe(card("Short two"));
-    await key(card("Short two")!, "ArrowLeft");
+    await key(card("Short two"), "ArrowLeft");
     expect(document.activeElement).toBe(card("Second idea"));
   });
 
   it("leaves keys alone with a modifier, in a field, or with a menu open", async () => {
     const room = await open(board());
     await focus(card("First idea"));
-    await key(card("First idea")!, "ArrowDown", { ctrlKey: true });
-    await key(card("First idea")!, "v", { metaKey: true });
-    await key(card("First idea")!, "v", { altKey: true });
+    await key(card("First idea"), "ArrowDown", { ctrlKey: true });
+    await key(card("First idea"), "v", { metaKey: true });
+    await key(card("First idea"), "v", { altKey: true });
     expect(document.activeElement).toBe(card("First idea"));
     expect(room.update).not.toHaveBeenCalled();
     // The vote button inside the card keeps its own keys.
-    await key(card("First idea")!.querySelector(".vote")!, "v");
+    await key(must(card("First idea").querySelector(".vote"), "vote button"), "v");
     expect(room.update).not.toHaveBeenCalled();
     // The add field is for typing.
-    const input = lane("Ideas").querySelector<HTMLInputElement>(".lane-add input")!;
+    const input = must(lane("Ideas").querySelector<HTMLInputElement>(".lane-add input"), "add field");
     await key(input, "v");
     expect(room.update).not.toHaveBeenCalled();
     // An open menu keeps the keyboard.
-    await click(named(card("First idea")!, "More for First idea"));
+    await click(named(card("First idea"), "More for First idea"));
     expect(document.body.querySelector("[role=menu]")).not.toBeNull();
-    await key(card("First idea")!, "v");
-    await key(card("First idea")!, "ArrowDown");
+    await key(card("First idea"), "v");
+    await key(card("First idea"), "ArrowDown");
     expect(room.update).not.toHaveBeenCalled();
   });
 
@@ -192,24 +197,24 @@ describe("keyboard on cards", () => {
     const entries = board();
     const room = await openLive(entries);
     await focus(card("First idea"));
-    await key(card("First idea")!, "v");
+    await key(card("First idea"), "v");
     expect(room.update).toHaveBeenCalledWith(voteId("a1", "me"), expect.objectContaining({ t: "vote", card: "a1" }));
     await act(async () => { await Promise.resolve(); });
     expect(root.querySelector('[role="status"].sr-only')?.textContent).toBe("Voted for First idea, 1 vote");
-    expect(card("First idea")!.querySelector(".vote")!.getAttribute("aria-pressed")).toBe("true");
-    await key(card("First idea")!, "V");
+    expect(must(card("First idea").querySelector(".vote"), "vote button").getAttribute("aria-pressed")).toBe("true");
+    await key(card("First idea"), "V");
     await act(async () => { await Promise.resolve(); });
     expect(root.querySelector('[role="status"].sr-only')?.textContent).toBe("Took back your vote for First idea, 0 votes");
     // Held down, the key does not vote again and again.
-    await key(card("First idea")!, "v", { repeat: true });
+    await key(card("First idea"), "v", { repeat: true });
     expect(room.update).toHaveBeenCalledTimes(1);
   });
 
   it("edits with E, and Escape hands the keyboard back to the card", async () => {
     const room = await open(board());
     await focus(card("Second idea"));
-    await key(card("Second idea")!, "e");
-    const input = root.querySelector<HTMLInputElement>(".card-edit input")!;
+    await key(card("Second idea"), "e");
+    const input = must(root.querySelector<HTMLInputElement>(".card-edit input"), "card edit field");
     expect(input).not.toBeNull();
     expect(document.activeElement).toBe(input);
     // Typing V in the field is text, not a vote.
@@ -225,9 +230,9 @@ describe("keyboard on cards", () => {
     const line = () => root.querySelector(".keys-line");
     expect(line()).toBeNull();
     // Pressed with the pointer: no line.
-    await act(() => { document.dispatchEvent(new Event("pointerdown", { bubbles: true })); card("First idea")!.focus(); });
+    await act(() => { document.dispatchEvent(new Event("pointerdown", { bubbles: true })); card("First idea").focus(); });
     expect(line()).toBeNull();
-    await act(() => { card("First idea")!.blur(); });
+    await act(() => { card("First idea").blur(); });
     await focus(card("First idea"));
     expect(line()?.textContent).toBe(CARD_KEYS);
     expect(CARD_KEYS).toBe("Arrow keys move between cards, V votes");

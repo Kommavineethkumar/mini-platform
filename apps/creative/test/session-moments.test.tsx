@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The live moments of a session: the card on screen, a lane's top card, a moved card and a vote count that changed.
-import { type CollabStatus } from "@mini/sdk";
+import type { CollabStatus } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -117,7 +117,11 @@ const click = (el: Element | null | undefined) => act(() => { expect(el, "elemen
 
 describe("pure helpers", () => {
   const board = (rows: Row[]) => boardOf(rows as Entry<Item>[], "brainstorm", "me");
-  const ideas = (rows: Row[]) => board(rows).lanes[0]!.cards;
+  const ideas = (rows: Row[]) => {
+    const [first] = board(rows).lanes;
+    if (!first) throw new Error("Missing Ideas lane");
+    return first.cards;
+  };
 
   it("marks a top card only in a lane of three or more with one clear leader", () => {
     const three = [cardRow("a", "A"), cardRow("b", "B"), cardRow("c", "C")];

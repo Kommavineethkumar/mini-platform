@@ -154,7 +154,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .recap-toggle:hover { background: var(--sel); }
 .creative-app .recap-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .creative-app .recap-toggle svg { flex: none; color: var(--muted); transition: transform var(--dur-fast) var(--ease); }
-.creative-app .recap.open .recap-toggle svg { transform: rotate(90deg); }
 .creative-app .recap-name { font-weight: var(--fw-semibold); }
 /* Opening eases the height in from nothing and fades the words up, in 200 ms. */
 .creative-app .recap-body { display: grid; grid-template-rows: 1fr; animation: creative-recap 200ms var(--ease, ease-out) both; }
@@ -196,6 +195,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgb(0 0 0 / 7%); }
 .creative-app .vote { transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .creative-app .vote[aria-pressed="true"] svg { animation: creative-pop 260ms var(--ease, ease-out); }
+.creative-app .recap.open .recap-toggle svg { transform: rotate(90deg); }
 .creative-app .stage { animation: creative-stage 280ms var(--ease, ease-out) both; }
 .creative-app .stage.leaving { animation: creative-stage-out 180ms var(--ease-exit, ease-in) both; }
 .creative-app .vote-n > .tick-up { animation: creative-tick-up 160ms var(--ease, ease-out); }

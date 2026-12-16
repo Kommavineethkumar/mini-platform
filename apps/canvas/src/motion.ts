@@ -28,7 +28,7 @@ export function tweenViewport(from: Viewport, to: Viewport, t: number, w: number
   const k = unit(t);
   if (k >= 1) return to;
   if (k <= 0) return from;
-  const zoom = from.zoom * Math.pow(to.zoom / from.zoom, k);
+  const zoom = from.zoom * (to.zoom / from.zoom) ** k;
   const fx = from.x + w / 2 / from.zoom, fy = from.y + h / 2 / from.zoom;
   const tx = to.x + w / 2 / to.zoom, ty = to.y + h / 2 / to.zoom;
   const cx = fx + (tx - fx) * k, cy = fy + (ty - fy) * k;

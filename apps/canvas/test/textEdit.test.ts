@@ -15,7 +15,7 @@ describe("the in-place text editor", () => {
   });
 
   it("eases in with opacity and transform only, short, and not at all with reduced motion", () => {
-    const keyframes = /@keyframes canvas-edit-in \{([^]*?)\}\s*\}/.exec(css)?.[1] ?? "";
+    const keyframes = /@keyframes canvas-edit-in \{([\s\S]*?)\}\s*\}/.exec(css)?.[1] ?? "";
     expect(keyframes).toMatch(/opacity/);
     const props = [...keyframes.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
     expect(new Set(props)).toEqual(new Set(["opacity", "transform"]));
