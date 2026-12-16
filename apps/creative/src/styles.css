@@ -129,6 +129,29 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .stage-meta { display: inline-flex; align-items: center; gap: var(--sp-1); }
 /* The card just taken off screen, drawn once more as it leaves; it takes no presses. */
 .creative-app .stage.leaving { pointer-events: none; }
+.creative-app .stage-actions { flex: none; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin-inline-start: auto; }
+/* Full view: the card on screen, big, over the whole window (a kit Dialog, so focus, Escape and focus return are the
+   kit's). The shorter the text, the larger the type; never below the stage's own size. */
+.creative-app .mini-dialog.creative-focus { --dlg-top: max(var(--sp-4), var(--traffic-clear)); top: var(--dlg-top); bottom: var(--sp-4); left: var(--sp-4); right: var(--sp-4); width: auto !important; max-width: none; max-height: none; transform: none; animation: creative-stage var(--dur-enter) var(--ease, ease-out) both; }
+.creative-app .creative-focus .db { justify-content: center; padding: var(--sp-6) var(--sp-8); }
+.creative-app .creative-focus .focus-swap { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 60em; margin: 0 auto; width: 100%; animation: creative-stage var(--dur-slow) var(--ease, ease-out) both; }
+.creative-app .creative-focus .stage-label { flex: none; }
+.creative-app .focus-text { margin: 0; font-weight: var(--fw-semibold); line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere; }
+.creative-app .focus-text.short { font-size: calc(var(--fs-head) * 2.4); }
+.creative-app .focus-text.medium { font-size: calc(var(--fs-head) * 1.6); }
+.creative-app .focus-text.long { font-size: calc(var(--fs-head) * 1.2); }
+.creative-app .focus-text.pending { font-size: var(--fs-head); font-weight: normal; }
+.creative-app .focus-meta { font-size: var(--fs-lead); }
+.creative-app .focus-vote { min-height: var(--hit); padding: var(--sp-1) var(--sp-3); font-size: var(--fs-lead); }
+@media (max-width: 600px) {
+  .creative-app .mini-dialog.creative-focus { left: var(--sp-2); right: var(--sp-2); bottom: var(--sp-2); }
+  .creative-app .creative-focus .db { padding: var(--sp-4); }
+  .creative-app .focus-text.short { font-size: calc(var(--fs-head) * 1.6); }
+  .creative-app .focus-text.medium { font-size: calc(var(--fs-head) * 1.2); }
+  .creative-app .focus-text.long { font-size: var(--fs-head); }
+}
+@media (prefers-reduced-motion: reduce) { .creative-app .mini-dialog.creative-focus, .creative-app .creative-focus .focus-swap { animation: none !important; } }
+:root[data-motion="reduced"] .creative-app .mini-dialog.creative-focus, :root[data-motion="reduced"] .creative-app .creative-focus .focus-swap { animation: none !important; }
 
 .creative-app .work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-3); }
 .creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) 240px; }

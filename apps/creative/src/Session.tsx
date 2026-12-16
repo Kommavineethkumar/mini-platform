@@ -8,7 +8,7 @@ import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
-  AutoChunkSentinel, Banner, Button, CollabStatusPill, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover, PresenceStack,
+  AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover, PresenceStack,
   useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
 } from "@mini/kit";
 import {
@@ -525,17 +525,70 @@ function LiveHeader({ live, opening, onPeople, onStart }: { live: LiveSession; o
 
 interface StageView { id: string; text: string; lane: string; by: string }
 
+/** The Full view button's hint: what it does and its key. */
+export const FULL_VIEW_TITLE = "Show the card on screen big (F)";
+/** The line shown when the host takes the card off screen while someone has it in Full view, and how long it stays. */
+export const OFF_SCREEN_TEXT = "The host took this card off screen.";
+export const OFF_SCREEN_MS = 3000;
+const PENDING_TEXT = "This edit is waiting for confirmation. Teammates may still see the previous version.";
+
+/** How big Full view draws a card's text: the shorter the text, the larger the type (styles.css, `.focus-text`). */
+export const focusSize = (text: string): "short" | "medium" | "long" => text.length <= 60 ? "short" : text.length <= 200 ? "medium" : "long";
+
 /** The card on screen for everyone: the moment the room looks at together. A new card settles in; see `.stage`. */
-function Stage({ view, pending, canShow, onTakeOff }: { view: StageView; pending: boolean; canShow: boolean; onTakeOff: () => void }) {
+function Stage({ view, pending, canShow, onTakeOff, onFull }: { view: StageView; pending: boolean; canShow: boolean; onTakeOff: () => void; onFull: () => void }) {
   return (
     <section class="stage" aria-label={pending ? "Spotlight update pending" : "On screen for everyone"} aria-live="polite">
       <span class="stage-label"><Icon name="eye" size={12} />Shown to everyone</span>
-      {pending ? <p class="stage-text pending">This edit is waiting for confirmation. Teammates may still see the previous version.</p> : <>
+      {pending ? <p class="stage-text pending">{PENDING_TEXT}</p> : <>
         <p class="stage-text">{view.text}</p>
         <span class="muted stage-meta">{view.lane} · {view.by}</span>
       </>}
-      {canShow && <Button size="sm" icon="eyeoff" onClick={onTakeOff}>Take off screen</Button>}
+      <span class="stage-actions">
+        <Button size="sm" icon="window" class="stage-full" title={FULL_VIEW_TITLE} haspopup="dialog" onClick={onFull}>Full view</Button>
+        {canShow && <Button size="sm" icon="eyeoff" onClick={onTakeOff}>Take off screen</Button>}
+      </span>
     </section>
+  );
+}
+
+/**
+ * Full view: the card on screen, drawn big over the whole window for people who want to read it from afar. It follows
+ * the host: another card put on screen settles in here the way it does on the stage, and Session closes it when the
+ * card goes off screen. Voting works as on the card itself, and only where the board can be written to.
+ */
+function FocusView({ view, card, pending, readonly, onVote, onClose }: {
+  view: StageView; card: CardView | undefined; pending: boolean; readonly: boolean; onVote: (c: CardView) => void; onClose: () => void;
+}) {
+  const votes = voteCount(card?.votes ?? 0);
+  const short = oneLine(view.text, 40);
+  return (
+    <Dialog
+      label="Full view of the card on screen" class="creative-focus" onClose={onClose}
+      footer={<>
+        {card && (
+          <button
+            type="button" class="vote focus-vote" aria-pressed={card.mine} disabled={readonly}
+            aria-label={`${card.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
+            title={card.voters.length ? `Voted by ${card.voters.join(", ")}` : "No votes yet"}
+            onClick={() => onVote(card)}
+          >
+            <Icon name="up" size={14} /><span class="vote-n">{card.votes}</span>
+          </button>
+        )}
+        <span class="grow" />
+        <Button onClick={onClose} title="Close Full view (Esc or F)">Close</Button>
+      </>}
+    >
+      <div class="focus-body" aria-live="polite">
+        {/* Keyed by the card, so another card put on screen settles in afresh, as on the stage. */}
+        <div key={view.id} class="focus-swap">
+          <span class="stage-label"><Icon name="eye" size={14} />Shown to everyone</span>
+          {pending ? <p class="focus-text pending">{PENDING_TEXT}</p> : <p class={`focus-text ${focusSize(view.text)}`}>{view.text}</p>}
+          <span class="muted focus-meta">Lane: {view.lane} · {view.by}</span>
+        </div>
+      </div>
+    </Dialog>
   );
 }
 
@@ -718,6 +771,10 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     [shownCard, spot, kind],
   );
   const stageLeaving = useStageExit(stageView);
+  // Full view of the card on screen. It closes itself when the card goes off screen, with one plain line saying why.
+  const [full, setFull] = useState(false);
+  const stageId = stageView?.id ?? null;
+  const fullOpen = full && stageView !== null;
   const showPeople = people ?? (running || peers.length > 0);
   // The order only matters once a vote could change it; copying needs a card; the people list needs the live layer.
   const sortable = board.votes > 0 || order === "votes";
@@ -778,6 +835,31 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     }, ARRIVED_MS);
     arrivedTimers.current.add(t);
   }, [board, ready, me.id]);
+
+  useEffect(() => {
+    if (!full || stageId !== null) return;
+    setFull(false);
+    setNotice({ text: OFF_SCREEN_TEXT, tone: "ok" });
+  }, [full, stageId]);
+  useEffect(() => {
+    if (notice?.text !== OFF_SCREEN_TEXT) return;
+    const t = setTimeout(() => setNotice((n) => (n === notice ? null : n)), OFF_SCREEN_MS);
+    return () => clearTimeout(t);
+  }, [notice]);
+  // F opens or closes Full view from anywhere on the session screen: never while typing, with a modifier held, or
+  // while another dialog or a menu has the keyboard.
+  const hasStage = stageId !== null;
+  useEffect(() => {
+    if (!hasStage) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "f" || e.defaultPrevented || e.isComposing || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || typingIn(e.target)) return;
+      if (document.querySelector('[role="menu"], [role="dialog"]:not(.creative-focus), [role="alertdialog"]')) return;
+      e.preventDefault();
+      setFull((f) => !f);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [hasStage]);
 
   const failed = useCallback((what: string) => (e: unknown) => setNotice({ text: `${what}: ${explain(e)}`, tone: "error" }), []);
   // A deleted card can be put back for a few seconds, votes and all.
@@ -1058,7 +1140,10 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
         <>
           <LiveHeader live={live} opening={opening} onPeople={() => setPeople(true)} onStart={start} />
           {/* Keyed by the card, so another card put on screen settles in afresh. */}
-          {stageView && <Stage key={stageView.id} view={stageView} pending={shownPending} canShow={canShow} onTakeOff={() => act.show(null)} />}
+          {stageView && <Stage key={stageView.id} view={stageView} pending={shownPending} canShow={canShow} onTakeOff={() => act.show(null)} onFull={() => setFull(true)} />}
+          {fullOpen && stageView && (
+            <FocusView view={stageView} card={cards.get(stageView.id)} pending={shownPending} readonly={rs.readOnly} onVote={act.vote} onClose={() => setFull(false)} />
+          )}
           {!stageView && stageLeaving && (
             <section class="stage leaving" aria-hidden="true">
               <span class="stage-label"><Icon name="eye" size={12} />Shown to everyone</span>
