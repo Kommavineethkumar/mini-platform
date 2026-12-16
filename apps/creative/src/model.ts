@@ -325,6 +325,56 @@ export function summaryOf(title: string, kind: Kind, board: Board): string {
   return `${out.join("\n")}\n`;
 }
 
+/** How many cards the recap names as the ones with the most votes. */
+export const RECAP_TOP = 3;
+
+export interface RecapCard { id: string; text: string; lane: string; votes: number }
+export interface Recap {
+  /** Each lane in order, with how many cards it holds. */
+  lanes: { id: string; title: string; cards: number }[];
+  /** The cards with the most votes, most first (a tie goes to the card written first); only cards with a vote. */
+  top: RecapCard[];
+  cards: number;
+  votes: number;
+}
+
+/** What a session came to, at a glance: cards per lane, the cards with the most votes, and the total. */
+export function recapOf(board: Board, max = RECAP_TOP): Recap {
+  const all: (RecapCard & { at: number })[] = [];
+  const lanes = board.lanes.map(({ lane, cards }) => {
+    for (const c of cards) if (c.votes > 0) all.push({ id: c.id, text: oneLine(c.card.text), lane: lane.title, votes: c.votes, at: c.card.at });
+    return { id: lane.id, title: lane.title, cards: cards.length };
+  });
+  all.sort((a, b) => b.votes - a.votes || a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const top = all.slice(0, Math.max(0, max)).map(({ at: _at, ...c }) => c);
+  return { lanes, top, cards: board.cards, votes: board.votes };
+}
+
+/** A lane's share of the recap in plain words: "2 cards", "1 card", "No cards". */
+export const cardCount = (n: number): string => n === 0 ? "No cards" : n === 1 ? "1 card" : `${n} cards`;
+export const voteCount = (n: number): string => n === 1 ? "1 vote" : `${n} votes`;
+
+/** The day a recap is for, in the person's own words for dates: "16 December 2026" or "December 16, 2026". */
+export function recapDay(at: number, locale?: string): string {
+  try { return new Date(at).toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" }); } catch { return new Date(at).toDateString(); }
+}
+
+/**
+ * The recap as a clean Markdown outline, to paste into a note or a message: the title, the kind and the day, then each
+ * lane with its cards and their votes. Within a lane the cards go by votes, so what the room chose reads first.
+ */
+export function recapText(title: string, kind: Kind, board: Board, day: string): string {
+  const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards"].filter((s) => s !== "").join(" · ");
+  const out = [`# ${oneLine(title, LIMITS.title)}`, "", head];
+  for (const { lane, cards } of board.lanes) {
+    out.push("", `## ${lane.title}`, "");
+    if (cards.length === 0) { out.push("No cards."); continue; }
+    const sorted = [...cards].sort((a, b) => b.votes - a.votes || a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    for (const c of sorted) out.push(`- ${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}`);
+  }
+  return `${out.join("\n")}\n`;
+}
+
 /**
  * How long a running session has left, in plain words for its row on the list: "12 min left", "1 hr 5 min left".
  * The list ticks once a minute, so a part minute counts as a whole one; nothing when the session is over.

@@ -12,8 +12,8 @@ import {
   useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
 } from "@mini/kit";
 import {
-  boardOf, cardIdsOf, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, oneLine, removalOf, roomOf, STARTERS, summaryOf, tallyOf, topOf, validItem, voteId,
-  type Board, type Card, type CardView, type Item, type Kind, type Lane, type LaneView, type Opening,
+  boardOf, cardIdsOf, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, STARTERS, tallyOf, topOf, validItem, voteId,
+  cardCount, voteCount, type Board, type Card, type CardView, type Item, type Kind, type Lane, type LaneView, type Opening, type Recap,
 } from "./model";
 import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
 
@@ -420,6 +420,69 @@ function SessionDoorway({ room, peers, onOverflow }: { room: Room<Item>; peers: 
   return <DoorwayStack door={door} onOverflow={onOverflow} />;
 }
 
+/** How long the recap's own "Copied" line stays before it goes quiet again. */
+export const RECAP_SAID_MS = 4000;
+
+/**
+ * What the session came to, folded under the board: cards per lane, the cards with the most votes and the total, with
+ * one action that copies it as text. It reads the board only, so it works the same for someone who can only look.
+ */
+function RecapPanel({ recap, canCopy, onCopy }: { recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null> }) {
+  const [open, setOpen] = useState(false);
+  const [said, setSaid] = useState<{ ok: boolean } | null>(null);
+  useEffect(() => {
+    if (!said) return;
+    const t = setTimeout(() => setSaid(null), RECAP_SAID_MS);
+    return () => clearTimeout(t);
+  }, [said]);
+  const copy = async () => {
+    setSaid(null);
+    const ok = await onCopy();
+    if (ok !== null) setSaid({ ok });
+  };
+  return (
+    <section class={`recap${open ? " open" : ""}`} aria-label="Recap">
+      <button type="button" class="recap-toggle" aria-expanded={open} aria-controls="creative-recap" onClick={() => setOpen(!open)}>
+        <Icon name="right" size={12} />
+        <span class="recap-name">Recap</span>
+        <span class="muted">{tallyOf(recap)}</span>
+      </button>
+      {open && (
+        <div class="recap-body" id="creative-recap">
+          <div class="recap-inner">
+            <div class="recap-cols">
+              <div>
+                <h3>Cards per lane</h3>
+                <ul class="recap-lanes">
+                  {recap.lanes.map((l) => <li key={l.id}><span>{l.title}</span><span class="muted">{cardCount(l.cards)}</span></li>)}
+                </ul>
+              </div>
+              <div>
+                <h3>Most votes</h3>
+                {recap.top.length === 0 ? <p class="muted">No votes yet.</p> : (
+                  <ol class="recap-top">
+                    {recap.top.map((c) => (
+                      <li key={c.id}><span class="recap-text">{c.text}</span><span class="muted">{c.lane} · {voteCount(c.votes)}</span></li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+            </div>
+            <div class="recap-foot">
+              <span class="muted">{recap.votes === 1 ? "1 vote in all" : `${recap.votes} votes in all`}</span>
+              <span class="grow" />
+              <span class={`recap-said${said && !said.ok ? " bad" : ""}`} role="status">
+                {said ? (said.ok ? "Copied. Paste it into a note or a message." : "Could not copy: Mini was not allowed to use the clipboard.") : ""}
+              </span>
+              {canCopy && <Button size="sm" icon="copy" onClick={() => { void copy(); }}>Copy as text</Button>}
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function Session({ opening, onBack }: { opening: Opening; onBack: () => void }) {
   const { room, error } = useRoom<Item>(roomOf(opening.session), validItem);
   const rs = useCollabRoom<Item, unknown>(room);
@@ -594,16 +657,24 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
     r?.update(crypto.randomUUID(), card).catch(failed("The card was not added"));
   }, [failed]);
 
-  const copy = async () => {
-    if (!room || !canCopy()) return;
+  // The menu's Copy summary and the recap's Copy as text copy the same outline. Says whether it got to the clipboard,
+  // or null when the copy was overtaken (another copy, another room) and should say nothing.
+  const copyRecap = async (): Promise<boolean | null> => {
+    if (!room || !canCopy()) return null;
     const scope = room.scope.key, who = me.id, session = opening.session, attempt = ++copyRequest.current;
     const current = () => copyRequest.current === attempt && ctxRef.current.room === room &&
       ctxRef.current.session === session && ctxRef.current.me.id === who &&
       canCopy() && mini.collab.scope().key === scope;
-    const ok = await copyText(summaryOf(opening.title, kind, boardOf(rs.entries, kind, me.id)), current);
-    if (!current()) return;
+    const text = recapText(opening.title, kind, boardOf(rs.entries, kind, me.id), recapDay(opening.starts ?? Date.now()));
+    const ok = await copyText(text, current);
+    return current() ? ok : null;
+  };
+  const copy = async () => {
+    const ok = await copyRecap();
+    if (ok === null) return;
     setNotice(ok ? { text: "Summary copied. Paste it into a note or a message.", tone: "ok" } : { text: "The summary could not be copied: Mini was not allowed to use the clipboard.", tone: "error" });
   };
+  const recap = useMemo(() => recapOf(board), [board]);
 
   // "/" anywhere outside a field puts the pointer in the first lane's add field, as search does elsewhere in Mini.
   const lanesRef = useRef<HTMLDivElement>(null);
@@ -708,6 +779,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
           )}
         </div>
       )}
+      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={copyRecap} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? "Arrow keys move between cards" : CARD_KEYS}</p>}
       <span class="sr-only" role="status">{said}</span>
     </main>
