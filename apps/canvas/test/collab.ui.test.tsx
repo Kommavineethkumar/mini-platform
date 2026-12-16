@@ -5175,6 +5175,7 @@ describe("Comments on frames", () => {
     await pointer("pointerdown", 300, 250); await pointer("pointerup", 300, 250);
     expect(commentButton()?.getAttribute("aria-label")).toBe("Comment on Frame 1");
     await click(commentButton());
+    await waitFor(() => expect(field("Comment on Frame 1")).not.toBeNull());
     await write("Comment on Frame 1", "Tighten the heading");
     const t = need(notes.entries().find((e) => e.value.kind === "thread"), "notes.entries().find((e) => e.value.kind === 'thre");
     expect(t.value).toMatchObject({ kind: "thread", frame: "asha1:1", text: "Tighten the heading", author: { id: "usr_me", name: "Me" }, resolved: null });
