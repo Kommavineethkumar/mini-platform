@@ -80,11 +80,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The lane's count: a small pill in the session's colour, the number itself says it. */
 .creative-app .lane .count { min-width: 20px; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-xs, var(--fs-sm)); font-weight: var(--fw-semibold); line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 /* An empty lane shows where cards will go: a soft dashed space with a plus, above its add field. */
-.creative-app .lane-well { flex: 1; min-height: 72px; display: grid; place-items: center; border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-sm)); color: var(--muted); cursor: text; transition: border-color 140ms var(--ease, ease), background-color 140ms var(--ease, ease), color 140ms var(--ease, ease); }
+.creative-app .lane-well { flex: 1; min-height: 72px; display: grid; place-items: center; border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-sm)); color: var(--muted); cursor: text; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .creative-app .lane-well:hover, .creative-app .lane:focus-within .lane-well { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); }
 /* A new board's suggested first cards: quiet chips in the lane they go into, one press adds a real card. */
 .creative-app .lane > .lane-starters { flex: 1; min-height: 72px; overflow: visible; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--sp-1); padding: var(--sp-2); border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-sm)); }
-.creative-app .starter { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--ground); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; animation: creative-in 200ms var(--ease, ease-out) both; transition: border-color 140ms var(--ease, ease), background-color 140ms var(--ease, ease), color 140ms var(--ease, ease); }
+.creative-app .starter { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--ground); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; animation: creative-in 200ms var(--ease, ease-out) both; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .creative-app .starter svg { flex: none; color: var(--k-ink); }
 .creative-app .starter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .starter:hover { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); }
@@ -146,11 +146,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @keyframes creative-tick-up { from { opacity: 0; transform: translateY(60%); } to { opacity: 1; transform: none; } }
 @keyframes creative-tick-down { from { opacity: 0; transform: translateY(-60%); } to { opacity: 1; transform: none; } }
 .creative-app .session-row, .creative-app .card { animation: creative-in 200ms var(--ease, ease-out) both; }
-.creative-app .session-row { transition: transform 140ms var(--ease, ease), box-shadow 140ms var(--ease, ease); }
+.creative-app .session-row { transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .creative-app .session-row:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgb(0 0 0 / 8%); }
-.creative-app .card { transition: border-color 140ms var(--ease, ease), box-shadow 140ms var(--ease, ease), transform 140ms var(--ease, ease); }
+.creative-app .card { transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 .creative-app .card:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgb(0 0 0 / 7%); }
-.creative-app .vote { transition: color 120ms ease, border-color 120ms ease, background-color 120ms ease; }
+.creative-app .vote { transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .creative-app .vote[aria-pressed="true"] svg { animation: creative-pop 260ms var(--ease, ease-out); }
 .creative-app .stage { animation: creative-stage 280ms var(--ease, ease-out) both; }
 .creative-app .stage.leaving { animation: creative-stage-out 180ms var(--ease-exit, ease-in) both; }
