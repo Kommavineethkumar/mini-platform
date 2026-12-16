@@ -483,6 +483,9 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
               kept: transfer?.kept,
               focus: transfer?.focus ? () => setVisualTransfer(current => current === transfer ? { ...current, focus: false } : current) : undefined,
             }}
+            renderEditingPreview={(draft) => previewMod
+              ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} only="view" />
+              : <p role="status">Loading preview…</p>}
             onPreview={(snapshot) => setPreview({ source: draft, snapshot })}
             renderSuggestionPreview={(snapshot, back) => previewMod
               ? <previewMod.PreviewPane draft={snapshot} theme={theme} onTheme={setTheme} only="view" onSuggestionEscape={() => {

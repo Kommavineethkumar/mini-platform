@@ -20,6 +20,8 @@ import { draftOf } from "../core/blueprints";
 import { canReplaceVisualLayout, layoutFromDescription } from "../core/draftCreate";
 import { suggestId } from "../core/validate";
 
+const EDITOR_PREVIEW_WIDTH = "(min-width: 1100px)";
+
 export function VisualStudio({
   draft,
   set,
@@ -28,6 +30,7 @@ export function VisualStudio({
   description,
   onPreview,
   renderSuggestionPreview,
+  renderEditingPreview,
   onEditCode,
 }: {
   draft: Draft;
@@ -37,6 +40,7 @@ export function VisualStudio({
   description?: { text: string; set(text: string): void; kept?: boolean; focus?(): void };
   onPreview(snapshot: Draft): void;
   renderSuggestionPreview?(snapshot: Draft, back: () => void): ComponentChildren;
+  renderEditingPreview?(draft: Draft): ComponentChildren;
   onEditCode?(): void;
 }) {
   const visual = useMemo(() => visualOf(draft), [draft]);
@@ -54,6 +58,43 @@ export function VisualStudio({
     description.focus();
   }, [description?.focus]);
   const [switching, setSwitching] = useState(false);
+  const [wideEditor, setWideEditor] = useState(() =>
+    typeof matchMedia === "function" && matchMedia(EDITOR_PREVIEW_WIDTH).matches);
+  const [editingPreviewKey, setEditingPreviewKey] = useState<string>();
+  const editingPreviewButton = useRef<HTMLButtonElement>(null);
+  const regularPreviewButton = useRef<HTMLButtonElement>(null);
+  const editingPreviewRegion = useRef<HTMLElement>(null);
+  const restoreNarrowPreviewFocus = useRef(false);
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return;
+    const width = matchMedia(EDITOR_PREVIEW_WIDTH);
+    const updateWidth = () => {
+      setWideEditor(width.matches);
+      if (!width.matches) {
+        const active = document.activeElement;
+        restoreNarrowPreviewFocus.current = !!active &&
+          (active === editingPreviewButton.current || !!editingPreviewRegion.current?.contains(active));
+        setEditingPreviewKey(undefined);
+      }
+    };
+    width.addEventListener("change", updateWidth);
+    updateWidth();
+    return () => width.removeEventListener("change", updateWidth);
+  }, []);
+  useLayoutEffect(() => {
+    if (wideEditor || !restoreNarrowPreviewFocus.current) return;
+    restoreNarrowPreviewFocus.current = false;
+    const active = document.activeElement;
+    if (!active?.isConnected || active === document.body) regularPreviewButton.current?.focus({ preventScroll: true });
+  }, [wideEditor]);
+  const previewKey = draft.projectId ? `project:${draft.projectId}` : `blueprint:${draft.blueprint}`;
+  const canPreviewWhileEditing = useMemo(() => wideEditor && draft.visual?.intent === "app" &&
+    draft.surfaces.includes("main") && canReplaceVisualLayout(draft), [wideEditor, draft]);
+  const offerEditingPreview = !!renderEditingPreview && !switching && canPreviewWhileEditing;
+  const editingPreview = offerEditingPreview && editingPreviewKey === previewKey;
+  useLayoutEffect(() => {
+    if (editingPreviewKey && !editingPreview) setEditingPreviewKey(undefined);
+  }, [editingPreviewKey, editingPreview]);
   const projectPending = useRef(false);
   const layoutSequence = useRef(0);
   const [layout, setLayout] = useState<{ source: Draft; blocks: VisualBlock[]; snapshot: Draft; sequence: number } | null>(null);
@@ -160,6 +201,7 @@ export function VisualStudio({
     if (projectPending.current) return;
     projectPending.current = true;
     setSwitching(true);
+    setEditingPreviewKey(undefined);
     closeLayout();
     setError("");
     try {
@@ -374,7 +416,7 @@ export function VisualStudio({
         <div class="studio-center">
           <Toolbar roving={false} class="canvas-toolbar">
             <b>
-              {visual.intent === "bot"
+              {editingPreview ? "App preview" : visual.intent === "bot"
                 ? "Flow canvas"
                 : visual.intent === "skill"
                   ? "Skill steps"
@@ -383,40 +425,52 @@ export function VisualStudio({
                     : "App screen"}
             </b>
             <span class="grow" />
-            <ToolbarButton kind="plain" onClick={() => setPan(!pan)} pressed={pan}>
-              Pan
-            </ToolbarButton>
-            <ToolbarButton kind="plain" onClick={() => setShowCode(!showCode)} pressed={showCode}>
-              Code
-            </ToolbarButton>
-            <ToolbarButton
-              kind="plain"
-              label="Zoom out"
-              onClick={() => setZoom(Math.max(25, zoom - 10))}
-            >
-              −
-            </ToolbarButton>
-            <ToolbarButton kind="plain" onClick={() => setZoom(100)}>
-              {zoom}%
-            </ToolbarButton>
-            <ToolbarButton
-              kind="plain"
-              label="Zoom in"
-              onClick={() => setZoom(Math.min(200, zoom + 10))}
-            >
-              +
-            </ToolbarButton>
-            <ToolbarButton
-              kind="primary"
-              onClick={() => onPreview(applyVisual(draft, visual))}
-            >
-              Live interactive preview
-            </ToolbarButton>
+            {!editingPreview && <>
+              <ToolbarButton kind="plain" onClick={() => setPan(!pan)} pressed={pan}>
+                Pan
+              </ToolbarButton>
+              <ToolbarButton kind="plain" onClick={() => setShowCode(!showCode)} pressed={showCode}>
+                Code
+              </ToolbarButton>
+              <ToolbarButton
+                kind="plain"
+                label="Zoom out"
+                onClick={() => setZoom(Math.max(25, zoom - 10))}
+              >
+                −
+              </ToolbarButton>
+              <ToolbarButton kind="plain" onClick={() => setZoom(100)}>
+                {zoom}%
+              </ToolbarButton>
+              <ToolbarButton
+                kind="plain"
+                label="Zoom in"
+                onClick={() => setZoom(Math.min(200, zoom + 10))}
+              >
+                +
+              </ToolbarButton>
+              <ToolbarButton
+                kind="primary"
+                buttonRef={regularPreviewButton}
+                onClick={() => onPreview(applyVisual(draft, visual))}
+              >
+                Live interactive preview
+              </ToolbarButton>
+            </>}
+            {offerEditingPreview && <ToolbarButton kind="plain" buttonRef={editingPreviewButton}
+              onClick={() => setEditingPreviewKey(editingPreview ? undefined : previewKey)}>
+              {editingPreview ? "Back to canvas" : "Preview beside editor"}
+            </ToolbarButton>}
           </Toolbar>
+          {editingPreview && <section class="studio-edit-preview" aria-label="Editing preview" ref={editingPreviewRegion}>
+            <p class="muted">Simulated preview. Visual edits appear here; connected actions are not live.</p>
+            {renderEditingPreview?.(draft)}
+          </section>}
           {/* biome-ignore lint/a11y/useSemanticElements: a test pins the region role on this div; the label names it */}
           <div
             class={`canvas-viewport${pan ? " panning" : ""}`}
             ref={viewport}
+            hidden={editingPreview}
             role="region"
             aria-label="Canvas, scrolls sideways"
             // biome-ignore lint/a11y/noNoninteractiveTabindex: a keyboard-scrollable region must be focusable so the canvas can be scrolled sideways without a pointer
@@ -595,7 +649,7 @@ export function VisualStudio({
               </div>
             )}
           </div>
-          {showCode && (
+          {showCode && !editingPreview && (
             <GeneratedCode
               draft={draft}
               visual={visual}

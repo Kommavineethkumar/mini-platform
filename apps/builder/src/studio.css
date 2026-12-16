@@ -135,6 +135,8 @@
   flex-wrap: wrap;
   font-size: var(--fs-sm);
 }
+.studio-edit-preview { padding: var(--sp-4); }
+.studio-edit-preview > p { margin: 0 0 var(--sp-25); }
 .canvas-viewport {
   height: 560px;
   overflow: auto;

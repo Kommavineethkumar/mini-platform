@@ -155,3 +155,82 @@ it("keeps boundaries and editor keys out of layout history, and moves the focuse
     root.remove();
   }
 });
+
+it("edits an applied Visual block while its exact simulated preview stays open, and retires it on width or project changes", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const store = new Store(null), save = vi.spyOn(store, "save").mockResolvedValue(undefined), ask = vi.fn();
+  const start = draftOf("focus");
+  const initial = applyVisual({ ...start, projectId: "project:one" }, { ...visualOf(start), blocks: [
+    { ...block("Hero"), text: "Original title" },
+  ] });
+  let finish!: (draft: Draft) => void;
+  vi.spyOn(store, "create").mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  const host: Host = { store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light",
+    onTheme: () => {}, setTitle: () => {}, ask };
+  const media = new EventTarget() as EventTarget & { matches: boolean };
+  media.matches = true;
+  vi.stubGlobal("matchMedia", vi.fn(() => media));
+  const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  const click = (text: string) => act(async () => { const b = button(text); b.focus(); b.click(); });
+  const frame = () => root.querySelector<HTMLIFrameElement>('[aria-label="Editing preview"] iframe');
+  const setWide = (wide: boolean) => act(async () => {
+    media.matches = wide;
+    media.dispatchEvent(new Event("change"));
+  });
+  try {
+    await act(async () => render(<App initial={initial} host={host} />, root));
+    await click("Visual");
+    await click("1. Hero · Original title");
+    await click("Preview beside editor");
+    await vi.waitFor(() => expect(frame()?.srcdoc).toContain("Original title"));
+    expect(root.querySelector(".canvas-toolbar b")?.textContent).toBe("App preview");
+    const keptFrame = frame();
+    expect(root.querySelector('[role="dialog"]')).toBeNull();
+    expect(keptFrame?.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(save).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
+    expect(button("Undo").disabled).toBe(true);
+    const content = root.querySelector<HTMLTextAreaElement>(".studio-inspector textarea")!;
+    await act(async () => {
+      content.focus();
+      content.value = "Updated title";
+      content.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(frame()?.srcdoc).toContain("Updated title"));
+    expect(frame()).toBe(keptFrame);
+    expect(document.activeElement).toBe(content);
+    expect(ask).not.toHaveBeenCalled();
+
+    await setWide(false);
+    expect(frame()).toBeNull();
+    expect(button("Preview beside editor")).toBeUndefined();
+    expect(button("Live interactive preview")).toBeDefined();
+    expect(document.activeElement).toBe(content); // the editor still owns focus
+    await setWide(true);
+    expect(frame()).toBeNull();
+    await click("Preview beside editor");
+    await vi.waitFor(() => expect(frame()?.srcdoc).toContain("Updated title"));
+    expect(document.activeElement).toBe(button("Back to canvas"));
+    await setWide(false);
+    expect(frame()).toBeNull();
+    expect(document.activeElement).toBe(button("Live interactive preview"));
+    await setWide(true);
+    expect(frame()).toBeNull();
+    await click("Preview beside editor");
+    await vi.waitFor(() => expect(frame()?.srcdoc).toContain("Updated title"));
+    frame()?.focus();
+    await setWide(false);
+    expect(document.activeElement).toBe(button("Live interactive preview"));
+    await setWide(true);
+    await click("Preview beside editor");
+    await vi.waitFor(() => expect(frame()?.srcdoc).toContain("Updated title"));
+    await click("New project");
+    expect(frame()).toBeNull();
+    await vi.waitFor(() => expect(typeof finish).toBe("function"));
+    const next = { ...applyVisual(start, visualOf(start)), name: "New", projectId: "project:two" };
+    await act(async () => finish(next));
+    expect(frame()).toBeNull();
+    expect(root.querySelector<HTMLInputElement>(".studio-projects input")?.value).toBe("New");
+    expect(ask).not.toHaveBeenCalled();
+  } finally { act(() => render(null, root)); root.remove(); vi.unstubAllGlobals(); }
+});
