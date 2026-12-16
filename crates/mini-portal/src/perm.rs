@@ -82,6 +82,9 @@ pub enum Target {
 pub struct OrgPolicy {
     pub approver_can_approve_org: bool,
     pub publish_requires_developer: bool,
+    /// `reviewOwnPublish`: a publish into a project waits for someone else's review even when the
+    /// publisher could approve it (P46-WS1).
+    pub review_own_publish: bool,
 }
 
 /// Everything [`allowed`] needs about one user and one target.
@@ -373,6 +376,7 @@ pub fn org_policy(tx: &mut dyn Tx, org_id: &str) -> MiniResult<OrgPolicy> {
             .unwrap_or(false),
         publish_requires_developer: p.json.get("publishRequires").and_then(|v| v.as_str())
             == Some("developer"),
+        review_own_publish: p.json.get("reviewOwnPublish").and_then(|v| v.as_bool()).unwrap_or(false),
     })
 }
 

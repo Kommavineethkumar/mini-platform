@@ -194,7 +194,13 @@ Packages and catalog
 * Block semantics: `decide {decision: "block"}` marks **that listing** `blocked` and nothing else. The same version stays listed and downloadable through listings in other scopes (other orgs, public); the blocked scope cannot list it again. Only the portal operator can block a version everywhere (see Operator).
 * Package ids are claimed by their first publisher. Nobody else can publish a new version of that id (`409 conflict`) or list its versions elsewhere. A package whose first listing was in an org, workspace or project scope is **org-owned** (`packages.publisher_org_id`): its publisher and any other *active* member of that org with publish rights can publish new versions into scopes of that org (the usual approval routing still applies). A member who left the org (including the original publisher) loses that right; user and public scope releases of an org-owned package stay with the publisher.
 * `GET /catalog?org=&workspace=&project=&q=` → approved listings visible in that context (public + org + workspace + project + the caller's own `user` listings), latest approved version per package, with `availability` and `scope`.
-* `GET /listings/pending?org=` → listings the caller can decide (PA6, UF8); `POST /listings/{id}/decide {decision: approve|reject|block, note?, availability?}`; `POST /listings/{id}/withdraw` (requester)
+* `GET /listings/pending?org=` → listings the caller can decide (PA6, UF8); `POST /listings/{id}/decide {decision: approve|reject|block, note?, availability?, acknowledged?}`; `POST /listings/{id}/withdraw` (requester)
+* Project listings carry a review gate (P46-WS1), held by the portal; org, workspace, user and public listings are unchanged.
+  * `reject` needs a non-empty `note` (`400 invalid_input`).
+  * `approve` needs `acknowledged: [capabilityId]` naming every capability that is new or widened against the newest approved version of the same package in that project (an operator-blocked version does not count; with none, every capability is new). Widened means a host or root that version did not list, or `mode: "rw"` where it did not write; absent `hosts` or `roots` count as none. Narrowing or dropping needs nothing; extra ids are accepted. Otherwise `400 invalid_input` naming the ids, `detail: {missing: [id], against: version|null}`. The audit row `listing.approve` stores `acknowledged` and `against`.
+  * Approve or reject by the person who requested the listing is `403`.
+  * `GET /listings/pending?scope=project&project={id}` (`scope` may be left out; `org`, if given, must be the project's) → every pending listing of that project, for anyone who can see the project (`404` otherwise). Read only: deciding still needs approval rights. Such a person may also download a pending project listing's version, to try it.
+  * Policy area `publishing` takes `reviewOwnPublish: bool` (`400` if not a boolean). When published as `true`, a publish into a project by someone who could approve it is `pending` instead of auto-approved, so another approver decides it.
 * `GET /orgs/{org}/listings?status=`
 
 Templates, policies, audit, devices, agent requests
@@ -1089,7 +1095,7 @@ The recipient's portal reports what happened to the recipient:
 
 ## Extensions implemented beyond v1 spec
 
-* Policy area `publishing`: `{approverCanApproveOrg: bool, publishRequires: "member"|"developer"}`; policy area `devices`: `{approval: "auto"|"if_compliant"|"manual", minVersion?, …}` (migration 6 rewrites `requireApproval`; PL-4).
+* Policy area `publishing`: `{approverCanApproveOrg: bool, publishRequires: "member"|"developer", reviewOwnPublish: bool}`; policy area `devices`: `{approval: "auto"|"if_compliant"|"manual", minVersion?, …}` (migration 6 rewrites `requireApproval`; PL-4).
 * `POST /packages/{id}/versions/{v}/listings {scopeKind, scopeId?, availability?}` — list an existing version in another scope (publisher only).
 * `GET /agent-requests/{id}` — requester or deciders (hosts poll it). `GET /health` — open.
 * Env `MINI_PORTAL_CLOSED=1` disables self-service registration and org creation (invites only).
