@@ -51,6 +51,8 @@ import { reelDelay, reelKinds, reelOwner, reelPhase, reelPillText, reelStops, re
 import { ghostLineBox, rowAppPreview, type AppPreview } from "./palette/appPreview";
 import { askPanePreview, endPanePreview, panePreviewAsk, panePreviewShown, undoPanePreviewAsk } from "./palette/panePreview";
 import { BAR_DETAIL_MIN_W, applyPaneFill, askPaneFill, endPaneFill, filledFromPane, paneFillAsk, paneFillLine, paneFillShown } from "./palette/paneFill";
+import { refreshWeek, theWeekStep } from "../state/firstWeek";
+import { FIRST_WEEK_DO, FIRST_WEEK_SKIP, SUGGESTED_GROUP_KEY } from "./firstWeekCommands";
 import { PINNED_GROUP_KEY, PIN_KEY, isPinKey, isPinnable, isRowMenuKey, palettePins, pinMenuLabel, pinnedLead, reloadPalettePins, togglePalettePin, usedLine } from "./palette/pins";
 import { whyHere } from "./palette/barWhy";
 import { WORDS_GROUP_KEY, isWordsRow, seededValues, wordsItems, wordsLine, wordsSeed } from "./palette/barWords";
@@ -502,6 +504,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const source: ReelSource = reelOn && stops.some((st) => st.id === reel) ? reel : "everywhere";
   const reelFocus = source !== "everywhere";
   useEffect(() => { void loadUsage(); }, []);
+  // First week: which step, if any, to suggest. Not in a window of its own, which never shows the group.
+  useEffect(() => { if (!standalone) void refreshWeek(); }, [standalone]);
   const usage = useMemo(() => usageCounts(usageInfo.value), [usageInfo.value]);
   useEffect(() => {
     const query = q.trim();
@@ -667,7 +671,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Round two hundred and eighty-five: and when another window opens, closes or changes its views, so a "Show the window with …"
   // row comes and goes with it. Only with Kin on: with it off the other windows are not read here.
   const peersNow = labKin.value ? peerWindows.value : null;
-  const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow]);
+  // First week: built again once the bar has worked out which step to suggest.
+  const weekStep = theWeekStep.value;
+  const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow, weekStep]);
   const leftOut = phone ? leftOutLine(phoneLeftOut()) : "";
   const tilingItems = useMemo(() => (isDesktop() || standalone ? buildTilingItems() : []), [standalone]);
   const systemItems = useMemo(() => (isDesktop() || standalone ? buildSystemItems(!locked) : []), [standalone, locked]);
@@ -728,6 +734,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       pinned = pinnedLead(pool.filter((i) => !kinds || kinds.includes(i.kind)), pinIds, query);
       const ids = new Set(pinned.map((i) => i.id));
       pool = pool.filter((i) => !ids.has(i.id));
+    }
+    // First week (state/firstWeek.ts): with nothing typed, its one step and "Not now" lead under "Suggested". Typed, they are
+    // ordinary rows that "first steps" or the step's own words find.
+    let suggested: PaletteItem[] = [];
+    if (!query && scope === "all" && !locked && !standalone && !reelFocus) {
+      suggested = [FIRST_WEEK_DO, FIRST_WEEK_SKIP].flatMap((n) => pool.filter((i) => i.id === `command:${n}`));
+      if (suggested.length) { const ids = new Set(suggested.map((i) => i.id)); pool = pool.filter((i) => !ids.has(i.id)); }
     }
     // The selection's rows lead with nothing typed; while typing they sit with the other quick rows and the ask.
     // With nothing typed, the rows of what the selection can become follow (the pane's own actions that take it, its
@@ -815,7 +828,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // With nothing typed (lab on), the bar's one undo, while its app still lists the action that takes the change back.
     const undoAct = barOn && !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
     const undo = undoNow && undoAct ? [undoItem(undoNow, undoAct, now)] : [];
-    return { items: r, own, found: shownCross.length, pinned, sel: query ? [] : selRows, noMatch, answers, undo, skills, words };
+    return { items: r, own, found: shownCross.length, pinned, suggested, sel: query ? [] : selRows, noMatch, answers, undo, skills, words };
   }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane]);
 
   const groups = useMemo(() => {
@@ -847,6 +860,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // Plain words for the pane's verbs lead: what was typed names one of the pane's own verbs and what it acts on.
     if ("words" in ranked && ranked.words?.length) lead.push({ kind: "action", key: WORDS_GROUP_KEY, title: `In ${paneApp}, with your words`, items: ranked.words });
     if ("sel" in ranked && ranked.sel?.length) lead.push({ kind: "agent", key: SELECTION_GROUP_KEY, title: "With the selected text", items: ranked.sel });
+    const suggestedFirst = "suggested" in ranked ? ranked.suggested?.[0] : undefined;
+    if (suggestedFirst && "suggested" in ranked && ranked.suggested) lead.push({ kind: suggestedFirst.kind, key: SUGGESTED_GROUP_KEY, title: "Suggested", items: ranked.suggested });
     if ("pinned" in ranked && ranked.pinned?.length) lead.push({ kind: ranked.pinned[0]!.kind, key: PINNED_GROUP_KEY, title: "Pinned", items: ranked.pinned });
     // A pasted call line leads everything: the field holds a command, not a search.
     // So does a Mini link: the field holds a place to go.
