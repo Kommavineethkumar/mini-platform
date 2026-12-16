@@ -1,0 +1,72 @@
+// The colour bar's own logic: where it sits over the selection, the selection's colour now, and the one edit a pick makes.
+import { describe, expect, it } from "vitest";
+import { BAR_FILLS, BAR_GAP, BAR_MARGIN, colourOps, currentColour, placeBar, screenBounds } from "../src/recolour";
+import type { BoxShape, Connector, Doc, Shape, ShapeId } from "../src/model";
+
+const bar = { w: 186, h: 36 }, stage = { w: 800, h: 600 };
+const box = (o: Partial<BoxShape> = {}): BoxShape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 100, rot: 0, fill: "accent", stroke: "accent", ...o });
+const doc = (shapes: Record<string, Shape>): Doc => new Map(Object.entries(shapes)) as unknown as Doc;
+const ids = (...v: string[]) => v as ShapeId[];
+
+describe("placing the colour bar", () => {
+  it("sits centred just above the selection when there is room", () => {
+    const at = placeBar({ x: 300, y: 200, w: 200, h: 100 }, bar, stage);
+    expect(at).toEqual({ x: 400 - 93, y: 200 - BAR_GAP - bar.h, below: false });
+  });
+
+  it("goes below the selection when there is no room above", () => {
+    const at = placeBar({ x: 300, y: 20, w: 200, h: 100 }, bar, stage);
+    expect(at.below).toBe(true);
+    expect(at.y).toBe(20 + 100 + BAR_GAP);
+  });
+
+  it("stays inside the stage at the left and right edges", () => {
+    expect(placeBar({ x: -50, y: 200, w: 60, h: 40 }, bar, stage).x).toBe(BAR_MARGIN);
+    expect(placeBar({ x: 780, y: 200, w: 60, h: 40 }, bar, stage).x).toBe(stage.w - bar.w - BAR_MARGIN);
+  });
+
+  it("stays inside the stage when the selection fills it from top to bottom", () => {
+    const at = placeBar({ x: 100, y: 0, w: 200, h: 600 }, bar, stage);
+    expect(at.below).toBe(true);
+    expect(at.y).toBe(stage.h - bar.h - BAR_MARGIN);
+  });
+
+  it("measures the selection on screen from the viewport", () => {
+    expect(screenBounds([{ x: 10, y: 20, w: 30, h: 40 }, { x: 100, y: 0, w: 10, h: 10 }], { x: 0, y: 10, zoom: 2 }))
+      .toEqual({ x: 20, y: -20, w: 200, h: 120 });
+    expect(screenBounds([], { x: 0, y: 0, zoom: 1 })).toBeNull();
+  });
+});
+
+describe("colouring the selection", () => {
+  const line: Connector = { kind: "connector", parent: { id: "root", pos: "X" }, from: { x: 0, y: 0 }, to: { x: 10, y: 10 }, stroke: "neutral" } as unknown as Connector;
+  const d = doc({
+    a: box(), b: box({ fill: "ok", stroke: "ok" }), s: box({ kind: "sticky", fill: "progress", stroke: "none" }),
+    t: box({ kind: "text", fill: "none", stroke: "none" }), l: line,
+  });
+
+  it("offers six colours and no 'None'", () => {
+    expect(BAR_FILLS).toHaveLength(6);
+    expect(BAR_FILLS).not.toContain("none");
+  });
+
+  it("knows the shared colour, and none when they differ", () => {
+    expect(currentColour(d, ids("a"))).toBe("accent");
+    expect(currentColour(d, ids("a", "t"))).toBe("accent");
+    expect(currentColour(d, ids("a", "b"))).toBeNull();
+    expect(currentColour(d, ids("t"))).toBeNull();
+  });
+
+  it("gives every coloured shape the colour, keeps a sticky without an outline, and leaves text alone", () => {
+    expect(colourOps(d, ids("a", "b", "s", "t", "l"), "danger")).toEqual([
+      { op: "update", id: "a", patch: { fill: "danger", stroke: "danger" } },
+      { op: "update", id: "b", patch: { fill: "danger", stroke: "danger" } },
+      { op: "update", id: "s", patch: { fill: "danger" } },
+      { op: "update", id: "l", patch: { stroke: "danger" } },
+    ]);
+  });
+
+  it("writes nothing for shapes that already have the colour", () => {
+    expect(colourOps(d, ids("a"), "accent")).toEqual([]);
+  });
+});

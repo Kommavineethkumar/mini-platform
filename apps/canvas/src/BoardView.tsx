@@ -47,6 +47,7 @@ import { CANVAS_APP, NOTES_APP, openLabel } from "./surface";
 import { prefersLessMotion, revealLayerRow } from "./deleteNotice";
 import { PANE_EXIT_MS, leavingProps, useLeaving } from "./useLeaving";
 import { BoardOverview, type OverviewApi } from "./Overview";
+import { ColourBar } from "./ColourBar";
 
 /** The Agent's place in the kit presence palette: its cursor is always this colour, with its name beside it. */
 const AGENT_HUE = 5;
@@ -495,6 +496,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
                 } else if (mind.editKey(e, editing, field.value, finishText) && e.key === "Enter") focusBoard();
               }} />
           )}
+          <ColourBar doc={store.current.doc} bounds={(id) => store.current.bounds(id)} selection={selection} vp={vp} stageRef={stageRef}
+            off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)} />
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}
           {room && rs.status === "loading" && <div class="hint"><Spinner /> Loading the canvas</div>}
           {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this canvas yet.</div>}
