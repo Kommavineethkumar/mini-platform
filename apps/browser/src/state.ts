@@ -1,7 +1,7 @@
 // App state: signals backed by storage.kv, shared between the Browser's views (main, sidebar) through kv polling.
 import { computed, signal } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, moveBookmark, renameBookmark, renameFolder } from "./core/bookmarks";
+import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, restoreBookmark, moveBookmark, renameBookmark, renameFolder } from "./core/bookmarks";
 import { historyScope, historyTitle, historyUrlKey, historyWindow, recordVisit, restoreEntries, updateTitle } from "./core/history";
 import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
@@ -785,7 +785,7 @@ export function mutateBookmarks(fn: (s: BookmarksState) => BookmarksState) {
     throw new Error("Bookmarks kept changing while saving.");
   });
 }
-export const bm = { add: addBookmark, remove: removeBookmark, addFolder, removeFolder, move: moveBookmark, rename: renameBookmark, renameFolder };
+export const bm = { add: addBookmark, remove: removeBookmark, restore: restoreBookmark, addFolder, removeFolder, move: moveBookmark, rename: renameBookmark, renameFolder };
 
 // ---------------------------------------------------------------- boot
 

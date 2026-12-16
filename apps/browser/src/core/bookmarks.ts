@@ -49,6 +49,17 @@ export function addBookmark(s: BookmarksState, b: { id: string; url: string; tit
 
 export const removeBookmark = (s: BookmarksState, id: string): BookmarksState => ({ ...s, items: s.items.filter((b) => b.id !== id) });
 
+/**
+ * Put a removed bookmark back (Undo), at the place in the list it left (`index`, clamped). Nothing changes when the page is
+ * saved again in the meantime, so Undo never makes a second copy. A folder deleted since files it as Unfiled.
+ */
+export function restoreBookmark(s: BookmarksState, item: Bookmark, index: number): BookmarksState {
+  if (s.items.some((b) => b.id === item.id) || findBookmark(s, item.url)) return s;
+  const folder = item.folder !== null && s.folders.some((f) => f.id === item.folder) ? item.folder : null;
+  const at = Math.max(0, Math.min(index, s.items.length));
+  return { ...s, items: [...s.items.slice(0, at), { ...item, folder }, ...s.items.slice(at)] };
+}
+
 export function addFolder(s: BookmarksState, id: string, name: string): BookmarksState {
   const n = name.trim();
   if (!n || s.folders.some((f) => f.name.toLowerCase() === n.toLowerCase())) return s;
