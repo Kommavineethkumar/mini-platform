@@ -4,12 +4,14 @@
 // which a card keeps (its text is drawn with white-space: pre-wrap). Under the field, one quiet line says so while the
 // field is in use, and says how many characters are left once the card is near its limit.
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { fieldSpellcheck } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { fieldSpellcheck, motionLevel, pointerKind } from "@mini/kit";
 import { LIMITS } from "./model";
 
 /** How many lines the field grows to before it scrolls. */
 export const FIELD_LINES = 6;
+/** How long the on-screen keyboard takes to open before the field is brought back into sight, in ms. */
+export const KEYBOARD_SETTLE = 300;
 /** The counter shows from this many characters left. */
 export const NEAR_LIMIT = 20;
 /** A paste of this many lines (one card each) is offered as separate cards. */
@@ -63,6 +65,21 @@ export function CardField(props: {
     shown.current = next;
   }, [props.value]);
 
+  // On a phone or tablet the on-screen keyboard opens over the lower part of the page, where the add field sits: once
+  // it has opened, the field scrolls just far enough to be in sight again.
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (settle.current) clearTimeout(settle.current); }, []);
+  const onFocus = () => {
+    setFocused(true);
+    if (pointerKind() !== "coarse") return;
+    if (settle.current) clearTimeout(settle.current);
+    settle.current = setTimeout(() => {
+      settle.current = null;
+      const el = ref.current;
+      if (el && document.activeElement === el) el.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+    }, KEYBOARD_SETTLE);
+  };
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
     e.preventDefault();
@@ -80,7 +97,7 @@ export function CardField(props: {
           ref={ref} class="inp card-input" rows={1} value={props.value} placeholder={props.placeholder} aria-label={props.ariaLabel}
           spellcheck={fieldSpellcheck("textarea")} aria-describedby={foot ? `${id}-foot` : undefined}
           onInput={(e) => props.onInput((e.currentTarget as HTMLTextAreaElement).value)}
-          onKeyDown={onKeyDown} onPaste={props.onPaste} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+          onKeyDown={onKeyDown} onPaste={props.onPaste} onFocus={onFocus} onBlur={() => setFocused(false)}
         />
         {props.trailing && <span class="card-field-trailing">{props.trailing}</span>}
       </div>

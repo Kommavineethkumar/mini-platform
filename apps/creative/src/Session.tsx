@@ -19,6 +19,7 @@ import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./room
 import { HandsUp, ReactionFloat } from "./liveSignals";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
 import { SessionTitle, useSaveState } from "./SessionTitle";
+import { LaneSwitch, laneStep, useNarrow, useSwipe } from "./LaneSwitch";
 
 type Order = "written" | "votes";
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "Oldest first" }, { value: "votes", label: "Most votes first" }];
@@ -74,7 +75,7 @@ export function cardStep(from: HTMLElement, key: string): HTMLElement | null | u
     return list[list.indexOf(from) + (key === "ArrowUp" ? -1 : 1)] ?? null;
   }
   if (key !== "ArrowLeft" && key !== "ArrowRight") return undefined;
-  const lanes = [...(from.closest(".lanes")?.querySelectorAll<HTMLElement>("section.lane") ?? [])];
+  const lanes = [...(from.closest(".lanes")?.querySelectorAll<HTMLElement>("section.lane:not([hidden])") ?? [])];
   const here = from.closest<HTMLElement>("section.lane");
   if (!here) return null;
   const rtl = getComputedStyle(here).direction === "rtl";
@@ -275,9 +276,13 @@ interface LaneProps {
   drag?: Dragging | null;
   onDrag?: (c: CardView | null) => void;
   onDrop?: (lane: string) => void;
+  /** The lane's id in the page, for the lane switch that names it; set while lanes show one at a time. */
+  panel?: string;
+  /** Another lane is the one shown (one lane at a time). */
+  hidden?: boolean;
 }
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, panel, hidden = false }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const { lane, cards } = view;
@@ -360,7 +365,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   const offered = !readonly && cards.length === 0 && starters !== undefined && starters.length > 0;
   return (
     <section
-      class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}`} aria-label={lane.title}
+      class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}`} aria-label={lane.title} id={panel} hidden={hidden}
       onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onLaneDrop}
     >
       <h2>{lane.title}{cards.length > 0 && <span class="count">{cards.length}</span>}{takes && over && <span class="drop-here">Drop here</span>}</h2>
@@ -405,6 +410,8 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
     </section>
   );
 });
+
+let laneSeq = 0;
 
 /** Whether a key press belongs to something the person is typing in, so a shortcut must leave it alone. */
 function typingIn(target: EventTarget | null): boolean {
@@ -891,7 +898,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
       if (e.key !== "/" || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || typingIn(e.target)) return;
       // An open menu or dialog keeps the keyboard.
       if (document.querySelector('[role="menu"], [role="dialog"]')) return;
-      const input = lanesRef.current?.querySelector<HTMLTextAreaElement>(".lane-add textarea");
+      const input = lanesRef.current?.querySelector<HTMLTextAreaElement>("section.lane:not([hidden]) .lane-add textarea");
       if (!input) return;
       e.preventDefault();
       input.focus();
@@ -913,6 +920,30 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   const onLanesFocus = (e: FocusEvent) => {
     if (keyed.current && (e.target as HTMLElement | null)?.classList?.contains("card")) setKeysLine(true);
   };
+
+  // A narrow window shows one lane at a time, picked from the lane switch or by swiping the lanes sideways. The lane
+  // that comes in slides from the side the finger moved towards (styles.css; no slide under reduced motion).
+  const narrow = useNarrow();
+  const [laneAt, setLaneAt] = useState(0);
+  const [enterFrom, setEnterFrom] = useState<"next" | "prev" | null>(null);
+  const laneCount = board.lanes.length;
+  const at = Math.min(laneAt, Math.max(0, laneCount - 1));
+  const showLane = useCallback((i: number) => {
+    const to = laneStep(i, laneCount, 0);
+    if (to === at) return;
+    setEnterFrom(to > at ? "next" : "prev");
+    setLaneAt(to);
+  }, [at, laneCount]);
+  useSwipe(lanesRef, narrow && room !== null, (step) => showLane(laneStep(at, laneCount, step)));
+  // A card this person moves to another lane is followed there, so it does not vanish from sight.
+  useEffect(() => {
+    if (!narrow || !landed.follow) return;
+    const c = cards.get(landed.follow);
+    const i = c ? board.lanes.findIndex((l) => l.lane.id === c.card.lane) : -1;
+    if (i >= 0) showLane(i);
+    // Only when a new card is followed, not on every board change.
+  }, [landed.follow, narrow]);
+  const [laneUid] = useState(() => `creative-lanes-${++laneSeq}`);
 
   const start = useCallback(() => host(ctxRef.current.live?.start({ title: opening.title, kind: opening.kind })), [host, opening.title, opening.kind]);
   const focusLabel = useCallback((id: string): string | null => {
@@ -977,12 +1008,19 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
 
       {room && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
-          <div class="lanes" ref={lanesRef} onFocusIn={onLanesFocus}>
+          {narrow && (
+            <LaneSwitch
+              lanes={board.lanes.map((l) => ({ id: l.lane.id, title: l.lane.title, count: l.cards.length, panel: `${laneUid}-${l.lane.id}` }))}
+              active={at} onPick={showLane}
+            />
+          )}
+          <div class={`lanes${narrow ? " one" : ""}`} ref={lanesRef} onFocusIn={onLanesFocus} data-enter={narrow && enterFrom ? enterFrom : undefined}>
             {board.lanes.map((l, i) => (
               <LaneColumn
                 key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add}
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
                 drag={dragging} onDrag={onDrag} onDrop={onDrop}
+                panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at}
               />
             ))}
             {live && <ReactionFloat live={live} />}

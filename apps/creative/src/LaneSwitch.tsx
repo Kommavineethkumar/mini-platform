@@ -1,0 +1,119 @@
+// A narrow window or a pane on a phone shows one lane at a time. A row of lane names with their counts sits above it;
+// pressing a name, or swiping the lane sideways with a finger, shows the next one.
+//
+// Wider windows keep all the lanes side by side and never see this row.
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Icon } from "@mini/kit";
+
+/** The width at and under which lanes show one at a time (the same width styles.css stacks the session at). */
+export const NARROW = "(max-width: 760px)";
+
+/** How far a finger moves sideways before a swipe changes the lane, in CSS pixels. */
+export const SWIPE_MIN = 48;
+
+/** The lane one step away from `index`, kept within the lanes there are (no wrap: the ends stay ends). */
+export function laneStep(index: number, count: number, step: number): number {
+  if (count <= 0) return 0;
+  return Math.min(count - 1, Math.max(0, index + step));
+}
+
+/**
+ * Which way a finger's move changes the lane: 1 for the next lane, -1 for the one before, 0 for none. The move has to
+ * go at least SWIPE_MIN sideways and be clearly more sideways than up or down, so scrolling a lane never switches it.
+ * Moving the finger left shows the next lane (right in a right-to-left language).
+ */
+export function swipeStep(dx: number, dy: number, rtl = false): -1 | 0 | 1 {
+  if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < Math.abs(dy) * 1.5) return 0;
+  const next = rtl ? dx > 0 : dx < 0;
+  return next ? 1 : -1;
+}
+
+/** Whether the window is narrow enough for one lane at a time; follows the window as it is resized. */
+export function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() => {
+    try { return typeof matchMedia === "function" && matchMedia(NARROW).matches; } catch { return false; }
+  });
+  useEffect(() => {
+    let mq: MediaQueryList | undefined;
+    try { mq = typeof matchMedia === "function" ? matchMedia(NARROW) : undefined; } catch { mq = undefined; }
+    if (!mq) return;
+    const on = () => setNarrow(mq!.matches);
+    on();
+    mq.addEventListener?.("change", on);
+    return () => mq!.removeEventListener?.("change", on);
+  }, []);
+  return narrow;
+}
+
+/** Swiping across `el` with a finger: calls `onStep` with 1 or -1 once per swipe. Fields keep their own gestures. */
+export function useSwipe(el: { current: HTMLElement | null }, on: boolean, onStep: (step: 1 | -1) => void): void {
+  const step = useRef(onStep);
+  step.current = onStep;
+  useEffect(() => {
+    const node = el.current;
+    if (!on || !node) return;
+    let start: { x: number; y: number } | null = null;
+    const down = (e: TouchEvent) => {
+      const t = e.touches[0];
+      const field = (e.target as Element | null)?.closest?.("textarea, input, select, [contenteditable]");
+      start = e.touches.length === 1 && t && !field ? { x: t.clientX, y: t.clientY } : null;
+    };
+    const up = (e: TouchEvent) => {
+      const t = e.changedTouches[0];
+      if (!start || !t) return;
+      const rtl = getComputedStyle(node).direction === "rtl";
+      const s = swipeStep(t.clientX - start.x, t.clientY - start.y, rtl);
+      start = null;
+      if (s !== 0) step.current(s);
+    };
+    const cancel = () => { start = null; };
+    node.addEventListener("touchstart", down, { passive: true });
+    node.addEventListener("touchend", up, { passive: true });
+    node.addEventListener("touchcancel", cancel, { passive: true });
+    return () => {
+      node.removeEventListener("touchstart", down);
+      node.removeEventListener("touchend", up);
+      node.removeEventListener("touchcancel", cancel);
+    };
+  }, [el, on]);
+}
+
+export interface LaneTab { id: string; title: string; count: number; panel: string }
+
+/**
+ * The lane names as tabs: each says its name and how many cards it holds; the one shown is also marked with a tick and
+ * bold text, not by colour alone. Arrow keys, Home and End move between them, as in any row of tabs.
+ */
+export function LaneSwitch({ lanes, active, onPick }: { lanes: LaneTab[]; active: number; onPick: (index: number) => void }) {
+  const row = useRef<HTMLDivElement>(null);
+  const pick = (i: number, focus: boolean) => {
+    onPick(i);
+    if (focus) row.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[i]?.focus();
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    const rtl = row.current ? getComputedStyle(row.current).direction === "rtl" : false;
+    const fwd = rtl ? "ArrowLeft" : "ArrowRight", back = rtl ? "ArrowRight" : "ArrowLeft";
+    const to = e.key === fwd ? laneStep(active, lanes.length, 1) : e.key === back ? laneStep(active, lanes.length, -1)
+      : e.key === "Home" ? 0 : e.key === "End" ? lanes.length - 1 : null;
+    if (to === null) return;
+    e.preventDefault();
+    pick(to, true);
+  };
+  return (
+    <div ref={row} class="lane-switch" role="tablist" aria-label="Lanes" onKeyDown={onKeyDown}>
+      {lanes.map((l, i) => {
+        const on = i === active;
+        return (
+          <button
+            key={l.id} type="button" role="tab" aria-selected={on} aria-controls={l.panel} tabIndex={on ? 0 : -1}
+            class={on ? "on" : undefined} onClick={() => pick(i, false)}
+          >
+            {on && <Icon name="check" size={12} />}
+            <span class="lane-switch-name">{l.title}</span>
+            <span class="lane-switch-count">{l.count}<span class="sr-only">{l.count === 1 ? " card" : " cards"}</span></span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}

@@ -237,6 +237,34 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .lanes { grid-template-columns: minmax(0, 1fr); }
   .creative-app .lane > ul, .creative-app .people { overflow: visible; }
 }
+/* One lane at a time in a narrow window (LaneSwitch.tsx): the lane names sit above it as tabs, each with its count; the
+   one shown is also bold and ticked. A finger swiping sideways changes the lane, so the browser keeps only up and down. */
+.creative-app .lane[hidden] { display: none; }
+.creative-app .lanes.one { touch-action: pan-y pinch-zoom; }
+.creative-app .lanes.one > .lane > h2 { display: none; }
+.creative-app .lane-switch { display: flex; padding: 2px; gap: 2px; border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); }
+.creative-app .lane-switch > button { flex: 1 1 0; min-width: 0; min-height: var(--seg-h); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); display: inline-flex; align-items: center; justify-content: center; gap: 5px; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.creative-app .lane-switch > button:hover { color: var(--ink); }
+.creative-app .lane-switch > button.on { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); color: var(--ink); font-weight: var(--fw-semibold); }
+.creative-app .lane-switch > button.on svg { flex: none; color: var(--k-ink); }
+.creative-app .lane-switch > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.creative-app .lane-switch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .lane-switch-count { flex: none; font-variant-numeric: tabular-nums; }
+@media (forced-colors: active) { .creative-app .lane-switch { border: 1px solid ButtonText; } .creative-app .lane-switch > button.on { outline: 2px solid Highlight; outline-offset: -2px; } }
+/* The lane that comes in slides from the side the finger moved towards (next: from the end side, before: the start side). */
+@keyframes creative-lane-in { from { opacity: 0; transform: translateX(calc(32px * var(--lane-from, 1))); } to { opacity: 1; transform: none; } }
+.creative-app .lanes.one[data-enter] > .lane:not([hidden]) { animation: creative-lane-in 200ms var(--ease, ease-out) both; }
+.creative-app .lanes.one[data-enter="prev"], .creative-app .lanes.one[data-enter="next"]:dir(rtl) { --lane-from: -1; }
+.creative-app .lanes.one[data-enter="prev"]:dir(rtl) { --lane-from: 1; }
+@media (prefers-reduced-motion: reduce) { .creative-app .lanes.one[data-enter] > .lane:not([hidden]) { animation: none; } }
+:root[data-motion="reduced"] .creative-app .lanes.one[data-enter] > .lane:not([hidden]) { animation: none; }
+/* A finger needs room: the small pill buttons grow to at least 36px high on touch (icon buttons and fields already
+   take the kit's larger touch sizes). */
+@media (pointer: coarse) {
+  .creative-app .vote, .creative-app .starter, .creative-app .recap-toggle { min-height: 36px; }
+  .creative-app .lane-switch > button { min-height: max(36px, var(--seg-h)); }
+  .creative-app .card .ib, .creative-app .lane-add .ib { min-width: 36px; min-height: 36px; }
+}
 /* ---------------------------------------------------------------- motion
    Small and quick: things arrive, lift a little under the pointer and confirm a vote. Only a live dot loops, slowly. */
 @keyframes creative-fade { from { opacity: 0; } to { opacity: 1; } }
