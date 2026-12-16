@@ -99,5 +99,6 @@
   "rotate-right": "rotate-cw",
   "sun": "sun",
   "moon": "moon",
-  "sunmoon": "sun-moon"
+  "sunmoon": "sun-moon",
+  "image": "image"
 }
