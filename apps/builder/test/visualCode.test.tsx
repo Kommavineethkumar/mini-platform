@@ -234,3 +234,78 @@ it("edits an applied Visual block while its exact simulated preview stays open, 
     expect(ask).not.toHaveBeenCalled();
   } finally { act(() => render(null, root)); root.remove(); vi.unstubAllGlobals(); }
 });
+
+it("shows review details only for the exact applied Visual preview and retires stale ones", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const make = (name: string, projectId: string, version: string, label: string) => {
+    const start = { ...draftOf("focus"), name, projectId, version };
+    return applyVisual(start, { ...visualOf(start), blocks: [{ ...block("Button"), text: label }] });
+  };
+  const first = make("Studio check-in", "project:first", "2.4.1", "Check in");
+  const second = make("Morning board", "project:second", "3.0.0", "Open board");
+  const store = new Store(null), save = vi.spyOn(store, "save").mockResolvedValue(undefined);
+  const ask = vi.fn(), loadWorkshop = vi.fn();
+  let finish!: (draft: Draft) => void;
+  vi.spyOn(store, "create").mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  const host: Host = { store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light",
+    onTheme: () => {}, setTitle: () => {}, ask, loadWorkshop };
+  const dialog = () => root.querySelector('[role="dialog"][aria-label="Preview draft"]');
+  const details = () => dialog()?.querySelector<HTMLDetailsElement>(".draft-preview-review");
+  const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  const click = (text: string) => act(async () => { const b = button(text); b.focus(); b.click(); });
+  const openPreview = () => click("Live interactive preview");
+  try {
+    await act(async () => render(<App initial={first} host={host} />, root));
+    await click("Visual");
+    await click("1. Button · Check in");
+    await openPreview();
+    expect(details()?.open).toBe(false);
+    expect(details()?.querySelector("summary")?.textContent).toBe("Draft review details");
+    expect(details()?.textContent).toContain("Studio check-in");
+    expect(details()?.textContent).toContain("Version 2.4.1");
+    expect(details()?.textContent).toContain("Selected block: Button · Check in");
+    expect(details()?.textContent).toContain("Not a Workshop submission.");
+    await click("Back to editing");
+    expect(document.activeElement).toBe(button("Live interactive preview"));
+    expect(button("Undo").disabled).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
+    expect(loadWorkshop).not.toHaveBeenCalled();
+
+    await openPreview();
+    // A revision that arrives while the preview is open cannot inherit the old selected context.
+    const content = root.querySelector<HTMLTextAreaElement>(".studio-inspector textarea")!;
+    await act(async () => {
+      content.value = "Updated check-in";
+      content.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(dialog()).toBeNull();
+    await openPreview();
+    expect(details()?.textContent).toContain("Selected block: Button · Updated check-in");
+    expect(details()?.textContent).not.toContain("Button · Check in");
+
+    await click("New project");
+    expect(dialog()).toBeNull(); // hide the exact old preview at the start, not the completion of the load
+    expect(button("Live interactive preview").getAttribute("aria-disabled")).toBe("true");
+    await openPreview();
+    expect(dialog()).toBeNull();
+    await vi.waitFor(() => expect(typeof finish).toBe("function"));
+    await act(async () => finish(second));
+    expect(dialog()).toBeNull();
+    await openPreview();
+    expect(details()?.textContent).toContain("Morning board");
+    expect(details()?.textContent).toContain("Version 3.0.0");
+    expect(details()?.textContent).not.toContain("Selected block:");
+    await click("Back to editing");
+
+    // A manual view can still be previewed by the existing path, but is not labeled an exact generated draft review.
+    const custom = { ...second, files: { ...second.files, view: "// Hand-edited\n" + second.files.view } };
+    await act(async () => render(<App key="custom" initial={custom} host={host} />, root));
+    await click("Visual");
+    await openPreview();
+    expect(dialog()).not.toBeNull();
+    expect(details()).toBeNull();
+    expect(ask).not.toHaveBeenCalled();
+    expect(loadWorkshop).not.toHaveBeenCalled();
+  } finally { render(null, root); root.remove(); }
+});

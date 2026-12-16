@@ -399,3 +399,7 @@
     padding-inline-end: var(--sp-4);
   }
 }
+
+.draft-preview-review { margin-bottom: var(--sp-2); overflow-wrap: anywhere; }
+.draft-preview-review > summary { color: var(--muted); padding: var(--sp-1) 0; }
+.draft-preview-review > .stack { gap: var(--sp-1); padding: var(--sp-1) var(--sp-2); }

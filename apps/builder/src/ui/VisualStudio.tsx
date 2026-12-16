@@ -38,7 +38,7 @@ export function VisualStudio({
   store: Store;
   actions?: InstalledAction[];
   description?: { text: string; set(text: string): void; kept?: boolean; focus?(): void };
-  onPreview(snapshot: Draft): void;
+  onPreview(snapshot: Draft | null, selectedBlockId?: string): void;
   renderSuggestionPreview?(snapshot: Draft, back: () => void): ComponentChildren;
   renderEditingPreview?(draft: Draft): ComponentChildren;
   onEditCode?(): void;
@@ -202,6 +202,7 @@ export function VisualStudio({
     projectPending.current = true;
     setSwitching(true);
     setEditingPreviewKey(undefined);
+    onPreview(null);
     closeLayout();
     setError("");
     try {
@@ -452,7 +453,10 @@ export function VisualStudio({
               <ToolbarButton
                 kind="primary"
                 buttonRef={regularPreviewButton}
-                onClick={() => onPreview(applyVisual(draft, visual))}
+                disabled={switching}
+                onClick={() => {
+                  if (!projectPending.current) onPreview(applyVisual(draft, visual), current?.id);
+                }}
               >
                 Live interactive preview
               </ToolbarButton>

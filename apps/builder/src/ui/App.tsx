@@ -4,6 +4,7 @@ import { blueprint } from "../core/blueprints";
 import { manifestJson } from "../core/generate";
 import { toggleSurface } from "../core/edit";
 import { previewTabs } from "../core/preview";
+import { canReplaceVisualLayout } from "../core/draftCreate";
 import { applyFix, validateDraft } from "../core/validate";
 import type { Fix, FileKey, Draft } from "../core/types";
 import { History, type Store } from "../core/persist";
@@ -129,9 +130,14 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const [visualTransfer, setVisualTransfer] = useState<{ key: string; kept: boolean; focus: boolean }>();
   const transfer = visualTransfer?.key === visualKey ? visualTransfer : undefined;
   // Keep the visual editor mounted. A preview belongs to this revision, not a project that finishes loading later.
-  const [preview, setPreview] = useState<{ source: Draft; snapshot: Draft }>();
+  const [preview, setPreview] = useState<{ source: Draft; snapshot: Draft; selectedBlockId?: string }>();
   const visualPreview = pane === "visual" && draft === preview?.source ? preview.snapshot : undefined;
   const closePreview = () => setPreview(undefined);
+  // A generated local preview is not the frozen package that Private Workshop reviews.
+  const reviewDraft = visualPreview && draft.visual?.intent === "app" &&
+    draft.surfaces.includes("main") && canReplaceVisualLayout(draft) ? visualPreview : undefined;
+  const reviewBlock = reviewDraft?.visual?.blocks.find(b => b.id === preview?.selectedBlockId);
+  const reviewBlockText = reviewBlock?.text.replace(/\s+/g, " ").trim() ?? "";
   useEffect(() => { if (preview && !visualPreview) setPreview(undefined); }, [preview, visualPreview]);
   const [lens, setLens] = useState<Lens>("build");
   const [file, setFile] = useState<FileKey>("view");
@@ -486,7 +492,10 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
             renderEditingPreview={(draft) => previewMod
               ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} only="view" />
               : <p role="status">Loading preview…</p>}
-            onPreview={(snapshot) => setPreview({ source: draft, snapshot })}
+            onPreview={(snapshot, selectedBlockId) => {
+              if (!snapshot) closePreview();
+              else if (currentDraft.current === draft) setPreview({ source: draft, snapshot, selectedBlockId });
+            }}
             renderSuggestionPreview={(snapshot, back) => previewMod
               ? <previewMod.PreviewPane draft={snapshot} theme={theme} onTheme={setTheme} only="view" onSuggestionEscape={() => {
                   if (currentDraft.current === draft) back();
@@ -496,6 +505,14 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           {visualPreview && <Dialog title="Preview draft" width={840}
             sub={draft.visual ? "Try it with sample data. Connected actions are simulated." : "Sample layout only. Your project is unchanged."}
             onClose={closePreview} footer={<Button onClick={closePreview}>Back to editing</Button>}>
+            {reviewDraft && <details class="draft-preview-review small">
+              <summary tabIndex={0}>Draft review details</summary>
+              <div class="stack">
+                <p><strong>{reviewDraft.name.trim() || "Untitled project"}</strong> · Version {reviewDraft.version.trim() || "not set"}</p>
+                {reviewBlock && <p>Selected block: {reviewBlock.kind}{reviewBlockText && ` · ${reviewBlockText.slice(0, 100)}${reviewBlockText.length > 100 ? "…" : ""}`}</p>}
+                <p class="muted">Local preview only. Not a Workshop submission.</p>
+              </div>
+            </details>}
             {previewMod
               ? <previewMod.PreviewPane draft={visualPreview} theme={theme} onTheme={setTheme}
                   only={visualPreview.visual?.intent === "bot" ? "simulator" : visualPreview.visual?.intent === "skill" ? "skill" : "view"} />
