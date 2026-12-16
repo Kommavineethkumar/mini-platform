@@ -15,8 +15,8 @@ export interface WebviewEvent {
     /** The host's memory governor closed a hidden page to free RAM (CEF): the tab now sleeps and reloads when shown. */
     | "hibernated";
   url?: string; title?: string; loading?: boolean; loadVersion?: number; reason?: string; error?: string;
-  /** `download`: started | progress | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too). */
-  downloadId?: string; suggestedFilename?: string; receivedBytes?: number; totalBytes?: number;
+  /** `download`: started | progress | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too; `nameCleaned` says hidden characters were taken out of the name it saves). */
+  downloadId?: string; suggestedFilename?: string; nameCleaned?: boolean; receivedBytes?: number; totalBytes?: number;
   state?: "started" | "progress" | "completed" | "failed" | "confirmed"; filename?: string | null; name?: string | null; path?: string | null;
   /** `navigated` (CR B3c). */
   canGoBack?: boolean; canGoForward?: boolean;

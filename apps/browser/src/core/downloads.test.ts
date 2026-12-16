@@ -141,6 +141,18 @@ it("says so when a name hid characters, and when a program is dressed as a docum
   expect(nameWarning(row("doc.pdf.exe", `doc.pdf${RLO}.exe`))).toBe("Hidden characters were taken out of the name. Looks like a .pdf file, but it is a .exe program.");
 });
 
+it("keeps the desktop's word that it took hidden characters out of a name, to the finished row", () => {
+  const ctx = { now: 1, id: () => "row", wvId: "webkit" };
+  const path = "/Users/me/Downloads/photogpj.exe";
+  // The system engine sends only the clean name, so the flag is what tells the row characters were taken out.
+  let rows = applyDownload([], { state: "started", url: "https://files.example/x", path, filename: "photogpj.exe", nameCleaned: true }, ctx);
+  rows = applyDownload(rows, { state: "completed", url: "https://files.example/x", path }, ctx);
+  expect(rows[0]).toMatchObject({ name: "photogpj.exe", state: "completed" });
+  expect(nameWarning(rows[0]!)).toBe("Hidden characters were taken out of the name.");
+  const plain = applyDownload([], { state: "started", url: "https://files.example/y", path: "/Users/me/Downloads/y.jpg", filename: "y.jpg" }, ctx);
+  expect(nameWarning(plain[0]!)).toBe("");
+});
+
 it("says which host a download came from, never for a private one", () => {
   expect(sourceLine({ url: "https://files.example/a.pdf", pageUrl: "https://files.example/list" })).toBe("From files.example");
   expect(sourceLine({ url: "https://www.files.example:8443/a.pdf" })).toBe("From files.example:8443");

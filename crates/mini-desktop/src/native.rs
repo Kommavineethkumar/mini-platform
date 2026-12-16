@@ -985,6 +985,11 @@ fn confine_download(downloads: &Path, wanted: &Path) -> PathBuf {
     downloads.join(named_or_default(name.map(clean_download_name).unwrap_or_default()))
 }
 
+/// Whether the name the engine suggested has hidden characters that [`confine_download`] takes out.
+fn hides_characters(wanted: &Path) -> bool {
+    wanted.file_name().and_then(|n| n.to_str()).is_some_and(|n| clean_download_name(n) != n)
+}
+
 /// The name itself, or "download" when nothing usable is left of it.
 fn named_or_default(name: String) -> String {
     if name.is_empty() || name == "." || name == ".." {
@@ -3141,6 +3146,10 @@ mod tests {
             PathBuf::from("/home/me/Downloads/invoice.pdf")
         );
         assert_eq!(confine_download(dl, Path::new("/home/me/Downloads/\u{202E}\u{2066}")), PathBuf::from("/home/me/Downloads/download"));
+        // The page's suggestion is told apart from a clean one, so the row can say characters were taken out.
+        assert!(hides_characters(Path::new("/home/me/Downloads/photo\u{202E}gpj.exe")));
+        assert!(!hides_characters(Path::new("/home/me/Downloads/photo.jpg")));
+        assert!(!hides_characters(Path::new("/home/me/Downloads/👨\u{200D}👩.png")));
         // Letters of other scripts and emoji, including ones built with a joiner, are left alone.
         assert_eq!(confine_download(dl, Path::new("/home/me/Downloads/résumé 📄.pdf")), PathBuf::from("/home/me/Downloads/résumé 📄.pdf"));
         assert_eq!(

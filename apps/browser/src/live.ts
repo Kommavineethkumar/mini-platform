@@ -238,7 +238,7 @@ function isSavedDownload(value: unknown): value is SavedDownload {
     Number.isFinite(d.startedAt) &&
     [d.endedAt, d.receivedBytes, d.totalBytes].every(v => v === undefined || Number.isFinite(v)) &&
     [d.url, d.path, d.downloadId, d.wvId, d.tabId, d.suggestedFilename].every(v => v === undefined || typeof v === "string") &&
-    [d.private, d.blocked].every(v => v === undefined || typeof v === "boolean");
+    [d.private, d.blocked, d.nameCleaned].every(v => v === undefined || typeof v === "boolean");
 }
 
 function readSavedDownloadRows(raw: unknown): SavedDownload[] | undefined {

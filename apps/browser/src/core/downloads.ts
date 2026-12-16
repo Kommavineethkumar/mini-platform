@@ -16,9 +16,11 @@ export interface Download {
   blocked?: boolean;
   /** The page address the download started from: kept in memory for Try again, never saved. */
   pageUrl?: string;
+  /** The desktop took hidden characters out of the name the page suggested before it saved the file (it sends only the clean name). */
+  nameCleaned?: boolean;
 }
 
-export interface DownloadEvent { id?: string; downloadId?: string; suggestedFilename?: string; receivedBytes?: number; totalBytes?: number; state?: string; url?: string; path?: string | null; filename?: string | null; name?: string | null }
+export interface DownloadEvent { id?: string; downloadId?: string; suggestedFilename?: string; nameCleaned?: boolean; receivedBytes?: number; totalBytes?: number; state?: string; url?: string; path?: string | null; filename?: string | null; name?: string | null }
 
 export const MAX_DOWNLOADS = 30;
 
@@ -67,6 +69,7 @@ export function applyDownload(list: Download[], e: DownloadEvent, ctx: { now: nu
     name: fileName({ ...e, suggestedFilename, filename: e.filename ?? (e.path ? undefined : previous?.name) }),
     ...(e.downloadId ? { downloadId: e.downloadId } : {}),
     ...(ctx.wvId ? { wvId: ctx.wvId } : {}), ...(suggestedFilename ? { suggestedFilename } : {}),
+    ...(e.nameCleaned ? { nameCleaned: true } : {}),
     ...(e.receivedBytes !== undefined ? { receivedBytes: e.receivedBytes } : {}), ...(e.totalBytes !== undefined ? { totalBytes: e.totalBytes } : {}),
     ...(state !== "started" ? { endedAt: ctx.now } : {}), ...(e.path ? { path: e.path } : {}),
     ...(ctx.private ? { private: true } : {}), ...(ctx.tabId ? { tabId: ctx.tabId } : {}), ...(ctx.blocked ? { blocked: true } : {}),
@@ -142,10 +145,10 @@ const PROGRAM_EXT = "exe|scr|com|bat|cmd|msi|pif|jar|js|jse|vbs|vbe|wsf|wsh|ps1|
 const DISGUISED = new RegExp(`\\.(${DOCUMENT_EXT})(?:\\s*\\(\\d+\\))?\\s*\\.(${PROGRAM_EXT})$`, "i");
 
 /** A sentence about the file's name when it is not what it looks like, or "". Shown under the row so the name can be trusted at a glance. */
-export function nameWarning(d: Pick<Download, "name" | "suggestedFilename">): string {
+export function nameWarning(d: Pick<Download, "name" | "suggestedFilename" | "nameCleaned">): string {
   const notes: string[] = [];
   const asked = d.suggestedFilename?.trim();
-  if (asked && cleanName(asked) !== asked) notes.push("Hidden characters were taken out of the name.");
+  if (d.nameCleaned || (asked && cleanName(asked) !== asked)) notes.push("Hidden characters were taken out of the name.");
   const [, looksLike, really] = DISGUISED.exec(d.name) ?? [];
   if (looksLike && really) notes.push(`Looks like a .${looksLike.toLowerCase()} file, but it is a .${really.toLowerCase()} program.`);
   return notes.join(" ");
