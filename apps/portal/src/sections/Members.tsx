@@ -21,9 +21,9 @@ export const personSub = (email: string, word: string, at: number | undefined): 
   const d = fmtDate(at);
   return d ? `${email} · ${word} ${d}` : email;
 };
-/** An invitation's dates on one line: when it was sent, then when it expires or what became of it. */
+/** When Portal created the invitation and when it expires or changed state; this is not a delivery record. */
 export const inviteDates = (i: Invite, now = Date.now()): string =>
-  [i.createdAt ? `Sent ${ago(i.createdAt, now)}` : "", inviteWhen(i)].filter(Boolean).join(" · ");
+  [i.createdAt ? `Created ${ago(i.createdAt, now)}` : "", inviteWhen(i)].filter(Boolean).join(" · ");
 
 export type Tab = "active" | "invited" | "removed" | "reviews";
 /** The tab named in the page location, or Members when it names none we have. */
@@ -255,7 +255,8 @@ export function Members() {
         </Async>
       ) : (
         <Async res={inv.data?.rows.length === 0 && (inv.loading || inv.error) ? { ...inv, data: undefined, loadedAt: undefined } : inv} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="mail" title="No invitations" sub="People you invite show up here until they join." action={<Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button>} />}>
-          {({ rows: rowsI }) => (
+          {({ rows: rowsI }) => (<>
+            {!!pendingCount && <p class="muted">Pending invitations haven’t been accepted. This list doesn’t show whether you shared the link or code.</p>}
             <Table rows={rowsI} label="Invitations" columns={narrow ? [
               { key: "email", title: "Email", render: (i: Invite) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
@@ -274,7 +275,7 @@ export function Members() {
               { key: "dates", title: "Dates", width: 240, render: (i) => <span class="muted">{inviteDates(i)}</span> },
               { key: "act", title: "", width: 90, align: "right", render: revokeButton },
             ]} />
-          )}
+          </>)}
         </Async>
       )}
       {(tab === "active" || removedTab) && pager}

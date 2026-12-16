@@ -37,10 +37,10 @@ describe("personSub", () => {
 });
 
 describe("inviteDates", () => {
-  it("says when an invitation was sent and when it expires on one line", () => {
+  it("says when an invitation was created and when it expires without implying delivery", () => {
     const now = Date.UTC(2026, 2, 10, 12);
     const line = inviteDates({ id: "i", email: "a@x.test", role: "member", workspaceIds: [], state: "pending", createdAt: now - 2 * 86_400_000, expiresAt: now + 5 * 86_400_000 }, now);
-    expect(line).toMatch(/^Sent .+ · Expires \S/);
+    expect(line).toMatch(/^Created .+ · Expires \S/);
     expect(inviteDates({ id: "i", email: "a@x.test", role: "member", workspaceIds: [], state: "expired", expiresAt: 1 }, now)).toBe("Expired");
   });
 });

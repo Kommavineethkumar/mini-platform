@@ -149,6 +149,37 @@ it("shows checking or unconfirmed invitation status until Portal confirms the di
   expect(state.requests.every(r => r.method === "GET")).toBe(true);
 });
 
+it("labels creation and explains pending acceptance without claiming delivery", async () => {
+  const now = Date.now();
+  const date = () => ({ id: "first", email: "first@example.test", role: "member",
+    createdAt: now - 90_000, expiresAt: now + 86_400_000 });
+  const advice = "This list doesn’t show whether you shared the link or code.";
+  state.inviteResponses.set("alpha", () => ({ invites: [{ ...date(), state: "pending" }] }));
+  await findText("Open members");
+  await click("Open members");
+  await findText("1 pending invitation shown");
+  const invited = () => [...root.querySelectorAll("button")].find(el => (el.textContent ?? "").startsWith("Invited"));
+  await act(() => need(invited(), "Invited tab").click());
+  await findText("Pending invitations haven’t been accepted.");
+  expect(root.textContent).toContain(advice);
+  expect(root.textContent).toMatch(/Created .+ · Expires /);
+  expect(root.textContent).not.toMatch(/Sent .+ · Expires /);
+
+  state.inviteResponses.set("alpha", () => { throw { status: 503, code: "upstream_error", message: "Fixture status unavailable." }; });
+  const refresh = () => act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["members"] } })); });
+  await refresh();
+  await findText("Fixture status unavailable.");
+  expect(root.textContent).not.toContain(advice);
+
+  state.inviteResponses.set("alpha", () => ({ invites: [{ ...date(), state: "accepted", acceptedAt: now }] }));
+  await click("Try again");
+  await findText("No pending invitations shown");
+  expect(root.textContent).toMatch(/Created .+ · Accepted /);
+  expect(root.textContent).not.toContain(advice);
+  expect(state.requests.filter(r => r.path === "/orgs/alpha/invites")).toHaveLength(3);
+  expect(state.requests.every(r => r.method === "GET")).toBe(true);
+});
+
 it("distinguishes an unavailable invitation list from a recognized empty list after Retry", async () => {
   state.inviteResponses.set("alpha", () => { throw { status: 503, code: "upstream_error", message: "Invitation directory temporarily unavailable" }; });
   await findText("Open members");
