@@ -433,7 +433,10 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const { canvasRef, canvasRect, vpRef, store, mode, selRef, annotating, spaceDown, toolRef, readOnly, setComposeFor } = hostRef.current;
     if (e.button === 2 || (activePointer.current !== null && mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return;
     canvasRef.current?.setPointerCapture?.(e.pointerId);
-    canvasRef.current?.focus();
+    // A press takes the keyboard to the board without the focus ring: the ring is for arriving by keyboard, and a ring
+    // round the whole board after every click reads as an error. Tab still shows it.
+    // `focusVisible` is newer than this TypeScript's DOM types; a browser without it ignores the option.
+    canvasRef.current?.focus({ focusVisible: false } as FocusOptions);
     const canvasEl = canvasRef.current;
     if (!canvasEl) return;
     canvasRect.current = canvasEl.getBoundingClientRect();

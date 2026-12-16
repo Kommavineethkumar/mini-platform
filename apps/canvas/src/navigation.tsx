@@ -29,6 +29,19 @@ import "./navigation.css";
 
 const SLIDE_GLIDE: EaseHow = { ms: SLIDE_EASE_MS, curve: easeInOutCubic, keepOnPress: true };
 
+/**
+ * Presenting: how much of the stage's top and bottom the slide counter and the presenting bar (PresentMode.tsx) cover,
+ * so a slide is fitted between them instead of under them. Zero where they are not laid out.
+ */
+function presentClear(stage: HTMLElement | null): { top: number; bottom: number } {
+  const app = stage?.closest(".canvas-app");
+  if (!stage || !app) return { top: 0, bottom: 0 };
+  const s = stage.getBoundingClientRect();
+  const box = (sel: string) => { const r = app.querySelector(sel)?.getBoundingClientRect(); return r && r.height > 0 ? r : null; };
+  const counter = box(".canvas-present-counter"), bar = box(".canvas-present .canvas-present-bar");
+  return { top: counter ? Math.max(0, counter.bottom - s.top) : 0, bottom: bar ? Math.max(0, s.bottom - bar.top) : 0 };
+}
+
 /** The menu's own key, in the platform's spelling. */
 export const MENU_SHORTCUT = "Mod+J";
 /** Where the recently used commands are kept on this device. */
@@ -187,13 +200,17 @@ export function useNavigation(host: NavigationHost): Navigation {
   const name = (id: ShapeId): string => textOf(doc.get(id))?.trim() || host.frameName(id);
 
   /** Pan and zoom so these shapes fill the stage. False when none of them has a box. */
-  const frameOn = (ids: readonly ShapeId[], pad: number, cap = Infinity, glide?: EaseHow): boolean => {
+  const frameOn = (ids: readonly ShapeId[], pad: number, cap = Infinity, glide?: EaseHow, clear?: { top: number; bottom: number }): boolean => {
     const h = live.current, st = h.stage();
     const b = boundsOfAll(h.layout(), ids);
     if (!b) return false;
     const w = st?.clientWidth ?? 0, ht = st?.clientHeight ?? 0;
     if (!w || !ht) return true;
-    const to = fitViewport(b, { width: w, height: ht, pad, zoomMin: h.zoom.min, zoomMax: Math.min(h.zoom.max, cap) });
+    // A band kept clear at the top and the bottom (presenting: the slide counter and the bar) is left out of the fit,
+    // unless it would take more than half the stage.
+    const keep = clear && clear.top + clear.bottom < ht / 2 ? clear : { top: 0, bottom: 0 };
+    const fitted = fitViewport(b, { width: w, height: ht - keep.top - keep.bottom, pad, zoomMin: h.zoom.min, zoomMax: Math.min(h.zoom.max, cap) });
+    const to = { ...fitted, y: fitted.y - keep.top / fitted.zoom };
     if (glide && h.easeTo) h.easeTo(to, glide); else h.setViewport(to, true);
     return true;
   };
@@ -452,7 +469,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   }, [presenting]);
   // The view glides from slide to slide (instant with reduced motion); a key pressed on the way sets off from where the
   // picture is. A press on the stage is Next, so it does not cut the glide short.
-  useEffect(() => { if (presenting && shown && before.current) frameOn([shown], 24, Infinity, SLIDE_GLIDE); }, [presenting, shown, boxKey, stageSize, slideTick]);
+  useEffect(() => { if (presenting && shown && before.current) frameOn([shown], 24, Infinity, SLIDE_GLIDE, presentClear(live.current.stage())); }, [presenting, shown, boxKey, stageSize, slideTick]);
 
   // Following ends when the presenter stops or leaves: their presence no longer carries a presentation.
   const leaveRef = useRef(leave);
