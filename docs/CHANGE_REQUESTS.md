@@ -485,3 +485,10 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Why:** The command bar keeps what an action answered as a one-line summary (`answerOf`, `ANSWER_MAX` 600 characters, at most `ANSWER_LINES` 8 lines) and `answerCopy` copies that kept text. For a tab export the person asked for the whole markdown, so Copy gives them a cut-down version.
 - **Needs:** Shell frame (`ui/shell/src/frame/palette/barAnswers.ts`): when the action's output carries a `markdown` string (as `browser.tabs.export.v1` does), keep it whole for Copy only, apart from the card-number and secret checks `answerOf` already makes, and leave the shown summary as it is. Add a test beside the existing `barAnswers` tests.
 - **Status:** open
+
+## first-week-steps-SP1 — the "Show tips" line in Settings › General should also name the command bar's first-week suggestions
+
+- **From:** shell (first-week steps, `ui/shell/src/state/firstWeek.ts`).
+- **Why:** In a person's first seven days the empty command bar suggests one step (move in bookmarks, connect a model). The existing Show tips switch turns it off, so no new setting was added. The switch's line, "The first time you use the sidebar, a split or search, a one-line tip shows its key, once on this device.", does not say so.
+- **Needs:** Shell pages (`ui/shell/src/pages/settings/General.tsx`, the `tips` setting): reword the line to something like "Tips show a key the first time you use the sidebar, a split or search, and the command bar suggests a step or two in your first week." Cosmetic; not blocking.
+- **Status:** open
