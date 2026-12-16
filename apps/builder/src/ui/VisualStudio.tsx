@@ -52,6 +52,10 @@ export function VisualStudio({
   const [localPrompt, setLocalPrompt] = useState("");
   const prompt = description?.text ?? localPrompt;
   const setPrompt = description?.set ?? setLocalPrompt;
+  const promptHint = [
+    description?.kept && "Kept your Visual description. The other text is still in Compose.",
+    visual.intent === "bot" && "Your flow and persona stay as they are.",
+  ].filter(Boolean).join(" ");
   const promptForm = useRef<HTMLFormElement>(null);
   useLayoutEffect(() => {
     if (!description?.focus) return;
@@ -318,7 +322,8 @@ export function VisualStudio({
               : suggestId({ name: title, publisherId: draft.publisherId }),
             description: prompt.slice(0, 300),
           };
-          commitVisual(next, {
+          // A bot's first node can be an authored predicate, not a title placeholder.
+          commitVisual(next, visual.intent === "bot" ? visual : {
             ...visual,
             instructions: prompt,
             blocks: visual.blocks.map((b, i) => i === 0 ? { ...b, text: title } : b),
@@ -331,11 +336,12 @@ export function VisualStudio({
             width="100%"
             value={prompt}
             onInput={(text) => { closeLayout(); setPrompt(text); }}
-            hint={description?.kept ? "Kept your Visual description. The other text is still in Compose." : undefined}
+            hint={promptHint || undefined}
             placeholder="A weekly team dashboard with goals and a check-in button"
           />
           <button class="btn" type="submit" disabled={!editable || !prompt.trim()}>
-            {visual.intent === "app" ? "Suggest layout" : "Use this idea"}
+            {visual.intent === "app" ? "Suggest layout"
+              : visual.intent === "bot" ? "Set bot name and description" : "Use this idea"}
           </button>
         </div>
       </form>

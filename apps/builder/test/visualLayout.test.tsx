@@ -128,6 +128,54 @@ it("reviews a template before replacing a customized app and restores it with on
   } finally { act(() => render(null, root)); root.remove(); }
 });
 
+it.each(["Trigger", "Condition"] as const)("sets bot metadata without rewriting the first %s or linked Skill body", async (kind) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const store = new Store(null), save = vi.spyOn(store, "save");
+  const host: Host = { store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light",
+    onTheme: () => {}, setTitle: () => {} };
+  const start = { ...draftOf("botpack"), projectId: "bot-local-draft", name: "Planning bot", description: "Original description" };
+  const visual = { ...visualOf(start), intent: "bot" as const,
+    persona: "Read and report", triggers: "When mentioned", tools: "brief", handoffs: "Ask a person about delays",
+    inputs: "A planning note", instructions: "Keep authored instructions", examples: "Question → short brief",
+    blocks: [
+      { ...block(kind), text: kind === "Condition" ? "priority" : "Trigger" },
+      { ...block("AI Step"), text: "Summarize the issue" },
+      { ...block("Handoff"), text: "Ask a person" },
+    ],
+  };
+  const initial = applyVisual(start, visual);
+  const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(430); });
+  const idea = "A quick project handoff";
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await act(async () => render(<App initial={initial} host={host} />, root));
+    await act(async () => button("Visual").click());
+    const description = root.querySelector<HTMLInputElement>(".studio-helper input")!;
+    await act(async () => {
+      description.value = idea;
+      description.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const submit = root.querySelector<HTMLButtonElement>(".studio-helper button[type=submit]")!;
+    await act(async () => submit.click());
+    await settle();
+    expect(save.mock.lastCall).toBeDefined();
+    const d = save.mock.lastCall![0];
+    expect(d.visual).toEqual(initial.visual);
+    expect(d.files.view).toBe(initial.files.view);
+    expect([d.name, d.description, d.projectId, d.id]).toEqual([idea, idea, initial.projectId, initial.id]);
+    expect(d.files.skill.split("\n---\n\n")[1]).toBe(initial.files.skill.split("\n---\n\n")[1]);
+    expect(d.files.skill).toContain("name: a-quick-project-handoff\ndescription: A quick project handoff");
+    expect(canReplaceVisualLayout(d)).toBe(true);
+    expect(submit.textContent?.trim()).toBe("Set bot name and description");
+    expect(root.textContent).toContain("Your flow and persona stay as they are.");
+    await act(async () => button("Undo").click());
+    await settle();
+    expect(save.mock.lastCall![0]).toEqual(initial);
+    expect(button("Undo").disabled).toBe(true);
+  } finally { act(() => render(null, root)); vi.useRealTimers(); root.remove(); }
+});
+
 it("keeps the local proposal deterministic, bounded, and disconnected", () => {
   const description = "A dashboard with goals, a chart, a feedback form and a button";
   const blocks = layoutFromDescription(description + " " + "x".repeat(900));
