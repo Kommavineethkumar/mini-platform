@@ -46,7 +46,7 @@ function rig(over: { settings?: Partial<VoiceSettings>; runs?: (call: number) =>
   };
   const ctl = new VoiceController(p);
   ctl.narrationSink = (l) => log.sink.push(l);
-  return { ctl, log };
+  return { ctl, log, settings, platform: p };
 }
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -121,6 +121,35 @@ describe("per-step narration (VOI-04, Labs: Narrate each step)", () => {
     expect(r.log.getRunOpts.some((o) => o?.card === true)).toBe(true);
     expect(r.log.spoken).toEqual(["On it.", "Open CI.", "Select shard 4.", "Shard 4 is running again."]);
     expect(r.log.sink).toEqual(["On it.", "Open CI.", "Select shard 4."]);
+  });
+
+  it.each([
+    { labsNarrateSteps: false },
+    { narration: "line" as const },
+    { narrate: false },
+  ])("does not speak a pending step after settings change to %o", async (change) => {
+    const r = rig({ runs, finishSpeech: true, settings: { narration: "steps", labsNarrateSteps: true } });
+    let requested!: () => void, release!: () => void;
+    const started = new Promise<void>((resolve) => { requested = resolve; });
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const read = r.platform.getRun;
+    if (!read) throw new Error("Expected getRun in the Voice test rig");
+    r.platform.getRun = async (id, opts) => {
+      const reply = await read(id, opts);
+      if (opts?.card) { requested(); await pending; }
+      return reply;
+    };
+
+    const done = talk(r);
+    await started;
+    expect(r.log.getRunOpts).toEqual([{ card: true }]);
+    Object.assign(r.settings, change);
+    release();
+    await done;
+
+    expect(r.log.getRunOpts.slice(1).every((o) => o === undefined)).toBe(true);
+    expect(r.log.sink).toEqual(["On it."]);
+    expect(r.log.spoken).toEqual(["On it.", "Shard 4 is running again."]);
   });
 
   it("says nothing for a run that may not share, and nothing with Say what it is doing off", async () => {

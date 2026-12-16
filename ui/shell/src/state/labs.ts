@@ -6,7 +6,7 @@
 // it off in Settings › Labs.
 import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labLibRollBack, labTypedFields } from "./labSignals";
 import { api } from "../api/client";
-import { eventTaps, readSetting } from "./store";
+import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
 
 export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused";
 
@@ -106,6 +106,7 @@ export const LABS: readonly Lab[] = [
     sentence: "When you point at a part inside an app, or at what shows in the top bar, a plain on/off or list setting changes right in the panel, with Undo; without this, the panel opens the settings page. The Agent's settings always only open their page.",
     where: "The pointing panel on a part inside an app (needs \"Change it by pointing\")",
     switch: { kind: "core", key: "labs.pointlive" },
+    alsoNeeds: "point",
   },
   {
     id: "paper",
@@ -142,7 +143,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "baranswers",
     name: "Recent answers in the bar",
-    sentence: "When you run an app's action from the bar, its answer stays under that app's commands for half an hour, in memory only, so you can copy it or ask again with a press.",
+    sentence: "Keep eligible answers under the app's commands for half an hour, in memory only, so you can copy them or ask again. Browser commands still show their immediate result but aren't saved here.",
     where: "The bar over a focused pane (needs \"The bar knows the pane\")",
     switch: { kind: "core", key: "labs.baranswers" },
     alsoNeeds: "bar",
@@ -1231,20 +1232,28 @@ export function coreLabsFrom(settings: Record<string, unknown> | undefined): Par
   return out;
 }
 
-function applyCore(settings: Record<string, unknown> | undefined): void {
+function applyCore(settings: Record<string, unknown>, saved: ReadonlySet<LabId>): void {
   const vals = coreLabsFrom(settings);
-  for (const [id, sig] of Object.entries(CORE_SIGNALS)) if (sig) sig.value = vals[id as LabId] === true;
+  for (const [id, sig] of Object.entries(CORE_SIGNALS)) if (sig && !saved.has(id as LabId)) sig.value = vals[id as LabId] === true;
   labsKnown.value = true;
 }
 
+// Only the latest read may initialize the shell. Skip switches saved locally since that read started.
+let savedDuringRead: Set<LabId> | undefined;
 let wired = false;
 /** Follow the core lab switches. Idempotent. */
 export function wireLabs(): void {
   if (wired) return;
   wired = true;
   const pull = async () => {
-    try { applyCore((await api.coreSettings()) as Record<string, unknown>); }
+    const saved = new Set<LabId>();
+    savedDuringRead = saved;
+    try {
+      const settings = await api.coreSettings();
+      if (savedDuringRead === saved) applyCore(settings, saved);
+    }
     catch { /* offline or an older host: labs stay as they are (off at start) */ }
+    finally { if (savedDuringRead === saved) savedDuringRead = undefined; }
   };
   void pull();
   eventTaps.add((ev) => {
@@ -1285,6 +1294,10 @@ export function followCoreLab(id: LabId): void {
 export async function readLab(lab: Lab): Promise<boolean> {
   const dflt = lab.defaultOn === true;
   if (lab.switch.kind === "core") return labOn(readSetting<unknown>((await api.coreSettings()) as Record<string, unknown>, lab.switch.key, undefined), dflt);
+  // Notes and Editor may open without the Agent. Only a settled main-window inventory proves it is missing;
+  // during boot, a refresh or a failed refresh, keep asking the host for the actual Stain setting.
+  if (lab.id === "stain" && !isAuxiliaryWindow && boot.peek().state === "ready" &&
+      !appInventoryRefresh.peek() && !appById.peek().has(AGENT_APP)) return false;
   return labOn((await api.settings(lab.switch.app))[lab.switch.key], dflt);
 }
 
@@ -1292,6 +1305,7 @@ export async function readLab(lab: Lab): Promise<boolean> {
 export async function setLab(lab: Lab, on: boolean, saveCore: (key: string, value: unknown) => Promise<void>): Promise<void> {
   if (lab.switch.kind === "core") {
     await saveCore(lab.switch.key, on);
+    savedDuringRead?.add(lab.id);
     const sig = CORE_SIGNALS[lab.id];
     if (sig) sig.value = on;
     return;
@@ -1302,6 +1316,7 @@ export async function setLab(lab: Lab, on: boolean, saveCore: (key: string, valu
 /** Test hook: forget wiring and turn every shell lab off. */
 export function resetLabsForTest(): void {
   wired = false;
+  savedDuringRead = undefined;
   followed.clear();
   for (const sig of Object.values(CORE_SIGNALS)) if (sig) sig.value = false;
   labsKnown.value = false;

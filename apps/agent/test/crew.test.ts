@@ -57,7 +57,7 @@ describe("the crew model", () => {
   });
 
   it("takes the lead's next words after the fan-out as the summary, and stops at its next step", () => {
-    const run: Pick<Run, "segments"> = { segments: [
+    const run: Pick<Run, "segments" | "steps"> = { steps: [], segments: [
       { type: "text", text: "Splitting this four ways." },
       { type: "step", stepId: "f1" },
       { type: "thinking", text: "Merging." },
@@ -68,8 +68,25 @@ describe("the crew model", () => {
     ] };
     expect(crewSummary(run, "f1")).toBe("We charge more than Notewise.\n\nThree changes would close the gap.");
     expect(crewSummary(run, "missing")).toBe("");
-    expect(crewSummary({ segments: [{ type: "step", stepId: "f1" }] }, "f1")).toBe("");
+    expect(crewSummary({ steps: [], segments: [{ type: "step", stepId: "f1" }] }, "f1")).toBe("");
     expect(crewSummary(undefined, "f1")).toBe("");
+  });
+
+  it.each(["virtualKind", "children"])("uses stored Crew step identity (%s), not its action label", (evidence) => {
+    const step = (id: string, action: string): Step => ({ id, title: id, kind: "tool", action, status: "ok", startedAt: 10 });
+    const first: Step = { ...step("first", "fictional_early"), virtualKind: "fanout" };
+    const helper = step("helper", "delegate_parallel");
+    const prefix: Run["segments"] = [{ type: "step", stepId: first.id }, { type: "step", stepId: helper.id }];
+    const words = { type: "text", text: "Fictional conclusion." } as const;
+    expect(crewSummary({ steps: [first, helper], segments: [...prefix, words] }, first.id)).toBe(words.text);
+
+    const later: Step = {
+      ...step("later", "fictional_later"),
+      ...(evidence === "virtualKind" ? { virtualKind: "fanout" } : { children: [kid({ status: "done" })] }),
+    };
+    const run = { steps: [first, helper, later], segments: [...prefix, { type: "step", stepId: later.id } as const, words] };
+    expect(crewSummary(run, later.id)).toBe(words.text);
+    expect(crewSummary(run, first.id)).toBe("");
   });
 
   it("adds up tokens and cost, and compares the wall time with one after another", () => {

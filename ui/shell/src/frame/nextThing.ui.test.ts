@@ -200,6 +200,42 @@ describe("with the lab on", () => {
     expect(JSON.parse(localStorage.getItem(NEXT_KEY) ?? "{}").snoozed[meetingKey]).toBeGreaterThan(NOW);
   });
 
+  it("undoing two recent Not now answers oldest-first does not restart either quiet period", () => {
+    const planning = { id: "ev2", title: "Planning", start: review.start + 5 * MIN };
+    nextEvents.value = [review, planning];
+    roomsState.value = { ...emptyRooms(), rooms: [writing([daysAgo(7, 9, 40), daysAgo(14, 9, 40)])] };
+    act(() => render(h(NextThingCard, {}), root));
+    const earlierKey = `event:${review.id}:${review.start}`;
+    const laterKey = `event:${planning.id}:${planning.start}`;
+    expect(theNextThing.value?.key).toBe(earlierKey);
+    click(byText("Not now"));
+    const undoEarlier = lastUndo();
+
+    act(() => { vi.advanceTimersByTime(1000); nextClock.value = NOW + 1000; });
+    expect(theNextThing.value?.key).toBe(laterKey); // meetings can break through a quiet period
+    click(byText("Not now"));
+    const undoLater = lastUndo();
+    expect(toasts.value.map((t) => t.onAction)).toEqual(expect.arrayContaining([undoEarlier, undoLater]));
+    const before = layout.value;
+    const history = layoutHistory.value;
+
+    act(undoEarlier);
+    expect(nextState.value.snoozed[earlierKey]).toBeUndefined();
+    expect(nextState.value.snoozed[laterKey]).toBe(planning.start + 15 * MIN);
+    expect(nextState.value.dismissed["event:planning"]).toEqual([NOW + 1000]);
+    expect(nextState.value.quietUntil).toBe(NOW + 1000 + QUIET_MS);
+
+    act(undoLater);
+    expect(layout.value).toBe(before);
+    expect(layoutHistory.value).toBe(history);
+    expect(nextState.value.snoozed).toEqual({});
+    expect(nextState.value.dismissed).toEqual({});
+    expect(nextState.value.quietUntil).toBe(0);
+    expect(JSON.parse(localStorage.getItem(NEXT_KEY) ?? "{}").quietUntil).toBe(0);
+    act(() => { nextEvents.value = []; });
+    expect(theNextThing.value?.title).toBe("Open Writing");
+  });
+
   it("an Undo pressed after the lab went off writes nothing", () => {
     roomsState.value = { ...emptyRooms(), rooms: [writing([daysAgo(7, 9, 40), daysAgo(14, 9, 40)])] };
     act(() => render(h(NextThingCard, {}), root));

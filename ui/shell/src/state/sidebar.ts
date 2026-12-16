@@ -16,7 +16,7 @@ import { labClosedTabs, labKin } from "./labSignals";
 import { defaultLens, isLens, type Lens } from "./threadModel";
 import { PREVIEW } from "./packPreview";
 import { startAskPulse } from "./askPulse";
-import { isClosedRow } from "./sidebarHistory";
+import { closedAtOf, isClosedRow } from "./sidebarHistory";
 
 const store = {
   get<T>(s: Storage | undefined, k: string, d: T): T { try { const v = s?.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } },
@@ -504,6 +504,14 @@ export function wireSidebar() {
     if (!takeSeed(workspace)) soon();
   });
   void readDefault();
+  // The coarse clock may still predate a tab that just closed. Catch up when that
+  // row arrives so Earlier can offer Reopen now. Never advance to an app's future time.
+  effect(() => {
+    const rows = closedRows.value;
+    if (!rows.length) return;
+    const last = now.peek(), current = Date.now();
+    if (rows.some((row) => closedAtOf(row) > last && closedAtOf(row) <= current)) now.value = current;
+  });
   // Both clocks pause while the window is hidden. The first catches up as soon as it is shown, so an entry whose snooze
   // ended meanwhile is back at once even when the second's one-minute look-back has passed it.
   visibleInterval(() => { now.value = Date.now(); }, 30_000);

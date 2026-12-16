@@ -14,7 +14,7 @@ import { columns, type ShellLayout } from "../state/layout";
 import { emptyHistory } from "../state/layoutHistory";
 import { applyProactiveSettings, dnd } from "../state/proactive";
 import { emptyRooms, type Room } from "../state/rooms";
-import { __resetRoomsForTests, currentRoomId, roomsState } from "../state/roomsStore";
+import { SAVE_DELAY, __resetRoomsForTests, currentRoomId, roomsState } from "../state/roomsStore";
 import { DAY_MIN, SEASONS_KEY, emptySeasons, makeSeason, placedOf, type SeasonsState } from "../state/seasons";
 import { __resetSeasonsForTests, activeSeason, goBackSeason, seasonOffer, seasonPlan, seasonsClock, seasonsState, turnOnSeason, wireSeasons } from "../state/seasonsStore";
 import { apps, layout, layoutHistory, route, toasts, winW } from "../state/store";
@@ -170,6 +170,37 @@ describe("with the lab on", () => {
     expect(toasts.value.at(-1)!.text).toMatch(/^Weekend is on\./);
   });
 
+  it("crosses the Friday schedule boundary, explains the automatic change and honours Go back on the next tick", async () => {
+    vi.setSystemTime(new Date(2026, 11, 11, 17, 59));
+    seed({ ask: false });
+    wireSeasons();
+    await settle();
+    act(() => render(h(SeasonChip, {}), root));
+    const label = () => root.querySelector("[data-testid=season-chip]")?.getAttribute("aria-label");
+    expect(label()).toContain("Season: Work.");
+    expect(dnd.value).toBe(false);
+
+    act(() => { vi.advanceTimersByTime(60_000); });
+    await settle();
+    const change = toasts.value.at(-1);
+    expect(change?.action).toBe("Go back");
+    expect(change?.text).toContain("Because your schedule has Weekend on Fridays");
+    expect(label()).toContain("Season: Weekend. Because your schedule has Weekend on Fridays");
+    expect(currentRoomId.value).toBe("rm_home");
+    expect(dnd.value).toBe(true);
+
+    act(() => { change?.onAction?.(); });
+    await settle();
+    expect(label()).toContain("Season: Work. Because you went back to it at");
+    expect(layout.value).toEqual(start);
+    expect(placedOf(roomsState.value)).toEqual(["rm_atlas"]);
+    expect(dnd.value).toBe(false);
+    act(() => { vi.advanceTimersByTime(60_000); });
+    await settle();
+    expect(activeSeason.value?.id).toBe("s_work");
+    expect(seasonPlan.value.kind).toBe("stay");
+  });
+
   it("changes nothing and offers nothing while presenting", async () => {
     seed({ ask: false });
     presenting.value = true;
@@ -208,6 +239,8 @@ describe("with the lab on", () => {
     // Chosen by hand while Work's time runs: Work is not offered until the schedule's next change.
     expect(seasonPlan.value.kind).toBe("stay");
     expect(seasonsPaletteCommands().map((r) => r.name)).toEqual(["season:s_work", SEASON_BACK, SEASON_EDIT]);
+    // This test's successful Go back is after the named Room has opened.
+    await act(async () => { await vi.advanceTimersByTimeAsync(SAVE_DELAY + 50); });
     expect(runCommand(SEASON_BACK)).toBe(true);
     await settle();
     expect(seasonsState.value.on).toBeNull();
@@ -221,8 +254,10 @@ describe("with the lab on", () => {
     expect(await turnOnSeason("s_work")).toBe(true);
     expect(core["general.startPage"]).toBe("library");
     expect(toasts.value.at(-1)!.text).toContain("Mini opens Library when it starts");
+    await act(async () => { await vi.advanceTimersByTimeAsync(SAVE_DELAY + 50); });
     expect(await goBackSeason()).toBe(true);
     expect(core["general.startPage"]).toBe("restore");
+    await act(async () => { await vi.advanceTimersByTimeAsync(SAVE_DELAY + 50); });
 
     core = { "general.startPage": "restore", "general.startPageLocked": true };
     expect(await turnOnSeason("s_work")).toBe(true);

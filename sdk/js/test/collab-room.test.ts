@@ -1,6 +1,6 @@
 // Design § 8, specs 4-13: guards, merge, conflicts, optimistic writes, scope changes.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { personalCollabScope } from "@mini/types";
+import { COLLAB_LIMITS, personalCollabScope } from "@mini/types";
 import { createCollabRoom } from "../src/collab";
 import { bindReadOnly } from "../src/collabUi";
 import { CollabClosedError, CollabConflictError, CollabError, CollabPermissionError, isCollabPermissionError, isMiniError } from "../src/errors";
@@ -330,5 +330,35 @@ describe("mini.collab", () => {
     const b = createMini({ bridge: team.bridge, fetch: makeFetch(() => ({ json: {} })).fetch, root: null });
     await b.ready();
     expect(b.collab.scope()).toMatchObject({ kind: "project", key: "j:acc_1/org_1/ws_1/prj_1", role: "viewer", capabilities: { canWrite: false, canArrange: false } });
+  });
+});
+
+describe("fresh presence snapshot", () => {
+  it("honors the locally observed deadline while hidden, without clearing peers or starting a timer", async () => {
+    vi.useFakeTimers();
+    const { h, d, room } = await open("member", { presenceMs: 20_000 });
+    const seen = vi.fn();
+    try {
+      room.subscribe("presence", seen);
+      h.setVisible(false);
+      const bob = { id: "bob", session: "bob-s", role: "member" as const, name: "Bob", at: 1 };
+      const ben = { ...bob, id: "ben", name: "Ben", session: "ben-s" };
+      d.push({ k: "presence", peer: bob });
+      d.push({ k: "presence", peer: ben });
+      vi.advanceTimersByTime(COLLAB_LIMITS.peerSilenceMs - 1);
+      expect(room.freshPresence?.().map(p => p.id)).toEqual(["bob", "ben"]);
+      // A fresh heartbeat uses our receive time despite the unchanged sender clock.
+      d.push({ k: "presence", peer: ben });
+      vi.advanceTimersByTime(1);
+      const timers = vi.getTimerCount();
+      expect(room.freshPresence?.().map(p => p.id)).toEqual(["ben"]);
+      expect(room.presence().map(p => p.id)).toEqual(["bob", "ben"]);
+      expect(seen).toHaveBeenCalledTimes(3);
+      expect(vi.getTimerCount()).toBe(timers);
+      h.setVisible(true);
+      vi.advanceTimersByTime(1);
+      expect(room.presence().map(p => p.id)).toEqual(["ben"]);
+      expect(seen.mock.lastCall?.[0].left.map((p: { id: string }) => p.id)).toEqual(["bob"]);
+    } finally { room.close(); vi.useRealTimers(); }
   });
 });

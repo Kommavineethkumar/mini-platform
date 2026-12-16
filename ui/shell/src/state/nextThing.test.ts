@@ -5,7 +5,7 @@ import type { SavedLayout } from "./savedLayouts";
 import { NOTES_APP, SCHEDULE_APP, type MiseRoom } from "./mise";
 import {
   DISMISS_DAYS, DISMISS_DROP, DISMISS_PENALTY, DRAFT_HOURS, ITEM_SNOOZE_MS, QUIET_MS, TAB_AWAY_MS, besideWords, deskSig, doWords, doneNext, emptyNext,
-  nextThing, notNowNext, opensWords, parseNext, pruneNext, rankNext, recentDismissals, whenWords,
+  nextThing, notNowNext, opensWords, parseNext, pruneNext, rankNext, recentDismissals, undoNotNowNext, whenWords,
   type DeskVisit, type NextInput, type NextStone, type NextTab,
 } from "./nextThing";
 
@@ -166,6 +166,41 @@ describe("Not now, remembered on this device", () => {
     expect(rankNext({ ...base, state: s }).some((c) => c.rule === t.rule)).toBe(false);
     // They age out.
     expect(recentDismissals(s, t.rule, NOW + DISMISS_DAYS * DAY)).toBe(0);
+  });
+
+  const firstAnswer = { key: "room:writing:today", rule: "room:writing", until: NOW + HOUR };
+  const nextAnswer = { key: "event:review:today", rule: "event:review", until: NOW + HOUR };
+
+  it("undoing the newest answer first brings back an older quiet that still belongs to a dismissal", () => {
+    const later = NOW + 1000;
+    const first = notNowNext(emptyNext(), firstAnswer, NOW);
+    const both = notNowNext(first, nextAnswer, later);
+    const afterNewest = undoNotNowNext(both, nextAnswer, later, later + 1);
+    expect(afterNewest).toEqual(first);
+    expect(undoNotNowNext(afterNewest, firstAnswer, NOW, later + 2)).toEqual(emptyNext());
+  });
+
+  it("a distinct dismissal at the same millisecond keeps its quiet when the other is undone", () => {
+    const both = notNowNext(notNowNext(emptyNext(), firstAnswer, NOW), nextAnswer, NOW);
+    const one = undoNotNowNext(both, firstAnswer, NOW, NOW + 1);
+    expect(one).toEqual(notNowNext(emptyNext(), nextAnswer, NOW));
+    expect(undoNotNowNext(one, nextAnswer, NOW, NOW + 2)).toEqual(emptyNext());
+  });
+
+  it("does not bring back an expired quiet or a future timestamp from a saved dismissal", () => {
+    const later = NOW + 1000;
+    const undoAt = NOW + QUIET_MS + 500;
+    const both = notNowNext(notNowNext(emptyNext(), firstAnswer, NOW), nextAnswer, later);
+    const saved = parseNext(JSON.stringify({ ...both, dismissed: { ...both.dismissed, "room:clock-ahead": [undoAt + 1] } }));
+    const one = undoNotNowNext(saved, nextAnswer, later, undoAt);
+    expect(one.dismissed).toEqual({ [firstAnswer.rule]: [NOW], "room:clock-ahead": [undoAt + 1] });
+    expect(one.quietUntil).toBe(0);
+  });
+
+  it("leaves an existing v1 quiet without a matching dismissal untouched", () => {
+    const saved = parseNext(JSON.stringify({ ...emptyNext(), quietUntil: NOW + QUIET_MS }));
+    expect(nextThing({ ...base, state: saved })).toBeNull();
+    expect(undoNotNowNext(saved, firstAnswer, NOW, NOW + 1)).toEqual(saved);
   });
 
   it("doing it hides it for this moment without counting as a dismissal", () => {

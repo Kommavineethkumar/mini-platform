@@ -7,14 +7,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import type { InvokeRequest, InvokeResponse } from "@mini/types";
+import type { ActionInfo, InvokeRequest, InvokeResponse } from "@mini/types";
 import { validateRecipe } from "../../../../apps/recipes/src/core";
 import { api } from "../api/client";
 import { labRecdo } from "../state/labs";
 import type { ShellLayout, ViewItem } from "../state/layout";
 import { protection } from "../state/lock";
 import {
-  noteRecdoAction, recdoDraft, recdoError, recdoRecording, recdoShown, resetRecdoForTests, saveDraft, setRecdoDeps, startRecording, tapActionsSeen, wireRecdo,
+  type ActionTap, noteRecdoAction, noteTopbarAction, recdoDraft, recdoError, recdoRecording, recdoShown, resetRecdoForTests, saveDraft, setRecdoDeps, startRecording, stopRecording, tapActionsSeen, wireRecdo,
 } from "../state/recdoStore";
 import { sidebarEntries } from "../state/sidebar";
 import { stageRequested } from "../state/stageMode";
@@ -94,6 +94,88 @@ describe("with the lab off", () => {
 
 describe("with the lab on", () => {
   beforeEach(() => { labRecdo.value = true; });
+
+  it.each([
+    { from: "topbar", observe: noteTopbarAction, end: "Stop" },
+    { from: "bar", observe: noteRecdoAction, end: "Stop" },
+    { from: "bar", observe: noteRecdoAction, end: "Lock" },
+    { from: "topbar", observe: noteTopbarAction, end: "Lab off" },
+  ] as const)("keeps late $from metadata in its own recording after $end", async ({ from, observe, end }) => {
+    const appId = "dev.fixture.scratchpad";
+    const meta = (id: string, title: string): ActionInfo => ({
+      appId, appName: "Fictional scratchpad", id, title, sideEffect: "local", handler: "worker",
+      input: { type: "object", properties: { label: { type: "string" } } },
+    });
+    const first = meta("scratchpad.first.v1", "First task");
+    const ready = meta("scratchpad.ready.v1", "Ready task");
+    const delayed = meta("scratchpad.delayed.v1", "Earlier task");
+    const omitted = meta("scratchpad.omitted.v1", "Earlier declined task");
+    const current = meta("scratchpad.current.v1", "Current task");
+    let finishLookup: (items: ActionInfo[]) => void = () => { throw new Error("fixture has no pending catalog"); };
+    const pending = new Promise<ActionInfo[]>((resolve) => { finishLookup = resolve; });
+    const actions = vi.fn<() => Promise<ActionInfo[]>>()
+      .mockResolvedValueOnce([first])
+      .mockReturnValue(pending);
+    const blocked = () => { throw new Error("a recording observer must not invoke, open, write or fetch"); };
+    const invoke = vi.fn(blocked);
+    const openRecipe = vi.fn(blocked);
+    const fetch = vi.mocked(globalThis.fetch).mockImplementation(blocked);
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+    const remove = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(blocked);
+    const clear = vi.spyOn(Storage.prototype, "clear").mockImplementation(blocked);
+    // The observing shell has no panes, no app frames, and no action dispatch.
+    apps.value = [app(RECIPES, "Recipes")];
+    sidebarEntries.value = [];
+    layout.value = desk();
+    setRecdoDeps({ actions, invoke, openRecipe, announce: () => {}, toast: () => 1, now: () => clock });
+    const heard = vi.fn<ActionTap>();
+    const unlisten = tapActionsSeen(heard);
+
+    try {
+      expect(startRecording()).toBe(true);
+      const startedAt = recdoRecording.value?.startedAt;
+      // A different observation updates the recording while the promised metadata is pending.
+      const firstLookup = observe({ appId, id: first.id }, { label: "first label" }, "ok", false);
+      await observe({ ...ready, schema: ready.input }, { label: "ready label" }, "ok", false);
+      await firstLookup;
+      expect(recdoRecording.value?.events).toMatchObject([
+        { kind: "action", action: ready.id }, { kind: "action", action: first.id, title: first.title },
+      ]);
+      const old = observe({ appId, id: delayed.id }, { label: "earlier label" }, "ok", true);
+      const oldDenied = observe({ appId, id: omitted.id }, {}, "denied", false);
+      expect(actions).toHaveBeenCalledTimes(3);
+      if (end === "Lock") protection.value = { state: "locked" } as never;
+      else if (end === "Lab off") labRecdo.value = false;
+      else stopRecording();
+      expect(recdoRecording.value).toBeNull();
+      const stopped = recdoDraft.value;
+      const firstSteps = end === "Lab off" ? undefined : [ready.id, first.id];
+      expect(stopped?.steps.map((s) => s.action)).toEqual(firstSteps);
+      if (end === "Lock") protection.value = null;
+      if (end === "Lab off") labRecdo.value = true;
+
+      expect(startRecording()).toBe(true);
+      expect(recdoRecording.value?.startedAt).toBe(startedAt); // Same fake clock, different recording.
+      await observe({ ...current, schema: current.input }, { label: "current label" }, "ok", false);
+      expect(recdoRecording.value?.events).toMatchObject([{ kind: "action", action: current.id }]);
+      finishLookup([delayed, omitted]);
+      await Promise.all([old, oldDenied]);
+      expect.soft(recdoRecording.value?.events).toMatchObject([{ kind: "action", action: current.id }]);
+      expect.soft(recdoRecording.value?.left).toEqual([]);
+      expect(stopped?.steps.map((s) => s.action)).toEqual(firstSteps);
+      expect(stopped?.left ?? []).toEqual([]);
+      stopRecording();
+      expect.soft(recdoDraft.value?.steps.map((s) => s.action)).toEqual([current.id]);
+      expect.soft(recdoDraft.value?.left).toEqual([]);
+      expect(heard.mock.calls.slice(-2)).toMatchObject([
+        [{ id: delayed.id }, { label: "earlier label" }, "ok", clock, { from, asked: true }],
+        [{ id: omitted.id }, {}, "denied", clock, { from }],
+      ]);
+      for (const attempted of [invoke, openRecipe, write, remove, clear, fetch]) expect(attempted).not.toHaveBeenCalled();
+    } finally {
+      unlisten();
+    }
+  });
 
   it("needs the Recipes app to save to", () => {
     apps.value = [app(BROWSER, "Browser")];

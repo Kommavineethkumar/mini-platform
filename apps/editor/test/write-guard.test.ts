@@ -2,7 +2,7 @@
 // current text hashes to that value, else it fails with `conflict` and leaves the file as it is. `editor.read.v1` answers
 // the hash of the text it returns, so a caller can read, change and write back without writing over an edit made since.
 // Without `expectedSha256` the write is exactly as before.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
@@ -62,6 +62,22 @@ describe("the manifest", () => {
 });
 
 describe("editor.read.v1 answers the hash of the whole text it returns", () => {
+  it("supports reads and guarded writes in the QuickJS worker without crypto.subtle", async () => {
+    vi.stubGlobal("crypto", {});
+    try {
+      const path = "replay-notes.md";
+      const { ctx, files, writes } = ctxFor({ [path]: "héllo" });
+      const { sha256 } = await worker["editor.read.v1"]({ path }, ctx);
+      expect(sha256).toBe("3c48591d8d098a4538f5e013dfcf406e948eac4d3277b10bf614e295d6068179");
+      await write(ctx, { path, content: "edited", expectedSha256: sha256 });
+      await expect(write(ctx, { path, content: "stale", expectedSha256: sha256 })).rejects.toMatchObject({ code: "conflict" });
+      expect(files[path]).toBe("edited");
+      expect(writes).toEqual([path]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("and that hash is what a guarded write expects", async () => {
     const { ctx, files } = ctxFor({ "notes/a.md": "Write to refunds@page.example\n" });
     const read = await worker["editor.read.v1"]({ path: "notes/a.md" }, ctx);

@@ -14,7 +14,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost, openLabsMore } from "./lib.mjs";
+import { check, done, openLabsTab, snap, startRealHost } from "./lib.mjs";
 
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const binary = opt("binary") ?? process.env.MINI_E2E_BINARY;
@@ -52,7 +52,13 @@ function startModel() {
     calls.push(body);
     // A lab's own script (tools/e2e/labs-app-agent/<lab>.mjs) answers first; the shared plan below is the fallback.
     let p;
-    for (const f of scripts) { p = f(body, { user: lastUser(body), textOf, tools: new Set((body.tools ?? []).map((t) => t.function?.name)), messages: body.messages ?? [] }); if (p) break; }
+    // The host can fold its namespace hint into the same user message as the cue.
+    // Keep the hint available for activate_tools and give each script the cue as a separate turn.
+    const messages = (body.messages ?? []).flatMap((m) => {
+      const hint = m.role === "user" && /^(Additional tool namespaces:[^\n]*)\n([\s\S]+)/.exec(textOf(m.content));
+      return hint ? [{ ...m, content: hint[1] }, { ...m, content: hint[2] }] : [m];
+    });
+    for (const f of scripts) { p = f(body, { user: lastUser({ messages }), textOf, tools: new Set((body.tools ?? []).map((t) => t.function?.name)), messages }); if (p) break; }
     p ??= plan(body);
     if (process.env.LABS_E2E_TRACE) console.log(`  model #${calls.length}: ${JSON.stringify(lastUser(body).slice(0, 60))} tools=${(body.tools ?? []).length} -> ${p.tool ? p.tool[0] : p.hold && state.hold ? "(held) text" : "text"}`);
     const id = `chatcmpl_${calls.length}`;
@@ -194,9 +200,7 @@ try {
     if (await show.isVisible()) await show.click();
   };
   const openLabs = async () => {
-    await page.locator('.sb-foot button[aria-label="Settings"]').click();
-    await page.getByRole("button", { name: "Labs", exact: true }).first().click();
-    await openLabsMore(page);
+    await openLabsTab(page);
     // The switches are held until the page has read what is installed and what each lab is set to.
     await page.locator('[data-setting="lab-stain"] button[role="switch"]:not([disabled])').waitFor();
   };
@@ -229,9 +233,7 @@ try {
   // -------------------------------------------------------------------------------------- the Labs page and the Agent
   await check("labs page without the Agent: its nine switches cannot be turned and say what they need", async () => {
     await openShell();
-    await page.locator('.sb-foot button[aria-label="Settings"]').click();
-    await page.getByRole("button", { name: "Labs", exact: true }).first().click();
-    await openLabsMore(page);
+    await openLabsTab(page);
     for (const id of ["stain", "replay", "stream", "shades", "crew", "porthole", "zoom", "notebook", "wakelater"]) {
       const row = page.locator(`[data-setting="lab-${id}"]`);
       await row.getByText("Needs Agent, which is not installed.").waitFor();
@@ -244,6 +246,7 @@ try {
     // The labs are about what a run shows, not about approvals: let the scripted runs act without asking.
     await api("PUT", `apps/${AGENT}/settings`, { defaultMode: "full" });
     await openShell();
+    await page.locator('button.app-btn[aria-label="Agent"]:visible').first().waitFor();
   });
 
   await check("labs page: the Agent's nine switches are there, off, and can be turned", async () => {
@@ -318,6 +321,8 @@ try {
     await agent.getByText("The checklist run has finished.").first().waitFor();
 
     // Your tools as chips: Ensemble, turned on from its button, is a chip whose × turns it off.
+    // The completed-run notice can cover the toolbar until it fades.
+    await page.locator(".mini-toast").first().waitFor({ state: "hidden" });
     await agent.locator("button.pick.ensemble:visible").first().click();
     const off = agent.getByRole("button", { name: "Turn Ensemble off", exact: true });
     await off.waitFor();
@@ -411,6 +416,11 @@ try {
     await openAgent();
     // The reply already on screen becomes a crew without reopening the chat.
     const crew = agent.locator("section.crew").first();
+    const reveal = async () => {
+      const step = agent.locator("button.steps-toggle").first();
+      if (await step.getAttribute("aria-expanded") === "false") await step.click();
+    };
+    await reveal();
     await crew.waitFor();
     assert.match(await crew.getAttribute("aria-label"), /Lead and 2 sub-agents: Done/);
     assert.match(await text(crew), /Merged 2 results/, "on: the merged summary line");
@@ -425,6 +435,7 @@ try {
     await openShell();
     await labReads("crew", true);
     await openAgent();
+    await reveal();
     await agent.locator("section.crew").first().waitFor();
     assert.equal(await agent.locator("section.crew").first().getByRole("button", { name: "Run 2 at once", exact: true }).getAttribute("aria-pressed"), "true", "the choice survives a reload");
     quiet("crew");

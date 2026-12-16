@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Tools } from "../src/ui/Tools";
 import { makeProps } from "./surface-fixtures";
 import { click, mount, settle } from "./ui-helpers";
@@ -124,6 +124,71 @@ describe("Moldable by talking", () => {
     await settle();
     expect(t.services.session.listTools()[0].changes).toHaveLength(1);
     expect(t.ui.qa(".sf-hunk")).toHaveLength(0);
+  });
+
+  it("keeps the pending proposal when the view is full and accepts it after Undo", async () => {
+    const changes = Array.from({ length: 100 }, (_, i) => ({
+      id: `c${i + 1}`, says: i % 2 ? "Move due last" : "Move due first", part: "Layout",
+      mold: { op: "move", column: "due", to: i % 2 ? "last" : "first" },
+    }));
+    const t = await open(true, changes);
+    const save = vi.spyOn(t.services.session, "saveTool");
+    await propose(t.ui, "put status first");
+    await click(need(t.ui.q('button[aria-label^="Accept: Put"]')));
+    await settle();
+    expect(t.services.session.listTools()[0].changes).toEqual(changes);
+    expect(save).not.toHaveBeenCalled();
+    expect(headers(t.ui)[0]).toBe("title");
+    expect(need(t.ui.q("output.sf-talk-status")).textContent).toContain("Undo a change to make room");
+    expect(t.ui.qa(".sf-hunk")).toHaveLength(1);
+
+    await click(need(t.ui.q('button[aria-label="Undo: Move due last"]')));
+    await settle();
+    expect(t.services.session.listTools()[0].changes).toHaveLength(99);
+    await click(need(t.ui.q('button[aria-label^="Accept: Put"]')));
+    await settle();
+    const saved = t.services.session.listTools()[0].changes;
+    expect(saved).toHaveLength(100);
+    expect(new Set(saved?.map(c => c.id)).size).toBe(100);
+    expect(status(t.ui)).toContain("Accepted:");
+    expect(headers(t.ui)[0]).toBe("status");
+    expect(t.ui.qa(".sf-hunk")).toHaveLength(0);
+  });
+
+  it("keeps an oversized rename proposal without claiming it was saved", async () => {
+    const t = await open(true);
+    const save = vi.spyOn(t.services.session, "saveTool");
+    await propose(t.ui, `rename title to ${"a".repeat(190)}`);
+    await click(need(t.ui.q('button[aria-label^="Accept: Rename"]')));
+    await settle();
+    expect(t.services.session.listTools()[0].changes).toBeUndefined();
+    expect(headers(t.ui)[0]).toBe("title");
+    expect(need(t.ui.q("output.sf-talk-status")).textContent).toContain("shorter");
+    expect(save).not.toHaveBeenCalled();
+    expect(t.ui.qa(".sf-hunk")).toHaveLength(1);
+  });
+
+  it("keeps a rename at the saved description limit across reload and allows Undo with the lab off", async () => {
+    const t = await open(true);
+    const name = "a".repeat(200 - 'Rename "title" to ""'.length);
+    await propose(t.ui, `rename title to ${name}`);
+    await click(need(t.ui.q('button[aria-label^="Accept: Rename"]')));
+    await settle();
+    expect(status(t.ui)).toContain("Accepted:");
+    const saved = t.services.session.listTools();
+    expect(saved[0].changes?.[0].says).toHaveLength(200);
+    t.ui.unmount();
+
+    const reloaded = makeProps();
+    await reloaded.services.session.run(DATA);
+    await reloaded.services.session.loadTools(JSON.parse(JSON.stringify(saved)));
+    current = mount(<Tools {...reloaded.props} labs={{ moldTalk: false }} />);
+    await settle();
+    expect(headers(current)[0]).toBe(name);
+    await click(need(current.q('button[aria-label^="Undo: Rename"]')));
+    await settle();
+    expect(headers(current)[0]).toBe("title");
+    expect(reloaded.services.session.listTools()[0].changes).toBeUndefined();
   });
 
   it("says so and keeps the proposal when a change cannot be saved", async () => {

@@ -29,7 +29,7 @@ import { barAnchorPane, paneAnchorRect } from "./Panes";
 import { OWN_GROUP_KEY, barPlacement, leadWithApp, type BarPlacement, type PaletteGroup } from "./palette/bar";
 import { confirmWhy, fullAction, ownCommands, planRun, runAction, runsAsLine } from "./paneRun";
 import { FieldInput } from "./PaneField";
-import { ANSWERS_GROUP_KEY, answerCopy, answerItems, answerOfItem, answersFor, barAnswers, forgetBarAnswer, type BarAnswer } from "./palette/barAnswers";
+import { ANSWER_PREFIX, ANSWERS_GROUP_KEY, answerCopy, answerItems, answerOfItem, answersFor, barAnswers, forgetBarAnswer, type BarAnswer } from "./palette/barAnswers";
 import { UNDO_GROUP_KEY, UNDO_PREFIX, barUndo, barUndoAsk, forgetBarUndo, isUndoKey, undoAction, undoItem, undoOfItem } from "./palette/barUndo";
 import { barWholeWindow, dimBoxes, nextBarPane, readPaneBoxes, type PaneBox } from "./palette/barPanes";
 import { barPreview, readPreviewContext, rowCommand, type BarPreview } from "./palette/preview";
@@ -135,8 +135,6 @@ const CALC_ICON: Record<CalcResult["kind"], string> = { math: "plus", unit: "mov
 const OPEN_KINDS: ReadonlySet<string> = new Set(["quicklink", "web", "tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot"]);
 const NOTE_CREATE = "notes.create.v1", TASK_CREATE = "teamboard.task.create.v1", RECIPE_RUN = "recipes.run.v1", BOT_TRIGGER = "agent.bot.trigger.v1";
 const NO_ANSWERS: BarAnswer[] = [];
-// Recent answers switched off (or the bar it rides on): what was kept goes with it, so turning it on again starts empty.
-effect(() => { if (!(labBar.value && labBarAnswers.value)) forgetBarAnswer(); });
 // The bar switched off: its one undo goes with it.
 effect(() => { if (!labBar.value) forgetBarUndo(); });
 /** A DOM id for a result (ids may hold URLs). */
@@ -390,7 +388,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Refetch when the catalog changes or the set of app actions does (install, uninstall, enable): an app that carries no
   // actions (or a count change that leaves the actions alone) changes nothing the host's list would add.
   const actionKey = useMemo(() => slimActions.map((a) => `${a.appId}/${a.id}`).join("\n"), [slimActions]);
-  const [values, setValues] = useState<FormValues>({});
+  const [draftValues, setValues] = useState<FormValues>({});
+  const [touchedFields, setTouchedFields] = useState<ReadonlySet<string>>(() => new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -951,7 +950,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // A row made from plain words (lab on, palette/barWords.ts) starts with the words in their field, and takes new ones as the
   // person types on; the other fields keep what they hold (the pane's fill, the person's own edits).
   const wordsNow = useMemo(() => (barOn && !locked && cur && isWordsRow(cur.id) ? wordsSeed(cur.data as ActionInfo, q) : null), [barOn, locked, cur, q]);
-  useEffect(() => { setValues(pastedForm ? pastedForm.values : seededValues(initialValues(fields), wordsNow)); setErrors({}); }, [cur?.id, fetched !== null, pastedForm]);
+  useEffect(() => {
+    setValues(pastedForm ? pastedForm.values : seededValues(initialValues(fields), wordsNow));
+    setTouchedFields((touched) => touched.size ? new Set() : touched);
+    setErrors({});
+  }, [cur?.id, fetched !== null, pastedForm]);
   useEffect(() => {
     if (wordsNow) setValues((v) => (v[wordsNow.key] === wordsNow.text ? v : { ...v, [wordsNow.key]: wordsNow.text }));
   }, [wordsNow?.key, wordsNow?.text]);
@@ -960,7 +963,6 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const also = wordsNow?.also;
     if (also) setValues((v) => (v[also.key] === also.text ? v : { ...v, [also.key]: also.text }));
   }, [wordsNow?.also?.key, wordsNow?.also?.text]);
-  const wordsSaid = wordsLine(wordsNow, values[wordsNow?.key ?? ""], wordsNow?.also ? values[wordsNow.also.key] : undefined);
   // Filled in from the pane (lab on, palette/paneFill.ts): over a pane, one of its own app's actions asks the app which empty
   // fields it can fill from what it shows (this pane's session, the open note). The values go into the form, where the person
   // sees them with a line saying so; nothing runs for it. Only where the detail, and with it the form, is on screen.
@@ -972,8 +974,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => () => endPaneFill(), []);
   const fillNow = fillAsk ? paneFillShown.value : null;
   const paneFill = fillNow && fillAsk && fillNow.itemId === anchoredTo && fillNow.actionId === fillAsk.actionId ? fillNow : null;
-  useEffect(() => { if (paneFill) setValues((v) => applyPaneFill(v, paneFill)); }, [paneFill]);
-  const paneFilled = filledFromPane(fields, values, paneFill);
+  // A pane's suggestions belong only to that pane and row. Keep them out of the person's draft.
+  const values = useMemo(() => paneFill ? applyPaneFill(draftValues, paneFill, touchedFields) : draftValues, [draftValues, paneFill, touchedFields]);
+  const wordsSaid = wordsLine(wordsNow, values[wordsNow?.key ?? ""], wordsNow?.also ? values[wordsNow.also.key] : undefined);
+  const paneFilled = filledFromPane(fields, values, paneFill).filter((key) => !touchedFields.has(key) && (draftValues[key] ?? "") === "");
   const paneFillSaid = paneFillLine(paneApp, fields, paneFilled, paneFill);
   /** The field Tab and a missing value move to: the first one neither the pane nor the typed words filled. */
   const firstKey = fields.find((f) => !paneFilled.includes(f.key) && !(wordsSaid && f.key === wordsNow?.key))?.key ?? fields[0]?.key;
@@ -1194,7 +1198,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (tooLong({ kind: "action", actionId: c.action.id, title: c.action.title, input: c.input, asked: true })) return;
     close();
     if (standalone) { dispatchPalettePayload({ kind: "action", actionId: c.action.id, title: c.action.title, input: c.input, asked: true }); return; }
-    const ran = runAction(c.action, c.input, c.itemId.startsWith(UNDO_PREFIX) ? { undoId: c.itemId.slice(UNDO_PREFIX.length), asked: true } : { asked: true, viaBar: true });
+    const ran = runAction(c.action, c.input, c.itemId.startsWith(UNDO_PREFIX) ? { undoId: c.itemId.slice(UNDO_PREFIX.length), asked: true, viaBar: true } : { asked: true, viaBar: true });
     // A pasted line that ran: Mini points at the control on screen that runs the same action (PastedHand.tsx). It only shows.
     if (isPastedRow(c.itemId)) {
       const run = { appId: c.action.appId, actionId: c.action.id, title: c.action.title, input: c.input };
@@ -1224,7 +1228,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       return;
     }
     close();
-    void runAction(u.action, u.undo.input, { undoId: u.undo.id });
+    void runAction(u.action, u.undo.input, { undoId: u.undo.id, viaBar: true });
   };
   /** Opening an app or view from the bar while only the launcher strip shows brings the workspace back, even when that
    *  view was already open (a new pane attaches it by itself, state/stageMode.ts). */
@@ -1290,6 +1294,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // A recent answer (lab on): Return copies it. Nothing runs.
     const ans = answerOfItem(item);
     if (ans) { close(); copyAnswer(ans); return; }
+    if (item.id.startsWith(ANSWER_PREFIX)) return; // An answer no longer eligible for display is not a view command.
     // The bar's one undo (lab on): runs on this press, or shows its confirm step.
     if (barOn && undoOfItem(item)) { runUndo(item); return; }
     // "Find the selected text in Mini": the selection becomes what is typed, so the bar searches for it as for any query.
@@ -1628,7 +1633,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             <form onSubmit={(e) => { e.preventDefault(); run(cur); }} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
               {fields.map((f) => (
                 <FieldInput key={`${cur.id}:${f.key}`} f={f} value={values[f.key] ?? ""} error={errors[f.key]} inputRef={f.key === firstKey ? (el) => { firstField.current = el; } : undefined}
-                  onChange={(v) => { setConfirm(null); setValues((p) => ({ ...p, [f.key]: v })); if (errors[f.key]) setErrors((p) => { const { [f.key]: _x, ...r } = p; return r; }); }} onEnter={() => run(cur)} />
+                  onChange={(v) => {
+                    setConfirm(null);
+                    setTouchedFields((touched) => touched.has(f.key) ? touched : new Set([...touched, f.key]));
+                    setValues((p) => ({ ...p, [f.key]: v }));
+                    if (errors[f.key]) setErrors((p) => { const { [f.key]: _x, ...r } = p; return r; });
+                  }} onEnter={() => run(cur)} />
               ))}
               {!fields.length && <div class="muted" style={{ fontSize: textPx(12.5) }}>This action takes no input.</div>}
               {wordsSaid && <div class="muted" style={{ fontSize: textPx(12.5) }} data-bar-words="shown">{wordsSaid}</div>}
@@ -1763,7 +1773,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             <div class="muted" style={{ fontSize: textPx(12.5) }}>{ans.action.title} answered this in {ans.appName}. Kept in this window for 30 minutes at most and never saved.</div>
             <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
               <Button kind="primary" size="sm" icon="copy" onClick={() => run(cur)}>Copy the answer</Button>
-              {now && again && <Button size="sm" icon="history" onClick={() => { close(); void runAction(now, again, { viaBar: true }); }}>Ask again</Button>}
+              {now && again && <Button size="sm" icon="history" onClick={() => { if (!answerOfItem(cur)) return; close(); void runAction(now, again, { viaBar: true }); }}>Ask again</Button>}
               <Button size="sm" label={`Forget the answer from ${ans.action.title}`} onClick={() => { forgetBarAnswer(ans.id); setSaid("Forgot that answer."); input.current?.focus(); }}>Forget</Button>
             </div>
           </div>

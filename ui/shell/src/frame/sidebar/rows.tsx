@@ -12,7 +12,7 @@ import { sidebarCommand } from "./commands";
 import { runRowAction } from "./placeUndo";
 import { closeRow } from "./closeUndo";
 import { Spark } from "./Spark";
-import { cancelKeyLift, dropOnRow, endDrag, frontTab, keyLift, keyLiftBlur, keyLiftUp, keyMove, leave, liftDrop, overRow, pairTabs, pairTabWithAgent, restoreRowFocus, sbDrag, sbDrop, sbKeyLift, startDrag, tabOf } from "./dnd";
+import { cancelKeyLift, dropOnRow, endDrag, keyLift, keyLiftBlur, keyLiftUp, keyMove, leave, liftDrop, overRow, pairMenuTabs, pairTabs, pairTabWithAgent, restoreRowFocus, sbDrag, sbDrop, sbKeyLift, startDrag, tabOf } from "./dnd";
 import { labPair } from "../../state/labSignals";
 import { canPair, tapPairTab } from "../../state/pair";
 import { AGENT_APP, BROWSER_APP, labKin } from "../../state/labs";
@@ -307,7 +307,7 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
   // Pair lab: the menu does what a tab's drag onto the Agent's icon or onto another tab does, so the keyboard can too. Never a private tab.
   const pairTab = labPair.value && e.kind === "tab" && e.appId === BROWSER_APP && !e.redacted && !e.private;
   const toAgent = pairTab && canPair(AGENT_APP);
-  const front = pairTab ? frontTab(e) : null;
+  const front = pairTab ? pairMenuTabs(e)?.target : null;
   const stackLabel = stackMenuLabel(e, sidebarLayoutEntries.value, pickedRows.value);
   const linksLabel = copyLinksLabel(e, sidebarLayoutEntries.value, pickedRows.value);
   // Kin, round one hundred and ninety-five: a page an Agent run cited. "Open" opens its chat, as a press on the row does, so
@@ -367,7 +367,13 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
       {madeNote && <MenuItem icon="note" onClick={() => { onClose(); void madeNote.open(); }}>{madeNote.words}</MenuItem>}
       {fromChat && <MenuItem icon="agent" sub={fromChat.name} onClick={() => { onClose(); void openFoundChat(e); }}>{fromChat.words}</MenuItem>}
       {kin && <MenuItem icon="branch" shortcut="K" onClick={() => { onClose(); kin.run(); }}>{kin.shown ? KIN_HIDE_WORDS : KIN_SHOW_WORDS}</MenuItem>}
-      {front && <MenuItem icon="beside" onClick={() => { onClose(); pairTabs(e, front); }}>Split with {front.title}</MenuItem>}
+      {front && <MenuItem icon="beside" onClick={() => {
+        // Do not act on a different target if the tab or focus changed before the menu caught up.
+        const current = labPair.peek() ? pairMenuTabs(e) : null;
+        if (!current || keyOf(current.target) !== keyOf(front) || current.target.ownerInstance !== front.ownerInstance) return;
+        onClose();
+        pairTabs(current.source, current.target);
+      }}>Split with {front.title}</MenuItem>}
       {toAgent && <MenuItem icon="agent" onClick={() => { onClose(); pairTabWithAgent(tabOf(e), e); }}>Ask the Agent beside it</MenuItem>}
       {stackLabel && <MenuItem icon="layers" onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
       {linksLabel && <MenuItem icon="copy" onClick={() => { onClose(); void copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{linksLabel}</MenuItem>}

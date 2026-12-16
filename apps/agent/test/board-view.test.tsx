@@ -345,6 +345,25 @@ describe("Live board: the Agent's view", () => {
     expect(next.liveBoard).toMatchObject({ on: true, startedBy: "person" });
   });
 
+  it.each(["unavailable", "error", "denied"] as const)("keeps a finished board with an unconfirmed last update closed until explicitly opened (%s)", async reason => {
+    const { c, views, calls } = await boot({ labsLiveBoard: true, liveBoard: "always" });
+    await c.send("Plan the launch");
+    await c.session.idle();
+    const saved = lastRun(c);
+    expect(saved.status).toBe("done");
+    expect(saved.liveBoard?.link).toBe(LINK);
+    c.state.runs[saved.id] = { ...saved, liveBoard: board({ frame: "f1", link: LINK, lastApply: { at: 2, reason, applied: false } }) };
+    const before = calls.length;
+    const el = await show(c);
+    expect(views).toEqual([]);
+    expect(el.textContent).toContain("The board may be out of date.");
+    expect(el.textContent).not.toMatch(/tries again|carries on|pane is closed|not installed/);
+    expect(findButton(el, "Draw this on a board")).toBeUndefined();
+    await act(async () => { button(el, "Open board").click(); });
+    expect(views).toEqual([{ app: "dev.mini.canvas", view: "main", slot: "pane", params: { go: "f1", ws: "test" } }]);
+    expect(calls).toHaveLength(before);
+  });
+
   it("says so when Canvas refuses, and when it is not there", async () => {
     const a = await boot({ labsLiveBoard: true, liveBoard: "always" });
     a.canvas.status = "denied";

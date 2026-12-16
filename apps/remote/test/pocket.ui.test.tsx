@@ -11,7 +11,7 @@ import { RemoteApp } from "../src/ui/App";
 // The phone view is loaded on demand in the app; loading it here first keeps that wait short and steady.
 import "../src/ui/Mobile";
 import type { PrefStore } from "../src/ui/state";
-import { REMOTE, snapshot as fixtureSnapshot } from "./fixtures";
+import { app as fixtureApp, NOTES_SVG, REMOTE, snapshot as fixtureSnapshot } from "./fixtures";
 
 const host = document.createElement("div");
 document.body.append(host);
@@ -52,6 +52,21 @@ async function mountWith(s: RemoteSnapshot) {
   expect(host.querySelector(".m-strip")).not.toBeNull();
 }
 const push = async (s: RemoteSnapshot) => { await act(async () => { listener?.snapshot(s); }); await flush(); };
+
+function quietSearchSnapshot(): RemoteSnapshot {
+  const base = snap(true);
+  return { ...base, apps: base.apps.map((a) => ({
+    ...a,
+    widgets: [],
+    settingsValues: a.id === REMOTE.id ? { ...a.settingsValues, hapticFeedback: false } : a.settingsValues,
+  })) };
+}
+
+function stubSearchHistory() {
+  const pushHistory = vi.spyOn(history, "pushState").mockImplementation(() => {});
+  const back = vi.spyOn(history, "back").mockImplementation(() => {});
+  return { back, restore: () => { pushHistory.mockRestore(); back.mockRestore(); } };
+}
 
 beforeEach(() => { sent = []; try { localStorage.clear(); } catch { /* ignore */ } });
 afterEach(async () => { await act(async () => { render(null, host); }); vi.clearAllMocks(); });
@@ -161,13 +176,63 @@ describe("Pocket Mini on the phone remote", () => {
     expect(sent.filter((c) => c.op === "invoke_action")).toHaveLength(1);
   });
 
+  it.each([false, true])("closes Search when the followed app changes without losing or stealing focus (focus outside: %s)", async (outside) => {
+    // Neither the browser's history nor a real transport is used in this fixture.
+    const mockHistory = stubSearchHistory();
+    const other = fixtureApp({ id: "dev.fixture.overview", name: "Fixture overview", iconSvg: NOTES_SVG });
+    const onNotes = quietSearchSnapshot();
+    const first = { ...onNotes, apps: [...onNotes.apps, other] };
+    const next = {
+      ...first,
+      at: first.at + 1,
+      shell: { ...first.shell, activeAppId: other.id, focusedItemId: "other", openViews: [
+        ...first.shell.openViews.map((v) => ({ ...v, focused: false })),
+        { id: "other", appId: other.id, viewId: "main", slot: "pane" as const, title: other.name, focused: true },
+      ] },
+    };
+    const laterFocus = document.createElement("button");
+    laterFocus.textContent = "Independent fixture control";
+    document.body.append(laterFocus);
+
+    try {
+      await mountWith(first);
+      await click(kk());
+      await click(must(stops().at(-1), "Search stop"));
+      const field = must($<HTMLInputElement>('.pocket-sheet input[type="search"]'), "Search field");
+      expect(document.activeElement).toBe(field);
+      await act(() => {
+        field.value = "placeholder";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      if (outside) laterFocus.focus();
+
+      await push(next);
+      expect($(".pocket-sheet")).toBeNull();
+      expect(kk().getAttribute("aria-label")).toBe("Commands for Fixture overview");
+      expect(sent).toEqual([]);
+      expect(localStorage.getItem(POCKET_USE_KEY)).toBeNull();
+      expect(mockHistory.back).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(outside ? laterFocus : kk());
+    } finally {
+      laterFocus.remove();
+      mockHistory.restore();
+    }
+  });
+
   it("Escape closes the search sheet", async () => {
-    await mountWith(snap(true));
-    await click(kk());
-    await click(stop(3));
-    await key(must(document.querySelector('[aria-label="Search Notes"] input'), "search field"), "Escape");
-    expect(document.querySelector('[aria-label="Search Notes"]')).toBeNull();
-    expect(document.activeElement).toBe(kk());
+    const mockHistory = stubSearchHistory();
+    try {
+      await mountWith(quietSearchSnapshot());
+      await click(kk());
+      await click(stop(3));
+      await key(must(document.querySelector('[aria-label="Search Notes"] input'), "search field"), "Escape");
+      expect(document.querySelector('[aria-label="Search Notes"]')).toBeNull();
+      expect(document.activeElement).toBe(kk());
+      expect(sent).toEqual([]);
+      expect(mockHistory.back).not.toHaveBeenCalled();
+    } finally {
+      mockHistory.restore();
+    }
   });
 
   it("mirrors for a left hand and docks into the bar, and remembers both on this device", async () => {

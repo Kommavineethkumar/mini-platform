@@ -11,13 +11,19 @@ import {
   UNDO_MS, alternatives, readIntent, screenSig, tileLayout, viewsOf, type PanesPlan, type TileApp, type TileInput, type TilePlan, type TileResult,
 } from "./intentTile";
 import { labIntentTile } from "./labs";
+import type { ShellLayout } from "./layout";
+import { sameLayout, type LayoutHistory } from "./layoutHistory";
 import { isPrivateView } from "./layoutRecall";
 import { currentRoomId, enterRoom, leaveRoom, roomsState } from "./roomsStore";
 import { bundleEnv } from "./savedLayouts";
-import { appById, focusedId, itemTitle, layout, maxPanes, newItemId, replaceLayout, slotsOf, toast, undoLayout } from "./store";
+import { activeWorkspaceId, appById, focusedId, itemTitle, layout, layoutHistory, maxPanes, newItemId, replaceLayout, slotsOf, toast, undoLayout } from "./store";
 
 /** The last arrangement made from words: what it said, for "Why it looks like this" and Undo arrangement. */
-export interface TileDone { at: number; text: string; because: string; lines: string[]; sig: string; roomId?: string }
+export interface TileDone {
+  at: number; text: string; because: string; lines: string[]; sig: string; roomId?: string;
+  /** The history step this press made, and the layout it left. Null when it did not make a step of its own. */
+  undoStep: { mark: LayoutHistory; after: ShellLayout; workspace: string } | null;
+}
 export const tileDone = signal<TileDone | null>(null);
 /** The clock Undo arrangement is offered against (bumped on arrange, so the palette row appears at once). */
 export const tileClock = signal(Date.now());
@@ -84,10 +90,17 @@ function planIsStale(p: TilePlan): boolean {
   return [...p.cols, ...(p.dock ? [p.dock] : [])].some((part) => "id" in part.ref && !open.has(part.ref.id));
 }
 
+function ownsUndo(d: TileDone, history: LayoutHistory, current: ShellLayout, workspace: string, room: string | null): boolean {
+  const step = d.undoStep;
+  return !!step && step.mark === history && step.workspace === workspace && (!d.roomId || d.roomId === room) && sameLayout(current, step.after);
+}
+
 /** Undo arrangement is offered for 10 minutes after Arrange, while the panes are still the ones it set. */
 export const canUndoIntent = computed(() => {
   const d = tileDone.value;
-  return !!d && labIntentTile.value && tileClock.value - d.at <= UNDO_MS && screenSig(layout.value, maxPanes.value) === d.sig;
+  return !!d && labIntentTile.value && !lockedNow.value && tileClock.value - d.at <= UNDO_MS
+    && ownsUndo(d, layoutHistory.value, layout.value, activeWorkspaceId.value, currentRoomId.value)
+    && screenSig(layout.value, maxPanes.value) === d.sig;
 });
 /** `canUndoIntent`, also checked against the clock now (the signal alone does not change when the 10 minutes pass). */
 export function undoOffered(): boolean {
@@ -111,26 +124,44 @@ export function arrangeIntent(p: TilePlan): boolean {
     return false;
   }
   if (sameAsScreen(p)) { announce("The panes already look like this."); return false; }
+  const workspace = activeWorkspaceId.peek();
+  const before = layout.peek();
+  const historyBefore = layoutHistory.peek();
   if (p.kind === "room") {
     if (!enterRoom(p.roomId)) return false;
   } else {
-    const out = tileLayout(layout.peek(), p, env());
+    const out = tileLayout(before, p, env());
     replaceLayout(out.layout, [], out.focus);
   }
+  const after = layout.peek();
+  const mark = layoutHistory.peek();
+  // Entering a different Room can be a real change even when its panes are identical. Neither path owns a deduped step.
+  const madeStep = mark !== historyBefore && mark.past.at(-1) === before && (p.kind === "room" || !sameLayout(after, before));
   const now = Date.now();
-  tileDone.value = { at: now, text: p.text, because: p.because, lines: p.lines, sig: screenSig(layout.peek(), maxPanes.peek()), ...(p.kind === "room" ? { roomId: p.roomId } : {}) };
+  const done: TileDone = {
+    at: now, text: p.text, because: p.because, lines: p.lines, sig: screenSig(after, maxPanes.peek()),
+    undoStep: madeStep ? { mark, after, workspace } : null,
+    ...(p.kind === "room" ? { roomId: p.roomId } : {}),
+  };
+  tileDone.value = done;
   tileClock.value = now;
-  toast(p.because, { icon: "columns", action: "Undo", onAction: () => { undoIntent(); } });
-  announce(`Arranged for ${p.text}. ${p.because} Undo arrangement is in the palette for 10 minutes.`);
+  const withUndo = ownsUndo(done, layoutHistory.peek(), layout.peek(), activeWorkspaceId.peek(), currentRoomId.peek());
+  toast(p.because, {
+    icon: "columns",
+    ...(withUndo ? { action: "Undo", onAction: () => { if (tileDone.peek() === done) undoIntent(); } } : {}),
+  });
+  announce(`Arranged for ${p.text}. ${p.because}${withUndo ? " Undo arrangement is in the palette for 10 minutes." : ""}`);
   return true;
 }
 
 /** Put the panes back as they were before Arrange. False when there is nothing to put back. */
 export function undoIntent(): boolean {
+  if (!labIntentTile.peek() || lockedNow.peek()) return false;
   const d = tileDone.peek();
   if (!d || Date.now() - d.at > UNDO_MS) { announce("There is no arrangement to undo."); return false; }
-  if (screenSig(layout.peek(), maxPanes.peek()) !== d.sig) {
-    toast("The panes changed after they were arranged, so this would undo something else. Use Undo layout instead.", { icon: "info" });
+  const current = layout.peek();
+  if (!ownsUndo(d, layoutHistory.peek(), current, activeWorkspaceId.peek(), currentRoomId.peek()) || screenSig(current, maxPanes.peek()) !== d.sig) {
+    toast("The layout or room changed after Arrange, so this would undo something else. Use Undo layout instead.", { icon: "info" });
     return false;
   }
   // Leave the room first, so its autosave keeps the room as it was, not the arrangement that comes back.

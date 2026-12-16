@@ -60,7 +60,7 @@ export function useFloorData(s: Session): { floor?: Floor; error: ReturnType<typ
   const guest = role === "guest";
   const canApprove = canOpenSection("approvals", role, op);
   const canGateway = canOpenSection("gateway", role, op);
-  const mine = s.org.workspaces.map((w) => ({ id: w.id, name: w.name }));
+  const mine = s.org.workspaces.map((w) => ({ id: w.id, name: w.name, slug: w.slug }));
   const mineKey = JSON.stringify(mine);
   const me = s.me.user.id;
 
@@ -132,7 +132,7 @@ function Room({ r, onOpen, dryRun }: { r: FloorRoom; onOpen: (t: FloorTarget) =>
   return (
     <li class="floor-room" data-state={r.state} data-lobby={r.lobby || undefined} {...(r.lobby ? {} : { [DROP_ATTR]: r.id })}>
       <div class="floor-roomhead">
-        <Spot target={r.open} label={r.label} class="floor-door" onOpen={onOpen}><span class="ell">{r.name}</span></Spot>
+        <Spot target={r.open} label={r.label} class="floor-door" onOpen={onOpen}><span class="ell">{r.displayName ?? r.name}</span></Spot>
         <RoomBadges r={r} />
       </div>
       <RoomDryRun roomId={r.id} result={dryRun} />
@@ -142,7 +142,7 @@ function Room({ r, onOpen, dryRun }: { r: FloorRoom; onOpen: (t: FloorTarget) =>
         </div>
       )}
       {shown.length ? (
-        <ul class="floor-occupants" aria-label={`In ${r.name}`}>
+        <ul class="floor-occupants" aria-label={`In ${r.displayName ?? r.name}`}>
           {shown.map((f) => <li key={f.key}>{f.node}</li>)}
           {more > 0 && <li class="floor-more muted">+{more} more, in the list</li>}
         </ul>
@@ -195,7 +195,7 @@ export function FloorList({ floor, onOpen }: { floor: Floor; onOpen: (t: FloorTa
           <li key={r.id} class="floor-listroom" {...(r.lobby ? {} : { [DROP_ATTR]: r.id })}>
             {r.open ? button(r.open, r.label, true) : <b>{r.label}</b>}
             {(r.people.length > 0 || r.agents.length > 0) && (
-              <ul aria-label={`In ${r.name}`}>
+              <ul aria-label={`In ${r.displayName ?? r.name}`}>
                 {r.people.map((p) => line(`p:${p.id}`, p.label, p.open))}
                 {r.agents.map((a) => line(a.id, a.label, a.open))}
               </ul>

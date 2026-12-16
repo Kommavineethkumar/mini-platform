@@ -11,7 +11,7 @@ import { DashWriter } from "../src/dashWriter";
 import { App } from "../src/ui/App";
 import { audience } from "../src/ui/Redacted";
 import { DOC_KEY } from "../src/core/doc";
-import { DW_KEY, SEEN_DAYS, UNDO_MS, addId, dayLineId, dayOf, removeId, type DwLedger } from "../src/core/dashWrite";
+import { DW_KEY, NOT_NOW_DAYS, SEEN_DAYS, UNDO_MS, addId, dayLineId, dayOf, removeId, type DwLedger } from "../src/core/dashWrite";
 import { SETUP_DISMISSED_KEY } from "../src/core/setup";
 import type { HostApi } from "../src/client";
 import type { Doc, WidgetDecl } from "../src/core/types";
@@ -117,13 +117,40 @@ describe("Written for you", () => {
     expect(btn("Undo")).toBeUndefined();
   });
 
-  it("remembers Not now", async () => {
+  it("remembers the first Not now and says the Dashboard will wait two weeks", async () => {
     const { w, kv } = await mount([]);
     await act(async () => { w.fromShell({ on: true, hints: [hint()] }); });
     await settle();
     await click("Not now");
     expect(row()).toBeNull();
     expect((kv.m.get(DW_KEY) as DwLedger).dismissed).toEqual({ [addId(SCHED.appId, "next")]: 1 });
+    const message = "Not now. The Dashboard won't suggest Up next for two weeks.";
+    expect(root.querySelector(".toast-pos")?.textContent).toContain(message);
+    expect(root.querySelector('.sr[role="status"][aria-live="polite"]')?.textContent).toBe(message);
+  });
+
+  it("says the Dashboard won't suggest the widget again after its second Not now", async () => {
+    const { s, w, kv, advance } = await mount([]);
+    const id = addId(SCHED.appId, "next");
+    await act(async () => { w.fromShell({ on: true, hints: [hint()] }); });
+    await settle();
+    await click("Not now");
+    expect(row()).toBeNull();
+    await act(async () => { advance(NOT_NOW_DAYS * DAY + 60_000); });
+    await settle();
+    expect(root.querySelector(`[data-proposal="${id}"]`)).not.toBeNull();
+
+    await click("Not now");
+    expect(row()).toBeNull();
+    expect((kv.m.get(DW_KEY) as DwLedger).dismissed).toEqual({ [id]: 2 });
+    expect(tiles(s)).toEqual([]);
+    await act(async () => { advance(100 * DAY); });
+    await settle();
+    expect(row()).toBeNull();
+
+    const message = "Not now. The Dashboard won't suggest Up next again.";
+    expect(root.querySelector(".toast-pos")?.textContent).toContain(message);
+    expect(root.querySelector('.sr[role="status"][aria-live="polite"]')?.textContent).toBe(message);
   });
 
   it("offers to remove a tile nobody pressed in weeks, and Undo puts it back where it was", async () => {

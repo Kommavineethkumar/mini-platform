@@ -10,6 +10,7 @@
 //
 // The palette keeps its own state (the open row, its form values, its confirm step); a caller here holds the same.
 // Nothing here widens what a press may do: the host still decides every run, and a risky action still waits.
+import { effect } from "@preact/signals";
 import type { ActionInfo } from "@mini/types";
 import { recordLabUse } from "../state/labUse";
 import { api } from "../api/client";
@@ -17,10 +18,10 @@ import { recordAction } from "../state/usage";
 import { recentItems, type PaletteItem, type UsageCounts } from "../state/rank";
 import { coerceInput, type Field, type FormValues } from "../state/schema";
 import { activeWorkspaceId, failToast, paletteOpen, refreshRequests, reviewRequestId, toast } from "../state/store";
-import { labBar, labBarAnswers } from "../state/labs";
+import { labBar, labBarAnswers } from "../state/labSignals";
 import { noteRecdoAction } from "../state/recdoStore";
 import { BAR_OWN_CAP, isOwnItem } from "./palette/bar";
-import { recordBarAnswer } from "./palette/barAnswers";
+import { forgetBarAnswer, recordBarAnswer } from "./palette/barAnswers";
 import { noteBarRename } from "./kinMoves";
 import { noteStainBarRename } from "./stainRenames";
 import { barUndo, barUndoAsk, forgetBarUndo, recordBarUndo, undoAction, type BarUndo } from "./palette/barUndo";
@@ -96,6 +97,16 @@ export async function fullAction(a: Pick<ActionInfo, "appId" | "id">, list?: Pro
   return full.find((x) => x.appId === a.appId && x.id === a.id) ?? null;
 }
 
+// Switching either lab off ends this window's answer session. A pending call may still
+// finish and show its toast, but re-enabling must not bring its answer into the new session.
+let answerSession = 0;
+effect(() => {
+  if (!labBar.value || !labBarAnswers.value) {
+    answerSession++;
+    forgetBarAnswer();
+  }
+});
+
 /** Run `a` as the person. `undoId`: this run is the bar's undo of that change, which is then used up. `asked`: the person's
  *  second press in the bar's confirm step ran it (Recipes by doing keeps such a step as one that asks again). Answers how it
  *  ended (the host's status), or undefined when the call failed. `viaBar`: the person ran it from the bar (the palette), the only
@@ -115,6 +126,7 @@ export async function runAction(a: ActionInfo, input: Record<string, unknown>, o
     undoRunning = opts.undoId;
   }
   try {
+    const session = opts.viaBar && labBar.peek() && labBarAnswers.peek() ? answerSession : null;
     const r = await api.invoke({ action: a.id, input });
     // An undo the person pressed is used up once it ran or waits for approval: it is never offered twice.
     if (opts.undoId && (r.status === "ok" || r.status === "pending")) forgetBarUndo(opts.undoId);
@@ -124,7 +136,7 @@ export async function runAction(a: ActionInfo, input: Record<string, unknown>, o
     void noteRecdoAction({ appId: a.appId, appName: a.appName, id: a.id, title: a.title, sideEffect: a.sideEffect, schema: a.input }, input, r.status, !!opts.asked);
     if (r.status === "ok") {
       // The bar keeps what it answered (labs.bar), in this window's memory only, to list over that app's pane.
-      if (labBar.peek() && labBarAnswers.peek()) recordBarAnswer(a, input, r.output, ws);
+      if (session === answerSession && labBar.peek() && labBarAnswers.peek()) recordBarAnswer(a, input, r.output, ws);
       // Kin (labs, round ninety): a rename Files answered here, the bar's Undo of one included, reaches the Editor too.
       noteBarRename(a, r.output, ws);
       // Stain (labs, round one hundred and ten): the same rename, kept so What Stain kept opens a renamed file where it is now.

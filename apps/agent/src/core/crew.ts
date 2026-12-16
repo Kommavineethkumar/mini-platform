@@ -92,15 +92,16 @@ export function leadLabel(s: LeadState): string {
 }
 
 /** Text the lead wrote after its crew reported: the summary that merges what they returned. */
-export function crewSummary(run: Pick<Run, "segments"> | undefined, stepId: string): string {
+export function crewSummary(run: Pick<Run, "segments" | "steps"> | undefined, stepId: string): string {
   if (!run) return "";
   const at = run.segments.findIndex((s) => s.type === "step" && s.stepId === stepId);
   if (at < 0) return "";
   const out: string[] = [];
   for (const seg of run.segments.slice(at + 1)) {
-    // The summary is the lead's next words; a later step (another tool call) ends it.
+    // An ordinary helper may precede the prose. A later crew starts its own summary;
+    // once the lead has spoken, any later step ends this summary.
     if (seg.type === "step") {
-      if (out.join("").trim()) break;
+      if (out.length || run.steps.some((step) => step.id === seg.stepId && (step.virtualKind === "fanout" || step.children?.length))) break;
       continue;
     }
     if (seg.type === "text" && seg.text.trim()) out.push(seg.text.trim());

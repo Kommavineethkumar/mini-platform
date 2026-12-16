@@ -36,12 +36,14 @@ export const POLL_MS = 3000;
 const SEEN_MAX = 64;
 
 export interface RunCardDeps {
-  get: (runId: string) => Promise<InvokeResponse>;
+  get: (runId: string, conversation?: string) => Promise<InvokeResponse>;
   stop: (row: SbEntry) => Promise<unknown>;
   steer: (runId: string, text: string, id: string) => Promise<InvokeResponse>;
 }
 export const runCardDeps: RunCardDeps = {
-  get: (runId) => api.invoke({ action: GET_ACTION, input: { task: runId, card: true } }),
+  get: (runId, conversation) => api.invoke({
+    action: GET_ACTION, input: { task: runId, card: true, ...(conversation ? { startingConversation: conversation } : {}) },
+  }),
   stop: (row) => sidebarCommand(row, "action", { action: "stop" }),
   steer: (runId, text, id) => api.invoke({ action: STEER_ACTION, input: { task: runId, text, id } }),
 };
@@ -86,10 +88,14 @@ export async function pollRunCards(): Promise<void> {
   if (polling || !labRunCard.peek()) return;
   polling = true;
   try {
-    const ids = liveRuns.peek().map((r) => r.runId);
-    const got = await Promise.all(ids.map(async (id) => {
+    const rows = liveRuns.peek();
+    const got = await Promise.all(rows.map(async ({ runId: id, entry }) => {
       try {
-        const res = await deps.get(id);
+        const res = await deps.get(id, entry.parentId);
+        // Honest temporary absence of a starting row is not its progress or a new retry path.
+        // The existing card and cadence are just as they were when the startup read missed.
+        if (res.status === "ok" && (res.output as { available?: unknown } | null)?.available === false)
+          return [id, infos.peek()[id] ?? null] as const;
         return [id, res.status === "ok" ? parseAgentCard(res.output) : null] as const;
       } catch { return [id, infos.peek()[id] ?? null] as const; }
     }));

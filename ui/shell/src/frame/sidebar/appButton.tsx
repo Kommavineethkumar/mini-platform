@@ -8,7 +8,7 @@ import type { ShellApp } from "../../api/client";
 import { arrangeApp, openApp } from "../../state/launcher";
 import { badges, islands } from "../../state/store";
 import { AppSurfaceMenu } from "../AppSurfaceMenu";
-import { prefetchAppOpen } from "../AppFrame";
+import { prefetchAppOpen } from "../settingsPush";
 import { isRowMenuKey } from "../palette/pins";
 import { pairTarget } from "../../state/pair";
 import { beginPaneDrag, dropOnAppButton, leaveAppButton, overAppButton } from "./dnd";

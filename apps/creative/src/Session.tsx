@@ -8,14 +8,14 @@ import { memo } from "preact/compat";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { liveSession, mini, type LiveSession } from "@mini/sdk";
 import {
-  AutoChunkSentinel, Banner, Button, CollabStatusPill, DoorwayPresence, doorwayLab, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, Popover, PresenceStack, Spinner,
-  useAutoChunk, useCollabRoom, useLiveSession,
+  AutoChunkSentinel, Banner, Button, CollabStatusPill, DoorwayStack, doorwayLab, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, Popover, PresenceStack, Spinner,
+  useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
 } from "@mini/kit";
 import {
   boardOf, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, LIMITS, oneLine, removalOf, roomOf, summaryOf, validItem, voteId,
   type Card, type CardView, type Item, type Kind, type Lane, type LaneView, type Opening,
 } from "./model";
-import { copyText, explain, ME, useRoom } from "./rooms";
+import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
 
 type Order = "written" | "votes";
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "Oldest first" }, { value: "votes", label: "Most votes first" }];
@@ -196,9 +196,19 @@ function LiveHeader({ live, onPeople, onStart }: { live: LiveSession; onPeople: 
   );
 }
 
+/** For the away summary, read what is still fresh on return and apply the same person-level projection as the visible stack. */
+function SessionDoorway({ room, peers, onOverflow }: { room: Room<Item>; peers: CollabPeerLike[]; onOverflow: () => void }) {
+  const returnSource = useMemo(() => ({
+    freshPresence: () => sessionPeople(room.freshPresence?.() ?? room.presence()),
+  }), [room]);
+  const door = useDoorway(peers, { returnSource });
+  return <DoorwayStack door={door} onOverflow={onOverflow} />;
+}
+
 export function Session({ opening, onBack }: { opening: Opening; onBack: () => void }) {
   const { room, error } = useRoom<Item>(roomOf(opening.session), validItem);
   const rs = useCollabRoom<Item, unknown>(room);
+  const peers = useMemo(() => sessionPeople(rs.peers), [rs.peers]);
   const [live, setLive] = useState<LiveSession | null>(null);
   const [order, setOrder] = useState<Order>("written");
   // The person's own choice; until they make one, people show while the session runs or someone else is here.
@@ -228,7 +238,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   const board = useMemo(() => boardOf(rs.entries, kind, me.id, order === "votes"), [rs.entries, kind, me.id, order]);
   const cards = useMemo(() => new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, c] as const))), [board]);
   const shown = spot === null ? undefined : cards.get(spot);
-  const showPeople = people ?? (running || rs.peers.length > 0);
+  const showPeople = people ?? (running || peers.length > 0);
   // The order only matters once a vote could change it; copying needs a card; the people list needs the live layer.
   const sortable = board.votes > 0 || order === "votes";
   const copyable = board.cards > 0;
@@ -301,8 +311,8 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
           <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && ` · ${board.cards === 1 ? "1 card" : `${board.cards} cards`}`}</p>
         </div>
         <span class="grow" />
-        {room && (doorway ? <DoorwayPresence peers={rs.peers} onOverflow={() => setPeople(true)} /> : <PresenceStack peers={rs.peers} onOverflow={() => setPeople(true)} />)}
-        {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact />}
+        {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={() => setPeople(true)} /> : <PresenceStack peers={peers} onOverflow={() => setPeople(true)} />)}
+        {room && <CollabStatusPill scope={room.scope} peers={peers} status={rs.status} compact />}
         {room && hasMenu && <IconButton icon="more" label="More" haspopup="menu" expanded={menu !== null} onClick={(e) => setMenu(menu ? null : menuAt(e))} />}
       </header>
       {menu && (

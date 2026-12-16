@@ -3,8 +3,8 @@
 // Put back and the one-minute timer undo it, Apply keeps it through the real setters (saved like any other choice), the
 // colour-vision check is never kept, and after Apply one step puts the old settings back.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getMotion, getTextSize } from "@mini/kit";
-import { colorFilterPref, contrastPref, setAppearanceDepsForTests, targetsPref, transparencyPref } from "./appearance";
+import { getMotion, getTextSize, onTextSize, setTextSize } from "@mini/kit";
+import { colorFilterPref, contrastPref, setAppearanceDepsForTests, setContrast, targetsPref, transparencyPref } from "./appearance";
 import { PREVIEW_MS, PUT_BACK_MS } from "./a11yPreview";
 import {
   a11yApplied, a11yPreview, applyA11yPreview, committedA11y, measureA11ySample, previewA11y, putBackApplied, putBackPreview, resetA11yPreviewForTest, setA11yMeasure,
@@ -147,6 +147,27 @@ describe("Apply and the one step back", () => {
     putBackApplied();
     expect(contrastPref.value).toBe("system");
     expect(targetsPref.value).toBe("large");
+  });
+
+  it("consumes the step without saving or claiming success when every applied setting changed elsewhere", () => {
+    previewA11y({ textSize: "larger", contrast: "more" });
+    expect(applyA11yPreview()).toBe(true);
+    setTextSize("small"); setContrast("system"); // the Look panel's setters
+    const savedCalls = save.mock.calls.length;
+    const paintSize = vi.fn();
+    const off = onTextSize(paintSize);
+    try {
+      expect(putBackApplied()).toBe(false);
+      expect(getTextSize()).toBe("small");
+      expect(contrastPref.value).toBe("system");
+      expect(save).toHaveBeenCalledTimes(savedCalls);
+      expect(paintSize).not.toHaveBeenCalled();
+      expect(a11yApplied.value).toBeNull();
+      expect(toasts.value.at(-1)?.text).toBe("These accessibility settings changed after Apply. Nothing was put back.");
+      const notices = toasts.value;
+      expect(putBackApplied()).toBe(false);
+      expect(toasts.value).toBe(notices);
+    } finally { off(); }
   });
 
   it("the toast's Put back does the same", () => {

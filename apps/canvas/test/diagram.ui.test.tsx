@@ -770,6 +770,45 @@ describe("the first press after the switch is turned on", () => {
     await act(async () => { need(b, "the toolbar's diagram button").click(); });
   };
 
+  it("drops a pending request even if the switch is re-enabled before repaint", async () => {
+    const wait = held();
+    call.mockImplementationOnce(wait.stream);
+    await mount();
+    await describe_("Draft for this board");
+    expect(wait.signal()?.aborted).toBe(false);
+    await act(() => {
+      for (const labsDiagram of [false, true]) {
+        mocks.settings = { labsDiagram };
+        for (const fn of mocks.listeners.get("settings") ?? []) fn(mocks.settings);
+      }
+    });
+    await act(async () => { wait.settle(FLOW); });
+    await tick(40);
+    expect(wait.signal()?.aborted).toBe(true);
+    expect(panel()).toBeNull();
+    expect(wand()).not.toBeNull();
+    expect(await shapes()).toHaveLength(0);
+    expect(call).toHaveBeenCalledTimes(1);
+    await pressAtOnce();
+    expect(field("Describe the diagram").value).toBe("");
+  });
+
+  it("retires the preview's Insert button immediately when the switch turns off", async () => {
+    call.mockReturnValueOnce(answer(FLOW));
+    await mount();
+    await describe_("Draft for this board");
+    const insert = button("Insert", need(panel(), "the preview"));
+    await act(() => {
+      mocks.settings = { labsDiagram: false };
+      for (const fn of mocks.listeners.get("settings") ?? []) fn(mocks.settings);
+      insert.click();
+    });
+    await tick(40);
+    expect(panel()).toBeNull();
+    expect(await shapes()).toHaveLength(0);
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
   it("opens the dialog when the button appears", async () => {
     mocks.settings = {};
     await mount();

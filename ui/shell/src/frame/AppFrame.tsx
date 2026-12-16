@@ -49,7 +49,7 @@ import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 import { isTeamFrameReader } from "../state/teamFrameRoute";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { appReloads, wireAppReloads } from "../state/appReloads";
-import { readSettings } from "./settingsPush";
+import { readSettings, takePrefetchedSettings } from "./settingsPush";
 import { labChromeOnDemand, labCircleIt, labGlide, labPremended } from "../state/labSignals";
 import { tailWatched } from "../state/pointerTailStore";
 import { pastedHandUp } from "./PastedHand";
@@ -173,28 +173,6 @@ export function clearEntryUrlCache(): void {
   entryUrlCache.clear();
   entryUrlHydrated = true;
   try { if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(GRANT_STORAGE_KEY); } catch { /* ignore */ }
-}
-
-// Short-TTL hover/focus prefetch for app settings so `hello` answers immediately on click without waiting for a GET.
-const SETTINGS_PREFETCH_TTL_MS = 10_000;
-const prefetchedSettings = new Map<string, { at: number; promise: Promise<Record<string, unknown>> }>();
-
-/** Pre-warm an app's settings on sidebar hover/focus so opening it skips the settings fetch wait. */
-export function prefetchAppOpen(appId: string): void {
-  const now = Date.now();
-  const prev = prefetchedSettings.get(appId);
-  if (prev && now - prev.at < SETTINGS_PREFETCH_TTL_MS) return;
-  const promise = readSettings(appId).catch(() => ({}));
-  prefetchedSettings.set(appId, { at: now, promise });
-}
-
-function takePrefetchedSettings(appId: string): Promise<Record<string, unknown>> {
-  const hit = prefetchedSettings.get(appId);
-  if (hit && Date.now() - hit.at < SETTINGS_PREFETCH_TTL_MS) {
-    prefetchedSettings.delete(appId);
-    return hit.promise;
-  }
-  return readSettings(appId).catch(() => ({}));
 }
 
 /**

@@ -5,7 +5,7 @@
 // status line says what changed; "Count everything again" switches the lines back on.
 import { effect, signal } from "@preact/signals";
 import type { DashWriteHint } from "@mini/types";
-import { DW_KEY, UNDO_MS, countAgain, emptyLedger, forget, notNow, noteDay, notePress, parseHints, parseLedger, propose, setAside, setLines, syncTiles, type DwLedger, type Proposal, type ProposeInput } from "./core/dashWrite";
+import { DISMISSALS_TO_DROP, DW_KEY, UNDO_MS, countAgain, emptyLedger, forget, notNow, noteDay, notePress, parseHints, parseLedger, propose, setAside, setLines, syncTiles, type DwLedger, type Proposal, type ProposeInput } from "./core/dashWrite";
 import type { Kv, Store } from "./store";
 
 export interface WriterOptions {
@@ -180,9 +180,13 @@ export class DashWriter {
 
   /** Not now: remembered on this device; the second time for the same proposal, for good. */
   notNow(p: Proposal): void {
-    this.commit(notNow(this.ledger.peek(), p.id, this.now()));
+    const next = notNow(this.ledger.peek(), p.id, this.now());
+    this.commit(next);
     if (this.why.peek() === p.id) this.why.value = null;
-    this.store.say(p.kind === "add" ? `Not now. The Dashboard won't suggest ${p.decl.title} for two weeks.` : `Not now. ${p.title} stays.`);
+    if (p.kind === "add") {
+      const when = (next.dismissed[p.id] ?? 0) >= DISMISSALS_TO_DROP ? "again" : "for two weeks";
+      this.store.say(`Not now. The Dashboard won't suggest ${p.decl.title} ${when}.`);
+    } else this.store.say(`Not now. ${p.title} stays.`);
   }
 
   /** The Undo of the last Add or Remove, for ten minutes. */

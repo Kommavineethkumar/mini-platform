@@ -5,10 +5,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { TAPE_KEY } from "../state/deskTape";
-import { __resetTapeForTests, rewindOpen, tapePreview } from "../state/deskTapeStore";
+import { TAPE_DWELL_MS, TAPE_KEY } from "../state/deskTape";
+import { __resetTapeForTests, rewindOpen, tapePreview, wireDeskTape } from "../state/deskTapeStore";
 import { labTape } from "../state/labs";
-import { columns, type ViewItem } from "../state/layout";
+import { columns, columnSlots, type ViewItem } from "../state/layout";
 import { emptyHistory } from "../state/layoutHistory";
 import { sidebarEntries, sidebarLayout } from "../state/sidebar";
 import { apps, focusedId, layout, layoutHistory, toasts, undoLayout, winW } from "../state/store";
@@ -220,4 +220,73 @@ describe("the sidebar", () => {
     act(() => { sidebarLayout.value = "rooms"; });
     expect(root.querySelector('[data-testid="time-ribbon"]')).not.toBeNull();
   });
+});
+
+it("captures and restores a synthetic Canvas pane beside a private Notes blank", () => {
+  function must<T>(value: T | null | undefined, name: string): T {
+    if (value == null) throw new Error(`Missing ${name} in the Tape fixture`);
+    return value;
+  }
+  vi.useRealTimers();
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  vi.setSystemTime(NOW);
+  localStorage.removeItem(TAPE_KEY);
+  __resetTapeForTests();
+  const marker = "private-synthetic-tape-note";
+  act(() => {
+    apps.value = [...apps.value, app("canvas", "Canvas")];
+    sidebarEntries.value = [{
+      appId: "notes", id: marker, kind: "tab", title: marker,
+      ownerInstance: "notes-on-tape", private: true, state: { active: true },
+    }];
+    layout.value = { mode: 2, items: [v("canvas-on-tape", "canvas"), v("notes-on-tape", "notes")] };
+    focusedId.value = "canvas-on-tape";
+  });
+  const stop = wireDeskTape();
+  try {
+    act(() => { vi.advanceTimersByTime(TAPE_DWELL_MS + 1); });
+  } finally {
+    stop();
+  }
+  const saved = JSON.parse(must(localStorage.getItem(TAPE_KEY), "synthetic localStorage tape"));
+  expect(saved.moments).toHaveLength(1);
+  expect(saved.moments[0].panes[0]).toMatchObject({ col: 0, appId: "canvas", app: "Canvas", viewId: "main" });
+  expect(saved.moments[0].panes[1]).toEqual({ col: 1, appId: "", viewId: "", app: "", blank: true });
+  expect(JSON.stringify(saved)).not.toContain(marker);
+  expect(JSON.stringify(saved)).not.toContain('"notes"');
+
+  const before = {
+    mode: 2 as const,
+    items: [v("terminal-now", "term"), { ...v("notes-now", "notes"), params: { documentId: "other-synthetic-note" } }],
+  };
+  act(() => {
+    sidebarEntries.value = [];
+    layout.value = before;
+    focusedId.value = "terminal-now";
+    layoutHistory.value = emptyHistory;
+    rewindOpen.value = true;
+  });
+  drawOver();
+  const dlg = must(over.querySelector('[role="dialog"]'), "Rewind dialog");
+  const diagram = must(dlg.querySelector(".dt-desk.big"), "synthetic mixed diagram");
+  expect(diagram.getAttribute("aria-label")).toBe("Canvas, a private pane");
+  expect(diagram.querySelectorAll(".dt-cell.blank")).toHaveLength(1);
+  expect(diagram.textContent).not.toContain(marker);
+  expect(layout.value).toEqual(before);
+  expect(layoutHistory.value.past).toHaveLength(0);
+
+  const restore = must([...dlg.querySelectorAll<HTMLButtonElement>("button")]
+    .find(b => b.textContent?.includes("Put the desk back like this")), "Restore button");
+  act(() => { restore.click(); });
+  expect(rewindOpen.value).toBe(false);
+  expect(layout.value.mode).toBe(2);
+  expect(columnSlots(layout.value).map(c => c?.appId ?? null)).toEqual(["canvas", null]);
+  expect(layout.value.items.some(i => i.appId === "notes")).toBe(false);
+  expect(layoutHistory.value.past).toHaveLength(1);
+  const toast = must(toasts.value.at(-1), "Restore toast");
+  expect(toast.action).toBe("Undo last layout change");
+  const undo = must(toast.onAction, "Undo callback");
+  act(() => { undo(); });
+  expect(layout.value).toEqual(before);
+  expect(layoutHistory.value.past).toHaveLength(0);
 });

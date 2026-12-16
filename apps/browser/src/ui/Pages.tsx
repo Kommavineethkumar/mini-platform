@@ -193,7 +193,10 @@ function StartSearch({ onOpen, privateTab, draft, onDraftChange }: {
   const chooseScope = (next: SearchScope) => { currentScope.current = next; setScope(next); onDraftChange?.({ scope: next }); };
   const finishText = (next: string) => { setText(next); onDraftChange?.({ text: next }); };
   const label = SEARCH_SCOPES.find((x) => x.value === scope)!.label;
-  useEffect(() => { if (!draft) input.current?.focus({ preventScroll: true }); }, []);
+  // A restored background pane must not take the keyboard from the shell or another pane.
+  useEffect(() => {
+    if (!draft && (!inShell() || document.hasFocus())) input.current?.focus({ preventScroll: true });
+  }, []);
   // The scope list opens on its chosen row; a press outside it closes it.
   useEffect(() => {
     if (!menu || activeMenu.current !== menu) return;

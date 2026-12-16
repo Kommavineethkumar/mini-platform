@@ -62,6 +62,24 @@ afterEach(() => {
 });
 
 describe("Quiet hour, drawn", () => {
+  it.each([{ wait: 999, calls: 1 }, { wait: 1000, calls: 0 }])("Quiet recap Undo checks the deadline at click (wait $wait ms)", async ({ wait, calls }) => {
+    const undoMock = vi.fn();
+    const account: QuietAccount = {
+      startedAt: T0 - 60_000, endedAt: T0, plannedEnd: T0 + 30 * 60_000, endedBy: "you",
+      dropped: 0, dndHeld: [], requestState: {},
+      entries: [{ id: "toy", kind: "notice", outcome: "held", from: "Mini", text: "A local fixture", at: T0 - 1, action: "Undo", onAction: undoMock, actionUntil: T0 + 1000 }],
+    };
+    act(() => { quietAccount.value = account; quietAccountOpen.value = true; });
+    draw(h(QuietAccountMount, {}));
+    const oldButton = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="quiet-account"] button')].find((b) => b.textContent === "Undo");
+    expect(oldButton).toBeDefined();
+    act(() => { vi.advanceTimersByTime(wait); });
+    await press(oldButton);
+    expect(undoMock).toHaveBeenCalledTimes(calls);
+    expect([...document.querySelectorAll<HTMLButtonElement>('[data-testid="quiet-account"] button')].some((b) => b.textContent === "Undo")).toBe(false);
+    if (!calls) expect(document.querySelector('[data-testid="quiet-account"]')?.textContent).toContain("Undo ran out.");
+  });
+
   it("starts from the Controls menu with a length, and the chip ends it", async () => {
     const close = vi.fn();
     let pick = false;

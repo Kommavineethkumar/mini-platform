@@ -109,7 +109,7 @@ describe("quiet hour: the account", () => {
     const run = () => {};
     expect(entryAction({}, 0)).toBeNull();
     expect(entryAction({ action: "Undo", onAction: run, actionUntil: 10 }, 5)).toEqual({ live: true });
-    expect(entryAction({ action: "Undo", onAction: run, actionUntil: 10 }, 11)).toEqual({ live: false, why: "Undo ran out while you were quiet." });
+    expect(entryAction({ action: "Undo", onAction: run, actionUntil: 10 }, 11)).toEqual({ live: false, why: "Undo ran out." });
   });
 
   it("writes lengths of time in words", () => {

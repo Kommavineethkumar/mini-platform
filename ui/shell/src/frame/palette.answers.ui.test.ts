@@ -16,13 +16,15 @@ import { palettePins } from "./palette/pins";
 import { barAnswers } from "./palette/barAnswers";
 import { Palette } from "./Palette";
 
-const NOTES = "dev.mini.notes", FILES = "dev.mini.files";
+const NOTES = "dev.mini.notes", FILES = "dev.mini.files", BROWSER = "dev.mini.browser";
 const HOST_ACTIONS = [
+  { id: "browser.fixture.read.v1", title: "Read browser fixture", sideEffect: "none", handler: "worker", appId: BROWSER, appName: "Browser", input: { type: "object", properties: {} } },
   { id: "notes.list.v1", title: "List notes", sideEffect: "none", handler: "worker", appId: NOTES, appName: "Notes", input: { type: "object", properties: {} } },
   { id: "notes.archive.v1", title: "Archive old notes", sideEffect: "local", handler: "worker", appId: NOTES, appName: "Notes", input: { type: "object", properties: {} } },
   { id: "files.count.v1", title: "Count files", sideEffect: "none", handler: "worker", appId: FILES, appName: "Files", input: { type: "object", properties: {} } },
 ];
 const OUTPUT: Record<string, unknown> = {
+  "browser.fixture.read.v1": { message: "Browser fixture completed." },
   "notes.list.v1": { notes: [{ id: "a", title: "Ring buffers" }, { id: "b", title: "Queue notes" }] },
   "notes.archive.v1": { message: "Archived 4 notes." },
   "files.count.v1": { files: 12 },
@@ -90,7 +92,7 @@ beforeEach(() => {
   toasts.value = [];
   usageInfo.value = null;
   lassoSelection.value = null;
-  apps.value = [app(NOTES, "Notes"), app(FILES, "Files")] as never;
+  apps.value = [app(NOTES, "Notes"), app(FILES, "Files"), app(BROWSER, "Browser")] as never;
   const notes: ViewItem = { id: "n1", appId: NOTES, viewId: "main", slot: "pane" };
   const files: ViewItem = { id: "f1", appId: FILES, viewId: "main", slot: "pane" };
   layout.value = { ...emptyLayout(), mode: 2, items: [notes, files] } as never;
@@ -122,6 +124,19 @@ describe("recent answers from the pane", () => {
     // Typing puts them away.
     await type("list");
     expect(sections()).not.toContain("Recent answers in Notes");
+  });
+
+  it("runs a Browser action and shows its immediate answer without keeping it in Recent Answers", async () => {
+    const browser: ViewItem = { id: "b1", appId: BROWSER, viewId: "main", slot: "pane" };
+    layout.value = { ...emptyLayout(), items: [browser] };
+    focusedId.value = browser.id;
+    await runFromBar("Read browser fixture");
+    expect(invokes.map((r) => r.action)).toEqual(["browser.fixture.read.v1"]);
+    expect(toasts.value.some((t) => t.text === "Browser fixture completed.")).toBe(true);
+    expect(barAnswers.value).toEqual([]);
+    await mount();
+    expect(sections()).not.toContain("Recent answers in Browser");
+    expect(button("Ask again")).toBeUndefined();
   });
 
   it("each pane lists its own app's answers only", async () => {

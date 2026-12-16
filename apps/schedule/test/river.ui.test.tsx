@@ -19,6 +19,7 @@ const mock = vi.hoisted(() => ({
   call: vi.fn(),
   refreshOverlays: undefined as (() => void) | undefined,
   installed: [{ id: "dev.mini.teamboard" }],
+  inventoryError: undefined as Error | undefined,
   setTitle: vi.fn(),
   openView: vi.fn(),
   cap: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({})),
@@ -46,7 +47,7 @@ vi.mock("@mini/sdk", async (load) => ({
     },
     cap: mock.cap,
     call: mock.call,
-    request: async () => mock.installed,
+    request: async () => { if (mock.inventoryError) throw mock.inventoryError; return mock.installed; },
   },
 }));
 vi.mock("@mini/kit", async (load) => ({
@@ -58,6 +59,7 @@ vi.mock("@mini/kit", async (load) => ({
   CollabStatusPill: () => null,
 }));
 import { App } from "../src/App";
+import { MiniApiError } from "@mini/sdk";
 import { River } from "../src/RiverView";
 import { PRIVATE_ROOM } from "../src/model";
 import { LAYOUT_KEY, PLANNED_NOTE } from "../src/river";
@@ -102,6 +104,7 @@ afterEach(async () => {
   mock.workspace = "team:first";
   mock.scopeKey = "first";
   mock.installed = [{ id: "dev.mini.teamboard" }];
+  mock.inventoryError = undefined;
   mock.cap.mockReset();
   mock.cap.mockImplementation(async () => ({}));
   mock.settings = { labsRiver: true };
@@ -146,6 +149,28 @@ describe("the River in Schedule", () => {
     mock.call.mockImplementation(async (action: string) => action === "teamboard.tasks.list.v1"
       ? { board: { columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] }, tasks: [{ id: "t1", title: "Write the release notes", due: "2024-02-05", columnId: "todo" }] }
       : Promise.reject(new Error("not here")));
+  });
+
+  it("does not call other apps on enabling an overlay after the inventory explicitly denies access", async () => {
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(moreButton()).toBeTruthy());
+    await act(() => need(button("River"), "River").click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
+    await pressRow("Tasks due");
+    mock.inventoryError = new MiniApiError("capability_not_declared", "The app cannot list other apps", 403);
+    mock.call.mockClear();
+    await pressRow("Tasks due");
+    await vi.waitFor(() => expect(root.textContent).toContain("Schedule isn’t allowed to read Board tasks."));
+    expect(moreButton()).toBeNull();
+    expect(root.textContent).not.toContain("Write the release notes");
+    expect(mock.call).not.toHaveBeenCalled();
+
+    mock.inventoryError = undefined;
+    await act(async () => need(mock.refreshOverlays, "overlay interval")());
+    await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
+    await openMore();
+    expect(menuRow("Tasks due")).toBeTruthy();
+    expect(mock.call).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -229,7 +254,8 @@ describe("the River in Schedule", () => {
       const retry = menuRow("Retry Tasks due");
       expect(retry, "the failed read needs a direct retry without changing the shown sources").toBeTruthy();
       await act(() => { retry?.click(); retry?.click(); });
-      expect(readTasks).toHaveBeenCalledTimes(2);
+      // A manual read checks the inventory first, just like a background refresh.
+      await vi.waitFor(() => expect(readTasks).toHaveBeenCalledTimes(2));
       await openMore();
       expect(menuRow("Retry Tasks due")).toBeUndefined();
       expect(menuRow("Tasks due")?.textContent).toContain("Checking…");
@@ -238,6 +264,7 @@ describe("the River in Schedule", () => {
       expect(mock.cap.mock.calls.filter(([, op]) => op === "set")).toHaveLength(0);
       await act(async () => { held.resolve(dueTask("recovered", "Current teammate task")); });
       await vi.waitFor(() => expect(root.textContent).toContain("Current teammate task"));
+      expect(readTasks).toHaveBeenCalledTimes(2);
       await openMore();
       expect(menuRow("Tasks due")?.textContent).not.toContain("Checking…");
       await closeMore();
@@ -852,6 +879,54 @@ describe("buoys, the river across and the next two islands", () => {
     await act(async () => { need(button("Undo"), "Undo").click(); });
     expect(mineRemove).toHaveBeenCalledExactlyOnceWith(need(mineUpdate.mock.calls[0], "update")[0], { ifSeq: 7 });
   });
+
+  it.each([["Across", "horizontal", "vertical"], ["Down", "vertical", "horizontal"]])(
+    "keeps the chosen direction when the initial layout read finishes late (%s) and remembers it after reopening",
+    async (choice, layout, stale) => {
+      restoreWidth = frameWidth(1000);
+      mock.installed = [];
+      mock.account = "";
+      mock.workspace = "local:fixture";
+      mock.room.mockResolvedValue({ scope: { key: "local:fixture", kind: "personal", label: { workspace: "Fixture" } }, status: "connected", close: vi.fn() });
+      let saved = stale;
+      let finishRead: ((result: { value: string }) => void) | undefined;
+      const initialRead = new Promise<{ value: string }>((resolve) => { finishRead = resolve; });
+      let reads = 0;
+      mock.cap.mockImplementation(async (_cap, action, input) => {
+        const slot = input as { key?: string; value?: string };
+        if (slot.key !== LAYOUT_KEY) return {};
+        if (action === "get") return ++reads === 1 ? initialRead : { value: saved };
+        if (action === "set" && slot.value) saved = slot.value;
+        return {};
+      });
+      const openLocalRiver = async () => {
+        await act(async () => render(<App />, root));
+        await vi.waitFor(() => expect(button("River")).toBeTruthy());
+        await act(() => need(button("River"), "River").click());
+      };
+      const selected = () => root.querySelector('.river-direction [role="tab"][aria-selected="true"]')?.textContent;
+
+      await openLocalRiver();
+      expect(reads).toBe(1);
+      expect(selected()).toBe("Down");
+      await act(() => need(button(choice), choice).click());
+      expect(selected()).toBe(choice);
+      expect(saved).toBe(layout);
+
+      await act(async () => { need(finishRead, "initial layout read")({ value: stale }); await initialRead; });
+      expect(selected()).toBe(choice);
+      expect(!!root.querySelector(".river-view.across")).toBe(layout === "horizontal");
+
+      await act(() => render(null, root));
+      await openLocalRiver();
+      expect(reads).toBe(2);
+      expect(selected()).toBe(choice);
+      expect(mock.cap.mock.calls.filter(([, action]) => action === "set")).toEqual([
+        ["storage.kv", "set", { key: LAYOUT_KEY, value: layout }],
+      ]);
+      expect(mock.call).not.toHaveBeenCalled();
+    },
+  );
 
   it("opens across when this device remembers it", async () => {
     mock.cap.mockImplementation(async (...args: unknown[]) => ((args[2] as { key?: string })?.key === LAYOUT_KEY ? { value: "horizontal" } : {}));

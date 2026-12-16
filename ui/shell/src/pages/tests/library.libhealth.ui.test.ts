@@ -61,6 +61,45 @@ describe("probation (LIB-10)", () => {
     expect(root.querySelector("[data-probation]")).toBeNull();
   });
 
+  it("dismisses a pending rollback when the lab turns off and requires a fresh confirmation after re-enabling", async () => {
+    labLibRollBack.value = true;
+    probation.value = [{ appId: "dev.buddy", version: "1.0.0", at: NOW }];
+    const started = vi.spyOn(api, "started").mockResolvedValue({ probation: false });
+    mount();
+    await act(async () => { must(button("Roll back")).click(); });
+    expect(document.body.textContent).toContain("Roll back Terminal Buddy?");
+    act(() => { labLibRollBack.value = false; });
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(button("Roll back")).toBeUndefined();
+    expect(root.textContent).toContain("Updated, trying it out.");
+
+    act(() => { labLibRollBack.value = true; });
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    const trigger = must(button("Roll back"));
+    await act(async () => { trigger.focus(); trigger.click(); });
+    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(started).not.toHaveBeenCalled();
+  });
+
+  it("does not submit the focused confirmation if the lab turns off before the next render", async () => {
+    labLibRollBack.value = true;
+    const rows = [{ appId: "dev.buddy", version: "1.0.0", at: NOW }];
+    probation.value = rows;
+    const started = vi.spyOn(api, "started").mockResolvedValue({ probation: false, rolledBack: true, version: "0.9.2" });
+    const { toast, onChanged } = mount();
+    await act(async () => { must(button("Roll back")).click(); });
+    const confirm = must([...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find((b) => b.textContent?.trim() === "Roll back"));
+    expect(document.activeElement).toBe(confirm);
+    await act(async () => { labLibRollBack.value = false; confirm.click(); });
+    expect(started).not.toHaveBeenCalled();
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(probation.value).toEqual(rows);
+  });
+
   it("says it with the failure tone when the host had nothing to go back to", async () => {
     labLibRollBack.value = true;
     probation.value = [{ appId: "dev.buddy", version: "1.0.0" }];

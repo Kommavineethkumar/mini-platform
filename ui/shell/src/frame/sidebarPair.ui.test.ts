@@ -5,6 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { parseToolbarState } from "@mini/types/toolbar";
+import { toolbarStates } from "../state/toolbar";
 import { Panes } from "./Panes";
 import { Sidebar } from "./Sidebar";
 import { ArcList } from "./sidebar/Arc";
@@ -12,7 +14,7 @@ import { columns, type ShellLayout, type ViewItem } from "../state/layout";
 import { apps, closeView, dragging, focusedId, layout, openView, sidebarCollapsed, winW } from "../state/store";
 import { openApp } from "../state/launcher";
 import { labPair, resetLabsForTest } from "../state/labs";
-import { pair, pairTarget, pairViews, resetPairForTest } from "../state/pair";
+import { pair, pairTarget, pairViews, resetPairForTest, tapPairTab } from "../state/pair";
 import { labTalkpoint } from "../state/labSignals";
 import { talkTarget } from "../state/talkPointLive";
 import { AppSurfaceMenu } from "./AppSurfaceMenu";
@@ -57,7 +59,7 @@ afterEach(() => {
   for (const i of [...layout.value.items]) closeView(i.id);
   apps.value = []; layout.value = { mode: 1, items: [] }; focusedId.value = null; dragging.value = null;
   externalPaneDrag.value = null; externalPaneHover.value = null;
-  sidebarEntries.value = [];
+  sidebarEntries.value = []; toolbarStates.value = {};
   resetLabsForTest(); resetPairForTest(); labTalkpoint.value = false;
   vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.clearAllMocks();
 });
@@ -363,6 +365,11 @@ describe("tab onto tab", () => {
 describe("tap the tab in front", () => {
   const tabRow = (id: string, owner: string, active = true): SbEntry => ({ appId: BROWSER, id, kind: "tab", title: id, url: `https://${id}.test/`, ownerInstance: owner, state: { active }, lastActiveAt: now.value });
   const rowBtn = (id: string) => root.querySelector(`.sb-item[data-entry="${BROWSER}\u001f${id}"] .sb-r`) as HTMLElement;
+  function fixtureToolbar(raw: unknown) {
+    const parsed = parseToolbarState(raw);
+    if (parsed === null) throw new Error("invalid Pair toolbar fixture");
+    return parsed;
+  }
   async function pairedTabs() {
     // An earlier icon drag's guard eats the click that follows a drag until its timer runs: let it run.
     await new Promise((r) => setTimeout(r, 0));
@@ -390,6 +397,36 @@ describe("tap the tab in front", () => {
     expect(pair.value).toEqual({ left: "br1", right: "br2" });
   });
 
+  it("uses the focused pane's toolbar when the other Browser view published the sidebar last", async () => {
+    await pairedTabs();
+    // br2 shows C, but the snapshot from the other view still says B is active.
+    toolbarStates.value = { br2: fixtureToolbar({ v: 1, tabId: "C" }) };
+    act(() => { rowBtn("B").click(); });
+    expect(layout.value.mode).toBe(2);
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "B" }), "activate");
+    act(() => { rowBtn("C").click(); });
+    expect(layout.value.mode).toBe(1);
+    expect(columns(layout.value)[0]?.id).toBe("br2");
+    expect(sidebarCommand).not.toHaveBeenCalledWith(expect.objectContaining({ id: "C" }), "activate");
+  });
+
+  it("does not use a matching toolbar id for another pane, a redacted row or a private row", async () => {
+    await pairedTabs();
+    toolbarStates.value = { br2: fixtureToolbar({ v: 1, tabId: "C" }) };
+    expect(tapPairTab(tabRow("C", "br1", false))).toBeNull();
+    expect(tapPairTab({ ...tabRow("C", "br2", false), redacted: true })).toBeNull();
+    expect(tapPairTab({ ...tabRow("C", "br2", false), private: true })).toBeNull();
+    expect(layout.value.mode).toBe(2);
+  });
+
+  it("does not infer a private tab's activity from its toolbar", async () => {
+    await pairedTabs();
+    toolbarStates.value = { br2: fixtureToolbar({ v: 1, tabId: "C", private: true }) };
+    act(() => { rowBtn("C").click(); });
+    expect(layout.value.mode).toBe(2);
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "C" }), "activate");
+  });
+
   it("another tab of the focused pane, or the other pane's tab in the split, is today's activate", async () => {
     await pairedTabs();
     act(() => { rowBtn("C").click(); });
@@ -402,6 +439,7 @@ describe("tap the tab in front", () => {
   it("with the lab off, the tab in front is only activated", async () => {
     await pairedTabs();
     labPair.value = false;
+    toolbarStates.value = { br2: fixtureToolbar({ v: 1, tabId: "B" }) };
     act(() => { rowBtn("B").click(); });
     expect(layout.value.mode).toBe(2);
     expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "B" }), "activate");
@@ -448,6 +486,72 @@ describe("Pair from the keyboard: the menus", () => {
     layout.value = { mode: 1, items: [item("b")] } as ShellLayout;
     menu(appAt(0));
     expect(document.body.textContent).not.toContain("Side by side with");
+  });
+
+  const pairMenuTab = (id: string, ownerInstance: string, active: boolean): SbEntry => ({ appId: BROWSER, id, kind: "tab", title: id, ownerInstance, state: { active } });
+  function pairMenuToolbar(raw: unknown) {
+    const parsed = parseToolbarState(raw);
+    if (!parsed) throw new Error("Invalid Pair menu fixture toolbar");
+    return parsed;
+  }
+  function tabMenu(rows: SbEntry[], toolbar: unknown) {
+    labPair.value = true;
+    layout.value = { mode: 2, items: [item(BROWSER, "br1"), item(BROWSER, "br2")] } as ShellLayout;
+    focusedId.value = "br2";
+    const a = pairMenuTab("A", "br1", true);
+    sidebarEntries.value = [a, ...rows];
+    toolbarStates.value = { br2: pairMenuToolbar(toolbar) };
+    root = document.createElement("div"); document.body.appendChild(root);
+    const onClose = vi.fn();
+    act(() => render(h(EntryMenu, { m: { e: a, x: 0, y: 0 }, onClose, onSnooze: vi.fn() }), root));
+    return onClose;
+  }
+
+  it("the tab menu splits with the focused Browser pane's shown tab, not a stale sidebar active bit", () => {
+    const onClose = tabMenu([pairMenuTab("B", "br2", true), pairMenuTab("C", "br2", false)], { v: 1, tabId: "C" });
+    expect(document.body.textContent).toContain("Split with C");
+    expect(menuItem("Split with B")).toBeUndefined();
+    // The same source tab can publish a new title while its menu is open.
+    act(() => { sidebarEntries.value = sidebarEntries.value.map((e) => e.id === "A" ? { ...e, title: "A updated" } : e); });
+    act(() => { menuItem("Split with C")?.click(); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(columns(layout.value).map((c) => c.id)).toEqual(["br1", "br2"]);
+    expect(layout.value.items).toHaveLength(2);
+    expect(sidebarCommand).toHaveBeenCalledTimes(2);
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "C", ownerInstance: "br2" }), "activate");
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "A", ownerInstance: "br1", title: "A updated" }), "activate");
+  });
+
+  it.each([
+    ["has no tab", { v: 1, tabId: null }],
+    ["names a tab that only belongs to another pane", { v: 1, tabId: "C" }],
+    ["withholds its tab identity", { v: 1, private: true }],
+  ])("the tab menu offers no split when the focused toolbar %s", (_label, toolbar) => {
+    tabMenu([pairMenuTab("B", "br2", true), pairMenuTab("C", "br1", true)], toolbar);
+    expect(menuItem("Open")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Split with");
+    expect(sidebarCommand).not.toHaveBeenCalled();
+  });
+
+  it.each(["private", "redacted"] as const)("the tab menu excludes a %s target even with a matching active bit", (marker) => {
+    tabMenu([{ ...pairMenuTab("B", "br2", true), [marker]: true }], { v: 1 });
+    expect(menuItem("Open")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Split with");
+    expect(sidebarCommand).not.toHaveBeenCalled();
+  });
+
+  it("a stale menu action does not retarget, and the open menu updates to the actual new tab", () => {
+    const onClose = tabMenu([pairMenuTab("B", "br2", true), pairMenuTab("C", "br2", false)], { v: 1, tabId: "B" });
+    const stale = menuItem("Split with B");
+    expect(stale).toBeTruthy();
+    act(() => {
+      toolbarStates.value = { br2: pairMenuToolbar({ v: 1, tabId: "C" }) };
+      stale?.click();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(sidebarCommand).not.toHaveBeenCalled();
+    expect(menuItem("Split with B")).toBeUndefined();
+    expect(menuItem("Split with C")).toBeTruthy();
   });
 
   it("a tab's menu splits it with the tab in front and hands it to the Agent; never a private tab", () => {

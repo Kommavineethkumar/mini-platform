@@ -85,7 +85,13 @@ async function setLab(id, on) {
   await page.waitForTimeout(500);
 }
 async function openApp(name) {
-  const pinned = page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name, exact: true });
+  // At tablet width, the shell keeps the app list on its slide-out sidebar.
+  const toolbar = page.getByRole("toolbar", { name: "Favourites and apps" });
+  if (page.viewportSize().width <= 1024 && !(await toolbar.isVisible())) {
+    await page.getByRole("button", { name: "Show sidebar", exact: true }).first().click();
+  }
+  await toolbar.waitFor();
+  const pinned = toolbar.getByRole("button", { name, exact: true });
   if (await pinned.count()) await pinned.first().click({ timeout: 15000 });
   else {
     await page.getByRole("button", { name: /All apps/ }).first().click();

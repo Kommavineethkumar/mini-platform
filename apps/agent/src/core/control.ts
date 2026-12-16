@@ -110,14 +110,14 @@ export interface RemoteState {
 /** Most steering messages one `ctl:<run>` record holds; older ones give way. */
 export const MAX_REMOTE_STEERS = 10;
 
-const steerKey = (s: RemoteSteer) => s.id ?? `${s.at ?? 0}:${s.text}`;
+export const remoteSteerKey = (s: RemoteSteer) => s.id ?? `${s.at ?? 0}:${s.text}`;
 
 /** The distinct steering messages a `ctl:<run>` record carries, oldest first, including old records with retries. */
 export function remoteSteers(c: RemoteCommand | undefined): RemoteSteer[] {
   if (!c || typeof c !== "object") return [];
   const out = new Map<string, RemoteSteer>();
   const keepFirst = (s: RemoteSteer) => {
-    const key = steerKey(s);
+    const key = remoteSteerKey(s);
     if (!out.has(key)) out.set(key, s);
   };
   if (Array.isArray(c.steers)) for (const s of c.steers) if (s && typeof s.text === "string" && s.text.trim()) keepFirst(s);
@@ -128,7 +128,7 @@ export function remoteSteers(c: RemoteCommand | undefined): RemoteSteer[] {
 /** Keep pending controls and append only a new message. A same-id retry must not use a slot or replace its first text. */
 export function withRemoteSteer(current: RemoteCommand | undefined, s: RemoteSteer): RemoteCommand {
   const steers = remoteSteers(current);
-  if (current && steers.some(item => steerKey(item) === steerKey(s))) return current;
+  if (current && steers.some(item => remoteSteerKey(item) === remoteSteerKey(s))) return current;
   const keep = current && typeof current === "object" && current.cmd && current.cmd !== "steer" && current.cmd !== "steered";
   const head: RemoteCommand = keep ? { cmd: current!.cmd, ...(current!.at !== undefined ? { at: current!.at } : {}) } : { cmd: "steer", ...(s.at !== undefined ? { at: s.at } : {}), text: s.text, ...(s.id ? { id: s.id } : {}) };
   return { ...head, steers: [...steers, s].slice(-MAX_REMOTE_STEERS) };
@@ -185,10 +185,10 @@ export class HeadlessControl extends Control {
       else if (c.cmd === "takeover") this.takeOver();
       else if (c.cmd === "handback") this.handBack();
     }
-    const fresh = remoteSteers(c).filter((s) => !this.consumed.has(steerKey(s)));
+    const fresh = remoteSteers(c).filter((s) => !this.consumed.has(remoteSteerKey(s)));
     if (!fresh.length) return;
     for (const s of fresh) {
-      this.consumed.add(steerKey(s));
+      this.consumed.add(remoteSteerKey(s));
       this.steer({ text: s.text });
     }
     try {

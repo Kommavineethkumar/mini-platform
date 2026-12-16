@@ -1,10 +1,43 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vitest";
-import { AGENT_APP, CANVAS_APP, CAPITAL_APP, MOLDABLE_APP, PORTAL_APP, TERMINAL_APP, coreLabsFrom, LAB_APP_NAMES, LABS, labNeeds, labOn, SCHEDULE_APP, SYSMON_APP, BROWSER_APP, labWaitsOn, REMOTE_APP, VOICE_APP } from "./labs";
+import { describe, expect, it, vi } from "vitest";
+import { api } from "../api/client";
+import { appById, appInventoryRefresh, boot } from "./store";
+import { readLab, AGENT_APP, CANVAS_APP, CAPITAL_APP, MOLDABLE_APP, PORTAL_APP, TERMINAL_APP, coreLabsFrom, LAB_APP_NAMES, LABS, labNeeds, labOn, SCHEDULE_APP, SYSMON_APP, BROWSER_APP, labWaitsOn, REMOTE_APP, VOICE_APP } from "./labs";
 import { ROW_IDS, SECTION_KEYWORDS } from "../pages/settings/search";
 import { labRowId } from "../pages/settings/Labs";
 
 describe("labs", () => {
+  it("only skips the Stain read when a settled inventory confirms the Agent is absent", async () => {
+    const stain = LABS.find((lab) => lab.id === "stain");
+    if (!stain) throw new Error("Stain lab missing");
+    const installed = vi.spyOn(appById.peek(), "has").mockReturnValue(false);
+    const read = vi.spyOn(api, "settings").mockResolvedValue({ labsStain: true });
+    const startup = vi.spyOn(boot, "peek").mockReturnValue({ state: "loading" });
+    const refresh = vi.spyOn(appInventoryRefresh, "peek").mockReturnValue(undefined);
+    try {
+      expect(await readLab(stain)).toBe(true);
+      startup.mockReturnValue({ state: "ready" });
+      refresh.mockReturnValue({ context: undefined, kind: "checking" });
+      expect(await readLab(stain)).toBe(true);
+      refresh.mockReturnValue({ context: undefined, kind: "unavailable" });
+      expect(await readLab(stain)).toBe(true);
+      expect(read).toHaveBeenCalledTimes(3);
+
+      refresh.mockReturnValue(undefined);
+      read.mockClear();
+      expect(await readLab(stain)).toBe(false);
+      expect(read).not.toHaveBeenCalled();
+      installed.mockReturnValue(true);
+      expect(await readLab(stain)).toBe(true);
+      expect(read).toHaveBeenCalledWith(AGENT_APP);
+    } finally {
+      refresh.mockRestore();
+      startup.mockRestore();
+      installed.mockRestore();
+      read.mockRestore();
+    }
+  });
+
   it("a switch reads as the person's choice, or the lab's default when unset or malformed", () => {
     expect(labOn(undefined)).toBe(false);
     expect(labOn("true")).toBe(false);

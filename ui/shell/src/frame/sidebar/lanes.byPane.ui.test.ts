@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Lanes by pane (flow TAB-19; state/paneLanes.ts, Rooms.tsx, lanesCommands.ts), part of labs.lanes: the room you are in
 // as one lane per pane, each that pane's own trail, newest first, zipped into one timeline marked by pane, and back.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ViewItem } from "../../state/layout";
@@ -10,7 +10,7 @@ import { paneLanesMode } from "../../state/lanesStore";
 import { paneLaneName, paneLanes, zipLanes } from "../../state/paneLanes";
 import { __resetRoomsForTests, saveAsRoom } from "../../state/roomsStore";
 import type { RoomRow } from "../../state/rooms";
-import { folded, setSidebarLayout, sidebarEntries } from "../../state/sidebar";
+import { folded, sidebarEntries, sidebarLayout } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { apps, focusedId, layout, winW } from "../../state/store";
 import { LANES_PANES, LANES_PANES_OFF, LANES_ZIP, lanesPaletteCommands, runLanesCommand } from "../lanesCommands";
@@ -65,7 +65,7 @@ beforeEach(() => {
   folded.value = new Set();
   layout.value = { mode: 2, items: [v("b", B), v("e", "editor")] };
   focusedId.value = "b";
-  setSidebarLayout("rooms", "window");
+  sidebarLayout.value = "rooms";
   resetLabsForTest();
   __resetRoomsForTests("");
 });
@@ -120,4 +120,11 @@ describe("By pane in the Rooms sidebar", () => {
     labLanes.value = false;
     expect(paneLanesMode.value).toBe("off");
   });
+});
+
+// Fail if fixture setup or a rendered panel unexpectedly tries to contact a host.
+const offlineTransportAudit = vi.spyOn(globalThis, "fetch");
+afterAll(() => {
+  try { expect(offlineTransportAudit).not.toHaveBeenCalled(); }
+  finally { offlineTransportAudit.mockRestore(); }
 });

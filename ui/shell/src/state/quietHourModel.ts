@@ -223,7 +223,7 @@ export function requestStateOf(r: Pick<ApprovalRequest, "status" | "decision" | 
 export function entryAction(e: Pick<QuietEntry, "action" | "onAction" | "actionUntil">, now: number): { live: true } | { live: false; why: string } | null {
   if (!e.action) return null;
   if (e.onAction && e.actionUntil != null && now < e.actionUntil) return { live: true };
-  return { live: false, why: `${e.action} ran out while you were quiet.` };
+  return { live: false, why: `${e.action} ran out.` };
 }
 
 export const hm = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });

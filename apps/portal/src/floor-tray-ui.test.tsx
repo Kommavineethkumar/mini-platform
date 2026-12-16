@@ -15,7 +15,7 @@ import { OrgAtAGlance, forgetGlanceView, type FloorView } from "./sections/Floor
 import { SessionProvider, useBoot, type Session } from "./session";
 import type { DryRunTeam, TeamDryRun, TeamDryRunEvaluator } from "./floorDryRun";
 import type { RiskRule } from "./policy";
-import { setAccount } from "./portal";
+import { clearPortalGetCache, setAccount } from "./portal";
 
 const state = vi.hoisted(() => ({
   settings: { labsFloor: true } as Record<string, unknown>,
@@ -97,7 +97,8 @@ const counted = (rule: RiskRule, team: DryRunTeam): TeamDryRun => ({
   lines: [{ action: rule.action, counts: { allowed: 0, asked: 2, refused: 4 } }, { action: "email.send", counts: { allowed: 12, asked: 0, refused: 0 } }],
 });
 
-beforeEach(() => { state.settings = { labsFloor: true }; state.calls = []; state.role = "admin"; forgetGlanceView(); document.body.append(root); });
+// Each role fixture boots the same account; its /me response must come from this case.
+beforeEach(() => { clearPortalGetCache(); state.settings = { labsFloor: true }; state.calls = []; state.role = "admin"; forgetGlanceView(); document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("who sees the tray", () => {
@@ -116,18 +117,24 @@ describe("who sees the tray", () => {
     await flush();
     expect(root.querySelector('section[aria-label="Floor plan of Acme"]')).not.toBeNull();
     expect(tray()).toBeNull();
+    expect(policyCalls()).toEqual([]);
   });
 
-  it("a member on Home does not, and with the lab off nobody does", async () => {
+  it("a member on Home gets the plan but no tray", async () => {
     state.role = "member";
     render(h(Harness, { section: "home" }), root);
     await flush();
     expect(root.textContent).toContain("Acme at a glance");
     expect(tray()).toBeNull();
-    render(null, root);
-    state.role = "admin"; state.settings = {};
+    expect(policyCalls()).toEqual([]);
+  });
+
+  it("with the lab off even an admin sees the normal Overview without the tray", async () => {
+    state.settings = {};
     render(h(Harness, { section: "overview" }), root);
     await flush();
+    expect(buttonByText(/Invite people/)).toBeDefined();
+    expect(root.textContent).toContain("Waiting for an admin");
     expect(tray()).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 // Live check of the Cairn lab: off -> on -> stone drafted on leaving a pane -> reload and reopen -> off.
-import { boot, shot, setLab, openLabs, openLibrary, reload } from "./lib.mjs";
+import { boot, installForMe, shot, setLab, openLabs, openLibrary, reload } from "./lib.mjs";
 
 const s = await boot();
 const { page } = s;
@@ -22,8 +22,7 @@ const install = async (name) => {
   await page.getByPlaceholder("Search library").fill(name);
   await page.waitForTimeout(500);
   await page.locator(`button[aria-label="Get ${name}"]`).first().click();
-  await page.getByRole("button", { name: "Continue", exact: true }).click().catch(() => {});
-  await page.getByRole("button", { name: /^Install for/ }).click();
+  await installForMe(page);
   await page.getByRole("button", { name: "Done", exact: true }).click();
 };
 const stonesStorage = () => page.evaluate(() => Object.entries(localStorage).filter(([k]) => /cairn/i.test(k)).map(([k, v]) => `${k}=${v.slice(0, 400)}`));
@@ -107,7 +106,8 @@ try {
   await page.getByRole("button", { name: "Settings", exact: true }).first().click(); await page.waitForTimeout(800);
   const nav = async (name) => { await page.getByRole("button", { name }).or(page.getByRole("link", { name })).first().click(); await page.waitForTimeout(700); };
   const text = async () => (await page.locator("body").allInnerTexts()).join("\n");
-  const hoNav = await page.getByRole("button", { name: /Hand-off/ }).or(page.getByRole("link", { name: /Hand-off/ })).count();
+  await nav(/Devices and remote access/);
+  const hoNav = await page.getByRole("tab", { name: "Hand-off", exact: true }).count();
   log("OFF Settings has Hand-off entry:", hoNav ? "FAIL (present)" : "PASS (absent)");
   await shot(page, "cairn-11-off-settings");
   await nav(/Privacy/); const pr = await text();

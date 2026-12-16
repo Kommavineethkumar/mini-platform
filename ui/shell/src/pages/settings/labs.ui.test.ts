@@ -107,6 +107,19 @@ describe("Settings › Labs", () => {
     expect(toggle("kin").disabled).toBe(false);
   });
 
+  it("explains when in-place changes are waiting on pointing without losing the saved switch", async () => {
+    core = { "labs.point": false, "labs.pointlive": true };
+    await mount();
+    const note = () => row("pointlive").querySelector(".su")?.textContent;
+    const warning = "Needs Change it by pointing on too, which is off, so it does nothing yet.";
+    expect(note()).toContain(warning);
+    expect(toggle("pointlive").getAttribute("aria-checked")).toBe("true");
+    await press("point");
+    expect(note()).not.toContain(warning);
+    expect(toggle("pointlive").getAttribute("aria-checked")).toBe("true");
+    expect(core["labs.pointlive"]).toBe(true);
+  });
+
   it("turns a core lab on and off in core settings and says where to look", async () => {
     await mount();
     const paper = labOf("paper");
@@ -156,7 +169,7 @@ describe("Settings › Labs", () => {
     expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
   });
 
-  it("keeps the pressed switch enabled while it saves, so keyboard focus stays on it, and ignores a second press meanwhile", async () => {
+  it("keeps the pressed switch enabled while it saves, so keyboard focus stays on it, and ignores a repeat on the same switch", async () => {
     let release: () => void = () => undefined;
     vi.spyOn(api, "saveSettings").mockImplementation((id: string, s: Record<string, unknown>) => new Promise((done) => { release = () => { Object.assign(perApp[id] ?? {}, s); done({} as never); }; }));
     await mount();
@@ -165,14 +178,49 @@ describe("Settings › Labs", () => {
     await settle();
     expect(toggle("copilot").disabled).toBe(false);
     expect(document.activeElement).toBe(toggle("copilot"));
-    act(() => toggle("pond").click());
+    act(() => toggle("copilot").click());
     await settle();
     expect(api.saveSettings).toHaveBeenCalledTimes(1);
     release();
     await settle();
     expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
-    expect(toggle("pond").getAttribute("aria-checked")).toBe("false");
+    expect(api.saveSettings).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(toggle("copilot"));
+  });
+
+  it("queues distinct presses, reading the latest nested labs object for each save", async () => {
+    core = { labs: { kin: false } };
+    let release!: () => void;
+    vi.mocked(api.saveCoreSettings).mockImplementationOnce((s) => new Promise((done) => {
+      release = () => { Object.assign(core, s); done({}); };
+    }));
+    await mount();
+    await press("paper");
+    await press("pointlive");
+    await press("pointlive"); // already queued
+    expect(api.saveCoreSettings).toHaveBeenCalledTimes(1);
+    release();
+    await settle();
+    expect(api.saveCoreSettings).toHaveBeenCalledTimes(2);
+    expect(core).toEqual({ labs: { kin: false, paper: true, pointlive: true } });
+    expect(toggle("paper").getAttribute("aria-checked")).toBe("true");
+    expect(toggle("pointlive").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("still saves the next switch and leaves the error on the one that failed", async () => {
+    let fail!: () => void;
+    vi.mocked(api.saveSettings).mockImplementationOnce(() => new Promise((_, reject) => {
+      fail = () => reject(new TypeError("Failed to fetch"));
+    }));
+    await mount();
+    await press("copilot");
+    await press("pond");
+    expect(api.saveSettings).toHaveBeenCalledTimes(1);
+    fail();
+    await settle();
+    expect(row("copilot").querySelector('[role="alert"]')?.textContent).toContain("is still off");
+    expect(toggle("pond").getAttribute("aria-checked")).toBe("true");
+    expect(props.toast).toHaveBeenCalledTimes(1);
   });
 
   it("says a switch could not be read, instead of showing it as off, when its app's settings fail to load", async () => {

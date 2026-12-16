@@ -6,11 +6,12 @@
 //   node tools/e2e/labs-app-browser.e2e.mjs --binary target/debug/mini --packages-dir packages/.local
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, setup, openLabsMore } from "./lib.mjs";
+import { check, done, openLabsTab, setup } from "./lib.mjs";
 
 process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM ??= chromePath();
 const argOf = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -64,6 +65,11 @@ await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
 PORT = srv.address().port;
 const site = `http://localhost:${PORT}`;
 
+// The real Chromium engine saves attachments outside the disposable profile. Keep this fixture
+// out of the person's Downloads folder, even on hosts where a default folder is writable.
+const downloads = mkdtempSync(resolve(tmpdir(), "mini-labs-downloads-"));
+process.env.XDG_DOWNLOAD_DIR = downloads;
+process.once("exit", () => rmSync(downloads, { recursive: true, force: true }));
 const t = await setup({ packageDir: resolve(argOf("packages-dir", "packages/.local")) });
 const call = async (method, path, body, token = t.host.shellToken) => {
   const r = await fetch(t.host.url + path, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
@@ -78,9 +84,7 @@ const settingOf = (all, k) => all?.[k] ?? all?.settings?.[k] ?? all?.values?.[k]
 // too and the engine gives each page to one view.
 let shellPage = await t.browser.newPage({ viewport: { width: 1440, height: 960 } });
 const toLabs = async () => {
-  await shellPage.locator('.sb-foot button[aria-label="Settings"]').click({ timeout: 5000 });
-  await shellPage.getByRole("button", { name: "Labs", exact: true }).first().click();
-  await openLabsMore(shellPage);
+  await openLabsTab(shellPage);
   await shellPage.getByRole("switch", { name: LABS.labsLens }).waitFor({ timeout: 8000 });
 };
 const labSwitch = (k) => shellPage.getByRole("switch", { name: LABS[k] }).first();
@@ -242,7 +246,11 @@ try {
     assert.equal(await frame.locator(".zoom-control").count(), 0, "the control goes with the switch");
     assert.equal(await words() >= full - 5, true, "the whole article is back");
     assert.equal(modelCalls.length, before + 1, "nothing more was sent");
-    await more(/Leave reader mode|^Reader mode/); await frame.waitForTimeout(1500);
+    // While Reader is open its button moves to the band if there is room.
+    const leave = page.getByRole("button", { name: /^Leave reader mode/ }).first();
+    if (await leave.isVisible()) await leave.click();
+    else await more(/Leave reader mode|^Reader mode/);
+    await frame.locator(".reader").waitFor({ state: "hidden" });
   });
 
   await check("xray: holding Option outlines what the page loads from other sites until the key is let go; off, nothing", async () => {
@@ -288,6 +296,7 @@ try {
     await strip.waitFor({ timeout: 10000 });
     assert.match(await strip.textContent(), /report\.txt/);
     assert.equal(await frame.getByRole("button", { name: "Copy the location of report.txt" }).count(), 1);
+    assert.equal(readFileSync(resolve(downloads, "report.txt"), "utf8"), "tide report");
     await shot("downloads");
     await set("labsDownloads", false);
     assert.equal(await strip.count(), 0);

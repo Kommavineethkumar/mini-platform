@@ -48,6 +48,8 @@ export interface DiagramHost {
 }
 
 export interface DiagramFeature {
+  /** Retire a pending ask or preview as soon as the settings event arrives, before the next render. */
+  syncSwitch: (on: boolean) => void;
   overlay: ComponentChildren;
   /** Open the dialog for a new diagram. */
   open: () => void;
@@ -133,6 +135,11 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   }, [drop, setState]);
 
   const close = useCallback(() => { drop(); setOpen(null); setState(null); }, [drop, setOpen, setState]);
+  const syncSwitch = useCallback((on: boolean) => {
+    // Off and on may be batched into one paint. Do not revive the old request, preview or button.
+    live.current = { ...live.current, on };
+    if (!on && liveOpen.current) close();
+  }, [close]);
   const begin = useCallback((mode: DiagramMode) => {
     const h = live.current;
     const board = h.boardIdentity();
@@ -233,5 +240,5 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
         onCancel={() => { if (open.mode === "children") { if (currentPanel()) close(); } else clearPreview(); }}
         onDone={done} onBack={clearPreview} onClose={() => { if (liveOpen.current === open) close(); }} />
     : null;
-  return { overlay, open: () => begin("new"), shown: usable };
+  return { overlay, open: () => begin("new"), shown: usable, syncSwitch };
 }

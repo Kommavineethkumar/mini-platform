@@ -5,7 +5,7 @@
 // The rules are local (core/molds.ts): no network, no model, and no change to anything but this one tool.
 import { useRef, useState } from "preact/hooks";
 import { Button, Field } from "@mini/kit";
-import { groupRuns, groupSize, hunkPreview, nextChangeId, propose, suggestions, understands, type Change, type NotUnderstood, type Still } from "../core/molds";
+import { cleanChanges, groupRuns, groupSize, hunkPreview, nextChangeId, propose, suggestions, understands, type Change, type NotUnderstood, type Still } from "../core/molds";
 import type { Session, Tool } from "../core/session";
 import type { Tone, ViewSpec } from "../core/views";
 import { Cell, GroupHead, RowNote } from "./BasicViews";
@@ -102,11 +102,20 @@ export function MoldTalk({ tool, session, spec }: { tool: Tool; session: Session
   // A change being saved now: a second press on its Accept before the save lands must not add it twice.
   const saving = useRef(new Set<Change>());
   const accept = async (h: Change) => {
-    if (saving.current.has(h)) return;
+    if (saving.current.has(h) || !spec || !hunkPreview(spec, h)) return;
     saving.current.add(h);
     try {
       const now = latest(session, tool);
-      await session.saveTool({ ...now, changes: [...(now.changes ?? []), { ...h, id: nextChangeId(now.changes) }] });
+      const change = { ...h, id: nextChangeId(now.changes) };
+      const changes = cleanChanges([...(now.changes ?? []), change]);
+      // A save can succeed while filtering out this change. Keep the proposal available instead.
+      if (!changes?.some((c) => c.id === change.id)) {
+        setStatus(cleanChanges([change])
+          ? "This view is full. Undo a change to make room, then try again."
+          : "This change cannot be saved. Try a shorter name or a simpler request.");
+        return;
+      }
+      await session.saveTool({ ...now, changes });
       setHunks((hs) => hs.filter((x) => x !== h));
       setStatus(`Accepted: ${h.says}. Undo it under Changes made by talking.`);
     } catch {
@@ -152,7 +161,7 @@ export function MoldTalk({ tool, session, spec }: { tool: Tool; session: Session
             return (
               <li class="sf-hunk">
                 <p class="sf-hunk-head"><span class="sf-hunk-part">{h.part}</span> {h.says}</p>
-                {pv && <p class="sf-muted">{pv.summary}</p>}
+                <p class="sf-muted">{pv?.summary ?? "This change does not fit the current preview."}</p>
                 {pv && (
                   <div class="sf-hunk-diff">
                     <StillView still={pv.before} caption="Before" />
@@ -160,7 +169,7 @@ export function MoldTalk({ tool, session, spec }: { tool: Tool; session: Session
                   </div>
                 )}
                 <div class="sf-talk-acts">
-                  <Button kind="primary" icon="check" label={`Accept: ${h.says}`} onClick={() => void accept(h)}>Accept</Button>
+                  <Button kind="primary" icon="check" label={`Accept: ${h.says}`} disabled={!pv} onClick={() => void accept(h)}>Accept</Button>
                   <Button icon="x" label={`Reject: ${h.says}`} onClick={() => reject(h)}>Reject</Button>
                 </div>
               </li>

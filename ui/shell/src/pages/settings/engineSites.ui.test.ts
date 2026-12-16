@@ -3,8 +3,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import type { EngineInfo } from "../../api/client";
+import type { EngineInfo, ShellApp } from "../../api/client";
 import { api } from "../../api/client";
+import { apps } from "../../state/store";
+import { ASK_KEY, BROWSER_APP } from "./engineLogic";
 import { Engine, SwitchDialog } from "./engine";
 import type { SiteRulesIo } from "./engineSites";
 import { labEngineSites } from "../../state/labSignals";
@@ -15,15 +17,18 @@ const chromium = (o: Partial<EngineInfo> = {}): EngineInfo => ({ id: "dev.mini.e
 const WARN = "This engine is 23 days behind Chrome's security updates. Update it when a new version is out.";
 const REFUSED = "This engine is 44 days behind Chrome's security updates, so Mini will not start it. Use Built-in, or update the engine.";
 
+const browserApp = (enabled = true) => ({ id: BROWSER_APP, enabled, manifest: { name: "Browser" } } as ShellApp);
+
 let root: HTMLDivElement;
 beforeEach(() => {
   root = document.createElement("div");
   document.body.appendChild(root);
+  apps.value = [browserApp()];
   labEngineSites.value = true;
   vi.stubGlobal("WebSocket", class { close() {} });
   vi.stubGlobal("navigator", { ...navigator, userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" });
 });
-afterEach(() => { labEngineSites.value = false; render(null, root); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { labEngineSites.value = false; render(null, root); root.remove(); apps.value = []; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 // Settings loads the engines first, then the site rules: let both rounds of effects run.
 const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
@@ -58,6 +63,38 @@ function store(start: Record<string, string> | undefined) {
 const page = (o: Record<string, unknown> = {}) => ({ toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {}, ...o });
 
 describe("Engine per site (ENG-07)", () => {
+  it("does not request settings or rules for a missing Browser, and loads them on install", async () => {
+    apps.value = [];
+    mockApi([system()]);
+    const io = store({ "meet.example": "system" });
+    await act(() => { render(h(Engine, page({ siteRulesIo: io })), root); });
+    await settle();
+    expect(api.settings).not.toHaveBeenCalled();
+    expect(io.get).not.toHaveBeenCalled();
+    expect(one(root, '[data-setting="engine-ask"] [role="switch"]').hasAttribute("disabled")).toBe(true);
+    expect(one(root, '[data-setting="engine-sites"]').textContent).toContain("Install the Browser app");
+
+    await act(() => { apps.value = [browserApp()]; });
+    await settle();
+    expect(api.settings).toHaveBeenCalledWith(BROWSER_APP);
+    expect(root.querySelector('[data-site-rule="meet.example"]')).not.toBeNull();
+  });
+
+  it("keeps the disabled Browser's preference editable without asking for access to its site rules", async () => {
+    apps.value = [browserApp(false)];
+    mockApi([system()]);
+    vi.mocked(api.settings).mockResolvedValue({ [ASK_KEY]: false });
+    const io = store({});
+    await act(() => { render(h(Engine, page({ siteRulesIo: io })), root); });
+    await settle();
+    expect(io.get).not.toHaveBeenCalled();
+    expect(one(root, '[data-setting="engine-sites"]').textContent).toContain("Enable the Browser app");
+    const ask = one(root, '[data-setting="engine-ask"] [role="switch"]');
+    expect(ask.getAttribute("aria-checked")).toBe("false");
+    await click(ask);
+    expect(api.saveSettings).toHaveBeenCalledWith(BROWSER_APP, { [ASK_KEY]: true });
+  });
+
   it("shows no site list, and reads nothing from the Browser, while the lab is off", async () => {
     labEngineSites.value = false;
     mockApi([system(), chromium()]);

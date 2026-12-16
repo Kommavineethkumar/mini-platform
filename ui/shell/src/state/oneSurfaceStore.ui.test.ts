@@ -2,11 +2,11 @@
 // One surface, the store: views that said hello hear the state only while the lab is on; "Put on a canvas" asks an open Canvas
 // to take the note (opening Canvas beside when none is open); edits reach every place; only the sender's own places change;
 // leaving and deleting never touch the other item; turning the lab off tells the apps and forgets the links.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SurfaceMessage, SurfaceState } from "@mini/types/oneSurface";
 import { emptyBook, type SurfaceBook } from "./oneSurface";
 import type { FrameCommandReply } from "./bridgeMsg";
-import { onSurfaceMessage, resetSurfaceForTest, setSurfaceDepsForTest, surfaceBook, wireSurface } from "./oneSurfaceStore";
+import { onSurfaceMessage, resetSurfaceForTest, setSurfaceDepsForTest, surfaceBook, SURFACE_KEY, wireSurface } from "./oneSurfaceStore";
 import { labSurface, labsKnown, resetLabsForTest } from "./labs";
 import { HOLD_MS, PENDING_MS } from "./oneSurface";
 
@@ -48,7 +48,7 @@ beforeEach(() => {
     announce: () => {},
     now: () => clock,
     load: () => saved,
-    save: (b) => { saved = b?.objects.length ? JSON.parse(JSON.stringify(b)) : null; },
+    save: (b) => { saved = b?.objects.length ? JSON.parse(JSON.stringify(b)) : null; return true; },
   });
   wireSurface();
 });
@@ -204,6 +204,113 @@ describe("One surface, the store", () => {
     expect(saved).toBeNull();
   });
 
+  describe("forgetting links in the current window", () => {
+    const diskBook = (id: string): SurfaceBook => ({
+      v: 1,
+      objects: [{
+        id,
+        text: "Fictional text",
+        rev: 1,
+        places: [{ ...place, app: NOTES, rev: 1 }, { ...sticky, app: CANVAS, rev: 1 }],
+      }],
+    });
+    const storage = (allowWrite: boolean) => {
+      const old = diskBook("obj_fixture");
+      let persisted: SurfaceBook | null = old;
+      const save = vi.fn((book: SurfaceBook | null) => {
+        if (!allowWrite) return false;
+        persisted = book?.objects.length ? book : null;
+        return true;
+      });
+      const open = vi.fn();
+      const frame = vi.fn(() => undefined);
+      const call = vi.fn(async () => ({ output: { ok: true } }));
+      setSurfaceDepsForTest({
+        load: () => persisted,
+        save, frame, call, open,
+        visible: () => new Set(),
+        installed: () => false,
+        nameOf: (app) => app,
+        toast: vi.fn(),
+        announce: vi.fn(),
+        now: () => 10_000,
+      });
+      return {
+        old, save,
+        read: () => persisted,
+        publishFictionalSnapshot: (book: SurfaceBook) => {
+          persisted = book;
+          window.dispatchEvent(new StorageEvent("storage", { key: SURFACE_KEY }));
+        },
+        expectNoFrameWork: () => {
+          expect(frame).not.toHaveBeenCalled();
+          expect(call).not.toHaveBeenCalled();
+          expect(open).not.toHaveBeenCalled();
+        },
+      };
+    };
+    const startupOn = () => {
+      labSurface.value = true;
+      labsKnown.value = true;
+    };
+    const noFetch = (check: () => void) => {
+      const guard = vi.spyOn(globalThis, "fetch");
+      try { check(); } finally {
+        try { expect(guard).not.toHaveBeenCalled(); } finally { guard.mockRestore(); }
+      }
+    };
+
+    it("does not revive forgotten links on re-enable if the local clear failed", () => noFetch(() => {
+      const disk = storage(false);
+      startupOn();
+      expect(surfaceBook.value).toEqual(disk.old);
+      expect(disk.save).not.toHaveBeenCalled();
+
+      labSurface.value = false;
+      expect(surfaceBook.value).toEqual(emptyBook());
+      expect(disk.save).toHaveBeenCalledWith(emptyBook());
+      expect(disk.read()).toBe(disk.old);
+
+      labSurface.value = true;
+      expect.soft(surfaceBook.value).toEqual(emptyBook());
+      disk.expectNoFrameWork();
+    }));
+
+    it("does not accept the forgotten snapshot from a synthetic storage event", () => noFetch(() => {
+      const disk = storage(false);
+      startupOn();
+      labSurface.value = false;
+      expect(surfaceBook.value).toEqual(emptyBook());
+
+      labSurface.value = true;
+      // Isolate the storage event from the independent bad hydration on the baseline.
+      surfaceBook.value = emptyBook();
+      disk.publishFictionalSnapshot(disk.old);
+      expect.soft(surfaceBook.value).toEqual(emptyBook());
+      disk.expectNoFrameWork();
+    }));
+
+    it("restores on cold On and follows fresh snapshots after a successful clear", () => noFetch(() => {
+      const disk = storage(true);
+      startupOn();
+      expect(surfaceBook.value).toEqual(disk.old);
+      expect(disk.save).not.toHaveBeenCalled();
+
+      labSurface.value = false;
+      expect(surfaceBook.value).toEqual(emptyBook());
+      expect(disk.save).toHaveBeenCalledWith(emptyBook());
+      expect(disk.read()).toBeNull();
+
+      labSurface.value = true;
+      expect(surfaceBook.value).toEqual(emptyBook());
+      const fresh = diskBook("obj_fresh");
+      disk.publishFictionalSnapshot(fresh);
+      expect(surfaceBook.value).toEqual(fresh);
+      expect(disk.save).toHaveBeenCalledTimes(1);
+      disk.expectNoFrameWork();
+    }));
+  });
+
   it("reads the links kept on this device when the lab comes on", async () => {
     const id = need(await linkedNote(), "linked object");
     expect(saved?.objects).toHaveLength(1);
@@ -241,7 +348,7 @@ describe("One surface, the store", () => {
 
   it("writes nothing with the lab off when nothing was left", () => {
     let writes = 0;
-    setSurfaceDepsForTest({ load: () => null, save: () => { writes++; } });
+    setSurfaceDepsForTest({ load: () => null, save: () => { writes++; return true; } });
     resetSurfaceForTest(); wireSurface();
     labsKnown.value = true;
     expect(writes).toBe(0);
@@ -296,7 +403,7 @@ describe("One surface, the Team board as the third view", () => {
     setSurfaceDepsForTest({
       frame: (item) => frames.get(item), visible: () => new Set(["n1", "c1", "t1"]), installed: () => true, now: () => 10_000,
       nameOf: (a) => (a === NOTES ? "Notes" : a === CANVAS ? "Canvas" : "Team board"), toast: (t) => { toasts.push(t); }, announce: () => {},
-      load: () => saved, save: () => {}, open: () => {},
+      load: () => saved, save: () => false, open: () => {},
       call: (item, name, args) => {
         calls.push({ item, name, args });
         return name === "surface.take" ? new Promise((res) => { answer = res; }) : Promise.resolve({ output: { ok: true } });

@@ -28,6 +28,7 @@ export const firstLookOn = signal(false);
 export const firstLookSeen = signal<SeenMap>(readSeen(deviceStorage()));
 
 let wired = false;
+let settingsRevision = 0;
 let tap: ((ev: MiniEvent) => void) | null = null;
 let stopInstalled: (() => void) | null = null;
 /** Builder is installed here: only then is there a switch to read (reading it without Builder only earns a 404). */
@@ -39,15 +40,21 @@ export function wireFirstLook(): void {
   const lab = labById("firstlook");
   const pull = async () => {
     if (!lab || !builderHere.peek()) return;
-    try { firstLookOn.value = await readLab(lab); }
-    catch { /* the host is away: the switch stays as it was (off at start) */ }
+    const revision = ++settingsRevision;
+    try {
+      const on = await readLab(lab);
+      // An older reply must not bring the card back after a newer setting arrived.
+      if (settingsRevision === revision) firstLookOn.value = on;
+    } catch { /* the host is away: the switch stays as it was (off at start) */ }
   };
   // Read once Builder is in the app list (at start, or when it is installed later); nothing is asked of a host without it.
   stopInstalled = effect(() => { if (builderHere.value) void pull(); });
   tap = (ev) => {
     if (ev.appId !== BUILDER_LAB_APP) return;
-    if (ev.type === "app.settings" && ev.settings && typeof ev.settings === "object") firstLookOn.value = labOn((ev.settings as Record<string, unknown>).labsFirstLook);
-    else if (ev.type === "app.settings" || ev.type === "apps.changed") void pull();
+    if (ev.type === "app.settings" && ev.settings && typeof ev.settings === "object") {
+      ++settingsRevision;
+      firstLookOn.value = labOn((ev.settings as Record<string, unknown>).labsFirstLook);
+    } else if (ev.type === "app.settings" || ev.type === "apps.changed") void pull();
   };
   eventTaps.add(tap);
 }
@@ -62,6 +69,7 @@ export function dismissFirstLook(show: FirstLookShow): void {
 /** Test hook: forget wiring (and its event tap), turn the switch off and forget what was seen in memory. */
 export function resetFirstLookForTest(): void {
   wired = false;
+  ++settingsRevision;
   if (tap) eventTaps.delete(tap);
   tap = null;
   stopInstalled?.();

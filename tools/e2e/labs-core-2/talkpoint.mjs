@@ -3,7 +3,7 @@
 import { chromium } from "playwright-core";
 import { join } from "node:path";
 import { startRealHost } from "../lib.mjs";
-import { CHROME, assert, labIsOn, openLabs, openLibrary, reload, run, setLab, shot } from "./lib.mjs";
+import { CHROME, assert, installForMe, labIsOn, openLabs, openLibrary, reload, run, setLab, shot } from "./lib.mjs";
 
 const host = await startRealHost(process.env.MINI_E2E_BINARY ?? join(process.env.HOME, ".cache/mini-labs-verify-bin/mini"));
 const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", "--no-proxy-server", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
@@ -45,8 +45,9 @@ const domClick = (label) => page.evaluate((l) => document.querySelector(`button[
 async function labsOpen() {
   if (await page.getByRole("switch", { name: "Stain", exact: true }).count()) return;
   await domClick("Settings");
-  await page.waitForTimeout(500);
-  await page.evaluate(() => [...document.querySelectorAll("button,[role=tab],a")].find((e) => /^Labs/.test(e.textContent?.trim() ?? ""))?.click());
+  const settings = page.locator(".set-layout:visible");
+  await settings.getByRole("button", { name: "Advanced", exact: true }).press("Enter");
+  await settings.getByRole("tab", { name: "Labs", exact: true }).press("Enter");
   await page.getByRole("switch", { name: "Stain", exact: true }).waitFor();
 }
 
@@ -59,8 +60,7 @@ try {
   await page.waitForTimeout(500);
   await openLibrary(page);
   await page.getByRole("button", { name: "Get Voice", exact: true }).click();
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.getByRole("button", { name: /^Install for/ }).click();
+  await installForMe(page);
   await page.getByRole("button", { name: "Open Voice", exact: true }).waitFor();
   await page.getByRole("button", { name: "Open Voice", exact: true }).click();
   await page.waitForTimeout(2000);

@@ -2,20 +2,21 @@
 // Lanes (labs.lanes; Lanes.tsx, state/lanesStore.ts): the room you are in shown as named lanes. With the lab off Rooms is
 // unchanged; with it on, the room's items can be sorted into lanes by key or by drag, each change has an Undo, the lanes are
 // saved with the room, and opening a lane puts its items side by side without closing anything.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { columnSlots, type ViewItem } from "../../state/layout";
+import { emptyHistory } from "../../state/layoutHistory";
 import { labLanes, resetLabsForTest } from "../../state/labs";
 import { addLaneTo, currentLanes, dropIntoLane, lanesPeek, moveItemToLane, openLane, peekedLanes, removeLaneWithUndo, setLanesShown, toggleLanes, togglePeek } from "../../state/lanesStore";
 import { __resetRoomsForTests, currentRoom, flushRooms, leaveRoom, moveEntryToRoom, roomsKey, roomsState, saveAsRoom } from "../../state/roomsStore";
 import { roomOfEntry } from "../../state/rooms";
-import { folded, setSidebarLayout, sidebarEntries } from "../../state/sidebar";
+import { folded, sidebarEntries, sidebarLayout } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
-import { apps, focusedId, layout, sidebarCollapsed, toasts, winW } from "../../state/store";
+import { apps, focusedId, layout, layoutHistory, setLayout, sidebarCollapsed, swapItems, toasts, winW } from "../../state/store";
 import { LANES_LIST, LANES_PREFIX, LANES_SHOW, lanesPaletteCommands, runLanesCommand } from "../lanesCommands";
 import { sidebarCommand } from "./commands";
 import { RoomsList } from "./Rooms";
@@ -24,6 +25,11 @@ import { Sidebar } from "../Sidebar";
 import { sbDrag } from "./dnd";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
+vi.mock("../../api/client", async (original) => {
+  const m = await original<typeof import("../../api/client")>();
+  const offline = () => Promise.reject(new Error("Offline sidebar fixture"));
+  return { ...m, api: { ...m.api, surfaces: offline, coreSettings: offline, appUpdate: offline, updates: offline } };
+});
 
 /** The value, or a failed test that says what was missing (no non-null assertions: the Biome ratchet). */
 function must<T>(v: T | null | undefined, what = "a value"): T {
@@ -56,7 +62,7 @@ beforeEach(() => {
   layout.value = START;
   focusedId.value = "b";
   toasts.value = [];
-  setSidebarLayout("rooms", "window");
+  sidebarLayout.value = "rooms";
   resetLabsForTest();
   __resetRoomsForTests("");
   vi.mocked(sidebarCommand).mockClear();
@@ -82,6 +88,28 @@ function drag(type: string, el: Element, clientX = 0) {
 const roomId = () => must(currentRoom.value).id;
 /** A room of the two panes on screen: it holds the three Browser tabs (the note is in no pane, so it is in the hallway). */
 const saveRoom = () => must(saveAsRoom({ name: "Write" }));
+
+/** Two different non-Browser panes, so opening this lane changes only their arrangement. */
+function setUpTwoAppLane() {
+  const initial = { mode: 2 as const, items: [v("e", "editor"), v("n", "notes")] };
+  const note: SbEntry = { appId: "notes", id: "notes-row", kind: "item", title: "Notes", ownerInstance: "n" };
+  const editor: SbEntry = { appId: "editor", id: "editor-row", kind: "item", title: "Editor", ownerInstance: "e" };
+  layout.value = initial;
+  focusedId.value = "e";
+  sidebarEntries.value = [note, editor];
+  saveRoom();
+  setLanesShown(roomId(), true);
+  for (const row of [note, editor]) {
+    moveEntryToRoom(row, roomId());
+    moveItemToLane(roomId(), row, "ln2");
+  }
+  toasts.value = [];
+  layoutHistory.value = emptyHistory;
+  draw();
+  return initial;
+}
+const openDoing = () => act(() => must(root.querySelector<HTMLButtonElement>('[aria-label="Open Doing: its items side by side"]')).click());
+const visibleIds = () => columnSlots(layout.value, layout.value.mode).map((c) => c?.id);
 
 describe("with the lab off", () => {
   it("Rooms is unchanged, even for a room that was shown as lanes", () => {
@@ -265,6 +293,92 @@ describe("with the lab on", () => {
     expect(lastToast().text).toBe("Doing side by side: Spec and Queues.");
     act(() => lastToast().onAction?.());
     expect(layout.value).toEqual(START);
+  });
+
+  it("opening the same arrangement again focuses and activates, without taking the first Open's Undo", () => {
+    const initial = setUpTwoAppLane();
+    openDoing();
+    const opened = layout.value;
+    expect(visibleIds()).toEqual(["n", "e"]);
+    const originalUndo = must(lastToast().onAction);
+    const firstStep = layoutHistory.value;
+    expect(firstStep.past).toEqual([initial]);
+
+    focusedId.value = "e";
+    openDoing();
+    expect(focusedId.value).toBe("n");
+    expect(vi.mocked(sidebarCommand).mock.calls.map(([e, action]) => [e.id, action])).toEqual([
+      ["notes-row", "activate"], ["editor-row", "activate"], ["notes-row", "activate"], ["editor-row", "activate"],
+    ]);
+    expect(layout.value).toEqual(opened);
+    expect(layoutHistory.value).toBe(firstStep);
+    expect(lastToast().action).toBeUndefined();
+
+    act(originalUndo);
+    expect(layout.value).toEqual(initial);
+    const afterUndo = layoutHistory.value;
+    expect(afterUndo.past).toEqual([]);
+    act(originalUndo);
+    expect(layout.value).toEqual(initial);
+    expect(layoutHistory.value).toBe(afterUndo);
+  });
+
+  it("the original Open toast does not undo newer swaps that returned the same visible panes", () => {
+    setUpTwoAppLane();
+    openDoing();
+    expect(visibleIds()).toEqual(["n", "e"]);
+    const originalUndo = must(lastToast().onAction);
+    act(() => swapItems(0, 1));
+    expect(visibleIds()).toEqual(["e", "n"]);
+    act(() => swapItems(0, 1));
+    expect(visibleIds()).toEqual(["n", "e"]);
+    const latest = layout.value;
+    const latestHistory = layoutHistory.value;
+
+    act(originalUndo);
+    expect(layout.value).toBe(latest);
+    expect(layoutHistory.value).toBe(latestHistory);
+  });
+
+  it("does not offer the Undo of an existing history step when history dedupes the lane's arrangement", () => {
+    const initial = setUpTwoAppLane();
+    const previous = { past: [initial] };
+    layoutHistory.value = previous;
+    openDoing();
+    expect(visibleIds()).toEqual(["n", "e"]);
+    expect(layoutHistory.value).toBe(previous);
+    expect(lastToast().action).toBeUndefined();
+  });
+
+  it("the Open toast does not undo a later resize with the same history and visible panes", () => {
+    setUpTwoAppLane();
+    openDoing();
+    const undo = must(lastToast().onAction);
+    const history = layoutHistory.value;
+    const opened = layout.value;
+    const resized = { ...opened, items: opened.items.map((item) => (item.id === "n" ? { ...item, size: 0.6 } : item)) };
+    act(() => setLayout(resized));
+    expect(visibleIds()).toEqual(["n", "e"]);
+    expect(layoutHistory.value).toBe(history);
+
+    act(undo);
+    expect(layout.value).toBe(resized);
+    expect(layoutHistory.value).toBe(history);
+  });
+
+  it("the Open toast belongs to the room, even if leaving keeps its panes on screen", () => {
+    setUpTwoAppLane();
+    openDoing();
+    const undo = must(lastToast().onAction);
+    const opened = layout.value;
+    const history = layoutHistory.value;
+    act(leaveRoom);
+    expect(currentRoom.value).toBeNull();
+    expect(layout.value).toBe(opened);
+
+    act(undo);
+    expect(layout.value).toBe(opened);
+    expect(layoutHistory.value).toBe(history);
   });
 
   it("Open shows only as many items as the window has panes for, and says how many stayed", () => {
@@ -504,4 +618,11 @@ describe("the rail (the sidebar collapsed, as Dusk sets it)", () => {
       expect(list()).toEqual(["Spec", "Queues", "Lunch", "Recipes"]);
     } finally { sidebarCollapsed.value = false; }
   });
+});
+
+// Fail if fixture setup or a rendered panel unexpectedly tries to contact a host.
+const offlineTransportAudit = vi.spyOn(globalThis, "fetch");
+afterAll(() => {
+  try { expect(offlineTransportAudit).not.toHaveBeenCalled(); }
+  finally { offlineTransportAudit.mockRestore(); }
 });

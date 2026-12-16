@@ -340,20 +340,30 @@ export function notNowNext(s: NextState, t: Pick<NextThing, "key" | "rule" | "un
 }
 
 /**
- * Take one "Not now" back, and only that one: its snooze, the dismissal it counted at `at`, and the quiet it started
- * (`quietBefore` is what the quiet was until then). Answers given since stay as they are.
+ * Take one "Not now" back: its snooze, its dismissal at `at`, and its quiet. If it started the current quiet, only
+ * dismissals that still exist and are still quiet at `now` can continue it. A newer quiet stays as it was.
  */
-export function undoNotNowNext(s: NextState, t: Pick<NextThing, "key" | "rule" | "until">, at: number, quietBefore: number): NextState {
+export function undoNotNowNext(s: NextState, t: Pick<NextThing, "key" | "rule" | "until">, at: number, now: number): NextState {
   const snoozed = { ...s.snoozed };
   if (snoozed[t.key] === t.until) delete snoozed[t.key];
   const dismissed = { ...s.dismissed };
   const times = dismissed[t.rule] ?? [];
   const i = times.lastIndexOf(at);
+  let quietUntil = s.quietUntil;
   if (i >= 0) {
     const rest = [...times.slice(0, i), ...times.slice(i + 1)];
     if (rest.length) dismissed[t.rule] = rest; else delete dismissed[t.rule];
+    if (quietUntil === at + QUIET_MS) {
+      quietUntil = 0;
+      for (const stamps of Object.values(dismissed)) {
+        for (const stamp of stamps) {
+          const until = stamp + QUIET_MS;
+          if (stamp <= now && until > now) quietUntil = Math.max(quietUntil, until);
+        }
+      }
+    }
   }
-  return { snoozed, dismissed, quietUntil: s.quietUntil === at + QUIET_MS ? quietBefore : s.quietUntil };
+  return { snoozed, dismissed, quietUntil };
 }
 
 /** Done: it was opened, so it is not offered again for this moment. Not a dismissal. */

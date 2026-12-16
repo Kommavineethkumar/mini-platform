@@ -1,6 +1,6 @@
 // "The bar knows the pane" (labs.bar), recent answers from the pane: what is kept, how it reads, and what is never kept.
 import { describe, expect, it } from "vitest";
-import { ANSWER_KEEP, ANSWER_SHOW, ANSWER_TTL_MS, againInput, answerCopy, answerItems, answerOf, answersFor, keepAnswer, type BarAnswer } from "./barAnswers";
+import { ANSWER_KEEP, ANSWER_SHOW, ANSWER_TTL_MS, againInput, answerCopy, answerItems, answerOf, answerOfItem, answersFor, keepAnswer, type BarAnswer } from "./barAnswers";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -73,6 +73,18 @@ describe("keepAnswer and answersFor", () => {
     expect(list.map((x) => x.text)).toEqual(["later"]);
     expect(keepAnswer([], login, { password: "hunter2" }, { message: "ok" }, ctx(1))).toEqual([]);
     expect(keepAnswer([], search, { query: "x" }, {}, ctx(1))).toEqual([]);
+  });
+
+  it.each(["dev.mini.browser", "dev.mini.browser-chromium"])("does not retain or replay Browser results without trusted target privacy (%s)", appId => {
+    const browser = { ...search, id: "browser.fixture.read.v1", appId, title: "Read browser fixture", appName: "Browser" };
+    const ordinary = keepAnswer([], search, { query: "public control" }, { message: "Notes control" }, ctx(1));
+    const old = { ...must(ordinary[0]), id: "old-browser", appId, action: browser, again: { query: "fixture" } };
+    const oldItem = { ...must(answerItems(ordinary, 1)[0]), id: "answer:old-browser", data: { answer: old } };
+    expect(keepAnswer([old, ...ordinary], browser, { query: "fixture" }, { message: "Browser command completed", public: true }, ctx(2))).toEqual(ordinary);
+    expect(againInput(browser, { query: "fixture" })).toBeNull();
+    expect(answersFor([old, ...ordinary], appId, "w1", 2)).toEqual([]);
+    expect(answerItems([old, ...ordinary], 2)).toEqual(answerItems(ordinary, 2));
+    expect(answerOfItem(oldItem)).toBeNull();
   });
 
   it("a local change's answer is kept to read, but it cannot be asked again", () => {

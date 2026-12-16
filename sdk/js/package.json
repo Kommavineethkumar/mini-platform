@@ -31,6 +31,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./sha256": {
+      "types": "./src/sha256.ts",
+      "default": "./src/sha256.ts"
+    },
     "./worker": {
       "types": "./src/worker.ts",
       "default": "./src/worker.ts"

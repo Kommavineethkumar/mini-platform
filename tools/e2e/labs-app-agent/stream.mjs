@@ -42,6 +42,8 @@ export default async function stream(t) {
 
     // On: the palette opens it.
     watch();
+    // Hovering the sidebar icon prefetches the off value. Opening Stream must see the subsequent change.
+    await page.locator('button.app-btn[aria-label="Agent"]:visible').first().hover();
     await setLab("stream", "labsStream", true);
     const box = await palette();
     await entryInPalette().first().waitFor();

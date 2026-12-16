@@ -11,13 +11,14 @@ import { announce } from "./announce";
 import { audienceContext, lockedNow } from "./audience";
 import { labMise } from "./labs";
 import type { ShellLayout } from "./layout";
+import type { LayoutHistory } from "./layoutHistory";
 import {
   MISE_KEY, PUT_BACK_MS, SCHEDULE_APP, allowMise, emptyMise, eventsFromWidget, neverMise, parseMise, proposeMise, pruneMise, snoozeMise,
   type MiseEvent, type MiseProposal, type MiseRoom, type MiseState,
 } from "./mise";
 import { currentRoomId, enterRoom, leaveRoom, roomsState } from "./roomsStore";
 import { bundleEnv, bundleLayout, matchesSaved } from "./savedLayouts";
-import { appById, layout, maxPanes, replaceLayout, toast, undoLayout } from "./store";
+import { activeWorkspaceId, appById, layout, layoutHistory, maxPanes, replaceLayout, toast, undoLayout } from "./store";
 import { visibleInterval } from "./visibleInterval";
 
 /** How often the proposals look at the clock and at Schedule while the lab is on. */
@@ -33,7 +34,8 @@ export const miseEvents = signal<MiseEvent[]>([]);
 /** The minute clock proposals are made against. */
 export const miseClock = signal(Date.now());
 /** The last desk set up, for Put it back (10 minutes). */
-export const miseLastSet = signal<{ at: number; name: string; sig: string; roomId?: string } | null>(null);
+interface MiseSet { at: number; name: string; sig: string; roomId?: string; workspace: string; mark: LayoutHistory | null }
+export const miseLastSet = signal<MiseSet | null>(null);
 
 function commit(next: MiseState) {
   if (next === miseState.peek()) return;
@@ -64,11 +66,18 @@ export const miseTop = computed<MiseProposal | null>(() => miseProposals.value[0
 /** Put it back is offered for 10 minutes after Set it up, while the panes are still the ones it set. */
 export const canPutBack = computed(() => {
   const last = miseLastSet.value;
-  return !!last && labMise.value && miseClock.value - last.at <= PUT_BACK_MS && sigOf(layout.value) === last.sig;
+  return !!last && labMise.value && miseClock.value - last.at <= PUT_BACK_MS
+    && ownsPutBack(last, layoutHistory.value, activeWorkspaceId.value, currentRoomId.value, layout.value);
 });
 
-/** Which views stand where (ids and slots, not sizes): a resize is not a change of desk. */
-const sigOf = (l: ShellLayout) => l.items.map((i) => `${i.id}:${i.slot}:${i.col ?? ""}`).join("|");
+/** Column mode, dock placement and view positions identify the desk. Resizing alone does not. */
+const sigOf = (l: ShellLayout) =>
+  `${l.mode}|${l.dockSpan ?? "first"}|${l.items.map((i) => `${i.id}:${i.slot}:${i.col ?? ""}`).join("|")}`;
+
+/** A matching desk alone is not enough: a later rearrangement can return the same panes. */
+function ownsPutBack(last: MiseSet, history: LayoutHistory, workspace: string, room: string | null, l: ShellLayout): boolean {
+  return last.mark === history && last.workspace === workspace && (!last.roomId || last.roomId === room) && sigOf(l) === last.sig;
+}
 
 /** Read Schedule's next events now (nothing when it is not installed, or the lab is off). */
 let pullSeq = 0;
@@ -91,9 +100,12 @@ export async function pullMiseEvents(): Promise<void> {
 export function setUpMise(p: MiseProposal): boolean {
   if (!labMise.peek()) return false;
   const before = layout.peek();
+  const historyBefore = layoutHistory.peek();
+  const workspace = activeWorkspaceId.peek();
   let skipped = 0;
-  if (p.roomId && roomsState.peek().rooms.some((r) => r.id === p.roomId)) {
-    if (!enterRoom(p.roomId)) return false;
+  const roomId = p.roomId && roomsState.peek().rooms.some((r) => r.id === p.roomId) ? p.roomId : undefined;
+  if (roomId) {
+    if (!enterRoom(roomId)) return false;
   } else {
     const r = bundleLayout(before, p.layout, bundleEnv());
     if (r.layout === before) { toast(`Nothing on the desk for ${p.name} can open here.`, { icon: "warn" }); return false; }
@@ -101,28 +113,41 @@ export function setUpMise(p: MiseProposal): boolean {
     skipped = r.skipped.length;
   }
   const now = Date.now();
+  const mark = layoutHistory.peek();
+  const done: MiseSet = {
+    at: now, name: p.name, sig: sigOf(layout.peek()), workspace,
+    mark: mark !== historyBefore && mark.past.at(-1) === before ? mark : null,
+    ...(roomId ? { roomId } : {}),
+  };
   commit(snoozeMise(miseState.peek(), p, now));
-  miseLastSet.value = { at: now, name: p.name, sig: sigOf(layout.peek()), ...(p.roomId ? { roomId: p.roomId } : {}) };
+  miseLastSet.value = done;
   miseClock.value = now;
   const left = skipped ? ` ${skipped === 1 ? "One app is" : `${skipped} apps are`} not installed and ${skipped === 1 ? "was" : "were"} left out.` : "";
-  toast(`Desk set for ${p.name}.${left}`, { icon: skipped ? "warn" : "check", action: "Put it back", onAction: () => { putBackMise(); } });
-  announce(`Desk set for ${p.name}. Put it back is in the palette for 10 minutes.`);
+  const withUndo = ownsPutBack(done, layoutHistory.peek(), activeWorkspaceId.peek(), currentRoomId.peek(), layout.peek());
+  toast(`Desk set for ${p.name}.${left}`, {
+    icon: skipped ? "warn" : "check",
+    ...(withUndo ? { action: "Put it back", onAction: () => { if (miseLastSet.peek() === done) putBackMise(); } } : {}),
+  });
+  announce(`Desk set for ${p.name}.${withUndo ? " Put it back is in the palette for 10 minutes." : ""}`);
   return true;
 }
 
 /** Put the panes back as they were before Set it up. False when there is nothing to put back. */
 export function putBackMise(): boolean {
+  if (!labMise.peek()) return false;
   const last = miseLastSet.peek();
   if (!last || Date.now() - last.at > PUT_BACK_MS) { announce("There is no desk to put back."); return false; }
-  if (sigOf(layout.peek()) !== last.sig) {
+  if (!ownsPutBack(last, layoutHistory.peek(), activeWorkspaceId.peek(), currentRoomId.peek(), layout.peek())) {
     toast("The panes changed after the desk was set, so Put it back would undo something else. Use Undo layout instead.", { icon: "info" });
     return false;
   }
   // Leave the room first, so its autosave keeps the room as it was set, not the arrangement that comes back.
   if (last.roomId && currentRoomId.peek() === last.roomId) leaveRoom();
   const ok = undoLayout();
-  miseLastSet.value = null;
-  if (ok) announce("Put the panes back as they were.");
+  if (ok) {
+    if (miseLastSet.peek() === last) miseLastSet.value = null;
+    announce("Put the panes back as they were.");
+  }
   return ok;
 }
 

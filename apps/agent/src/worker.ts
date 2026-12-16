@@ -2824,10 +2824,34 @@ export default {
   },
 
   /** One run: its status and the plain text of its answer (CR V1: Voice speaks it). */
-  async "agent.run.get.v1"(input: { task?: string; card?: boolean }, ctx: WorkerCtx) {
-    const store = new AgentStore(createWorkerPlatform(ctx).store);
+  async "agent.run.get.v1"(input: { task?: string; card?: boolean; startingConversation?: string }, ctx: WorkerCtx) {
+    const kv = createWorkerPlatform(ctx).store;
+    const store = new AgentStore(kv);
     const id = typeof input?.task === "string" ? input.task : "";
-    const run = id ? await store.getRun(id) : undefined;
+    const starting = input?.card === true && ctx.actor?.kind === "user" &&
+      typeof input.startingConversation === "string" && input.startingConversation.length <= 200 &&
+      input.startingConversation && id.length <= 200 ? input.startingConversation : undefined;
+    let run = id ? await store.getRun(id) : undefined;
+    if (!run && id && starting && await kv.get(K.run(id)) === undefined) {
+      // A newly saved chat can already refer to its turn before the first run record reaches storage.
+      // Only the person's card poll for that exact live pair may report a brief unavailability; a
+      // deleted/tombstoned, foreign, ended or stale run remains a normal miss. Storage errors escape.
+      const chat = await store.getConversation(starting);
+      const last = chat?.items.at(-1);
+      const recent = (at: number) => {
+        const elapsed = Date.now() - at;
+        return elapsed >= 0 && elapsed < 2_000;
+      };
+      if (chat?.id === starting && !chat.archived && chat.lastStatus === "running" && chat.lastRunId === id &&
+          (!chat.projectWorkspace || chat.projectWorkspace === ctx.context?.workspace) &&
+          (!chat.project || chat.project === ctx.context?.project) &&
+          last?.kind === "run" && last.runId === id && recent(last.at)) {
+        if (await kv.get(K.run(id)) === undefined && recent(last.at))
+          return { available: false } as { available: false; files?: never; card?: never };
+      }
+      // The initial save may have won while we checked the chat. Return the real record if so.
+      run = await store.getRun(id);
+    }
     if (!run) throw notFound(`There is no run ${id || "(none given)"}.`);
     const text = run.segments.filter((s): s is { type: "text"; text: string } => s.type === "text").map((s) => s.text).join("\n\n").trim();
     // Held results stay with the owner here as they did in the ask's own answer: the run's id is no way round the rule.

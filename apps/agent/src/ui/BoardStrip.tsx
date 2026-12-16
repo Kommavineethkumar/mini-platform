@@ -8,7 +8,7 @@ import { Button, Icon, Select } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Run } from "../core/types";
 import type { Controller, UiState } from "./controller";
-import { NEW_BOARD_NOTE, boardControls, boardLabOn, boardLine, boardMode, boardNotes, boardPhase, boardPicks, boardWhy, pickKey, stripShows } from "./boardModel";
+import { NEW_BOARD_NOTE, boardControls, boardLabOn, boardLine, boardMode, boardNotes, boardPhase, boardPicks, boardWhy, pickKey, runLive, stripShows } from "./boardModel";
 
 type MiniLike = { settings?: Record<string, unknown>; on?: (ev: string, fn: (v: unknown) => void) => unknown };
 const miniOf = (c: Controller): MiniLike | undefined => (c as Partial<Controller>).mini as MiniLike | undefined;
@@ -57,7 +57,7 @@ export function BoardStrip({ c, s }: { c: Controller; s: UiState }) {
   const [busy, setBusy] = useState(false);
   const acting = useRef(false);
   const frame = run?.liveBoard?.frame;
-  const drawing = phase !== "none" && phase !== "closed" && phase !== "done";
+  const drawing = runLive(run) && phase !== "none" && phase !== "closed";
 
   // A board that has just started opens beside the chat, once for each task: closing the pane does not bring it back.
   useEffect(() => {

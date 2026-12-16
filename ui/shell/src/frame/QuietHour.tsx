@@ -56,6 +56,11 @@ function shownText(e: QuietEntry): string {
 
 /** Run a held notice's action once; the row then drops the button. */
 function runAction(a: QuietAccount, e: QuietEntry): void {
+  // The recap can stay open past a deadline; an old button must not run an expired action.
+  if (!entryAction(e, Date.now())?.live) {
+    if (quietAccount.peek() === a) quietAccount.value = { ...a };
+    return;
+  }
   e.onAction?.();
   quietAccount.value = { ...a, entries: a.entries.map((x) => { if (x !== e) return x; const { action: _a, onAction: _o, actionUntil: _u, ...rest } = x; return rest; }) };
 }

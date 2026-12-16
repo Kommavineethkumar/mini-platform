@@ -1,8 +1,21 @@
 // Opening a shared room and keeping it the room of the workspace the person is looking at.
 import { createContext } from "preact";
 import { useContext, useEffect, useState } from "preact/hooks";
+import type { CollabPeerLike } from "@mini/kit";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import type { Person } from "./model";
+
+/** The session header counts people, like LivePeople. Reopening can leave two heartbeats for one person
+ * until the old connection expires. Omit the connection key so its expiry is not a Doorway departure. */
+export function sessionPeople(peers: readonly CollabPeerLike[]): CollabPeerLike[] {
+  const people = new Map<string, CollabPeerLike>();
+  for (const { session, ...person } of peers) {
+    if (person.id?.trim()) people.set(`user:${person.id}`, person);
+    // Never merge unidentified peers by display name. Keep their connection key if one is available.
+    else if (session?.trim()) people.set(`session:${session}`, { ...person, session });
+  }
+  return [...people.values()];
+}
 
 /** Who writes when the scope names nobody: a personal workspace, where everything stays on this device. */
 export const ME: Person = { id: "me", name: "You" };

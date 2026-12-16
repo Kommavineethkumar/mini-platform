@@ -207,6 +207,7 @@ export function App() {
   const riverRef = useRef(river);
   // Which way the river runs, remembered on this device (a narrow pane always runs down, whatever is chosen).
   const [riverLayout, setRiverLayout] = useState<RiverLayout>("vertical");
+  const riverLayoutChosen = useRef(false);
   const [planned, renderPlanned] = useState<Planned | null>(null);
   const latestPlan = useRef<Planned | null>(null);
   const setPlanned = (next: Planned | null) => { latestPlan.current = next; renderPlanned(next); };
@@ -382,11 +383,13 @@ export function App() {
   useEffect(() => {
     let alive = true;
     mini.cap<{ value?: unknown }>("storage.kv", "get", { key: LAYOUT_KEY })
-      .then((r) => { if (alive) setRiverLayout(parseLayout(r?.value)); })
+      // A saved starting value must not replace a choice made while it was loading.
+      .then((r) => { if (alive && !riverLayoutChosen.current) setRiverLayout(parseLayout(r?.value)); })
       .catch(() => { /* nothing remembered, or no storage: the river runs down */ });
     return () => { alive = false; };
   }, []);
   const chooseRiverLayout = (l: RiverLayout) => {
+    riverLayoutChosen.current = true;
     setRiverLayout(l);
     mini.cap("storage.kv", "set", { key: LAYOUT_KEY, value: l }).catch(() => { /* kept for this session only */ });
   };
@@ -414,7 +417,7 @@ export function App() {
           const current = OVERLAY_SOURCES.filter((s) => reads[s] === started[s]);
           if (!current.length) return prev;
           const state = { ...(prev?.state ?? g.state) };
-          for (const s of current) state[s] = g.state[s] === "missing" || shownRef.current[s] ? g.state[s] : "off";
+          for (const s of current) state[s] = g.state[s] === "missing" || g.state[s] === "access-denied" || shownRef.current[s] ? g.state[s] : "off";
           return {
             items: OVERLAY_SOURCES.flatMap((s) =>
               (current.includes(s) ? g.items : prev?.items ?? []).filter((i) => i.source === s)),
@@ -428,13 +431,24 @@ export function App() {
     return () => { alive = false; stop(); };
   }, [shownLoaded, room]);
 
-  const offered = gathered ? OVERLAY_SOURCES.filter((s) => gathered.state[s] !== "missing") : [];
+  const offered = gathered ? OVERLAY_SOURCES.filter((s) => gathered.state[s] !== "missing" && gathered.state[s] !== "access-denied") : [];
 
   const readSource = (s: (typeof OVERLAY_SOURCES)[number], started: number) => {
     const single: Shown = { board: false, focus: false, capital: false, [s]: true };
-    void gatherOverlays({ invoke: overlayClient.invoke }, single).then((g) => {
+    const current = () => ownsOverlayRoom() && overlayReads.current[s] === started && shownRef.current[s];
+    void gatherOverlays({
+      ...overlayClient,
+      invoke: (action, input) => current() ? overlayClient.invoke(action, input) : Promise.reject(new Error("Schedule scope changed.")),
+    }, single).then((g) => {
+      if (!current()) return;
+      if (g.state[s] === "access-denied") {
+        // The permission covers every overlay, not just the one whose chip was pressed.
+        for (const source of OVERLAY_SOURCES) overlayReads.current[source]++;
+        setGathered(g);
+        return;
+      }
       setGathered((prev) => {
-        if (!ownsOverlayRoom() || overlayReads.current[s] !== started || !shownRef.current[s]) return prev;
+        if (!current()) return prev;
         if (!prev) return g;
         return {
           items: [...prev.items.filter((i) => i.source !== s), ...g.items.filter((i) => i.source === s)],
@@ -829,7 +843,9 @@ export function App() {
       ? "Your Only me events are not open here, so a task cannot be planned without putting it where others see it."
       : null;
   const board = OVERLAY_APP.board;
-  const tasksNote = !shownSources.board
+  const tasksNote = gathered?.state.board === "access-denied"
+    ? `Schedule isn’t allowed to read ${board} tasks.`
+    : !shownSources.board
     ? "Tasks due are hidden. Turn them on in More to plan them."
     : gathered === null || gathered.state.board === "off" ? `Looking for ${board} tasks…`
     : gathered.state.board === "missing" ? `${board} is not installed here, so there are no tasks to plan.`
@@ -978,6 +994,9 @@ export function App() {
         </span>}
         <Button kind="primary" size="sm" icon="plus" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : undefined} onClick={() => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, undefined, defaultVisibility, newEventDay) })}>New event</Button>
       </header>
+
+      {view !== "river" && gathered?.state.board === "access-denied" && OVERLAY_SOURCES.some((s) => shownSources[s]) &&
+        <p class="muted" role="status">Schedule isn’t allowed to read dates from other apps.</p>}
       {hasMore && moreAt && (
         <Popover x={moreAt.x} y={moreAt.y} width={MORE_WIDTH} label="More" onClose={() => setMoreAt(null)}>
           {/* Only the apps that are here are offered, and nothing until that is known: a row that appears and goes is noise. */}

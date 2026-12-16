@@ -39,6 +39,7 @@ export function boardPhase(run: Pick<Run, "liveBoard" | "status"> | undefined): 
   const b = boardStatus(run);
   if (!b || (!b.on && !b.closed)) return "none";
   if (b.closed) return "closed";
+  if (run?.status === "done" && run.liveBoard?.finalApplyPending) return "missing";
   const last = b.lastApply;
   if (last && !last.applied) return last.reason === "denied" ? "refused" : last.reason === "unavailable" ? "missing" : "failed";
   if (!runLive(run)) return "done";
@@ -69,13 +70,18 @@ export function boardLine(run: Pick<Run, "liveBoard" | "status"> | undefined, co
   const b = boardStatus(run);
   const where = boardName(b?.board, contexts);
   const held = b?.held.length ?? 0;
-  switch (boardPhase(run)) {
+  const phase = boardPhase(run);
+  if (!runLive(run) && (phase === "missing" || phase === "failed" || phase === "refused")) {
+    const why = phase === "refused"
+      ? "Canvas did not allow the Agent to draw on the board."
+      : "The task ended before its last drawing was confirmed.";
+    return b?.frame ? `${why} The board may be out of date.` : why;
+  }
+  switch (phase) {
     case "none": return "";
     case "closed": return "Board closed. The drawing stays on the board as it was; the task carries on without it.";
     case "refused": return "Canvas did not allow the Agent to draw on the board. The task carries on without it.";
-    case "missing": return `The board is not being drawn: its Canvas pane is closed, or Canvas is not installed. ${runLive(run)
-      ? "Open the board to let the Agent draw when it next updates the plan."
-      : "The task ended before its last drawing was confirmed."}`;
+    case "missing": return "The board is not being drawn: its Canvas pane is closed, or Canvas is not installed. Open the board to let the Agent draw when it next updates the plan.";
     case "failed": return `The last drawing did not reach the board${b?.lastApply?.error ? `: ${b.lastApply.error}` : "."} The Agent tries again at its next step.`;
     case "waiting": return `Starting a board on ${where}.`;
     case "paused": return `Paused on the board: ${held === 1 ? "a step is" : `${held} steps are`} held until an edit made there is answered.`;

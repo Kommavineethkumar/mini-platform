@@ -4,12 +4,13 @@
 // is the timing: one thing at a time per board, a write's sequence numbers read once the room has numbered it, a burst
 // of typing read once it has gone quiet.
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { CollabRoom, MiniCollab } from "@mini/sdk";
+import type { CollabRoom, MiniCollab, UiHandlerCtx } from "@mini/sdk";
+import type { CollabScope } from "@mini/types";
 import type { CanvasRoom } from "./collab";
-import type { EditConfirmation } from "./edits";
+import type { EditConfirmation, EditRevision } from "./edits";
 import {
-  APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, boardIsHere, detect, editBatches, focusKey, isFocusEntry, isTaskEntry, markSent,
-  planApply, readFrames, readResolves, stamp, taskKey, taskOfKey, unsent, validDoc, validEntry,
+  APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, boardIsHere, detect, editBatches, focusKey, frameLabel, isFocusEntry, isTaskEntry, markSent,
+  planApply, readFrames, readResolves, stamp, sumOf, taskKey, taskOfKey, unsent, validDoc, validEntry,
   type ApplyInput, type ApplyOutput, type FocusEntry, type LiveBoardDoc, type LiveEntry, type ReadInput, type ReadOutput,
   type Stamp, type TaskEntry,
 } from "./liveboard";
@@ -27,6 +28,8 @@ export const RETRIES = 3;
 /** The Agent's cursor is shown while its last move is newer than this. */
 export const FOCUS_FRESH_MS = 15 * 60_000;
 const GONE_MAX = 500;
+/** Less than the Agent's 4 s flush window; the original call is never retained for a future open. */
+const FINAL_OPEN_MS = 1800;
 
 /** The live board's room: same scope and members as the board, opened beside it. */
 export function useLiveboardRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null, on: boolean): { room: LiveboardRoom | null; error: string | null } {
@@ -50,10 +53,12 @@ export interface LiveboardHost {
   /** The board as it is drawn. */
   board: () => Doc;
   /** One undoable change; confirms the exact requested writes, not an optimistic room snapshot. */
-  commitConfirmed: (ops: DocOp[]) => Promise<EditConfirmation>;
+  commitConfirmed: (ops: DocOp[], revision?: EditRevision) => Promise<EditConfirmation>;
   nextId: () => ShapeId;
   /** The workspace and project this board belongs to. */
   place: () => { workspace: string; project: string | null } | null;
+  /** A freshly mounted, hidden handler, not a personal copy or a failed open. */
+  openingHidden?: () => boolean;
   /** A link that opens the board on this frame. */
   link: (frame: ShapeId) => string | null;
   /** `mini.call`: another app's action. Absent on a host that has none; edits are then kept, undelivered. */
@@ -99,6 +104,7 @@ export class LiveboardEngine {
   private readonly off: Array<() => void> = [];
   private closed = false;
   private boardGeneration = 0;
+  private bookGeneration = 0;
 
   constructor(private readonly room: LiveboardRoom, private readonly canvas: CanvasRoom, private readonly host: () => LiveboardHost) {
     this.off.push(canvas.subscribe("change", (e) => {
@@ -108,6 +114,7 @@ export class LiveboardEngine {
       this.changed();
     }));
     this.off.push(canvas.subscribe("replaced", () => { this.boardGeneration++; }));
+    this.off.push(room.subscribe("replaced", () => { this.bookGeneration++; }));
   }
 
   close(): void {
@@ -155,33 +162,80 @@ export class LiveboardEngine {
     return !this.closed && this.canvas.status !== "closed" && this.room.status !== "closed" && !this.canvas.readOnly && !this.room.readOnly;
   }
 
+  /** The only extra write a cold handler may accept is completing an intact, already drawn frame.
+   * Verify both rooms' original writer and confirmed revisions. Do not touch a person's pending edits. */
+  private unchangedFrame(doc: LiveBoardDoc, current: () => boolean): { frame: EditRevision; bookSeq: number; cursorSeq?: number } | undefined {
+    const me = this.canvas.scope.self?.id;
+    const book = this.room.get(taskKey(doc.task)), entry = this.entry(doc.task);
+    if (!this.canvas.writeNow || !this.room.writeNow || !me || !book?.seq || book.pending || book.by !== me || !entry || entry.status !== "active" ||
+      Object.keys(entry.edits ?? {}).length || frameLabel(entry) !== frameLabel({ ...doc, status: "active" })) return;
+    const board = this.host().board();
+    if (board.get(entry.frame[0])?.kind !== "frame") return;
+    const wrote = [entry.frame, ...Object.values(entry.steps), ...Object.values(entry.extra ?? {}), ...Object.values(entry.lines ?? {})];
+    for (const [id, seq, sum] of wrote) {
+      const actual = this.info(id), shape = board.get(id);
+      if (!seq || actual?.seq !== seq || actual.by !== me || !shape || sumOf(shape) !== sum) return;
+    }
+    if (detect(entry, { board, info: this.info, name: this.name, now: this.now() }).changed) return;
+    const cursor = this.room.get(focusKey(doc.task));
+    if (cursor && (cursor.pending || !cursor.seq || cursor.by !== me || !isFocusEntry(cursor.value))) return;
+    return { frame: { id: entry.frame[0], seq: entry.frame[1], current }, bookSeq: book.seq, cursorSeq: cursor?.seq };
+  }
+
   /** `canvas.liveboard.apply.v1`. A doc that is not one is an error; a board that cannot take it is `applied: false`. */
-  apply(input: ApplyInput): Promise<ApplyOutput> {
+  apply(input: ApplyInput, opening?: (scope: CollabScope) => boolean): Promise<ApplyOutput> {
     const raw = input as unknown as Record<string, unknown> | null;
     const problem = validDoc(raw?.doc);
     if (problem) return Promise.reject(new Error(`${APPLY_ACTION}: ${problem}`));
     const doc = input.doc, resolves = readResolves(raw?.resolve);
-    if (!this.here(raw?.board)) return Promise.resolve({ applied: false });
-    const generation = this.boardGeneration;
-    const current = () => this.boardGeneration === generation && this.canApply();
+    const place = this.host().place();
+    if (!place || !boardIsHere(raw?.board, place)) return Promise.resolve({ applied: false });
+    // An omitted target means this board at receipt, not whichever board is open after a queued turn or an awaited write.
+    const { workspace, project } = place, generation = this.boardGeneration, bookGeneration = this.bookGeneration;
+    const current = () => {
+      if (this.boardGeneration !== generation || !this.canApply()) return false;
+      if (opening && (this.bookGeneration !== bookGeneration || this.canvas.status !== "live" || this.room.status !== "live" ||
+        !opening(this.canvas.scope) || !opening(this.room.scope))) return false;
+      const here = this.host().place();
+      return !!here && here.workspace === workspace && here.project === project;
+    };
     return this.next(async () => {
       if (!current()) return { applied: false };
       // People's edits first: one not yet in the books would be drawn over.
-      await this.look(doc.task);
+      const original = opening ? this.unchangedFrame(doc, current) : undefined;
+      if (opening && !original) return { applied: false };
+      if (!opening) await this.look(doc.task);
       // The pane may have moved or the same room handle may now contain a replacement generation.
       if (!current()) return { applied: false };
       const host = this.host(), task = doc.task;
       const others = new Map(this.tasks().filter(([t]) => t !== task));
       const plan = planApply(doc, resolves, { board: host.board(), entry: this.entry(task), others, nextId: host.nextId, now: this.now() });
       if (!plan.ok) return { applied: false };
+      if (original) {
+        // Only the label may change. No new frames, redrawing, layout changes, deletions or adoption.
+        const op = plan.ops[0];
+        if (plan.frame !== original.frame.id || plan.ops.length !== 1 || op?.op !== "update" ||
+          op.id !== plan.frame || Object.keys(op.patch).some((key) => key !== "text")) return { applied: false };
+      }
       // A refused or incomplete change may stop looking pending without ever reaching the whole board.
-      if (plan.ops.length && await host.commitConfirmed(plan.ops) !== "confirmed") return { applied: false };
+      if (!current() || (plan.ops.length && await host.commitConfirmed(plan.ops, original?.frame) !== "confirmed")) return { applied: false };
       const touched = new Set(plan.ops.map((o) => o.id));
       if (!current()) return { applied: false };
       const entry = stamp(plan.entry, touched, this.host().board(), this.info);
-      if (JSON.stringify(entry) !== JSON.stringify(this.entry(task)) && !(await this.keep(taskKey(task), entry))) return { applied: false };
-      if (!current()) return { applied: false };
-      await this.point(doc);
+      if (original) {
+        if (!this.room.writeNow || !entry.frame[1] || entry.frame[1] <= original.frame.seq ||
+          this.info(plan.frame)?.by !== this.canvas.scope.self?.id) return { applied: false };
+        // The two rooms have independent receipts, not a distributed transaction. A partial or
+        // uncertain result is unconfirmed. Never retry it, force a rollback or save a draft.
+        try {
+          await this.room.writeNow({ op: "set", id: taskKey(task), value: entry, ifSeq: original.bookSeq }, current);
+          if (original.cursorSeq) await this.room.writeNow({ op: "del", id: focusKey(task), ifSeq: original.cursorSeq }, current);
+        } catch { return { applied: false }; }
+      } else {
+        if (JSON.stringify(entry) !== JSON.stringify(this.entry(task)) && !(await this.keep(taskKey(task), entry))) return { applied: false };
+        if (!current()) return { applied: false };
+        await this.point(doc);
+      }
       if (!current()) return { applied: false };
       this.docs.set(task, doc);
       if (doc.status === "complete") { this.running.delete(task); this.docs.delete(task); } else this.running.add(task);
@@ -268,11 +322,12 @@ export interface Liveboard {
 
 /**
  * The live board for the board that is open. The two actions answer for as long as the app is up: with no team board
- * open (a personal copy, or the rooms still opening) an apply answers `applied: false` and a read answers no frames.
+ * open an apply answers `applied: false` and a read answers no frames. The first authorized completion
+ * may briefly wait for the original hidden handler's team rooms to open, not for another invocation.
  */
 export function useLiveboard(
   collab: MiniCollab | undefined, canvas: CanvasRoom | null, host: LiveboardHost,
-  handle: ((action: string, fn: (input: never) => unknown) => () => void) | undefined,
+  handle: ((action: string, fn: (input: never, ctx?: UiHandlerCtx) => unknown) => () => void) | undefined,
   /** Bumps when the board is redrawn, so the cursors follow their shapes. */
   drawn: unknown,
 ): Liveboard {
@@ -280,6 +335,10 @@ export function useLiveboard(
   const hostRef = useRef(host);
   hostRef.current = host;
   const engine = useRef<LiveboardEngine | null>(null);
+  // The shell mounts a hidden Canvas for a UI action when no pane is open. Its handler can be ready
+  // before its two rooms. Hold only the original authorized final invocation, never a retry or a read.
+  const first = useRef(true);
+  const pending = useRef<((ready: LiveboardEngine | null) => void) | null>(null);
   const [cursors, setCursors] = useState<AgentCursor[]>([]);
   const [rev, setRev] = useState(0);
 
@@ -287,6 +346,8 @@ export function useLiveboard(
     if (!room || !canvas) return;
     const e = new LiveboardEngine(room, canvas, () => hostRef.current);
     engine.current = e;
+    first.current = false;
+    pending.current?.(e);
     const off = room.subscribe("change", () => setRev((n) => n + 1));
     setRev((n) => n + 1);
     return () => { off(); e.close(); if (engine.current === e) engine.current = null; };
@@ -299,12 +360,44 @@ export function useLiveboard(
 
   useEffect(() => {
     if (!handle) return;
+    const apply = async (input: ApplyInput, ctx?: UiHandlerCtx) => {
+      const no = { applied: false };
+      if (pending.current) return no;
+      if (engine.current) return engine.current.apply(input);
+      const doc = input?.doc;
+      if (!first.current || !collab || !hostRef.current.openingHidden?.() || doc?.status !== "complete" || validDoc(doc) ||
+        input.resolve?.length || doc.steps.some((s) => s.adopt || s.status === "holding" || s.status === "waiting_owner") ||
+        !ctx?.context || ctx.actor?.kind !== "agent" || ctx.actor.appId !== "dev.mini.agent" || ctx.actor.runId !== doc.task || ctx.task !== doc.task) return no;
+      const initial = collab.scope(), target = ctx.context;
+      const current = (scope: CollabScope) => {
+        const place = hostRef.current.place();
+        return !!hostRef.current.openingHidden?.() && !!place && boardIsHere(input.board, place) && place.workspace === target.workspace &&
+          place.project === (target.project ?? null) && scope.kind !== "personal" && scope.key === initial.key &&
+          !!scope.self?.id && scope.self.id === initial.self?.id && scope.role === initial.role && scope.capabilities.canWrite &&
+          !!scope.account && scope.account === target.account && !!scope.orgId && scope.orgId === target.org &&
+          scope.workspaceId === target.workspace && scope.projectId === target.project;
+      };
+      if (!current(initial)) return no;
+      first.current = false;
+      let valid = true;
+      const off = collab.onScope(() => { valid = false; pending.current?.(null); });
+      const end = performance.now() + FINAL_OPEN_MS;
+      const timer = setTimeout(() => pending.current?.(null), FINAL_OPEN_MS);
+      try {
+        const ready = await new Promise<LiveboardEngine | null>((resolve) => { pending.current = resolve; });
+        clearTimeout(timer);
+        if (!ready || !valid || performance.now() > end || !current(collab.scope())) return no;
+        return await ready.apply(input, (scope) => valid && performance.now() <= end && engine.current === ready && current(scope));
+      } finally { clearTimeout(timer); pending.current = null; off(); }
+    };
     const offs = [
-      handle(APPLY_ACTION, (input: ApplyInput) => engine.current?.apply(input) ?? { applied: false }),
-      handle(READ_ACTION, (input: ReadInput) => engine.current?.read(input) ?? { frames: [] }),
+      handle(APPLY_ACTION, apply),
+      // A cold completion is not readable until its receipts settle. The SDK can expose the
+      // optimistic book row while the Portal is still deciding whether to accept that write.
+      handle(READ_ACTION, (input: ReadInput) => pending.current ? { frames: [] } : engine.current?.read(input) ?? { frames: [] }),
     ];
-    return () => { for (const off of offs) off(); };
-  }, [handle]);
+    return () => { pending.current?.(null); for (const off of offs) off(); };
+  }, [handle, collab]);
 
   return { cursors, error };
 }

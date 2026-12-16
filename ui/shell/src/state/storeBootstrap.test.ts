@@ -108,6 +108,25 @@ describe("first load", () => {
 
   const tab = { appId: "dev.mini.browser", kind: "tab" as const, id: "t1", title: "Docs", openedAt: 10 };
 
+  it("shows a newly closed tab without waiting for the next clock tick, never a future one", async () => {
+    vi.setSystemTime(new Date(2026, 10, 10, 14));
+    responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, apps: [appEntry(tab.appId)], sessions: [], sidebar: { entries: [tab] } };
+    const { s, sidebar } = await boot();
+    const { labClosedTabs } = await import("./labSignals");
+    const { closedToday } = await import("./sidebarHistory");
+    labClosedTabs.value = true;
+    const start = sidebar.now.peek();
+    await vi.advanceTimersByTimeAsync(1200);
+    const closedAt = Date.now();
+    expect(closedAt).toBeGreaterThan(start);
+    const closed = { ...tab, id: "closed:docs", lastActiveAt: closedAt };
+    const future = { ...tab, id: "closed:later", lastActiveAt: closedAt + 60_000 };
+    s.handleEvent({ type: "sidebar.changed", workspace: "ws_1", appId: tab.appId, op: "set", entries: [closed, future], at: closedAt });
+    expect(closedToday(sidebar.closedRows.value, sidebar.now.value).map((e) => e.id)).toEqual(["closed:docs"]);
+    expect(sidebar.now.value).toBeLessThanOrEqual(Date.now());
+    expect(reads("sidebar")).toBe(0);
+  });
+
   it("keeps a closing tab hidden until a newer opening arrives in a replacement", async () => {
     responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, apps: [appEntry(tab.appId)], sessions: [], sidebar: { entries: [tab] } };
     const { s, sidebar } = await boot();

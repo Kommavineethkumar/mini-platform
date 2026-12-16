@@ -15,8 +15,9 @@ import { api } from "../api/client";
 import { announce } from "./announce";
 import { lockedNow, presenting } from "./audience";
 import { labSeasons } from "./labs";
-import type { ShellLayout } from "./layout";
+import type { Mode, ShellLayout } from "./layout";
 import { dnd, dndEnds, setDnd, wireProactive } from "./proactive";
+import { isRoomOnScreen } from "./rooms";
 import { currentRoomId, enterRoom, leaveRoom, placeRooms, roomsState } from "./roomsStore";
 import {
   SEASONS_KEY, addSeason, bringsText, editSeason, emptySeasons, freeName, makeSeason, moveSeason, newSeasonId, nextChange, offerWords, parseSeasons, placedOf, planSeason,
@@ -24,7 +25,7 @@ import {
   type Season, type SeasonBack, type SeasonHow, type SeasonPlan, type SeasonWords, type SeasonsState,
 } from "./seasons";
 import { startOptions } from "./startPage";
-import { activeWorkspaceId, launchable, layout, readSetting, toast, undoLayout } from "./store";
+import { activeWorkspaceId, launchable, layout, maxPanes, readSetting, toast, undoLayout } from "./store";
 import { visibleInterval } from "./visibleInterval";
 
 /** How often the schedule is looked at while the lab is on. */
@@ -190,9 +191,21 @@ export async function goBackSeason(): Promise<boolean> {
     const said: string[] = [];
     if (b.entered) {
       if (changedTo !== null && sigOf(layout.peek()) === changedTo && b.workspace === ws) {
-        if (b.room && roomsState.peek().rooms.some((r) => r.id === b.room)) enterRoom(b.room);
-        else { leaveRoom(); undoLayout(); }
-        said.push("Put the panes back");
+        const room = b.room ? roomsState.peek().rooms.find((r) => r.id === b.room) : undefined;
+        if (room) {
+          const alreadyBack = currentRoomId.peek() === room.id && isRoomOnScreen(room, layout.peek(), maxPanes.peek() as Mode);
+          if (!alreadyBack) {
+            if (!enterRoom(room.id)) {
+              toast("Mini could not reopen the previous room. Go back is still available in Seasons.", { icon: "warn" });
+              return false;
+            }
+            said.push("Put the panes back");
+          }
+        } else {
+          leaveRoom();
+          undoLayout();
+          said.push("Put the panes back");
+        }
       } else said.push("Your panes changed since, so they stay as they are");
     }
     if (b.pins && b.workspace === ws) placeRooms(b.pins);

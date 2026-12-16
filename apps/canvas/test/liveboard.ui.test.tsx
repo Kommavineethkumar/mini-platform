@@ -8,8 +8,9 @@ import { act } from "preact/test-utils";
 
 const mocks = vi.hoisted(() => ({
   collab: undefined as unknown,
+  context: { workspace: "ws_1" } as { workspace: string; project?: string },
   commands: new Set<(c: unknown) => void>(),
-  handlers: new Map<string, (input: unknown) => unknown>(),
+  handlers: new Map<string, (input: unknown, ctx?: unknown) => unknown>(),
   call: undefined as unknown as (action: string, input: unknown) => Promise<unknown>,
 }));
 vi.mock("@mini/sdk", async (actual) => {
@@ -21,7 +22,8 @@ vi.mock("@mini/sdk", async (actual) => {
   return {
     ...real,
     mini: {
-      get collab() { return mocks.collab; }, get context() { return { workspace: "ws_1" }; }, settings: {},
+      visible: false,
+      get collab() { return mocks.collab; }, get context() { return mocks.context; }, settings: {},
       view: { params: {} }, on(name: string, fn: (c: unknown) => void) {
         if (name !== "command") return () => {};
         mocks.commands.add(fn);
@@ -41,7 +43,7 @@ import {
   type ApplyOutput, type BoardEdit, type LiveBoardDoc, type LiveEntry, type ReadOutput, type TaskEntry,
 } from "../src/liveboard";
 import type { BoxShape, ShapeId } from "../src/model";
-import { QUIET_MS, type LiveboardRoom } from "../src/useLiveboard";
+import { LiveboardEngine, QUIET_MS, type LiveboardRoom } from "../src/useLiveboard";
 import { linkParams } from "../src/links";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
@@ -84,6 +86,7 @@ const invoke = async <O,>(action: string, input: unknown): Promise<O> => {
 const sent = () => calls.filter((c) => c.action === EDITS_ACTION).map((c) => c.input as { task: string; link: string; edits: BoardEdit[] });
 
 beforeEach(async () => {
+  mocks.context = { workspace: "ws_1" };
   net = relay();
   calls = [];
   mocks.handlers.clear();
@@ -281,10 +284,244 @@ describe("the live board in the app", () => {
     asha.board.close();
   });
 
+  it("rejects a queued drawing if this pane moved to another project before the turn began", async () => {
+    const fn = mocks.handlers.get(APPLY_ACTION);
+    if (!fn) throw new Error("the apply handler is not registered");
+    const before = net.log.length;
+    // A target with no project must not follow the host into a different project.
+    const pending = Promise.resolve(fn({ doc: doc(), board: { ws: "ws_1" } }));
+    mocks.context = { workspace: "ws_1", project: "atlas" };
+    await act(async () => { expect(await pending).toEqual({ applied: false }); });
+    expect(net.log).toHaveLength(before);
+    expect(net.room(LIVEBOARD_ROOM).log).toHaveLength(0);
+    expect(sent()).toEqual([]);
+  });
+
+  it("does not draw or return a link for a different workspace after waiting for a teammate's edit", async () => {
+    const first = await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc() });
+    expect(first.applied).toBe(true);
+    const asha = await hers();
+    const step = asha.entry()?.steps.b[0], original = step && asha.board.get(step);
+    if (!step || !original) throw new Error("the shared task is not ready");
+    await act(async () => { await asha.board.update(step, { ...original.value, text: "Asha's draft" } as never); });
+    await tick();
+
+    const fn = mocks.handlers.get(APPLY_ACTION);
+    if (!fn) throw new Error("the apply handler is not registered");
+    const books = net.room(LIVEBOARD_ROOM);
+    const before = net.log.length;
+    books.pause();
+    const pending = Promise.resolve(fn({ doc: doc({ title: "Plan in the original workspace" }) }));
+    try {
+      await vi.waitFor(() => expect(books.waiting).toBe(1));
+      mocks.context = { workspace: "ws_2" };
+    } finally { books.resume(); }
+    await act(async () => { expect(await pending).toEqual({ applied: false }); });
+    expect(net.log).toHaveLength(before);
+    expect(asha.entry()?.title).toBe("Ship the report");
+    expect(asha.text(step)).toBe("Asha's draft");
+    expect(sent()).toEqual([]);
+    asha.board.close();
+  });
+
   it("refuses a doc for another workspace's board, and reads no frames for it", async () => {
     expect((await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc({ task: "run_9" }) })).applied).toBe(true);
     const out = await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc(), board: { ws: "ws_2" } });
     expect(out).toEqual({ applied: false });
     expect((await invoke<ReadOutput>(READ_ACTION, { board: { ws: "ws_2" } })).frames).toEqual([]);
+  });
+});
+
+// The shell's action handler can mount before its two team rooms. This is one already authorized dispatch,
+// not an attempt to fetch a document after the user reopens Canvas.
+describe("a final drawing delivered to a newly mounted hidden Canvas", () => {
+  const context = { account: "acc_1", org: "org_1", workspace: "ws_1" };
+  const sender = { task: "run_1", actor: { kind: "agent", appId: "dev.mini.agent", runId: "run_1" }, context };
+  const complete = { doc: doc({ status: "complete", focus: undefined }) };
+
+  async function mountCold() {
+    const first = await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc() });
+    expect(first.applied).toBe(true);
+    const asha = await hers();
+    await act(() => render(null, el));
+    const device = fakeCollab(teamScope("member"), net);
+    mocks.collab = device.collab;
+    const room = device.collab.room.bind(device.collab);
+    let coldCanvas: CanvasRoom | undefined, coldBooks: LiveboardRoom | undefined;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(device.collab, "room").mockImplementation(async (name, opts) => {
+      if (name === LIVEBOARD_ROOM) await gate;
+      const opened = await room(name, opts);
+      if (name === "canvas") coldCanvas = opened as unknown as CanvasRoom;
+      if (name === LIVEBOARD_ROOM) coldBooks = opened as unknown as LiveboardRoom;
+      return opened;
+    });
+    await act(async () => { render(<App />, el); });
+    await tick();
+    const handler = mocks.handlers.get(APPLY_ACTION);
+    if (!handler) throw new Error("no Live board handler");
+    const send = (input = complete, ctx: unknown = sender) => Promise.resolve(handler(input, ctx));
+    return { device, asha, first, release, send, coldCanvas: () => coldCanvas, coldBooks: () => coldBooks };
+  }
+
+  it("finishes the existing frame once, even though its rooms were still opening at dispatch", async () => {
+    const { asha, first, release, send } = await mountCold();
+    const before = net.log.length;
+    try {
+      const answer = send();
+      expect(await send()).toEqual({ applied: false });
+      expect(net.log).toHaveLength(before);
+      release();
+      await tick(80);
+      expect(await answer).toMatchObject({ applied: true, frame: first.frame });
+      expect(asha.entry()?.status).toBe("complete");
+      if (!first.frame) throw new Error("the original frame is missing");
+      expect(asha.text(first.frame as ShapeId)).toContain("Complete");
+      expect(net.log.slice(before)).toEqual([expect.objectContaining({ op: "set", id: first.frame })]);
+      expect(sent()).toEqual([]);
+    } finally { release(); asha.board.close(); }
+  });
+
+  it("does not wait on a different task, sender, workspace or account; reads never trigger it", async () => {
+    const { asha, release, send } = await mountCold();
+    const before = net.log.length;
+    try {
+      for (const ctx of [null, { ...sender, task: "run_2" }, { ...sender, actor: { ...sender.actor, appId: "dev.mini.other" } },
+        { ...sender, context: { ...context, account: "other" } }, { ...sender, context: { ...context, workspace: "other" } },
+        { ...sender, context: { ...context, org: "other" } }, { ...sender, context: { ...context, project: "other" } }]) {
+        expect(await send(complete, ctx)).toEqual({ applied: false });
+      }
+      expect(await send({ doc: doc() })).toEqual({ applied: false });
+      expect(mocks.handlers.get(READ_ACTION)?.({ task: "run_1" })).toEqual({ frames: [] });
+      release();
+      await tick(80);
+      expect(net.log).toHaveLength(before);
+    } finally { release(); asha.board.close(); }
+  });
+
+  it.each(["label", "position"])("refuses a peer's intervening frame %s change at the Portal, even before it reaches this Canvas", async (field) => {
+    const { asha, release, send, coldCanvas } = await mountCold();
+    const original = asha.entry()?.frame;
+    const target = coldCanvas();
+    if (!original || !target?.writeNow) throw new Error("no frame or online handler");
+    const [id, seq] = original, was = asha.board.get(id)?.value;
+    if (was?.kind !== "frame" || !("x" in was) || typeof was.x !== "number") throw new Error("no original frame");
+    const peer = field === "label" ? { ...was, text: "Asha's label" } : { ...was, x: was.x + 41 };
+    const before = net.log.length;
+    const write = target.writeNow.bind(target);
+    const attempt = vi.fn<NonNullable<CanvasRoom["writeNow"]>>(async (op, current) => {
+      // Post-check, pre-commit. The writer has not seen Asha's new sequence: only the Portal can refuse it.
+      net.hold("usr_me");
+      await asha.board.update(id, peer);
+      return write(op, current);
+    });
+    target.writeNow = attempt;
+    try {
+      const answer = send();
+      release();
+      await tick(90);
+      expect(await answer).toEqual({ applied: false });
+      expect(attempt).toHaveBeenCalledOnce();
+      expect(attempt.mock.calls[0][0]).toMatchObject({ op: "set", id, ifSeq: seq });
+      expect(attempt.mock.calls[0][0]).not.toHaveProperty("base");
+      expect(asha.board.get(id)?.value).toEqual(peer);
+      expect(asha.entry()?.status).toBe("active");
+      expect(net.log.slice(before)).toEqual([expect.objectContaining({ id, by: ASHA.id })]);
+    } finally { net.release("usr_me"); release(); asha.board.close(); }
+  });
+
+  it.each([true, false])("reads expose no optimistic completion before the book receipt (accepted: %s)", async (accept) => {
+    const { asha, release, send, coldBooks } = await mountCold();
+    const books = net.room(LIVEBOARD_ROOM);
+    const read = () => mocks.handlers.get(READ_ACTION)?.({ task: "run_1" });
+    books.pause();
+    try {
+      const answer = send();
+      release();
+      await tick(80);
+      await vi.waitFor(() => expect(books.waiting).toBe(1), { timeout: 1000 });
+      // The SDK has an optimistic completed row, but the Portal has not decided whether to store it.
+      expect(coldBooks()?.get(taskKey("run_1"))).toMatchObject({ pending: true, value: { status: "complete" } });
+      expect(asha.entry()?.status).toBe("active");
+      expect(await read()).toEqual({ frames: [] });
+      if (!accept) books.refuseAfter(0);
+      books.resume();
+      expect(await answer).toMatchObject({ applied: accept });
+      const status = accept ? "complete" : "active";
+      expect(asha.entry()?.status).toBe(status);
+      expect(await read()).toMatchObject({ frames: [{ task: "run_1", status }] });
+    } finally { books.resume(); release(); asha.board.close(); }
+  });
+
+  it("never writes the books or cursor into a replacement room, even with reused IDs and sequences", async () => {
+    const { asha, release, send, coldCanvas } = await mountCold();
+    const target = coldCanvas(), books = net.room(LIVEBOARD_ROOM);
+    if (!target?.writeNow) throw new Error("no online handler");
+    const write = target.writeNow.bind(target), before = books.log.length;
+    target.writeNow = async (op, current) => {
+      const seq = await write(op, current);
+      books.replace();
+      await tick(25);
+      return seq;
+    };
+    try {
+      const answer = send();
+      release();
+      await tick(90);
+      expect(await answer).toEqual({ applied: false });
+      expect(books.log).toHaveLength(before);
+      expect(asha.entry()?.status).toBe("active");
+      expect(sent()).toEqual([]);
+    } finally { release(); asha.board.close(); }
+  });
+
+  it("does not write when the original deadline expires after room startup, before the queued turn", async () => {
+    const { asha, release, send } = await mountCold();
+    const before = net.log.length;
+    const original = LiveboardEngine.prototype.apply;
+    let clock: ReturnType<typeof vi.spyOn> | undefined;
+    const apply = vi.spyOn(LiveboardEngine.prototype, "apply").mockImplementationOnce(function(this: LiveboardEngine, input, guard) {
+      const queued = original.call(this, input, guard);
+      clock = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 2000);
+      return queued;
+    });
+    try {
+      const answer = send();
+      release();
+      await tick(90);
+      expect(await answer).toEqual({ applied: false });
+      expect(apply).toHaveBeenCalledOnce();
+      expect(net.log).toHaveLength(before);
+      expect(asha.entry()?.status).toBe("active");
+    } finally { clock?.mockRestore(); apply.mockRestore(); release(); asha.board.close(); }
+  });
+
+  it.each(["member edit", "deleted frame", "scope change", "role downgrade", "unmount", "changed steps", "wrong title", "timeout"])("does not draw after: %s", async (why) => {
+    const { device, asha, release, send } = await mountCold();
+    try {
+      const change = why === "changed steps" ? { steps: [] } : why === "wrong title" ? { title: "Another frame" } : {};
+      const answer = send({ doc: { ...complete.doc, ...change } });
+      const entry = asha.entry();
+      if (!entry) throw new Error("the original task is missing");
+      if (why === "member edit") {
+        const step = entry.steps.b[0];
+        const original = asha.board.get(step);
+        if (!original) throw new Error("the original step is missing");
+        await asha.board.update(step, { ...original.value, text: "Asha's draft" } as never);
+      }
+      if (why === "deleted frame") await asha.board.remove(entry.frame[0]);
+      if (why === "scope change") { device.setScope(teamScope("member", ASHA)); device.setScope(teamScope("member")); }
+      if (why === "role downgrade") device.setScope(teamScope("viewer"));
+      if (why === "unmount") await act(() => render(null, el));
+      if (why === "timeout") expect(await answer).toEqual({ applied: false });
+      const before = net.log.length;
+      release();
+      await tick(90);
+      expect(await answer).toEqual({ applied: false });
+      expect(asha.entry()?.status).toBe("active");
+      expect(net.log).toHaveLength(before);
+      expect(sent()).toEqual([]);
+    } finally { release(); asha.board.close(); }
   });
 });

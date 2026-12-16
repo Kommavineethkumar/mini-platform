@@ -470,6 +470,29 @@ describe("verdicts", () => {
     expect(b.step("b").text).toBe("Draft it with charts");
   });
 
+  it("does not report a held step's status colour as a second edit, but still reports a real rewrite", () => {
+    const { b, e } = edited();
+    const id = b.entry().steps.b[0];
+    const waiting = doc([three()[0], step("b", "Draft", { status: "waiting_owner" }), three()[2]]);
+    const plan = b.apply(waiting, [{ edit: e.id, verdict: "owner" }]);
+    expect(plan.ops.some((op) => op.id === id && op.op === "update")).toBe(true);
+    expect(b.step("b").text).toBe("Draft it with charts");
+    expect(b.look()).toEqual([]);
+    expect(Object.keys(need(b.entry().edits))).toEqual([e.id]);
+
+    b.write([{ op: "update", id, patch: { text: "Draft with tables" } }], ANA);
+    expect(b.look()).toEqual([expect.objectContaining({ kind: "change", step: "b", after: "Draft with tables", by: { id: ANA, name: "Ana" } })]);
+  });
+
+  it("does not stamp a newer rewrite as part of a held step's redraw", () => {
+    const { b, e } = edited();
+    const id = b.entry().steps.b[0];
+    // A second edit comes in between the look for edits and planning the redraw.
+    b.write([{ op: "update", id, patch: { text: "Ask Finance first" } }], ANA);
+    b.apply(doc([three()[0], step("b", "Draft", { status: "waiting_owner" }), three()[2]]), [{ edit: e.id, verdict: "owner" }]);
+    expect(b.look()).toEqual([expect.objectContaining({ kind: "change", step: "b", after: "Ask Finance first", by: { id: ANA, name: "Ana" } })]);
+  });
+
   it("`follow` clears the mark and the doc's step takes the shape", () => {
     const { b, e } = edited();
     b.apply(doc(three()), [{ edit: e.id, verdict: "seen" }]);

@@ -99,6 +99,41 @@ describe("switch", () => {
     expect(firstLookOn.value).toBe(true);
   });
 
+  it("does not bring the card back when an older read answers after the lab is turned off", async () => {
+    let settleRead: ((s: Record<string, unknown>) => void) | undefined;
+    const held = new Promise<Record<string, unknown>>((resolve) => { settleRead = resolve; });
+    const read = vi.spyOn(api, "settings").mockReturnValueOnce(held);
+    apps.value = [app(), { id: BUILDER_LAB_APP, version: "1.0.0", enabled: true, manifest: { name: "Builder", version: "1.0.0", views: [], entry: {}, actions: [] } } as never];
+    wireFirstLook();
+    mount();
+    expect(read).toHaveBeenCalledExactlyOnceWith(BUILDER_LAB_APP);
+
+    const setting = (on: boolean, at: number) => act(() => {
+      for (const tap of eventTaps) tap({ type: "app.settings", at, appId: BUILDER_LAB_APP, settings: { labsFirstLook: on } });
+    });
+    setting(true, 1);
+    expect(card()).not.toBeNull();
+    setting(false, 2);
+    expect(card()).toBeNull();
+    expect(occlusionReasons.value).not.toContain("first-look");
+    opener.focus();
+
+    await act(async () => {
+      must(settleRead, "held settings response")({ labsFirstLook: true });
+      await held;
+    });
+    expect.soft(firstLookOn.value).toBe(false);
+    expect.soft(card()).toBeNull();
+    expect.soft(occlusionReasons.value).not.toContain("first-look");
+    expect.soft(document.activeElement).toBe(opener);
+    expect(stored()).toEqual({});
+
+    setting(true, 3);
+    expect(firstLookOn.value).toBe(true);
+    expect(title()).toBe("Notes has a pane");
+    expect(document.activeElement).toBe(button());
+  });
+
   it("follows Builder's settings event, and ignores another app's", () => {
     wireFirstLook();
     mount();

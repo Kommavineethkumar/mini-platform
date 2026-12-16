@@ -10,7 +10,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InvokeRequest, InvokeResponse } from "@mini/types";
 import type { ActionSeen } from "../state/recdo";
-import { PROBLEM_MS, deskTabDone, deskTabLog, deskTabNext, deskTabProblem, finishDeskTab, observeDeskTab, resetDeskTabForTests, setDeskTabDeps, wireDeskTab } from "../state/deskTabStore";
+import { PROBLEM_MS, deskTabClock, deskTabDone, deskTabLog, deskTabNext, deskTabProblem, finishDeskTab, observeDeskTab, resetDeskTabForTests, setDeskTabDeps, wireDeskTab } from "../state/deskTabStore";
 import { labDeskTab } from "../state/labs";
 import type { ShellLayout, ViewItem } from "../state/layout";
 import { protection } from "../state/lock";
@@ -208,6 +208,73 @@ describe("with the lab on", () => {
     await key("Tab");
     input.remove();
     expect(invoked).toEqual([]);
+  });
+
+  it("leaves editor and composing keys alone until focus returns to the shell, then Escape ignores the ghost", async () => {
+    const fixtureId = "dev.fixture.scratchpad";
+    const mockLayout = desk(v("fixture-pane", fixtureId));
+    const editor = document.createElement("div");
+    editor.setAttribute("contenteditable", "true");
+    editor.tabIndex = 0;
+    const shellButton = document.createElement("button");
+    shellButton.textContent = "Fictional shell control";
+    document.body.append(editor, shellButton);
+    const transport = vi.mocked(globalThis.fetch); // The existing per-test offline mock.
+    const writes = vi.spyOn(Storage.prototype, "setItem");
+    const removes = vi.spyOn(Storage.prototype, "removeItem");
+    const press = (target: HTMLElement, name: string, isComposing = false) => {
+      const event = new KeyboardEvent("keydown", { key: name, isComposing, bubbles: true, cancelable: true });
+      act(() => { target.dispatchEvent(event); });
+      return event;
+    };
+
+    try {
+      const fictional = { kind: "action" as const, appId: fixtureId, appName: "Fictional scratchpad",
+        action: "scratchpad.appendLine.v1", title: "Add a line", sideEffect: "local" };
+      act(() => {
+        apps.value = [app(fixtureId, "Fictional scratchpad")];
+        layout.value = mockLayout;
+        deskTabClock.value = clock;
+        deskTabLog.value = { steps: [
+          { ...fictional, at: clock - 10_000, input: { text: "Row 3" } },
+          { ...fictional, at: clock - 5_000, input: { text: "Row 4" } },
+        ] };
+      });
+      mount();
+      expect(ghostLines()).toEqual(["Add a line with “Row 5”"]);
+      const offer = deskTabNext.value;
+
+      act(() => editor.focus());
+      expect(document.activeElement).toBe(editor);
+      for (const composing of [false, true]) {
+        expect(press(editor, "Tab", composing).defaultPrevented).toBe(false);
+        expect(press(editor, "Escape", composing).defaultPrevented).toBe(false);
+      }
+      expect(deskTabNext.value).toBe(offer);
+      expect(document.activeElement).toBe(editor);
+
+      act(() => shellButton.focus());
+      expect(document.activeElement).toBe(shellButton);
+      expect(press(shellButton, "Tab", true).defaultPrevented).toBe(false);
+      expect(press(shellButton, "Escape", true).defaultPrevented).toBe(false);
+      expect(deskTabNext.value).toBe(offer);
+      expect(press(shellButton, "Escape").defaultPrevented).toBe(true);
+      expect(ghost()).toBeNull();
+      expect(press(shellButton, "Tab").defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(shellButton);
+      expect(layout.value).toBe(mockLayout);
+
+      expect(invoked).toEqual([]);
+      expect(opened).toEqual([]);
+      expect(transport).not.toHaveBeenCalled();
+      expect(writes).not.toHaveBeenCalled();
+      expect(removes).not.toHaveBeenCalled();
+    } finally {
+      writes.mockRestore();
+      removes.mockRestore();
+      editor.remove();
+      shellButton.remove();
+    }
   });
 
   it("never offers a move that sends, and a step that did not run or held a password breaks the move", async () => {

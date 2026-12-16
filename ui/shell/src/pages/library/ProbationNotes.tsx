@@ -1,6 +1,6 @@
 // LIB-10: the apps whose new version is on probation, one note each over Library › Installed: "Updated, trying it out", how long
 // is left, and (labs.librollback) Roll back. The probation list is the host's (GET /updates, state/probation.ts).
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { Banner, Button, Dialog } from "@mini/kit";
 import type { ShellApp } from "../../api/client";
 import { labLibRollBack } from "../../state/labSignals";
@@ -12,10 +12,14 @@ export function ProbationNotes({ apps, onChanged, toast, now = Date.now() }: {
 }) {
   const [asking, setAsking] = useState<ShellApp | undefined>();
   const [busy, setBusy] = useState(false);
+  const enabled = labLibRollBack.value;
+  useEffect(() => { if (!enabled) setAsking(undefined); }, [enabled]);
   const rows = probation.value;
   const on = apps.flatMap((a) => { const r = probationOf(a, rows); return r ? [{ app: a, row: r }] : []; });
   if (!on.length) return null;
   const go = async (a: ShellApp) => {
+    // A settings event can turn the lab off before the dialog leaves the screen.
+    if (!labLibRollBack.peek()) return;
     setBusy(true);
     try {
       const back = await rollBack(a);
@@ -29,11 +33,11 @@ export function ProbationNotes({ apps, onChanged, toast, now = Date.now() }: {
     <>
       {on.map(({ app: a, row }) => (
         <Banner key={`${a.id}:${row.version}`} tone="info" icon="refresh" role="note" title="Updated, trying it out." attrs={{ "data-probation": a.id }}
-          action={labLibRollBack.value ? <Button size="sm" disabled={busy} onClick={() => setAsking(a)}>Roll back</Button> : undefined}>
+          action={enabled ? <Button size="sm" disabled={busy} onClick={() => setAsking(a)}>Roll back</Button> : undefined}>
           {probationLine(a.manifest.name, row, now)}
         </Banner>
       ))}
-      {asking && <Dialog title={`Roll back ${asking.manifest.name}?`} width={440} alert onClose={() => !busy && setAsking(undefined)}
+      {enabled && asking && <Dialog title={`Roll back ${asking.manifest.name}?`} width={440} alert onClose={() => !busy && setAsking(undefined)}
         footer={<>
           <Button disabled={busy} onClick={() => setAsking(undefined)}>Cancel</Button>
           <Button kind="primary" disabled={busy} onClick={() => void go(asking)}>Roll back</Button>

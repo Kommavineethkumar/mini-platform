@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
-import { startRealHost, openLabsMore } from "./lib.mjs";
+import { openLabsTab, startRealHost } from "./lib.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -86,11 +86,8 @@ async function session(browser, host, { quickStart = true } = {}) {
   /** Settings › Labs, loaded: every switch that can be read has been. */
   const openLabs = async ({ reload = true } = {}) => {
     if (reload) await home();
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByText("Labs", { exact: true }).first().click();
-    await openLabsMore(page);
+    await openLabsTab(page);
     await row("stain").waitFor();
-    await page.waitForFunction(() => !document.querySelector('[data-setting="lab-kin"] [role=switch]')?.disabled);
   };
   /** Turn a lab on or off the way a person does, and wait for the switch to say so. */
   const flip = async (id, on) => {

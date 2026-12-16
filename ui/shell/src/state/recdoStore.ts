@@ -27,6 +27,8 @@ import { appById, isRuntimeWindow, layout, openView, reviewRequestId, toast } fr
 
 /** The recording on now, or null. Only one at a time, in this window. */
 export const recdoRecording = signal<Recording | null>(null);
+/** The same recording keeps its identity even as each observation replaces its state. */
+let recordingSession: symbol | undefined;
 /** The draft shown after Stop, until it is saved or thrown away. */
 export const recdoDraft = signal<Draft | null>(null);
 /** Whether the draft's review is on screen (closing it keeps the draft; "Review the recorded recipe" shows it again). */
@@ -153,6 +155,7 @@ export function startRecording(): boolean {
   recdoDraft.value = null;
   recdoError.value = null;
   baseline(layout.peek(), entries.peek());
+  recordingSession = Symbol();
   recdoRecording.value = newRecording(deps.now());
   deps.announce("Recording a recipe. Do the task as usual, then press Stop.");
   return true;
@@ -162,6 +165,7 @@ export function startRecording(): boolean {
 export function stopRecording(why?: string): void {
   const rec = recdoRecording.peek();
   if (!rec) return;
+  recordingSession = undefined;
   recdoRecording.value = null;
   const d = draftFrom(rec);
   recdoDraft.value = d;
@@ -174,6 +178,7 @@ export function stopRecording(why?: string): void {
 /** Throw the recording away without a draft. */
 export function cancelRecording(): void {
   if (!recdoRecording.peek()) return;
+  recordingSession = undefined;
   recdoRecording.value = null;
   deps.announce("Recording cancelled. Nothing was kept.");
 }
@@ -225,7 +230,8 @@ export function tapActionsSeen(tap: ActionTap): () => void {
  * a pasted line), so it is recorded as a step that asks again at every run of the recipe, as a confirmed top-bar press is.
  */
 export async function noteRecdoAction(a: ActionSeen, input: Record<string, unknown>, status: InvokeResponse["status"] | "error", asked = false): Promise<void> {
-  if (!recdoRecording.peek() && !actionTaps.size) return;
+  const session = recordingSession;
+  if (!session && !actionTaps.size) return;
   const at = deps.now();
   let seen = a;
   if (seen.schema === undefined || !seen.appId) {
@@ -236,7 +242,7 @@ export async function noteRecdoAction(a: ActionSeen, input: Record<string, unkno
     } catch { /* the lookup failed: the key names still keep secrets out */ }
   }
   tellTaps(seen, input, status, at, { from: "bar", ...(asked ? { asked: true } : {}) });
-  recordAction(seen, input, status, at, asked);
+  recordAction(session, seen, input, status, at, asked);
 }
 
 const seenFrom = (info: ActionInfo): ActionSeen => ({ appId: info.appId, appName: info.appName, id: info.id, title: info.title, sideEffect: info.sideEffect, schema: info.input });
@@ -252,7 +258,8 @@ function tellTaps(seen: ActionSeen, input: Record<string, unknown>, status: Invo
  * that asks again at every run of the recipe, never as one that skips the question.
  */
 export async function noteTopbarAction(a: ActionSeen, input: Record<string, unknown>, status: InvokeResponse["status"] | "error", asked: boolean): Promise<void> {
-  if (!recdoRecording.peek() && !actionTaps.size) return;
+  const session = recordingSession;
+  if (!session && !actionTaps.size) return;
   const at = deps.now();
   let seen = a;
   if (seen.schema === undefined || !seen.appId) {
@@ -263,11 +270,12 @@ export async function noteTopbarAction(a: ActionSeen, input: Record<string, unkn
     } catch { /* the key names still keep secrets out */ }
   }
   tellTaps(seen, input, status, at, { from: "topbar", ...(asked ? { asked: true } : {}) });
-  recordAction(seen, input, status, at, asked);
+  recordAction(session, seen, input, status, at, asked);
 }
 
-/** Keep an action in the recording, if one is on: one that ran or waits for approval; one that did not is said to be left out. */
-function recordAction(seen: ActionSeen, input: Record<string, unknown>, status: InvokeResponse["status"] | "error", at: number, ask: boolean): void {
+/** Keep the observed result only in the recording that heard it, even if catalog enrichment took time. */
+function recordAction(session: symbol | undefined, seen: ActionSeen, input: Record<string, unknown>, status: InvokeResponse["status"] | "error", at: number, ask: boolean): void {
+  if (!session || session !== recordingSession) return;
   let rec = recdoRecording.peek();
   if (!rec) return;
   if (status !== "ok" && status !== "pending") {
@@ -371,6 +379,7 @@ export function wireRecdo(): () => void {
 /** Tests: forget everything this module holds. */
 export function resetRecdoForTests(): void {
   dispose?.();
+  recordingSession = undefined;
   recdoRecording.value = null;
   recdoDraft.value = null;
   recdoShown.value = false;

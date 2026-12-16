@@ -139,6 +139,60 @@ it.each(["Ctrl", "Cmd"] as const)("opens one private tab per deliberate in-pane 
   }
 });
 
+it("offers an exit for an unreadable preview only with the lab on, without declaring a refusal", async () => {
+  const { openTab } = await import("../tabActions");
+  const { settings, dispatch } = await import("../state");
+  const { pages, iframeSrc } = await import("../pages");
+  const { blockedTabs, orgPolicy } = await import("../orgPolicy");
+  const url = "http://127.0.0.1:1/preview";
+  const outside = vi.spyOn(window, "open").mockReturnValue(null);
+  const button = () => [...root.querySelectorAll<HTMLButtonElement>(".br-note button")].find(b => b.textContent === "Open in a new tab");
+  const before = settings.peek(), policy = orgPolicy.peek();
+  vi.stubGlobal("origin", "null");
+  const opened: string[] = [];
+  const load = async (isPrivate: boolean) => {
+    let id = "";
+    await act(async () => { id = await openTab(url, { private: isPrivate }); });
+    opened.push(id);
+    act(() => {
+      iframeSrc.value = { ...iframeSrc.peek(), [id]: url };
+      pages.value = { ...pages.peek(), [id]: { loading: false, loadCompletion: 1 } };
+    });
+    return id;
+  };
+  try {
+    const id = await load(false);
+    expect(button()).toBeUndefined();
+    act(() => { settings.value = { ...before, labsFrameRefused: true }; });
+    expect(root.textContent).not.toContain("This site does not allow embedding");
+    expect([...root.querySelectorAll("iframe")].find(f => f.style.display === "block")?.src).toBe(url);
+    expect(outside).not.toHaveBeenCalled();
+    act(() => must(button()).click());
+    expect(outside).toHaveBeenCalledExactlyOnceWith(url, "_blank", "noopener");
+    act(() => { settings.value = before; });
+    expect(button()).toBeUndefined();
+    act(() => { settings.value = { ...before, labsFrameRefused: true }; });
+    const previous = must(button());
+    act(() => {
+      orgPolicy.value = { ...policy, blockedDomains: ["127.0.0.1"] };
+      previous.click();
+    });
+    expect(blockedTabs.peek()[id]?.why).toBe("blocked_domain");
+    expect(button()).toBeUndefined();
+    expect(outside).toHaveBeenCalledTimes(1);
+    act(() => { orgPolicy.value = policy; });
+    const privateId = await load(true);
+    expect(blockedTabs.peek()[privateId]).toBeUndefined();
+    expect(outside).toHaveBeenCalledTimes(1);
+    expect(button()).toBeUndefined();
+  } finally {
+    act(() => { settings.value = before; orgPolicy.value = policy; });
+    await act(async () => { for (const id of opened) await dispatch({ type: "close", id }); });
+    outside.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("disables Open in system browser on the internal New Tab page", async () => {
   await call("toolbar.hosted", { on: false, tabs: false });
   const { newTab } = await import("../tabActions");

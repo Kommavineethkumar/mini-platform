@@ -4,7 +4,7 @@ const mock = vi.hoisted(() => ({ settings: vi.fn(), framesOf: vi.fn(), post: vi.
 vi.mock("../api/client", () => ({ api: { settings: mock.settings } }));
 vi.mock("./bridge", () => ({ framesOf: mock.framesOf, post: mock.post }));
 vi.mock("../state/store", () => ({ apps: { value: [{ id: "a" }, { id: "b" }] } }));
-import { pushAllSettings, pushSettings, pushSettingsNow, readSettings } from "./settingsPush";
+import { prefetchAppOpen, pushAllSettings, pushSettings, pushSettingsNow, readSettings, takePrefetchedSettings } from "./settingsPush";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -45,6 +45,31 @@ describe("frame settings reads", () => {
     mock.framesOf.mockReturnValue([{ ready: false }]);
     await pushSettings("b");
     expect(mock.settings.mock.calls).toEqual([["a"], ["a"]]);
+  });
+
+  it("drops only the changed app’s hover snapshot, even with no ready frames", async () => {
+    mock.framesOf.mockReturnValue([]);
+    mock.settings.mockResolvedValueOnce({ labsStream: false }).mockResolvedValueOnce({ mode: "unchanged" });
+    prefetchAppOpen("agent");
+    prefetchAppOpen("other");
+    await Promise.resolve();
+    pushSettingsNow("agent", { labsStream: true });
+    mock.settings.mockResolvedValue({ labsStream: true });
+    expect(await takePrefetchedSettings("agent")).toEqual({ labsStream: true });
+    expect(await takePrefetchedSettings("other")).toEqual({ mode: "unchanged" });
+    expect(mock.settings.mock.calls).toEqual([["agent"], ["other"], ["agent"]]);
+  });
+
+  it("does not reuse an in-flight hover read after an app refresh", async () => {
+    let finish!: (s: Record<string, unknown>) => void;
+    mock.settings.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    mock.settings.mockResolvedValue({ labsStream: true });
+    prefetchAppOpen("agent");
+    const refresh = pushAllSettings(["agent"]);
+    finish({ labsStream: false });
+    await refresh;
+    expect(mock.post).toHaveBeenCalledWith({ appId: "agent", ready: true }, { type: "settings", settings: { labsStream: true } });
+    expect(await takePrefetchedSettings("agent")).toEqual({ labsStream: true });
   });
 
   it("delivers settings already carried by an event without another read", () => {

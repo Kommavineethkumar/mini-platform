@@ -10,6 +10,7 @@ import { ALT_TAP_MS, chromeActOfKey } from "@mini/types/shellKeys";
 import { labChromeOnDemand } from "../state/labSignals";
 import { bandSettled, bringBandBack, chromeHold, noteBusy } from "../state/chromeOnDemand";
 import { SWIPE_PX, TOP_EDGE_PX } from "../state/chromeOnDemandModel";
+import { recdoRecording } from "../state/recdoStore";
 import { islandEntries, islandOpen } from "../state/store";
 import { hasActivities } from "../state/islandActivities";
 import { isEditing } from "../state/layoutEdit";
@@ -51,12 +52,14 @@ function hearFrames(): void {
 const paneOf = (t: EventTarget | null): string | null => (t instanceof Element ? t.closest<HTMLElement>(".pane[data-pane]")?.dataset.pane ?? null : null);
 const inField = (t: EventTarget | null): boolean => t instanceof HTMLElement && (t.isContentEditable || t.matches("textarea, input:not([type=button], [type=checkbox], [type=radio], [type=range], [type=submit], [type=reset], [type=color], [type=file])"));
 
-/** What may stop the band stepping aside: the island has something to say, the layout editor is on, or the band is not drawn. */
+/** The band stays when the island or recorder needs it, while editing the layout, or when there is no band to settle. */
 function useHold(band: boolean): void {
   const islandIdle = !islandOpen.value && !micActive.value && !hasActivities.value && islandEntries.value.every((e) => e.kind === "rest");
-  const hold = !band ? "frame" : shellStageMode.value !== "full-shell" ? "stage" : isEditing.value ? "edit" : !islandIdle || takeover.value !== "rest" ? "needs" : null;
-  useEffect(() => { chromeHold.value = hold; }, [hold]);
-  useEffect(() => () => { chromeHold.value = null; }, []);
+  const needsBand = !islandIdle || takeover.value !== "rest" || recdoRecording.value !== null;
+  const hold = !band ? "frame" : shellStageMode.value !== "full-shell" ? "stage" : isEditing.value ? "edit" : needsBand ? "needs" : null;
+  // Apply before paint: the recipe pill carries the only on-band Stop and Cancel, even when Record opens from the seam.
+  useLayoutEffect(() => { chromeHold.value = hold; }, [hold]);
+  useLayoutEffect(() => () => { chromeHold.value = null; }, []);
 }
 
 /** Listen, while the lab is on, for activity in the shell's own pages and for the ways back that are keys or the pointer. */

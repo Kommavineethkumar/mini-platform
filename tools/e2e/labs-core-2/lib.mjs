@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { chromium } from "playwright-core";
 import { chromePath } from "../../chrome-path.mjs";
-import { startRealHost } from "../lib.mjs";
+import { openLabsTab, startRealHost } from "../lib.mjs";
 
 export const SHOTS = process.env.MINI_SHOTS ?? join(tmpdir(), "mini-labs-core-2-shots");
 mkdirSync(SHOTS, { recursive: true });
@@ -53,11 +53,18 @@ export async function skipOnboarding(page) {
   if (await skip.count()) { await skip.click(); await skip.waitFor({ state: "detached" }); }
 }
 
+/** After Get, choose the default scope. Apps with requested permissions have one more review after Confirm. */
+export async function installForMe(page) {
+  await page.getByRole("dialog", { name: "Who is this for?" }).getByRole("button", { name: "Continue" }).click();
+  const confirm = page.getByRole("dialog", { name: "Confirm", exact: true });
+  await confirm.waitFor();
+  const next = confirm.getByRole("button", { name: "Continue", exact: true });
+  if (await next.isVisible()) await next.click();
+  await page.getByRole("dialog").getByRole("button", { name: /^Install for / }).click();
+}
+
 export async function openLabs(page) {
-  if (!(await page.getByRole("switch", { name: "Stain", exact: true }).count())) {
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("button", { name: /^Labs/ }).or(page.getByRole("tab", { name: /^Labs/ })).or(page.getByRole("link", { name: /^Labs/ })).first().click();
-  }
+  await openLabsTab(page);
   await page.getByRole("switch", { name: "Stain", exact: true }).waitFor();
   // The switches are drawn off and disabled until the saved settings arrive; reading one sooner reads nothing.
   await page.waitForFunction(() => { const s = document.querySelector('[role=switch][aria-label="Tide"]'); return !!s && !s.disabled; });

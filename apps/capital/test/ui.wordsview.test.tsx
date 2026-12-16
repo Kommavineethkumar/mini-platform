@@ -156,6 +156,30 @@ describe("Capital in plain sentences: a narrow pane", () => {
 });
 
 describe("Capital in plain sentences: each sentence links to its rows", () => {
+  it("clears the sentence's row highlights when the lab is turned off, but remembers Both", async () => {
+    await mount(); await openPatterns();
+    await press(tab("Both"));
+    await press(must(sentence("lead").querySelector(".cw-rows")));
+    expect(litRows().sort()).toEqual(["cat:Learning", "closed"]);
+    const setWords = must(state.handlers.get("settings"));
+
+    await act(async () => { setWords({ labsCapitalWords: false }); });
+    expect(host.querySelector(".cw")).toBeNull();
+    expect(host.querySelector(".kpis")).not.toBeNull();
+    expect(litRows()).toEqual([]);
+    expect(localStorage.getItem(WORDS_VIEW_KEY)).toBe("both");
+
+    await act(async () => { setWords({ labsCapitalWords: true }); });
+    expect(tab("Both").getAttribute("aria-selected")).toBe("true");
+    const showRows = must(sentence("lead").querySelector(".cw-rows"));
+    expect(showRows.getAttribute("aria-pressed")).toBe("false");
+    expect(litRows()).toEqual([]);
+    expect(must(host.querySelector('.cw [role="status"]')).textContent).toBe("");
+    await press(showRows);
+    expect(litRows().sort()).toEqual(["cat:Learning", "closed"]);
+    expect(state.calls).toEqual(["capital.hour.list.v1", "capital.backlog.list.v1", "capital.task.list.v1"]);
+  });
+
   it("lights every row a sentence was built from, and says which", async () => {
     await mount(); await openPatterns();
     const lead = sentence("lead");

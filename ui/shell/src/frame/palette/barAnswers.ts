@@ -7,7 +7,7 @@
 import { signal } from "@preact/signals";
 import type { ActionInfo } from "@mini/types";
 import type { PaletteItem } from "../../state/rank";
-import { hasCardNumberIn, isSensitiveField } from "../../state/recdo";
+import { BROWSER_APPS, hasCardNumberIn, isSensitiveField } from "../../state/recdo";
 import { formatRelativeTime } from "./system";
 
 export const ANSWER_PREFIX = "answer:";
@@ -39,6 +39,11 @@ export interface BarAnswer {
   /** The input to ask the same question again: only for a read-only action with no secret in its input, else null. */
   again: Record<string, unknown> | null;
 }
+
+// The Browser can act on a private tab while another tab has focus. The invocation response does
+// not identify the target's privacy. Keep its immediate answer, but do not retain it in this Lab.
+const canKeepAppAnswer = (appId: string) => !!appId && !BROWSER_APPS.includes(appId);
+const canUseAnswer = (answer: BarAnswer) => answer.appId === answer.action.appId && canKeepAppAnswer(answer.appId);
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const oneLine = (s: string, max = LINE_MAX): string => {
@@ -100,7 +105,7 @@ export function answerOf(output: unknown): { text: string; lines: string[] } | n
 
 /** The input kept to ask again: a read-only action whose input holds no secret, else null. */
 export function againInput(a: Act, input: Record<string, unknown>): Record<string, unknown> | null {
-  if (a.sideEffect !== "none") return null;
+  if (a.sideEffect !== "none" || !canKeepAppAnswer(a.appId)) return null;
   const props = isObj(a.input) && isObj((a.input as Record<string, unknown>).properties) ? (a.input as { properties: Record<string, unknown> }).properties : {};
   for (const [k, v] of Object.entries(input)) {
     if (isSensitiveField(k, props[k], v)) return null;
@@ -117,7 +122,8 @@ export function againInput(a: Act, input: Record<string, unknown>): Record<strin
  * `ANSWER_KEEP`, and answers older than `ANSWER_TTL_MS` drop off.
  */
 export function keepAnswer(list: readonly BarAnswer[], a: Act, input: Record<string, unknown>, output: unknown, ctx: { workspace: string; now: number; id: string }): BarAnswer[] {
-  const fresh = list.filter((x) => ctx.now - x.at < ANSWER_TTL_MS);
+  const fresh = list.filter((x) => canUseAnswer(x) && ctx.now - x.at < ANSWER_TTL_MS);
+  if (!canKeepAppAnswer(a.appId)) return fresh;
   const props = isObj(a.input) && isObj((a.input as Record<string, unknown>).properties) ? (a.input as { properties: Record<string, unknown> }).properties : {};
   if (Object.entries(input).some(([k, v]) => isSensitiveField(k, props[k], v))) return fresh;
   const said = answerOf(output);
@@ -142,12 +148,12 @@ export function keepAnswer(list: readonly BarAnswer[], a: Act, input: Record<str
 
 /** The answers the bar lists over a pane of `appId` in `workspace`, newest first, at most `ANSWER_SHOW`. */
 export function answersFor(list: readonly BarAnswer[], appId: string, workspace: string, now: number): BarAnswer[] {
-  return list.filter((x) => x.appId === appId && x.workspace === workspace && now - x.at < ANSWER_TTL_MS).slice(0, ANSWER_SHOW);
+  return list.filter((x) => canUseAnswer(x) && x.appId === appId && x.workspace === workspace && now - x.at < ANSWER_TTL_MS).slice(0, ANSWER_SHOW);
 }
 
 /** The answers as bar rows: the answer as the title, which action gave it and when as the second line. */
 export function answerItems(list: readonly BarAnswer[], now: number): PaletteItem[] {
-  return list.map((x) => ({
+  return list.filter(canUseAnswer).map((x) => ({
     id: `${ANSWER_PREFIX}${x.id}`, kind: "view", icon: "history",
     title: oneLine(x.text),
     sub: `${x.action.title} · ${formatRelativeTime(x.at, now)}`,
@@ -155,8 +161,10 @@ export function answerItems(list: readonly BarAnswer[], now: number): PaletteIte
   }));
 }
 
-export const answerOfItem = (it: PaletteItem | undefined): BarAnswer | null =>
-  it?.id.startsWith(ANSWER_PREFIX) ? ((it.data as { answer?: BarAnswer } | undefined)?.answer ?? null) : null;
+export function answerOfItem(it: PaletteItem | undefined): BarAnswer | null {
+  const answer = it?.id.startsWith(ANSWER_PREFIX) ? (it.data as { answer?: BarAnswer } | undefined)?.answer : undefined;
+  return answer && canUseAnswer(answer) ? answer : null;
+}
 
 /** What the copy puts on the clipboard: the summary, then the detail lines. */
 export const answerCopy = (x: BarAnswer): string => (x.lines.length ? `${x.text}\n${x.lines.map((l) => `- ${l}`).join("\n")}` : x.text);

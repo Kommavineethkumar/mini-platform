@@ -89,6 +89,39 @@ describe("dropping files on a live pane", () => {
     t.session.dispose();
   });
 
+  it("clears the hover cue when a pane hides and returns without another drag event", async () => {
+    const t = await setup();
+    const hover: FakeTransfer = { types: ["Files"], items: [], files: [], dropEffect: "none", getData: vi.fn(() => "") };
+    try {
+      // Control: regular leave clears the cue, with no drop or transfer data read.
+      fire(t.canvas(), "dragover", hover);
+      expect(t.session.dropCueLabel).toBe("Drop to paste path");
+      fire(t.canvas(), "dragleave", hover, document.body);
+      expect(t.session.dropCueLabel).toBeNull();
+
+      // Hiding the pane interrupts the hover without delivering a Leave or Drop to its element.
+      fire(t.canvas(), "dragover", hover);
+      expect(t.session.dropCueLabel).toBe("Drop to paste path");
+      t.session.hide();
+      expect(t.session.shown).toBe(false);
+      t.session.show();
+      await flush();
+      expect(t.session.shown).toBe(true);
+      expect(hover.getData).not.toHaveBeenCalled();
+      expect(t.drops).toEqual([]);
+      expect(t.ws.input()).toBe("");
+      expect(t.session.dropCueLabel).toBeNull();
+
+      // A new hover still shows the cue until it leaves normally.
+      fire(t.canvas(), "dragover", hover);
+      expect(t.session.dropCueLabel).toBe("Drop to paste path");
+      fire(t.canvas(), "dragleave", hover, document.body);
+      expect(t.session.dropCueLabel).toBeNull();
+    } finally {
+      t.session.dispose();
+    }
+  });
+
   it("a drop hands the paths to the app without reading the files, and the quoted paths go in without Enter", async () => {
     const t = await setup();
     const dt = transfer({}, [{ name: "release notes.txt", path: "/Users/sam/Docs/release notes.txt" }, { name: "a.txt", path: "/tmp/a.txt" }]);

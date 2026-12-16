@@ -465,8 +465,8 @@ export function SettingField({ def, value, error, first, typed, marked, onChange
   marked?: boolean; onChange: (v: string | boolean) => void }) {
   const title = marked ? <><span class="set-part-dot app-part-mark" aria-hidden="true" />{def.title}</> : def.title;
   if (typed && isJsonDef(def)) {
-    // The parse error shows as the text changes, so a stray comma is found before Save; Save's own error wins once there is one.
-    const shown = error ?? jsonError(String(value));
+    // Save checks this same parse error; the warning always follows the current draft.
+    const shown = jsonError(String(value));
     return (
       <div>
         <SettingRow first={first} title={title} sub={def.description ?? "JSON"} control={

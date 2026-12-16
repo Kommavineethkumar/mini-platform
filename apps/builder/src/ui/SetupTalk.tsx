@@ -28,7 +28,10 @@ export function SetupTalk({ draft, ask, onCreate, onClose, preview }: {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [stale, setStale] = useState(false);
+  const [createReview, setCreateReview] = useState(() => ({ base: draft, refusals: 0 }));
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
+  const createInFlight = useRef(false);
   const [editing, setEditing] = useState<Row["field"] | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const log = useRef<HTMLOListElement>(null);
@@ -68,11 +71,22 @@ export function SetupTalk({ draft, ask, onCreate, onClose, preview }: {
 
   const create = async () => {
     const next = live;
-    if (!next || creating || busy) return;
+    if (!next || creating || busy || createInFlight.current) return;
+    createInFlight.current = true;
     setCreating(true);
-    const ok = await onCreate(next, draft);
-    setCreating(false);
-    if (!ok) setStale(true);
+    try {
+      const ok = await onCreate(next, createReview.base);
+      if (ok) {
+        setCreateReview((r) => ({ ...r, refusals: 0 }));
+      } else {
+        // A retry covers only the draft present when the refusal was shown, not later edits.
+        const base = latestDraft.current;
+        setCreateReview((r) => ({ base, refusals: r.refusals + 1 }));
+      }
+    } finally {
+      createInFlight.current = false;
+      setCreating(false);
+    }
   };
   const close = () => { if (!creating) { seq.current += 1; onClose(); } };
 
@@ -140,12 +154,12 @@ export function SetupTalk({ draft, ask, onCreate, onClose, preview }: {
             {preview(live)}
           </section>
         )}
-        {stale && <Banner class="note" tone="warn" role="status">The project changed while you were setting this up. Press Create app again to replace it with this one.</Banner>}
+        {createReview.refusals > 0 && !creating && <Banner key={createReview.refusals} class="note" tone="warn" role="status">The project changed while you were setting this up. Press Create app again to replace it with this one.</Banner>}
         <p class="muted small">Nothing changes in your project until you press Create app. You can change everything in Compose afterwards.</p>
         <div class="row-gap">
           <span class="grow" />
           <button type="button" class="btn" onClick={close} disabled={creating}>Cancel</button>
-          <button type="button" class="btn primary" disabled={!plan || busy || creating} onClick={() => { setStale(false); void create(); }}>{creating ? "Creating…" : "Create app"}</button>
+          <button type="button" class="btn primary" disabled={!plan || busy || creating} onClick={() => void create()}>{creating ? "Creating…" : "Create app"}</button>
         </div>
       </aside>
     </section>

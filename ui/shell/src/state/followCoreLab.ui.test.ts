@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { eventTaps } from "./store";
-import { followCoreLab, labMaterials, labReceipt, resetLabsForTest, wireLabs } from "./labs";
+import { followCoreLab, labById, labMaterials, labReceipt, labsKnown, resetLabsForTest, setLab, wireLabs } from "./labs";
 
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
@@ -23,6 +23,39 @@ beforeEach(() => {
 afterEach(() => {
   for (const t of [...eventTaps]) if (!taps.has(t)) eventTaps.delete(t);
   resetLabsForTest();
+});
+
+describe("wireLabs", () => {
+  it("does not undo a newer settings event when the initial read finishes late", async () => {
+    let resolve!: (s: Record<string, unknown>) => void;
+    vi.mocked(api.coreSettings).mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    wireLabs();
+    vi.mocked(api.coreSettings).mockResolvedValueOnce({ "labs.materials": true });
+    changed(["labs.materials"]);
+    await settle();
+    expect(labMaterials.value).toBe(true);
+    resolve({ "labs.materials": false });
+    await settle();
+    expect(labMaterials.value).toBe(true);
+  });
+
+  it("keeps a newer local save but still initializes other switches from the pending read", async () => {
+    let resolve!: (s: Record<string, unknown>) => void;
+    vi.mocked(api.coreSettings).mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    wireLabs();
+    const lab = labById("materials");
+    if (!lab) throw new Error("missing materials lab");
+    await setLab(lab, true, async () => {});
+    resolve({ labs: { materials: false, receipt: true } });
+    await settle();
+    expect(labsKnown.value).toBe(true);
+    expect(labReceipt.value).toBe(true);
+    expect(labMaterials.value).toBe(true);
+    vi.mocked(api.coreSettings).mockResolvedValueOnce({ "labs.materials": false });
+    changed(["labs"]);
+    await settle();
+    expect(labMaterials.value).toBe(false);
+  });
 });
 
 describe("followCoreLab", () => {

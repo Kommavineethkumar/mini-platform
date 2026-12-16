@@ -1,4 +1,5 @@
 // Live check for the Journal lab (labs.journal, off by default).
+import { openSettingsTab } from "../lib.mjs";
 import { assert, boot, labIsOn, openLabs, reload, run, setLab, shot } from "./lib.mjs";
 
 const s = await boot();
@@ -122,8 +123,7 @@ await run("journal", s, [
   }],
   ["receipt: Journal line count is true, Forget empties it and the diary", async () => {
     await setLab(page, "Journal", true);
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByText("Privacy and data", { exact: true }).first().click();
+    await openSettingsTab(page, "Privacy and security", "Privacy and data");
     await page.locator("[data-line]").first().waitFor();
     const read = () => page.evaluate(() => ({
       lines: [...document.querySelectorAll("[data-line]")].map((l) => [l.getAttribute("data-line"), l.querySelector(".rcpt-amt")?.textContent ?? ""]),

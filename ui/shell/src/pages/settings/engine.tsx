@@ -8,6 +8,7 @@ import { useAction, useLoad } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { labEngineSites } from "../../state/labSignals";
+import { appById } from "../../state/store";
 import { useCoreSettings } from "./core";
 import { engineBus, switchWatcher } from "./engineLive";
 import {
@@ -22,7 +23,10 @@ const platform = () => platformOf(typeof navigator !== "undefined" ? navigator.u
 export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
   const list = useLoad(() => api.engines(), []);
   const cs = useCoreSettings();
-  const browser = useLoad(() => api.settings(BROWSER_APP).then((s) => ({ ok: true as const, s })).catch(() => ({ ok: false as const, s: {} as Record<string, unknown> })), []);
+  // Installed apps keep their settings while disabled, but only enabled apps can get a token for site rules.
+  const browserApp = appById.value.get(BROWSER_APP);
+  const installed = !!browserApp;
+  const browser = useLoad(() => installed ? api.settings(BROWSER_APP) : Promise.resolve(undefined), [installed]);
   const [progress, setProgress] = useState<ProgressMap>({});
   const [confirm, setConfirm] = useState<EngineInfo | undefined>();
   const [remove, setRemove] = useState<EngineInfo | undefined>();
@@ -54,7 +58,7 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
     if (builtIn) { offered.current = props.params; setConfirm(builtIn); }
   }, [props.params, list.data]);
   const ordered = useMemo(() => [...engines].sort((a, b) => Number(b.builtIn) - Number(a.builtIn) || Number(b.available) - Number(a.available)), [engines]);
-  const ask = browser.data?.s?.[ASK_KEY] !== false;
+  const ask = browser.data?.[ASK_KEY] !== false;
   const nowStale = now ? stalenessOf(now) : undefined;
   const rulesIo = useMemo(() => props.siteRulesIo ?? browserRulesIo(api), [props.siteRulesIo]);
   const seeUpdates = () => props.navigate("library", { tab: "updates" });
@@ -149,13 +153,16 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
               </div>
             </SettingGroup>
 
-            {labEngineSites.value && <SiteRulesGroup io={rulesIo} engines={engines} toast={props.toast} />}
+            {labEngineSites.value && (browserApp?.enabled
+              ? <SiteRulesGroup io={rulesIo} engines={engines} toast={props.toast} />
+              : <SettingGroup id="engine-sites" title="Engine per site" data-testid="engine-sites"
+                  sub={installed ? "Enable the Browser app to manage site rules." : "Install the Browser app to manage site rules."} />)}
 
             <SettingGroup id="engine-ask-group">
               <Setting id="engine-ask" title="Ask before opening a tab in another engine"
-                sub={browser.data?.ok === false ? "Install the Browser app to use this." : "Asks first when a site you set to another engine is visited."}
+                sub={!installed ? "Install the Browser app to use this." : browser.error ?? "Asks first when a site you set to another engine is visited."}
                 help="When a site you set to always open in another engine is visited, the Browser asks first: open it there once, always open that site there without asking again, or stay here."
-                control={<Toggle on={ask} label="Ask before opening a tab in another engine" disabled={browser.data?.ok === false || act.busy} onChange={(v) => void saveAsk(v)} />} />
+                control={<Toggle on={ask} label="Ask before opening a tab in another engine" disabled={!installed || !browser.data || act.busy} onChange={(v) => void saveAsk(v)} />} />
             </SettingGroup>
           </>
         )}

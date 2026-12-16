@@ -113,6 +113,8 @@ export interface LiveBoardState {
   frame?: string;
   link?: string;
   lastApply?: ApplyResult;
+  /** The run ended, but the final drawing has not answered yet. An earlier successful drawing is not its receipt. */
+  finalApplyPending?: true;
   /** How many times the run was sent back at its end to answer edits. */
   finishNudges?: number;
   /** When the last "draw" or "close" the run acted on was asked (so each is acted on once). */

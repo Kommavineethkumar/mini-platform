@@ -37,18 +37,20 @@ interface CachedPortalGet {
 
 const portalGetCache = new Map<string, CachedPortalGet>();
 const portalInFlightGets = new Map<string, Promise<unknown>>();
-const portalBgRefreshing = new Set<string>();
 let freshReadDepth = 0;
 
-/** Drop cached portal GET responses (all, or for one account). Called on mutations and `mini:portal.invalidate`. */
+/** A read started before a mutation or invalidation may finish, but it must not service the next read. */
 export function clearPortalGetCache(targetAccount?: string): void {
   if (!targetAccount) {
     portalGetCache.clear();
+    portalInFlightGets.clear();
     return;
   }
   const prefix = `${targetAccount}\0`;
-  for (const k of portalGetCache.keys()) {
-    if (k.startsWith(prefix)) portalGetCache.delete(k);
+  for (const cache of [portalGetCache, portalInFlightGets]) {
+    for (const key of cache.keys()) {
+      if (key.startsWith(prefix)) cache.delete(key);
+    }
   }
 }
 
@@ -80,9 +82,9 @@ function fetchAndCache<T>(targetAccount: string, path: string, key: string): Pro
   // A fresh read must start its own request: an older reply may predate the change the person is checking.
   const existing = freshReadDepth > 0 ? undefined : portalInFlightGets.get(key);
   if (existing) return existing as Promise<T>;
-  const p = Promise.resolve(mini.portal.request<T>(targetAccount, "GET", path, undefined))
+  const p: Promise<T> = Promise.resolve(mini.portal.request<T>(targetAccount, "GET", path, undefined))
     .then((res) => {
-      cacheSet(key, res);
+      if (portalInFlightGets.get(key) === p) cacheSet(key, res);
       return res as T;
     })
     .catch((e) => {
@@ -108,11 +110,8 @@ async function req<T = unknown>(method: string, path: string, body?: unknown, ta
           return hit.value as T;
         }
         if (age <= PORTAL_GET_STALE_MS) {
-          if (!portalBgRefreshing.has(key)) {
-            portalBgRefreshing.add(key);
-            void fetchAndCache<T>(targetAccount, path, key)
-              .catch(() => { /* keep stale value until next live attempt */ })
-              .finally(() => portalBgRefreshing.delete(key));
+          if (!portalInFlightGets.has(key)) {
+            void fetchAndCache<T>(targetAccount, path, key).catch(() => { /* keep stale value until next live attempt */ });
           }
           return hit.value as T;
         }

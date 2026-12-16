@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { MiniApiError } from "@mini/sdk";
 import {
   DEFAULT_SHOWN, boardOverlays, dueMinuteOf, capitalOverlays, focusOverlays, gatherOverlays, installedApps, isTimed, overlaysOnDay, parseShown,
   type OverlayClient, type OverlayItem, type Shown,
@@ -227,11 +228,23 @@ describe("gatherOverlays", () => {
   });
 
   it("asks every app when it cannot be told which are installed", async () => {
-    for (const installed of [async () => null, async () => { throw new Error("offline"); }]) {
+    for (const installed of [
+      async () => null,
+      async () => { throw new Error("offline"); },
+      async () => { throw new MiniApiError("forbidden", "An unrelated inventory refusal", 403); },
+    ]) {
       const c = client({}, installed);
       expect((await gatherOverlays(c, all)).state).toEqual({ board: "ok", focus: "ok", capital: "ok" });
       expect(asked(c)).toHaveLength(4);
     }
+  });
+
+  it.each(["capability_not_granted", "capability_not_declared"] as const)("does not try the optional actions after inventory says %s", async (code) => {
+    const c = client({}, async () => { throw new MiniApiError(code, "Schedule cannot list apps", 403); });
+    expect(await gatherOverlays(c, all)).toEqual({
+      items: [], state: { board: "access-denied", focus: "access-denied", capital: "access-denied" },
+    });
+    expect(c.invoke).not.toHaveBeenCalled();
   });
 });
 

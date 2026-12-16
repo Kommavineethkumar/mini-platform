@@ -92,11 +92,15 @@ export function Commons() {
 
   // Where each card stood last time, so a card that crosses the seam behind you jumps instead of sweeping across the dial.
   useEffect(() => { lastX.current = nextX; });
-  // Coming in, the keyboard is on the card you face, so the arrow keys turn at once.
-  useEffect(() => {
-    const i = Math.max(commonsFacing.peek(), 0);
+  // Between cards, the roving tab stop is still the card of the pane in front of you.
+  const focusCurrentCard = () => {
+    const facing = commonsFacing.peek();
+    const front = cardIndexOf(commonsCards.peek(), focused.peek()?.id);
+    const i = facing >= 0 ? facing : Math.max(0, front);
     dial.current?.querySelector<HTMLElement>(`.cm-card[data-i="${i}"]`)?.focus({ preventScroll: true });
-  }, []);
+  };
+  // Coming in, the keyboard is on the current card, so the arrow keys turn at once.
+  useEffect(() => { focusCurrentCard(); }, []);
   // Who else is here is read again while the view is up.
   useEffect(() => watchPresence(), []);
 
@@ -112,12 +116,7 @@ export function Commons() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const focusFacing = () => {
-    requestAnimationFrame(() => {
-      const i = commonsFacing.peek();
-      dial.current?.querySelector<HTMLElement>(`.cm-card[data-i="${Math.max(i, 0)}"]`)?.focus({ preventScroll: true });
-    });
-  };
+  const focusFacing = () => { requestAnimationFrame(focusCurrentCard); };
   const onCardKey = (e: KeyboardEvent, i: number) => {
     if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); stepCommons(-1, e.shiftKey); focusFacing(); return; }
     if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); stepCommons(1, e.shiftKey); focusFacing(); return; }

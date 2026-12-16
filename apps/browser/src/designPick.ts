@@ -215,22 +215,29 @@ export async function pointOutElement(tabId: string, deps: Partial<DesignDeps> =
   if (designDraft.peek() && !draftFor(tabId, tab.url)) discardDesignDraft();
   if ((designDraft.peek()?.parts.length ?? 0) >= DESIGN_LIMITS.parts) return "full";
 
+  // Turning the lab back on permits a new pick, never a pending one.
+  let cancelled = false;
+  const stop = designPickOn.subscribe((on) => { if (!on) cancelled = true; });
   designPicking.value = true;
   try {
     const pick = await d.pick(tabId, { tip: DESIGN_TIP });
     if (pick.state !== "picked") return pick.state;
-    // The page may have moved on while the person chose; what is read must be about the page the draft names.
-    const still = () => { const t = pointable(tabId); return t && t.url === pick.url ? t : undefined; };
+    // Recheck after each await: the page may have moved on or the person may have turned the lab off.
+    const still = () => {
+      if (cancelled || !designPickOn.peek()) return;
+      const t = pointable(tabId);
+      return t && t.url === pick.url ? t : undefined;
+    };
     if (!still()) return "cancelled";
     if (!validSelector(pick.selector)) return "unreadable";
 
     const answer = await d.evalIn(tabId, designContextScript(pick.selector)).catch(() => null);
+    const now = still();
+    if (!now) return "cancelled";
     const context = parseDesignContext(answer, pick.selector);
     if (!context) return "unreadable";
 
     // The picture is taken now, while the page is still on screen: the dialog hides it. No picture is not a failure.
-    const now = still();
-    if (!now) return "cancelled";
     const frame = d.containerRect();
     let picture: ReturnType<typeof pictureOf>;
     if (frame && !now.sleeping && d.visible()) {
@@ -239,13 +246,13 @@ export async function pointOutElement(tabId: string, deps: Partial<DesignDeps> =
       picture = pictureOf(await d.capture(tabId, around, DESIGN_LIMITS.pictureSide).catch(() => null));
     }
     const after = still();
-    if (!after || !designPickOn.peek()) return "cancelled";
+    if (!after) return "cancelled";
 
     const parts = addPart(draftFor(tabId, pick.url)?.parts ?? [], context, "", picture, d.newId());
     if (!parts) return "full";
     designDraft.value = { tabId, url: pick.url, title: after.title ?? "", parts };
     return "added";
-  } finally { designPicking.value = false; }
+  } finally { stop(); designPicking.value = false; }
 }
 
 /** Change the note of one part of the draft. */

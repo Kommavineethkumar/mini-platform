@@ -15,6 +15,7 @@ import { usageInfo } from "../state/usage";
 import { palettePins } from "./palette/pins";
 import { UNDO_TTL_MS, barUndo, barUndoAsk } from "./palette/barUndo";
 import { Palette } from "./Palette";
+import { barAnswers } from "./palette/barAnswers";
 
 const NOTES = "dev.mini.notes", FILES = "dev.mini.files";
 const obj = { type: "object", properties: {} };
@@ -32,6 +33,7 @@ const HOST_ACTIONS = [
 const OUTPUT: Record<string, unknown> = {
   "notes.archive.v1": { message: "Archived 4 notes.", undo: { action: "notes.unarchive.v1", input: { batch: "b1" }, title: "Bring back the 4 notes" } },
   "notes.unarchive.v1": { message: "Brought back 4 notes." },
+  "notes.delete.v1": { message: "Deleted the copy." },
   "notes.tidy.v1": { message: "Made a tidy copy.", undo: { action: "notes.delete.v1", input: { id: "n_copy" }, title: "Move the copy to Trash" } },
   "notes.leaky.v1": { undo: { action: "notes.share.v1" } },
   "notes.other.v1": { undo: { action: "files.trash.v1" } },
@@ -151,6 +153,23 @@ describe("one undo in the bar", () => {
     expect(sections()).not.toContain("Undo");
   });
 
+  it("keeps an undo answer when run in the bar, not from a toast", async () => {
+    labBarAnswers.value = true;
+    await runFromBar("Archive old notes");
+    const t = must(toasts.value.find((x) => x.text === "Archived 4 notes."), "toast");
+    await act(async () => { t.onAction?.(); });
+    await flush();
+    expect(ran()).toEqual(["notes.archive.v1", "notes.unarchive.v1"]);
+    expect(barAnswers.value.map((a) => a.text)).toEqual(["Archived 4 notes."]);
+
+    await runFromBar("Archive old notes");
+    await mount();
+    await arrowTo("Undo Archive old notes");
+    await press("Enter");
+    await flush();
+    expect(barAnswers.value[0]?.text).toBe("Brought back 4 notes.");
+  });
+
   it("⌘Z with nothing typed runs it; with text typed it leaves the field alone", async () => {
     await runFromBar("Archive old notes");
     await mount();
@@ -165,6 +184,7 @@ describe("one undo in the bar", () => {
   });
 
   it("an undo that deletes waits for the confirm step's own press", async () => {
+    labBarAnswers.value = true;
     await runFromBar("Make a tidy copy");
     await mount();
     await undoKey();
@@ -175,6 +195,7 @@ describe("one undo in the bar", () => {
     act(() => must(button("Run Delete a note"), "Run").click());
     await flush();
     expect(invokes.slice(1)).toEqual([{ action: "notes.delete.v1", input: { id: "n_copy" } }]);
+    expect(barAnswers.value[0]?.text).toBe("Deleted the copy.");
     expect(barUndo.value).toBeNull();
   });
 

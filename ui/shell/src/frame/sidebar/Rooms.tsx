@@ -205,7 +205,21 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const flip = useDriftMotion(shown.map((r) => r.id), drift.box);
   const [active, setActive] = useState<string | null>(null);
   const curRow = active && shown.some((r) => r.id === active) ? active : shown[0]?.id ?? null;
-  const focusRow = (id: string) => { setActive(id); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-room-row="${id}"]`)?.focus()); };
+  const roomFocusRequest = useRef(0);
+  const focusRow = (id: string) => {
+    const origin = document.activeElement;
+    const request = ++roomFocusRequest.current;
+    requestAnimationFrame(() => {
+      const now = document.activeElement;
+      // Only the latest command can land. Yield to newer focus, but allow recovery when a row or control was removed.
+      if (request !== roomFocusRequest.current ||
+        (now !== origin && now?.isConnected && now !== document.body && now !== document.documentElement)) return;
+      const row = bodyRef.current?.querySelector<HTMLElement>(`[data-room-row="${id}"]`);
+      if (!row) return;
+      setActive(id);
+      row.focus();
+    });
+  };
   const rowKey = (r: Room, k: number) => (ev: KeyboardEvent) => {
     if (editing) return;
     const go = (to: number) => { const t = shown[Math.max(0, Math.min(shown.length - 1, to))]; if (t) focusRow(t.id); };

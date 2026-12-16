@@ -277,6 +277,33 @@ describe("pointOutElement", () => {
     expect(D.designDraft.value).toBeNull();
   });
 
+  it.each([
+    ["pick", false], ["evalIn", false], ["pick", true], ["evalIn", true],
+  ] as const)("stops before any further page read when the lab is disabled during %s (re-enabled: %s)", async (stage, reenable) => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    if (stage === "pick") deps.pick.mockImplementationOnce(async () => { await pending; return picked; });
+    else deps.evalIn.mockImplementationOnce(async () => { await pending; return ANSWER; });
+
+    const result = D.pointOutElement("t1", deps);
+    await vi.waitFor(() => expect(deps[stage]).toHaveBeenCalledTimes(1));
+    settings.value = { labsDesignPick: false };
+    if (reenable) settings.value = { labsDesignPick: true };
+    release();
+
+    expect(await result).toBe("cancelled");
+    expect(deps.evalIn).toHaveBeenCalledTimes(stage === "pick" ? 0 : 1);
+    expect(deps.capture).not.toHaveBeenCalled();
+    expect(D.designDraft.value).toBeNull();
+    expect(D.designPicking.value).toBe(false);
+
+    if (reenable) {
+      expect(await D.pointOutElement("t1", deps)).toBe("added");
+      expect(deps.capture).toHaveBeenCalledTimes(1);
+      expect(D.designDraft.value?.parts).toHaveLength(1);
+    }
+  });
+
   it("is cancelled when the page moved on during the read or the picture, or the tab closed", async () => {
     deps.evalIn.mockImplementationOnce(async () => { moveTab("t1", "https://example.com/elsewhere"); return ANSWER; });
     expect(await D.pointOutElement("t1", deps)).toBe("cancelled");
