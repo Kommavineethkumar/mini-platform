@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { folderUrls, OPEN_ALL_CAP, readBookmarkOrder, sortBookmarks } from "./bookmarks";
+import { folderUrls, OPEN_ALL_CAP, readBookmarkOrder, removeBookmark, restoreBookmark, sortBookmarks } from "./bookmarks";
 import type { Bookmark, BookmarksState } from "./types";
 
 const mark = (id: string, url: string, folder: string | null): Bookmark => ({ id, url, title: id, folder, addedAt: 1 });
@@ -59,5 +59,35 @@ describe("sortBookmarks", () => {
     sortBookmarks(items, "newest");
     expect(JSON.stringify(items)).toBe(before);
     expect(sortBookmarks([], "newest")).toEqual([]);
+  });
+});
+
+describe("restoreBookmark", () => {
+  const three = () => state([mark("a", "https://a.test/", "f"), mark("b", "https://b.test/", null), mark("c", "https://c.test/", "g")]);
+  it("puts a removed bookmark back where it was, folder and all", () => {
+    const s = three();
+    expect(restoreBookmark(removeBookmark(s, "b"), s.items[1], 1)).toEqual(s);
+    expect(restoreBookmark(removeBookmark(s, "a"), s.items[0], 0)).toEqual(s);
+    expect(restoreBookmark(removeBookmark(s, "c"), s.items[2], 2)).toEqual(s);
+  });
+  it("keeps the mark of a bookmark saved from a private tab", () => {
+    const item: Bookmark = { ...mark("p", "https://p.test/", null), private: true };
+    const s = state([item]);
+    expect(restoreBookmark(removeBookmark(s, "p"), item, 0).items[0].private).toBe(true);
+  });
+  it("clamps an index past the end to the end of a shorter list", () => {
+    const s = three();
+    expect(restoreBookmark(state([]), s.items[1], 9).items.map((b) => b.id)).toEqual(["b"]);
+  });
+  it("makes no second copy when the page was saved again meanwhile, or it is already back", () => {
+    const s = three();
+    const again = state([mark("z", "https://www.B.test/", null)]);
+    expect(restoreBookmark(again, s.items[1], 0)).toBe(again);
+    expect(restoreBookmark(s, s.items[1], 1)).toBe(s);
+  });
+  it("files it as Unfiled when its folder was deleted since", () => {
+    const s = three();
+    const gone: BookmarksState = { folders: [{ id: "g", name: "Other" }], items: [] };
+    expect(restoreBookmark(gone, s.items[0], 0).items[0].folder).toBeNull();
   });
 });

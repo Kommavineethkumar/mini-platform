@@ -137,6 +137,20 @@ describe("the new tab's tiles", () => {
     expect(onOpenAtChange).not.toHaveBeenCalled();
   });
 
+  it("Cmd-click opens a tile in a new tab and Option-click beside this tab, except Option-click on a tile with a chip", async () => {
+    await unseenChanges();
+    const onOpenBackground = vi.fn();
+    const onOpenBeside = vi.fn();
+    await act(async () => render(h(StartPage, { onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, privateTab: false, viewer: viewerOf() }), root));
+    await settle();
+    await click(tile("Harbour story"), { metaKey: true });
+    await click(tile("Harbour story"), { altKey: true });
+    await click(tile("Other start"), { altKey: true });
+    expect(onOpenBackground.mock.calls).toEqual([[STORY]]);
+    expect(onOpenBeside.mock.calls).toEqual([[OTHER]]);
+    expect(onOpen.mock.calls).toEqual([[STORY]]);
+  });
+
   it("shows nothing and reads nothing with the switch off, in a private tab or in an Agent tab", async () => {
     await unseenChanges();
     const read = vi.spyOn(L.snapshots(), "read");
@@ -194,6 +208,25 @@ describe("the Bookmarks page", () => {
     await click(bookmarkRow("Harbour story"), { altKey: true });
     await click(bookmarkRow("Other start"));
     expect(onOpen.mock.calls).toEqual([[STORY], [OTHER]]);
+  });
+
+  it("Cmd-click opens a row in a new tab as it is now, and Option-click keeps its meaning on a row with a chip but opens the others beside", async () => {
+    await unseenChanges();
+    const onOpenBackground = vi.fn(async (u: string) => u);
+    const onOpenBeside = vi.fn();
+    await act(async () => render(h(BookmarksPage, { onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, viewer: viewerOf() }), root));
+    await settle();
+    expect(bookmarkRow("Harbour story").title).toMatch(/Option-click opens it as it is now\.\nCmd- or Ctrl-click opens it in a new tab behind this one\.$/);
+    expect(bookmarkRow("Other start").title).toBe(`${OTHER}\nCmd- or Ctrl-click opens it in a new tab behind this one. Option-click opens it beside this tab.`);
+    await click(bookmarkRow("Harbour story"), { altKey: true });
+    expect(onOpen.mock.calls).toEqual([[STORY]]);
+    expect(onOpenBeside).not.toHaveBeenCalled();
+    await click(bookmarkRow("Other start"), { altKey: true });
+    expect(onOpenBeside.mock.calls).toEqual([[OTHER]]);
+    await click(bookmarkRow("Harbour story"), { metaKey: true });
+    expect(onOpenBackground.mock.calls).toEqual([[STORY]]);
+    expect(onOpenAtChange).not.toHaveBeenCalled();
+    expect(onOpen.mock.calls).toEqual([[STORY]]);
   });
 
   it("shows nothing and reads nothing in a private tab or with no way to open at the change", async () => {
