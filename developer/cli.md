@@ -1,6 +1,6 @@
 # The command line
 
-`mini app` is the developer side of the `mini` binary. `new`, `check`, `schema` and `pack` work without a running host; `app install` and the [agent commands](#agent-commands) talk to a running Mini.
+`mini app` is the developer side of the `mini` binary. `new`, `check`, `test`, `schema`, `pack` and `sign` work without a running host; `app install` and the [agent commands](#agent-commands) talk to a running Mini.
 
 | Command | What it does |
 | --- | --- |
@@ -11,7 +11,11 @@
 | `mini app install <file.minipkg> [--scope S] [--yes]` | Install into a running Mini |
 | `mini app dev [<folder>] [--json] [--build CMD] [--profile DIR]` | Link a folder into a host started with `--dev`, and link it again after every settled save of its built files (`dist/`). `--build` also runs your build command (for example `pnpm build --watch`) in the folder and reports its output lines as `build` events; it stops with the watch. Every relink reloads the app's open views in the desktop shell. It stops when its output is closed |
 | `mini skill install [DIR] [--force]` | Write the agent skill for building apps to `DIR/.claude/skills/mini-app/SKILL.md` (default: this folder). Replaces a changed copy only with `--force` |
-| `mini app test`, `sign`, `publish` | Coming in a later phase; today they print that and exit with an error |
+| `mini app test [<folder>] [--run COMMAND]` | Run the same check as `mini app check`, then the app's own tests; exit status 1 when either fails |
+| `mini app sign <file.minipkg> --key FILE [--key-id ID] [--out FILE]` | Add your signature (`signature.json`) to a package |
+| `mini app publish <file.minipkg> --scope SCOPE [--required] [--account ID]` | Publish through the running Mini with the portal account you are signed in to |
+| `mini app publish <file.minipkg> --scope SCOPE --portal URL [--token-file FILE\|--token-stdin] [--list-only] [--json]` | Publish straight to a portal, for scripts |
+| `mini completions bash\|zsh\|fish` | Print a completion script for your shell |
 
 ## new
 
@@ -38,6 +42,35 @@ Each other template builds without edits and passes `mini app check`. Inside a M
 * a project that is not built yet: the manifest, and that the sources behind `entry.ui`, `entry.worker` and the icon exist. It says so, and you check again after the build.
 
 Warnings (unknown top-level fields, no icon, no description) never change the exit status. Not checked offline: action ids another installed app uses, and the permission review. `--json` prints `{ok, path, mode, id, version, kind, errors: [{code, message}], warnings, notes}`.
+
+## test
+
+`mini app test` runs in an app's folder. It prints what `mini app check` prints, then runs the `test` script of the folder's `package.json` through the shell, in that folder, with `node_modules/.bin` on the path (the way `pnpm test` runs it). `--run COMMAND` runs another command instead. Both steps always run, so you see every problem at once; the last line says which passed, and the exit status is 1 when either failed. A folder with no test script passes on the check alone and the output says that no tests ran.
+
+## sign
+
+`mini app sign` reads an Ed25519 private key in PEM form (the file `openssl genpkey -algorithm ed25519 -out key.pem` writes) and puts a `signature.json` into the package: a list of `{keyid, sig}` in the format of `tools/sign-catalog-metadata.mjs`, where `sig` signs the package's content digest (every file's name and bytes except `signature.json`). The package is checked the way an install checks it before it is signed, the file is replaced in place unless you pass `--out`, and signing again with the same key gives the same bytes. The command prints the key id, the public key and the content digest; it never prints the private key or the key file's text. `--key-id` names the key for a verifier (letters, digits, `-` and `_`); the default is the SHA-256 of the public key.
+
+What the signature does today: `mini-trust` verifies it against a publisher's public key and key id. Mini does not check it when a package is installed yet, and a listing does not show it.
+
+## publish
+
+`--scope` is always required: `user` (only you), `org:ID`, `workspace:ID`, `project:ID` or `public`. The portal decides what follows: a scope you may approve yourself lists the package at once ("Published ..."), any other keeps it for an approver ("Sent ... for approval"). Both end with exit status 0; a refusal (a version that already exists, a scope you may not publish to, a package that fails the portal's scan) prints the portal's reason and ends with 1. `--required` makes the app required in an organisation or workspace, when you may do that.
+
+* Through Mini (no `--portal`): the running Mini sends the file with the portal account of the current workspace, or the one `--account ID` names. The command holds no secret.
+* Straight to a portal (`--portal URL`): for a script or a build server. The sign-in token is read from `--token-file FILE`, one line of standard input (`--token-stdin`) or the `MINI_PORTAL_TOKEN` variable. It is never an argument and never printed. `--list-only` uploads nothing: it asks for a version the portal already has to be listed in one more scope. `--json` prints the portal's answer.
+
+A coding agent never publishes: like the install review, publishing is the person's own step.
+
+## Shell completions
+
+```sh
+source <(mini completions bash)        # bash
+source <(mini completions zsh)         # zsh, or save the output as _mini in a folder of $fpath
+mini completions fish | source         # fish
+```
+
+They complete every command the help lists and its second word (`mini app <Tab>`); file names are left to the shell.
 
 ## Editor support
 
