@@ -65,6 +65,8 @@ export interface ToolbarInput {
   canCloseUnpinned?: boolean;
   /** At least one tab on a page another tab already shows could close (tabActions.ts `canCloseDuplicateTabs`): the menu offers Close duplicate tabs. */
   canCloseDuplicates?: boolean;
+  /** This tab's page can be watched (core/watchPage.ts `canWatch`): the menu offers Watch this page. */
+  canWatch?: boolean;
   /** The shell carries this view's bar (and tab strip): reported back so the shell can tell whether it was heard. */
   hosted: boolean;
   hostedTabs: boolean;
@@ -109,6 +111,9 @@ const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open
 const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "popout" };
 const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "send" };
 const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Select part of the page…", icon: "window" };
+const MENU_SEARCH_TABS: ToolbarMenuEntry = { id: "menu:searchTabs", label: "Search tabs…", icon: "search", shortcut: "Mod+Shift+S" };
+const MENU_SITE_PERMISSIONS: ToolbarMenuEntry = { id: "menu:sitePermissions", label: "Site permissions", icon: "lock" };
+const MENU_WATCH_PAGE: ToolbarMenuEntry = { id: "menu:watchPage", label: "Watch this page…", icon: "eye" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
 const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:askPage", label: "Ask the agent about this page", icon: "agent" },
@@ -203,6 +208,9 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
   m.push(MENU_FIND, MENU_COPY_LINK, MENU_SEP_7);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
+  // Everyday basics, round two: the same rows, in the same places, as the Browser's own More menu behind "More…".
+  m.push(MENU_SEARCH_TABS, MENU_SITE_PERMISSIONS);
+  if (i.web && i.canWatch) m.push(MENU_WATCH_PAGE);
   if (!i.standalone) {
     m.push(i.canShare ? MENU_SHARE_ON : MENU_SHARE_OFF, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
   }
