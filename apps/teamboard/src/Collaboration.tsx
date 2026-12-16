@@ -48,15 +48,17 @@ export function useBoardPresence(enabled: boolean, selected: string | null) {
 }
 type BoardRoom = Pick<CollabRoom<unknown, unknown>, "scope" | "readOnly" | "status" | "entries" | "arrangement" | "presence" | "subscribe">;
 
-type OpenFollowedTask = (id: string) => boolean;
+export type FollowBlock = "draft" | "busy";
+export type FollowDraftPause = { room: BoardRoom; target: string };
+type FollowProps = { onOpen: (id: string) => boolean | "draft"; onDraftPause?: (pause: FollowDraftPause | null) => void };
 
-export function BoardCollaboration({ room, onOpen }: { room: BoardRoom | null; onOpen: OpenFollowedTask }) {
+export function BoardCollaboration({ room, ...follow }: { room: BoardRoom | null } & FollowProps) {
   if (!room) return null;
   const { account, orgId, workspaceId, projectId, key } = room.scope;
-  return <ScopedBoardCollaboration key={JSON.stringify([account, orgId, workspaceId, projectId, key])} room={room} onOpen={onOpen} />;
+  return <ScopedBoardCollaboration key={JSON.stringify([account, orgId, workspaceId, projectId, key])} room={room} {...follow} />;
 }
 
-function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: OpenFollowedTask }) {
+function ScopedBoardCollaboration({ room, onOpen, onDraftPause }: { room: BoardRoom } & FollowProps) {
   const activeRoom = useRef<BoardRoom>();
   const row = useRef<HTMLDivElement>(null);
   const followControl = useRef<HTMLSelectElement>(null);
@@ -67,14 +69,17 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
   const handledSelection = useRef<string>();
   const followSelection = useCallback((id?: string) => {
     // Presence snapshots also repeat the peer's current selection on unrelated updates.
-    if (id === handledSelection.current) return;
-    // A dirty task or an unloaded target can be retried on a later presence update.
-    handledSelection.current = id && onOpen(id) ? id : undefined;
-  }, [onOpen]);
+    if (id && id === handledSelection.current) return;
+    // A blocked target still retries only on a later presence update or deliberate selection.
+    const opened = id && onOpen(id);
+    handledSelection.current = opened === true ? id : undefined;
+    onDraftPause?.(id && opened === "draft" ? { room, target: id } : null);
+  }, [onOpen, onDraftPause, room]);
   const [followEnded, setFollowEnded] = useState(false);
   const [activity, setActivity] = useState<string[]>([]);
   useLayoutEffect(() => {
     activeRoom.current = room;
+    onDraftPause?.(null);
     // A replacement can have the same scope key without carrying the old room's departure event.
     const session = currentFollow.current;
     const peer = session ? room.presence().find(peer => peer.session === session) : undefined;
@@ -85,7 +90,10 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
       setFollowEnded(true);
     }
     const offStatus = room.subscribe("status", () => {
-      if (activeRoom.current !== room || room.status !== "closed") return;
+      if (activeRoom.current !== room) return;
+      if (room.status === "access-removed") onDraftPause?.(null);
+      if (room.status !== "closed") return;
+      onDraftPause?.(null);
       if (document.activeElement === followControl.current) closedFocus.current = room;
       currentFollow.current = "";
       handledSelection.current = undefined;
@@ -93,7 +101,7 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
       setFollowEnded(false);
     });
     return () => { activeRoom.current = undefined; offStatus(); };
-  }, [room]);
+  }, [room, onDraftPause]);
   useLayoutEffect(() => {
     if (state.status !== "closed" || closedFocus.current !== room) return;
     closedFocus.current = undefined;
@@ -119,8 +127,9 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
           setFollowEnded(true);
         }
         if (peer) followSelection(peer.selection?.[0]);
+        else if (session) onDraftPause?.(null);
       }),
-    [room, followSelection],
+    [room, followSelection, onDraftPause],
   );
   useEffect(
     () =>

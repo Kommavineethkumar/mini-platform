@@ -10,7 +10,7 @@ import { apiFor, readBoardForInspection, whoAmI } from "./api";
 import { AssignedAgentPlanReview, type ReadPlanFeedbackDraft } from "./AssignedAgentPlanReview";
 import type { CompletionReference, TaskReview } from "./portal";
 import { completionPending, type PendingCompletion } from "./completionPending";
-import { BoardCollaboration, BoardMentions, useBoardPresence } from "./Collaboration";
+import { BoardCollaboration, BoardMentions, useBoardPresence, type FollowBlock, type FollowDraftPause } from "./Collaboration";
 import { boardDoneColumn, reviewMoveReason } from "./core";
 import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, ProgressMark, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
@@ -190,7 +190,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [openId, paintOpenId] = useState<string | null>(null);
   const openEpoch = useRef(0);
   const openIdNow = useRef<string | null>(null);
-  const blockFollowing = useRef<(() => boolean) | null>(null);
+  const blockFollowing = useRef<(() => FollowBlock | null) | null>(null);
+  const [followPause, setFollowPause] = useState<(FollowDraftPause & { api: typeof api; epoch: number })>();
+  const showFollowPause = useCallback((pause: FollowDraftPause | null) => {
+    const epoch = openEpoch.current;
+    setFollowPause(current => !pause ? undefined
+      : current?.api === api && current.epoch === epoch && current.room === pause.room && current.target === pause.target
+        ? current : { ...pause, api, epoch });
+  }, [api]);
   const openTaskDraft = useRef<ReadOpenTaskDraft>();
   const [recoveredTaskDraft, setRecoveredTaskDraft] = useState<{ api: typeof api; draft: OpenTaskDraft }>();
   useLayoutEffect(() => setRecoveredTaskDraft(undefined), [api]);
@@ -199,10 +206,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
   latestBoard.current = data;
   const followTask = useCallback((id: string) => {
     if (id === openIdNow.current) return true;
-    if (blockFollowing.current?.()) return false;
-    // Presence can arrive before the board read for a teammate's new card.
+    // A missing card is not a draft pause. Verify the peer's target against this board before classifying it.
     const board = latestBoard.current;
     if (!board?.tasks.some(task => task.id === id && task.boardId === board.board.id)) return false;
+    const blocked = blockFollowing.current?.();
+    if (blocked) return blocked === "draft" ? "draft" as const : false;
     setOpenId(id);
     return true;
   }, [setOpenId]);
@@ -1340,7 +1348,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         ) : (
           <PageHead icon="kanban" title="Board" count={data && tasks.length > 0 ? tasks.length : undefined} sub={headSub} right={headRight} />
         )}
-        {!personal && <BoardCollaboration room={presenceRoom} onOpen={followTask} />}
+        {!personal && <BoardCollaboration room={presenceRoom} onOpen={followTask} onDraftPause={showFollowPause} />}
         <div class="tb-bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
           <span class="tb-ctl tb-find" data-mini-region="search-bar" data-mini-region-label="Search">
             <Icon name="search" size={13} />
@@ -1483,6 +1491,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
       {data && open && (
         <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
+          followPaused={followPause?.api === api && followPause.epoch === openEpoch.current && followPause.room === presenceRoom &&
+            data.tasks.some(task => task.id === followPause.target && task.boardId === data.board.id)}
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
             open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} linked={surface.strip(open.id)} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}

@@ -577,7 +577,7 @@ describe("organisation board", () => {
 
   it.each(["live", "offline"] as const)("stops following before a %s Board room closes and requires a fresh choice", async status => {
     const { BoardCollaboration } = await import("../src/Collaboration");
-    const picked = { id: "local-fixture-peer", session: "fixture-session", name: "Teammate", role: "member" as const, hue: 0, selection: ["t1"] };
+    const picked = { id: "local-fixture-peer", session: "fixture-session", name: "Teammate", role: "member" as const, hue: 0, at: 0, selection: ["t1"] };
     const next = { ...picked, selection: ["t2"] };
     const scope = {
       kind: "project" as const, key: "j:acct/org_1/ws_1/prj_1", account: "acct", orgId: "org_1",
@@ -647,7 +647,7 @@ describe("organisation board", () => {
     expect.soft(onOpen.mock.calls).toEqual([["t1"], ["t2"]]);
   });
 
-  it("keeps a local task draft while following a teammate and follows again when clean", async () => {
+  it.each(["notes", "comment"] as const)("explains when following waits for a private %s draft", async kind => {
     const listeners = new Set<(event: unknown) => void>();
     let peer = { session: "fixture-peer", name: "Teammate", hue: 0, selection: ["t1"] };
     const room = {
@@ -671,20 +671,39 @@ describe("organisation board", () => {
       await act(() => { follow.value = peer.session; follow.dispatchEvent(new Event("change", { bubbles: true })); });
       const title = () => host.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.value;
       await vi.waitFor(() => expect(title()).toBe("Fix login redirect"));
-      const notes = must(host.querySelector<HTMLTextAreaElement>("#ts-notes"), "followed task notes");
-      const original = notes.value;
-      const write = (value: string) => { notes.value = value; notes.dispatchEvent(new Event("input", { bubbles: true })); };
-      const pick = (id: string) => {
-        peer = { ...peer, selection: [id] };
+      const draft = must(host.querySelector<HTMLInputElement | HTMLTextAreaElement>(kind === "notes" ? "#ts-notes" : 'input[aria-label="Write a comment"]'));
+      const original = draft.value;
+      const write = (value: string) => { draft.value = value; draft.dispatchEvent(new Event("input", { bubbles: true })); };
+      const status = () => [...host.querySelectorAll<HTMLElement>('.mini-sheet [role="status"]')]
+        .find(el => el.textContent === "Following paused to keep your draft open.");
+      const pick = (id?: string) => {
+        peer = { ...peer, selection: id ? [id] : [] };
         for (const notify of [...listeners]) notify({ peers: [peer], joined: [], left: [] });
       };
-      await act(() => { write("Private unsaved notes"); pick("t2"); });
-      await flush();
+      draft.focus();
+      await act(() => { write("Private unsent text"); pick("not-on-this-board"); });
+      expect(status()).toBeUndefined();
       expect(title()).toBe("Fix login redirect");
-      expect(host.querySelector<HTMLTextAreaElement>("#ts-notes")?.value).toBe("Private unsaved notes");
+      await act(() => pick("t2"));
+      expect(status()).toBeDefined();
+      expect(document.activeElement).toBe(draft);
+      expect(draft.value).toBe("Private unsent text");
+      expect(follow.value).toBe(peer.session);
+      expect(title()).toBe("Fix login redirect");
+      await act(() => pick("t1"));
+      expect(status()).toBeUndefined();
+      await act(() => pick("t2"));
+      expect(status()).toBeDefined();
+      await act(() => pick());
+      expect(status()).toBeUndefined();
+      await act(() => pick("t2"));
+      expect(status()).toBeDefined();
       await act(() => write(original));
+      expect(status()).toBeUndefined();
+      expect(title()).toBe("Fix login redirect"); // clearing a draft does not navigate by itself
       await act(() => pick("t2"));
       await vi.waitFor(() => expect(title()).toBe("Write release notes"));
+      expect(status()).toBeUndefined();
       expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "PATCH" || method === "POST")).toHaveLength(0);
     } finally {
       await act(() => render(null, host));

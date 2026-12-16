@@ -26,13 +26,14 @@ import { proposalPending } from "./proposalPending";
 import { RISKS, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
 
 import type { PersonalHeld } from "./personal";
+import type { FollowBlock } from "./Collaboration";
 
 const NEW_AGENT = "agent:+new";
 
 export type OpenTaskDraft = { comment?: string; notes?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
-export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, blockFollowing, openTaskDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, blockFollowing, followPaused, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** One surface (labs): where else this card lives, with its open buttons and "Make a separate copy". */
   linked?: ComponentChildren;
@@ -58,7 +59,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   /** Opens another task of this board in the sheet (a blocker). */
   onOpenTask?: (id: string) => void;
   /** Passive teammate following may change the task only when no draft or active operation would be lost. */
-  blockFollowing?: { current: (() => boolean) | null };
+  blockFollowing?: { current: (() => FollowBlock | null) | null };
+  followPaused?: boolean;
   openTaskDraft?: { current?: ReadOpenTaskDraft };
   confirmedBlockerColumns?: BoardData["board"]["columns"];
 }) {
@@ -501,12 +503,13 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     } catch (e) { if (sheet.open) setError(approvalError(e, step)); }
     finally { decisionInFlight.current = false; if (sheet.open) setDeciding(false); }
   };
+  const hasFollowDraft = () => dirty || !draftReviewed() || !!commentDraft.current.text.trim() ||
+    composingComment.current || heldReportEdited() || decisionDraftDirty.current;
   useLayoutEffect(() => {
     if (!blockFollowing) return;
-    const blocked = () => !sheet.open || dirty || !draftReviewed() ||
-      !!commentDraft.current.text.trim() || composingComment.current || heldReportEdited() || decisionDraftDirty.current ||
+    const blocked = (): FollowBlock | null => !sheet.open ? "busy" : hasFollowDraft() ? "draft" :
       savingTask.current || postingComment.current || decisionInFlight.current || sendingDelete.current ||
-      !!currentDiscard.current || !!reviewDraft || showProposals || !!held || !!deletionHere;
+      !!currentDiscard.current || !!reviewDraft || showProposals || !!held || !!deletionHere ? "busy" : null;
     blockFollowing.current = blocked;
     return () => { if (blockFollowing.current === blocked) blockFollowing.current = null; };
   });
@@ -756,7 +759,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       <Sheet label={`Task: ${task.title}`} width={440} onClose={close}
         title={<input class="sheet-title" aria-label="Task title" value={title} readOnly={!canEdit || saving} maxLength={200} onInput={(e) => editDraft(() => setTitle(e.currentTarget.value))}
           onCompositionStart={() => startTaskComposition("title")} onCompositionEnd={e => finishTaskComposition("title", e.currentTarget.value)} />}
-        sub={<span class="sheet-sub"><AssigneeMark task={task} size={16} /> {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}</span>}
+        sub={<><span class="sheet-sub"><AssigneeMark task={task} size={16} /> {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}</span>
+          <div role="status">{followPaused && hasFollowDraft() ? "Following paused to keep your draft open." : null}</div></>}
         footer={
           discard ? (
             <><span class="grow muted">Discard your changes?</span><Button onClick={() => { if (currentDiscard.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger"
