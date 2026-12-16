@@ -56,7 +56,7 @@ impl Capability for StubVault {
         "vault"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["list", "fill", "use"]
+        &["list", "fill", "use", "saveLogin"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         if op == "list" {
@@ -478,6 +478,23 @@ async fn vault_use_is_asked_each_time_even_after_install() {
     t.post("/api/v1/apps/install/confirm", &t.shell, json!({ "reviewId": r["review"]["id"], "grants": ["vault"] })).await;
     let app = t.app_token("dev.test.keys").await;
     let mut events = t.ws().await;
+
+    // Saving a login is a write to the vault: asked like the others, with the site and the sign-in name on the card and
+    // the password nowhere in the request.
+    let save = json!({ "site": "example.com", "username": "ava", "password": "never-on-the-card" });
+    let call = tokio::spawn(call_h("POST", t.url("/api/v1/cap/vault/saveLogin"), Some(app.clone()), Some(save), vec![]));
+    let ev = tokio::time::timeout(Duration::from_secs(5), next_event(&mut events, |e| e["type"] == "request.created" && e["request"]["kind"] == "credential"))
+        .await
+        .expect("vault/saveLogin after install must raise a request");
+    assert_eq!(ev["request"]["action"], "cap:vault.saveLogin");
+    assert_eq!(ev["request"]["summary"], "dev.test.keys wants to save the login “ava” for example.com to your vault", "{ev}");
+    assert!(!ev.to_string().contains("never-on-the-card"), "{ev}");
+    t.decide(ev["request"]["id"].as_str().unwrap(), "deny").await;
+    let (st, r) = call.await.unwrap();
+    assert_eq!(st, 403, "{r}");
+    assert_eq!(r["error"]["code"], "request_denied");
+    let (_, reqs) = t.get("/api/v1/requests", &t.shell).await;
+    assert!(!reqs.to_string().contains("never-on-the-card"), "a decided request keeps no password");
 
     for op in ["list", "fill"] {
         let args = json!({ "webviewId": "wv_1", "itemId": "vit_1" });
