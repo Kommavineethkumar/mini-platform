@@ -83,6 +83,12 @@ describe("the Browser's App menu", () => {
     expect(items[at]).toEqual({ id: "browser.agentStorage", label: "Agent storage", shortcut: "Alt+k" });
     expect(ids[at]).toMatch(DESKTOP_MENU_ID);
   });
+  it("lists Reopen Closed Window next to Reopen Closed Tab, on ⌥⇧⌘T, and the desktop app takes its id", () => {
+    const { items } = buildNativeAppMenu(view("dev.mini.browser"), app("dev.mini.browser", "Browser"), []);
+    const ids = items.map((i) => ("id" in i ? i.id : undefined));
+    expect(ids.indexOf("browser.reopenWindow")).toBe(ids.indexOf("browser.reopenClosedTab") + 1);
+    expect(items).toContainEqual({ id: "browser.reopenWindow", label: "Reopen Closed Window", shortcut: "Alt+Shift+t" });
+  });
   it("only the Browser's menu lists it", () => {
     const { items } = buildNativeAppMenu(view("dev.mini.notes"), app("dev.mini.notes", "Notes"), []);
     expect(items.some((i) => "id" in i && i.id === "browser.agentStorage")).toBe(false);

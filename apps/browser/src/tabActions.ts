@@ -13,7 +13,10 @@ import { readBeforeClose } from "./lookAgain";
 import { canPlace } from "./core/ownership";
 import { canCloseDuplicates, duplicatesToClose, type DuplicatePick } from "./core/sameTabs";
 import { closePage, hidePageNow, navigate, owners, preconnectUrl, restoreScrollOnLoad, scrollOf, sleepTab } from "./pages";
-import { dispatch, homeUrl, tabs, uid } from "./state";
+import { dispatch, homeUrl, refreshTabs, tabs, uid } from "./state";
+import { pickClosedWindow } from "./core/windows";
+import { dropWindowRecords, listWindowRecords, putWindowRecordBack, takeWindowRecord } from "./windowMemory";
+import { storedOwners } from "./handoffClaim";
 import { occlude } from "./shell";
 import { useEffect } from "preact/hooks";
 import { profileField } from "./core/identity";
@@ -562,7 +565,7 @@ export async function copyAndToast(text: string, done: string, failed: string, c
 
 
 // Split and pop-out are deliberate moves; passive and Shell layout hand-offs do not ask for this feedback.
-const explicitMoveParams = (id: string) => ({ tabId: id, adoptFrom: viewInstance(), moveTab: true, reportMissingMove: true });
+const explicitMoveParams = (id: string, from = viewInstance()) => ({ tabId: id, adoptFrom: from, moveTab: true, reportMissingMove: true });
 
 export async function splitTab(id: string) {
   openBrowserView({ view: "main", slot: "pane", newInstance: true, params: explicitMoveParams(id) });
@@ -574,4 +577,36 @@ export async function splitTab(id: string) {
 }
 export function windowTab(id: string) {
   openBrowserView({ view: "main", slot: "window", newInstance: true, params: explicitMoveParams(id) });
+}
+
+/** What "Reopen closed window" did: opened a window (`others`: more tabs it showed, now in the tab list), or why not. */
+export type WindowReopen = { kind: "opened"; others: number } | { kind: "none" } | { kind: "elsewhere" } | { kind: "failed" };
+
+/**
+ * Bring back the pop-out window that closed last: a new window on the tab that was in front. Closing a window never closed
+ * its tabs, so they are all still in the tab list; the new window takes the front tab through the same move as "Move to new
+ * window", from the closed window as the holder that is no longer running (it adopts a tab nobody holds). Every window the
+ * command could not use is left as it was, and a window whose open was refused is put back so the person can try again.
+ */
+export async function reopenClosedWindow(): Promise<WindowReopen> {
+  const skip = new Set<string>();
+  try {
+    await refreshTabs();
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const pick = pickClosedWindow(await listWindowRecords(), { now: Date.now(), self: viewInstance(), tabs: tabs.peek().tabs, owners: await storedOwners(), skip });
+      if (pick.drop.length) await dropWindowRecords(pick.drop);
+      if (!pick.found) return { kind: pick.reason };
+      if (!(await takeWindowRecord(pick.instance, pick.raw))) { skip.add(pick.instance); continue; } // another view took it first
+      try {
+        openBrowserView({ view: "main", slot: "window", newInstance: true, params: explicitMoveParams(pick.tabId, pick.instance) });
+      } catch {
+        await putWindowRecordBack(pick.instance, pick.raw);
+        return { kind: "failed" };
+      }
+      return { kind: "opened", others: Math.max(0, pick.count - 1) };
+    }
+    return { kind: "none" };
+  } catch {
+    return { kind: "failed" };
+  }
 }
