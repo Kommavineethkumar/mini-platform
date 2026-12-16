@@ -3,10 +3,12 @@
 // Shift+Cmd+T path (apps/browser/src/sidebar.ts `closedCommand`); the row leaves at once and the Browser republishes.
 // The pure parts are state/sidebarHistory.ts.
 import "./history.css";
+import { useState } from "preact/hooks";
+import { Icon } from "@mini/kit";
 import { announce } from "../../state/announce";
 import { hideOptimistically } from "../../state/sidebar";
-import { clockLabel, closedAtOf } from "../../state/sidebarHistory";
-import { keyOf, type SbEntry } from "../../state/sidebarModel";
+import { clockLabel, closedAtOf, closedRowsGrouped, type ClosedItem } from "../../state/sidebarHistory";
+import { colorOf, keyOf, type SbEntry } from "../../state/sidebarModel";
 import { toast } from "../../state/store";
 import { sidebarCommand } from "./commands";
 import { EntryIcon } from "./rows";
@@ -51,13 +53,55 @@ export function ClosedRow({ e, restore = false }: { e: SbEntry; restore?: boolea
   );
 }
 
-/** Today's closed tabs under one small heading, newest first (the Earlier fold of each layout). */
+type ClosedGroupItem = Extract<ClosedItem, { kind: "group" }>;
+const tabsWord = (n: number) => `${n} ${n === 1 ? "tab" : "tabs"}`;
+const groupName = (g: ClosedGroupItem) => g.title.replace(/[\s\p{Cc}]+/gu, " ").trim() || "Group";
+
+/** Reopen a closed group in one go: one `sidebar.activate` with all its tabs, which the Browser puts back in their group. */
+export function reopenClosedGroupRows(g: ClosedGroupItem): number {
+  const [first, ...rest] = g.members;
+  if (!first) return 0;
+  for (const e of g.members) hideOptimistically(e);
+  void sidebarCommand(first, "activate", rest.length ? { ids: g.members.map((e) => e.id) } : {});
+  const said = `Reopened group “${groupName(g)}” (${tabsWord(g.members.length)})`;
+  toast(said, { icon: "history", private: true });
+  announce(said);
+  return g.members.length;
+}
+
+/**
+ * A closed group: its name and how many tabs it had, as one button that brings the whole group back. A small arrow beside
+ * it lists the tabs (closed, collapsed by default) so one can still be reopened alone.
+ */
+export function ClosedGroupRow({ g }: { g: ClosedGroupItem }) {
+  const [open, setOpen] = useState(false);
+  const name = groupName(g);
+  const time = clockLabel(g.closedAt);
+  const label = `Reopen group ${name}, ${tabsWord(g.members.length)}, closed at ${time}`;
+  return (
+    <div class="sb-closed-group" data-closed-group={g.key}>
+      <div class="sb-item sb-closed sb-closed-grouprow">
+        <button type="button" class="sb-r dim" aria-label={label} title={label} onClick={() => reopenClosedGroupRows(g)}>
+          <i class="sb-gdot" aria-hidden="true" style={{ background: colorOf(g.key, g.color) }} />
+          <span class="t" data-cut-tip="">{name} · {tabsWord(g.members.length)}</span>
+          <span class="sb-right"><span class="sb-meta hx num">{time}</span></span>
+        </button>
+        <button type="button" class="sb-gtoggle" aria-expanded={open} aria-label={`Show tabs in ${name}`} onClick={() => setOpen(!open)}>
+          <Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
+        </button>
+      </div>
+      {open && <div class="sb-closed-members">{g.members.map((e) => <ClosedRow key={keyOf(e)} e={e} />)}</div>}
+    </div>
+  );
+}
+
+/** Today's closed tabs under one small heading, newest first (the Earlier fold of each layout); a closed group is one row. */
 export function ClosedToday({ list }: { list: readonly SbEntry[] }) {
   if (!list.length) return null;
   return (
     <div class="sb-closed-list">
       <div class="sb-sechead">Closed today</div>
-      {list.map((e) => <ClosedRow key={keyOf(e)} e={e} />)}
+      {closedRowsGrouped(list).map((i) => i.kind === "group" ? <ClosedGroupRow key={i.key} g={i} /> : <ClosedRow key={keyOf(i.e)} e={i.e} />)}
     </div>
   );
 }

@@ -895,7 +895,7 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
 export const CLOSED_SUBTITLE = "Closed";
 /** The one action on a closed tab's entry: open it again, the way Shift+Cmd+T does. */
 export const REOPEN_ACTION = "reopen";
-const groupColor = (c: string) => (/^#[0-9a-f]{3}([0-9a-f]{3}([0-9a-f]{2})?)?$/i.test(c) || /^[a-z]{3,7}$/i.test(c) ? c : undefined);
+export const groupColor = (c: string) => (/^#[0-9a-f]{3}([0-9a-f]{3}([0-9a-f]{2})?)?$/i.test(c) || /^[a-z]{3,7}$/i.test(c) ? c : undefined);
 
 /**
  * Today's closed tabs as sidebar entries (`closed:` ids), newest first, so the shell can list them in its Earlier fold and
@@ -907,7 +907,9 @@ export function closedEntries(list: readonly ClosedTab[], env: { now: number; ic
   return closedToday(list, env.now).slice(0, room).map(({ id, tab }) => {
     const host = hostOf(tab.url);
     const real = host ? env.icons?.[host] : undefined;
-    const color = tab.group ? groupColor(tab.group.color) : undefined;
+    // A pinned record is never put back into a group, so it carries none: the shell's rows match what reopening restores.
+    const grouped = tab.pinned ? undefined : tab.group;
+    const color = grouped ? groupColor(grouped.color) : undefined;
     const e: SidebarEntry = {
       id,
       kind: "tab",
@@ -919,7 +921,7 @@ export function closedEntries(list: readonly ClosedTab[], env: { now: number; ic
       lastActiveAt: tab.closedAt,
       actions: [{ id: REOPEN_ACTION, label: "Reopen tab" }],
     };
-    if (tab.group) e.group = { id: tab.group.id, title: cut(tab.group.name, 80), ...(color ? { color } : {}) };
+    if (grouped) e.group = { id: grouped.id, title: cut(grouped.name, 80), ...(color ? { color } : {}) };
     return e;
   });
 }

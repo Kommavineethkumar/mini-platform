@@ -26,6 +26,13 @@ describe("the ring keeps when a tab was opened", () => {
 });
 
 describe("closed tabs as sidebar entries", () => {
+  it("publishes no group for a pinned record, so the shell never lists a group that reopening would not restore", () => {
+    const grp = { id: "g1", name: "Trip", color: "#336699" };
+    const [pinned, plain] = closedEntries([rec(2, { pinned: true, group: grp }), rec(1, { group: grp })], { now: NOW });
+    expect(pinned).not.toHaveProperty("group");
+    expect(plain?.group).toEqual({ id: "g1", title: "Trip", color: "#336699" });
+  });
+
   it("gives each record a stable id with the closed: prefix, unique even for the same address closed in the same instant", () => {
     const list = [rec(1), rec(2), { ...rec(2) }];
     const ids = closedIds(list);

@@ -1,6 +1,6 @@
 // Tab operations shared by the main view and the sidebar commands.
 import { signal } from "@preact/signals";
-import { CLOSED_CAP, closedEntry, closedIds, closedToday, isTabId, keptClosedIds, popClosed, pushClosed, pushClosedBatch, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
+import { CLOSED_CAP, closedEntry, closedGroups, closedIds, closedToday, isTabId, keptClosedIds, popClosed, pushClosed, pushClosedBatch, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
 import { findTab, type TabAction } from "./core/tabs";
 import { cleanZoom } from "./core/siteZoom";
@@ -410,6 +410,15 @@ export function reopenSessionGroup(groupId: string, since: number, enabled: () =
   return reopenFromHistory(list => takeClosedById(list, enabled()
     ? closedToday(list, Date.now()).filter(x => x.tab.closedAt >= since && !x.tab.pinned && x.tab.group?.id === groupId).map(x => x.id)
     : []), true);
+}
+
+/**
+ * "Reopen" on a group in History: bring back the tabs of one group closed today (not pinned), in their group. Unlike the
+ * tab menu's offer it has no Labs switch and no session limit: History is the Browser's own page, and the ring read here is the
+ * one it consumes, so a stale row reopens only what is left. Fewer than 2 tabs left is not a group: nothing comes back.
+ */
+export function reopenClosedGroup(groupId: string) {
+  return reopenFromHistory(list => takeClosedById(list, closedGroups(closedToday(list, Date.now())).find(g => g.id === groupId)?.ids ?? []), true);
 }
 
 /** Batch Reopen selects today's session entries from the same complete read that it consumes. */

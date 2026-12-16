@@ -200,6 +200,15 @@ export function closedGroups(rows: readonly { id: string; tab: ClosedTab }[]): C
   return [...found.values()].filter((g) => g.ids.length >= 2);
 }
 
+/** One closed group as a list row: its saved id, name and colour, how many tabs would come back, and when the newest one closed. */
+export interface ClosedGroupRow { id: string; name: string; color: string; count: number; closedAt: number }
+
+/** `closedGroups` as rows for a list (History): the same groups, newest first, with a count and a time instead of ids. */
+export function closedGroupRows(rows: readonly { id: string; tab: ClosedTab }[]): ClosedGroupRow[] {
+  const closedAt = new Map(rows.map((r) => [r.id, r.tab.closedAt]));
+  return closedGroups(rows).map(({ id, name, color, ids }) => ({ id, name, color, count: ids.length, closedAt: closedAt.get(ids[0] ?? "") ?? 0 }));
+}
+
 /**
  * Take the records with these sidebar ids out of the ring (one reopen each, like Shift+Cmd+T's pop). `taken` keeps the
  * ring's order (newest first); an id that is not in the ring any more is skipped, so a second press reopens nothing twice.
