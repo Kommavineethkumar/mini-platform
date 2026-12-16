@@ -414,6 +414,9 @@ it("tries only the exact suggested layout in the sandbox without applying it or 
     await openSuggestion("A studio dashboard with a check-in button");
     expect(root.querySelectorAll('[role="dialog"]')).toHaveLength(1);
     expect(review().textContent).toContain("Not applied");
+    const sideBySide = review().querySelector(".proposal-review.with-preview");
+    expect(sideBySide?.querySelector('[aria-label="Proposed blocks"]')?.textContent).toContain("Hero: Studio dashboard");
+    expect(sideBySide?.querySelector('[aria-label="Suggested layout preview"] iframe')).toBe(frame());
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Suggested layout preview");
     expect(frame()?.getAttribute("sandbox")).toBe("allow-scripts");
     expect(frame()?.srcdoc).toContain("Studio dashboard");

@@ -371,3 +371,29 @@
 .studio-code { display: grid; gap: var(--sp-15); min-width: 0; }
 .studio-code-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; min-width: 0; }
 .studio-code textarea { box-sizing: border-box; width: 100%; height: 280px; resize: vertical; overflow: auto; margin: 0; white-space: pre; }
+
+/* Inside the review only: keep the proposal beside its sandbox when both can be read. */
+.proposal-review .proposal-outline h3 {
+  margin: 0 0 var(--sp-25);
+  font-size: var(--fs-sm);
+}
+.proposal-review .proposal-outline,
+.proposal-review .proposal-stage {
+  min-width: 0;
+}
+.proposal-review.with-preview .proposal-outline {
+  display: none;
+}
+@media (min-width: 820px) {
+  .proposal-review.with-preview {
+    display: grid;
+    grid-template-columns: minmax(165px, 1fr) minmax(0, 2.8fr);
+    gap: var(--sp-4);
+    align-items: start;
+  }
+  .proposal-review.with-preview .proposal-outline {
+    display: block;
+    border-inline-end: 1px solid var(--hair-0);
+    padding-inline-end: var(--sp-4);
+  }
+}

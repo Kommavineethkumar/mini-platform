@@ -259,7 +259,7 @@ export function VisualStudio({
         </div>
       </form>
       {pending && <Dialog title="Review suggested layout" sub="Local template, not AI. None of these blocks has a connected action."
-        width={showingSuggestion ? 840 : 560}
+        width={showingSuggestion ? 970 : 560}
         onClose={() => { if (showingSuggestionRef.current) showProposedBlocks(); else closeLayout(); }} footer={<>
           <Button onClick={closeLayout}>Back to editing</Button>
           {renderSuggestionPreview && pending.snapshot.visual?.intent === "app" && (
@@ -279,18 +279,22 @@ export function VisualStudio({
           }}>Replace layout</Button>
         </>}>
         <p>Applying this replaces your current blocks and their connections, and rebuilds the draft’s generated view, worker, skill and bot files. You can undo it in one step.</p>
-        {showingSuggestion ? (
-          <div ref={suggestionRegion} tabIndex={-1} role="region" aria-label="Suggested layout preview">
-            <p class="muted">Not applied. This preview uses sample data only.</p>
-            {renderSuggestionPreview?.(pending.snapshot, () => {
-              if (!projectPending.current && pending.sequence === layoutSequence.current && showingSuggestionRef.current) showProposedBlocks();
-            })}
+        <div class={showingSuggestion ? "proposal-review with-preview" : "proposal-review"}>
+          <div class="proposal-outline">
+            <h3 aria-hidden="true">Proposed blocks</h3>
+            <ol class="stack" aria-label="Proposed blocks">
+              {pending.blocks.map(b => <li key={b.id} style={{ overflowWrap: "anywhere" }}><b>{b.kind}:</b> {b.text}</li>)}
+            </ol>
           </div>
-        ) : (
-          <ol class="stack" aria-label="Proposed blocks">
-            {pending.blocks.map(b => <li key={b.id} style={{ overflowWrap: "anywhere" }}><b>{b.kind}:</b> {b.text}</li>)}
-          </ol>
-        )}
+          {showingSuggestion && (
+            <div class="proposal-stage" ref={suggestionRegion} tabIndex={-1} role="region" aria-label="Suggested layout preview">
+              <p class="muted">Not applied. This preview uses sample data only.</p>
+              {renderSuggestionPreview?.(pending.snapshot, () => {
+                if (!projectPending.current && pending.sequence === layoutSequence.current && showingSuggestionRef.current) showProposedBlocks();
+              })}
+            </div>
+          )}
+        </div>
       </Dialog>}
       {error && <p role="alert">{error}</p>}
       <div class="studio-panes">
