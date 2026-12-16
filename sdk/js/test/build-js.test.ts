@@ -338,12 +338,24 @@ describe("build-js incremental orchestration", () => {
     await run();
     expect(calls).toEqual([["ui/kit"], ["ui/shell", "apps/notes", "apps/remote"]]);
 
-    // Delete one .minipkg -> repacks only that app without rebuilding Vite dist/.
+    // Delete one .minipkg -> restores the identical bytes from the shared pack cache without rebuilding or re-zipping.
     calls.length = 0;
-    rmSync(join(root, "packages/.local/dev.test.notes.minipkg"));
+    const notesPkg = join(root, "packages/.local/dev.test.notes.minipkg");
+    const notesBytes = readFileSync(notesPkg);
+    rmSync(notesPkg);
+    const rRestoredPkg = await run();
+    expect(calls).toEqual([]);
+    expect(rRestoredPkg.packed).toEqual([]);
+    expect(readFileSync(notesPkg)).toEqual(notesBytes);
+
+    // Delete it again with the shared cache off -> repacks only that app without rebuilding Vite dist/.
+    rmSync(notesPkg);
+    vi.stubEnv("MINI_NO_CACHE", "1");
     const rMissingPkg = await run();
+    vi.unstubAllEnvs();
     expect(calls).toEqual([]);
     expect(rMissingPkg.packed).toEqual(["notes"]);
+    expect(readFileSync(notesPkg)).toEqual(notesBytes);
 
     // Delete ui/shell/dist -> rebuilds only ui/shell, skips apps and pack.
     calls.length = 0;
