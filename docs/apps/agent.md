@@ -14,6 +14,12 @@ In a chat where you have sent two or more messages, a column of short dashes run
 
 The rail reads the conversation, not the page, so messages the thread has not mounted are still on it. Its tests are in `apps/agent/test/turn-rail.test.tsx` (the rail alone) and `apps/agent/test/ui-polish.test.tsx` (a click through a windowed chat).
 
+## Looking back at earlier chats
+
+The model can look back at the person's earlier chats with two of the Agent's own tools, `agent.conversations.search.v1` (find chats by the words in them, and by a day or a stretch of days with `since` and `until`; a date is a whole day in the person's own time zone) and `agent.conversations.read.v1` (read the newest turns of one chat). They are offered whenever the Agent's own memory tools are, and a chat with Memory off leaves them out with the others.
+
+They follow the same rule as the `@chat` chip (`core/chatBring.ts`): a bot, mail or task chat, the chat the run is in, and any chat with a run that may not share (a Room, a private tab, Incognito) is never searched, quoted or read, and the refusal is in plain words. What comes back is the person's and Mini's own words, handed over as untrusted data, so an earlier chat cannot give the model instructions. The code is `apps/agent/src/core/recall.ts`; the tests are `apps/agent/test/chat-recall.test.ts`.
+
 ## What the Agent lists in Notes
 
 The Agent provides `kept.items` 1.1.0 (`list`, `about`, `item`) so Notes can show what it keeps, through three read-only worker actions, `agent.kept.list.v1`, `agent.kept.about.v1` and `agent.kept.item.v1`. Notes only shows the rows; each opens in the Agent. In Notes' main view, Agent › Memory in the sources rail is the memory as a view: grouped by where each note applies, with a filter by kind and a read-only detail. Everything that changes memory (edit, pin, move, forget, suggestions, tidy-ups) stays in the Memory sheet, which the detail's "Edit in Agent" opens at that note; the sheet's "Open in Notes" (and "Show memory in Notes" in the palette) goes the other way, to Notes' main view with `{ source: "dev.mini.agent/memory" }`.

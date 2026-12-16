@@ -915,7 +915,7 @@ export class ConversationFencedError extends Error {
 /** A durable repair marker: `attempt` names the save that wrote it (markers of older versions have none). */
 type RepairMarker = { id: string; attempt?: string; at: number };
 const sameMarker = (a: RepairMarker, b: RepairMarker) => a.id === b.id && a.attempt === b.attempt && a.at === b.at;
-type CandidateKeys = (words: readonly string[]) => Promise<readonly string[] | undefined>;
+export type CandidateKeys = (words: readonly string[]) => Promise<readonly string[] | undefined>;
 
 export class AgentStore {
   // Serialize writes per key so overlapping saves from one process never interleave read-modify-write.
@@ -2632,12 +2632,19 @@ export class AgentStore {
    * whose record could hold them. An unusable answer starts a scan, which can check again once if the scan runs long.
    * Every kept record is still checked, so order, scope and excerpts are preserved. The first lookup can fail the
    * search. If the retry fails, the scan continues.
+   *
+   * `since` and `until` (milliseconds, both inclusive) keep only chats last updated inside that window. With a window and
+   * no words, every chat in it is a hit (newest first, the preview its opening message), so "what did we talk about last
+   * Tuesday" needs no keyword.
    */
-  async fullTextSearch(query: string, o: { limit?: number; includeBots?: boolean; conversationIds?: readonly string[]; candidateKeys?: CandidateKeys } = {}): Promise<ConversationSearchHit[]> {
+  async fullTextSearch(query: string, o: { limit?: number; includeBots?: boolean; conversationIds?: readonly string[]; candidateKeys?: CandidateKeys; since?: number; until?: number } = {}): Promise<ConversationSearchHit[]> {
     const words = searchWords(query);
-    if (!words.length) return [];
+    const since = typeof o.since === "number" && Number.isFinite(o.since) ? o.since : undefined;
+    const until = typeof o.until === "number" && Number.isFinite(o.until) ? o.until : undefined;
+    if (!words.length && since === undefined && until === undefined) return [];
     const limit = typeof o.limit === "number" && Number.isFinite(o.limit) ? Math.max(1, Math.min(MAX_SEARCH_LIMIT, Math.floor(o.limit))) : DEFAULT_SEARCH_LIMIT;
-    const list = (await this.listConversations()).filter((s) => (o.includeBots !== false || !s.bot) && (!o.conversationIds || o.conversationIds.includes(s.id))).sort((a, b) => b.updatedAt - a.updatedAt);
+    const list = (await this.listConversations()).filter((s) => (o.includeBots !== false || !s.bot) && (!o.conversationIds || o.conversationIds.includes(s.id))
+      && (since === undefined || s.updatedAt >= since) && (until === undefined || s.updatedAt <= until)).sort((a, b) => b.updatedAt - a.updatedAt);
     const inTitle = (s: ConversationSummary, w: string) => (s.title ?? "").toLowerCase().includes(w);
     const titled = list.filter((s) => words.every((w) => inTitle(s, w)));
     const hits: ConversationSearchHit[] = [];

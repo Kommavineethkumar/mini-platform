@@ -1268,7 +1268,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const sameWorkspace = reviewScope.workspace === opts.context?.workspace;
   const memoryOn = sameWorkspace && opts.memory !== false && !isSub && !conv.memoryOff;
   const allowedActions = intersectActions(actions, scopeAllowed(conv, opts), opts.allowedActions);
-  const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, allowedActions };
+  // Earlier chats are the person's own: an unattended bot or mail chat does not get to read them, and neither does a run with memory off.
+  const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, recall: !conv.bot && !conv.mailOf && !conv.workOf, allowedActions };
   const offered = filterActions(actions, toolFilter);
   const allTools = buildTools(offered, toolFilter);
   const progressive = offered.length > PROGRESSIVE_TOOL_THRESHOLD;
