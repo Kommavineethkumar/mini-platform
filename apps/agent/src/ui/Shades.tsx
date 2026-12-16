@@ -260,19 +260,29 @@ export interface Dictation {
   stop(): void;
   /** Stop and drop anything still to come (the message was sent: late words must not refill the box). */
   abort(): void;
+  /**
+   * The box's text changed by something other than dictation (typing, a pick, a paste): later words go after it, and the
+   * phrase still being recognised, already on screen, is not added a second time. Ignores the text dictation itself wrote.
+   */
+  edited(value: string): void;
+  /** Shows what was heard while `onText` held it back (it answered `false`), once the box can take it. */
+  release(): void;
 }
 
 /**
  * Dictation into the box with the device's speech recognition. `base` is the box's text when it starts; every word
  * heard so far is shown after it through `onText`, and stop keeps them. Where the device has no speech recognition,
- * `supported` is false and nothing is offered.
+ * `supported` is false and nothing is offered. `onText` answers `false` to hold a result back (the box is mid-composition
+ * of an input method); `release` shows it later.
  */
-export function useDictation(onText: (text: string) => void, ctor: RecognitionCtor | null = recognitionCtor(), target?: object): Dictation & { begin(base: string): void } {
+export function useDictation(onText: (text: string) => unknown, ctor: RecognitionCtor | null = recognitionCtor(), target?: object): Dictation & { begin(base: string): void } {
   const [listening, setListening] = useState(false);
   const [started, setStarted] = useState(0);
   const [now, setNow] = useState(0);
   const [error, setError] = useState<string | undefined>(undefined);
   const rec = useRef<Recognition | null>(null);
+  /** The running session's way to take a person's edit and to show a held result; nothing when not listening. */
+  const session = useRef<{ edited(value: string): void; release(): void } | null>(null);
   const live = useRef(onText);
   live.current = onText;
   useEffect(() => {
@@ -285,6 +295,7 @@ export function useDictation(onText: (text: string) => void, ctor: RecognitionCt
   const drop = () => {
     const r = rec.current;
     rec.current = null;
+    session.current = null;
     try { r?.abort(); } catch { /* not started */ }
   };
   useLayoutEffect(() => {
@@ -301,16 +312,43 @@ export function useDictation(onText: (text: string) => void, ctor: RecognitionCt
     r.interimResults = true;
     r.maxAlternatives = 1;
     let finals = "";
+    let interim = "";
     let code = "";
+    /** The text dictation last put in the box, and the part of it that is still a guess, so an edit can tell them apart. */
+    let shown = base;
+    let shownInterim = "";
+    let held = false;
+    const show = () => {
+      const text = withDictation(base, finals + interim);
+      if (live.current(text) === false) { held = true; return; }
+      held = false;
+      shown = text;
+      shownInterim = interim.trim();
+    };
     r.onresult = (e) => {
       if (rec.current !== r) return;
-      let interim = "";
+      interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i];
         if (!res) continue;
         if (res.isFinal) finals += `${res[0].transcript} `; else interim += res[0].transcript;
       }
-      live.current(withDictation(base, finals + interim));
+      show();
+    };
+    session.current = {
+      edited: (value) => {
+        if (rec.current !== r || value === shown) return;
+        // What is in the box now is the new start: the words heard so far are in it, except the guess still on screen.
+        const at = shownInterim ? value.lastIndexOf(shownInterim) : -1;
+        const head = at >= 0 ? value.slice(0, at) : value;
+        const tail = at >= 0 ? value.slice(at + shownInterim.length) : "";
+        base = head + (/\s$/.test(head) ? tail.replace(/^\s+/, "") : tail);
+        finals = "";
+        shown = value;
+        shownInterim = "";
+        if (held) show();
+      },
+      release: () => { if (rec.current === r && held) show(); },
     };
     r.onerror = (e) => { if (e.error !== "aborted") code = e.error; };
     r.onend = () => {
@@ -328,7 +366,9 @@ export function useDictation(onText: (text: string) => void, ctor: RecognitionCt
   };
   const stop = () => { try { rec.current?.stop(); } catch { /* not started */ } };
   const abort = () => { drop(); setListening(false); };
-  return { supported: !!ctor, listening, seconds: listening ? Math.max(0, Math.floor((now - started) / 1000)) : 0, error, begin, start: () => begin(""), stop, abort };
+  const edited = (value: string) => session.current?.edited(value);
+  const release = () => session.current?.release();
+  return { supported: !!ctor, listening, seconds: listening ? Math.max(0, Math.floor((now - started) / 1000)) : 0, error, begin, start: () => begin(""), stop, abort, edited, release };
 }
 
 /** The microphone in the box's toolbar, and while it listens a moving line with the time in place of the toolbar's pickers. */
