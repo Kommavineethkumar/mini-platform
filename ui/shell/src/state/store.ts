@@ -511,7 +511,12 @@ export interface ToastItem {
   /** Shown but not said (the kit's `StackToast.quiet`): the page that raised it already says the same result in its own status
    *  line, so a screen reader hears it once (round two hundred and seventy-seven, the Trust ledger's results). */
   quiet?: boolean;
+  /** A second button beside `action` (an app's `toast` bridge message with `secondAction`). It is only ever pressed on the
+   *  toast itself: it is never Undo (`isUndoAction` reads `action` alone), and the tide line and the gates keep `action` only. */
+  second?: ToastSecond;
 }
+/** A notice's second button: its label and what a press does. */
+export interface ToastSecond { label: string; run: () => void }
 /** Who raised a notice: the app's id, and when it came over the bridge, the pane (`item`, a layout item id) and that
  *  pane's workspace. Remembered so the tide line's tray can offer Open (frame/TideLine.tsx), which only moves focus. */
 export interface NoticeSource { app: string; item?: string; workspace?: string }
@@ -550,7 +555,7 @@ const toastGates = new Map<string, ToastGate>();
 export function setToastGate(g: ToastGate | null, owner = "quiet"): void { if (g) toastGates.set(owner, g); else toastGates.delete(owner); }
 const gateNotice = (item: ToastItem): boolean => { for (const g of toastGates.values()) if (g.notice(item)) return true; return false; };
 const gateMissed = (item: TideItem): boolean => { for (const g of toastGates.values()) if (g.missed(item)) return true; return false; };
-export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number; actionFor?: number; alsoOnPage?: boolean; from?: string; private?: boolean; source?: NoticeSource; undo?: boolean; quiet?: boolean } = {}): number {
+export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number; actionFor?: number; alsoOnPage?: boolean; from?: string; private?: boolean; source?: NoticeSource; undo?: boolean; quiet?: boolean; second?: ToastSecond } = {}): number {
   const id = ++toastSeq;
   const ttl = o.ttl ?? (o.action ? 7000 : 4500);
   const item: ToastItem = { id, text, action: o.action, onAction: o.onAction, icon: o.icon, ttl, at: Date.now() };
@@ -560,6 +565,8 @@ export function toast(text: string, o: { action?: string; onAction?: () => void;
   if (o.private) item.private = true;
   if (o.undo) item.undo = true;
   if (o.quiet) item.quiet = true;
+  // Only beside a first action, and never with its label (the app tells the two apart by label).
+  if (o.second && o.action && o.second.label.trim().toLowerCase() !== o.action.trim().toLowerCase()) item.second = o.second;
   const note = bridgeToast;
   if (o.source) item.source = o.source;
   else if (note && o.from && note.text === text) { item.source = note.source; bridgeToast = null; }

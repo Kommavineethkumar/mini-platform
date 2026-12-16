@@ -415,7 +415,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | --- | --- |
 | `mini.ui.setTitle(title: string, subtitle?: string): void` | Set the pane title and an optional subtitle (for example a count). |
 | `mini.ui.island(state: string, text: string, progress?: number): void` | Dynamic-island content: state is a short word ("working", "done", …). |
-| `mini.ui.toast(text: string, action?: string): void` | Show a toast. With `action`, the toast has a button; a click arrives as `command toast.action`. |
+| `mini.ui.toast(text: string, action?: string, secondAction?: string): void` | Show a toast. With `action`, the toast has a button; a click arrives as `command toast.action` with that label. `secondAction` adds a second button after it, only beside `action` and never with its label; its click arrives the same way with its own label (an older shell shows `action` alone). |
 | `mini.ui.toastError(text: string): void` | A toast for something that did not work ("Couldn't copy the link"): drawn with the failure icon and colour, not the neutral check mark. |
 | `mini.ui.openView(opts: OpenViewOptions): void` | Ask the shell to open a view (of this app, or another installed app). |
 | `mini.ui.close(): void` | Ask the shell to close this view (the one this document is), as the person's Close view would: a sheet another app opened, done once the person saved or cancelled. Only this app's own view; the shell decides (a view not on screen is left open). An older shell ignores it, so keep a way for the person to move on. |

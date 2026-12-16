@@ -16,4 +16,17 @@ describe("mini.ui.toast and mini.ui.toastError", () => {
       { mini: 1, type: "toast", text: "Couldn't copy the link", tone: "error" },
     ]);
   });
+  it("toast carries a second button only beside a first (PO4)", () => {
+    const sent: unknown[] = [];
+    const env: BridgeEnv = { parent: { postMessage: (m) => { sent.push(m); } }, isTop: false, listen: () => () => {} };
+    const ui = makeUi(new Bridge(env));
+    ui.toast("Draft saved", "Open", "Share");
+    ui.toast("Saved", undefined, "Share");
+    ui.toast("Saved", "Undo", "");
+    expect(sent).toEqual([
+      { mini: 1, type: "toast", text: "Draft saved", action: "Open", secondAction: "Share" },
+      { mini: 1, type: "toast", text: "Saved" },
+      { mini: 1, type: "toast", text: "Saved", action: "Undo" },
+    ]);
+  });
 });
