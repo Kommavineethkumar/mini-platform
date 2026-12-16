@@ -242,6 +242,25 @@ export function FeedbackPanel(p: FeedbackProps) {
     : [];
 
   const heading = useRef<HTMLHeadingElement>(null);
+  const reviewQueue = room && roomVisible && !focus && state.status === "live" && p.reviewQueue?.current()
+    ? { source: p.reviewQueue, room, author: me.id } : null;
+  const lastReviewQueue = useRef<typeof reviewQueue>(null);
+  // A disconnect removes the whole queue, but not this Comments panel. Its own heading is the fallback.
+  const previousQueue = lastReviewQueue.current;
+  const titleBefore = heading.current;
+  const at = titleBefore?.ownerDocument.hasFocus() ? titleBefore.ownerDocument.activeElement : null;
+  const queueAtFocus = at?.closest('section[aria-label="Review queue"]');
+  const retiredQueueControl = !reviewQueue && roomVisible && !focus && previousQueue &&
+    previousQueue.room === room && previousQueue.author === me.id &&
+    (previousQueue.source.board.status === "offline" || room.status === "offline") &&
+    queueAtFocus?.closest(".feedback")?.querySelector(".chat-title") === titleBefore ? at : null;
+  useLayoutEffect(() => {
+    lastReviewQueue.current = reviewQueue;
+    if (!retiredQueueControl || retiredQueueControl.isConnected || closed.current ||
+        !titleBefore?.isConnected || heading.current !== titleBefore) return;
+    const doc = titleBefore.ownerDocument;
+    if (doc.hasFocus() && doc.activeElement === doc.body) titleBefore.focus({ preventScroll: true });
+  });
   const navigation = useRef<{ frame: ShapeId | null; room: FeedbackRoom | null; source: EventTarget | null; composeRequest: number }>();
   const showComments = (frame: ShapeId | null, source: EventTarget | null) => {
     if (closed.current || liveRoom.current !== room || liveFocus.current !== focus || frame === focus) return;
@@ -387,8 +406,8 @@ export function FeedbackPanel(p: FeedbackProps) {
                 : <>{open ? plural(open, "open thread") : "Every thread is resolved"}{resolved ? `, ${resolved} resolved` : ""}</>}
           </p>}
           {!shown.length && state.status !== "offline" && <p class="chat-note">{focus ? "No comments on this frame yet." : "No comments yet. Select a frame to comment on it."}</p>}
-          {!focus && room && state.status === "live" && p.reviewQueue?.current() &&
-            <ReviewQueue source={p.reviewQueue} comments={room} resolving={id => resolving.current.get(room)?.has(id) === true}
+          {reviewQueue &&
+            <ReviewQueue source={reviewQueue.source} comments={reviewQueue.room} resolving={id => resolving.current.get(reviewQueue.room)?.has(id) === true}
               replyNeedsAttention={replyNeedsAttention} onShow={showComments} />}
           <ol aria-label="Threads">
             {ordered.map((v) => (

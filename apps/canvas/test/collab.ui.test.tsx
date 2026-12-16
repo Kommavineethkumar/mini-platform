@@ -5167,6 +5167,37 @@ describe("Comments on frames", () => {
     expect(feedback.log).toHaveLength(before + 1);
   });
 
+  it.each(["board", "comments", "outside focus"] as const)("preserves Comments keyboard focus when the review queue goes offline (%s)", async source => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Check the introduction", 1));
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Check the handoff", 2));
+    await mount(teamScope("viewer"));
+    await click(host.querySelector('.bar button[aria-label^="Comments"]'));
+    await waitFor(() => expect(button("Review queue")).not.toBeNull());
+    await click(button("Review queue"));
+    const queue = () => host.querySelector('[aria-label="Review queue"]');
+    const row = must(queue()?.querySelector<HTMLButtonElement>('li[data-review-frame="asha1:2"] button'));
+    const heading = must(host.querySelector<HTMLHeadingElement>(".feedback h2"));
+    const outside = must(button("Close comments"));
+    const original = source === "outside focus" ? outside : row;
+    original.focus();
+    expect(document.activeElement).toBe(original);
+    const writes = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    const disconnected = source === "board" ? net : net.room(FEEDBACK_ROOM);
+    await act(() => disconnected.status("offline"));
+    await waitFor(() => expect(queue()).toBeNull());
+    expect(heading.textContent).toBe("Comments");
+    expect(host.querySelector(".feedback")?.textContent).toContain("Check the handoff");
+    expect(document.activeElement).toBe(source === "outside focus" ? outside : heading);
+
+    await act(() => disconnected.status("live"));
+    await waitFor(() => expect(queue()?.textContent).toBe("Review queue"));
+    expect(document.activeElement).toBe(source === "outside focus" ? outside : heading);
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(writes);
+  });
+
   it("retires an open Canvas review summary when a room is offline, replaced, or refused", async () => {
     const asha = await teammate();
     await twoFrames(asha);

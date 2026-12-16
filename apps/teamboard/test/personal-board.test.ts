@@ -69,10 +69,10 @@ const whoField = (): HTMLButtonElement => { const b = document.querySelector<HTM
 const whoRows = async () => { await act(async () => { whoField().click(); }); return [...document.querySelectorAll<HTMLElement>('[role="option"]')]; };
 const whoPick = async (label: string) => { const r = (await whoRows()).find((x) => x.querySelector(".t")?.textContent === label); if (!r) throw new Error(`no row ${label}`); await act(async () => { r.click(); }); };
 describe("auto-seeded personal Kanban", () => {
-  it("seeds To Do, Doing, Done with three useful cards the first time, and saves it under the workspace's key", async () => {
+  it("seeds To do, Doing, Done with three useful cards the first time, and saves it under the workspace's key", async () => {
     const store = memStore();
     const s = await loadPersonal(store, "local:ws_1", 1_000);
-    expect(PERSONAL_COLUMNS.map((c) => c.name)).toEqual(["To Do", "Doing", "Done"]);
+    expect(PERSONAL_COLUMNS.map((c) => c.name)).toEqual(["To do", "Doing", "Done"]);
     expect(s.tasks).toHaveLength(3);
     for (const t of s.tasks) {
       expect(t.id).toMatch(/^tsk_[a-z0-9]+$/);
@@ -179,11 +179,11 @@ describe("personal board CRUD and moves persist in storage.kv", () => {
   it("explains bad input, and never loses a write when changes arrive together", async () => {
     const store = memStore();
     const api = personalApi(store, { workspace: "local:ws_1" });
-    await expect(api.createTask({ title: "x", column: "backlog" })).rejects.toThrow(/no column "backlog".*To Do, Doing, Done/);
+    await expect(api.createTask({ title: "x", column: "backlog" })).rejects.toThrow(/no column "backlog".*To do, Doing, Done/);
     await expect(api.createTask({ title: "x", fields: { Priority: "Sky high" } })).rejects.toThrow(/Low, Medium, High, Urgent/);
     await expect(api.createTask({ title: "x", assignee: "user:usr_9" })).rejects.toThrow(/you, one of your bots or an agent/);
     await expect(api.createTask({ title: "x", assignee: "bot:me/b@other.test" })).rejects.toThrow(/you, one of your bots or an agent/);
-    await expect(api.putConfig({ level: "org" }, {})).rejects.toThrow(/To Do, Doing, Done/);
+    await expect(api.putConfig({ level: "org" }, {})).rejects.toThrow(/To do, Doing, Done/);
     await Promise.all(["one", "two", "three", "four"].map((title) => api.createTask({ title })));
     expect((await api.board()).tasks.map((t) => t.title)).toEqual(expect.arrayContaining(["one", "two", "three", "four"]));
     expect((await api.board()).tasks).toHaveLength(7);
@@ -208,7 +208,7 @@ describe("worker actions in a local workspace", () => {
   it("list, create, update, comment and delete work against storage.kv and never the portal", async () => {
     const { ctx, calls } = localCtx();
     const seeded = await list({}, ctx);
-    expect(seeded.board.columns.map((c) => c.name)).toEqual(["To Do", "Doing", "Done"]);
+    expect(seeded.board.columns.map((c) => c.name)).toEqual(["To do", "Doing", "Done"]);
     expect(seeded.tasks).toHaveLength(3);
     expect(seeded.tasks.every((t) => t.createdBy === "You")).toBe(true);
 
@@ -313,7 +313,7 @@ describe("Board view in a local workspace", () => {
     await vi.waitFor(() => expect(host.querySelectorAll("[data-task]")).toHaveLength(3));
     expect(host.textContent).toContain("Personal board · On this device");
     const cols = [...host.querySelectorAll(".col")];
-    expect(cols.map((c) => c.querySelector(".col-head .name")?.textContent)).toEqual(["To Do", "Doing", "Done"]);
+    expect(cols.map((c) => c.querySelector(".col-head .name")?.textContent)).toEqual(["To do", "Doing", "Done"]);
     expect(host.querySelectorAll("[data-task]")).toHaveLength(3);
     expect(sdk.kv.has(personalKey("local:ws_ui"))).toBe(true);
     expect(sdk.mini.kv.set.mock.calls[0]![2]).toBe("local:ws_ui"); // writes are guarded by the workspace
@@ -327,7 +327,7 @@ describe("Board view in a local workspace", () => {
     const opts = sdk.mini.ui.openView.mock.calls[0]![0] as ReturnType<typeof agentHandoff>;
     expect(opts).toMatchObject({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { send: false, source: "teamboard" } });
     expect(opts.params.prompt).toContain(`Task: ${title}`);
-    expect(opts.params.prompt).toContain("Status: To Do");
+    expect(opts.params.prompt).toContain("Status: To do");
   });
 
   it("adds a task through the personal board and filters by words", async () => {
@@ -336,7 +336,7 @@ describe("Board view in a local workspace", () => {
     await firstCard();
     const add = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("New task")) as HTMLButtonElement;
     await act(async () => { add.click(); });
-    const input = host.querySelector('input[aria-label="New task in To Do"]') as HTMLInputElement;
+    const input = host.querySelector('input[aria-label="New task in To do"]') as HTMLInputElement;
     input.value = "Book the venue";
     await act(async () => { input.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
