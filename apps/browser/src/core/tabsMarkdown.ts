@@ -2,6 +2,7 @@
 // Pure: no DOM, no ctx. Page titles, group names and folder names are untrusted text, so they are cut down, flattened to one
 // line, stripped of invisible characters and escaped, and no address can leave its link. Tabs come before bookmarks, so tabs
 // win the budget.
+import { identityOf, labelOf, type ProjectProfile } from "./identity";
 import type { BookmarksState, TabsState } from "./types";
 import { hostOf, isWebUrl } from "./url";
 
@@ -78,11 +79,14 @@ const MARKS = "# Bookmarks";
  * Left out: private tabs, the agent's tabs, snoozed tabs (as the tabs widget), pages that are not on the web, and a bookmark
  * made in a private tab unless `privateBookmarks`. The list stops at the first entry that would pass `max` characters: that
  * entry and every later one count in `cut`, so the text is always a clean prefix.
+ * With `profiles` (the project profile list; null when it could not be read), the tabs of each project profile come after the
+ * personal ones, under the project's name: `Project`, `Project · Pinned` and `Project · Group`, one project after another in
+ * the order of the list, then the tabs whose profile is not on this computer. Without it, every tab is listed as personal.
  */
 export function tabsMarkdown(
   tabState: Pick<TabsState, "tabs" | "groups"> | undefined | null,
   bookmarkState: Pick<BookmarksState, "folders" | "items"> | undefined | null,
-  opts: { privateBookmarks?: boolean; max?: number; now?: number } = {},
+  opts: { privateBookmarks?: boolean; max?: number; now?: number; profiles?: readonly ProjectProfile[] | null } = {},
 ): { message: string; markdown: string; tabs: number; bookmarks: number; cut: number } {
   const now = opts.now ?? Date.now();
   const max = opts.max ?? EXPORT_CHARS_PERSON;
@@ -96,15 +100,45 @@ export function tabsMarkdown(
     const url = address(r.url);
     return url ? [{ r, url }] : [];
   });
-  for (const t of tabs.filter((x) => x.r.pinned)) add("tab", OPEN, "pinned", "Pinned", t.r.title, t.url);
-  const seenGroups = new Set<string>();
+  const groups: { id: string; name: unknown }[] = [];
   for (const g of list(tabState?.groups)) {
     const r = rec(g);
-    if (!r || typeof r.id !== "string" || seenGroups.has(r.id)) continue;
-    seenGroups.add(r.id);
-    for (const t of tabs.filter((x) => !x.r.pinned && x.r.group === r.id)) add("tab", OPEN, `group:${r.id}`, heading(r.name, "Group"), t.r.title, t.url);
+    if (r && typeof r.id === "string" && !groups.some((x) => x.id === r.id)) groups.push({ id: r.id, name: r.name });
   }
-  for (const t of tabs.filter((x) => !x.r.pinned && !(typeof x.r.group === "string" && seenGroups.has(x.r.group)))) add("tab", OPEN, "other", "Other tabs", t.r.title, t.url);
+  const known = new Set(groups.map((g) => g.id));
+
+  // One run of sections for a set of tabs: pinned, each group in stored order, then the rest. `label` is the project's
+  // cleaned name, or null for the personal tabs.
+  const addTabs = (subset: typeof tabs, scope: string, label: string | null) => {
+    const named = (rest: string) => (label === null ? rest : `${label} · ${rest}`);
+    for (const t of subset.filter((x) => x.r.pinned)) add("tab", OPEN, `${scope}pinned`, named("Pinned"), t.r.title, t.url);
+    for (const g of groups) {
+      for (const t of subset.filter((x) => !x.r.pinned && x.r.group === g.id)) add("tab", OPEN, `${scope}group:${g.id}`, named(heading(g.name, "Group")), t.r.title, t.url);
+    }
+    for (const t of subset.filter((x) => !x.r.pinned && !(typeof x.r.group === "string" && known.has(x.r.group)))) {
+      add("tab", OPEN, `${scope}other`, label ?? "Other tabs", t.r.title, t.url);
+    }
+  };
+
+  const profiles = opts.profiles ?? null;
+  const projectKeyOf = (r: Rec): string | null => {
+    if (!profiles) return null;
+    const id = identityOf({ private: false, agent: false, profile: typeof r.profile === "string" ? r.profile : undefined });
+    return id.kind === "project" ? id.key : null;
+  };
+  const keyed = tabs.map((t) => ({ t, key: projectKeyOf(t.r) }));
+  addTabs(keyed.filter((x) => x.key === null).map((x) => x.t), "", null);
+  if (profiles) {
+    const listed = new Set(profiles.map((p) => p.key));
+    const bucket = (match: (key: string) => boolean, scope: string, project: ProjectProfile | null) => {
+      const subset = keyed.filter((x) => x.key !== null && match(x.key)).map((x) => x.t);
+      if (!subset.length) return;
+      const name = project ? labelOf({ kind: "project", key: project.key }, [project]).label : "Missing project profile";
+      addTabs(subset, scope, heading(name, "Project"));
+    };
+    for (const p of profiles) bucket((k) => k === p.key, `project:${p.key}:`, p);
+    bucket((k) => !listed.has(k), "project:missing:", null);
+  }
 
   const marks = list(bookmarkState?.items).flatMap((b) => {
     const r = rec(b);

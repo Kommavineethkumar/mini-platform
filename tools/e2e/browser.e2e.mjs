@@ -198,6 +198,32 @@ try {
     assert.equal((await invoke("browser.tabs.list.v1")).body.output.tabs.filter((x) => x.snoozedUntil).length, 0);
   });
 
+  await check("the agent renames, recolours and dissolves a tab group", async () => {
+    // Checked through the actions the agent calls: the preview shell has no way to read the sidebar's group titles here.
+    const listed = (await invoke("browser.tabs.list.v1")).body.output.tabs;
+    const free = listed.filter((x) => !x.pinned && !x.agent && !x.snoozedUntil && !x.group).slice(0, 2);
+    assert.equal(free.length, 2);
+    const made = await invoke("browser.tabs.group.v1", { groups: [{ name: "E2E reading", tabIds: free.map((x) => x.id) }] });
+    assert.equal(made.status, 200); assert.equal(made.body.output.applied.grouped, 2);
+    assert.equal("edited" in made.body.output.applied, false);
+    const edited = await invoke("browser.tabs.group.v1", { edit: [{ group: "e2e READING", name: "Trip planning", color: "green" }] });
+    assert.equal(edited.status, 200);
+    assert.deepEqual(edited.body.output.applied.edited, { renamed: [{ from: "E2E reading", to: "Trip planning" }], recoloured: [{ group: "Trip planning", color: "green" }], dissolved: [] });
+    assert.deepEqual(edited.body.output.applied.skippedGroups, []);
+    const renamed = (await invoke("browser.tabs.list.v1")).body.output.tabs;
+    for (const x of free) assert.equal(renamed.find((y) => y.id === x.id)?.group, "Trip planning");
+    const miss = await invoke("browser.tabs.group.v1", { edit: [{ group: "No such group", name: "X" }] });
+    assert.deepEqual(miss.body.output.applied.skippedGroups, [{ group: "No such group", reason: "no_such_group" }]);
+    const bad = await invoke("browser.tabs.group.v1", { edit: [{ group: "Trip planning" }] });
+    assert.equal(bad.status, 400); assert.equal(bad.body.error.code, "invalid_input");
+    const gone = await invoke("browser.tabs.group.v1", { dissolve: ["trip planning"] });
+    assert.deepEqual(gone.body.output.applied.edited.dissolved, [{ group: "Trip planning", tabs: 2 }]);
+    const after = (await invoke("browser.tabs.list.v1")).body.output.tabs;
+    assert.equal(after.length, listed.length);
+    for (const x of free) assert.equal(after.find((y) => y.id === x.id)?.group, null);
+    assert.equal((await invoke("browser.tabs.group.v1")).body.output.groups.some((g) => g.name === "Trip planning"), false);
+  });
+
   await check("find in page and reader mode say plainly when the preview frame cannot be read", async () => {
     await menu(frame, "Find in page");
     await frame.getByLabel("Find in page").waitFor();

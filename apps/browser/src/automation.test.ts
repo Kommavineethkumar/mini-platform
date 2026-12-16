@@ -1165,6 +1165,25 @@ describe("registration", () => {
     expect(props("browser.fill_form.v1").sort()).toEqual(["fields", "runId", "tabId"]);
   });
 
+  it("the group tool keeps sideEffect local and handler worker; edit and dissolve are in its input schema with the stated limits; list tool declares an optional profile string", async () => {
+    type Schema = { type?: string; maxItems?: number; maxLength?: number; required?: string[]; items?: Schema; properties?: Record<string, Schema> };
+    const actions = (await import("../manifest.json")).default.actions as unknown as { id: string; handler?: string; sideEffect?: string; description?: string; input: Schema; output: Schema }[];
+    const group = actions.find((a) => a.id === "browser.tabs.group.v1");
+    expect(group).toMatchObject({ handler: "worker", sideEffect: "local", title: "Tidy tabs into groups" });
+    const input = group?.input.properties ?? {};
+    expect(Object.keys(input).sort()).toEqual(["dissolve", "edit", "groups", "ungroup"]);
+    expect(input.edit).toMatchObject({ type: "array", maxItems: 20, items: { type: "object", required: ["group"] } });
+    expect(Object.keys(input.edit?.items?.properties ?? {}).sort()).toEqual(["color", "group", "name"]);
+    expect(input.edit?.items?.properties?.name?.maxLength).toBe(40);
+    expect(input.dissolve).toMatchObject({ type: "array", maxItems: 20, items: { type: "string" } });
+    expect(group?.description).toMatch(/dissolve/);
+    expect(group?.description).not.toMatch(/collapse|expand/i);
+    const row = actions.find((a) => a.id === "browser.tabs.list.v1")?.output.properties?.tabs?.items;
+    expect(row?.properties?.profile?.type).toBe("string");
+    expect(row?.required ?? []).not.toContain("profile");
+    expect(actions.find((a) => a.id === "browser.tabs.export.v1")?.description).toMatch(/project/);
+  });
+
   it("fill_form's manifest entry matches the check's limits", async () => {
     const { FILL_FORM_MAX, FILL_FORM_TEXT_MAX } = await import("./core/fillForm");
     const manifest = (await import("../manifest.json")).default as { actions: { id: string; handler?: string; sideEffect?: string; input: { required?: string[]; properties: Record<string, unknown> }; output: { properties: Record<string, unknown> } }[] };

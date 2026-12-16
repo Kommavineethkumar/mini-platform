@@ -78,6 +78,8 @@ export interface OpenTab {
   active?: true;
   /** The tab group's name, cleaned; left out when the tab is in none. Only compared, never shown or sent. */
   group?: string;
+  /** The project the tab belongs to, cleaned; left out for a personal tab. Only shown after the site, never sent or searched. */
+  profile?: string;
 }
 
 /** One line of plain text: control, direction and zero-width characters dropped, spaces folded, cut to `max` with an ellipsis. */
@@ -109,9 +111,10 @@ export function openTabsFrom(raw: unknown): OpenTab[] {
       host = u.hostname.replace(/^www\./, "");
     } catch { continue; }
     const group = tabText(t.group, 40);
-    found.push({ id: t.id, title: tabText(t.title, 60) || host, host, ...(t.active === true ? { active: true as const } : {}), ...(group ? { group } : {}), last: typeof t.lastActive === "number" ? t.lastActive : -Infinity });
+    const profile = tabText(t.profile, 40);
+    found.push({ id: t.id, title: tabText(t.title, 60) || host, host, ...(t.active === true ? { active: true as const } : {}), ...(group ? { group } : {}), ...(profile ? { profile } : {}), last: typeof t.lastActive === "number" ? t.lastActive : -Infinity });
   }
-  return found.sort((a, b) => b.last - a.last).slice(0, MAX_OPEN_TABS).map(({ id, title, host, active, group }) => ({ id, title, host, ...(active ? { active } : {}), ...(group ? { group } : {}) }));
+  return found.sort((a, b) => b.last - a.last).slice(0, MAX_OPEN_TABS).map(({ id, title, host, active, group, profile }) => ({ id, title, host, ...(active ? { active } : {}), ...(group ? { group } : {}), ...(profile ? { profile } : {}) }));
 }
 
 /** A quiet suggestion for the empty chat. The prompt is fixed words: a page title or group name is shown at most, never sent. */

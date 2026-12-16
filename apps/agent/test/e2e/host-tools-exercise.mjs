@@ -119,7 +119,8 @@ const PLAN = [
   ["agent.widget.bots", {}],
   // ---- browser (stored data only; page actions need a view)
   ["browser.tabs.list", {}],
-  ["browser.tabs.group", { groups: [] }],
+  // edit and dissolve ride on the same call (one row per action): the host must accept the widened input.
+  ["browser.tabs.group", { groups: [], edit: [], dissolve: [] }],
   ["browser.history.search", { q: "example" }],
   ["browser.bookmark.add", { url: "https://example.com/", title: "Example" }],
   ["browser.bookmarks.list", {}],

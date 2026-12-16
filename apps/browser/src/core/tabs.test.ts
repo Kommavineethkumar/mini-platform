@@ -230,3 +230,25 @@ describe("opener and open time", () => {
     expect(s.tabs[0]!.parentId).toBeUndefined();
   });
 });
+
+describe("setGroupColor", () => {
+  const grouped = () => {
+    let s = open(open(emptyTabs(), "a"), "b");
+    s = r(s, { type: "createGroup", id: "g1", name: "One", tabId: "a", color: "#2f6fe4" });
+    return r(s, { type: "createGroup", id: "g2", name: "Two", tabId: "b", color: "#178542" });
+  };
+
+  it("setGroupColor changes only that group and bumps rev", () => {
+    const s = grouped();
+    const next = r(s, { type: "setGroupColor", id: "g1", color: "#c2477d" });
+    expect(next.groups.map((g) => g.color)).toEqual(["#c2477d", "#178542"]);
+    expect(next.rev).toBe(s.rev + 1);
+    expect(next.tabs).toBe(s.tabs);
+  });
+
+  it("setGroupColor on a missing group or the same colour returns the same state object", () => {
+    const s = grouped();
+    expect(r(s, { type: "setGroupColor", id: "nope", color: "#c2477d" })).toBe(s);
+    expect(r(s, { type: "setGroupColor", id: "g1", color: "#2f6fe4" })).toBe(s);
+  });
+});
