@@ -49,6 +49,7 @@ export function ImportDialog({ fileName, read, plan, onlyMe, onImport, onClose }
         {plan.same > 0 && <p>{plan.same === 1 ? "1 is" : `${plan.same} are`} already in your schedule and will be left as {plan.same === 1 ? "it is" : "they are"}.</p>}
         {plan.changed.length > 0 && <p>{plan.changed.length === 1 ? "1 is" : `${plan.changed.length} are`} already in your schedule and {plan.changed.length === 1 ? "differs" : "differ"} from the file. Nothing is overwritten: {plan.changed.length === 1 ? "it stays as it is" : "they stay as they are"} here.</p>}
         {read.shortened > 0 && n > 0 && <p>{read.shortened === 1 ? "1 has" : `${read.shortened} have`} a title or notes longer than Schedule keeps, and will be shortened.</p>}
+        {read.zoneless > 0 && n > 0 && <p>{read.zoneless === 1 ? "1 is" : `${read.zoneless} are`} in a time zone this file describes but does not name in a way Schedule knows. {read.zoneless === 1 ? "Its times are" : "Their times are"} right, but no time zone is kept: a repeating one keeps its clock time on your device.</p>}
         {read.skipped.length > 0 && <>
           <p>{skippedSaid(read.skipped)}</p>
           <Disclosure title="What was skipped" open={listOpen} onToggle={setListOpen}>

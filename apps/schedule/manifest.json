@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a local workspace everything does.",
+  "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, repeating events that keep their clock time in their own time zone, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a local workspace everything does.",
   "icon": "icon.svg",
   "category": "productivity",
   "kind": "app",

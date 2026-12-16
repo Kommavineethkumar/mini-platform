@@ -117,7 +117,8 @@ describe("what the file looks like", () => {
 
   it("writes each repeat as an RRULE another calendar reads the same way", () => inZone("America/New_York", () => {
     const t = toIcs(everything(), { now: NOW }).replace(/\r\n /g, "");
-    const rules = t.split("\r\n").filter((l) => l.startsWith("RRULE:"));
+    // The events' rules: the lines before the first event describe the time zone.
+    const rules = t.slice(t.indexOf("BEGIN:VEVENT")).split("\r\n").filter((l) => l.startsWith("RRULE:"));
     expect(rules).toEqual([
       // The last day is written as the last second of that day, in UTC.
       "RRULE:FREQ=WEEKLY;UNTIL=20240430T035959Z",
@@ -163,6 +164,8 @@ describe("imports an .ics file, skips what it cannot read and says so", () => {
       title: "Team sync, weekly", kind: "meeting", start: on(2024, 2, 5, 9), end: on(2024, 2, 5, 10), host: me,
       attendees: [{ id: "name:lee, ana", name: "Lee, Ana" }, { id: "name:sam@example.com", name: "sam@example.com" }],
       notes: "Bring the numbers\nand the slides", link: "https://example.com/sync", repeat: "weekly", until: "2024-03-04", skipped: ["2024-02-19"],
+      // The zone the file names is kept, so the series stays at 15:00 in Berlin.
+      zone: "Europe/Berlin",
     });
     expect(holiday).toMatchObject({ start: on(2024, 2, 14), end: on(2024, 2, 15) });
     expect(call).toMatchObject({ start: Date.UTC(2024, 1, 15, 10), end: Date.UTC(2024, 1, 15, 11, 30) });
@@ -248,7 +251,7 @@ describe("imports an .ics file, skips what it cannot read and says so", () => {
     expect(parseIcs("BEGIN:VEVENT\r\nSUMMARY:x\r\nEND:VEVENT", { host: me })).toEqual({ problem: "This is not a calendar file. Choose a file that ends in .ics." });
     const huge = calendar(...vevent("UID:a", "DTSTART:20240205T090000Z", "DTEND:20240205T100000Z", `DESCRIPTION:${"x".repeat(ICS_LIMITS.bytes)}`));
     expect(parseIcs(huge, { host: me })).toEqual({ problem: "This file is too large to import. The limit is 5 MB." });
-    expect(read(calendar())).toEqual({ events: [], skipped: [], shortened: 0 });
+    expect(read(calendar())).toEqual({ events: [], skipped: [], shortened: 0, zoneless: 0 });
   });
 
   it("says so when the file stops in the middle of an event, and keeps the events before it", () => {
