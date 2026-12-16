@@ -57,6 +57,8 @@ const ADDED_RULES: readonly string[] = [
   `@media (forced-colors: active){:root{${LOOK_VARIABLES.filter((n) => !n.endsWith("-r")).map((n) => `--c-${n}: initial !important;`).join("")}}}`,
   // The selected table row under forced colours: the --sel background is dropped, so a system-colour outline marks it (no hook).
   "@media (forced-colors:active){.tbl tr.sel td{outline:2px solid Highlight;outline-offset:-2px}}",
+  // Below a 2x screen the light text box ring is a whole pixel one step lighter: a half-pixel ring can lose an edge in WebKit.
+  "@media (max-resolution: 1.99dppx){.inp{box-shadow:0 0 0 1px var(--hair2),inset 0 1px 1px rgba(0,0,0,.03)}}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
