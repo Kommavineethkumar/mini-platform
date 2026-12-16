@@ -32,6 +32,12 @@ describe("layout.mode model", () => {
     expect(surfaceAppFor("ide", apps.value)).toBeNull();
     expect(surfaceAppFor("shell", apps.value)).toBeNull();
   });
+  it("never picks an engine pack as the browser surface", () => {
+    const pack = (id: string, manifest: object) => ({ id, enabled: true, manifest: { category: "browser", ...manifest } });
+    const browserOff = [app("dev.mini.browser", "browser", false), pack("dev.mini.engine.chromium", { engine: { family: "chromium" } }), pack("dev.mini.engine.other", { pack: { type: "engine" } })];
+    expect(surfaceAppFor("browser", browserOff as never)).toBeNull();
+    expect(surfaceAppFor("browser", [...browserOff, app("dev.example.surf", "browser")] as never)?.id).toBe("dev.example.surf");
+  });
 });
 
 describe("layout.mode in the shell", () => {
