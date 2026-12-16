@@ -783,7 +783,7 @@ pub fn installed_cef(profile: &Path) -> Option<InstalledCef> {
 /// Bump whenever `cef_helper_mac.m` or the `.app` bundle layout changes so cached CEF installs rebuild in-place (~0.4s)
 /// without re-downloading the 135 MB CEF distribution.
 #[cfg(target_os = "macos")]
-const HELPER_BUILD_REV: &str = "21";
+const HELPER_BUILD_REV: &str = "22";
 
 /// Streams the archive to `output` and returns the lowercase hex SHA-1 of the bytes written.
 #[cfg(any(test, target_os = "macos"))]

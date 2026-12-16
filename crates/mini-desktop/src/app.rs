@@ -1501,7 +1501,19 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                     }
                     _ => None,
                 };
+                // Input and paint commands do not change where a page is; the rest may.
+                let placed = matches!(
+                    cmd,
+                    crate::cef_surface::CefUiCmd::Create { .. }
+                        | crate::cef_surface::CefUiCmd::SetBounds { .. }
+                        | crate::cef_surface::CefUiCmd::SetVisible { .. }
+                        | crate::cef_surface::CefUiCmd::Close { .. }
+                        | crate::cef_surface::CefUiCmd::Sleep { .. }
+                );
                 cef_views.handle_cmd(cmd, win);
+                if placed {
+                    native.cef_pages_changed();
+                }
             }
             Event::UserEvent(UserEvent::Quit) | Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 menu.update_badge(|| None);
