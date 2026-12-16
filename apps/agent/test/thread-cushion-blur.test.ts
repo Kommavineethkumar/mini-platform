@@ -27,8 +27,11 @@ describe("agent thread cushions", () => {
 
   it("gives the halted card a denser fill, since it lost its blur", () => {
     const rule = thread.match(/\.ag-art-thread \.halted-card \{([^}]*)\}/)?.[1] ?? "";
-    expect(rule).toContain("var(--warn-wash)");
     expect(rule).toContain("var(--cushion-msg)");
+    // A card with an unsure step keeps the warn wash over the same fill.
+    const unsure = thread.match(/\.ag-art-thread \.halted-card\.unsure \{([^}]*)\}/)?.[1] ?? "";
+    expect(unsure).toContain("var(--warn-wash)");
+    expect(unsure).toContain("var(--cushion-msg)");
   });
 
   it("uses no backdrop blur in the thread section except the top bar", () => {

@@ -19,7 +19,7 @@ const todo = (done: number, total: number) => Array.from({ length: total }, (_, 
 describe("AGT-09 · Halted safely: what finished and what was left", () => {
   it("counts the checklist it was working through and names the step it finished last (the mock's 5 moved, 6 left)", () => {
     const h = haltedSummary(run({ steps: moves(5), todo: todo(5, 11) }));
-    expect(h.title).toBe("Halted safely");
+    expect(h.title).toBe("Stopped");
     expect(h.why).toBe("Stopped before it finished.");
     expect(h.where).toBe("It finished “Move invoice-0912.pdf” and stopped before the next step.");
     expect(h.counts).toBe("5 of 11 checklist items are done; 6 are left.");
@@ -47,7 +47,7 @@ describe("AGT-09 · Halted safely: what finished and what was left", () => {
     const h = haltedSummary(run({ steps: [step("List Downloads", { risk: "read" }), fan] }));
     expect(h.counts).toBe("1 of 4 sub-tasks is done, 1 failed; 2 are left.");
     expect(h.left).toEqual(["Sort music", "Sort video"]);
-    expect(h.title).toBe("Halted safely");
+    expect(h.title).toBe("Stopped");
   });
 
   it("says which step it stopped at when nothing can be counted", () => {
@@ -57,7 +57,7 @@ describe("AGT-09 · Halted safely: what finished and what was left", () => {
     expect(h.left).toEqual([]);
     expect(h.where).toBe("It finished step 3 of 4, “Move invoice.pdf”, and stopped before the next step. It was stopped during step 4, “Read photo.jpg”.");
     // A read cut off half way changed nothing: still safe.
-    expect(h.title).toBe("Halted safely");
+    expect(h.title).toBe("Stopped");
   });
 
   it("says so when no step finished, and when it took none", () => {
@@ -68,7 +68,7 @@ describe("AGT-09 · Halted safely: what finished and what was left", () => {
 
   it("drops “safely” when a change was cut off, did not settle, or waited on a request someone may still approve", () => {
     const cut = haltedSummary(run({ steps: [step("Move a.pdf"), step("Move b.pdf", { status: "stopped" })] }));
-    expect(cut.title).toBe("Halted");
+    expect(cut.title).toBe("Stopped");
     expect(cut.unsure).toEqual(["“Move b.pdf” was going when it stopped and may not have finished."]);
     const unsettled = haltedSummary(run({ steps: [step("Send the report", { risk: "send_publish", unsettled: true })] }));
     expect(unsettled.unsure).toEqual(["“Send the report” was started and did not confirm it took effect; it may still."]);
@@ -77,7 +77,7 @@ describe("AGT-09 · Halted safely: what finished and what was left", () => {
     const waited = haltedSummary(run({ steps: [step("Send mail", { risk: "send_publish", status: "stopped", request: "req_1", error: "Stopped while waiting for approval: unless the host withdraws the request, someone may still approve it and the action run." })] }));
     expect(waited.unsure[0]).toBe("“Send mail”: Stopped while waiting for approval: unless the host withdraws the request, someone may still approve it and the action run.");
     // A dry run's simulated write changed nothing.
-    expect(haltedSummary(run({ steps: [step("Move a.pdf", { status: "stopped", simulated: true })] })).title).toBe("Halted safely");
+    expect(haltedSummary(run({ steps: [step("Move a.pdf", { status: "stopped", simulated: true })] })).title).toBe("Stopped");
   });
 
   it("does not report an unconfirmed send as the last completed step", () => {

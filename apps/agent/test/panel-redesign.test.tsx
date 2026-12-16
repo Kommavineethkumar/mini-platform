@@ -349,7 +349,7 @@ describe("the panel's transcript, drawn", () => {
     // The sub-agent's run is not in memory: the panel reads it, then draws the line.
     await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
     const line = one(".pn-run .ask-answered");
-    expect(all(".pn-run .ask-answered").map((x) => x.textContent)).toEqual(["Allowed: Create a note"]);
+    expect(all(".pn-run .ask-answered").map((x) => x.textContent)).toEqual(["Approved: Create a note"]);
     expect(line.previousElementSibling?.textContent).toContain("A helper will file it.");
     expect(all(".pn-reply").at(-1)?.textContent).toContain("Filed.");
   });

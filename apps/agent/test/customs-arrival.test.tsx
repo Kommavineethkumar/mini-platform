@@ -7,7 +7,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ARRIVALS_KEY, CROSSINGS_KEY, MAX_CROSSINGS, arrivalLine, claimCrossing, cleanArrival, crossedLine, crossingOf, freshDoneText, freshLabel, readArrival, recordArrival } from "../src/core/customs-arrival";
-import { carryingLines, carryingSummary, cleanCarrying } from "../src/core/customs-carried";
+import { carryingLines, carryingNotice, cleanCarrying } from "../src/core/customs-carried";
 import { hasLaunch, parseLaunch } from "../src/core/launch";
 import { runTurn } from "../src/core/loop";
 import type { Run, Step } from "../src/core/types";
@@ -142,7 +142,7 @@ describe("the chat's runs record how it began", () => {
     const c = cleanCarrying(next.run.carrying);
     if (!c) throw new Error("missing carrying");
     expect(carryingLines(c).lines[0]).toEqual({ kind: "crossed", text: "This chat began with your customs note from Client Atlas: 51 characters, and nothing else from there." });
-    expect(carryingSummary(c)).toContain("This chat began with only your note from Client Atlas.");
+    expect(carryingNotice(c)).toContain("This chat started with only your note from Client Atlas.");
   });
 
   it("a chat begins once: a later claim does not change it, and a worker run cannot name one", async () => {

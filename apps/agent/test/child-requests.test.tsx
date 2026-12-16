@@ -604,8 +604,8 @@ describe("what the person answered, as a line", () => {
   });
 
   it("names nobody as the decider when the record does not say who decided (steps recorded before it did)", () => {
-    expect(answeredLine(approval({ status: "ok", title: "Create a note · Notes" }))).toBe("Allowed: Create a note");
-    expect(answeredLine(approval({ status: "running" }))).toBe("Allowed: Create a note");
+    expect(answeredLine(approval({ status: "ok", title: "Create a note · Notes" }))).toBe("Approved: Create a note");
+    expect(answeredLine(approval({ status: "running" }))).toBe("Approved: Create a note");
     expect(answeredLine(approval({ status: "denied", error: "The person denied it." }))).toBe("Request declined: Create a note");
     expect(answeredLine(approval({ status: "denied", error: "The person denied it: not now" }))).toBe("Request declined: Create a note");
   });

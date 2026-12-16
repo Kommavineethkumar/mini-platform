@@ -189,3 +189,27 @@ function utf8Bytes(text: string): number { return new TextEncoder().encode(text)
 export function costLabel(cost?: Cost, limit?: number): string {
   return `$${(cost?.usd ?? 0).toFixed(4)} / ${limit === undefined ? "unlimited" : `$${limit.toFixed(2)}`}${cost?.unpriced ? " · estimated price" : ""}`;
 }
+
+/** A price in cents from a cent up; below a cent it says so rather than printing a figure that rounds to nothing. */
+function cents(usd: number): string {
+  return usd > 0 && usd < 0.01 ? "under $0.01" : `$${usd.toFixed(2)}`;
+}
+
+/** What a run cost in words a person reads: "$0.11", or "about $0.11" when the price is an estimate. */
+function costWords(cost: Cost): string {
+  return `${cost.unpriced && cost.usd >= 0.01 ? "about " : ""}${cents(cost.usd)}`;
+}
+
+/**
+ * The price for the line under a reply: only when the run has a spending cap, set against it ("about $0.11 of $2.00").
+ * With no cap there is nothing to measure it against, so the line stays quiet (the tooltip and the run page keep the price).
+ */
+export function costNote(cost?: Cost, limit?: number): string {
+  return cost && limit !== undefined ? `${costWords(cost)} of $${limit.toFixed(2)}` : "";
+}
+
+/** The same price for a tooltip, cap or no cap: "Cost about $0.11 of $2.00", "Cost $0.11". */
+export function costTip(cost?: Cost, limit?: number): string {
+  if (!cost) return "";
+  return `Cost ${limit === undefined ? costWords(cost) : costNote(cost, limit)}`;
+}

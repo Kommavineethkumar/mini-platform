@@ -134,7 +134,7 @@ describe("AGT-09 · the Halted safely card in the thread", () => {
     await act(() => render(<RunBody run={run()} c={c} />, root));
     const card = one(".halted-card");
     expect(card).toBeTruthy();
-    expect(one("b", card).textContent).toBe("Halted safely");
+    expect(one("b", card).textContent).toBe("Stopped");
     expect(card.getAttribute("aria-labelledby")).toBe("halted-r_halt");
     expect(card.textContent).toContain("Stopped before it finished.");
     expect(card.textContent).toContain("It finished “Move invoice-0912.pdf” and stopped before the next step. 2 of 3 checklist items are done; 1 is left.");
@@ -149,7 +149,7 @@ describe("AGT-09 · the Halted safely card in the thread", () => {
     const { c } = await setup();
     await act(() => render(<RunBody run={run({ steps: [step("Move a file"), step("Move photo.jpg", { status: "stopped" })] })} c={c} />, root));
     const card = one(".halted-card.unsure");
-    expect(one("b", card).textContent).toBe("Halted");
+    expect(one("b", card).textContent).toBe("Stopped");
     expect(one(".halted-unsure", card).textContent).toBe("“Move photo.jpg” was going when it stopped and may not have finished.");
   });
 

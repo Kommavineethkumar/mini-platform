@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { FanoutChild, Step } from "../src/core/types";
-import { familySummary } from "../src/ui/run/model";
+import { changesLine, runChanges } from "../src/ui/run/summary";
+import { exploreCounts, familySummary, isExplore, stepFamily } from "../src/ui/run/model";
+import { headFamilies } from "../src/ui/parts";
+import type { Run } from "../src/core/types";
 
 const tool = (id: string, extra: Partial<Step> = {}): Step => ({ id, kind: "tool", name: "files.read.v1", status: "done", ...extra }) as Step;
 const child = (id: string): FanoutChild => ({ id, subRunId: `r_${id}`, task: `task ${id}`, status: "done", startedAt: 0 }) as FanoutChild;
@@ -9,5 +12,43 @@ describe("familySummary", () => {
   it("counts one call that fans out to sub-agents as that many sub-tasks", () => {
     expect(familySummary([tool("p", { name: "agent.delegate.parallel.v1", virtualKind: "fanout", children: [child("t1"), child("t2")] } as Partial<Step>)])).toBe("2 sub-tasks");
     expect(familySummary([tool("d", { virtual: "delegate" } as Partial<Step>)])).toBe("1 sub-task");
+  });
+});
+
+// Clicking and typing on a page act on it; they are not pages looked at. The folded block's head and the footer under the
+// reply then name the same thing the same way.
+const page = (id: string, action: string, extra: Partial<Step> = {}): Step => ({ id, kind: "tool", action, status: "ok", risk: "read", startedAt: 0, ...extra }) as Step;
+
+describe("page actions are not pages looked at", () => {
+  it.each(["click", "type", "press", "fill", "fill_form", "select"])("files browser.%s.v1 as an action on a page", (verb) => {
+    const st = page("a", `browser.${verb}.v1`, { risk: "write_external" });
+    expect(stepFamily(st)).toBe("page");
+    expect(isExplore(st)).toBe(false);
+  });
+
+  it.each(["open", "navigate", "snapshot", "read", "screenshot", "scroll", "wait_for"])("keeps browser.%s.v1 as a look at a page", (verb) => {
+    const st = page("a", `browser.${verb}.v1`);
+    expect(stepFamily(st)).toBe("read");
+    expect(isExplore(st)).toBe(true);
+  });
+
+  const steps = [
+    page("o", "browser.navigate.v1"), page("r", "browser.read.v1"),
+    ...["c1", "c2", "c3", "c4"].map((id) => page(id, "browser.click.v1", { risk: "write_external" })),
+    page("t", "browser.type.v1", { risk: "write_external" }), page("p", "browser.press.v1", { risk: "write_external" }),
+  ];
+
+  it("counts looks and actions apart", () => {
+    expect(exploreCounts(steps.filter((s) => stepFamily(s) === "read"))).toBe("2 pages");
+    expect(familySummary(steps)).toBe("2 reads, 6 actions on pages");
+    expect(familySummary([page("c", "browser.click.v1")])).toBe("1 action on a page");
+  });
+
+  it("words the folded block's head as a phrase that agrees with the footer", () => {
+    expect(headFamilies(steps)).toBe("Looked at 2 pages · 6 actions on pages");
+    expect(headFamilies(steps.slice(0, 2))).toBe("Looked at 2 pages");
+    expect(headFamilies([page("n", "browser.navigate.v1")])).toBe("Looked at 1 page");
+    const run = { status: "done", startedAt: 0, endedAt: 1, steps, files: [], children: [] } as unknown as Run;
+    expect(changesLine(runChanges(run))).toBe("6 actions on pages");
   });
 });

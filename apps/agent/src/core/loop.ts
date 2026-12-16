@@ -71,7 +71,7 @@ import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolRe
 import { repairToolName } from "./tool-repair";
 import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, matchesAllowedAction, parseModelKey, progressiveCatalog, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
-import { openWorkNote, outcomeUnknown, promiseNote, promisesAction, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
+import { openWorkNote, outcomeUnknown, promiseNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
 import { actedResult, buildSurface, parseShowUi, pressedLabel, surfaceErrorText, surfaceStep, type SurfaceShown } from "./surface";
 import { MAX_SUBTASK_DEPTH } from "./work";
 import { assertWorkLease, withWorkLease } from "./work-lease";
@@ -3258,10 +3258,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // approval that reached the stop is called not run only on the host's word (`approval === "not_run"`).
         if (waiting) {
           step.error = approval === "not_run"
-            ? "Stopped after it was approved, before it ran: the host had not run it, and Mini did not."
+            ? STOP_APPROVED_NOT_RUN
             : approval === "unknown"
-              ? "Stopped after it was approved: the host did not say whether it ran, so it may have. Check it on the host before running it again."
-              : "Stopped while waiting for approval: unless the host withdraws the request, someone may still approve it and the action run.";
+              ? STOP_APPROVED_UNKNOWN
+              : STOP_WAITING;
         }
         return { type: "tool_result", toolUseId: tu.id, content: waiting ? `Stopped by the person while this waited for approval. ${step.error}` : "Stopped by the person before this finished.", isError: true };
       }

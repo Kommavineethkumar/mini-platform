@@ -1,8 +1,8 @@
-import { costLabel } from "../core/pricing";
+import { costNote, costTip } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
-import { Banner, Button, Chip, Condensed, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, useZoomLevel } from "@mini/kit";
+import { Banner, Button, Condensed, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, useZoomLevel } from "@mini/kit";
 import { replyForZoom } from "./zoomModel";
 import { createContext, type ComponentChildren, type JSX } from "preact";
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
@@ -24,7 +24,7 @@ import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
 import { AGENT_STATE_WORD, agentName, agentStateWord, failReason, fanoutChildId, fanoutLine, plainLine, roleName, withoutEngineIds } from "./agents/family";
 import { AgentTime, AgentViewContext, familyRootId } from "./agents/view";
-import { answeredLine, childAskLine, childRequests, heldStep, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
+import { answeredLine, childAskLine, childRequests, heldStep, isApprovedLine, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
 import { DiffView } from "./DiffView";
 import { NumbersMasked, childMasked, linesMasked, shownMasked, stepTitleMasked, titleMasked, valueMasked } from "./numbersShown";
 import { HaltedCard } from "./HaltedCard";
@@ -43,7 +43,7 @@ import { PlanCard, ReviewCard, type ReviewFixOutcome } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
 import { useFlowedText } from "./flow";
-import { runSummaryLine } from "./run/summary";
+import { runSummaryLine, stepCount } from "./run/summary";
 import { ledgerParams, markWords, useTrustMarks, type TrustMark } from "./trustMark";
 import { appIconSrc, batchGlyph, StepLead, stepAppId, stepGlyph } from "./stepIcons";
 
@@ -333,7 +333,7 @@ function GenericView({ step, masked }: { step: Step; masked?: boolean }) {
 function shownChars(step: Step, family: ReturnType<typeof stepFamily>): number {
   if (step.output === undefined || step.output === null) return 0;
   if (family === "command") return Math.min(terminalOut(step).length, CLIP_CHARS);
-  if (family === "read" || family === "mcp") return Math.min(asText(step.output).length, CLIP_CHARS);
+  if (family === "read" || family === "page" || family === "mcp") return Math.min(asText(step.output).length, CLIP_CHARS);
   return Math.min(asText(step.output).length, typeof step.output === "string" ? RESULT_TEXT_CHARS : RESULT_JSON_CHARS);
 }
 
@@ -829,7 +829,7 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
           {step.risk && <div><RiskPill risk={step.risk} /></div>}
           {error && <div class="step-error">{error}</div>}
           {openTools}
-          {family === "edit" ? <EditView step={step} c={c} masked={masked} /> : family === "command" ? <TerminalView step={step} masked={masked} /> : family === "read" ? <ReadView step={step} masked={masked} /> : family === "mcp" ? <McpView step={step} masked={masked} /> : <GenericView step={step} masked={masked} />}
+          {family === "edit" ? <EditView step={step} c={c} masked={masked} /> : family === "command" ? <TerminalView step={step} masked={masked} /> : family === "read" || family === "page" ? <ReadView step={step} masked={masked} /> : family === "mcp" ? <McpView step={step} masked={masked} /> : <GenericView step={step} masked={masked} />}
           <OutputNote step={step} shown={shownChars(step, family)} c={c} masked={masked} />
           {/* Copy as call (labs): the `mini call` line of the action this step called, placeholders only */}
           <StepCallLine step={step} actions={c?.state.actions} />
@@ -904,14 +904,17 @@ export function fanHeadTally(kids: readonly Pick<FanoutChild, "status">[]): stri
 /**
  * The steps counted by kind for a block's head, parted by the head's one separator: "2 searches · 3 sub-tasks". Reads are
  * counted in the words their own row uses ("Explored 2 searches", `exploreCounts`: files, searches, pages), so the head
- * and the row under it never name the same two steps "2 reads" and "2 searches". Steps of no named kind are "other
+ * and the row under it never name the same two steps "2 reads" and "2 searches". Pages read as a phrase ("Looked at 2
+ * pages"), and clicks and typing on them are "actions on pages", as the footer says. Steps of no named kind are "other
  * steps", and when that is all there is, just "steps" ("2 steps").
  */
 export function headFamilies(steps: readonly Step[]): string {
   const parts = familySummary(steps).split(", ").filter(Boolean);
   if (parts.length === 1 && /^\d+ other$/.test(parts[0] ?? "")) return `${steps.length} step${steps.length === 1 ? "" : "s"}`;
   const reads = exploreCounts(steps.filter((x) => stepFamily(x) === "read"));
-  return parts.flatMap((p) => (/^\d+ reads?$/.test(p) && reads ? reads.split(", ") : [p.replace(/^(\d+) other$/, (_, n: string) => `${n} other step${n === "1" ? "" : "s"}`)])).join(" · ");
+  // Pages are looked at ("Looked at 2 pages"); the clicks and typing on them are counted apart ("6 actions on pages").
+  const looked = (r: string) => (/^\d+ pages?$/.test(r) ? `Looked at ${r}` : r);
+  return parts.flatMap((p) => (/^\d+ reads?$/.test(p) && reads ? reads.split(", ").map(looked) : [p.replace(/^(\d+) other$/, (_, n: string) => `${n} other step${n === "1" ? "" : "s"}`)])).join(" · ");
 }
 
 export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; groups?: StepGroup[]; run: Run; c: Controller; compact?: boolean }) {
@@ -1011,8 +1014,8 @@ export function ThreadNote({ kind, text }: { kind: "steer" | "guard" | "info"; t
 export function Sources({ sources }: { sources: Source[] }) {
   if (!sources.length) return null;
   return (
-    <div class="chips" aria-label="Sources">
-      <Chip icon="book">Sources · {sources.length}</Chip>
+    <div class="chips sources" aria-label="Sources">
+      <span class="sources-label muted">Sources ({sources.length})</span>
       {sources.slice(0, 8).map((s) => {
         let host = s.url;
         try {
@@ -1026,6 +1029,7 @@ export function Sources({ sources }: { sources: Source[] }) {
           </a>
         );
       })}
+      {sources.length > 8 && <span class="sources-more muted">+{sources.length - 8} more</span>}
     </div>
   );
 }
@@ -1036,12 +1040,13 @@ export function Sources({ sources }: { sources: Source[] }) {
  */
 export function Reasoning({ text, live, ms }: { text: string; live?: boolean; ms?: number }) {
   const took = !live && ms !== undefined && ms > 0 ? dur(ms) : "";
+  // How long the summary is waits in the tooltip, not on the line.
+  const length = text.length > 400 ? `${Math.round(text.length / 100) / 10}k characters` : "Short summary";
   return (
     <details class="think">
-      <summary>
+      <summary title={live ? undefined : length}>
         {live ? <Spinner size={10} /> : <Icon name="zap" size={12} />}
         <span class={live ? "mini-shimmer" : undefined}>{live ? "Thinking…" : took ? `Thought for ${took}` : "Reasoning"}</span>
-        <span class="muted">{text.length > 400 ? `${Math.round(text.length / 100) / 10}k characters` : "short"}</span>
       </summary>
       <div class="think-body">{text}</div>
     </details>
@@ -1074,47 +1079,73 @@ export interface RunHooks {
   onApprovePlan?: (run: Run, mode?: Mode) => boolean | Promise<boolean>;
   onRevisePlan?: (run: Run, feedback: string) => boolean | Promise<boolean>;
   onApplyFix?: (run: Run, prompt: string) => ReviewFixOutcome | Promise<ReviewFixOutcome>;
-  /** The ⋯ menu under a finished run (Copy, Fork from here), given the run and its reply as text. */
+  /** The ⋯ menu under a finished run (Save to Notes, Fork from here; the copy icon is beside it), given the run and its reply as text. */
   menu?: (run: Run, reply: string) => ComponentChildren;
 }
 
 /**
- * The line under a finished run: how many steps it took, how long, and what it changed (AGT-02, `runSummaryLine`: "4 steps ·
- * 3.3 s · nothing changed on your Mac"), then what it cost, which model, and the way to its trace.
+ * The line under a finished run (AGT-02, `runSummaryLine`): how long it took and what it changed ("3.3s · Nothing changed on
+ * your Mac"), the price only when the run has a spending cap ("about $0.11 of $2.00"), then the way to its steps. The count of
+ * steps, the price, the tokens and the model are the line's tooltip, and are read aloud with it.
  */
 function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: ComponentChildren }) {
   const t = run.tokens;
   const tries = run.attempts?.length ?? 0;
-  const summary = runSummaryLine(run, (c.state as Controller["state"] | undefined)?.runs, dur);
+  const price = costNote(run.cost, run.costBudgetUsd);
+  const summary = [runSummaryLine(run, (c.state as Controller["state"] | undefined)?.runs, dur), price].filter(Boolean).join(" · ");
+  const steps = stepCount(run);
   const meta = [
+    steps ? `${steps} step${steps === 1 ? "" : "s"}` : "",
+    costTip(run.cost, run.costBudgetUsd),
     t && (t.inputTokens || t.outputTokens) ? `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out${t.cachedInputTokens ? ` (${kTokens(t.cachedInputTokens)} cached)` : ""}` : "",
     run.model ?? "",
   ].filter(Boolean);
+  // The price already on the line is not read a second time.
+  const aloud = price ? meta.filter((m) => !m.startsWith("Cost ")) : meta;
   return (
     <div class="run-foot">
-      {/* Tokens and model are the facts' tooltip and are read aloud; on screen they wait behind Open trace. */}
-      <span class="run-facts" title={meta.join(" · ") || undefined}><span class="num run-summary">{summary}</span>{meta.length > 0 && <span class="visually-hidden">{` · ${meta.join(" · ")}`}</span>}</span>
+      {/* The steps, price, tokens and model are the facts' tooltip and are read aloud; the steps themselves wait behind See steps. */}
+      <span class="run-facts" title={meta.join(" · ") || undefined}><span class="num run-summary">{summary}</span>{aloud.length > 0 && <span class="visually-hidden">{` · ${aloud.join(" · ")}`}</span>}</span>
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
       {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}>Escalated</span>}
       {tries > 1 && <span class="run-tries">{tries} attempts</span>}
-      <LinkButton tone="muted" class="run-trace" onClick={() => openRun(c, run.id)}>Open trace</LinkButton>
+      <LinkButton tone="muted" class="run-trace" onClick={() => openRun(c, run.id)}>See steps</LinkButton>
       {menu}
     </div>
   );
 }
 
-/** What a paused run's card offers (AGT-09): carry on (Resume, or Hand back after a take over), or Stop. Each is the
- *  controller's existing control; a stand-in controller without them shows none. */
-function PausedActions({ run, c }: { run: Run; c: Controller }) {
-  if (typeof c.requestStop !== "function") return null;
+/**
+ * The card under a stopped run (AGT-09). The chat's last run, while nothing runs, offers one next step: Continue when it can
+ * carry on in the same chat from what the run already finished, otherwise Retry, which starts the turn again. The other of
+ * the two and "Look at where it stopped" wait behind "More"; an older run's sit behind "Details", with no Continue.
+ */
+function StoppedCard({ run, c, acts, canContinue, retry }: { run: Run; c: Controller; acts: ReturnType<typeof runActions>; canContinue: boolean; retry: () => void }) {
+  const canRetry = run.reason !== "max_steps" && acts.can;
+  const continues = canContinue && acts.latest;
+  const retryButton = (primary: boolean) => <Button size="sm" kind={primary ? "primary" : "ghost"} icon="refresh" onClick={retry}>Retry</Button>;
   return (
-    <>
-      {run.takenOver
-        ? <Button size="sm" kind="primary" icon="play" onClick={() => void c.handBack(run.id)}>Hand back</Button>
-        : <Button size="sm" kind="primary" icon="play" onClick={() => void c.requestResume(run.id)}>Resume</Button>}
-      <Button size="sm" icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>
-    </>
+    <HaltedCard run={run} masked view={acts.latest ? "latest" : "older"}
+      primary={continues
+        ? <Button size="sm" kind="primary" icon="play" onClick={() => void c.continueRun(run.id)}>Continue</Button>
+        : acts.latest && canRetry && retryButton(true)}
+      actions={<>
+        {canRetry && (continues || !acts.latest) && retryButton(false)}
+        <Button size="sm" kind="ghost" onClick={() => openRun(c, run.id)}>Look at where it stopped</Button>
+      </>} />
   );
+}
+
+/** What a paused run's card offers (AGT-09): carry on (Resume, or Hand back after a take over) as its one next step, and Stop
+ *  behind "More". Each is the controller's existing control; a stand-in controller without them shows none. */
+function pausedControls(run: Run, c: Controller): { primary?: ComponentChildren; actions?: ComponentChildren } {
+  if (typeof c.requestStop !== "function") return {};
+  return {
+    primary: run.takenOver
+      ? <Button size="sm" kind="primary" icon="play" onClick={() => void c.handBack(run.id)}>Hand back</Button>
+      : <Button size="sm" kind="primary" icon="play" onClick={() => void c.requestResume(run.id)}>Resume</Button>,
+    actions: <Button size="sm" icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>,
+  };
 }
 
 export function InterruptedRunActions({ c, runId, current, size }: { c: Controller; runId: string; current: () => boolean; size?: "sm" }) {
@@ -1245,6 +1276,24 @@ function HeldStepsBlock({ steps, groups, run, c, compact, asking, below, now }: 
   return <CardBelow.Provider value={ids}><StepsBlock steps={shown} groups={shownGroups} run={run} c={c} compact={compact} /></CardBelow.Provider>;
 }
 
+/**
+ * What was answered in a block of steps, as the one quiet line it leaves: a single answer is its own muted line; several in a
+ * row fold into one disclosure ("Approved 3 actions") that keeps every line, so the trail of who allowed what stays one click away.
+ */
+function AnsweredLines({ lines }: { lines: readonly string[] }) {
+  if (!lines.length) return null;
+  const line = (t: string, i: number, own = false) => <div key={i} class={own ? "ask-answered" : "ask-answered ask-fold-line"} title={t}>{t}</div>;
+  if (lines.length === 1) return line(lines[0] ?? "", 0, true);
+  // "Approved" only when every line is one; a refusal or an answer in the row makes it requests answered.
+  const head = lines.every(isApprovedLine) ? `Approved ${lines.length} actions` : `${lines.length} requests answered`;
+  return (
+    <details class="ask-fold">
+      <summary class="ask-answered ask-fold-head">{head}</summary>
+      {lines.map((t, i) => line(t, i))}
+    </details>
+  );
+}
+
 export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, menu, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
@@ -1272,7 +1321,6 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
   const cardShown = held.length > 0 || (!!waiting && grouped.has(waiting.id));
   return (
     <>
-      {run.cost && <div class="muted num" aria-label="Run cost" style={{ fontSize: "var(--fs-meta)" }}>{costLabel(run.cost, run.costBudgetUsd)}</div>}
       {groups.map((g, i) =>
         g.kind === "note" ? (
           <ThreadNote key={i} kind={g.note} text={g.text} />
@@ -1289,7 +1337,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
             {g.steps.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
             {waiting && g.steps.includes(waiting) && <OwnAskCard key={waiting.id} step={waiting} run={run} c={c} by={by} />}
             {heldIn(g.steps).map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
-            {g.steps.map((st) => { const said = answeredLine(st); return said ? <div key={`ans:${st.id}`} class="ask-answered" title={said}>{said}</div> : null; })}
+            <AnsweredLines lines={g.steps.flatMap((st) => answeredLine(st) ?? [])} />
           </>
         ),
       )}
@@ -1318,15 +1366,8 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           </> : <Button size="sm" kind={offerPlain ? "ghost" : undefined} icon="refresh" onClick={retry}>Retry</Button>)}
         </div>
       )}
-      {run.status === "stopped" && (
-        <HaltedCard run={run} masked actions={<>
-          {/* Continue carries on in the same chat from what the run already finished; Retry starts the turn again. */}
-          {canContinue && acts.latest && <Button size="sm" kind="primary" icon="play" onClick={() => void c.continueRun(run.id)}>Continue</Button>}
-          {run.reason !== "max_steps" && acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}
-          <Button size="sm" kind="ghost" onClick={() => openRun(c, run.id)}>Look at where it stopped</Button>
-        </>} />
-      )}
-      {live && run.paused && <HaltedCard run={run} masked actions={<PausedActions run={run} c={c} />} />}
+      {run.status === "stopped" && <StoppedCard run={run} c={c} acts={acts} canContinue={canContinue} retry={retry} />}
+      {live && run.paused && <HaltedCard run={run} masked view="latest" {...pausedControls(run, c)} />}
       {(reply || (acts.latest && run.status === "done")) && (
         <div class="msg-actions">
           {shareAnswer && !compact && !live && <ChatAnswerShare run={run} c={c} />}
@@ -1334,10 +1375,12 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           {acts.latest && run.status === "done" && <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />}
         </div>
       )}
+      {/* The sources sit directly under the reply, above the footer; a research report carries its own, below. */}
+      {!compact && !isResearchReport(run, reply) && <Sources sources={run.sources} />}
       {!compact && !live && <Noticed run={run} c={c} />}
       {!compact && !live && <AgentSaid run={run} c={c} />}
       {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}
-      {!compact && (isResearchReport(run, reply) ? <ResearchReport run={run} reply={reply} c={c} /> : <Sources sources={run.sources} />)}
+      {!compact && isResearchReport(run, reply) && <ResearchReport run={run} reply={reply} c={c} />}
     </>
   );
 }
