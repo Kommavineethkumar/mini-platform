@@ -1,4 +1,4 @@
-import { useState, useRef, useLayoutEffect } from "preact/hooks";
+import { useState, useRef, useLayoutEffect, useMemo } from "preact/hooks";
 import { Button, Pill, Section, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, useNow, useResource } from "../kitx";
@@ -21,6 +21,19 @@ type ResponseDraft = { choice: string; step: string };
 
 function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   const s = useSession();
+  // The receipt identifies a project, but only this viewer's current directory can name its location.
+  const projectPlaces = useMemo(() => {
+    const places = new Map<string, string | undefined>();
+    for (const workspace of s.org.workspaces) for (const project of workspace.projects) {
+      const id = typeof project?.id === "string" ? bare(project.id) : "";
+      if (!id) continue;
+      const w = typeof workspace.name === "string" && workspace.name.trim();
+      const p = typeof project.name === "string" && project.name.trim();
+      places.set(id, !places.has(id) && w && p ? `${w} › ${p}` : undefined);
+    }
+    return places;
+  }, [s.org.workspaces]);
+  const placeOf = (offer: RunHandoff) => projectPlaces.get(bare(offer.projectId)) ?? "Project not confirmed in your current list";
   const [direction, setDirection] = useState<"received" | "sent">("received");
   const [open, setOpen] = useState<{ id: string; selection: number } | null>(null);
   const active = useRef<typeof open>(null);
@@ -119,7 +132,10 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
               return (
                 <li class="portal-row" key={offer.id}>
                   <button type="button" class="portal-rowbtn" aria-current={offer.id === open?.id ? "true" : undefined} onClick={() => reviewOffer(offer.id)}>
-                    <span style={{ flex: 1 }}><b>{offer.task}</b><span class="muted" style={{ display: "block" }}>{direction === "received" ? "From" : "To"} {person.name ?? s.nameOf(person.id)}</span></span>
+                    <span style={{ flex: 1 }}><b>{offer.task}</b>
+                      <span class="muted" style={{ display: "block" }}>{placeOf(offer)}</span>
+                      <span class="muted" style={{ display: "block" }}>{direction === "received" ? "From" : "To"} {person.name ?? s.nameOf(person.id)}</span>
+                    </span>
                     <Pill kind={status === "offered" ? "warn" : "neutral"}>{handoffStatus[status]}</Pill>
                   </button>
                 </li>
@@ -128,7 +144,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
           </ul>
         ) : null}
       </Async>
-      {current && open && <Review key={`${open.selection}:${current.id}:${current.version}`} account={account} offer={current} now={now}
+      {current && open && <Review key={`${open.selection}:${current.id}:${current.version}`} account={account} offer={current} place={placeOf(current)} now={now}
         refreshing={res.loading || !!behind} refresh={refresh} currentReview={currentReview} onExpired={setLastChecked}
         keptDraft={keptDraft} rememberDraft={rememberDraft}
         decisionPending={pendingDecisions.has(current.id)} onBeginDecision={beginDecision} onEndDecision={endDecision}
@@ -149,8 +165,8 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   );
 }
 
-function Review({ account, offer, now, refreshing, refresh, currentReview, onExpired, onReceipt, decisionPending, onBeginDecision, onEndDecision, decisionUnconfirmed, onUnconfirmed, keptDraft, rememberDraft }: {
-  account: string; offer: RunHandoff; now: number; refreshing: boolean; refresh: () => Promise<void>; currentReview: () => boolean; onExpired: (at: number) => void;
+function Review({ account, offer, place, now, refreshing, refresh, currentReview, onExpired, onReceipt, decisionPending, onBeginDecision, onEndDecision, decisionUnconfirmed, onUnconfirmed, keptDraft, rememberDraft }: {
+  account: string; offer: RunHandoff; place: string; now: number; refreshing: boolean; refresh: () => Promise<void>; currentReview: () => boolean; onExpired: (at: number) => void;
   onReceipt: (offer: RunHandoff) => void;
   decisionPending: boolean; decisionUnconfirmed: boolean; onUnconfirmed: (offer: RunHandoff) => void; onBeginDecision: (offer: RunHandoff) => boolean; onEndDecision: (id: string) => void;
   keptDraft?: ResponseDraft | undefined;
@@ -275,7 +291,7 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
   };
 
   return (
-    <Section title={offer.task} sub={status === "offered" ? `Respond by ${fmtTime(offer.expiresAt)}` : handoffStatus[status]} gap={10}>
+    <Section title={offer.task} sub={`${place} · ${status === "offered" ? `Respond by ${fmtTime(offer.expiresAt)}` : handoffStatus[status]}`} gap={10}>
       {offer.note && <div style={{ whiteSpace: "pre-wrap" }}>{offer.note}</div>}
       {offer.completedSteps.length > 0 && <div><b>Completed steps</b><ul>{offer.completedSteps.map((item) => <li key={item.id}>{item.title}</li>)}</ul></div>}
       {offer.evidence.length > 0 && <div><b>Shared evidence</b><ul>{offer.evidence.map((item) => (
