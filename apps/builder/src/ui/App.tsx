@@ -12,7 +12,7 @@ import { WidgetDesigner } from "./WidgetDesign";
 import { useEdgeCue } from "./edgeCue";
 import type { InstalledAction } from "../core/visual";
 import { CopyButton } from "./CopyButton";
-import type { WorkshopStore } from "../core/workshopStore";
+import type { OrgShare, WorkshopStore } from "../core/workshopStore";
 import { Problems } from "./Problems";
 import { ReadinessCard } from "./Readiness";
 import { ImprovementsCard } from "./Improvements";
@@ -23,11 +23,24 @@ import { rapidOn } from "../core/rapid";
 import { setupTalkOn } from "../core/setupTalk";
 import { sentenceAppOn } from "../core/sentenceApp";
 import type { FsApi, FsState } from "./Ship";
+import type { HostModel, ModelStatus } from "../core/app/model";
+import { StartScreen, hasRecentWork } from "./StartScreen";
+import { Thread, type ThreadRun } from "./Thread";
+import { canRedo, canUndo, redo, undo, withApp } from "../core/app/history";
+import { Header, type MoreTarget } from "./Header";
+import { PublishMenu, type InstalledApp } from "./PublishMenu";
+import { useShortcuts } from "./useShortcuts";
+import type { SmokeResult } from "../core/app/smoke";
+import type { StageData, StageWidth } from "./PreviewPane";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
 
 /** The Builder's tools, in the order of the side nav. */
 export const PANES = ["compose", "code", "widget", "visual", "problems", "readiness", "bot", "ship", "workshop"] as const;
 export type Pane = (typeof PANES)[number];
+/** A pane named by a deep link (`?open=<pane>`), or undefined when the word is not one of Builder's panes. */
+export function paneFrom(value: unknown): Pane | undefined {
+  return typeof value === "string" && (PANES as readonly string[]).includes(value) ? (value as Pane) : undefined;
+}
 const PANE_LABEL: Record<Pane, string> = { compose: "Compose", code: "Code", widget: "Widget", visual: "Visual", problems: "Problems", readiness: "Readiness", bot: "Bot", ship: "Ship", workshop: "Workshop" };
 type Lens = "build" | "manifest";
 
@@ -39,9 +52,9 @@ const loadShip = () => import("./Ship");
 const loadSetupTalk = () => import("./SetupTalk");
 const loadSentenceApp = () => import("./SentenceApp");
 const loadRapid = () => import("./Rapid");
-/** Builder has no installed state to read; a project in the Builder is always a draft. */
-const DRAFT_STATUS = "Draft";
-
+// The html app engine and the smoke run load on the first ask, not with Builder's first frame.
+const loadEngine = () => import("../core/app/engine");
+const loadSmoke = () => import("./usePreview");
 const moduleCache = new WeakMap<() => Promise<unknown>, unknown>();
 const inflightCache = new WeakMap<() => Promise<unknown>, Promise<unknown>>();
 
@@ -62,6 +75,23 @@ function useLazy<T>(load: () => Promise<T>, active: boolean): T | null {
     return () => { cancelled = true; };
   }, [active, load, mod]);
   return cached ?? mod;
+}
+
+/** Below this width the working screen is one column: the app on top, the chat under it (plan §2 Working screen). */
+const NARROW_PX = 720;
+/** The chat column's width on the working screen: where it starts, its limits and one arrow-key step. */
+export const THREAD_WIDTH = { start: 360, min: 300, max: 480, step: 20 } as const;
+
+/** Whether the window is narrower than NARROW_PX, kept up to date as it is resized. */
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() => window.innerWidth < NARROW_PX);
+  useEffect(() => {
+    const measure = () => setNarrow(window.innerWidth < NARROW_PX);
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
+  return narrow;
 }
 
 /**
@@ -100,8 +130,6 @@ export interface Host {
   actions?: InstalledAction[];
   /** Non-blocking loader for installed actions (only needed in Visual studio) so Builder's first frame never waits on GET /actions. */
   actionsPromise?: Promise<InstalledAction[]>;
-  /** The team's private workshop: this project's Portal listing, or a local catalog kept in this profile. */
-  workshop?: WorkshopStore;
   /** Lazy loader for the workshop store so initial boot doesn't block on or bundle Workshop. */
   loadWorkshop?: () => Promise<WorkshopStore>;
   /** Builder's own settings (its Labs switches), as they are now. Absent outside Mini, where every lab is off. */
@@ -116,14 +144,42 @@ export interface Host {
   probeFs?: () => Promise<FsState>;
   /** Called when Builder's view is shown again after being hidden. Returns a way to stop listening. */
   onShown?: (f: () => void) => () => void;
-  /** Open a view in Mini (Builder's page in the Library, from "Open in Library"). */
-  openView?: (target: ReturnType<typeof libraryTarget>) => void;
+  /** Open a view in Mini: Builder's page in the Library ("Open in Library", "Open permissions") or Settings › Models ("Choose a model"). */
+  openView?: (target: { app: string; view: string; params?: Record<string, unknown> }) => void;
+  /** The person's model (`mini.model`), for the html app engine. Absent outside Mini. */
+  model?: HostModel | null;
+  /** The smoke run of an html app (§1.10). Absent: `runSmokeInFrame`, in hidden frames. Tests pass a fake. */
+  smoke?: (html: string, signal: AbortSignal) => Promise<SmokeResult>;
+  /** Send an app package (base64) to Mini's own install review, the shell's, never one Builder draws. Absent outside Mini. */
+  install?: (name: string, base64: string) => void;
+  /** Mini's installed apps (`GET /api/v1/apps`), to see when the person added the app. Absent outside Mini. */
+  installed?: () => Promise<InstalledApp[]>;
+  /** Publish › share with the organisation project. Absent outside one, and for viewers. */
+  share?: OrgShare | null;
 }
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
-export function App({ initial, host }: { initial: Draft; host: Host }) {
+export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; forceOpen?: Pane }) {
   const [draft, setDraft] = useState<Draft>(initial);
-  const [pane, setPane] = useState<Pane>("compose");
+  // A deep link opens its pane; the Workshop only when this copy has one.
+  const [pane, setPane] = useState<Pane>(() => (forceOpen && (forceOpen !== "workshop" || host.loadWorkshop) ? forceOpen : "compose"));
+  // Start (plan §2): the html app engine's first screen, inside Mini (where there is a model to ask) for a draft that is
+  // not an app or a visual project yet. A deep link skips it. Outside Mini the studio opens as before.
+  const [atStart, setAtStart] = useState(() => Boolean(host.model) && !forceOpen && !initial.app && !initial.visual);
+  const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
+  // The working screen (plan §2): the chat beside the live app, for an html app inside Mini. A deep link opens the studio instead.
+  const [working, setWorking] = useState(() => Boolean(host.model) && !forceOpen && Boolean(initial.app));
+  // The turn in flight, the first thing still wrong after the last one, and an ask that came to nothing (with why).
+  const [running, setRunning] = useState<ThreadRun | undefined>(undefined);
+  const [problem, setProblem] = useState<string | undefined>(undefined);
+  const [unsent, setUnsent] = useState<{ ask: string; message: string } | null>(null);
+  const runCtl = useRef<AbortController | null>(null);
+  const answer = useRef<((ok: boolean) => void) | null>(null);
+  const [stageData, setStageData] = useState<StageData>("empty");
+  const [stageWidth, setStageWidth] = useState<StageWidth>("wide");
+  const [sample, setSample] = useState<Record<string, string> | undefined>(undefined);
+  const [threadWidth, setThreadWidth] = useState<number>(THREAD_WIDTH.start);
+  const narrow = useNarrow();
   const [lens, setLens] = useState<Lens>("build");
   const [file, setFile] = useState<FileKey>("view");
   const [theme, setTheme] = useState<"light" | "dark">(host.theme());
@@ -141,7 +197,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     durable: host.store.durable,
     error: host.store.persistenceError,
   }));
-  const [workshopStore, setWorkshopStore] = useState<WorkshopStore | null>(() => host.workshop ?? null);
+  const [workshopStore, setWorkshopStore] = useState<WorkshopStore | null>(null);
   const history = useRef(new History(initial));
   const edited = useRef(false);
   const currentDraft = useRef<Draft | null>(initial);
@@ -260,12 +316,11 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     setDraft(d);
   }, []);
   useEffect(() => {
-    if (host.workshop) { setWorkshopStore(host.workshop); return; }
     if (pane !== "workshop" || workshopStore || !host.loadWorkshop) return;
     let cancelled = false;
     void host.loadWorkshop().then((ws) => { if (!cancelled) setWorkshopStore(ws); });
     return () => { cancelled = true; };
-  }, [pane, host.workshop, host.loadWorkshop, workshopStore]);
+  }, [pane, host.loadWorkshop, workshopStore]);
 
   const showCompose = pane === "compose";
   const showCode = pane === "code";
@@ -278,7 +333,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const workshopMod = useLazy(loadWorkshopUI, pane === "workshop");
   const composeMod = useLazy(loadCompose, showCompose);
   const codeMod = useLazy(loadCodeEditor, showCode && lens === "build");
-  const previewMod = useLazy(loadPreviewPane, showPreview || (talkLab && talking) || (sentenceLab && sentencing) || (rapidLab && rapiding));
+  const previewMod = useLazy(loadPreviewPane, (working && Boolean(draft.app)) || showPreview || (talkLab && talking) || (sentenceLab && sentencing) || (rapidLab && rapiding));
   const shipMod = useLazy(loadShip, showShip);
   const talkMod = useLazy(loadSetupTalk, talkLab && talking);
   const sentenceMod = useLazy(loadSentenceApp, sentenceLab && sentencing);
@@ -346,21 +401,247 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     setFile("view");
   };
   const b = blueprint(draft.blueprint);
-  const errors = useMemo(() => issues.filter((i) => i.severity === "error").length, [issues]);
   const embedded = host.embedded === true;
-  const hasWorkshop = Boolean(host.workshop || host.loadWorkshop);
+  const hasWorkshop = Boolean(host.loadWorkshop);
   // The live title is the app being built (or its blueprint); the shell pairs it with Builder's own name.
-  const activeTitle = draft.name.trim() || b.title;
+  const activeTitle = draft.name.trim() || draft.app?.header.name || (working ? "New app" : b.title);
   // Typing the name posts the title to the shell twice a burst (its first key and after it), not per key.
   const shownTitle = useSettled(activeTitle, 300, () => false);
   useEffect(() => { host.setTitle(shownTitle, "Builder"); }, [shownTitle]);
 
   const problems = useMemo(() => issues.filter((i) => i.severity !== "hint").length, [issues]);
-  const undo = () => { switchSeq.current += 1; const d = history.current.undo(); currentDraft.current = d; edited.current = true; setDraft(d); };
-  const redo = () => { switchSeq.current += 1; const d = history.current.redo(); currentDraft.current = d; edited.current = true; setDraft(d); };
+  const step = (dir: "undo" | "redo") => { switchSeq.current += 1; const d = history.current[dir](); currentDraft.current = d; edited.current = true; setDraft(d); };
   const tools = PANES.filter((p) => p !== "workshop" || hasWorkshop);
   const sideRef = useRef<HTMLElement>(null);
   useEdgeCue(sideRef, pane);
+
+  useEffect(() => {
+    if (!(atStart || working) || !host.model) return;
+    let live = true;
+    host.model.catalog().then((st) => { if (live) setModelStatus(st); }, () => { if (live) setModelStatus({ access: "none" }); });
+    return () => { live = false; };
+  }, [atStart, working, host.model]);
+
+  const smokeRun = useCallback(async (html: string, signal: AbortSignal): Promise<SmokeResult> =>
+    host.smoke ? host.smoke(html, signal) : (await loadSmoke()).runSmokeInFrame(html, signal), [host]);
+  // The last smoke run and the html it ran on: Publish runs a new one only when the app changed since.
+  const smoked = useRef<{ html: string; result: SmokeResult } | null>(null);
+  const smokeOnce = useCallback(async (html: string, signal: AbortSignal): Promise<SmokeResult> => {
+    const last = smoked.current;
+    if (last?.html === html) return last.result;
+    const result = await smokeRun(html, signal);
+    smoked.current = { html, result };
+    return result;
+  }, [smokeRun]);
+
+  // One turn of the html app engine (plan §1.12): send → runTurn → the smoke run → commit. Its result is dropped when the turn
+  // was stopped or another one started meanwhile.
+  const runAsk = async (ask: string, base: Draft, ctl = new AbortController()) => {
+    const model = host.model;
+    if (!model) return;
+    if (runCtl.current !== ctl) runCtl.current?.abort();
+    runCtl.current = ctl;
+    const live = () => runCtl.current === ctl;
+    setRunning({ ask });
+    setUnsent(null);
+    const engine = await loadEngine();
+    try {
+      if (!live()) return;
+      const result = await engine.runTurn({
+        draft: base,
+        ask,
+        model: model.complete,
+        signal: ctl.signal,
+        emit: (line) => { if (live()) setRunning((r) => r && { ...r, progress: line }); },
+        smoke: async (html, signal) => {
+          const r = await smokeRun(html, signal);
+          smoked.current = { html, result: r };
+          if (live()) setSample(r.sample);
+          return r.problems;
+        },
+        // Allow / Not now in the thread answer; a Stop counts as Not now, so the engine never waits on an answer that cannot come.
+        approve: (added) => new Promise<boolean>((resolve) => {
+          const settle = (ok: boolean) => {
+            answer.current = null;
+            ctl.signal.removeEventListener("abort", refuse);
+            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}) });
+            resolve(ok);
+          };
+          const refuse = () => settle(false);
+          ctl.signal.addEventListener("abort", refuse, { once: true });
+          answer.current = settle;
+          setRunning((r) => r && { ...r, approval: added });
+        }),
+        ...(modelStatus?.contextWindow ? { contextWindow: modelStatus.contextWindow } : {}),
+      });
+      if (!live()) return;
+      if (result.committed) {
+        const next = result.draft;
+        const named = next.app?.header.name;
+        update(!next.name.trim() && named ? { ...next, name: named } : next);
+        setProblem(result.status === "failed" ? result.problems[0]?.message : undefined);
+      } else if (result.status === "failed") {
+        setUnsent({ ask, message: result.problems[0]?.message ?? "Nothing came back that could be used." });
+      }
+    } catch (e) {
+      if (!live()) return;
+      if (e instanceof engine.ModelAccessError) setModelStatus({ access: "denied", message: e.message });
+      else setUnsent({ ask, message: e instanceof Error ? e.message : String(e) });
+    } finally {
+      if (live()) {
+        runCtl.current = null;
+        setRunning(undefined);
+      }
+    }
+  };
+  // An ask from Start makes a new project, so whatever was open stays as it was, saved first.
+  const startApp = async (ask: string) => {
+    const ctl = new AbortController();
+    runCtl.current?.abort();
+    runCtl.current = ctl;
+    setAtStart(false);
+    setWorking(true);
+    setRunning({ ask });
+    setProblem(undefined);
+    setSample(undefined);
+    try {
+      const base = currentDraft.current ?? draft;
+      cancelPendingSave();
+      await host.store.save(base);
+      const fresh = await host.store.create("");
+      if (runCtl.current !== ctl) return;
+      update(fresh);
+      await runAsk(ask, fresh, ctl);
+    } catch (e) {
+      if (runCtl.current !== ctl) return;
+      runCtl.current = null;
+      setRunning(undefined);
+      setUnsent({ ask, message: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  const send = (ask: string) => { void runAsk(ask, currentDraft.current ?? draft); };
+  const stop = () => {
+    const ctl = runCtl.current;
+    runCtl.current = null;
+    ctl?.abort();
+    setRunning(undefined);
+  };
+  const moveTurn = (dir: "undo" | "redo") => {
+    const d = currentDraft.current;
+    if (!d?.app) return;
+    update(withApp(d, (dir === "undo" ? undo : redo)(d.app)));
+    setProblem(undefined);
+  };
+  const undoTurn = () => moveTurn("undo");
+  // The header's Undo and Redo are off while a turn runs and at the ends of the history; the shortcuts follow them.
+  const turnUndoable = !running && Boolean(draft.app && canUndo(draft.app));
+  const turnRedoable = !running && Boolean(draft.app && canRedo(draft.app));
+  useShortcuts(working && !atStart, {
+    save,
+    undo: () => { if (turnUndoable) moveTurn("undo"); },
+    redo: () => { if (turnRedoable) moveTurn("redo"); },
+  });
+  // A More row leaves the working screen for the studio at that pane; "Back to chat" returns.
+  const openMore = (to: MoreTarget) => {
+    setWorking(false);
+    if (to === "start") setAtStart(true);
+    else setPane(to);
+  };
+  const fixAsk = problem ? `Fix this: ${problem}` : "Fix what is still wrong with the app.";
+  useEffect(() => () => runCtl.current?.abort(), []);
+  // "With sample data" before any smoke run this session (a draft opened from storage): run one to get the records.
+  const appHtml = draft.app?.html;
+  useEffect(() => {
+    if (!working || stageData !== "sample" || sample || appHtml === undefined) return;
+    const ctl = new AbortController();
+    smokeRun(appHtml, ctl.signal).then((r) => { if (!ctl.signal.aborted) setSample(r.sample); }, () => {});
+    return () => ctl.abort();
+  }, [working, stageData, sample, appHtml, smokeRun]);
+  const resizeThread = (to: number) => setThreadWidth(Math.min(THREAD_WIDTH.max, Math.max(THREAD_WIDTH.min, Math.round(to))));
+  const onSplitKey = (e: KeyboardEvent) => {
+    const by = e.key === "ArrowLeft" ? -THREAD_WIDTH.step : e.key === "ArrowRight" ? THREAD_WIDTH.step : 0;
+    if (!by) return;
+    e.preventDefault();
+    resizeThread(threadWidth + by);
+  };
+  const onSplitDown = (e: PointerEvent) => {
+    const handle = e.currentTarget as HTMLElement;
+    const from = e.clientX;
+    const width = threadWidth;
+    handle.setPointerCapture?.(e.pointerId);
+    const move = (m: PointerEvent) => resizeThread(width + m.clientX - from);
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  };
+
+  if (atStart) {
+    const view = host.openView;
+    return (
+      <div class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
+        <StartScreen initial={host.prefill} recent={hasRecentWork(draft) ? activeTitle : undefined} model={modelStatus}
+          onSend={(ask) => { void startApp(ask); }}
+          onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}
+          onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
+          onOpenPermissions={openLibrary} />
+      </div>
+    );
+  }
+
+  if (working) {
+    const view = host.openView;
+    const access = modelStatus?.access;
+    const style = { "--bd-thread-w": `${threadWidth}px` };
+    return (
+      <div class={`bd bd-working${embedded ? " embedded" : ""}${narrow ? " bd-narrow" : ""}`} style={style}>
+        <Header name={activeTitle} onRename={(name) => { const d = currentDraft.current; if (d) update({ ...d, name }); }}
+          canUndo={turnUndoable} canRedo={turnRedoable}
+          onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
+          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop }}
+          onOpen={openMore}
+          publish={<PublishMenu draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { update(d); save(); }}
+            install={host.install} installed={host.installed} share={host.share} onFix={send}
+            open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
+        {/* One banner at a time: model access first, then an ask that came to nothing. */}
+        {access === "none" ? (
+          <Banner tone="info" role="status" title="Builder needs a model to write apps."
+            action={view && <Button size="sm" onClick={() => view({ app: "core", view: "settings", params: { section: "models" } })}>Choose a model</Button>} />
+        ) : access === "denied" ? (
+          <Banner tone="warn" role="status" title="Builder isn't allowed to use a model yet."
+            action={openLibrary && <Button size="sm" onClick={openLibrary}>Open permissions</Button>}>
+            {modelStatus?.message}
+          </Banner>
+        ) : unsent && !running ? (
+          <Banner tone="warn" role="status" title="That change didn't go through."
+            action={<Button size="sm" onClick={() => send(unsent.ask)}>Try again</Button>}>
+            {unsent.message}
+          </Banner>
+        ) : null}
+        <div class="bd-work">
+          <Thread turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
+            onSend={send} onStop={stop} onUndo={undoTurn} onFix={() => send(fixAsk)}
+            onAllow={() => answer.current?.(true)} onNotNow={() => answer.current?.(false)} />
+          {!narrow && (
+            // biome-ignore lint/a11y/useSemanticElements: a focusable, valued separator is the ARIA window-splitter pattern; <hr> cannot be one
+            <div class="bd-work-split" role="separator" aria-orientation="vertical" aria-label="Chat width" tabIndex={0}
+              aria-valuemin={THREAD_WIDTH.min} aria-valuemax={THREAD_WIDTH.max} aria-valuenow={threadWidth}
+              onKeyDown={onSplitKey} onPointerDown={onSplitDown} />
+          )}
+          <div class="bd-work-stage">
+            {draft.app && previewMod
+              ? <previewMod.AppStage draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
+                  onWidth={setStageWidth} sample={sample} />
+              : <p class="muted pad" role="status">{draft.app ? "Loading…" : "Your app will show here."}</p>}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div class={`bd${embedded ? " embedded" : ""}`}>
@@ -379,7 +660,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
             aria-label={p === "problems" && problems > 0 ? `Problems, ${problems} open` : undefined}
           />
         ))}
-        <div class="bd-me"><span>{DRAFT_STATUS}<small class="num ell">{draft.id} {draft.version}</small></span></div>
+        <div class="bd-me"><span>Draft<small class="num ell">{draft.id} {draft.version}</small></span></div>
       </nav>
       <div class="bd-main">
         <header class="bd-head">
@@ -388,14 +669,15 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
             <h2 class="bd-title">{PANE_LABEL[pane]}</h2>
           </div>
           <div class="bd-act">
+            {draft.app && <button type="button" class="btn" onClick={() => setWorking(true)}>Back to chat</button>}
             {pane === "code" && lens === "build" && (
               <>
                 {saved === draft && <span role="status"><Chip tone="ok" size="sm">Saved{saveReload?.saves === saves ? ` · Reloaded in ${saveReload.ms} ms` : ""} <Kbd>⌘S</Kbd></Chip></span>}
                 <button type="button" class="btn" onClick={save}>Save</button>
               </>
             )}
-            <button type="button" class="btn" disabled={!history.current.canUndo} onClick={undo}>Undo</button>
-            <button type="button" class="btn" disabled={!history.current.canRedo} onClick={redo}>Redo</button>
+            <button type="button" class="btn" disabled={!history.current.canUndo} onClick={() => step("undo")}>Undo</button>
+            <button type="button" class="btn" disabled={!history.current.canRedo} onClick={() => step("redo")}>Redo</button>
           </div>
         </header>
         <div class="bd-body">
@@ -511,6 +793,12 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
                       <pre class="code mono ro" tabIndex={0} aria-label="manifest.json, read only">{manifestText}</pre>
                     </div>
                   )}
+                {draft.app?.lastReply !== undefined && (
+                  <details class="bd-last">
+                    <summary>Last reply</summary>
+                    <pre class="code mono ro">{draft.app.lastReply}</pre>
+                  </details>
+                )}
               </section>
               <div class="panel">
                 {previewMod

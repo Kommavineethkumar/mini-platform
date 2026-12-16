@@ -46,7 +46,7 @@ function portal(): Record<string, unknown> {
   return Object.fromEntries(Object.entries(t).map(([p, body]) => [`orgs/org_9/knowledge/tree?path=${encodeURIComponent(p)}`, body]));
 }
 
-interface Call { cap: string; op: string; args: { account?: string; method?: string; path?: string } }
+interface Call { cap: string; op: string; args: { account?: string; method?: string; path?: string; maxAgeMs?: number } }
 
 /** A worker ctx whose `portal.api` answers from `table` (path -> body, or a number for a status); every call is recorded. */
 function ctxOf(o: { actor?: unknown; task?: string; context?: Record<string, unknown>; table?: Record<string, unknown>; search?: unknown } = {}) {
@@ -134,6 +134,8 @@ describe("portal.kept.list.v1", () => {
     expect(f.calls.every((c) => c.cap === "portal.api" && c.op === "request" && c.args.method === "GET" && c.args.account === "acct_1")).toBe(true);
     expect(paths(f.calls).every((p) => p.startsWith("orgs/org_9/knowledge/tree?path="))).toBe(true);
     expect(paths(f.calls).some((p) => p.includes("/entries/"))).toBe(false);
+    // Each read may be answered from the host's short memory of the same question (portal-kept-PK1), never older than 20 s.
+    expect(f.calls.every((c) => c.args.maxAgeMs === 20_000)).toBe(true);
   });
 
   it("never asks about another workspace or another project, and keeps the workspace's projects out of its own documents", async () => {

@@ -12,7 +12,8 @@
       "!spikes",
       "!ui/mock",
       "!prompts/mini-platform-handoff.md",
-      "!docs/design"
+      "!docs/design",
+      "!apps/builder/test/fixtures"
     ]
   },
   "formatter": { "enabled": false },

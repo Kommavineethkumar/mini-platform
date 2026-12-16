@@ -110,7 +110,7 @@ export function AgentSaid({ run, c }: { run: Run; c: Pick<Controller, "healthOn"
       </div>
       {open && (
         <div class="muted" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-          <b style={{ fontWeight: "var(--fw-semibold)" }}>The agent said...</b>
+          <b style={{ fontWeight: "var(--fw-semibold)" }}>The agent said…</b>
           <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
             {reports.map((r) => (
               <li key={r.stepId} style={{ overflowWrap: "anywhere" }}>

@@ -927,6 +927,7 @@ pub async fn disconnect(state: &S, id: &str) -> MiniResult<()> {
         let _ = v.delete(item);
     }
     state.store.account_delete(id)?;
+    forget_reads(state, id);
     invalidate_catalog_cache(state);
     accounts_changed();
     crate::orgdata::forget_account(state, id);
@@ -978,7 +979,24 @@ pub async fn proxy(
         Some(q) if !q.is_empty() => format!("{path}?{q}"),
         _ => path.to_string(),
     };
-    call(state, &acct, method, &full, body).await
+    // Any write to the account's portal, by any app or the shell, may change what a kept read said (portal_reads.rs).
+    // Dropped before the write and again after it, so a read that lands while the write is in flight is not kept stale.
+    let write = !method.eq_ignore_ascii_case("GET") && !method.eq_ignore_ascii_case("HEAD");
+    if write {
+        forget_reads(state, account_id);
+    }
+    let r = call(state, &acct, method, &full, body).await;
+    if write {
+        forget_reads(state, account_id);
+    }
+    r
+}
+
+/// Drop every `portal.api` read kept for an account (portal_reads.rs).
+pub fn forget_reads(state: &crate::state::HostState, account_id: &str) {
+    if let Ok(mut reads) = state.portal_reads.lock() {
+        reads.forget_account(account_id);
+    }
 }
 
 /// Reserve the progress namespace rather than letting the Host's catch-all audience inherit it.
@@ -1171,12 +1189,60 @@ pub async fn cap_request(state: &S, call: CapCall) -> MiniResult<CapOutput> {
     } else {
         json_body(&body)
     };
+    // `maxAgeMs` on a GET: an answer this host got for this app, account, session, context and path no longer ago than
+    // that may be given again (portal_reads.rs). Without it the portal is always asked.
+    let max_age = match a.get("maxAgeMs") {
+        None | Some(Value::Null) => 0,
+        Some(v) => v
+            .as_u64()
+            .filter(|n| *n <= crate::portal_reads::MAX_AGE_MS)
+            .ok_or_else(|| {
+                MiniError::invalid(format!(
+                    "maxAgeMs is a number of milliseconds from 0 to {}.",
+                    crate::portal_reads::MAX_AGE_MS
+                ))
+            })?,
+    };
+    let read_key = if max_age > 0 && method == "GET" {
+        let acct = account(state, &account_id)?;
+        let session = crate::portal_reads::session_of(&token(state, &acct)?);
+        Some(crate::portal_reads::ReadKey {
+            app: call.app_id.clone().unwrap_or_default(),
+            account: account_id.clone(),
+            session,
+            org: call.context.org.clone(),
+            workspace: call.context.workspace.clone(),
+            project: call.context.project.clone(),
+            target: match &query {
+                Some(q) if !q.is_empty() => format!("{path}?{q}"),
+                _ => path.to_string(),
+            },
+        })
+    } else {
+        None
+    };
+    // The account's write count before asking: a read that a write overtook is not kept (portal_reads.rs).
+    let mut generation = 0;
+    if let Some(key) = &read_key {
+        let hit = state.portal_reads.lock().ok().and_then(|mut r| {
+            generation = r.generation(&key.account);
+            r.get(key, max_age)
+        });
+        if let Some(hit) = hit {
+            return Ok(CapOutput::Json(json!({ "status": hit.status, "body": hit.body, "cached": true, "ageMs": hit.age_ms })));
+        }
+    }
     let r = proxy(state, &account_id, method, path, query.as_deref(), body).await?;
     let body = if r.content_type.contains("json") {
         r.json()
     } else {
         Value::String(String::from_utf8_lossy(&r.body).into_owned())
     };
+    if let Some(key) = read_key {
+        if let Ok(mut reads) = state.portal_reads.lock() {
+            reads.put(key, generation, r.status, body.clone(), r.body.len());
+        }
+    }
     Ok(CapOutput::Json(json!({ "status": r.status, "body": body })))
 }
 

@@ -5,7 +5,7 @@
 //  - `CapturePlaybook`: from a finished run, choose its inputs and review points, preview the method and publish it.
 //  - `PlaybookRunPanel`: on a run, the playbook revision it used, how it went, and what changed if a newer one is out;
 //    on a finished run that is not a playbook run, "Save as playbook" for people who may publish.
-import { Banner, Button, Checkbox, Empty, ErrorNote, Field, Pill, Section, Select, Spinner, TextArea, ago } from "@mini/kit";
+import { Banner, Button, Checkbox, Empty, ErrorNote, Field, Pill, Section, Select, Spinner, TextArea, ago, textPx } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Mini } from "@mini/sdk";
 import { attachSharedAction, type PlaybookDraft, type PlaybookIndex, type PlaybookInputValue, type PlaybookParamType, type PlaybookProblem, type PlaybookReview, type PlaybookRevision, type PreparedPlaybookRun } from "../core/playbooks";
@@ -139,7 +139,7 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
               <li key={p.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: "var(--fw-semibold)" }}>{p.title}</div>
-                  <div class="muted" style={{ fontSize: 12.5 }}>Revision {p.latest} · updated {ago(p.updatedAt)}</div>
+                  <div class="muted" style={{ fontSize: textPx(12.5) }}>Revision {p.latest} · updated {ago(p.updatedAt)}</div>
                 </div>
                 <Button size="sm" kind="primary" label={`Use ${p.title}`} onClick={() => setPicked(p)}>Use</Button>
               </li>
@@ -667,7 +667,7 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
         if (inScope() && renderedInputRevision === inputRevision.current) setReadAttempt(readAttempt + 1);
       }}>Retry revision</Button></div> : <Spinner />) : (
         <>
-          <div class="muted" style={{ fontSize: 12.5 }} data-pb="pinned">
+          <div class="muted" style={{ fontSize: textPx(12.5) }} data-pb="pinned">
             Revision {rev.revision} · {rev.hash.slice(0, 8)} · published {ago(rev.publishedAt)}{rev.note ? ` · ${rev.note}` : ""}
           </div>
           {rev.summary && <div>{rev.summary}</div>}
@@ -717,10 +717,10 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
           {ready && (
             <Section title={shared ? "Inputs and access checked" : "Ready to start"} sub={`Runs in ${ready.mode === "full" ? "full" : ready.mode === "ask" ? "ask" : "read-only"} mode under your own access. Nothing the author was allowed carries over.`}>
               <ul aria-label="Tools this run may use" style={{ margin: 0, paddingLeft: 18 }} data-pb="tools">
-                {ready.tools.map((t) => <li key={t.action}>{t.action} <Pill kind={t.access.kind}>{t.access.label}</Pill> <span class="muted" style={{ fontSize: 12.5 }}>{t.why}</span></li>)}
+                {ready.tools.map((t) => <li key={t.action}>{t.action} <Pill kind={t.access.kind}>{t.access.label}</Pill> <span class="muted" style={{ fontSize: textPx(12.5) }}>{t.why}</span></li>)}
               </ul>
               {ready.reviewPoints.length > 0 && (
-                <div class="muted" style={{ fontSize: 12.5 }} data-pb="holds">
+                <div class="muted" style={{ fontSize: textPx(12.5) }} data-pb="holds">
                   The run stops for your approval at: {ready.reviewPoints.map((r) => `${r.name} (${r.holds.map((h) => HOLD_WORDS[h]).join(", ") || "any change"})`).join("; ")}.
                 </div>
               )}
@@ -937,7 +937,7 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
         ))}
       </Section>
       <Section title="Review points" sub="The run stops for the runner's approval here before any later step that changes something." right={steps.length > 0 && <Button size="sm" icon="plus" onClick={() => { setPoints((x) => [...x, { name: "", afterStep: steps[0]?.id ?? "", holds: ["external", "destructive"] }]); draftEdited(); }}>Add review point</Button>}>
-        {points.length === 0 && <div class="muted" style={{ fontSize: 12.5 }}>None. Add one after the step whose result someone should check.</div>}
+        {points.length === 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>None. Add one after the step whose result someone should check.</div>}
         {points.map((p, i) => (
           <fieldset key={i} aria-label={`Review point ${i + 1}`} style={{ border: "1px solid var(--line)", borderRadius: "var(--r-md)", padding: "var(--sp-2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             <div style={{ display: "flex", gap: "var(--sp-15)" }}>
@@ -974,7 +974,7 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
       {draft && (
         <Section title="Preview" sub="Review this method before saving it locally. Portal sharing is a separate step.">
           <ol style={{ margin: 0, paddingLeft: "var(--sp-5)" }} data-pb="draft-steps">{draft.steps.map((s) => <li key={s.id}>{s.text}</li>)}</ol>
-          <div class="muted" style={{ fontSize: 12.5 }}>Tools pinned: {draft.tools.map((t) => t.action).join(", ") || "none"}</div>
+          <div class="muted" style={{ fontSize: textPx(12.5) }}>Tools pinned: {draft.tools.map((t) => t.action).join(", ") || "none"}</div>
           {draft.sharedAction && <div>Shared action pinned: {selected?.option.ownerTeamName} · revision {draft.sharedAction.revision} · {draft.sharedAction.contractHash.slice(0, 8)}.</div>}
           <Select ariaLabel="Save as" value={target} options={[{ value: "", label: "A new playbook" },
             ...existing.filter((p) => p.id !== savedChoice?.id).map((p) => ({ value: p.id, label: `Revision ${p.latest + 1} of ${p.title}` })),
@@ -1301,7 +1301,7 @@ export function PlaybookRunPanel({ c: host, run }: { c: PlaybookHost; run: Run }
       <div class="cap">{ref.portalPublisherId ? "Shared Portal playbook" : "Playbook"}</div>
       {ref.portalPublisherId && <div class="muted">Publisher ID: {ref.portalPublisherId}</div>}
       <div style={{ fontWeight: "var(--fw-semibold)" }}>{ref.title}</div>
-      <div class="muted" style={{ fontSize: 12.5 }}>Revision {ref.revision} (pinned) · {ref.hash.slice(0, 8)}</div>
+      <div class="muted" style={{ fontSize: textPx(12.5) }}>Revision {ref.revision} (pinned) · {ref.hash.slice(0, 8)}</div>
       {c && ref.portalPublisherId && <PinnedPortalRevision c={c} reference={ref} />}
       <ErrorNote error={error} />
       {!c && loadError && <LoadFailed error={loadError} retry={retry} />}
@@ -1312,13 +1312,13 @@ export function PlaybookRunPanel({ c: host, run }: { c: PlaybookHost; run: Run }
               {review.reviewPoints.map((r) => <li key={r.id}>{r.name} <Pill kind={r.reached ? "ok" : "neutral"}>{r.reached ? "Reached" : "Not reached"}</Pill></li>)}
             </ul>
           )}
-          {review.drafts.length > 0 && <div style={{ fontSize: 12.5 }}>Drafts: {review.drafts.join(", ")}</div>}
+          {review.drafts.length > 0 && <div style={{ fontSize: textPx(12.5) }}>Drafts: {review.drafts.join(", ")}</div>}
           {review.sentOrPublished.length > 0 && <Banner tone="warn" role="alert">Sent or published: {review.sentOrPublished.join(", ")}</Banner>}
           {review.offPlaybook.length > 0 && <Banner tone="warn" role="alert">Used tools outside the playbook: {review.offPlaybook.join(", ")}</Banner>}
           {review.upgradeAvailable && (
             <div data-pb="upgrade" style={{ marginTop: "var(--sp-15)" }}>
               <Pill kind="agent" icon="up">Revision {review.upgradeAvailable.latest} is out</Pill>
-              <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: 12.5 }}>{review.upgradeAvailable.changes.map((x, i) => <li key={i}>{x}</li>)}</ul>
+              <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: textPx(12.5) }}>{review.upgradeAvailable.changes.map((x, i) => <li key={i}>{x}</li>)}</ul>
               <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This run stays on revision {ref.revision}. Start a new run from Playbooks to use the latest.</div>
             </div>
           )}

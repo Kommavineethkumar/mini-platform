@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago } from "@mini/kit";
+import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useDebounced, useResource, useWidth, PageHead, type PageHeadMoreItem } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, roleChangeReview, type OrgRole } from "../perms";
@@ -670,7 +670,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
             <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{email}</div>
             {c?.url && <CodeRow label="Invite link" value={c.url} />}
             {c?.token && <CodeRow label="Invite code" value={c.token} />}
-            {!c?.token && <div class="muted" style={{ fontSize: 12.5 }}>
+            {!c?.token && <div class="muted" style={{ fontSize: textPx(12.5) }}>
               {entry.replacementFor ? "Replacement not confirmed." : status === "pending" ? "Invitation exists, but its original code cannot be shown again."
                 : status === "accepted" ? "This teammate already accepted." : status === "revoked" || status === "expired" ? `This invitation is ${status}.`
                 : "Creation not confirmed."}
@@ -756,10 +756,10 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       </div>
       <div>
         <div class="lbl">Workspaces</div>
-        {wsRes.loading && !wsRes.data ? <div class="muted" style={{ fontSize: 12.5 }}>Loading workspaces…</div> : wsFailure ? <div>
+        {wsRes.loading && !wsRes.data ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Loading workspaces…</div> : wsFailure ? <div>
           <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{plainReason(wsFailure)}</div>
           <Button size="sm" disabled={busy} onClick={retryWorkspaces}>Retry workspaces</Button>
-        </div> : wsList.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>No workspaces yet. They join the organisation only.</div> : (
+        </div> : wsList.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No workspaces yet. They join the organisation only.</div> : (
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{wsList.map((w) => <Checkbox key={w.id} disabled={busy} checked={wsIds.includes(bare(w.id))} label={w.name} onChange={(on) => selectAccess("wsIds", bare(w.id), on)} />)}</div>
         )}
       </div>

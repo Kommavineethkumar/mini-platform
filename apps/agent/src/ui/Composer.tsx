@@ -5,9 +5,9 @@ import { swapOnce } from "../core/seam-box";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Double-check), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
-import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, type EffortLevel, type ModelOption } from "@mini/kit";
+import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { expandSlashTemplate, skillByPlainName, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
 import { withSkill } from "../core/paletteSkills";
@@ -47,7 +47,7 @@ const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").t
 
 // ---------------------------------------------------------------- menus
 
-function Menu({ children, onClose, label, align = "left", width = 280, below }: { children: ComponentChildren; onClose: () => void; label: string; align?: "left" | "right"; width?: number; below?: boolean }) {
+function Menu({ children, onClose, opener, label, align = "left", width = 280, below }: { children: ComponentChildren; onClose: () => void; opener: RefObject<HTMLButtonElement>; label: string; align?: "left" | "right"; width?: number; below?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   // Keep the whole menu inside the pane: the trigger can sit near either edge of a narrow window.
   useLayoutEffect(() => {
@@ -63,7 +63,14 @@ function Menu({ children, onClose, label, align = "left", width = 280, below }: 
     const el = ref.current;
     (el?.querySelector("button") as HTMLButtonElement | null)?.focus();
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        // Return only the focus held by this menu. Outside dismissal keeps its own focus.
+        const trigger = opener.current;
+        if (el?.contains(el.ownerDocument.activeElement) && trigger?.isConnected && !trigger.disabled) {
+          trigger.focus({ preventScroll: true });
+        }
+        onClose();
+      }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         const items = [...(el?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
         const i = items.indexOf(document.activeElement as HTMLButtonElement);
@@ -111,6 +118,7 @@ export const IMODE_INFO: Record<InteractionMode, { label: string; sub: string; i
  */
 function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
   const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   const imode = s.interactionMode ?? "act";
   const asks = s.mode === DEFAULT_PERMISSION ? "" : MODE_INFO[s.mode].label;
   // Outside the hero, Research and Ensemble live in this menu; the button's name says when either is on.
@@ -123,16 +131,16 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
   );
   return (
     <span style={{ position: "relative" }}>
-      <button type="button" class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${IMODE_INFO[imode].label}, ${MODE_INFO[s.mode].label}${extras}`} onClick={() => setOpen(!open)}>
+      <button type="button" ref={opener} class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${IMODE_INFO[imode].label}, ${MODE_INFO[s.mode].label}${extras}`} onClick={() => setOpen(!open)}>
         {hero ? <span class="pick-k">Mode:</span> : <Icon name={IMODE_INFO[imode].icon} size={12} />}{IMODE_INFO[imode].label}{asks && ` · ${asks}`}<Icon name="down" size={hero ? 13 : 11} />
       </button>
       {open && (
-        <Menu label="Mode" onClose={() => setOpen(false)}>
+        <Menu label="Mode" opener={opener} onClose={() => setOpen(false)}>
           <div class="menu-head">What it does</div>
           {INTERACTION_MODES.map((m) => row(imode === m, () => c.setInteractionMode(m), IMODE_INFO[m].label, IMODE_INFO[m].sub, IMODE_INFO[m].icon))}
           <div class="menu-head">How much it asks</div>
           {(["ask", "full", "read"] as Mode[]).map((m) => row(s.mode === m, () => c.setMode(m), MODE_INFO[m].label, MODE_INFO[m].sub))}
-          <div class="s muted" style={{ fontSize: 11.5, padding: "var(--sp-15) var(--sp-2)" }}>Mini's agent mode setting and your rules decide what is enforced.</div>
+          <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-15) var(--sp-2)" }}>Mini's agent mode setting and your rules decide what is enforced.</div>
           {!hero && <>
             <div class="menu-head">Options</div>
             <button type="button" role="menuitemcheckbox" aria-checked={!!s.research} class="mrow" onClick={() => c.setResearch(!s.research)}>
@@ -290,10 +298,10 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
       {open && (
         <Pop label="Model and effort" onClose={() => setOpen(false)} width={300}>
           <ModelEffortSelector models={options} model={picked} onModelChange={(id) => s.recoveredDraftModel ? c.chooseRecoveredDraftModel(id, s.recoveredDraftModel) : c.setModel(id)} effort={effort} onEffortChange={(e) => c.setEffort(e)} label="Model and effort" />
-          {!s.models.length && <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-05) var(--sp-1)" }}>
+          {!s.models.length && <div class="muted" style={{ fontSize: textPx(12.5), padding: "var(--sp-05) var(--sp-1)" }}>
             {s.modelsError ? "Could not check available models." : "No models yet. Effort applies once you add one."}
           </div>}
-          <div class="s muted" style={{ fontSize: 11.5, padding: "var(--sp-05) var(--sp-1)", lineHeight: 1.45 }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
+          <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-05) var(--sp-1)", lineHeight: 1.45 }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
           <div style={{ height: 1, background: "var(--hair)", margin: "var(--sp-05) 0" }} />
           <button type="button" class="mrow" onClick={() => { setOpen(false); openModelSettings(c); }}>
             <span class="l"><Icon name="gear" size={13} />Model settings…</span>
@@ -370,7 +378,7 @@ function SkillOfferBody({ c, o, focusComposer }: { c: Controller; o: SkillOfferU
           <div class="sub">{`You've asked for something like “${o.title}” ${o.count} times in the last two weeks.`}</div>
           <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
             <Button size="sm" onClick={() => { focusComposer?.(); void c.dismissSkillOffer(); }}>Not now</Button>
-            <Button size="sm" kind="primary" onClick={() => void c.acceptSkillOffer()}>Yes</Button>
+            <Button size="sm" kind="primary" onClick={() => void c.acceptSkillOffer()}>Make a skill</Button>
           </div>
         </>}
         {o.phase === "drafting" && <>
@@ -565,6 +573,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState("");
   const [view, setView] = useState<AddView>("main");
+  const opener = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
   // Files whose name matches what is typed in the path box. `halted`: a search did not answer, so none runs again until the menu is reopened.
   const [matches, setMatches] = useState<FileMatch[]>([]);
@@ -608,11 +617,11 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
   const back = <button type="button" role="menuitem" class="mrow" data-back onClick={() => setView("main")}><span class="l"><Icon name="left" size={13} />Back</span></button>;
   return (
     <span style={{ position: "relative" }}>
-      <button type="button" class={`pick${hero ? " hero-ib" : ""}`} aria-haspopup="menu" aria-expanded={open} title={hero ? "Add to this message" : undefined} onClick={() => (open ? close() : setOpen(true))} disabled={!!s.attaching}>
+      <button type="button" ref={opener} class={`pick${hero ? " hero-ib" : ""}`} aria-haspopup="menu" aria-expanded={open} title={hero ? "Add to this message" : undefined} onClick={() => (open ? close() : setOpen(true))} disabled={!!s.attaching}>
         {s.attaching ? <Spinner size={hero ? 14 : 10} /> : <Icon name="plus" size={hero ? 20 : 12} stroke={hero ? 1.3 : undefined} />}{hero ? <span class="visually-hidden">Add</span> : "Add"}
       </button>
       {open && (
-        <Menu label="Add to this message" onClose={close} width={260} below={hero}>
+        <Menu label="Add to this message" opener={opener} onClose={close} width={260} below={hero}>
           <div class="menu-head">{view === "files" ? "Attach files" : view === "context" ? "Add context" : view === "image" ? "Add an image" : "Add to this message"}</div>
           <div ref={body} style={{ display: "contents" }}>
             {view === "main" && (
@@ -1559,7 +1568,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       <BudgetCard c={c} s={s} />
       <SkillOfferCard c={c} s={s} focusComposer={() => ta.current?.focus()} />
       {s.error && <ErrorNote error={s.error} />}
-      {s.info && <div class="muted" role="status" style={{ fontSize: 12.5 }}>{s.info}</div>}
+      {s.info && <div class="muted" role="status" style={{ fontSize: textPx(12.5) }}>{s.info}</div>}
       {mic && dict.error && <div class="muted" role="alert" style={{ fontSize: "var(--fs-sm)" }}>{dict.error}</div>}
     </>
   );

@@ -52,11 +52,65 @@
 .bd-me small { display: block; color: var(--muted); }
 .bd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); padding: var(--sp-3); box-sizing: border-box; }
 .bd-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: 0 var(--sp-1); }
+/* Start (plan §2): one centred column, one question, one box with its send button beside it, at the bottom. */
+.bd-start { flex: 1; min-width: 0; display: flex; justify-content: center; align-items: flex-start; padding: var(--sp-8) var(--sp-3) var(--sp-3); box-sizing: border-box; }
+.bd-start-col { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: var(--sp-3); }
+.bd-start-h { margin: 0; text-align: center; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
+.bd-start-box { display: flex; align-items: flex-end; gap: var(--sp-15); }
+.bd-start-box > :first-child { flex: 1; min-width: 0; }
+.bd-start-send { flex: none; }
+.bd-start-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
+.bd-start-continue { align-self: center; }
+/* Thread (build plan §2): the chat beside the app. The log scrolls; the composer stays at the bottom. */
+.bd-thread { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.bd-thread-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2); }
+.bd-turn { display: flex; flex-direction: column; gap: var(--sp-1); }
+.bd-turn p { margin: 0; }
+.bd-turn-ask { align-self: flex-end; max-width: 85%; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-in); background: var(--fill); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bd-turn-say { overflow-wrap: anywhere; }
+/* No colour here: .mini-shimmer paints the text (muted, with a lighter sweep) and must not be overridden. */
+.bd-turn-progress { font-size: var(--fs-sm); }
+.bd-turn-problem, .bd-turn-cap { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
+.bd-turn-problem { color: var(--warn-ink); }
+.bd-turn-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.bd-thread-composer { display: flex; align-items: flex-end; gap: var(--sp-15); padding: var(--sp-2); border-top: 1px solid var(--hair); }
+.bd-thread-composer > :first-child { flex: 1; min-width: 0; }
+.bd-thread-send { flex: none; }
+/* Working screen (build plan §2): the chat on the left at --bd-thread-w (300–480 px, dragged by the split), the live app on the
+   right. Under 720 px (.bd-narrow, set from the window width) it is one column: the app on top, the chat under it, and the
+   composer held at the bottom of the window. */
+.bd.bd-working { --bd-thread-w: 360px; flex-direction: column; height: 100vh; min-height: 0; }
+.bd-work-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; padding: var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); box-sizing: border-box; }
+.bd-work-name { min-width: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
+/* The app name reads as a title until pressed; then it is a field of the same size. */
+button.bd-work-name { max-width: 100%; padding: var(--sp-05) var(--sp-1); margin-left: calc(-1 * var(--sp-1)); border: 0; border-radius: var(--r-in); background: none; color: var(--ink); text-align: left; cursor: text; }
+button.bd-work-name:hover { background: var(--hover); }
+.bd-work-name-in { flex: 0 1 320px; }
+/* "For developers" over the More menu's last rows (the menu is in a portal, so this is not under .bd). */
+.bd-menu-cap { padding: var(--sp-1) var(--sp-2) var(--sp-05); }
+.bd-last > summary { padding: var(--sp-15) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.bd-last > summary:hover { color: var(--ink); }
+.bd-last > pre { max-height: 240px; overflow: auto; margin: 0; }
+.bd-working > .mini-banner { margin: var(--sp-2) var(--sp-3) 0; }
+.bd-work { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--bd-thread-w) auto minmax(0, 1fr); }
+.bd-work > .bd-thread { min-height: 0; }
+.bd-work-split { width: var(--sp-15); cursor: col-resize; background: var(--hair); background-clip: content-box; padding: 0 var(--sp-05); box-sizing: border-box; touch-action: none; }
+.bd-work-split:hover, .bd-work-split:focus-visible { background-color: var(--muted); }
+.bd-work-stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: var(--sp-2) var(--sp-3) var(--sp-3); box-sizing: border-box; }
+.bd-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.bd-stage-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.bd-stage-view { flex: 1; min-height: 360px; display: flex; justify-content: center; border-radius: var(--r-in); border: 1px solid var(--hair); background: var(--field); overflow: hidden; }
+.bd-stage-frame { display: block; width: 100%; height: 100%; min-height: 360px; border: 0; background: var(--ground); }
+.bd-stage-view.phone .bd-stage-frame { max-width: 390px; border-left: 1px solid var(--hair); border-right: 1px solid var(--hair); }
+.bd-narrow.bd-working { height: auto; min-height: 100vh; }
+.bd-narrow .bd-work { display: flex; flex-direction: column; }
+.bd-narrow .bd-work-stage { order: -1; padding: var(--sp-2); }
+.bd-narrow .bd-work > .bd-thread { flex: 1; }
+.bd-narrow .bd-thread-composer { position: sticky; bottom: 0; background: var(--ground); }
 .bd-eye { font-size: var(--fs-meta); letter-spacing: var(--track-body); text-transform: uppercase; color: var(--muted); margin-bottom: var(--sp-1); }
 .bd-title { font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .bd-act { display: flex; gap: var(--sp-2); }
 .bd-body { display: flex; flex-direction: column; gap: var(--gap); flex: 1; min-width: 0; }
-.bd-grid { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); align-items: start; }
 .bd-cols { display: grid; gap: var(--gap); grid-template-columns: minmax(var(--cols-left-min), var(--cols-left-max)) minmax(0, 1fr) minmax(var(--cols-right-min), var(--cols-right-max)); align-items: start; flex: 1; }
 .bd-col { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 .bd-ver { padding: var(--sp-1) var(--sp-25) 0; }
@@ -102,7 +156,6 @@
 /* ---- fields and notes */
 .panel .stack > div > .lbl, .panel .stack .lbl, .panel .lbl { padding: 0 var(--sp-05); }
 .note { margin-top: var(--sp-15); }
-.seg-l { display: block; }
 select.inp { padding-right: var(--sp-2); }
 
 /* ---- surfaces and permissions */
@@ -174,7 +227,7 @@ select.inp { padding-right: var(--sp-2); }
 .tile-act { margin-left: var(--sp-15); color: var(--ink); }
 .tile progress { width: 100%; height: 6px; }
 .metric { display: flex; align-items: baseline; gap: var(--sp-15); flex-wrap: wrap; font-variant-numeric: tabular-nums; }
-.mv { font-size: 24px; font-weight: var(--fw-semibold); letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.mv { font-size: calc(24px * var(--text-scale)); font-weight: var(--fw-semibold); letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .mu { color: var(--muted); }
 .wl { display: grid; gap: var(--sp-1); }
 .wl li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-2); min-width: 0; }
@@ -322,6 +375,8 @@ select.inp { padding-right: var(--sp-2); }
 .copy .swap { grid-area: 1 / 1; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-15); transition: opacity var(--dur-fast) var(--ease); }
 .copy .swap[data-on="false"] { opacity: 0; visibility: hidden; transition: none; }
 
+/* Reduced motion: these stop fading. The thread's progress line is the kit's .mini-shimmer, which stops itself (tokens.css);
+   the stage has no transition at all (Phone and Wide switch at once), so there is nothing of it to turn off. */
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .bp, :root:not([data-motion="full"]) .copy .swap { transition: none; }
 }

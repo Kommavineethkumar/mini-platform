@@ -2,7 +2,7 @@
 // AGT-11: the header's "7-day use", Remove (with Undo) on a queued row, opening a run in a pane with the shell's Undo
 // toast, and the section titles of the flow (In progress, Queued for a slot, Last 7 days).
 // AGT-09: a going run's Pause, Take over, Hand back and Stop sit in one row menu with a help sentence each (`RunMenu`).
-import { Bars, Button, Card, Empty, Icon, LinkButton, Pill, Popover, Skeleton, ago } from "@mini/kit";
+import { Bars, Button, Card, Empty, Icon, LinkButton, Pill, Popover, Skeleton, ago, textPx } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { RunSummary } from "../core/types";
@@ -279,7 +279,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
         <div class="tasks-head">
           {!hosted && <Icon name="list" size={18} color="var(--agent)" />}
           <h1 class={hosted ? "visually-hidden" : "t-head"} style={{ margin: 0 }}>Tasks</h1>
-          <span class="muted" style={{ fontSize: 12.5 }} title={totalsStatus ? undefined : `Up to ${limit} runs at once. 7-day use: the last seven days' bars against the busiest day.`}>
+          <span class="muted" style={{ fontSize: textPx(12.5) }} title={totalsStatus ? undefined : `Up to ${limit} runs at once. 7-day use: the last seven days' bars against the busiest day.`}>
             {totalsStatus ?? <>Running {going.length} · queued {t.queueReadError ? queueChecking ? `${queued} here, checking shared count…` : `${queued} here, shared count unavailable` : waiting} · 7-day use {sevenDayUse(t.days)}%</>}
           </span>
           <span style={{ flex: 1 }} />

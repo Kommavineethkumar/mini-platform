@@ -1,0 +1,186 @@
+import { describe, expect, it } from "vitest";
+import { ICONS } from "@mini/kit/src/icons";
+import { ICON_ALIASES, type ParsedReply, parseBlocks, parseReply } from "../src/core/app/format";
+
+const DOC = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Habit Streaks</title>
+<style>:root{--page:#f8f8fa}</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+(function(){ document.getElementById('app').textContent = 'ok'; })();
+</script>
+</body>
+</html>`;
+
+const header = (json: string) => `@@APP\n${json}\n@@END\n`;
+const HABIT = '{"name":"Habit Streaks","description":"Add daily habits, tick them off, and watch your streaks grow.","icon":"check","permissions":["storage.kv"]}';
+
+function full(reply: string): Extract<ParsedReply, { kind: "full" }> {
+  const parsed = parseReply(reply);
+  if (parsed.kind !== "full") throw new Error(`expected a full reply, got ${JSON.stringify(parsed)}`);
+  return parsed;
+}
+
+describe("parseReply: full app", () => {
+  it("parses a probe-shaped reply (header then document, as qwen3.5 returned it)", () => {
+    const r = full(`@@SAY Made a habit tracker with streaks.\n${header(HABIT)}${DOC}\n`);
+    expect(r.say).toBe("Made a habit tracker with streaks.");
+    expect(r.header).toEqual({
+      name: "Habit Streaks",
+      description: "Add daily habits, tick them off, and watch your streaks grow.",
+      icon: "check",
+      permissions: ["storage.kv"],
+    });
+    expect(r.html).toBe(DOC);
+    expect(r.fixes).toEqual([]);
+  });
+
+  it("strips everything up to the last </think>", () => {
+    const r = full(`<think>plan the app</think>\nmore <think>x</think>\n${header(HABIT)}${DOC}`);
+    expect(r.header.name).toBe("Habit Streaks");
+    expect(r.html).toBe(DOC);
+  });
+
+  it("unfences fenced output", () => {
+    const r = full(`\`\`\`html\n${header(HABIT)}${DOC}\n\`\`\`\n`);
+    expect(r.html).toBe(DOC);
+    expect(r.header.icon).toBe("check");
+  });
+
+  it("drops a fence around the document alone", () => {
+    expect(full(`${header(HABIT)}\`\`\`html\n${DOC}\n\`\`\``).html).toBe(DOC);
+  });
+
+  it("fixes curly quotes and a trailing comma in the header and records both", () => {
+    const r = full(`${header("{“name”:“Habits”,“icon”:“check”,“permissions”:[“storage.kv”,],}")}${DOC}`);
+    expect(r.header).toMatchObject({ name: "Habits", icon: "check", permissions: ["storage.kv"] });
+    expect(r.fixes).toHaveLength(2);
+    expect(r.fixes.join(" ")).toMatch(/curly quotes/);
+    expect(r.fixes.join(" ")).toMatch(/trailing commas/);
+  });
+
+  it("leaves curly quotes inside a valid header alone", () => {
+    const r = full(`${header('{"name":"Habits","description":"Track “daily” habits."}')}${DOC}`);
+    expect(r.header.description).toBe("Track “daily” habits.");
+    expect(r.fixes).toEqual([]);
+  });
+
+  it("inserts a missing @@END before the document", () => {
+    const r = full(`@@APP\n${HABIT}\n${DOC}`);
+    expect(r.header.name).toBe("Habit Streaks");
+    expect(r.html).toBe(DOC);
+    expect(r.fixes).toEqual([expect.stringMatching(/@@END/)]);
+  });
+
+  it("inserts a missing @@END before <html when there is no doctype", () => {
+    const doc = DOC.replace("<!doctype html>\n", "");
+    const r = full(`@@APP\n${HABIT}\n${doc}`);
+    expect(r.html).toBe(doc);
+    expect(r.header.icon).toBe("check");
+  });
+
+  it("falls back to the <title> when the header is missing", () => {
+    const r = full(DOC);
+    expect(r.header).toEqual({ name: "Habit Streaks", description: "", icon: "box", permissions: [] });
+    expect(r.fixes).toEqual([expect.stringMatching(/page title/)]);
+  });
+
+  it("names the app 'My app' when there is no header and no title", () => {
+    expect(full(DOC.replace("<title>Habit Streaks</title>", "")).header.name).toBe("My app");
+  });
+
+  it("maps calendar to cal and sparkle to star", () => {
+    expect(full(`${header('{"name":"Days","icon":"Calendar"}')}${DOC}`).header.icon).toBe("cal");
+    expect(full(`${header('{"name":"Shine","icon":"sparkle"}')}${DOC}`).header.icon).toBe("star");
+  });
+
+  it("maps every alias to a real kit icon", () => {
+    for (const target of Object.values(ICON_ALIASES)) expect(ICONS).toHaveProperty(target);
+  });
+
+  it("turns an unknown icon into box with a warning", () => {
+    const r = full(`${header('{"name":"Launch","icon":"rocket"}')}${DOC}`);
+    expect(r.header.icon).toBe("box");
+    expect(r.fixes).toEqual([expect.stringMatching(/"rocket".*"box"/)]);
+  });
+
+  it("drops the schedule permission and keeps the allowed ones once", () => {
+    const r = full(`${header('{"name":"Ping","permissions":["schedule","notify","storage.kv","notify"]}')}${DOC}`);
+    expect(r.header.permissions).toEqual(["notify", "storage.kv"]);
+    expect(r.fixes).toEqual([expect.stringMatching(/"schedule"/)]);
+  });
+
+  it("caps the name at 40 characters and the description at 120", () => {
+    const r = full(`${header(JSON.stringify({ name: "n".repeat(60), description: "d".repeat(200) }))}${DOC}`);
+    expect(r.header.name).toHaveLength(40);
+    expect(r.header.description).toHaveLength(120);
+  });
+
+  it("caps @@SAY at 160 characters", () => {
+    expect(full(`@@SAY ${"s".repeat(300)}\n${header(HABIT)}${DOC}`).say).toHaveLength(160);
+  });
+
+  it("reports a missing </html> as truncated", () => {
+    expect(parseReply(`${header(HABIT)}${DOC.replace("</html>", "")}`)).toMatchObject({ kind: "error", code: "truncated" });
+  });
+
+  it("reports a reply without a document as no-html", () => {
+    expect(parseReply("Sure! Here is your app.")).toMatchObject({ kind: "error", code: "no-html" });
+  });
+
+  it("reports a header that cannot be repaired as bad-header", () => {
+    expect(parseReply(`${header("{name: Habits")}${DOC}`)).toMatchObject({ kind: "error", code: "bad-header" });
+    expect(parseReply(`${header('{"name":}')}${DOC}`)).toMatchObject({ kind: "error", code: "bad-header" });
+  });
+});
+
+describe("parseReply: edits", () => {
+  const EDIT = `<<<<<<< SEARCH
+  <div id="listArea"></div>
+=======
+  <div class="card"><h2>This week</h2></div>
+  <div id="listArea"></div>
+>>>>>>> REPLACE`;
+
+  it("returns an edits reply with @@SAY as kind edits", () => {
+    expect(parseReply(`@@SAY Added a weekly view.\n${EDIT}\n`)).toEqual({
+      kind: "edits",
+      say: "Added a weekly view.",
+      blocks: [{ search: '  <div id="listArea"></div>', replace: '  <div class="card"><h2>This week</h2></div>\n  <div id="listArea"></div>' }],
+    });
+  });
+
+  it("treats blocks that come before any doctype as edits, even if a block holds a doctype", () => {
+    const r = parseReply("<<<<<<< SEARCH\n<!doctype html>\n=======\n<!DOCTYPE html>\n>>>>>>> REPLACE");
+    expect(r).toEqual({ kind: "edits", blocks: [{ search: "<!doctype html>", replace: "<!DOCTYPE html>" }] });
+  });
+
+  it("reports a block cut off before REPLACE as truncated", () => {
+    expect(parseReply(`${EDIT}\n<<<<<<< SEARCH\nfoo\n=======\nbar`)).toMatchObject({ kind: "error", code: "truncated" });
+  });
+
+  it("reports a SEARCH with no divider and no complete block as truncated", () => {
+    expect(parseReply("<<<<<<< SEARCH\nfoo")).toMatchObject({ kind: "error", code: "truncated" });
+  });
+});
+
+describe("parseBlocks", () => {
+  it("accepts 5 to 9 marker characters, trailing spaces and CRLF", () => {
+    const text = "<<<<< SEARCH  \r\na\r\n=========\r\nb\r\n>>>>>>> REPLACE \r\n\r\n<<<<<<<<< SEARCH\nc\n=======\n\n>>>>>>>>> REPLACE";
+    expect(parseBlocks(text)).toEqual({
+      blocks: [
+        { search: "a", replace: "b" },
+        { search: "c", replace: "" },
+      ],
+    });
+  });
+
+  it("reports text with no blocks as no-blocks", () => {
+    expect(parseBlocks("nothing here")).toMatchObject({ code: "no-blocks" });
+  });
+});

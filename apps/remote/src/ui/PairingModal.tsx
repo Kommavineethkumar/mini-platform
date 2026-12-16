@@ -32,7 +32,7 @@ function PairExpiry({ expiresAt }: { expiresAt: number }) {
   const left = expiresAt - now;
   return (
     <span class={`muted${left < 60_000 ? " soon" : ""}`}>
-      {left > 0 ? `Expires in ${fmtCountdown(left)}` : "This code has expired. Choose Rotate Code for a new one."}
+      {left > 0 ? `Expires in ${fmtCountdown(left)}` : "This code has expired. Choose Get a new code for a new one."}
     </span>
   );
 }
@@ -160,8 +160,8 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
                   </div>
                 )}
                 <div class="row-btns">
-                  <Button size="sm" icon="refresh" onClick={() => void act("rotate", () => api.rotate())} disabled={!!busy}>{busy === "rotate" ? "Rotating…" : "Rotate Code"}</Button>
-                  <Button size="sm" kind="danger" icon="stop" onClick={() => void act("stop", () => api.stop())} disabled={!!busy}>{busy === "stop" ? "Stopping…" : "Stop Sharing"}</Button>
+                  <Button size="sm" icon="refresh" onClick={() => void act("rotate", () => api.rotate())} disabled={!!busy}>{busy === "rotate" ? "Getting a new code…" : "Get a new code"}</Button>
+                  <Button size="sm" kind="danger" icon="stop" onClick={() => void act("stop", () => api.stop())} disabled={!!busy}>{busy === "stop" ? "Stopping…" : "Stop sharing"}</Button>
                 </div>
               </div>
             </div>
@@ -169,9 +169,9 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
             <div class="pair-start">
               <label class="field">Access scope<select aria-label="Access scope" value={scope} onChange={e=>{const v=e.currentTarget.value;if(v==="full"||v==="read_only"||v==="approvals_only"||v==="selected_apps")setScope(v);}}><option value="full">Full access</option><option value="read_only">Read only</option><option value="approvals_only">Approvals only</option><option value="selected_apps">Selected apps</option></select></label>
               {scope==="selected_apps"&&<fieldset><legend>Apps this device may control</legend>{ctl.snapshot.apps.map(app=><Checkbox key={app.id} checked={selectedApps.includes(app.id)} onChange={on=>setSelectedApps(ids=>on?[...ids,app.id]:ids.filter(id=>id!==app.id))} label={app.name}/>)}</fieldset>}
-              <h3>Direct Link</h3>
+              <h3>On the same network</h3>
               <p class="muted">Your phone and this Mini on the same Wi-Fi or network.</p>
-              <Button kind="primary" size="sm" icon="link" onClick={() => void start({ mode: "direct" }, "direct")} disabled={!!busy}>{busy === "direct" ? "Starting…" : "Start Direct Link Pairing"}</Button>
+              <Button kind="primary" size="sm" icon="link" onClick={() => void start({ mode: "direct" }, "direct")} disabled={!!busy}>{busy === "direct" ? "Starting…" : "Pair on this network"}</Button>
               <details class="set-disc pair-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
                 <summary>More pairing options</summary>
                 <div class="pair-more-body">
@@ -183,7 +183,7 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
                       <select aria-label="Relay portal" value={selectedPortal.url} onChange={(e) => setPortal(e.currentTarget.value)}>
                         {portals.map((x) => <option key={x.id} value={x.url}>{new URL(x.url).host}</option>)}
                       </select>
-                      <Button size="sm" onClick={() => void start({ mode: "relay", relayUrl: selectedPortal.url }, "portal")} disabled={!!busy}>Start Relay Pairing</Button>
+                      <Button size="sm" onClick={() => void start({ mode: "relay", relayUrl: selectedPortal.url }, "portal")} disabled={!!busy}>Pair through this portal</Button>
                     </div>
                   )}
                   <form class="copy-row" noValidate onSubmit={(e) => {
@@ -193,7 +193,7 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
                     void start({ mode: "relay", relayUrl: u }, "custom");
                   }}>
                     <input type="url" aria-label="Custom relay URL" placeholder="https://relay.example.com" value={custom} onInput={(e) => setCustom(e.currentTarget.value)} />
-                    <Button size="sm" type="submit" disabled={!!busy || !custom.trim()}>Use Relay</Button>
+                    <Button size="sm" type="submit" disabled={!!busy || !custom.trim()}>Pair through this address</Button>
                   </form>
                 </div>
               </details>

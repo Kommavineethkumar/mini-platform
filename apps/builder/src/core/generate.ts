@@ -1,9 +1,10 @@
 // From a Draft to a runnable Mini app: the manifest, and the whole folder (manifest, package.json, src/main.tsx, src/styles.css, README…).
 import { partsOf } from "./blueprints";
-import { review, toManifestCapability } from "./capabilities";
+import { deriveCaps } from "./app/permissions";
+import { defaultReason, review, toManifestCapability } from "./capabilities";
 import { introOf } from "./intro";
 import { applyWidgetDesign } from "./widgetDesign";
-import type { Draft } from "./types";
+import type { AppDraft, CapDraft, Draft } from "./types";
 
 /** Size budgets. The skill limit is the host's (files over 64 KB are skipped); the rest keep a starter small and its review readable. */
 export const LIMITS = {
@@ -45,10 +46,20 @@ export function definesHandler(worker: string, id: string): boolean {
   return new RegExp(`(?:^|[{,\\s])(?:async\\s+)?${key}\\s*[(:]`).test(worker);
 }
 
+/**
+ * What an html app may use: only what its script uses (core/app/permissions.ts), never the blueprint's list or the model's
+ * header, each with the plain default reason.
+ */
+export function appCapabilities(app: AppDraft): CapDraft[] {
+  return deriveCaps(app.html, app.header.permissions, []).caps.map((id) => ({ id, reason: defaultReason(id) }));
+}
+
 /** The manifest for a draft, as the object that goes into manifest.json. */
 export function draftToManifest(d: Draft): Record<string, unknown> {
   const m: Record<string, unknown> = {};
-  for (const p of partsOf(d)) {
+  // An html app is one page: one view, no worker, no actions or widgets (build plan E12).
+  if (d.app) m.views = [{ id: "main", title: d.name, slots: ["pane", "full-page", "window"], default: "pane" }];
+  else for (const p of partsOf(d)) {
     merge(m, "views", p.views);
     merge(m, "actions", p.actions);
     merge(m, "widgets", p.widgets);
@@ -69,7 +80,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
       m.widgets=[{id:"visual",title:d.name,action:"studio.widget.v1",sizes:["s","m"],defaultSize:"m",refreshSec:60}];
     }
   }
-  applyWidgetDesign(m, d);
+  if (!d.app) applyWidgetDesign(m, d);
   const hasView = Array.isArray(m.views) && (m.views as unknown[]).length > 0;
   const out: Record<string, unknown> = {
     schema: "mini.app/v1",
@@ -80,10 +91,10 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
     description: d.description,
     icon: "icon.svg",
     category: "developer",
-    entry: { ...(hasView ? { ui: "ui/index.html" } : {}), worker: "worker.js" },
+    entry: { ...(hasView ? { ui: "ui/index.html" } : {}), ...(d.app ? {} : { worker: "worker.js" }) },
   };
   for (const k of ["views", "actions", "widgets", "skills", "background", "topbar"]) if (m[k] !== undefined) out[k] = m[k];
-  out.capabilities = d.capabilities.map(toManifestCapability);
+  out.capabilities = (d.app ? appCapabilities(d.app) : d.capabilities).map(toManifestCapability);
   out.roles = ["desktop", "server"];
   out.minHost = "0.1.0";
   // First look (Labs): only once the author has written a note with a title and a body.
@@ -94,7 +105,8 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
 
 export const manifestJson = (d: Draft) => JSON.stringify(draftToManifest(d), null, 2) + "\n";
 
-const ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.2" width="4.6" height="4.6" rx="1.2"/><rect x="9.2" y="2.2" width="4.6" height="4.6" rx="1.2"/><rect x="2.2" y="9.2" width="4.6" height="4.6" rx="1.2"/><rect x="9.2" y="9.2" width="4.6" height="4.6" rx="1.2"/></svg>\n';
+/** The package icon (the header's icon name is not drawn yet). */
+export const ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.2" width="4.6" height="4.6" rx="1.2"/><rect x="9.2" y="2.2" width="4.6" height="4.6" rx="1.2"/><rect x="2.2" y="9.2" width="4.6" height="4.6" rx="1.2"/><rect x="9.2" y="9.2" width="4.6" height="4.6" rx="1.2"/></svg>\n';
 
 function readme(d: Draft): string {
   const slug = slugify(d.name);

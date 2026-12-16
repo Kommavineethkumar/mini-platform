@@ -4,7 +4,7 @@
 // the card, evidence in Shared. Personal boards, chats and files never reach this view: the tasks
 // are the project's own and the server only lists snapshots the caller may see in this project.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Pill, Section, Select, Tile, ago } from "@mini/kit";
+import { Button, Pill, Section, Select, Tile, ago, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
@@ -52,13 +52,13 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
 
       <Section title="Next up" sub={more(home.nextTotal)} right={<Button size="sm" kind="ghost" onClick={() => openBoard(s, where)}>Open board</Button>}>
         {tasks === undefined ? <div class="muted">Task list unavailable.</div> : home.next.length === 0
-          ? <div class="muted" style={{ fontSize: 12.5 }}>No open tasks outside review. Add the next piece of work on the project board.</div>
+          ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No open tasks outside review. Add the next piece of work on the project board.</div>
           : <ul class="portal-list" aria-label={`Next tasks in ${row.name}`}>{home.next.map((n) => <NextRow key={n.task.id} n={n} today={today} onOpen={openTask} />)}</ul>}
       </Section>
 
       <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
         {tasks === undefined ? <div class="muted">Review list unavailable.</div> : home.reviews.length === 0
-          ? <div class="muted" style={{ fontSize: 12.5 }}>Nothing is waiting for review in this project.</div>
+          ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Nothing is waiting for review in this project.</div>
           : <ul class="portal-list" aria-label={`Reviews in ${row.name}`}>{home.reviews.map((r) => <ReviewRow key={r.task.id} r={r} onOpen={openTask} />)}</ul>}
       </Section>
 
@@ -187,7 +187,7 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
   pinsWritable.current = pinsKnown && list !== null;
   useLayoutEffect(() => () => { pinsWritable.current = false; }, []);
   const choose = (id: string) => { currentPick.current = id; setPick(id); };
-  if (list === null) return <div class="muted" style={{ fontSize: 12.5 }}>Shared items are not available on this portal.</div>;
+  if (list === null) return <div class="muted" style={{ fontSize: textPx(12.5) }}>Shared items are not available on this portal.</div>;
   const mayPin = (m: SnapshotMeta) => pinsKnown && canPin(m, s.me.user.id, row.manages);
   const candidates = pinsKnown ? pinCandidates(ofProject(list, row.projectId ?? "")).filter(mayPin) : [];
   const validPick = candidates.some(item => item.id === pick);
@@ -214,7 +214,7 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
       {pinned.length === 0
         ? checking ? <p role="status" class="muted">Checking pinned evidence…</p>
           : unavailable ? null
-          : <div class="muted" style={{ fontSize: 12.5 }}>{list.length === 0
+          : <div class="muted" style={{ fontSize: textPx(12.5) }}>{list.length === 0
             ? "Nothing has been shared to this project yet. Share a board, run, note or report to the project from its app."
             : "Nothing pinned yet. Pin the few items a teammate should read first."}</div>
         : (

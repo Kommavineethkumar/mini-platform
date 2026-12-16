@@ -1,5 +1,5 @@
 /* Capital: Linear / Raycast restraint using @mini/kit tokens; zero ambient glows, glass, or hardcoded colours. */
-:root { font-family: var(--font); color: var(--ink); background: var(--ground); font-size: 13.5px; }
+:root { font-family: var(--font); color: var(--ink); background: var(--ground); font-size: calc(13.5px * var(--text-scale)); }
 * { box-sizing: border-box; }
 .boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
 body { margin: 0; background-color: var(--ground); background-image: none; color: var(--ink); -webkit-font-smoothing: antialiased; }
@@ -8,7 +8,7 @@ body { margin: 0; background-color: var(--ground); background-image: none; color
 .capital.in-shell { padding-top: var(--sp-35); }
 
 .masthead { margin-bottom: 18px; }
-.masthead h1 { font-family: var(--font-display, var(--font)); font-size: 22px; font-weight: var(--fw-semibold); margin: var(--sp-05) 0 var(--sp-1); letter-spacing: -.015em; }
+.masthead h1 { font-family: var(--font-display, var(--font)); font-size: calc(22px * var(--text-scale)); font-weight: var(--fw-semibold); margin: var(--sp-05) 0 var(--sp-1); letter-spacing: -.015em; }
 .masthead p { margin: 0; font-size: var(--fs-body); color: var(--muted); }
 h2 { margin-top: 0; }
 
@@ -30,7 +30,7 @@ h2 { margin-top: 0; }
   border: 0;
   border-radius: var(--c-thumb-r, var(--r-sm));
   padding: 5px 11px;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--text-scale));
   font-weight: var(--fw-medium);
   background: transparent;
   box-shadow: none;
@@ -47,7 +47,7 @@ h2 { margin-top: 0; }
 /* Kit icon buttons (.ib) and menu rows (.mi) keep the kit's own look; :where() keeps these rules' specificity as it was. */
 button:where(:not(.ib, .mi)) {
   font: inherit;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--text-scale));
   font-weight: var(--fw-medium);
   border: 0;
   background: var(--fill2);
@@ -74,7 +74,7 @@ section {
   margin: var(--sp-3) 0;
 }
 section > h2 {
-  font-size: 14.5px;
+  font-size: calc(14.5px * var(--text-scale));
   font-weight: var(--fw-semibold);
   letter-spacing: -.01em;
   margin: 0 0 var(--sp-35);
@@ -139,9 +139,9 @@ article {
   transition: background var(--t-swap, 0ms);
 }
 article:hover { background: var(--c-row-hov-c, var(--hover)); }
-article strong { font-size: 13.5px; font-weight: var(--fw-semibold); color: var(--ink); }
+article strong { font-size: calc(13.5px * var(--text-scale)); font-weight: var(--fw-semibold); color: var(--ink); }
 article .time { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; color: var(--muted); font-weight: var(--fw-medium); }
-article p { margin: var(--sp-1) 0 var(--sp-2); font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+article p { margin: var(--sp-1) 0 var(--sp-2); font-size: calc(12.5px * var(--text-scale)); color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* KPI cards: flat metric tiles with tabular Google Sans Code figures */
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: var(--sp-25); margin: var(--sp-35) 0 var(--sp-1); }
@@ -160,7 +160,7 @@ article p { margin: var(--sp-1) 0 var(--sp-2); font-size: 12.5px; color: var(--m
   font-family: var(--mono);
   font-feature-settings: var(--mono-features);
   font-variant-numeric: tabular-nums;
-  font-size: 22px;
+  font-size: calc(22px * var(--text-scale));
   font-weight: var(--fw-semibold);
   line-height: 1.15;
   letter-spacing: -.02em;
@@ -199,12 +199,12 @@ progress::-moz-progress-bar { background: var(--ink2); border-radius: var(--r-xs
   border-radius: var(--c-chip-r, var(--r-sm));
   background: var(--c-chip-c, var(--fill2));
   box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair));
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--text-scale));
   color: var(--muted);
 }
 .splits b { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--ink); }
 
-.error { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); font-size: 12.5px; }
+.error { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); font-size: calc(12.5px * var(--text-scale)); }
 dialog {
   border: 1px solid var(--hair2);
   border-radius: var(--c-dlg-r, var(--r-xl));

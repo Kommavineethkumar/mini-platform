@@ -200,7 +200,7 @@ export function App() {
   /** What the sheet has read, tagged with the document (and page) it was read for, so an earlier one's never shows. */
   const [readProps, setReadProps] = useState<{ gen: number; visit: number; value: DocProperties | null } | null>(null);
   const [readSize, setReadSize] = useState<{ gen: number; page: number; value: { w: number; h: number } | null } | null>(null);
-  const [review, setReview] = useState<(ActiveReview & { account?: string; workspace?: string; verifiedHash?: string; request: symbol }) | null>(null);
+  const [review, setReview] = useState<(ActiveReview & { account?: string; workspace?: string; verifiedHash?: string; request: symbol; linkedNote?: ReviewRef }) | null>(null);
   const [, refreshReviewContext] = useState(0);
   const pendingReview = useRef<symbol | null>(null);
   // A prepared review is never a local file while the PDF becomes ready before its review record is applied.
@@ -655,7 +655,8 @@ export function App() {
   const currentReviewTools = (opening: ReviewTools) => reviewToolsNow.current === opening &&
     opening.contextVisit === commentsContextVisit.current && sameWorkspace(opening.context, activeContext()) && opening.ownsDocument();
   const releaseReviewToolsFocus = () => {
-    const pane = reviewToolsFallback.current;
+    // The lazy fallback and loaded panel occupy the same review region.
+    const pane = reviewToolsFallback.current ?? rootRef.current?.querySelector<HTMLElement>('aside[data-mini-region="review"]');
     if (pane?.contains(pane.ownerDocument.activeElement)) {
       (rootRef.current?.querySelector<HTMLElement>('button[aria-label="More"]') ?? scroller.current)?.focus({ preventScroll: true });
     }
@@ -714,7 +715,8 @@ export function App() {
       await opening;
       if (!current()) return;
       const verifiedHash = view.review.id === ref.reviewId && rev.meta.revision === ref.revision ? rev.meta.sha256 : undefined;
-      setReview({ view, revision: ref.revision, pages: rev.pages, textLayer: rev.textLayer, inexact: null, generation, account, workspace, verifiedHash, request });
+      setReview({ view, revision: ref.revision, pages: rev.pages, textLayer: rev.textLayer, inexact: null, generation, account, workspace, verifiedHash, request,
+        ...(ref.commentId ? { linkedNote: ref } : {}) });
       if (prepared && session.state.status !== "ready") return;
       const openedPage = session.state.page;
       const model = await session.ensureModel();
@@ -793,6 +795,17 @@ export function App() {
     const read = () => mini.request<ReviewView>("GET", `/api/v1/portal/${encodeURIComponent(account)}/document-reviews/${encodeURIComponent(id)}`, undefined, { cache: "no-store" });
     return { key: JSON.stringify([opened.generation, visit, contextVisit, id, revision, hash]), current, matches, apply, read };
   })();
+
+  const linkedReviewNote = activeReview?.linkedNote;
+  const currentLinkedReviewNote = () => !!linkedReviewNote && commentRefresh?.current() === true &&
+    session.state.page === linkedReviewNote.page && activeReview?.request === pendingReview.current &&
+    visibleReviewView.current === activeReview?.view;
+  useLayoutEffect(() => {
+    // A link is a cue for this visit, not a remembered selection after reading somewhere else.
+    if (linkedReviewNote && !currentLinkedReviewNote()) {
+      setReview(opened => opened?.linkedNote === linkedReviewNote ? { ...opened, linkedNote: undefined } : opened);
+    }
+  });
 
   const earlierRevisions = ((): EarlierRevisions | undefined => {
     const opened = activeReview, scope = commentRefresh;
@@ -888,6 +901,9 @@ export function App() {
   };
   const gotoNote = (n: Note) => {
     if (activeReview && n.revision === activeReview.revision) {
+      if (activeReview.linkedNote && n.id !== activeReview.linkedNote.commentId) {
+        setReview(opened => opened === activeReview ? { ...opened, linkedNote: undefined } : opened);
+      }
       placeReviewReference(n.reference, activeReview.generation);
     } else void openReview(n.reference);
   };
@@ -1480,7 +1496,8 @@ export function App() {
       )}
       {visibleReviewTools && (ReviewPanel ? (
         <ReviewPanel client={activeReview && (review?.account !== mini.context?.account || review?.workspace !== mini.context?.workspace) ? null : reviewClient()} unavailable="Reviews need this workspace to be connected to an organisation, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
-          active={activeReview} page={s.page} commentRefresh={commentRefresh} earlierRevisions={earlierRevisions} matchingPage={{ forNote: matchingPage, go: gotoMatchingPage }}
+          active={activeReview} page={s.page} commentRefresh={commentRefresh}
+          linkedNote={linkedReviewNote && currentLinkedReviewNote() ? { ref: linkedReviewNote, current: currentLinkedReviewNote } : undefined} earlierRevisions={earlierRevisions} matchingPage={{ forNote: matchingPage, go: gotoMatchingPage }}
           draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
           local={ready && !activeReview && earlierPdfGeneration.current !== s.generation ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}

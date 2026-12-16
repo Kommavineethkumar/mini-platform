@@ -5,13 +5,14 @@ import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
 import { sentencePrefill } from "./core/draftCreate";
 import { connect } from "./core/connect";
 import { Store, type KvLike } from "./core/persist";
-import { App, type Host } from "./ui/App";
+import { App, paneFrom, type Host } from "./ui/App";
+import { hostModel } from "./core/app/model";
 import type { FsState } from "./ui/Ship";
 import "./styles.css";
 import "./stage.css";
 import "./studio.css";
 import { applyVisual, visualOf } from "./core/visual";
-import type { ScopeLike, WorkshopStore } from "./core/workshopStore";
+import type { HostRequest, ScopeLike, WorkshopStore } from "./core/workshopStore";
 import type { InstalledAction } from "./core/visual";
 import { watchTouch } from "./core/touch";
 import type { AccessWord } from "./core/accessTaken";
@@ -57,26 +58,49 @@ async function fetchInstalledActions(inside: boolean): Promise<InstalledAction[]
   } catch { /* The visual studio works without connected actions. */ return []; }
 }
 
+/** Mini's installed apps, id and version: Publish looks here to see when the person added the app. */
+async function installedApps(): Promise<{ id: string; version: string }[]> {
+  const result: unknown = await mini.request("GET", "/api/v1/apps");
+  const rows: unknown[] = Array.isArray(result) ? result : [];
+  return rows.flatMap((r) => r && typeof r === "object" && "id" in r && typeof r.id === "string"
+    ? [{ id: r.id, version: "version" in r && typeof r.version === "string" ? r.version : "" }] : []);
+}
+
+/** The pane a deep link names: `open` in the view's params, or `?open=` on the page's own address. */
+function openParam(inside: boolean): ReturnType<typeof paneFrom> {
+  const fromView = inside ? (mini.view.params as Record<string, unknown> | null | undefined)?.open : undefined;
+  return paneFrom(fromView) ?? paneFrom(new URLSearchParams(location.search).get("open"));
+}
+
 async function boot() {
   const inside = await connect({ ready: () => mini.ready(), framed: inShell(), timeoutMs: 1500 });
   // Framed but unanswered: running standalone would silently keep drafts in memory only, so say so instead.
   if (!inside && inShell()) throw new Error("Builder could not reach Mini. Close this view and open it again.");
   const store = new Store(inside ? (mini.kv as unknown as KvLike) : null);
   const actionsPromise = fetchInstalledActions(inside);
+  const scope = inside ? teamScope() : null;
+  const request: HostRequest | null = inside ? (method, path, body) => mini.request(method, path, body) : null;
+  const workshopStoreMod = () => import("./core/workshopStore");
+  let workshopPromise: Promise<WorkshopStore> | null = null;
+  const loadWorkshop = () => (workshopPromise ??= Promise.all([
+    workshopStoreMod(),
+    import("./core/workshopTemplates"),
+  ]).then(([{ openWorkshop }, { templateById }]) => openWorkshop({
+    scope,
+    kv: inside ? (mini.kv as unknown as KvLike) : null,
+    request,
+    fixtures: (appId) => templateById(appId)?.fixture,
+  })));
+  // Publish › share with the organisation project (U7): only in one, and not for viewers; it submits through the Workshop's
+  // own store. Only a project scope loads that code, and it loads while the draft opens.
+  const sharePromise = scope?.kind === "project" && request
+    ? workshopStoreMod().then((m) => m.orgShareOf(scope, request, loadWorkshop), () => null)
+    : Promise.resolve(null);
   const draft = await openInitialDraft(inside, store);
   let themeNow: "light" | "dark" = inside && mini.theme === "dark" ? "dark" : document.documentElement.classList.contains("dark") ? "dark" : "light";
   const listeners: Array<(t: "light" | "dark") => void> = [];
   if (inside) mini.on("theme", (t) => { themeNow = t === "dark" ? "dark" : "light"; listeners.forEach((f) => f(themeNow)); });
-  let workshopPromise: Promise<WorkshopStore> | null = null;
-  const loadWorkshop = () => (workshopPromise ??= Promise.all([
-    import("./core/workshopStore"),
-    import("./core/workshopTemplates"),
-  ]).then(([{ openWorkshop }, { templateById }]) => openWorkshop({
-    scope: inside ? teamScope() : null,
-    kv: inside ? (mini.kv as unknown as KvLike) : null,
-    request: inside ? (method, path, body) => mini.request(method, path, body) : null,
-    fixtures: (appId) => templateById(appId)?.fixture,
-  })));
+  const share = await sharePromise;
   const host: Host = {
     store,
     actionsPromise,
@@ -104,9 +128,14 @@ async function boot() {
       probeFs: probe,
       onShown: (f: () => void) => mini.on("visibility", (shown: boolean) => { if (shown) f(); }),
       openView: (target: Parameters<typeof mini.ui.openView>[0]) => { mini.ui.openView(target); },
+      // The shell's install review takes it from here (ui/shell/src/state/builderHook.ts); it does not answer Builder.
+      install: (name: string, base64: string) => { parent.postMessage({ type: "mini.builder.install", name, base64 }, "*"); },
+      installed: installedApps,
+      share,
     } : {}),
+    model: inside ? hostModel(mini.model) : null,
   };
-  render(h(App, { initial: draft, host }), root);
+  render(h(App, { initial: draft, host, forceOpen: openParam(inside) }), root);
 }
 
 boot().catch((e) => { root.textContent = (e as Error).message; });

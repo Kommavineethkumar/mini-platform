@@ -69,6 +69,7 @@ pub mod orgdata;
 pub mod personscope;
 pub mod policy;
 pub mod portal;
+pub mod portal_reads; // a short, opt-in memory of `portal.api` GET answers (CHANGE_REQUESTS portal-kept-PK1)
 pub mod portal_gateway; // the org model gateway summary cached per org, lent to `ModelCap` through `org_policy`
 pub mod proactive; // AK18: proactive top-bar activities, the trigger engine
 pub mod protect;
@@ -398,6 +399,8 @@ impl HostBuilder {
             cli_token,
             ui_dir: self.ui_dir.clone(),
             org_cache: Mutex::new(Default::default()),
+            portal_reads: Mutex::new(Default::default()),
+            cross_reads: Mutex::new(Default::default()),
             mcp: mcp_client::McpHub::new(&self.profile_dir),
             background: background::Shared::default(),
             links: links::Inbox::default(),

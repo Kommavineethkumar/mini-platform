@@ -1534,6 +1534,65 @@ async fn disabled_app_stays_listed_and_its_token_request_is_pinned() {
     t.host.stop().await.unwrap();
 }
 
+/// A provider's stated context windows survive the save and reach the catalog (and so Ollama's `num_ctx`):
+/// kept by a save that leaves them out, cleared by null, and refused when they are not a token count.
+#[tokio::test]
+async fn provider_context_windows_round_trip_to_the_catalog() {
+    use mini_host::caps_crate::model::ModelCap;
+    let t = start(false).await;
+    let body = |extra: Value| {
+        let mut b = json!({ "id": "big", "kind": "ollama", "baseUrl": "http://127.0.0.1:9", "models": ["qwen4:35b-a3b", "small"] });
+        b.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        b
+    };
+    let (st, p) = t.post("/api/v1/models/providers", &t.shell, body(json!({ "contextWindow": 8192, "contextWindows": { "qwen4:35b-a3b": 32768, "gone": null } }))).await;
+    assert_eq!(st, 200, "{p}");
+    assert_eq!(p["contextWindow"], 8192);
+    assert_eq!(p["contextWindows"], json!({ "qwen4:35b-a3b": 32768 }));
+
+    let cap = ModelCap::default();
+    let catalog = || async {
+        let call = CapCall {
+            actor: Actor::User,
+            app_id: None,
+            context: Context { workspace: "local:test".into(), account: None, org: None, project: None },
+            op: "models".into(),
+            args: json!({}),
+            constraints: Value::Null,
+            env: t.host.env(),
+        };
+        let CapOutput::Json(c) = cap.call(call).await.unwrap() else { panic!("expected catalog") };
+        let window = |m: &str| c["models"].as_array().unwrap().iter().find(|r| r["provider"] == "big" && r["id"] == m).unwrap()["contextWindow"].clone();
+        (window("qwen4:35b-a3b"), window("small"))
+    };
+    assert_eq!(catalog().await, (json!(32768), json!(8192)));
+
+    let (_, p) = t.post("/api/v1/models/providers", &t.shell, body(json!({ "name": "Big" }))).await;
+    assert_eq!(p["contextWindows"]["qwen4:35b-a3b"], 32768, "a save that leaves them out keeps them");
+    assert_eq!(catalog().await, (json!(32768), json!(8192)));
+
+    let (_, p) = t.post("/api/v1/models/providers", &t.shell, body(json!({ "contextWindow": null, "contextWindows": { "small": 4096 } }))).await;
+    assert!(p.get("contextWindow").is_none(), "{p}");
+    assert_eq!(p["contextWindows"], json!({ "small": 4096 }));
+    let (_, p) = t.post("/api/v1/models/providers", &t.shell, body(json!({ "contextWindows": null }))).await;
+    assert!(p.get("contextWindows").is_none(), "{p}");
+
+    for bad in [
+        json!({ "contextWindow": 0 }),
+        json!({ "contextWindow": -1 }),
+        json!({ "contextWindow": "32k" }),
+        json!({ "contextWindow": 1.5 }),
+        json!({ "contextWindow": 100_000_001u64 }),
+        json!({ "contextWindows": [32768] }),
+        json!({ "contextWindows": { "qwen4:35b-a3b": "32768" } }),
+        json!({ "contextWindows": { "": 32768 } }),
+    ] {
+        let (st, e) = t.post("/api/v1/models/providers", &t.shell, body(bad.clone())).await;
+        assert_eq!(st, 400, "{bad} -> {e}");
+    }
+    t.host.stop().await.unwrap();
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn registered_runtime_routes_to_the_selected_account_and_records_usage() {

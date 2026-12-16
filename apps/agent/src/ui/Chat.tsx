@@ -1,6 +1,6 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
 import { AgentBarDryRun } from "./BarDryRun";
-import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useScrollEdges } from "@mini/kit";
+import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useScrollEdges, textPx } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
@@ -368,7 +368,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
         {kind === "project" && (
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-05)", padding: "var(--sp-15)", maxHeight: 300, overflowY: "auto" }}>
             <div class="menu-head" style={{ padding: "0 var(--sp-05)" }}>Project</div>
-            <div class="muted" style={{ fontSize: 11.5, padding: "0 var(--sp-05) var(--sp-1)" }}>The chat's tools and memory use the project you pick.</div>
+            <div class="muted" style={{ fontSize: textPx(11.5), padding: "0 var(--sp-05) var(--sp-1)" }}>The chat's tools and memory use the project you pick.</div>
             {s.contexts === null && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-1)" }}>Projects are not available on this host.</div>}
             {choices.length === 0 && s.contexts !== null && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-1)" }}>There are no projects yet. Make one in Mini's sidebar.</div>}
             {choices.map((w) => (
@@ -646,7 +646,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
             </>}
           </div>
         ) : missingProject ? (
-          <div class="muted" role="status" style={{ fontSize: 12.5 /* style-ok: no exact token for 12.5px */, padding: "var(--sp-15) var(--sp-35)" }}>No chats from the selected project are in this list.</div>
+          <div class="muted" role="status" style={{ fontSize: textPx(12.5) /* style-ok: no exact token for 12.5px */, padding: "var(--sp-15) var(--sp-35)" }}>No chats from the selected project are in this list.</div>
         ) : composing ? null : query ? (
           search?.failed ? (
             <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-1)", padding: "var(--sp-15) var(--sp-35)" }}>
@@ -654,9 +654,9 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
               <Button size="sm" onClick={retrySearch}>Retry search</Button>
             </div>
           ) : !search || search.hits === null ? (
-            <div class="muted" role="status" style={{ fontSize: 12.5, padding: "var(--sp-15) var(--sp-35)" }}>Searching…</div>
+            <div class="muted" role="status" style={{ fontSize: textPx(12.5), padding: "var(--sp-15) var(--sp-35)" }}>Searching…</div>
           ) : search.hits.length === 0 ? (
-            <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-15) var(--sp-35)" }}>No chat matches “{query}”.</div>
+            <div class="muted" style={{ fontSize: textPx(12.5), padding: "var(--sp-15) var(--sp-35)" }}>No chat matches “{query}”.</div>
           ) : (
             search.hits.filter((h) => eligible.includes(h.id)).map((h) => (
               <button key={h.id} type="button" class="hit" onClick={() => { if (currentSearch()) { void c.open(h.id); onPicked?.(); } }}>

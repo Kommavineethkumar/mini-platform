@@ -985,9 +985,23 @@ pub fn app_call(state: &HostState, actor: &Actor, op: &str, args: &Value) -> Min
     handle(state, app_id, &ctx, op, args)
 }
 
+/// Whose schedules a capability call manages: always those of the app whose code makes the call (`app_id`, set by the host
+/// from the worker or view that called, never from the arguments), whoever it acts for. A person, the agent, an external
+/// agent, and since CHANGE_REQUESTS runs-RN4 another app the person uses (Notes asking Recipes to schedule a recipe note,
+/// the Agent asking Recipes for a heartbeat routine): the entry is the callee's own, kept with its other schedules and
+/// fired as the callee, so the caller gains nothing it could not already ask the callee for. An app acting for itself
+/// with no named app is itself. Anything else (no app behind the call) is refused.
+fn owner(actor: &Actor, app_id: Option<&str>) -> MiniResult<String> {
+    match (actor, app_id) {
+        (_, Some(app)) if !app.is_empty() => Ok(app.to_string()),
+        (Actor::App { app_id }, None) if !app_id.is_empty() => Ok(app_id.clone()),
+        _ => Err(MiniError::forbidden("Only the app itself can manage its schedules.")),
+    }
+}
+
 /// The same ops as a capability provider, used once `schedule` is a contract capability (then
 /// `caps::call` checks the declaration and routes workers here too). The app's worker may call it while running an action
-/// for any actor (a person, the agent, an external agent): the entry is the app's own and fires as the app.
+/// for any actor (a person, the agent, an external agent, another app): the entry is the app's own and fires as the app.
 #[derive(Default)]
 pub struct ScheduleCap {
     state: OnceLock<Weak<HostState>>,
@@ -1016,12 +1030,7 @@ impl Capability for ScheduleCap {
         let state = self.state.get().and_then(Weak::upgrade);
         Box::pin(async move {
             let state = state.ok_or_else(|| MiniError::internal("the scheduler is not running"))?;
-            let app_id = match (&call.actor, call.app_id.as_deref()) {
-                (Actor::App { app_id }, named) if named.is_none_or(|a| a == app_id) => app_id.clone(),
-                (Actor::App { .. }, _) => return Err(MiniError::forbidden("Only the app itself can manage its schedules.")),
-                (_, Some(app)) => app.to_string(),
-                _ => return Err(MiniError::forbidden("Only the app itself can manage its schedules.")),
-            };
+            let app_id = owner(&call.actor, call.app_id.as_deref())?;
             let (mut out, handle) = handle_inner(&state, Some(&state), &call.actor, &app_id, &call.context, &call.op, &call.args)?;
             // `wait: true` returns once the run has finished, with the entry as the run left it.
             if let (Some(h), true) = (handle, call.args.get("wait").and_then(|w| w.as_bool()) == Some(true)) {
@@ -1596,6 +1605,20 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// runs-RN4: a worker answering another app manages its own app's schedules, as it already did for a person or an agent;
+    /// the owner is always the app whose code calls, never the caller it acts for.
+    #[test]
+    fn a_worker_answering_another_app_manages_its_own_schedules() {
+        let notes = Actor::App { app_id: "dev.mini.notes".into() };
+        assert_eq!(owner(&notes, Some("dev.mini.recipes")).unwrap(), "dev.mini.recipes", "Recipes' worker, called by Notes");
+        assert_eq!(owner(&notes, Some("dev.mini.notes")).unwrap(), "dev.mini.notes", "Notes for itself");
+        assert_eq!(owner(&notes, None).unwrap(), "dev.mini.notes");
+        let agent = Actor::Agent { run_id: "run_1".into(), app_id: "dev.mini.agent".into() };
+        assert_eq!(owner(&agent, Some("dev.mini.recipes")).unwrap(), "dev.mini.recipes");
+        assert_eq!(owner(&agent, None).unwrap_err().code, mini_contract::ErrorCode::Forbidden, "no app behind the call");
+        assert_eq!(owner(&notes, Some("")).unwrap_err().code, mini_contract::ErrorCode::Forbidden);
+    }
 
     // 2026-11-02 is a Monday. 00:00 UTC in ms:
     const MON: i64 = 1_793_577_600_000;

@@ -29,23 +29,10 @@ function fixedSizes(css: string): string[] {
 
 /** Fixed sizes still allowed per app stylesheet (path under apps/). Lower a number as a file is converted; never raise one. */
 const STILL_FIXED: Record<string, number> = {
-  "agent/src/ui/agent.css": 52,
-  "agent/src/ui/bots/bot-studio.css": 1,
-  "browser/src/ui/styles.css": 11,
+  "agent/src/ui/agent.css": 2,
   "browser-chromium/src/runtime.css": 2,
-  "builder/src/studio.css": 2,
-  "builder/src/styles.css": 1,
-  "capital/src/styles.css": 11,
-  "checkin/src/styles.css": 2,
-  "creative/src/styles.css": 2,
-  "editor/src/styles.css": 13,
   "island/src/styles.css": 24,
-  "moldable/src/styles.css": 5,
-  "notes/src/shelf/shelf.css": 1,
-  "reader/src/styles.css": 21,
-  "recipes/src/ui/styles.css": 12,
-  "remote/src/styles.css": 4,
-  "sysmon/src/styles.css": 2,
+  "remote/src/styles.css": 2,
 };
 
 const files = readdirSync(apps)

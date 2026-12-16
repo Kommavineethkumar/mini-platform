@@ -1,16 +1,28 @@
+import type { AppHost } from "./app/runtime";
 import type { VisualBlock } from "./visual";
 import type { visualRuntime } from "./visualRuntime";
 
-/** Self-contained runtime for packages produced without a local JavaScript toolchain. */
-export function installedRuntime(
-  blocks: VisualBlock[],
-  mount: typeof visualRuntime,
-  preact: {
-    h: Parameters<typeof visualRuntime>[2];
-    render: Parameters<typeof visualRuntime>[3];
-  },
-  hooks: { useState: Parameters<typeof visualRuntime>[4] },
-) {
+// Runtimes for packages produced without a local JavaScript toolchain (package.ts). Every function here is serialised
+// with `toString()` into the installed page, so none may reference anything outside its own body: what one needs from
+// another comes in as an argument.
+
+/** How an installed page talks to Mini once the shell's handshake has arrived. */
+export interface InstalledHost {
+  /** An action (`/api/v1/actions/invoke`): the visual studio's connected blocks. */
+  call(action: string, input: unknown): Promise<unknown>;
+  /** A capability (`/api/v1/cap/{capability}/{op}`): what an html app's storage shim uses (build plan §1.8, E12). */
+  cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
+  /** After the handshake (or its 5 s timeout): the origin of the Mini that sent it, or null outside Mini. */
+  origin(): Promise<string | null>;
+}
+
+/**
+ * Connects the page to the shell: the handshake, the theme, visibility and token updates. The token stays in this
+ * closure. `fetch` is taken now, before any app code runs, so a later script cannot wrap it to read the token; and the
+ * shell's messages are taken in the capture phase and stopped, so a listener the app adds later never sees them.
+ */
+export function installedHost(): InstalledHost {
+  const send = fetch.bind(globalThis);
   let init: { hostUrl: string; token: string; context: unknown } | null = null;
   let resolveReady: () => void = () => {};
   const ready = new Promise<void>((resolve) => {
@@ -18,6 +30,7 @@ export function installedRuntime(
   });
   const applyTheme = (dark: boolean) => {
     document.documentElement.classList.toggle("dark", dark);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
   };
   // Everything below is stringified into the page, so it cannot import: it mirrors the shell's wire shapes (sdk/js mini.ts, protocol.ts).
@@ -85,91 +98,149 @@ export function installedRuntime(
     clearInterval(retry);
     resolveReady();
   }, 5000);
-  addEventListener("message", (event) => {
-    const data: unknown = event.data;
-    if (
-      event.source !== parent ||
-      !data ||
-      typeof data !== "object" ||
-      !("mini" in data) ||
-      data.mini !== 1 ||
-      !("type" in data)
-    )
-      return;
-    if (
-      data.type === "init" &&
-      "token" in data &&
-      typeof data.token === "string" &&
-      "hostUrl" in data &&
-      typeof data.hostUrl === "string" &&
-      /^https?:\/\//.test(data.hostUrl)
-    ) {
-      init = {
-        hostUrl: data.hostUrl,
-        token: data.token,
-        context: "context" in data ? data.context : undefined,
-      };
-      applyTheme("theme" in data && data.theme === "dark");
-      applyLook(data as Record<string, unknown>);
-      if ("visible" in data && data.visible === false)
-        document.documentElement.setAttribute("data-frame-hidden", "");
-      clearInterval(retry);
-      clearTimeout(timeout);
-      resolveReady();
-    }
-    if (data.type === "theme")
-      applyTheme("theme" in data && data.theme === "dark");
-    if (["appearance", "motion", "accent", "contrast", "pack"].includes(data.type as string))
-      applyLook(data as Record<string, unknown>);
-    if (data.type === "visibility" && "visible" in data) {
-      if (data.visible === false) document.documentElement.setAttribute("data-frame-hidden", "");
-      else document.documentElement.removeAttribute("data-frame-hidden");
-    }
-    if (data.type === "token" && init && "token" in data && typeof data.token === "string" && data.token.length >= 8)
-      init.token = data.token;
-    if (data.type === "context" && init && "context" in data)
-      init.context = data.context;
-  });
-  hello();
-  const mini = {
-    call: async (action: string, input: unknown) => {
-      await ready;
-      if (!init)
-        throw Error("Open this app inside Mini to use its connected actions.");
-      const response = await fetch(init.hostUrl + "/api/v1/actions/invoke", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${init.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          action,
-          input,
-          context: init.context,
-          waitMs: 15000,
-        }),
-      });
-      const data: unknown = await response.json();
+  addEventListener(
+    "message",
+    (event) => {
+      const data: unknown = event.data;
       if (
-        !response.ok ||
+        event.source !== parent ||
         !data ||
         typeof data !== "object" ||
-        !("status" in data) ||
-        data.status !== "ok"
+        !("mini" in data) ||
+        data.mini !== 1 ||
+        !("type" in data)
+      )
+        return;
+      event.stopImmediatePropagation();
+      if (
+        data.type === "init" &&
+        "token" in data &&
+        typeof data.token === "string" &&
+        "hostUrl" in data &&
+        typeof data.hostUrl === "string" &&
+        /^https?:\/\//.test(data.hostUrl)
       ) {
-        if (
-          data &&
-          typeof data === "object" &&
-          "error" in data &&
-          data.error &&
-          typeof data.error === "object" &&
-          "message" in data.error
-        )
-          throw Error(String(data.error.message));
-        throw Error("Waiting for approval in Mini.");
+        init = {
+          hostUrl: data.hostUrl,
+          token: data.token,
+          context: "context" in data ? data.context : undefined,
+        };
+        applyTheme("theme" in data && data.theme === "dark");
+        applyLook(data as Record<string, unknown>);
+        if ("visible" in data && data.visible === false)
+          document.documentElement.setAttribute("data-frame-hidden", "");
+        clearInterval(retry);
+        clearTimeout(timeout);
+        resolveReady();
       }
+      if (data.type === "theme")
+        applyTheme("theme" in data && data.theme === "dark");
+      if (["appearance", "motion", "accent", "contrast", "pack"].includes(data.type as string))
+        applyLook(data as Record<string, unknown>);
+      if (data.type === "visibility" && "visible" in data) {
+        if (data.visible === false) document.documentElement.setAttribute("data-frame-hidden", "");
+        else document.documentElement.removeAttribute("data-frame-hidden");
+      }
+      if (data.type === "token" && init && "token" in data && typeof data.token === "string" && data.token.length >= 8)
+        init.token = data.token;
+      if (data.type === "context" && init && "context" in data)
+        init.context = data.context;
+    },
+    true,
+  );
+  hello();
+  const post = async (path: string, body: unknown, outside: string) => {
+    await ready;
+    if (!init) throw Error(outside);
+    const response = await send(init.hostUrl + path, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${init.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    const data: unknown = await response.json().catch(() => null);
+    const message =
+      data &&
+      typeof data === "object" &&
+      "error" in data &&
+      data.error &&
+      typeof data.error === "object" &&
+      "message" in data.error
+        ? String(data.error.message)
+        : null;
+    return { ok: response.ok, data, message };
+  };
+  return {
+    call: async (action, input) => {
+      const { ok, data, message } = await post(
+        "/api/v1/actions/invoke",
+        { action, input, context: init?.context, waitMs: 15000 },
+        "Open this app inside Mini to use its connected actions.",
+      );
+      if (!ok || !data || typeof data !== "object" || !("status" in data) || data.status !== "ok")
+        throw Error(message ?? "Waiting for approval in Mini.");
       return "output" in data ? data.output : null;
     },
+    cap: async (capability, op, args) => {
+      const { ok, data, message } = await post(
+        `/api/v1/cap/${encodeURIComponent(capability)}/${encodeURIComponent(op)}`,
+        args,
+        "Open this app inside Mini to keep what it saves.",
+      );
+      if (!ok) throw Error(message ?? `Mini refused ${capability} ${op}.`);
+      return data;
+    },
+    origin: async () => {
+      await ready;
+      return init ? new URL(init.hostUrl).origin : null;
+    },
   };
-  mount(blocks, mini, preact.h, preact.render, hooks.useState);
+}
+
+/** A visual studio project: its blocks, mounted with the actions route. */
+export function installedRuntime(
+  blocks: VisualBlock[],
+  mount: typeof visualRuntime,
+  preact: {
+    h: Parameters<typeof visualRuntime>[2];
+    render: Parameters<typeof visualRuntime>[3];
+  },
+  hooks: { useState: Parameters<typeof visualRuntime>[4] },
+  connect: typeof installedHost = installedHost,
+) {
+  const host = connect();
+  mount(blocks, { call: host.call }, preact.h, preact.render, hooks.useState);
+}
+
+/**
+ * An html app (build plan E12). Runs after `appBootSource()` and before the app's own script, which `__mb.start` holds
+ * until the storage preload is done. The storage shim is bound here to the capability route, and every capability call
+ * first waits for a meta CSP that narrows `connect-src` to the one Mini origin that sent the handshake (`'none'` outside
+ * Mini): the host's header also allows its WebSocket and the other loopback name, and a meta CSP can only narrow it.
+ * Without `storage.kv` in the manifest nothing goes to the host: what the app saves stays in the page.
+ */
+export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean }) {
+  const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean }): unknown } }).__mb;
+  if (!mb) return;
+  const host = connect();
+  let fenced: Promise<void> | null = null;
+  const fence = () =>
+    (fenced ??= host.origin().then((origin) => {
+      const meta = document.createElement("meta");
+      meta.setAttribute("http-equiv", "Content-Security-Policy");
+      meta.setAttribute("content", `connect-src ${origin ?? "'none'"}`);
+      document.head.append(meta);
+    }));
+  mb.kv(
+    {
+      cap: async (capability, op, args) => {
+        await fence();
+        if (capability === "storage.kv" && !caps.kv) return op === "getPrefix" ? { entries: [] } : {};
+        return host.cap(capability, op, args);
+      },
+    },
+    { notify: caps.notify },
+  );
 }

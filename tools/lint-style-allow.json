@@ -4,6 +4,10 @@
     {
       "path": "ui/kit/src/tokens.css",
       "reason": "The design tokens: the one file where raw colour, size, radius, spacing and shadow literals belong. Its own literals outside the theme blocks are allowed too."
+    },
+    {
+      "path": "apps/builder/src/core/app/prompt.ts",
+      "reason": "The system prompt for generated html apps: its colours are the palette the model is told to write into each app's own :root, not styles Builder itself uses, and the text is pinned verbatim by a snapshot test."
     }
   ]
 }

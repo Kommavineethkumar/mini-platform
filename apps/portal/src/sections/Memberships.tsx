@@ -2,7 +2,7 @@
 // role, remove one person. Each is its own request (`POST`/`DELETE …/members`); a portal without them gets the old
 // replace-all `PUT` with the list as it stands.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, IconButton, Pill, Select, Table } from "@mini/kit";
+import { Button, IconButton, Pill, Select, Table, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Avatar, EmptyState, confirmDialog, run, useBusy, useResource } from "../kitx";
 import { PROJECT_ROLES, WS_ROLES } from "../perms";
@@ -79,7 +79,7 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
                 ...(editable ? [{ key: "rm", title: "", width: 40, align: "right" as const, render: (m: ScopeMember) => <IconButton icon="trash" label={`Remove ${m.name}`} disabled={busy} onClick={() => void remove(m)} /> }] : []),
               ]} />
             )}
-            {members.length === 0 && <div class="muted" style={{ fontSize: 12.5 }}>No members yet.</div>}
+            {members.length === 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>No members yet.</div>}
             {editable && (
               <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end", flexWrap: "wrap" }}>
                 <Select label="Add a person" width={240} value={addUser} options={[{ value: "", label: available.length ? "Choose a person" : "Everyone is already here" }, ...available.map((p) => ({ value: p.userId, label: p.title ? `${p.name || p.email}, ${p.title}` : p.name || p.email }))]} onChange={chooseUser} disabled={busy || !available.length} />

@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Habit Streaks</title>
+<style>
+:root{
+  --page:#f8f8fa; --card:#ffffff; --border:#e8e8ee; --text:#18181b; --muted:#71717a;
+  --accent:#6d5efc; --accent-soft:rgba(109,94,252,.12); --danger:#e5484d;
+  --shadow:0 1px 2px rgba(0,0,0,.04);
+}
+@media (prefers-color-scheme: dark){
+  :root:not(.light){
+    --page:#0f0f12; --card:#17171c; --border:#2a2a33; --text:#f4f4f5; --muted:#a1a1aa;
+    --accent:#8b7dff; --accent-soft:rgba(139,125,255,.16); --danger:#ff6369;
+    --shadow:0 1px 2px rgba(0,0,0,.3);
+  }
+}
+:root.dark{
+  --page:#0f0f12; --card:#17171c; --border:#2a2a33; --text:#f4f4f5; --muted:#a1a1aa;
+  --accent:#8b7dff; --accent-soft:rgba(139,125,255,.16); --danger:#ff6369;
+  --shadow:0 1px 2px rgba(0,0,0,.3);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--page); color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+  font-size:14px; font-weight:400; line-height:1.45;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:760px;margin:0 auto;padding:32px;display:flex;flex-direction:column;gap:24px}
+@media (max-width:480px){.wrap{padding:16px;gap:20px}}
+h1{font-size:28px;font-weight:700;letter-spacing:-.02em;margin:0}
+h2{font-size:16px;font-weight:600;margin:0}
+.sub{color:var(--muted);font-size:12px;margin:6px 0 0}
+.head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);padding:22px}
+@media (max-width:480px){.card{padding:18px}}
+button{font:inherit;cursor:pointer;transition:background .15s,border-color .15s,color .15s,box-shadow .15s}
+.btn{height:36px;min-height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:7px}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn:active{transform:translateY(1px)}
+.btn:focus-visible{outline:none;box-shadow:0 0 0 3px var(--accent-soft);border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{filter:brightness(1.07);color:#fff}
+.btn.icon{width:36px;padding:0;justify-content:center}
+.btn.danger:hover{border-color:var(--danger);color:var(--danger)}
+input[type=text]{
+  height:40px;min-height:40px;width:100%;padding:0 12px;border-radius:10px;
+  border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-size:14px;
+}
+input[type=text]:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+input[type=text]::placeholder{color:var(--muted)}
+.addrow{display:flex;gap:10px;align-items:center}
+@media (max-width:480px){.addrow{flex-direction:column;align-items:stretch}}
+.addrow .btn{flex:0 0 auto}
+@media (max-width:480px){.addrow .btn{width:100%;justify-content:center}}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+@media (max-width:480px){.stats{grid-template-columns:1fr}}
+.stat{background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);padding:16px 18px}
+.stat .n{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.stat .l{font-size:12px;color:var(--muted);margin-top:2px}
+.list{display:flex;flex-direction:column;gap:10px}
+.item{display:flex;align-items:center;gap:14px;background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);padding:14px 16px}
+@media (max-width:480px){.item{flex-wrap:wrap;padding:14px}}
+.tick{
+  width:36px;height:36px;min-width:36px;border-radius:50%;border:1.5px solid var(--border);
+  background:var(--card);color:var(--muted);display:flex;align-items:center;justify-content:center;padding:0;
+}
+.tick:hover{border-color:var(--accent);color:var(--accent)}
+.tick:focus-visible{outline:none;box-shadow:0 0 0 3px var(--accent-soft)}
+.tick.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.tick svg{opacity:0;transition:opacity .15s}
+.tick.on svg{opacity:1}
+.meta{flex:1;min-width:0}
+.name{font-size:14px;font-weight:600;word-break:break-word}
+.name.done{color:var(--muted);text-decoration:line-through}
+.info{display:flex;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap}
+.pill{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;display:inline-flex;align-items:center;gap:4px}
+.pill.hot{color:var(--accent)}
+.dots{display:flex;gap:3px;margin-left:auto}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--border)}
+.dot.on{background:var(--accent)}
+@media (max-width:480px){.dots{margin-left:0}}
+.acts{display:flex;gap:6px}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:32px 20px;background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow)}
+.empty .ring{width:64px;height:64px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;justify-content:center;margin-bottom:6px}
+.empty p{margin:0;color:var(--muted);font-size:13px;max-width:34ch}
+.empty h2{margin-top:4px}
+.empty .btn{margin-top:12px}
+.editname{height:36px;min-height:36px}
+.foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.foot .sub{margin:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div>
+      <h1>Habit Streaks</h1>
+      <p class="sub" id="todayLabel"></p>
+    </div>
+    <button class="btn" id="themeBtn" type="button"></button>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="card">
+    <div class="addrow">
+      <input type="text" id="newName" placeholder="Add a habit, like Read 20 minutes" maxlength="60" aria-label="New habit name">
+      <button class="btn primary" id="addBtn" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        Add habit
+      </button>
+    </div>
+  </div>
+
+  <div id="listArea"></div>
+
+  <div class="foot" id="foot"></div>
+</div>
+
+<script>
+(function(){
+  var KEY = "app:habits";
+  var habits = [];
+  var editingId = null;
+
+  var CHECK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
+  var FLAME = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c2 3 5 4 5 8a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3 1-5 1-7z"/></svg>';
+  var PENCIL = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16v4z"/></svg>';
+  var TRASH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>';
+  var MOON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14a8 8 0 1 1-9-11 6.5 6.5 0 0 0 9 11z"/></svg>';
+  var SUN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></svg>';
+
+  function keyOf(d){
+    return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+  }
+  function todayKey(){ return keyOf(new Date()); }
+  function shiftKey(n){ var d = new Date(); d.setDate(d.getDate() - n); return keyOf(d); }
+  function lastDays(n){ var a=[]; for(var i=n-1;i>=0;i--) a.push(shiftKey(i)); return a; }
+
+  function load(){
+    try{
+      var raw = localStorage.getItem(KEY);
+      if(raw){ var p = JSON.parse(raw); if(Array.isArray(p)) habits = p.filter(function(h){ return h && h.id && typeof h.name === "string" && h.days; }); }
+    }catch(e){ habits = []; }
+  }
+  function save(){
+    try{ localStorage.setItem(KEY, JSON.stringify(habits)); }catch(e){}
+  }
+
+  function streak(h){
+    var n = 0;
+    if(h.days[todayKey()]) n = 1;
+    var i = h.days[todayKey()] ? 1 : 0;
+    while(h.days[shiftKey(i+n)]) n++;
+    return n;
+  }
+  function best(h){
+    var keys = Object.keys(h.days).filter(function(k){ return h.days[k]; }).sort();
+    if(!keys.length) return 0;
+    var run = 1, top = 1;
+    for(var i=1;i<keys.length;i++){
+      var a = new Date(keys[i-1] + "T00:00:00"), b = new Date(keys[i] + "T00:00:00");
+      var diff = Math.round((b - a) / 86400000);
+      run = (diff === 1) ? run + 1 : 1;
+      if(run > top) top = run;
+    }
+    return top;
+  }
+  function total(h){ return Object.keys(h.days).filter(function(k){ return h.days[k]; }).length; }
+
+  function el(tag, cls, text){
+    var e = document.createElement(tag);
+    if(cls) e.className = cls;
+    if(text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function renderStats(){
+    var box = document.getElementById("stats");
+    box.textContent = "";
+    var done = habits.filter(function(h){ return h.days[todayKey()]; }).length;
+    var top = habits.reduce(function(m,h){ return Math.max(m, streak(h)); }, 0);
+    var items = [
+      [done + " of " + habits.length, "Done today"],
+      [String(top), "Longest active streak"],
+      [String(habits.length), "Habits tracked"]
+    ];
+    items.forEach(function(it){
+      var c = el("div","stat");
+      c.appendChild(el("div","n",it[0]));
+      c.appendChild(el("div","l",it[1]));
+      box.appendChild(c);
+    });
+  }
+
+  function renderList(){
+    var area = document.getElementById("listArea");
+    area.textContent = "";
+
+    if(!habits.length){
+      var e = el("div","empty");
+      var ring = el("div","ring");
+      ring.innerHTML = '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
+      e.appendChild(ring);
+      e.appendChild(el("h2",null,"No habits yet"));
+      e.appendChild(el("p",null,"Start with one small thing you want to do every day. You can add more later."));
+      var b = el("button","btn primary","Add your first habit");
+      b.type = "button";
+      b.addEventListener("click", function(){ document.getElementById("newName").focus(); });
+      e.appendChild(b);
+      area.appendChild(e);
+      return;
+    }
+
+    var list = el("div","list");
+    var days = lastDays(7);
+
+    habits.forEach(function(h){
+      var row = el("div","item");
+      var on = !!h.days[todayKey()];
+
+      var tick = el("button","tick" + (on ? " on" : ""));
+      tick.type = "button";
+      tick.setAttribute("aria-label", (on ? "Undo " : "Mark ") + h.name + " for today");
+      tick.setAttribute("aria-pressed", on ? "true" : "false");
+      tick.innerHTML = CHECK;
+      tick.addEventListener("click", function(){
+        if(on) delete h.days[todayKey()]; else h.days[todayKey()] = 1;
+        save(); render();
+      });
+      row.appendChild(tick);
+
+      var meta = el("div","meta");
+      if(editingId === h.id){
+        var inp = el("input","editname");
+        inp.type = "text";
+        inp.value = h.name;
+        inp.maxLength = 60;
+        inp.setAttribute("aria-label","Habit name");
+        var commit = function(){
+          var v = inp.value.trim();
+          if(v){ h.name = v; save(); }
+          editingId = null; render();
+        };
+        inp.addEventListener("keydown", function(ev){
+          if(ev.key === "Enter"){ ev.preventDefault(); commit(); }
+          if(ev.key === "Escape"){ ev.preventDefault(); editingId = null; render(); }
+        });
+        inp.addEventListener("blur", commit);
+        meta.appendChild(inp);
+        setTimeout(function(){ inp.focus(); inp.select(); },0);
+      } else {
+        meta.appendChild(el("div","name" + (on ? " done" : ""), h.name));
+      }
+
+      var info = el("div","info");
+      var s = streak(h);
+      var pill = el("span","pill" + (s > 0 ? " hot" : ""));
+      pill.innerHTML = FLAME;
+      pill.appendChild(el("span",null, s === 1 ? "1 day streak" : s + " day streak"));
+      info.appendChild(pill);
+      info.appendChild(el("span","pill", total(h) + " total"));
+      meta.appendChild(info);
+
+      var dots = el("div","dots");
+      days.forEach(function(k){
+        var d = el("span","dot" + (h.days[k] ? " on" : ""));
+        d.title = k;
+        dots.appendChild(d);
+      });
+      meta.appendChild(dots);
+      row.appendChild(meta);
+
+      var acts = el("div","acts");
+      var ren = el("button","btn icon");
+      ren.type = "button";
+      ren.title = "Rename";
+      ren.setAttribute("aria-label","Rename " + h.name);
+      ren.innerHTML = PENCIL;
+      ren.addEventListener("click", function(){ editingId = h.id; render(); });
+      acts.appendChild(ren);
+
+      var del = el("button","btn icon danger");
+      del.type = "button";
+      del.title = "Delete";
+      del.setAttribute("aria-label","Delete " + h.name);
+      del.innerHTML = TRASH;
+      del.addEventListener("click", function(){
+        if(confirm("Delete \"" + h.name + "\" and its history?")){
+          habits = habits.filter(function(x){ return x.id !== h.id; });
+          save(); render();
+        }
+      });
+      acts.appendChild(del);
+      row.appendChild(acts);
+
+      list.appendChild(row);
+    });
+    area.appendChild(list);
+  }
+
+  function renderFoot(){
+    var f = document.getElementById("foot");
+    f.textContent = "";
+    if(!habits.length) return;
+    f.appendChild(el("p","sub","Streaks count consecutive days. Tap a circle to tick today off."));
+    var b = el("button","btn danger","Clear all history");
+    b.type = "button";
+    b.addEventListener("click", function(){
+      if(confirm("Clear every tick for all habits? Your habits stay.")){
+        habits.forEach(function(h){ h.days = {}; });
+        save(); render();
+      }
+    });
+    f.appendChild(b);
+  }
+
+  function render(){
+    var d = new Date();
+    document.getElementById("todayLabel").textContent =
+      d.toLocaleDateString(undefined,{weekday:"long", month:"long", day:"numeric"});
+    renderStats();
+    renderList();
+    renderFoot();
+  }
+
+  function addHabit(){
+    var inp = document.getElementById("newName");
+    var v = inp.value.trim();
+    if(!v){ inp.focus(); return; }
+    habits.push({ id: "h" + Date.now() + Math.random().toString(36).slice(2,6), name: v, days: {} });
+    inp.value = "";
+    save(); render(); inp.focus();
+  }
+
+  var root = document.documentElement;
+  function isDark(){
+    return root.classList.contains("dark") ||
+      (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches && !root.classList.contains("light"));
+  }
+  function renderTheme(){
+    var b = document.getElementById("themeBtn");
+    b.textContent = "";
+    b.innerHTML = isDark() ? SUN : MOON;
+    b.appendChild(el("span",null, isDark() ? "Light" : "Dark"));
+  }
+  document.getElementById("themeBtn").addEventListener("click", function(){
+    var dark = isDark();
+    root.classList.remove("dark","light");
+    root.classList.add(dark ? "light" : "dark");
+    try{ localStorage.setItem("app:theme", dark ? "light" : "dark"); }catch(e){}
+    renderTheme();
+  });
+
+  document.getElementById("addBtn").addEventListener("click", addHabit);
+  document.getElementById("newName").addEventListener("keydown", function(e){
+    if(e.key === "Enter"){ e.preventDefault(); addHabit(); }
+  });
+
+  try{
+    var t = localStorage.getItem("app:theme");
+    if(t === "dark" || t === "light") root.classList.add(t);
+  }catch(e){}
+
+  load();
+  renderTheme();
+  render();
+})();
+</script>
+</body>
+</html>

@@ -12,7 +12,7 @@ import { stoppedLine } from "../core/accessTaken";
 import { badFolder, writeAppFolder } from "../core/exportFolder";
 import { scaffoldFiles, slugify } from "../core/generate";
 import {
-  EXAMPLES, audiences, couldNotMake, exportFolder, formApp, litBy, phrasesFor, readSentence, segments, touchLines,
+  EXAMPLES, audiences, couldNotMake, exportFolder, formApp, litBy, normalizeSentence, phrasesFor, readSentence, segments, touchLines,
   type Ask, type Audience, type Formed, type Part, type PartKind, type Reading,
 } from "../core/sentenceApp";
 import type { Draft } from "../core/types";
@@ -68,6 +68,8 @@ export function SentenceApp({ draft, ask, fs, fsState, onApply, onPublished, onC
   const litParts = new Set<string>(!reading || !lit ? [] : "phrase" in lit ? (reading.phrases[lit.phrase]?.parts ?? []) : [lit.part]);
   const litPhrases = new Set<number>(!reading || !lit ? [] : "phrase" in lit ? [lit.phrase] : phrasesFor(reading, lit.part));
   const missed = reading ? couldNotMake(reading) : [];
+  const edited = !!formed && formed.sentence !== normalizeSentence(text);
+  const canPublish = !!formed && !busy && !edited;
 
   return (
     <section class="sa" aria-label="From sentence to app" onKeyDown={(e) => { if (e.key === "Escape" && !sheet) close(); }}>
@@ -80,7 +82,7 @@ export function SentenceApp({ draft, ask, fs, fsState, onApply, onPublished, onC
         <form class="stack" onSubmit={(e) => { e.preventDefault(); void form(text); }}>
           <label class="lbl" for="sa-in">Describe it in one sentence</label>
           <textarea id="sa-in" ref={box} class="inp sa-in" rows={3} maxLength={600} value={text} placeholder={EXAMPLES[0]?.text}
-            onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+            onInput={(e) => { setText(e.currentTarget.value); setSheet(false); }}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void form(text); } }} />
           <fieldset class="row-gap sa-ex">
             <legend class="sr">Examples</legend>
@@ -91,8 +93,9 @@ export function SentenceApp({ draft, ask, fs, fsState, onApply, onPublished, onC
           </fieldset>
           <div class="row-gap">
             <button type="submit" class="btn primary" disabled={!text.trim() || busy}>{busy ? "Forming…" : "Form it"}</button>
-            <button type="button" class="btn" disabled={!formed || busy} onClick={() => setSheet(true)}>Publish…</button>
+            <button type="button" class="btn" disabled={!canPublish} onClick={() => setSheet(true)}>Publish…</button>
           </div>
+          {edited && !busy && <p class="muted small" role="status">Form the edited sentence before publishing.</p>}
           <p class="muted small">{ask ? "Mini's agent picks the blueprint when Agent is installed; otherwise Builder reads the sentence itself." : "Builder reads the sentence itself and starts from one of its blueprints."} Nothing changes in your project until you publish.</p>
         </form>
 
@@ -135,7 +138,7 @@ export function SentenceApp({ draft, ask, fs, fsState, onApply, onPublished, onC
           : <p class="muted pad">{busy ? "Forming…" : "Your app forms here as soon as you press Form it."}</p>}
       </div>
 
-      {sheet && formed && (
+      {sheet && canPublish && formed && (
         <ReviewSheet base={draft} formed={formed} fs={fs} fsState={fsState} onApply={onApply} save={save} onTaken={onTaken}
           onDone={(said) => { setSheet(false); onPublished(said); }} onCancel={() => setSheet(false)} />
       )}

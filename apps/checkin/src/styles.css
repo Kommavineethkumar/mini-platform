@@ -32,7 +32,7 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .entry:hover { box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair2)); }
 .entry-head, .signoff { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--sp-2); }
 .entry-head { margin-bottom: var(--sp-1); }
-.entry-head strong { font-size: 13.5px; font-weight: var(--fw-semibold); color: var(--ink); }
+.entry-head strong { font-size: calc(13.5px * var(--text-scale)); font-weight: var(--fw-semibold); color: var(--ink); }
 .entry time.num { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: var(--fs-sm); }
 .body { white-space: pre-wrap; margin: var(--sp-2) 0 0; font-size: var(--fs-body); line-height: 1.5; color: var(--ink2, var(--ink)); }
 
@@ -47,7 +47,7 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
   border-radius: var(--c-chip-r, var(--r-sm));
   background: var(--c-chip-c, var(--fill2));
   box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair));
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--text-scale));
   color: var(--muted);
 }
 .checks .num { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--ink); }

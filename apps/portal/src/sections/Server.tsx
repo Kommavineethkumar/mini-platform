@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Card, Dialog, Field, Icon, Pill, Stat, Table } from "@mini/kit";
+import { Button, Card, Dialog, Field, Icon, Pill, Stat, Table, textPx } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, confirmDialog, downloadText, LoadingRows, toast, useResource, PageHead } from "../kitx";
@@ -314,7 +314,7 @@ function DiagnosticExport({ account }: { account: string }) {
   };
   return <div>
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-      <div style={{ fontWeight: 650, fontSize: 13.5 }}>Service health</div>
+      <div style={{ fontWeight: 650, fontSize: textPx(13.5) }}>Service health</div>
       <Button disabled={busy} onClick={() => void save()}>{busy ? "Preparing report…" : "Save diagnostic report"}</Button>
     </div>
     {status && <p role={status.error ? "alert" : "status"}>{status.message}</p>}

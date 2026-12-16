@@ -21,6 +21,11 @@ export interface PreviewConfig {
   externalActions?: string[];
   viewCode: string;
   workerCode: string;
+  /**
+   * An html app (`draft.app`): its page. Set, the config is not for this runtime: `viewCode`/`workerCode` are empty and a replay
+   * runs the page's smoke run in a frame (usePreview `runFixtureInFrame`) instead of fixture steps.
+   */
+  appHtml?: string;
 }
 
 export interface PreviewEnv {

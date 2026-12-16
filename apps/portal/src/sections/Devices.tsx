@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Card, Icon, Segmented, Table, ago } from "@mini/kit";
+import { Button, Card, Icon, Segmented, Table, ago, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, StatusPill, confirmDialog, run, toast, useResource, PageHead } from "../kitx";
 import { can, canOpenSection } from "../perms";
@@ -93,17 +93,17 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)" }}>
           <div>
-            <div style={{ fontWeight: 650, fontSize: 13.5, marginBottom: "var(--sp-2)" }}>Waiting for approval</div>
+            <div style={{ fontWeight: 650, fontSize: textPx(13.5), marginBottom: "var(--sp-2)" }}>Waiting for approval</div>
             {res.loading ? <p role="status">Checking device approvals…</p>
               : res.error ? <div><p role="status">Mini couldn’t check waiting devices.</p>
                 <Button size="sm" onClick={() => void res.reload()}>Retry device check</Button>
               </div>
-              : waiting.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>No devices are waiting.</div> : (
+              : waiting.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No devices are waiting.</div> : (
               <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
                 {waiting.map((d) => (
                   <Card key={d.id} style={{ padding: "var(--sp-3)", display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
                     <Icon name="laptop" size={16} color="var(--muted)" />
-                    <div style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}><div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{d.name}</div><div class="muted" style={{ fontSize: 11.5 }}>{owner(d)} · {d.os}</div></div>
+                    <div style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}><div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{d.name}</div><div class="muted" style={{ fontSize: textPx(11.5) }}>{owner(d)} · {d.os}</div></div>
                     {manage && <Button size="sm" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button>}
                   </Card>
                 ))}

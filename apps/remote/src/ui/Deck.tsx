@@ -200,7 +200,7 @@ function AskBar({ ctl, context }: { ctl: RemoteCtl; context?: RemoteAppDescripto
     if (r.ok) { setText(""); ctl.say("Sent to the Agent", "ok"); }
   };
   return (
-    <form class="ask" onSubmit={(e) => void submit(e)} aria-label="Quick Ask Agent">
+    <form class="ask" onSubmit={(e) => void submit(e)} aria-label="Ask the agent">
       <Icon name="agent" size={14} />
       <input type="text" aria-label="Ask the Agent" placeholder={context ? `Ask the Agent about ${context.name}…` : "Ask the Agent…"} value={text} onInput={(e) => setText(e.currentTarget.value)} />
       <button type="submit" class="tb-btn sm ok" disabled={!text.trim()}><FeedbackIcon state={ctl.feedback["agent:ask"]} icon="send" size={12} />Ask</button>

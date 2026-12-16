@@ -434,7 +434,7 @@ try {
     await openShell();
     remote = await openApp(REMOTE, "Remote");
     await remote.getByRole("button", { name: "Pair a phone" }).first().click();
-    await remote.getByRole("button", { name: "Start Direct Link Pairing" }).click();
+    await remote.getByRole("button", { name: "Pair on this network" }).click();
     await remote.getByText(/Expires in/).waitFor({ timeout: 15000 });
     const info = await remote.evaluate(() => ({ link: document.querySelector('input[aria-label="Pairing link"]').value, code: document.querySelector(".pair-code .code").textContent.trim() }));
     phone = await browser.newPage({ viewport: { width: 360, height: 740 } });
@@ -506,9 +506,9 @@ try {
     console.log(`       the launcher ${modal ? "holds the window, so the phone's tap was refused" : "is not modal, so the phone's tap opened the app"}`);
   });
 
-  await check("remote hand: it cannot end or widen its own pairing from the Remote pane (Stop Sharing is refused), but the keyboard can move and click", async () => {
+  await check("remote hand: it cannot end or widen its own pairing from the Remote pane (Stop sharing is refused), but the keyboard can move and click", async () => {
     remote = await until("the Remote pane", async () => appFrame(REMOTE) ?? (await openApp(REMOTE, "Remote")));
-    const stop = remote.getByRole("button", { name: "Stop Sharing" }).first();
+    const stop = remote.getByRole("button", { name: "Stop sharing" }).first();
     if (!(await stop.count())) await remote.getByRole("button", { name: /^(Pair a phone|Paired phones)$/ }).first().click();
     await stop.waitFor().catch(async (e) => { await snap(page, "r12b-debug-stop"); throw e; });
     await stop.scrollIntoViewIfNeeded();

@@ -2837,6 +2837,42 @@ fn provider_public(p: &Value) -> Value {
     v
 }
 
+/// The largest context window a provider may state, in tokens: far above any model's, low enough to catch a typo.
+const MAX_CONTEXT_WINDOW: u64 = 100_000_000;
+
+/// Checks a provider's `contextWindow` (tokens for every model it does not name): a positive whole number, or null for none.
+fn provider_window(v: &Value) -> Result<Value, ApiError> {
+    if v.is_null() {
+        return Ok(Value::Null);
+    }
+    v.as_u64()
+        .filter(|n| (1..=MAX_CONTEXT_WINDOW).contains(n))
+        .map(|n| json!(n))
+        .ok_or_else(|| err(ErrorCode::InvalidInput, "contextWindow must be a whole number of tokens, from 1 to 100000000"))
+}
+
+/// Checks a provider's `contextWindows` (`{"<model>": tokens}`) and drops null entries. Null when nothing is stated.
+fn provider_windows(v: &Value) -> Result<Value, ApiError> {
+    if v.is_null() {
+        return Ok(Value::Null);
+    }
+    let o = v.as_object().ok_or_else(|| err(ErrorCode::InvalidInput, "contextWindows must be an object of model names"))?;
+    if o.len() > 500 {
+        return Err(err(ErrorCode::InvalidInput, "contextWindows names at most 500 models"));
+    }
+    let mut out = serde_json::Map::new();
+    for (model, n) in o {
+        if model.trim().is_empty() || model.len() > 200 || model.chars().any(char::is_control) {
+            return Err(err(ErrorCode::InvalidInput, "contextWindows model names are 1 to 200 characters"));
+        }
+        let n = provider_window(n)?;
+        if !n.is_null() {
+            out.insert(model.clone(), n);
+        }
+    }
+    Ok(if out.is_empty() { Value::Null } else { Value::Object(out) })
+}
+
 /// Checks a provider's declared speech models (`{transcribe?, speak?, voice?}`) and drops blank
 /// fields. Null when nothing is declared. Only OpenAI-style providers have speech endpoints.
 fn provider_speech(kind: &str, v: &Value) -> Result<Value, ApiError> {
@@ -2978,6 +3014,16 @@ async fn upsert_provider(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Va
         None => existing.and_then(|i| list[i].get("speech").cloned()).unwrap_or(Value::Null),
         Some(v) => provider_speech(kind, v)?,
     };
+    // The context windows the person states (mini-caps model/context.rs), the same way: the catalog reports them
+    // and Ollama is sent them as `num_ctx`, so a long prompt is not cut short at the server's default window.
+    let window = match b.get("contextWindow") {
+        None => existing.and_then(|i| list[i].get("contextWindow").cloned()).unwrap_or(Value::Null),
+        Some(v) => provider_window(v)?,
+    };
+    let windows = match b.get("contextWindows") {
+        None => existing.and_then(|i| list[i].get("contextWindows").cloned()).unwrap_or(Value::Null),
+        Some(v) => provider_windows(v)?,
+    };
     let mut key_item = existing.and_then(|i| list[i].get("apiKeyItem").cloned()).unwrap_or(Value::Null);
     if let Some(key) = b["apiKey"].as_str().filter(|k| !k.is_empty()) {
         let vault = s.vault()?.clone();
@@ -3006,6 +3052,12 @@ async fn upsert_provider(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Va
     });
     if !speech.is_null() {
         entry["speech"] = speech;
+    }
+    if !window.is_null() {
+        entry["contextWindow"] = window;
+    }
+    if !windows.is_null() {
+        entry["contextWindows"] = windows;
     }
     match existing {
         Some(i) => list[i] = entry.clone(),
@@ -3653,6 +3705,93 @@ mod tests {
         assert_eq!(doc["arrangement"]["order"]["value"], json!([id, id2]));
         for (_, _, host, _, _, _, _) in clients { host.stop().await.unwrap(); }
         server.abort();
+    }
+
+    /// portal-kept-PK1: a GET through `portal.api` with `maxAgeMs` is answered again from the host for the same app, context
+    /// and path, never for another app or another context, and never after a write to the account's portal.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn portal_api_reads_with_max_age_are_kept_briefly_and_dropped_on_a_write() {
+        use axum::http::Uri;
+        use mini_contract::CapCall;
+        use std::sync::atomic::{AtomicUsize, Ordering as AO};
+        use std::sync::Arc;
+        let gets = Arc::new(AtomicUsize::new(0));
+        let me = || async {
+            Json(json!({"user": {"id": "u1", "email": "ada@acme.test", "name": "Ada"},
+                "orgs": [{"id": "org_1", "name": "Acme", "role": "member", "workspaces": [{"id": "ws_1", "name": "Eng", "role": "member", "projects": []}]}]}))
+        };
+        let counter = gets.clone();
+        let app = Router::new()
+            .route("/portal/v1/auth/login", post(|| async { Json(json!({"token": "ptok", "user": {"id": "u1", "email": "ada@acme.test", "name": "Ada"}, "device": {"id": "dev_1"}})) }))
+            .route("/portal/v1/me", get(me))
+            .fallback(move |method: Method, uri: Uri| {
+                let counter = counter.clone();
+                async move {
+                    let path = uri.path_and_query().map(|p| p.to_string()).unwrap_or_default();
+                    if !path.contains("/knowledge/") {
+                        return StatusCode::NOT_FOUND.into_response();
+                    }
+                    if method == Method::GET {
+                        let n = counter.fetch_add(1, AO::SeqCst) + 1;
+                        if path.contains("broken") {
+                            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"n": n}))).into_response();
+                        }
+                        return Json(json!({"n": n, "path": path})).into_response();
+                    }
+                    Json(json!({"ok": true})).into_response()
+                }
+            });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let portal_url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+        let r = portal::request("POST", format!("{}/api/v1/accounts", host.url()), Some(host.shell_token.clone()), Some((serde_json::to_vec(&json!({"portalUrl": portal_url, "email": "ada@acme.test", "password": "x"})).unwrap(), "application/json".into()))).await.unwrap();
+        assert_eq!(r.status, 200);
+        let account = serde_json::from_slice::<Value>(&r.body).unwrap()["id"].as_str().unwrap().to_string();
+        let state = host.state.clone();
+        let ws1 = Context { account: Some(account.clone()), org: Some(format!("{account}/org_1")), workspace: format!("{account}/ws_1"), ..Default::default() };
+        let ask = |app: &'static str, ctx: Context, method: &'static str, path: &'static str, max_age: Option<u64>| {
+            let state = state.clone();
+            let mut args = json!({ "method": method, "path": path });
+            if let Some(m) = max_age {
+                args["maxAgeMs"] = json!(m);
+            }
+            async move {
+                let call = CapCall { actor: Actor::App { app_id: app.into() }, app_id: Some(app.into()), context: ctx, op: "request".into(), args, constraints: json!({}), env: crate::env::host_env(&state) };
+                match portal::cap_request(&state, call).await {
+                    Ok(CapOutput::Json(v)) => v,
+                    Ok(_) => panic!("not json"),
+                    Err(e) => json!({ "error": e.message }),
+                }
+            }
+        };
+        let tree = "orgs/org_1/knowledge/tree?path=";
+        let first = ask("dev.mini.portal", ws1.clone(), "GET", tree, Some(30_000)).await;
+        assert_eq!((first["status"].as_u64(), first["body"]["n"].as_u64(), first.get("cached")), (Some(200), Some(1), None), "{first}");
+        let again = ask("dev.mini.portal", ws1.clone(), "GET", tree, Some(30_000)).await;
+        assert_eq!((again["body"]["n"].as_u64(), again["cached"].as_bool()), (Some(1), Some(true)), "the same question: from the host");
+        assert_eq!(gets.load(AO::SeqCst), 1);
+        // without maxAgeMs the portal is always asked, and so is another app, another context or another path
+        assert_eq!(ask("dev.mini.portal", ws1.clone(), "GET", tree, None).await["body"]["n"], 2);
+        assert_eq!(ask("dev.mini.teamboard", ws1.clone(), "GET", tree, Some(30_000)).await["body"]["n"], 3, "another app");
+        let ws2 = Context { workspace: format!("{account}/ws_2"), ..ws1.clone() };
+        assert_eq!(ask("dev.mini.portal", ws2, "GET", tree, Some(30_000)).await["body"]["n"], 4, "another workspace");
+        assert_eq!(ask("dev.mini.portal", ws1.clone(), "GET", "orgs/org_1/knowledge/tree?path=a", Some(30_000)).await["body"]["n"], 5, "another path");
+        // a server error is never kept
+        ask("dev.mini.portal", ws1.clone(), "GET", "orgs/org_1/knowledge/broken", Some(30_000)).await;
+        assert_eq!(ask("dev.mini.portal", ws1.clone(), "GET", "orgs/org_1/knowledge/broken", Some(30_000)).await["status"], 500);
+        assert_eq!(gets.load(AO::SeqCst), 7);
+        // a write by any app drops what was kept for the account
+        assert_eq!(ask("dev.mini.portal", ws1.clone(), "GET", tree, Some(30_000)).await["cached"], true);
+        let wrote = ask("dev.mini.teamboard", ws1.clone(), "POST", "orgs/org_1/knowledge/docs", None).await;
+        assert_eq!(wrote["status"], 200, "{wrote}");
+        let after = ask("dev.mini.portal", ws1.clone(), "GET", tree, Some(30_000)).await;
+        assert_eq!((after["body"]["n"].as_u64(), after.get("cached")), (Some(8), None), "asked again after the write: {after}");
+        // a maxAgeMs over a minute is refused, not quietly cut
+        let refused = ask("dev.mini.portal", ws1.clone(), "GET", tree, Some(60_001)).await;
+        assert!(refused["error"].as_str().unwrap_or_default().contains("maxAgeMs"), "{refused}");
+        host.stop().await.unwrap();
     }
 
     /// A portal that signs anyone in, has one workspace with one project, and echoes what reaches its collab routes.

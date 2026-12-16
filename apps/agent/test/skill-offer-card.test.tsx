@@ -42,11 +42,11 @@ describe("skill offer card", () => {
     expect(root.textContent).toContain("You've asked for something like “Give me a before and after of these design changes” 3 times in the last two weeks.");
     expect(root.querySelector("section")?.getAttribute("aria-label")).toBe("Turn this into a skill?");
     expect(button("Not now")?.tagName).toBe("BUTTON");
-    expect(button("Yes")?.getAttribute("type")).toBe("button");
+    expect(button("Make a skill")?.getAttribute("type")).toBe("button");
     expect(root.querySelector('[role="status"]')?.textContent).toBe("Turn this into a skill?");
     await press("Not now");
     expect(c.dismissSkillOffer).toHaveBeenCalledTimes(1);
-    await press("Yes");
+    await press("Make a skill");
     expect(c.acceptSkillOffer).toHaveBeenCalledTimes(1);
   });
 
@@ -182,7 +182,7 @@ describe("skill offer card", () => {
   it("moves focus into the card only when the pressed button went away with its phase", async () => {
     const c = controller();
     await show(c, base);
-    const yes = need("Yes");
+    const yes = need("Make a skill");
     yes.focus();
     await show(c, { ...base, phase: "drafting" });
     await show(c, { ...base, phase: "preview", draft });
@@ -205,7 +205,7 @@ describe("skill offer card", () => {
     const open = (skillOffer: SkillOfferUi) => act(async () => { render(<SkillOfferCard c={c as never} s={{ conv: { id: "a" }, skillOffer } as never} focusComposer={focusComposer} />, root); });
     await open(base);
     await press("Not now");
-    await press("Yes");
+    await press("Make a skill");
     expect(focusComposer).toHaveBeenCalledTimes(1);
     for (const phase of ["drafting", "preview"] as const) {
       await open({ ...base, phase, draft });

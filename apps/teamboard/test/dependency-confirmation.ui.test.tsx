@@ -11,6 +11,14 @@ const must = <T,>(value: T | null | undefined, what = "value"): T => {
   return value;
 };
 
+async function openSearch(root: HTMLElement) {
+  const search = must(root.querySelector<HTMLInputElement>('input[type="search"]'), "search box");
+  const disclosure = must(search.closest("details"));
+  if (!disclosure.open) await act(() => must(disclosure.querySelector("summary")).click());
+  await vi.waitFor(() => expect(search.disabled).toBe(false));
+  return search;
+}
+
 it("keeps a teammate's newer task when an older blocker change is confirmed late", async () => {
   const blockedBy = [{ id: "first", title: "First blocker" }, { id: "second", title: "Second blocker" }];
   const task: Task = {
@@ -68,7 +76,7 @@ it.each([false, true])("keeps the blocker search unless the intended blocker is 
   const root = document.body.appendChild(document.createElement("div"));
   try {
     await act(() => render(<DependencyPicker task={task} tasks={[task, candidate]} api={api} canEdit onChanged={onChanged} />, root));
-    const search = must(root.querySelector<HTMLInputElement>('input[type="search"]'), "search box");
+    const search = await openSearch(root);
     await act(() => { search.value = "QA"; search.dispatchEvent(new Event("input", { bubbles: true })); });
     const pick = must(root.querySelector<HTMLButtonElement>(".dep-opt"), "dependency option");
     await act(async () => { pick.click(); pick.click(); });
@@ -110,7 +118,7 @@ it.each(["removed", "retained"] as const)("keeps the latest blocker result when 
     api={api} canEdit onChanged={onChanged} />, root));
   try {
     await show(task);
-    const search = must(root.querySelector<HTMLInputElement>('input[type="search"]'), "search box");
+    const search = await openSearch(root);
     await act(() => { search.value = "QA"; search.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(() => must(root.querySelector<HTMLButtonElement>(".dep-opt"), "dependency option").click());
     expect(add).toHaveBeenCalledExactlyOnceWith(task.id, candidate.id);
@@ -248,7 +256,7 @@ it.each(["composition starts", "partial input rendered"] as const)(
     const root = document.body.appendChild(document.createElement("div"));
     try {
       await act(() => render(<DependencyPicker task={task} tasks={[task, prior, exact]} api={api} canEdit onChanged={onChanged} />, root));
-      const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+      const search = await openSearch(root);
       const input = (value: string) => {
         search.value = value;
         search.dispatchEvent(new Event("input", { bubbles: true }));

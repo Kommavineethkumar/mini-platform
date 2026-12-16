@@ -1,8 +1,13 @@
 // @vitest-environment happy-dom
 // BLD-03 example chips in the describe bar, and BLD-08 sample events with the dry-run "Actions it took" in the bot simulator.
+// Build plan phase P: reduced motion, Escape on the header menus, and tokens only in the new working-screen CSS.
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { h, render, type ComponentChild } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SmokeResult } from "../src/core/app/smoke";
 import { draftOf } from "../src/core/blueprints";
 import { parseBotPack } from "../src/core/bot";
 import { setFile } from "../src/core/edit";
@@ -12,6 +17,10 @@ import { DRY_RUN, sampleEvents, simulate } from "../src/core/simulate";
 import { block, visualOf } from "../src/core/visual";
 import { BotSimulator } from "../src/ui/BotSimulator";
 import { DraftBar } from "../src/ui/DraftBar";
+import { Header } from "../src/ui/Header";
+import { PublishMenu } from "../src/ui/PublishMenu";
+import { StartScreen } from "../src/ui/StartScreen";
+import { Thread } from "../src/ui/Thread";
 
 /** The item, or a failed test when it is not there. */
 function must<T>(v: T | null | undefined, what = "value"): T {
@@ -19,7 +28,7 @@ function must<T>(v: T | null | undefined, what = "value"): T {
   return v;
 }
 let root: HTMLElement | undefined;
-afterEach(() => { if (root) { render(null, root); root.remove(); root = undefined; } });
+afterEach(() => { if (root) { render(null, root); root.remove(); root = undefined; } document.getElementById("mini-overlay-root")?.remove(); });
 const mount = async (node: ComponentChild) => {
   const el = document.createElement("div");
   root = el;
@@ -136,5 +145,58 @@ describe("the dry run", () => {
     await act(async () => { must(r.querySelector("form")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     expect(log.textContent).toContain("I would hand this to Billing bot.");
     expect(log.querySelectorAll('[aria-label="Actions it took"]').length).toBe(2);
+  });
+});
+
+/** The CSS without comments, so a rule is found only where it really is. */
+// By path from this file: under happy-dom `URL` is the DOM's, which readFileSync does not take.
+const here = dirname(fileURLToPath(import.meta.url));
+const cssOf = (rel: string) => readFileSync(resolve(here, rel), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const builderCss = cssOf("../src/styles.css");
+/** The rules of the working screen and Start (build plan §2): the CSS written for this redesign. */
+const workingCss = builderCss.split("\n").filter((l) => /\.bd-(start|thread|turn|work|stage|menu-cap|last)\b|\.bd\.bd-working|\.bd-narrow/.test(l)).join("\n");
+
+describe("polish (build plan phase P)", () => {
+  it("honours reduced motion: the progress line uses the kit shimmer that stops, and the stage does not move", async () => {
+    const r = await mount(h(Thread, { turns: [], head: -1, running: { ask: "A tally", progress: "Writing the page…" }, onSend: () => {}, onStop: () => {} }));
+    const line = must(r.querySelector(".bd-turn-progress"), "progress line");
+    expect(line.classList.contains("mini-shimmer")).toBe(true);
+    const kit = cssOf("../../../ui/kit/src/tokens.css");
+    expect(kit).toContain(':root[data-motion="reduced"] .mini-shimmer { animation: none;');
+    expect(kit).toContain(':root:not([data-motion="full"]) .mini-shimmer { animation: none;');
+    // The stage never moves: no transition or animation on any of its rules, so reduced motion has nothing left there to stop.
+    const stage = builderCss.split("\n").filter((l) => /\.bd-(stage|work-stage)\b/.test(l));
+    expect(stage.length).toBeGreaterThan(0);
+    for (const l of stage) expect(l, l).not.toMatch(/transition|animation/);
+  });
+
+  it("uses tokens only in the working-screen CSS: no raw hex and no --accent-wash", () => {
+    expect(workingCss).toContain(".bd-thread");
+    expect(workingCss).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(workingCss).not.toContain("--accent-wash");
+  });
+
+  it("closes the More and Publish menus on Escape", async () => {
+    const r = await mount(h(Header, {
+      name: "Tally", onRename: () => {}, canUndo: false, canRedo: false, onUndo: () => {}, onRedo: () => {},
+      scope: { visual: false, bot: false, org: false }, onOpen: () => {},
+      publish: h(PublishMenu, { draft: draftOf("focus"), busy: false, check: () => new Promise<SmokeResult>(() => {}), keep: () => {}, onFix: () => {} }),
+    }));
+    const menuNamed = (label: string) => document.querySelector(`[role="menu"][aria-label="${label}"]`);
+    const pressEscape = () => act(async () => {
+      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    for (const label of ["More", "Publish"]) {
+      await act(async () => { button(r, label).click(); });
+      expect(menuNamed(label)).not.toBeNull();
+      await pressEscape();
+      expect(menuNamed(label)).toBeNull();
+      expect(button(r, label).getAttribute("aria-expanded")).toBe("false");
+    }
+  });
+
+  it("puts focus in the Start box, so a keyboard user can type at once", async () => {
+    const r = await mount(h(StartScreen, { model: null, onSend: () => {}, onContinue: () => {} }));
+    expect(document.activeElement).toBe(r.querySelector('textarea[aria-label="Describe your app"]'));
   });
 });

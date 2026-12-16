@@ -1,7 +1,7 @@
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
-import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, textPx } from "@mini/kit";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
 import { CommandHistory, HISTORY_KEY } from "./history";
@@ -1455,7 +1455,7 @@ export function App() {
                 <span class="t"><b>{s.title}</b><span>{subline(s, s.id === activeId)}</span></span>
               </button>
             ))}
-            {empty && <div style={{ padding: "var(--sp-3) var(--sp-2)", fontSize: "12.5px" }} class="muted">Sessions you start appear here.</div>}
+            {empty && <div style={{ padding: "var(--sp-3) var(--sp-2)", fontSize: textPx(12.5) }} class="muted">Sessions you start appear here.</div>}
           </div>
         </aside>
       )}

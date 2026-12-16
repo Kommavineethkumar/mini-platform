@@ -54,7 +54,7 @@ const settle = () => act(async () => { await Promise.resolve(); await Promise.re
 describe("pair a phone: one primary, the rest under More pairing options", () => {
   it("starts calm: Direct Link is the only primary and the fold is closed with no portal", () => {
     const { root } = mount();
-    expect(root.querySelector("h3")?.textContent).toBe("Direct Link");
+    expect(root.querySelector("h3")?.textContent).toBe("On the same network");
     const start = root.querySelector(".pair-start");
     expect(start?.querySelectorAll(".btn.primary").length).toBe(1);
     expect(fold(root).open).toBe(false);
@@ -69,7 +69,7 @@ describe("pair a phone: one primary, the rest under More pairing options", () =>
     const duration = field<HTMLSelectElement>(root, "Session duration");
     await act(() => { duration.value = "30"; duration.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(fold(root).open).toBe(true);
-    await act(() => { button(root, "Start Direct Link Pairing").click(); });
+    await act(() => { button(root, "Pair on this network").click(); });
     await settle();
     expect(pairing.start).toHaveBeenCalledWith(expect.objectContaining({ mode: "direct", deviceTtlMinutes: 30 }));
   });
@@ -81,17 +81,17 @@ describe("pair a phone: one primary, the rest under More pairing options", () =>
     const portal = field<HTMLSelectElement>(root, "Relay portal");
     expect(portal.options[0]?.textContent).toBe("relay.mini.dev");
     expect(portal.options[0]?.value).toBe("https://relay.mini.dev");
-    await act(() => { button(root, "Start Relay Pairing").click(); });
+    await act(() => { button(root, "Pair through this portal").click(); });
     await settle();
     expect(pairing.start).toHaveBeenCalledWith(expect.objectContaining({ mode: "relay", relayUrl: "https://relay.mini.dev" }));
   });
 
-  it("opens when a portal address is typed, and Use Relay submits it", async () => {
+  it("opens when a portal address is typed, and Pair through this address submits it", async () => {
     const { root, pairing } = mount();
     const input = field<HTMLInputElement>(root, "Custom relay URL");
     await act(() => { input.value = "https://relay.example"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(fold(root).open).toBe(true);
-    await act(() => { button(root, "Use Relay").click(); });
+    await act(() => { button(root, "Pair through this address").click(); });
     await settle();
     expect(pairing.start).toHaveBeenCalledWith(expect.objectContaining({ mode: "relay", relayUrl: "https://relay.example" }));
   });

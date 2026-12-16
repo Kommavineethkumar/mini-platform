@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Run health: "The agent said..." under a finished run whose agent flagged something (its own words, in the run's details only).
+// Run health: "The agent said…" under a finished run whose agent flagged something (its own words, in the run's details only).
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -42,7 +42,7 @@ it("counts what the agent flagged, and says it in its own words, with the kind i
   expect(line()?.textContent).not.toContain("calendar");
   expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
   await click(toggle());
-  expect(line()?.textContent).toContain("The agent said...");
+  expect(line()?.textContent).toContain("The agent said…");
   expect(line()?.textContent).toContain("\"The calendar tool times out.\" (a tool is broken)");
   expect(line()?.textContent).toContain("\"I was never told which year.\" (missing context)");
 });

@@ -1410,7 +1410,11 @@ fn openai_and_ollama_thinking_and_cache_fields() {
 
     let l = ollama_body(&req("on"), "qwen3", None);
     assert_eq!(l["think"], true);
-    assert!(ollama_body(&req("off"), "qwen3", None).get("think").is_none());
+    // An explicit "off" tells Ollama not to think; leaving `thinking` out sends no `think` at all.
+    assert_eq!(ollama_body(&req("off"), "qwen3", None)["think"], false);
+    assert_eq!(ollama_body(&Request::parse(&with(user_only(), "thinking", json!(false))).unwrap(), "qwen3", None)["think"], false);
+    assert!(ollama_body(&Request::parse(&user_only()).unwrap(), "qwen3", None).get("think").is_none());
+    assert!(ollama_body(&Request::parse(&with(user_only(), "thinking", Value::Null)).unwrap(), "qwen3", None).get("think").is_none());
 }
 
 #[test]

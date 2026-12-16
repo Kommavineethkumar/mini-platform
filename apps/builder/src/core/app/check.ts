@@ -1,0 +1,224 @@
+// Checks for the html app engine (build plan §1.6). They run on the sanitised html, before the smoke
+// run. Errors start a repair turn; warnings never do. Every check is regex-level: it is a quality
+// signal that catches what small models commonly get wrong, not a security boundary (the CSP and
+// the sandbox are). Pure: no DOM, no Preact. The only import is the kit's icon table.
+import { ICONS } from "@mini/kit/src/icons";
+import type { AppHeader } from "./format";
+import { BRIDGE_ATTR } from "./sanitize";
+
+export type CheckCode =
+  | "html.no-script"
+  | "html.navigate"
+  | "html.network"
+  | "html.inline-handler"
+  | "html.storage"
+  | "html.size"
+  | "styles.color"
+  | "app.icon"
+  | "js.syntax";
+
+/** Structurally a `RepairProblem` (prompt.ts), so errors go straight into a repair turn. */
+export interface Problem {
+  code: CheckCode;
+  severity: "error" | "warn";
+  /** 1-based line in the html the check ran on. */
+  line?: number;
+  message: string;
+}
+
+const SIZE_WARN_BYTES = 16 * 1024;
+const SIZE_ERROR_BYTES = 48 * 1024;
+/** More than this many problems of one code only repeats the point and costs repair tokens. */
+const MAX_PER_CODE = 5;
+
+const MESSAGES = {
+  noScript: "The app has no script, so nothing on it can respond.",
+  navigate: "The app tries to open another page or website. Mini apps stay on one screen.",
+  network: "The app tries to reach the internet. Mini apps work offline.",
+  inlineHandler: "The page uses onclick-style attributes, which Mini blocks. Attach handlers in the script with addEventListener.",
+  storage: "The app reaches past localStorage to the browser's own storage. Use localStorage on its own; Mini saves it for the app.",
+  color: "A color is set outside the color variables, so it may not match light and dark mode. Use a variable like var(--accent).",
+  icon: "The icon the app asked for is not one of Mini's, so it uses the box icon.",
+} as const;
+
+const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+const STYLE_RE = /<style\b([^>]*)>([\s\S]*?)<\/style\s*>/gi;
+const COMMENT_RE = /<!--[\s\S]*?-->/g;
+const BRIDGE_STYLE_RE = new RegExp(`\\b${BRIDGE_ATTR}\\b`, "i");
+const JS_TYPE_RE = /^(?:text\/javascript|application\/javascript|module|text\/ecmascript|application\/ecmascript)$/i;
+
+/** `http(s)://` or `//host` inside src= / href= / url( / @import, in markup, styles or script. */
+const REMOTE_URL_RES: readonly RegExp[] = [
+  /\b(?:src|href)\s*=\s*(?:["'`]\s*(?:https?:)?\/\/|https?:\/\/)/gi,
+  /\burl\(\s*["']?\s*(?:https?:)?\/\//gi,
+  /@import\s+(?:url\(\s*)?["']?\s*(?:https?:)?\/\//gi,
+];
+
+const SCRIPT_NAVIGATE_RES: readonly RegExp[] = [
+  /\bwindow\.open\s*\(/g,
+  /(?<![\w$.])(?<!(?:let|const|var)\s+)(?:(?:window|document|self|top|parent)\.)?location(?:\.href)?\s*=(?![=>])/g,
+  /\blocation\.(?:assign|replace)\s*\(/g,
+];
+
+const SCRIPT_NETWORK_RES: readonly RegExp[] = [
+  /(?<![\w$.])(?:(?:window|self|globalThis)\.)?fetch\s*\(/g,
+  /\bXMLHttpRequest\b/g,
+  /\bWebSocket\b/g,
+  /\bEventSource\b/g,
+  /\bsendBeacon\b/g,
+];
+
+/** A bare `localStorage` is fine: the shim parameter shadows it. Reaching through a global is not. */
+const SCRIPT_STORAGE_RES: readonly RegExp[] = [
+  /\b(?:window|self|globalThis|top|parent)\.(?:localStorage|sessionStorage)\b/g,
+  /\bindexedDB\b/g,
+];
+
+const TAG_RE = /<([a-zA-Z][^\s>/]*)([^>]*)>/g;
+const HANDLER_ATTR_RE = /(?:^|[\s"'/])on[a-z]+\s*=/i;
+const ACTION_ATTR_RE = /(?:^|[\s"'/])action\s*=/i;
+const FORMACTION_ATTR_RE = /(?:^|[\s"'/])formaction\s*=/i;
+const STYLE_ATTR_RE = /(?:^|[\s"'/])style\s*=\s*(["'])([\s\S]*?)\1/i;
+
+const DECLARATION_RE = /[{;]\s*([-\w]+)\s*:([^;{}]*)/g;
+const HEX_RE = /#[0-9a-f]{3,8}\b/gi;
+const RGB_RE = /\brgba?\(/gi;
+const WHITE_HEX = new Set(["#fff", "#ffffff"]); // style-ok: values the checker matches, not styling
+const SHADOW_PROPS = new Set(["box-shadow", "text-shadow"]);
+
+export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: readonly string[] = []): Problem[] {
+  const found = new Found(html);
+  const scripts = scriptBodies(html);
+  const markup = maskedMarkup(html);
+
+  if (scripts.length === 0) found.add("html.no-script", "error", undefined, MESSAGES.noScript);
+
+  for (const re of REMOTE_URL_RES) found.each(html, 0, re, "html.navigate", "error", MESSAGES.navigate);
+  for (const tag of markup.matchAll(TAG_RE)) {
+    const name = tag[1].toLowerCase();
+    const attrs = tag[2];
+    const at = tag.index;
+    if ((name === "form" && ACTION_ATTR_RE.test(attrs)) || FORMACTION_ATTR_RE.test(attrs)) {
+      found.add("html.navigate", "error", at, MESSAGES.navigate);
+    }
+    if (HANDLER_ATTR_RE.test(attrs)) found.add("html.inline-handler", "error", at, MESSAGES.inlineHandler);
+    const style = STYLE_ATTR_RE.exec(attrs);
+    if (style) {
+      // The value ends just before the closing quote; `- 1` again for the `;` colorProblems is given.
+      const valueAt = at + 1 + tag[1].length + style.index + style[0].length - 1 - style[2].length;
+      colorProblems(found, `;${style[2]}`, valueAt - 1);
+    }
+  }
+
+  for (const { body, at } of scripts) {
+    for (const re of SCRIPT_NAVIGATE_RES) found.each(body, at, re, "html.navigate", "error", MESSAGES.navigate);
+    for (const re of SCRIPT_NETWORK_RES) found.each(body, at, re, "html.network", "error", MESSAGES.network);
+    for (const re of SCRIPT_STORAGE_RES) found.each(body, at, re, "html.storage", "error", MESSAGES.storage);
+  }
+
+  for (const style of html.matchAll(STYLE_RE)) {
+    if (BRIDGE_STYLE_RE.test(style[1])) continue;
+    const bodyAt = style.index + style[0].indexOf(">") + 1;
+    colorProblems(found, `;${blankComments(style[2])}`, bodyAt - 1);
+  }
+
+  const bytes = new TextEncoder().encode(html).length;
+  const kb = Math.round(bytes / 1024);
+  if (bytes > SIZE_ERROR_BYTES) {
+    found.add("html.size", "error", undefined, `The app is too large (${kb} KB). Keep it under ${SIZE_ERROR_BYTES / 1024} KB.`);
+  } else if (bytes > SIZE_WARN_BYTES) {
+    found.add("html.size", "warn", undefined, `The app is large (${kb} KB), so changes will be slower.`);
+  }
+
+  if (!Object.hasOwn(ICONS, header.icon) || fixes.some(isIconFix)) found.add("app.icon", "warn", undefined, MESSAGES.icon);
+
+  return found.problems;
+}
+
+/** The `js.syntax` problem for a parse failure the smoke frame reports (§1.10); `line` is in the script. */
+export function syntaxProblem(detail: string, line?: number): Problem {
+  const reason = detail.trim().replace(/\.$/, "");
+  return {
+    code: "js.syntax",
+    severity: "error",
+    ...(line === undefined ? {} : { line }),
+    message: `The script has a mistake and cannot run${reason ? `: ${reason}` : ""}.`,
+  };
+}
+
+/** Collects problems, one per code and line, at most `MAX_PER_CODE` per code. */
+class Found {
+  readonly problems: Problem[] = [];
+  private readonly seen = new Set<string>();
+  private readonly perCode = new Map<CheckCode, number>();
+
+  constructor(private readonly html: string) {}
+
+  add(code: CheckCode, severity: Problem["severity"], at: number | undefined, message: string): void {
+    const line = at === undefined ? undefined : lineAt(this.html, at);
+    const key = `${code}:${line ?? ""}`;
+    const count = this.perCode.get(code) ?? 0;
+    if (this.seen.has(key) || count >= MAX_PER_CODE) return;
+    this.seen.add(key);
+    this.perCode.set(code, count + 1);
+    this.problems.push({ code, severity, ...(line === undefined ? {} : { line }), message });
+  }
+
+  each(text: string, offset: number, re: RegExp, code: CheckCode, severity: Problem["severity"], message: string): void {
+    for (const match of text.matchAll(re)) this.add(code, severity, offset + match.index, message);
+  }
+}
+
+/** Hex and rgb colors outside custom-property definitions. `css` starts with `;` so the first declaration matches. */
+function colorProblems(found: Found, css: string, offset: number): void {
+  for (const decl of css.matchAll(DECLARATION_RE)) {
+    const prop = decl[1].toLowerCase();
+    if (prop.startsWith("--")) continue;
+    const valueAt = offset + decl.index + decl[0].length - decl[2].length;
+    for (const hex of decl[2].matchAll(HEX_RE)) {
+      if (!WHITE_HEX.has(hex[0].toLowerCase())) found.add("styles.color", "warn", valueAt + hex.index, MESSAGES.color);
+    }
+    for (const rgb of decl[2].matchAll(RGB_RE)) {
+      // style-ok: matches shadow rgba() in app CSS, not styling
+      if (SHADOW_PROPS.has(prop) && rgb[0].toLowerCase() === "rgba(") continue;
+      found.add("styles.color", "warn", valueAt + rgb.index, MESSAGES.color);
+    }
+  }
+}
+
+function scriptBodies(html: string): { body: string; at: number }[] {
+  const bodies: { body: string; at: number }[] = [];
+  for (const match of html.matchAll(SCRIPT_RE)) {
+    const type = /\btype\s*=\s*["']?([^"'\s>]*)/i.exec(match[1])?.[1];
+    if (type && !JS_TYPE_RE.test(type)) continue;
+    bodies.push({ body: match[2], at: match.index + match[0].indexOf(">") + 1 });
+  }
+  return bodies;
+}
+
+/** The html with script and style bodies and comments blanked, same length and same line breaks. */
+function maskedMarkup(html: string): string {
+  const blankBody = (whole: string, _attrs: string, body: string) => {
+    const open = whole.indexOf(">") + 1;
+    return whole.slice(0, open) + blank(body) + whole.slice(open + body.length);
+  };
+  return html.replace(SCRIPT_RE, blankBody).replace(STYLE_RE, blankBody).replace(COMMENT_RE, blank);
+}
+
+function blankComments(css: string): string {
+  return css.replace(/\/\*[\s\S]*?\*\//g, blank);
+}
+
+function blank(text: string): string {
+  return text.replace(/[^\n]/g, " ");
+}
+
+function isIconFix(fix: string): boolean {
+  return /^Icon ".*" is not one of Mini's icons/.test(fix);
+}
+
+function lineAt(text: string, index: number): number {
+  let line = 1;
+  for (let i = 0; i < index && i < text.length; i++) if (text.charCodeAt(i) === 10) line++;
+  return line;
+}

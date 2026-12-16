@@ -10,7 +10,7 @@ import { wantsChat } from "./chat";
 import type { WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import { FEEDBACK_ROOM, tally, threads, type Note } from "./feedback";
-import type { CollabScope } from "@mini/types";
+import { collabScopeKey, type CollabScope } from "@mini/types";
 import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
 import { frameBoard } from "./boardBots";
 import { frameOf, pinTally, shapeName, } from "./review";
@@ -708,12 +708,25 @@ export function App() {
     const first = selRef.current[0];
     return first && stage && focused && stage.contains(focused) ? { board: copyBoard, shape: first } : null;
   }), [copyBoard]);
+  const keepHistoryOpen = () => {
+    if (!past.isOpen()) return false;
+    tell("Close Board history, then go to where it came from again.");
+    return true;
+  };
   seamActs.current = async (params: unknown) => {
     const want = seamShape(params, copyBoard);
     if (!want) return;
     if (want === "elsewhere") { tell("That came from another board, not the one open here."); return; }
+    // The live Canvas behind History is not the view the person can see or use.
+    if (keepHistoryOpen()) return;
+    // Readiness can resolve to a different board if the person follows a link while this one is opening.
+    const scope = collab?.scope();
+    if (!scope) return;
+    const name = copyBoard ?? CANVAS_ROOM;
+    const key = copyBoard ? collabScopeKey("personal", scope) : scope.key;
     const r = await boardReady();
-    if (!r || roomRef.current !== r || (mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return;
+    if (!r || roomRef.current !== r || r.name !== name || r.scope.key !== key || collab?.scope().key !== scope.key ||
+      keepHistoryOpen() || (mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return;
     const b = store.current.doc.has(want) ? boundsNow(want) : null;
     if (!b) { tell("That shape is no longer on the board."); return; }
     const { w, h } = stageSize(), zoom = vpRef.current.zoom;

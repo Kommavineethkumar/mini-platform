@@ -47,6 +47,12 @@ if (byId("form")) {
         joined = result.invite;
       }
       byId("joined").textContent = `You joined ${joined.org.name} as ${joined.membership.role}`;
+      const address = byId("portal-address");
+      if (address) {
+        // The address of this browser session, never the invitation URL or its token.
+        address.value = location.origin;
+        byId("portal-address-row").hidden = false;
+      }
       byId("enroll").hidden = true;
       byId("success").hidden = false;
       byId("joined").focus();

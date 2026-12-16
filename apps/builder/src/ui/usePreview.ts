@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { buildFixtureDoc, buildPreviewDoc } from "../core/preview";
+import { MAX_REPORT_CHARS, readSmokePass, runSmoke, SMOKE_FRAME_STYLE, SMOKE_SANDBOX, type SmokePass, type SmokeResult, smokeDoc } from "../core/app/smoke";
+import { buildAppDoc, buildFixtureDoc, buildPreviewDoc } from "../core/preview";
 import type { PreviewConfig } from "../core/previewRuntime";
 import type { Draft } from "../core/types";
 import type { Fixture } from "../core/workshop";
@@ -75,6 +76,8 @@ export function connectPreview(frame: HTMLIFrameElement, channel: string, onEven
 /** Workshop runs worker steps in one temporary document so simulated storage survives between steps. */
 export async function runFixtureInFrame(config: PreviewConfig, fixture: Fixture, signal: AbortSignal) {
   signal.throwIfAborted();
+  // An html app has no worker steps to drive: its replay is the same smoke run its freeze was checked with.
+  if (config.appHtml !== undefined) return (await runSmokeInFrame(config.appHtml, signal)).run;
   if (!fixture.steps.length) return { fixture: fixture.name, passed: false, steps: [] };
 
   const channel = previewChannel();
@@ -118,8 +121,62 @@ export async function runFixtureInFrame(config: PreviewConfig, fixture: Fixture,
   }
 }
 
-/** Owns the preview iframe's document and talks to it: rebuilds after a short pause in typing, runs actions, keeps the call log. */
-export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true, saves = 0) {
+/**
+ * The smoke run of an html app (§1.10): an Empty run and a With sample data run, each in its own hidden frame under the 15 s
+ * deadline. Not `runFixtureInFrame`: that drives worker actions through the pretend SDK, which an html app does not use. For the
+ * engine's `smoke` callback: `(html, signal) => runSmokeInFrame(html, signal).then((r) => r.problems)`.
+ */
+export function runSmokeInFrame(html: string, signal: AbortSignal): Promise<SmokeResult> {
+  return runSmoke((seed, passSignal) => smokePassInFrame(html, seed, passSignal), { signal });
+}
+
+function smokePassInFrame(html: string, seed: Record<string, string>, signal: AbortSignal): Promise<SmokePass> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const channel = previewChannel();
+    const frame = document.createElement("iframe");
+    frame.title = "Smoke run";
+    frame.tabIndex = -1;
+    frame.setAttribute("aria-hidden", "true");
+    frame.setAttribute("sandbox", SMOKE_SANDBOX);
+    // On screen but unseen, so the browser does not throttle its timers (see SMOKE_FRAME_STYLE).
+    frame.style.cssText = SMOKE_FRAME_STYLE;
+    const onMessage = (event: MessageEvent<unknown>) => {
+      if (!event.source || event.source !== frame.contentWindow || event.origin !== "null") return;
+      const envelope = event.data;
+      if (!isRecord(envelope) || envelope.miniPreview !== 1 || envelope.channel !== channel) return;
+      if (typeof envelope.payload !== "string" || envelope.payload.length > MAX_REPORT_CHARS) return;
+      let data: unknown;
+      try { data = JSON.parse(envelope.payload); } catch { return; }
+      const pass = readSmokePass(data);
+      if (!pass) return;
+      close();
+      resolve(pass);
+    };
+    const onAbort = () => {
+      close();
+      reject(signal.reason);
+    };
+    const close = () => {
+      window.removeEventListener("message", onMessage);
+      signal.removeEventListener("abort", onAbort);
+      frame.remove();
+    };
+    window.addEventListener("message", onMessage);
+    signal.addEventListener("abort", onAbort, { once: true });
+    frame.srcdoc = smokeDoc(html, seed, channel);
+    document.body.append(frame);
+  });
+}
+
+/**
+ * Owns the preview iframe's document and talks to it: rebuilds after a short pause in typing, runs actions, keeps the call log.
+ * `kv` is what an html app's storage holds at start (the "With sample data" stage); a change to it rebuilds at once.
+ */
+export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true, saves = 0, kv?: Record<string, string>) {
   const frame = useRef<HTMLIFrameElement>(null);
   const connection = useRef<ReturnType<typeof connectPreview> | null>(null);
   const [calls, setCalls] = useState<Call[]>([]);
@@ -144,15 +201,18 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   }, []);
   const swap = (bySave: number | null = null) => { swappedAt.current = performance.now(); swapSaves.current = bySave; setDoc(buildDoc()); };
   const lastSaves = useRef(saves);
+  const kvKey = kv ? JSON.stringify(kv) : "";
+  const lastKv = useRef(kvKey);
   const buildDoc = () => {
     const channel = previewChannel();
-    return { channel, html: buildPreviewDoc(draft, { theme, endpointUp }, channel) };
+    const html = draft.app ? buildAppDoc(draft.app.html, { theme, ...(kv ? { kv } : {}) }, channel) : buildPreviewDoc(draft, { theme, endpointUp }, channel);
+    return { channel, html };
   };
   const [doc, setDoc] = useState(() => (active ? buildDoc() : { channel: "", html: "" }));
   const first = useRef(true);
   const dirty = useRef(!active);
   const liveHot = useRef({ theme, endpointUp, styles: draft.files.styles });
-  // Full srcdoc rebuild only when code, manifest, capabilities, visual blocks, blueprint, or explicit save/reload change.
+  // Full srcdoc rebuild only when code (an html app's page included), manifest, capabilities, visual blocks, blueprint, or explicit save/reload change.
   // Theme, CSS styles, and endpointUp hot-update the warm iframe instantaneously via postMessage (<1ms, zero flash).
   useEffect(() => {
     if (first.current) {
@@ -168,7 +228,10 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     // Save (⌘S) does not wait for the pause in typing.
     const saved = saves !== lastSaves.current;
     lastSaves.current = saves;
-    if (dirty.current || saved) {
+    // Switching the sample data is a click, not typing: show it now.
+    const reseeded = kvKey !== lastKv.current;
+    lastKv.current = kvKey;
+    if (dirty.current || saved || reseeded) {
       dirty.current = false;
       liveHot.current = { theme, endpointUp, styles: draft.files.styles };
       setCalls([]); setErrors([]); setTitle(""); setToast("");
@@ -181,7 +244,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
       swap();
     }, 180);
     return () => clearTimeout(t);
-  }, [draft.id, draft.version, draft.surfaces, draft.capabilities, draft.blueprint, draft.tailor, draft.visual, draft.files.view, draft.files.worker, nonce, active, saves]);
+  }, [draft.id, draft.version, draft.surfaces, draft.capabilities, draft.blueprint, draft.tailor, draft.visual, draft.files.view, draft.files.worker, draft.app?.html, nonce, active, saves, kvKey]);
 
   // Instant <1ms postMessage hot-updates for theme, CSS styles, and endpoint toggle on the already-warm preview iframe.
   useEffect(() => {

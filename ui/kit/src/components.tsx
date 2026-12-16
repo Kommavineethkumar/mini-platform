@@ -783,7 +783,8 @@ const isEditable = (t: EventTarget | null): boolean => t instanceof HTMLElement 
 
 /**
  * Focus management for overlays: moves focus inside on mount, restores it on unmount, closes on Escape and
- * (when `trap`) keeps Tab inside. With `menu`, Arrow keys / Home / End move between `[role=menuitem]` buttons, and
+ * (when `trap`) keeps Tab inside. With `menu`, Arrow keys / Home / End move between its items (`menuitem`, `menuitemradio`, `menuitemcheckbox`; one with
+ * `aria-disabled="true"` is skipped), and
  * typing moves to the item whose title starts with the typed letters (typeahead, as native menus do). `items` names
  * another role for those rows (`option`, for a list of choices). `first` picks what gets focus on mount; a list is
  * tried in order, the first selector that matches anything wins. When several scopes are open, Escape goes to the one opened last,
@@ -802,14 +803,17 @@ function topEscapeScope() {
 const trapScopes: object[] = [];
 
 export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; canEscape?: () => boolean; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean } = {}) {
-  const row = `[role="${o.items ?? "menuitem"}"]:not(:disabled)`;
+  // A menu's rows are every `menuitem`, `menuitemradio` and `menuitemcheckbox` (a zoom menu of radios, a View menu with a
+  // checkbox); a list's rows are its `option`s. A row turned off with `aria-disabled` is still read out but is no stop.
+  const row = `${o.items === "option" ? '[role="option"]' : '[role^="menuitem"]'}:not(:disabled)`;
+  const stop = `${row}:not([aria-disabled="true"])`;
   // Focus moves in and, at the end, back to where it was, after paint (a passive effect), as it always has.
   useEffect(() => {
     const el = ref.current;
     const prev = document.activeElement as HTMLElement | null;
     if (el && o.autofocus !== false && !el.contains(document.activeElement)) {
       const wanted = typeof o.first === "string" ? [o.first] : o.first ?? [];
-      const first = wanted.reduce<HTMLElement | null>((hit, s) => hit ?? el.querySelector<HTMLElement>(s), null) ?? el.querySelector<HTMLElement>(o.menu ? row : `[autofocus],input,textarea,select,${FOCUSABLE}`);
+      const first = wanted.reduce<HTMLElement | null>((hit, s) => hit ?? el.querySelector<HTMLElement>(s), null) ?? el.querySelector<HTMLElement>(o.menu ? stop : `[autofocus],input,textarea,select,${FOCUSABLE}`);
       (first ?? el).focus({ preventScroll: true });
     }
     return () => { if (o.restore !== false && prev && document.contains(prev)) prev.focus({ preventScroll: true }); };
@@ -832,7 +836,7 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
         e.stopPropagation(); e.preventDefault(); o.onEscape(); return;
       }
       if (o.menu && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End")) {
-        const items = [...el.querySelectorAll<HTMLElement>(row)];
+        const items = [...el.querySelectorAll<HTMLElement>(stop)];
         if (!items.length) return;
         typeahead?.reset();
         const i = items.indexOf(document.activeElement as HTMLElement);
@@ -841,7 +845,7 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
         e.preventDefault();
       } else if (typeahead && typeaheadChar(e) !== null) {
         if (isEditable(e.target)) return; // a filter field inside the menu keeps its letters
-        const items = [...el.querySelectorAll<HTMLElement>(`${row}:not([aria-disabled="true"])`)];
+        const items = [...el.querySelectorAll<HTMLElement>(stop)];
         const at = matchTypeahead(items.map(menuItemLabel), typeahead.push(typeaheadChar(e)!), items.indexOf(document.activeElement as HTMLElement));
         if (at >= 0) { items[at]?.focus(); e.preventDefault(); }
       } else if (o.trap && e.key === "Tab") {
@@ -1215,7 +1219,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     at.current = { x: e.clientX, y: e.clientY };
     if (!was || (was.x === e.clientX && was.y === e.clientY)) return;
     ref.current?.removeAttribute("data-keys");
-    const row = (e.target as HTMLElement | null)?.closest?.<HTMLElement>(`[role="${role === "listbox" ? "option" : "menuitem"}"]:not(:disabled)`);
+    const row = (e.target as HTMLElement | null)?.closest?.<HTMLElement>(`${role === "listbox" ? '[role="option"]' : '[role^="menuitem"]'}:not(:disabled)`);
     if (row && row !== document.activeElement && ref.current?.contains(row) && !isEditable(document.activeElement)) row.focus({ preventScroll: true });
   };
   return (

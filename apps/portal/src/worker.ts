@@ -19,9 +19,18 @@ export type PortalActions = {
 const bare = (id: string | undefined): string => (id ? id.slice(id.lastIndexOf("/") + 1) : "");
 const enc = encodeURIComponent;
 
+/**
+ * How old an answer the knowledge reads accept from the host's short memory of `portal.api` reads (`maxAgeMs`,
+ * CHANGE_REQUESTS portal-kept-PK1). A worker keeps nothing between calls, and Notes' rail, a source's page and a search are
+ * different questions that each walk the same tree; with this, one walk serves them for a short while. It stays inside the
+ * Portal's rule that a person's access is checked again at least once a minute. An older host ignores the key and asks
+ * the portal every time, as before.
+ */
+export const KNOWLEDGE_MAX_AGE_MS = 20_000;
+
 /** A GET through `portal.api`: the body of a 2xx answer, otherwise an error carrying the status (so a 403 can be told from a 500). */
-async function get(ctx: WorkerCtx, path: string): Promise<any> {
-  const r = await ctx.cap<{ status: number; body: any }>("portal.api", "request", { account: ctx.context.account, method: "GET", path });
+async function get(ctx: WorkerCtx, path: string, maxAgeMs?: number): Promise<any> {
+  const r = await ctx.cap<{ status: number; body: any }>("portal.api", "request", { account: ctx.context.account, method: "GET", path, ...(maxAgeMs ? { maxAgeMs } : {}) });
   if (r.status >= 200 && r.status < 300) return r.body;
   throw Object.assign(new Error(String(r.body?.error?.message ?? `The portal answered ${r.status}.`)), { status: r.status });
 }
@@ -51,8 +60,8 @@ function keptWhere(ctx: WorkerCtx): KeptWhere | null {
 function knowledgeReads(ctx: WorkerCtx, org: string): KeptReads {
   const base = `orgs/${enc(org)}/knowledge`;
   return {
-    tree: (path) => optional(get(ctx, `${base}/tree?path=${enc(path)}`)),
-    search: (q, limit) => optional(get(ctx, `${base}/search?q=${enc(q)}&limit=${limit}`)),
+    tree: (path) => optional(get(ctx, `${base}/tree?path=${enc(path)}`, KNOWLEDGE_MAX_AGE_MS)),
+    search: (q, limit) => optional(get(ctx, `${base}/search?q=${enc(q)}&limit=${limit}`, KNOWLEDGE_MAX_AGE_MS)),
   };
 }
 

@@ -1,9 +1,13 @@
 // The sandboxed preview: a document for an `<iframe sandbox="allow-scripts" srcdoc=…>`. Opaque origin, no network, no access to the real
-// `mini`: the person's code talks to the pretend SDK of previewRuntime.ts.
+// `mini`: the person's code talks to the pretend SDK of previewRuntime.ts. An html app (`draft.app`) is previewed as its own page
+// instead, by `buildAppDoc` (build plan §1.9).
+import { deriveCaps } from "./app/permissions";
+import { appBootSource } from "./app/runtime";
+import { runnableScript, sanitize } from "./app/sanitize";
 import { blueprint, partsOf } from "./blueprints";
-import { draftToManifest } from "./generate";
+import { appCapabilities, draftToManifest } from "./generate";
 import { createPreviewRuntime, type PreviewConfig, type PreviewEnv } from "./previewRuntime";
-import type { Draft } from "./types";
+import type { AppDraft, Draft } from "./types";
 import preactSrc from "../../node_modules/preact/dist/preact.min.umd.js?raw";
 import hooksSrc from "../../node_modules/preact/hooks/dist/hooks.umd.js?raw";
 import tokensCss from "../../node_modules/@mini/kit/src/tokens.css?raw";
@@ -19,6 +23,7 @@ export interface PreviewOptions {
 
 /** Everything the iframe needs to behave like the installed app, taken from the draft. */
 export function previewConfig(d: Draft, o: PreviewOptions): PreviewConfig {
+  if (d.app) return appPreviewConfig(d, d.app, o);
   const m = draftToManifest(d) as { actions?: { id: string; handler: "worker" | "ui" }[] };
   const fs = d.capabilities.find((c) => c.id === "host.fs");
   const net = d.capabilities.find((c) => c.id === "net.fetch");
@@ -38,8 +43,34 @@ export function previewConfig(d: Draft, o: PreviewOptions): PreviewConfig {
   };
 }
 
+/**
+ * An html app has no worker, view or blueprint actions: the config carries its page (`appHtml`) and the capabilities derived
+ * from it, the same ones its manifest asks for (generate.ts `appCapabilities`). The blueprint's files and `d.visual` are not read.
+ */
+function appPreviewConfig(d: Draft, app: AppDraft, o: PreviewOptions): PreviewConfig {
+  const caps = appCapabilities(app);
+  return {
+    app: { id: d.id, version: d.version },
+    theme: o.theme,
+    context: { workspace: o.workspace || "local:preview" },
+    caps: caps.map((c) => c.id),
+    hosts: caps.find((c) => c.id === "net.fetch")?.hosts ?? [],
+    fsMode: "r",
+    kv: o.kv ?? {},
+    endpointUp: o.endpointUp,
+    externalActions: [],
+    handlers: {},
+    viewCode: "",
+    workerCode: "",
+    appHtml: app.html,
+  };
+}
+
 /** The preview's CSP has no `font-src`, so the kit's @font-face rules could only be blocked (a console error per face on every open). */
 const previewTokens = tokensCss.replace(/@font-face\s*\{[^}]*\}/g, "");
+
+/** No network, no frames, no forms: the same for both kinds of preview. */
+const CSP_META = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">`;
 
 /** Text that is safe inside a `<script>` or `<style>` element. */
 const inScript = (s: string) => s.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
@@ -86,7 +117,7 @@ export function buildFixtureDoc(cfg: PreviewConfig, channel: string, styles = ""
     "<!doctype html>",
     `<html lang="en" class="${theme === "dark" ? "dark" : ""}" data-theme="${theme}">`,
     '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
-    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">`,
+    CSP_META,
     `<style>${inStyle(previewTokens)}</style>`,
     `<style>${inStyle(styles)}</style>`,
     "</head>",
@@ -99,9 +130,108 @@ export function buildFixtureDoc(cfg: PreviewConfig, channel: string, styles = ""
   ].join("\n");
 }
 
+/** The preview iframe's sandbox. An html app may use `alert` / `confirm` / `prompt`, so it also gets `allow-modals`. */
+export const previewSandbox = (d: Pick<Draft, "app">): string => (d.app ? "allow-scripts allow-modals" : "allow-scripts");
+
+export interface AppPreviewOptions {
+  theme: "light" | "dark";
+  /** What localStorage holds at start, keyed as the app names it (the "With sample data" fixture). Absent: empty. */
+  kv?: Record<string, unknown>;
+  /**
+   * Source of a function `(window, store)` run right after the runtime boots, with the in-frame store the app saves into
+   * (`__mb.memory(kv)`, which has `dump()`). The smoke run (§1.10) uses it; the preview leaves it out.
+   */
+  smoke?: string;
+}
+
+/** What the preview reports (as an `app-error`) when it stops showing an app's dialogs. */
+export const DIALOG_LOOP_MESSAGE = "The app kept opening dialogs without a click in between, so the preview stopped showing them.";
+
+/**
+ * The preview document of an html app: the app's own page (sanitised again, which changes nothing on a clean source) with the
+ * preview CSP, the kit's tokens before the app's styles, the runtime (`appBootSource`) over an in-frame store, and its script
+ * run through `__mb.start` so errors point at lines of `html` (as stored, it is already clean, so sanitising keeps its lines). It
+ * does not use previewRuntime: the app talks to no pretend SDK.
+ */
+export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): string {
+  const page = sanitize(html).html;
+  const notify = deriveCaps(page, [], []).caps.includes("notify");
+  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, loop: DIALOG_LOOP_MESSAGE };
+  const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)})`;
+  const boot = `${inScript(appBootSource())}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}`;
+  return appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n<script>${boot}</script>\n`);
+}
+
+/**
+ * An html app's page (as `sanitize` leaves it) with `head` added before anything of its own, and its script run through
+ * `__mb.start` with a line map. The preview and the installable package (package.ts) both build on it.
+ */
+export function appPage(page: string, head: string): string {
+  // sanitize() always leaves a <head>, so the additions land before the app's own styles and scripts. A script written
+  // before <head> is put in the head by the parser, so the additions go just before it instead.
+  const open = /<head\b[^>]*>/i.exec(page);
+  const script = runnableScript(page);
+  const afterHead = open ? open.index + open[0].length : 0;
+  const cut = script && script.start < afterHead ? script.start : afterHead;
+  if (!script) return page.slice(0, cut) + head + page.slice(cut);
+  const before = `${page.slice(0, cut)}${head}${page.slice(cut, script.start)}<script${script.module ? ' type="module"' : ""}>__mb.start(function(localStorage,sessionStorage,mini){\n`;
+  // The model's script sat inside a <script> already, so it holds no closing tag of its own.
+  const map = `{at:${lineAt(before, before.length)},from:${lineAt(page, script.bodyStart)}}`;
+  return `${before}${script.body}\n},${map})</script>${page.slice(script.end)}`;
+}
+
+/** 1-based line of offset `i` in `text`. */
+const lineAt = (text: string, i: number) => lines(text.slice(0, i)) + 1;
+const lines = (text: string) => text.split("\n").length - 1;
+
+/**
+ * Serialised into an html app's preview after the runtime: storage, theme, and a guard against dialogs in a loop. Returns the
+ * in-frame store, for `AppPreviewOptions.smoke`.
+ */
+function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; loop: string }) {
+  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean }): unknown; memory(seed: Record<string, unknown>): unknown };
+  const store = mb.memory(cfg.kv);
+  mb.kv(store, { notify: cfg.notify });
+  const root = win.document.documentElement;
+  const setTheme = (theme: "light" | "dark") => {
+    root.classList.toggle("dark", theme === "dark");
+    root.dataset.theme = theme;
+  };
+  setTheme(cfg.theme);
+  win.addEventListener("message", (e) => {
+    const d = e.data;
+    if (e.source !== win.parent || !d || d.mini_preview_cmd !== 1 || d.channel !== cfg.channel) return;
+    if (d.type === "theme" && (d.theme === "light" || d.theme === "dark")) setTheme(d.theme);
+  });
+  // `allow-modals` lets a broken app open dialogs forever (`setInterval(alert)`), and each one blocks Builder. Two dialogs in a row
+  // without the person pressing anything are allowed; after that they answer at once (as Cancel) until the next press.
+  let inRow = 0;
+  let told = false;
+  const pressed = () => { inRow = 0; };
+  win.addEventListener("pointerdown", pressed, true);
+  win.addEventListener("keydown", pressed, true);
+  const guard = <A extends unknown[], R>(open: (...args: A) => R, cancel: R) => (...args: A): R => {
+    if (inRow >= 2) {
+      if (!told) {
+        told = true;
+        try { win.parent.postMessage({ type: "app-error", message: cfg.loop, line: null }, "*"); } catch { /* detached */ }
+      }
+      return cancel;
+    }
+    inRow += 1;
+    return open.apply(win, args);
+  };
+  win.alert = guard(win.alert, undefined);
+  win.confirm = guard(win.confirm, false);
+  win.prompt = guard(win.prompt, null);
+  return store;
+}
+
 /** What the preview tabs offer for this draft, in order. */
 export type PreviewTab = "view" | "widget" | "command" | "alert" | "skill" | "simulator";
 export function previewTabs(d: Draft): PreviewTab[] {
+  // An html app is one page.
+  if (d.app) return ["view"];
   const parts = partsOf(d);
   const tabs: PreviewTab[] = [];
   if (d.surfaces.includes("main")) tabs.push("view");

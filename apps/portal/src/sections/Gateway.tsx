@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Card, IconButton, Pill, Section, Select, SettingRow, Table, TextArea, Toggle, Field } from "@mini/kit";
+import { Button, Card, IconButton, Pill, Section, Select, SettingRow, Table, TextArea, Toggle, Field, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, run, useBusy, useResource, PageHead } from "../kitx";
 import { Fold } from "../fold";
@@ -254,7 +254,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
               {month.level === "warn" && <Pill kind="warn">Almost used</Pill>}
             </div>
             <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-15)" }}>
-              <span style={{ fontSize: 26, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{orgCapacity ? capacityUsd(orgCapacity.committedMicros) : formatUsd(u.spentMicros)}</span>
+              <span style={{ fontSize: textPx(26), fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{orgCapacity ? capacityUsd(orgCapacity.committedMicros) : formatUsd(u.spentMicros)}</span>
               <span class="muted" style={{ fontSize: "var(--fs-body)" }}>{monthly > 0 ? `of ${formatUsd(monthly)}` : "no limit set"}</span>
             </div>
             <Meter pct={month.pct} level={month.level} label={`Monthly budget ${orgCapacity ? "committed" : "recorded AI spend"}: ${monthly > 0 ? `${month.pct}%` : "no limit"}`} />
@@ -267,8 +267,8 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
           <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
             <span class="cap">Your spend today</span>
             <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-15)" }}>
-              <span style={{ fontSize: 18, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{formatUsd(u.myTodayMicros)}</span>
-              <span class="muted" style={{ fontSize: 12.5 }}>{saved.perMemberDailyMicros > 0 ? `of ${formatUsd(saved.perMemberDailyMicros)}` : "no daily limit"}</span>
+              <span style={{ fontSize: textPx(18), fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{formatUsd(u.myTodayMicros)}</span>
+              <span class="muted" style={{ fontSize: textPx(12.5) }}>{saved.perMemberDailyMicros > 0 ? `of ${formatUsd(saved.perMemberDailyMicros)}` : "no daily limit"}</span>
             </div>
             <Meter pct={today.pct} level={today.level} label={`Your daily allowance used: ${saved.perMemberDailyMicros > 0 ? `${today.pct}%` : "no limit"}`} />
             <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{MY_SPEND_PRIVACY}</div>
@@ -336,7 +336,7 @@ function ProviderCard({ p, index, editable, error, onChange, onRemove }: { p: Pr
   return (
     <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-        <b style={{ fontSize: 13.5 }}>{providerLabel(p.kind)}</b>
+        <b style={{ fontSize: textPx(13.5) }}>{providerLabel(p.kind)}</b>
         {hasKey ? <Pill kind="ok" dot>Key set {p.keyHint ? <span class="mono">{p.keyHint}</span> : null}</Pill> : p.secret ? <Pill kind="progress">New key</Pill> : <Pill kind="warn">No key</Pill>}
         <span style={{ flex: 1 }} />
         {editable && <IconButton icon="trash" label={`Remove provider ${index + 1}, ${providerLabel(p.kind)}`} onClick={onRemove} />}

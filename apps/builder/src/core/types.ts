@@ -1,4 +1,5 @@
 // The shapes Builder works with. A Draft is everything the person edits; the manifest and the exported files are computed from it.
+import type { AppHeader } from "./app/format";
 
 /** Where the app shows up. Each one adds a piece to the manifest (views, widgets, actions, skills, background). */
 /** `bot` ships a bot definition (persona, triggers, handoffs) as a file beside the skill; it adds nothing to the manifest. */
@@ -46,7 +47,10 @@ export interface Tailor {
 
 export interface Draft {
   projectId?: string;
+  /** The visual studio's project. Never set together with `app` (core/app/history.ts `withApp`, core/visual.ts `applyVisual`). */
   visual?: import("./visual").VisualProject;
+  /** An html app the model writes (build plan §1.11). Never set together with `visual`. */
+  app?: AppDraft;
   /** Which blueprint this started from (and which parts the manifest builder adds for each surface). */
   blueprint: string;
   id: string;
@@ -63,6 +67,40 @@ export interface Draft {
   intro?: IntroDraft;
   /** BLD-05: per widget id, the data action and sizes the author chose in the Widget tab (core/widgetDesign.ts). */
   widgetDesign?: Record<string, import("./widgetDesign").WidgetDesign>;
+}
+
+export type TurnStatus = "done" | "failed" | "stopped";
+
+/** One ask of the person and what came of it. Undo and redo walk these; the chat shows them. */
+export interface Turn {
+  id: string;
+  /** When it finished (ms since epoch). */
+  at: number;
+  ask: string;
+  /** The model's one-line `@@SAY`, if it gave one. */
+  say?: string;
+  /** sha-256 (hex) of the html this turn left, a key of `AppDraft.snapshots` unless it was pruned. */
+  sha: string;
+  /** The sha the turn started from. Absent on the first turn. */
+  parent?: string;
+  status: TurnStatus;
+  /** How many repair turns it took. */
+  fixes: number;
+  /** Capabilities this turn added. */
+  added: string[];
+}
+
+/** An html app draft: the current source, its header, and the history undo moves through. */
+export interface AppDraft {
+  html: string;
+  header: AppHeader;
+  turns: Turn[];
+  /** Index in `turns` of the turn `html` comes from; -1 with no turns. */
+  head: number;
+  /** Content-addressed sources: sha-256 hex → html. */
+  snapshots: Record<string, string>;
+  /** The model's last raw reply, kept for a repair turn. The first thing dropped when space runs short. */
+  lastReply?: string;
 }
 
 /** One step of a First look note: plain text only. `view`: show it only on that view of the app (absent: any view). */

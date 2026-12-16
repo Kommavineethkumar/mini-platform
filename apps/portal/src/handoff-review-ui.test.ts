@@ -11,11 +11,12 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { RunHandoffs } from "./sections/RunHandoffs";
 import type { RunHandoff } from "./runHandoffs";
+import type { MeWorkspace } from "./types";
 import { clearPortalGetCache } from "./portal";
 
-const fx = vi.hoisted(() => ({ request: vi.fn(), fresh: vi.fn(), go: vi.fn(), openView: vi.fn(), account: "receipt-fixture", org: "org", user: "recipient" }));
+const fx = vi.hoisted(() => ({ request: vi.fn(), fresh: vi.fn(), go: vi.fn(), openView: vi.fn(), account: "receipt-fixture", org: "org", user: "recipient", workspaces: [] as MeWorkspace[] }));
 vi.mock("./session", () => ({ useSession: () => ({
-  account: fx.account, org: { id: fx.org, workspaces: [{ id: "workspace", projects: [{ id: "project" }] }] }, me: { user: { id: fx.user } }, nameOf: () => "Teammate", go: fx.go,
+  account: fx.account, org: { id: fx.org, workspaces: fx.workspaces }, me: { user: { id: fx.user } }, nameOf: () => "Teammate", go: fx.go,
 }) }));
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: { request: fx.fresh, portal: { request: fx.request }, ui: { openView: fx.openView } } }));
 const root = document.createElement("div");
@@ -23,6 +24,7 @@ let offer: RunHandoff;
 
 beforeEach(() => {
   clearPortalGetCache();
+  fx.workspaces = [{ id: "workspace", name: "Platform", role: "viewer", projects: [{ id: "project", name: "Review", role: "viewer" }] }];
   fx.account = "receipt-fixture"; fx.org = "org"; fx.user = "recipient"; fx.go.mockClear(); fx.openView.mockClear();
   offer = { id: "handoff", orgId: "org", projectId: "project", from: { id: "sender", name: "Sender" }, to: { id: "recipient", name: "Recipient" },
     status: "offered", version: 1, task: "Release notes", note: "Parked waiting for a decision", expiresAt: Date.now() + 600_000,
@@ -631,3 +633,36 @@ it.skipIf(!binary)("records one receipt and refreshes a losing decision against 
     await rm(dir, { recursive: true, force: true });
   }
 }, 15000);
+
+it("distinguishes same-title run handoffs using only the current unambiguous project directory", async () => {
+  const other: RunHandoff = { ...offer, id: "other", projectId: "peer-project" };
+  const unresolved: RunHandoff = { ...offer, id: "unresolved", projectId: "unlisted" };
+  fx.workspaces = [...fx.workspaces, { id: "peer-workspace", name: "Reference", role: "viewer",
+    projects: [{ id: "acct/peer-project", name: "Review", role: "viewer" }] }];
+  fx.fresh.mockResolvedValueOnce({ received: [offer, other, unresolved], sent: [] });
+  await open();
+  await waitText("Release notes");
+  const choices = [...root.querySelectorAll<HTMLButtonElement>("button.portal-rowbtn")];
+  expect(choices).toHaveLength(3);
+  expect(choices.map(b => b.textContent)).toEqual([
+    expect.stringContaining("Platform › Review"),
+    expect.stringContaining("Reference › Review"),
+    expect.stringContaining("Project not confirmed in your current list"),
+  ]);
+  await act(() => choices[1]!.click());
+  expect(root.textContent).toMatch(/Reference › Review · Respond by/);
+  expect(root.textContent).not.toMatch(/Platform › Review · Respond by/);
+
+  // The same active view receives a directory that no longer resolves the selected project uniquely.
+  fx.workspaces = [fx.workspaces[0]!, ...[1, 2].map(index => ({
+    id: "different-workspace-" + index, name: "Do not guess " + index, role: "viewer",
+    projects: [{ id: index === 1 ? "peer-project" : "acct/peer-project", name: "Review", role: "viewer" }],
+  }))];
+  await open();
+  expect(root.textContent).toMatch(/Project not confirmed in your current list · Respond by/);
+  expect(root.textContent).not.toContain("Do not guess");
+  expect(root.textContent).not.toContain("Reference › Review");
+  expect(fx.fresh).toHaveBeenCalledExactlyOnceWith("GET", "/api/v1/portal/receipt-fixture/orgs/org/handoffs", undefined, { cache: "no-store" });
+  expect(fx.request).not.toHaveBeenCalled();
+  expect(fx.go).not.toHaveBeenCalled();
+});
