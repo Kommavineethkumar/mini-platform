@@ -86,9 +86,26 @@ describe("browserShortcutCommand", () => {
     const ctrlAlt = { ...key("T", "KeyT", { shift: true, alt: true }), metaKey: false, ctrlKey: true };
     expect(browserShortcutCommand(ctrlAlt, true)).toBe("browser.reopenWindow");
     expect(browserShortcutCommand(key("T", "KeyT", { shift: true }), true)).toBe("browser.reopenClosedTab");
-    expect(browserShortcutCommand(key("†", "KeyT", { alt: true }), true)).toBeNull();
     expect(browserShortcutCommand({ ...ctrlAlt, getModifierState: (k: string) => k === "AltGraph" } as unknown as KeyboardEvent, true)).toBeNull();
     expect(browserKeyOnce("browser.reopenWindow")).toBe(true);
+  });
+  it("copies the page link as Markdown with ⌥⇧⌘C and Ctrl+Alt+Shift+C, and Inspect Element keeps ⇧⌘C", () => {
+    expect(browserShortcutCommand(key("Ç", "KeyC", { shift: true, alt: true }), true)).toBe("browser.copyMarkdownLink");
+    expect(browserShortcutCommand(key("C", "KeyC", { shift: true, alt: true }), true)).toBe("browser.copyMarkdownLink");
+    const ctrlAlt = { ...key("C", "KeyC", { shift: true, alt: true }), metaKey: false, ctrlKey: true };
+    expect(browserShortcutCommand(ctrlAlt, true)).toBe("browser.copyMarkdownLink");
+    expect(browserShortcutCommand(key("C", "KeyC", { shift: true }), true)).toBe("browser.inspectPick");
+    expect(browserShortcutCommand(key("ç", "KeyC", { alt: true }), true)).toBeNull();
+    expect(browserShortcutCommand({ ...ctrlAlt, getModifierState: (k: string) => k === "AltGraph" } as unknown as KeyboardEvent, true)).toBeNull();
+    expect(browserKeyOnce("browser.copyMarkdownLink")).toBe(true);
+  });
+  it("opens a tab in this group with ⌥⌘T on a Mac only, and leaves ⌘T and Ctrl+Alt+T alone", () => {
+    expect(browserShortcutCommand(key("†", "KeyT", { alt: true }), true)).toBe("browser.newTabInGroup");
+    expect(browserShortcutCommand(key("t", "KeyT", { alt: true }), true)).toBe("browser.newTabInGroup");
+    expect(browserShortcutCommand(key("t", "KeyT"), true)).toBe("browser.newTab");
+    const ctrlAlt = { ...key("t", "KeyT", { alt: true }), metaKey: false, ctrlKey: true };
+    expect(browserShortcutCommand(ctrlAlt, true)).toBeNull();
+    expect(browserKeyOnce("browser.newTabInGroup")).toBe(true);
   });
   it("leaves ⌘K, ⇧⌥⌘K, a bare K, AltGr+K and a held-down chord's neighbours alone", () => {
     expect(browserShortcutCommand(key("k", "KeyK"), true)).toBeNull();

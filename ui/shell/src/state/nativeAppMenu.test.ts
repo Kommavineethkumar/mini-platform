@@ -61,7 +61,8 @@ describe("the Browser's App menu", () => {
     expect(items).toHaveLength(32);
     expect(items).toContainEqual(expect.objectContaining({ id: "browser.history", shortcut: "y" }));
     expect(items).toContainEqual(expect.objectContaining({ id: "browser.downloads", shortcut: "Shift+j" }));
-    expect(items.some(i => i.id === "action:a0")).toBe(true);
+    // The Browser's own rows fill the menu: the two chord rows took the last room an app action had.
+    expect(items.some(i => i.id === "action:a0")).toBe(false);
     expect(items.slice(-3).map(i => i.id)).toEqual(["view.detach", "view.reload", "view.close"]);
     const empty = buildNativeAppMenu(view(id), app(id, "Browser"), []).items;
     expect(empty.some((item, i) => item.separator && empty[i + 1]?.separator)).toBe(false);
@@ -88,6 +89,24 @@ describe("the Browser's App menu", () => {
     const ids = items.map((i) => ("id" in i ? i.id : undefined));
     expect(ids.indexOf("browser.reopenWindow")).toBe(ids.indexOf("browser.reopenClosedTab") + 1);
     expect(items).toContainEqual({ id: "browser.reopenWindow", label: "Reopen Closed Window", shortcut: "Alt+Shift+t" });
+  });
+  it("lists New Tab in Group beside New Tab (⌥⌘T) and Copy Page Link as Markdown after Bookmark Page (⌥⇧⌘C)", () => {
+    const { items } = buildNativeAppMenu(view("dev.mini.browser"), app("dev.mini.browser", "Browser"), []);
+    const ids = items.map((i) => ("id" in i ? i.id : undefined));
+    expect(ids.indexOf("browser.newTabInGroup")).toBe(ids.indexOf("browser.newTab") + 1);
+    expect(items).toContainEqual({ id: "browser.newTabInGroup", label: "New Tab in Group", shortcut: "Alt+t" });
+    expect(ids.indexOf("browser.copyMarkdownLink")).toBe(ids.indexOf("browser.bookmark") + 1);
+    expect(items).toContainEqual({ id: "browser.copyMarkdownLink", label: "Copy Page Link as Markdown", shortcut: "Alt+Shift+c" });
+    for (const id of ["browser.newTabInGroup", "browser.copyMarkdownLink"]) expect(id).toMatch(DESKTOP_MENU_ID);
+  });
+  it("does not list the Markdown copy a second time as an app action, and gives Back to the pinned page no menu key", () => {
+    const id = "dev.mini.browser";
+    const acts = [action(id, "browser.page.copyMarkdownLink.v1", "Copy page link as Markdown"), action(id, "browser.tabs.tidy.v1", "Tidy tabs")];
+    const { items } = buildNativeAppMenu(view(id), app(id, "Browser"), acts);
+    expect(items.some((i) => "id" in i && i.id === "action:browser.page.copyMarkdownLink.v1")).toBe(false);
+    expect(items.length).toBeLessThanOrEqual(32);
+    // Return is not a menu accelerator: it would take the key from the page's own forms.
+    expect(items.some((i) => "shortcut" in i && /enter|return/i.test(i.shortcut ?? ""))).toBe(false);
   });
   it("only the Browser's menu lists it", () => {
     const { items } = buildNativeAppMenu(view("dev.mini.notes"), app("dev.mini.notes", "Notes"), []);
