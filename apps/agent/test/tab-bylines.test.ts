@@ -49,6 +49,13 @@ describe("tabByline: opening, looking, reading", () => {
   it("says a page was read, without its name", () => {
     expect(tabByline("browser.read.v1", { url: "https://x.test/", title: "Secret", text: "hi" })).toBe("Read a page");
     expect(tabByline("browser.read.v1", "text")).toBeUndefined();
+    expect(tabByline("browser.read.v1", { note: "no text" })).toBeUndefined();
+  });
+  it("does not claim a dry run's stand-in output happened", () => {
+    const sim = { dryRun: true, simulated: true, simulatedAction: "browser.read.v1", description: "Dry run" };
+    expect(tabByline("browser.read.v1", sim)).toBeUndefined();
+    expect(tabByline("browser.open.v1", { ...sim, opened: true })).toBeUndefined();
+    expect(tabByline("browser.tabs.close.v1", { ...sim, closed: 2 })).toBeUndefined();
   });
 });
 

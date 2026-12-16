@@ -313,6 +313,8 @@ const wholeCount = (v: unknown): number | undefined => (typeof v === "number" &&
 export function tabByline(action: string, output: unknown): string | undefined {
   if (!output || typeof output !== "object" || Array.isArray(output)) return undefined;
   const o = output as Record<string, unknown>;
+  // A dry run's stand-in output says what would have happened, not what did: it keeps the generic line.
+  if (o.dryRun === true || o.simulated === true) return undefined;
   switch (action) {
     case "browser.tabs.close.v1": {
       const closed = o.closed === undefined && Array.isArray(o.closedIds) ? o.closedIds.length : wholeCount(o.closed);
@@ -325,7 +327,7 @@ export function tabByline(action: string, output: unknown): string | undefined {
     case "browser.tabs.list.v1":
       return Array.isArray(o.tabs) ? `Looked at ${tabCount(o.tabs.length)}` : undefined;
     case "browser.read.v1":
-      return "Read a page";
+      return typeof o.text === "string" ? "Read a page" : undefined;
     default:
       return undefined;
   }
