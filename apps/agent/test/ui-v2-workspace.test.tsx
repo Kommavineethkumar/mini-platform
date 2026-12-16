@@ -242,6 +242,26 @@ describe("2 · Composer: slash commands and templates", () => {
     expect(send.mock.calls[1]![0]).toContain("dark mode");
   });
 
+  it("/fill typed in the box is sent as the full fill prompt with the typed details, in the current mode and not as a command", async () => {
+    const { c } = await setup();
+    await show(c);
+    const send = vi.spyOn(c, "send").mockResolvedValue(true);
+    const modeBefore = c.state.interactionMode;
+    await type(input(), "/fill my company is Acme");
+    await key(input(), "Enter");
+    await settle();
+    expect(send).toHaveBeenCalledTimes(1);
+    const [text, opts] = send.mock.calls[0]!;
+    expect(opts).toEqual({ literal: true });
+    expect(text.startsWith("Fill in the empty boxes of a form")).toBe(true);
+    expect(text).toContain("Also use the details I typed at the end");
+    expect(text.trimEnd().endsWith("my company is Acme")).toBe(true);
+    expect(text).toContain("Never press Submit");
+    expect(text).not.toMatch(/\$[@0-9{]|undefined/);
+    expect(c.state.interactionMode).toBe(modeBefore);
+    expect(input().value).toBe("");
+  });
+
   it("/pin pins text to the chat and /export copies the chat as Markdown", async () => {
     const { c } = await setup();
     await seed(c, chat(), [run("r1")]);
