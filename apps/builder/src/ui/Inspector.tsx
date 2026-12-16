@@ -6,7 +6,7 @@ import type {
   VisualBlock,
   InstalledAction,
 } from "../core/visual";
-import { Button, ColorField, Range, Select, TextArea } from "@mini/kit";
+import { Button, ColorField, Listbox, Range, Select, TextArea } from "@mini/kit";
 import { ActionInputs } from "./ActionInputs";
 export function Inspector({
   draft,
@@ -32,6 +32,11 @@ export function Inspector({
   const unlisted = current?.action && !action;
   const hasSelection = !!current;
   const canEditConnection = useMemo(() => !hasSelection || canReplaceVisualLayout(draft), [draft, hasSelection]);
+  // Options from an old block, draft, or unloaded Inspector cannot change the current one.
+  const choiceContext = { draft, current };
+  const activeChoice = useRef<typeof choiceContext | null>(null);
+  activeChoice.current = choiceContext;
+  useLayoutEffect(() => () => { activeChoice.current = null; }, []);
   const connectionHeading = useRef<HTMLHeadingElement>(null);
   const restoreAfterDisconnect = useRef<string>();
   useLayoutEffect(() => {
@@ -90,17 +95,16 @@ export function Inspector({
           />
           <h4 tabIndex={-1} ref={connectionHeading}>Connect action / data</h4>
           <div>
-            <Select
+            <Listbox
+              key={current.id}
               label="When this block runs"
               value={action?.id ?? ""}
               disabled={!canEditConnection || !choices.length}
               hint={actionHint}
-              options={[
-                ...(!action ? [{ value: "", label: unlisted ? "Saved action not listed" : choices.length ? "Choose an action" : "No actions listed" }] : []),
-                ...choices.map((a) => ({ value: a.id, label: `${a.appName} · ${a.title}` })),
-              ]}
+              placeholder={unlisted ? "Saved action not listed" : choices.length ? "Choose an action" : "No actions listed"}
+              options={choices.map((a) => ({ value: a.id, label: `${a.appName} · ${a.title}` }))}
               onChange={(id) => {
-                if (!canEditConnection || !id || id === current.action || !choices.some((a) => a.id === id)) return;
+                if (activeChoice.current !== choiceContext || !canEditConnection || !id || id === current.action || !choices.some((a) => a.id === id)) return;
                 update({ action: id, input: {} });
               }}
             />

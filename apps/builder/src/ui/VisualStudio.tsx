@@ -153,12 +153,14 @@ export function VisualStudio({
   const change = (patch: Partial<VisualProject>) =>
     set(applyVisual(draft, { ...visual, ...patch }));
   const current = visual.blocks.find((b) => b.id === selected);
-  const update = (patch: Partial<VisualBlock>) =>
+  const update = (patch: Partial<VisualBlock>) => {
+    if (projectPending.current) return;
     change({
       blocks: visual.blocks.map((b) =>
         b.id === selected ? { ...b, ...patch } : b,
       ),
     });
+  };
   const add = (kind: (typeof BLOCKS)[number]) => {
     const next = block(kind);
     change({ blocks: [...visual.blocks, next] });
@@ -673,7 +675,7 @@ export function VisualStudio({
         <Inspector
           draft={draft}
           visual={visual}
-          current={current}
+          current={switching ? undefined : current}
           actions={actions}
           update={update}
           change={change}

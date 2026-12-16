@@ -94,7 +94,7 @@ it("reviews a template before replacing a customized app and restores it with on
   const retainedSelection = async () => {
     await act(async () => root.querySelector<HTMLElement>('[aria-label="Button: Current check in"]')!.click());
     const field = [...root.querySelectorAll("label")].find(l => l.textContent === "When this block runs")!;
-    expect(root.querySelector<HTMLSelectElement>("#" + field.htmlFor)?.value).toBe(action);
+    expect(root.querySelector<HTMLButtonElement>("#" + field.htmlFor)?.textContent?.trim()).toBe("Canvas · Canvas widget");
   };
   try {
     await act(async () => render(<App initial={initial} host={host} />, root));
@@ -282,7 +282,7 @@ it("explains the action choices for this block without dropping a saved connecti
   const select = (kind: string) => act(async () => root.querySelector<HTMLElement>(`.canvas-block.kind-${kind}`)!.click());
   const picker = () => {
     const label = [...root.querySelectorAll("label")].find(l => l.textContent === "When this block runs")!;
-    return root.querySelector<HTMLSelectElement>("#" + label.htmlFor)!;
+    return root.querySelector<HTMLButtonElement>("#" + label.htmlFor)!;
   };
   const hint = () => document.getElementById(picker().getAttribute("aria-describedby")!)?.textContent;
   const disconnect = () => act(async () => { button("Disconnect action").focus(); button("Disconnect action").click(); });
@@ -311,8 +311,11 @@ it("explains the action choices for this block without dropping a saved connecti
     expect(button("Disconnect action")).toBeDefined();
     await catalog([read, write]);
     expect(picker().disabled).toBe(false);
-    expect(picker().value).toBe(read.id);
-    expect(picker().textContent).not.toContain(write.title);
+    expect(picker().textContent?.trim()).toBe("Canvas · List boards");
+    await act(async () => { picker().focus(); picker().click(); });
+    const options = document.querySelector('[role="listbox"][aria-label="When this block runs"]');
+    expect([...options!.querySelectorAll('[role="option"]')].map(el => el.textContent)).toEqual(["Canvas · List boards"]);
+    await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(hint()).toContain("installed app");
     expect(field()?.value).toBe("Private draft");
     expect(button("Undo").disabled).toBe(true);
@@ -322,21 +325,21 @@ it("explains the action choices for this block without dropping a saved connecti
     await disconnect();
     expect(document.activeElement?.textContent).toBe("Connect action / data");
     expect(button("Disconnect action")).toBeUndefined();
-    expect(picker().selectedOptions[0]?.textContent).toBe("No actions listed");
+    expect(picker().textContent?.trim()).toBe("No actions listed");
     expect(button("Undo").disabled).toBe(false);
     await catalog([read, write]);
-    expect(picker().value).toBe("");
+    expect(picker().textContent?.trim()).toBe("Choose an action");
     expect(field()).toBeUndefined();
 
     await act(async () => button("Undo").click());
-    expect(picker().value).toBe(read.id);
+    expect(picker().textContent?.trim()).toBe("Canvas · List boards");
     expect(field()?.value).toBe("Private draft");
     expect(button("Undo").disabled).toBe(true);
     await disconnect(); // The same explicit control also works for a listed connection.
-    expect(picker().value).toBe("");
+    expect(picker().textContent?.trim()).toBe("Choose an action");
     expect(field()).toBeUndefined();
     await act(async () => button("Undo").click());
-    expect(picker().value).toBe(read.id);
+    expect(picker().textContent?.trim()).toBe("Canvas · List boards");
     expect(field()?.value).toBe("Private draft");
   } finally { act(() => render(null, root)); root.remove(); }
 });
@@ -361,12 +364,12 @@ it.each(["disconnect", "change"] as const)("does not overwrite handwritten sourc
     await act(async () => button("Visual").click());
     await act(async () => root.querySelector<HTMLElement>(".canvas-block.kind-button")!.click());
     const label = [...root.querySelectorAll("label")].find(l => l.textContent === "When this block runs")!;
-    const picker = root.querySelector<HTMLSelectElement>("#" + label.htmlFor)!;
+    const picker = root.querySelector<HTMLButtonElement>("#" + label.htmlFor)!;
     await act(async () => {
       if (operation === "disconnect") button("Disconnect action").click();
       else {
-        picker.value = next.id;
-        picker.dispatchEvent(new Event("change", { bubbles: true }));
+        picker.click();
+        picker.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
       }
       await vi.advanceTimersByTimeAsync(450);
     });
@@ -374,6 +377,7 @@ it.each(["disconnect", "change"] as const)("does not overwrite handwritten sourc
     expect(writes).not.toHaveBeenCalled();
     expect(button("Disconnect action").disabled).toBe(true);
     expect(picker.disabled).toBe(true);
+    expect(document.querySelector('[role="listbox"][aria-label="When this block runs"]')).toBeNull();
     expect(document.getElementById(picker.getAttribute("aria-describedby")!)?.textContent).toMatch(/hand-edited.*Code/i);
     expect(root.textContent).not.toContain("Owned");
     await act(async () => button("Code").click());
@@ -670,4 +674,81 @@ it("lets a generated Form supply the top-level text while keeping other action i
     expect(field("text *")?.value).toBe("Button text");
     expect(field("text *")?.disabled).toBe(false);
   } finally { render(null, root); root.remove(); }
+});
+
+it("keeps an existing connection and its values until a different action is explicitly chosen", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const first = { id: "notes.create.v1", appName: "Notes", title: "Create a note", sideEffect: "local",
+    input: { properties: { text: { type: "string" }, sourceTitle: { type: "string" } } } };
+  const next = { id: "canvas.widget.boards.v1", appName: "Canvas", title: "Canvas widget", sideEffect: "none" };
+  const start = draftOf("focus");
+  const original = { ...block("Button"), action: first.id, input: { text: "Kept text", sourceTitle: "Kept origin" },
+    text: "Keep this label", padding: 32 };
+  const sibling = { ...block("Card"), text: "Keep this other block" };
+  const initial = applyVisual(start, { ...visualOf(start), blocks: [original, sibling] });
+  const store = new Store(null);
+  const save = vi.spyOn(store, "save").mockResolvedValue(undefined);
+  let finish!: (next: import("../src/core/types").Draft) => void;
+  vi.spyOn(store, "create").mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  const host: Host = { store, actions: [first, next], fs: null, fsState: Promise.resolve("standalone"), theme: () => "light",
+    onTheme: () => {}, setTitle: () => {} };
+  const byText = (text: string) => [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === text)!;
+  const picker = () => root.querySelector<HTMLButtonElement>('.studio-inspector [aria-haspopup="listbox"]')!;
+  const box = () => document.querySelector('[role="listbox"][aria-label="When this block runs"]');
+  const key = (target: EventTarget, value: string) => act(async () => {
+    target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: value }));
+  });
+  const click = (el: HTMLButtonElement) => act(async () => { el.focus(); el.click(); });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const savePause = () => act(async () => { await vi.advanceTimersByTimeAsync(450); });
+  try {
+    await act(async () => render(<App initial={initial} host={host} />, root));
+    await click(byText("Visual"));
+    await click(byText("1. Button · Keep this label"));
+    expect(picker()).toBeTruthy();
+    picker().focus();
+    await key(picker(), "ArrowDown");
+    expect(box()?.querySelector('[aria-selected="true"]')?.textContent).toBe("Notes · Create a note");
+    await key(document.activeElement!, "ArrowDown");
+    expect(document.activeElement?.textContent).toBe("Canvas · Canvas widget");
+    await key(document.activeElement!, "Escape");
+    expect(box()).toBeNull();
+    expect(document.activeElement).toBe(picker());
+    expect(picker().textContent).toContain("Notes · Create a note");
+    expect(byText("Undo").disabled).toBe(true);
+    await savePause();
+    expect(save).not.toHaveBeenCalled();
+    await click(picker());
+    const retiredBlockChoice = box()!.querySelectorAll<HTMLButtonElement>('[role="option"]')[1]!;
+    await click(byText("2. Card · Keep this other block"));
+    expect(box()).toBeNull();
+    await act(async () => { retiredBlockChoice.click(); });
+    await savePause();
+    expect(save).not.toHaveBeenCalled();
+    expect(picker().textContent).toContain("Choose an action");
+    await click(byText("1. Button · Keep this label"));
+    await click(picker());
+    await click(box()!.querySelectorAll<HTMLButtonElement>('[role="option"]')[1]!);
+    await savePause();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]![0].visual?.blocks).toEqual([{ ...original, action: next.id, input: {} }, sibling]);
+    await click(byText("Undo"));
+    expect(picker().textContent).toContain("Notes · Create a note");
+    await click(byText("Disconnect action"));
+    await savePause();
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[1]![0].visual?.blocks).toEqual([{ ...original, action: undefined, input: undefined }, sibling]);
+    expect(picker().textContent).toContain("Choose an action");
+    await click(picker());
+    const retiredProjectChoice = box()!.querySelectorAll<HTMLButtonElement>('[role="option"]')[1]!;
+    await click(byText("New project"));
+    expect(box()).toBeNull();
+    expect(picker()).toBeNull();
+    const beforeRetiredChoice = save.mock.calls.length;
+    await act(async () => { retiredProjectChoice.click(); });
+    await savePause();
+    expect(save).toHaveBeenCalledTimes(beforeRetiredChoice);
+    await act(async () => finish({ ...draftOf("focus"), name: "Another project", projectId: "project:other" }));
+    expect(picker()).toBeNull();
+  } finally { act(() => render(null, root)); root.remove(); vi.useRealTimers(); }
 });
