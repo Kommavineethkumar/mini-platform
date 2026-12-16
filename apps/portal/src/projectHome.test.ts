@@ -4,11 +4,12 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HOME_LIMIT, canPin, isReviewColumn, pinCandidates, projectHome, reviewNeedsMe } from "./projectHome";
-import type { OrgTask, SnapshotMeta } from "./types";
+import type { Milestone, OrgTask, SnapshotMeta } from "./types";
 
 import { setAccount } from "./portal";
 import { ToastHost } from "./kitx";
 import { ProjectHome } from "./sections/ProjectHome";
+import { ProjectSheet } from "./sections/ProjectSheet";
 import { rollupProjects } from "./projects";
 
 const must = <T>(value: T | null | undefined, what: string): T => {
@@ -16,12 +17,13 @@ const must = <T>(value: T | null | undefined, what: string): T => {
   return value;
 };
 
-const { read, pin, fresh, pinReply, go, session } = vi.hoisted(() => ({
-  read: vi.fn(), pin: vi.fn(), fresh: vi.fn(), pinReply: vi.fn(), go: vi.fn(), session: { account: "fixture-account", actor: "u_me" },
+const { read, pin, fresh, pinReply, go, session, milestoneRead } = vi.hoisted(() => ({
+  milestoneRead: vi.fn(), read: vi.fn(), pin: vi.fn(), fresh: vi.fn(), pinReply: vi.fn(), go: vi.fn(), session: { account: "fixture-account", actor: "u_me" },
 }));
 vi.mock("./portal", async original => ({
   ...await original<typeof import("./portal")>(),
   snapshots: read,
+  milestones: milestoneRead,
   pinSnapshot: pin,
   portfolios: async () => [],
 }));
@@ -474,5 +476,63 @@ it.each([false, true])("does not describe a cached empty evidence read as curren
     await act(() => render(null, root));
     root.remove();
     read.mockReset();
+  }
+});
+
+function holdMilestoneRead<T>() {
+  let resolve!: (value: T) => void, reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((r, j) => { resolve = r; reject = j; });
+  return { promise, resolve, reject };
+}
+it("requires a fresh empty milestone result, but keeps confirmed items through another refresh", async () => {
+  const root = document.createElement("div");
+  milestoneRead.mockReset();
+  const count = (n: number) => vi.waitFor(() => expect(milestoneRead).toHaveBeenCalledTimes(n));
+  const has = (s: string) => root.textContent?.includes(s);
+  const refresh = () => act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tasks"] } })); });
+  const staleEmpty = holdMilestoneRead<Milestone[]>(), freshEmpty = holdMilestoneRead<Milestone[]>(), freshItems = holdMilestoneRead<Milestone[]>(), retainItems = holdMilestoneRead<Milestone[]>();
+  const item: Milestone = { id: "checkpoint", title: "Reference checkpoint", projectId: "atlas", dueDate: null,
+    status: "open", totalTasks: 0, doneTasks: 0, createdAt: 1, updatedAt: 1 };
+  milestoneRead.mockResolvedValueOnce([]).mockReturnValueOnce(staleEmpty.promise)
+    .mockReturnValueOnce(freshEmpty.promise).mockReturnValueOnce(freshItems.promise).mockReturnValueOnce(retainItems.promise);
+  const [row] = rollupProjects({
+    workspaces: [{ id: "reference", name: "Reference", role: "member", projects: [{ id: "atlas", name: "Atlas Review", role: "viewer" }] }],
+    tasks: [], meId: "recipient", today: "2026-12-16", orgAdmin: false,
+  });
+  if (!row) throw new Error("Missing fixture project");
+  document.body.append(root);
+  try {
+    await act(async () => render(h(ProjectSheet,{ row, tasks: [], today: "2026-12-16", initialTab: "milestones", onClose: () => {}, onChanged: async () => {} }),root));
+    const empty = "No milestones yet";
+    await vi.waitFor(() => expect(has(empty)).toBe(true));
+
+    await refresh(); await count(2);
+    expect(has(empty)).toBe(false);
+    expect(root.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+    await act(async () => { staleEmpty.reject({ code: "upstream_error", status: 503, message: "Fixture milestones are unavailable." }); await staleEmpty.promise.catch(() => undefined); });
+    expect(has("Fixture milestones are unavailable.")).toBe(true);
+    expect(has(empty)).toBe(false);
+
+    const retry = [...root.querySelectorAll("button")].find(button => button.textContent === "Try again");
+    if (!retry) throw new Error("Missing milestone retry");
+    await act(() => retry.click()); await count(3);
+    expect(has(empty)).toBe(false);
+    await act(async () => { freshEmpty.resolve([]); await freshEmpty.promise; });
+    expect(has(empty)).toBe(true);
+
+    await refresh(); await count(4);
+    await act(async () => { freshItems.resolve([item]); await freshItems.promise; });
+    expect(has(item.title)).toBe(true);
+    expect(has(empty)).toBe(false);
+    await refresh(); await count(5);
+    expect(has(item.title)).toBe(true);
+    await act(async () => { retainItems.reject({ code: "upstream_error", status: 503, message: "Fixture milestones are unavailable." }); await retainItems.promise.catch(() => undefined); });
+    expect(has("Fixture milestones are unavailable.")).toBe(true);
+    expect(has(item.title)).toBe(true);
+    expect(milestoneRead.mock.calls).toEqual(Array.from({ length: 5 }, () => ["atlas"]));
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    milestoneRead.mockReset();
   }
 });

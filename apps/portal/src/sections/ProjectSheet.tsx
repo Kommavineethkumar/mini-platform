@@ -428,6 +428,8 @@ function MilestoneBar({ m }: { m: Milestone }) {
 
 function Milestones({ row, today, onChanged }: { row: ProjectRow; today: string; onChanged: () => Promise<void> }) {
   const res = useResource(() => api.milestones(row.projectId!), [row.projectId], false, ["tasks", "tree"]);
+  // An earlier empty result is not a fresh check; keep only actual milestones visible through a failed read.
+  const visible = res.data?.length === 0 && (res.loading || res.error) ? { ...res, data: undefined } : res;
   const [editing, setEditing] = useState<{ m?: Milestone } | null>(null);
   const [busy, wrap] = useBusy();
   const may = row.manages;
@@ -456,7 +458,7 @@ function Milestones({ row, today, onChanged }: { row: ProjectRow; today: string;
         <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>Checkpoints with a due date. Tasks are linked to a milestone on the board.</span>
         {may && <Button kind="primary" icon="plus" size="sm" onClick={() => setEditing({})}>New milestone</Button>}
       </div>
-      <Async res={res} rows={3} isEmpty={(d) => d.length === 0}
+      <Async res={visible} rows={3} isEmpty={(d) => d.length === 0}
         empty={<EmptyState icon="flag" title="No milestones yet" sub={may ? "Add the checkpoints this project is working towards." : "A project manager adds milestones."} action={may ? <Button kind="primary" onClick={() => setEditing({})}>Add a milestone</Button> : undefined} />}>
         {(list) => (
           <ul class="portal-list" aria-label={`Milestones for ${row.name}`}>
