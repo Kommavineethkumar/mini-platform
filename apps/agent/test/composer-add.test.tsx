@@ -24,9 +24,9 @@ const SHADOWED: SkillInfo = { id: "team:halden:summarise", name: "summarise", de
 const run = (o: Partial<Run> = {}): Run => ({ id: "r1", conversationId: "a", title: "Q3 invoices vs budget", prompt: "Compare the Q3 invoices with the budgets", status: "done", steps: [], startedAt: 1, ...o }) as Run;
 
 const sources = [
-  { kind: "page", label: "This page", icon: "doc", action: "browser.read.v1" },
-  { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true },
-  { kind: "image", label: "Browser screenshot", icon: "window", action: "browser.screenshot.v1" },
+  { kind: "page", label: "This page", icon: "doc", action: "browser.read.v1", hint: "The page you have open" },
+  { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true, hint: "A file by name or path" },
+  { kind: "image", label: "Browser screenshot", icon: "window", action: "browser.screenshot.v1", hint: "A picture of the page you have open" },
 ];
 
 function stub(o: { sources?: typeof sources; saveRecipe?: (r: Run) => Promise<unknown>; searchFiles?: (q: string) => Promise<FileMatch[] | undefined> } = {}) {

@@ -159,8 +159,8 @@ describe("@tab: mentionItems", () => {
 // ---------------------------------------------------------------- the composer
 
 const sources = [
-  { kind: "page", label: "This page", icon: "doc", action: "browser.read.v1" },
-  { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true },
+  { kind: "page", label: "This page", icon: "doc", action: "browser.read.v1", hint: "The page you have open" },
+  { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true, hint: "A file by name or path" },
 ];
 const base = (o: Record<string, unknown> = {}) => ({ conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", runs: {}, ...o });
 
@@ -312,7 +312,7 @@ function make(invoke: Invoke, actions: unknown[] = ACTIONS) {
   c.set({ actions: actions as never });
   return { c, inv };
 }
-const page = { kind: "page", label: "This page", icon: "doc", action: "browser.read.v1" } as const;
+const page = { kind: "page", label: "This page", icon: "doc", action: "browser.read.v1", hint: "The page you have open" } as const;
 const ok = (output: unknown) => ({ status: "ok", output, invocation: "i" });
 const readOf = (o: Record<string, unknown> = {}) => ok({ tabId: "t1", url: "https://news.example/a?token=secret", title: "Morning news", text: "Body", injection: null, untrusted: true, ...o });
 const chips = (c: Controller) => c.state.attachments;
@@ -468,7 +468,7 @@ describe("@tab: Controller.attach with a tab", () => {
     const seen: unknown[] = [];
     const { c } = start(async (_a, input) => { seen.push(input); return ok({ title: "Agent tab", text: "t" }); });
     await c.attach(page);
-    await c.attach({ kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true }, "src/a.ts");
+    await c.attach({ kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true, hint: "A file by name or path" }, "src/a.ts");
     expect(seen).toEqual([{}, { path: "src/a.ts" }]);
     expect(chips(c).map((x) => x.label)).toEqual(["Agent tab", "a.ts"]);
     expect(chips(c).every((x) => x.refId === undefined)).toBe(true);
@@ -540,7 +540,7 @@ describe("@tab: what the model is given", () => {
 
 describe("PDF chip: Controller.attach with a path", () => {
   const pdfActions = [...ACTIONS, { id: "files.read.v1", sideEffect: "none" }, { id: "reader.text.v1", sideEffect: "none", appId: "dev.mini.reader" }];
-  const fileSrc = { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true } as const;
+  const fileSrc = { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true, hint: "A file by name or path" } as const;
   const pdfOf = (o: Record<string, unknown> = {}) => ok({ pages: [{ page: 1, label: "1", text: "First page words" }, { page: 2, label: "ii", text: "Second page" }], totalPages: 2, truncated: false, nextPage: null, chars: 27, ...o });
   const denied = (message: string) => ({ status: "denied", error: { code: "unreadable", message }, invocation: "i" });
 

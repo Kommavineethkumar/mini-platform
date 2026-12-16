@@ -99,7 +99,7 @@ function start(invoke: Invoke) {
   const send = vi.spyOn(c, "send").mockResolvedValue(true);
   return { c, inv, send };
 }
-const page = { kind: "page", label: "This page", icon: "doc", action: "browser.read.v1" } as const;
+const page = { kind: "page", label: "This page", icon: "doc", action: "browser.read.v1", hint: "The page you have open" } as const;
 
 describe("Controller.sendPage", () => {
   const tab = { id: "t1", title: "Morning news" };
