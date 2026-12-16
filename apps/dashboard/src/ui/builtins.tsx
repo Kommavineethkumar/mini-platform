@@ -141,7 +141,7 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
           </div>
           <span class="g-status" role="status" aria-live="polite">{status}</span>
           <span class="c-spacer" />
-          <button type="submit" class="c-send" aria-label="Send to the agent" disabled={preview || busy || !text.trim()}><Icon name="up" size={14} stroke={1.8} /></button>
+          <button type="submit" class="c-send" aria-label="Send to the agent" disabled={preview || busy || !text.trim()}><Icon name="send" size={14} /></button>
         </div>
       </form>
     </div>
