@@ -1184,11 +1184,19 @@ export async function runBuild(argv = process.argv.slice(2), root = REPO_ROOT) {
     if (!isDebug) cargoArgs.push("--release");
     if (opts.headless) cargoArgs.push("--no-default-features");
 
+    let buildSlot = { activeSlots: 1, release() {} };
+    let adaptiveJobs = null;
+    try {
+      const pool = await import("./worktree-pool.mjs");
+      buildSlot = pool.acquireWorktreeSlot(cacheRoot, "build-rust");
+      adaptiveJobs = pool.computeConcurrency({ activeSlots: buildSlot.activeSlots, memPerWorkerMb: 1200, maxCap: 16 });
+    } catch {}
     const cargoEnv = {
       ...process.env,
       ...linker.env,
       CARGO_TARGET_DIR: targetDir,
       CARGO_INCREMENTAL: isDist ? "0" : "1",
+      ...(adaptiveJobs && !process.env.CARGO_BUILD_JOBS ? { CARGO_BUILD_JOBS: String(adaptiveJobs) } : {}),
     };
     const fastWorkspaceCrates = [
       "MINI",
@@ -1222,14 +1230,19 @@ export async function runBuild(argv = process.argv.slice(2), root = REPO_ROOT) {
     }
 
     reporter.spin(`Compiling mini (${profileLabel})...`);
-    const rustRes = await runCargoBuild({
-      root,
-      args: cargoArgs,
-      env: cargoEnv,
-      verbose: opts.verbose,
-      reporter,
-      profileLabel,
-    });
+    let rustRes;
+    try {
+      rustRes = await runCargoBuild({
+        root,
+        args: cargoArgs,
+        env: cargoEnv,
+        verbose: opts.verbose,
+        reporter,
+        profileLabel,
+      });
+    } finally {
+      buildSlot.release();
+    }
 
     const outBin = rustRes.binPath;
     if (!lstatSync(outBin).isFile()) throw new Error("Cargo did not produce a regular executable.");
