@@ -8,7 +8,8 @@ use mini_seal::SealError;
 use std::borrow::Cow;
 use std::sync::Arc;
 
-pub const LOCKED_SUMMARY: &str = "[sealed while locked]";
+/// What an activity row says in place of its text when it was recorded while Mini was locked; read by people in Activity.
+pub const LOCKED_SUMMARY: &str = "Recorded while Mini was locked";
 
 /// Rows per statement in a retention delete; see [`Store::delete_batched`].
 pub(crate) const DELETE_BATCH: usize = 1000;
