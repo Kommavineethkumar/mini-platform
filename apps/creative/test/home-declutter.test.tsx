@@ -114,3 +114,15 @@ it("leaves the keyboard where it is when there are sessions", async () => {
   await show();
   expect(document.activeElement).not.toBe(root.querySelector('input[placeholder="What is it about?"]'));
 });
+
+it("marks a session on now as Live in a word, with its time left and a Join, and only that row", async () => {
+  const now = Date.now();
+  const on = { id: "live1", value: { title: "Standup", kind: "meeting", by: { id: "amy", name: "Amy Lee" }, at: now - 1, starts: now - 3 * 60_000, ends: now + 12 * 60_000 - 1 } satisfies SessionInfo };
+  await show({ rows: [on, ...entries.slice(0, 2)] });
+  const live = root.querySelector('section[aria-label="On now"] .session-row') as HTMLElement;
+  expect(live.querySelector(".live-mark")?.textContent).toBe("Live");
+  expect(live.querySelector(".live-dot")?.getAttribute("aria-hidden")).toBe("true");
+  expect(live.querySelector(".when")?.textContent).toBe("12 min left");
+  expect(live.querySelector(".session-open .join")?.textContent).toBe("Join");
+  expect(earlier().querySelector(".live-mark, .join")).toBeNull();
+});

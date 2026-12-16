@@ -6,13 +6,13 @@
 // a countdown, raised hands, reactions, and one card put on screen for everyone. All of that is the SDK's live layer.
 import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
+import { liveSession, mini, type LiveSession } from "@mini/sdk";
 import {
   AutoChunkSentinel, Banner, Button, CollabStatusPill, DoorwayStack, doorwayLab, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover, PresenceStack, Spinner,
   useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
 } from "@mini/kit";
 import {
-  boardOf, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, lanesOf, LIMITS, movedCards, oneLine, removalOf, roomOf, STARTERS, summaryOf, tallyOf, topOf, validItem, voteId,
+  boardOf, cardIdsOf, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, oneLine, removalOf, roomOf, STARTERS, summaryOf, tallyOf, topOf, validItem, voteId,
   type Board, type Card, type CardView, type Item, type Kind, type Lane, type LaneView, type Opening,
 } from "./model";
 import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
@@ -34,6 +34,8 @@ interface Notice { text: string; tone: "ok" | "error" }
 export const LANDED_MS = 1600;
 /** How long the card taken off screen takes to leave; the CSS exit is a little shorter. */
 export const STAGE_EXIT_MS = 200;
+/** How long a card someone else just added stays marked as new. */
+export const ARRIVED_MS = 3000;
 const NONE: ReadonlySet<string> = new Set();
 
 interface CardActions {
@@ -55,9 +57,11 @@ interface CardProps {
   landed?: boolean;
   /** This person moved it here: the lane scrolls so it is in sight. */
   follow?: boolean;
+  /** Someone else has just added it: marked as new for a moment, without moving focus or scrolling. */
+  arrived?: boolean;
 }
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, top = false, landed = false, follow = false }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, top = false, landed = false, follow = false, arrived = false }: CardProps) {
   const [draft, setDraft] = useState<{ base: Card; text: string } | null>(null);
   const el = useRef<HTMLLIElement>(null);
   // The count rolls the way it changed, once per change; a card drawn for the first time does not roll.
@@ -85,7 +89,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const pick = (run: () => void) => () => { setMenu(null); run(); };
 
   return (
-    <li ref={el} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${menu ? " menu-open" : ""}`} onPointerDown={() => act.look(view.id)} onFocusIn={() => act.look(view.id)}>
+    <li ref={el} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}`} onPointerDown={() => act.look(view.id)} onFocusIn={() => act.look(view.id)}>
       {draft === null ? (
         <p class="card-text">{card.text}</p>
       ) : (
@@ -99,6 +103,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       <div class="card-foot">
         <span class="by">{card.by.name}</span>
         {onScreen && <span class="on-screen"><Icon name="eye" size={12} />On screen</span>}
+        {arrived && <span class="new-mark" title={`Just added by ${card.by.name}`}><span class="new-dot" aria-hidden="true" />New</span>}
         {landed && <span class="landed-mark"><Icon name="move" size={12} />Moved here</span>}
         {top && <span class="top-mark" title="Most votes in this lane"><Icon name="star" size={12} />Top</span>}
         <span class="grow" />
@@ -143,9 +148,11 @@ interface LaneProps {
   /** Cards that have just moved from another lane, and the one this person moved (kept in sight). */
   landed?: ReadonlySet<string>;
   follow?: string | null;
+  /** Cards someone else has just added. */
+  arrived?: ReadonlySet<string>;
 }
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const { lane, cards } = view;
@@ -199,7 +206,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
           {visibleCards.map((c) => (
             <CardItem
               key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act}
-              top={top === c.id} landed={landed.has(c.id)} follow={follow === c.id}
+              top={top === c.id} landed={landed.has(c.id)} follow={follow === c.id} arrived={arrived.has(c.id)}
             />
           ))}
           {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
@@ -404,6 +411,33 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
     return () => clearTimeout(t);
   }, [landed]);
 
+  // A card someone else adds while the person is here is marked "New" for a few seconds. What the room held when it
+  // loaded is not new, and neither is a card this person wrote.
+  const ready = rs.status !== "loading" && rs.room === room && room !== null;
+  const seenCards = useRef<Set<string> | null>(null);
+  const [arrived, setArrived] = useState<ReadonlySet<string>>(NONE);
+  const arrivedTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => () => { for (const t of arrivedTimers.current) clearTimeout(t); }, []);
+  useEffect(() => {
+    if (!ready) { seenCards.current = null; return; }
+    const before = seenCards.current;
+    seenCards.current = cardIdsOf(board);
+    if (!before) return;
+    const added = newCards(before, board, me.id);
+    if (added.length === 0) return;
+    setArrived((prev) => new Set([...prev, ...added]));
+    // Each batch fades on its own clock: later changes to the board must not keep it marked.
+    const t = setTimeout(() => {
+      arrivedTimers.current.delete(t);
+      setArrived((prev) => {
+        const next = new Set(prev);
+        for (const id of added) next.delete(id);
+        return next.size === 0 ? NONE : next;
+      });
+    }, ARRIVED_MS);
+    arrivedTimers.current.add(t);
+  }, [board, ready, me.id]);
+
   const failed = useCallback((what: string) => (e: unknown) => setNotice({ text: `${what}: ${explain(e)}`, tone: "error" }), []);
   const host = useCallback((p: Promise<{ ok: true } | { ok: false; reason: string }> | undefined) => {
     void p?.then((r) => { if (!r.ok) setNotice({ text: liveRefusalText(r.reason), tone: "error" }); });
@@ -457,41 +491,11 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
     },
   }), [failed, host, patchCard]);
 
-  // Keep failed adds apart from both the next draft and ordinary notices. The room can
-  // regain access, or be replaced in place, before an earlier write settles.
-  const addEpoch = useRef(0);
-  const [drafts, setDrafts] = useState<{ id: string; text: string; reason: string }[]>([]);
-  useLayoutEffect(() => {
-    const retire = () => { addEpoch.current++; setDrafts([]); };
-    const off = [
-      room?.subscribe("replaced", retire),
-      room?.subscribe("access", ({ readOnly }) => { if (readOnly) retire(); }),
-      room?.subscribe("status", ({ status }) => { if (status === "closed" || status === "access-removed") retire(); }),
-    ];
-    return () => { for (const remove of off) remove?.(); retire(); };
-  }, [room, opening.session, me.id]);
-
   const add = useCallback((lane: string, text: string) => {
-    const { room: r, me: self, session } = ctxRef.current;
-    if (!r) return;
-    const epoch = addEpoch.current, scope = r.scope.key, id = crypto.randomUUID();
+    const { room: r, me: self } = ctxRef.current;
     const card: Card = { t: "card", text, lane, by: self, at: Date.now() };
-    void r.update(id, card).catch((e: unknown) => {
-      if (addEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
-        ctxRef.current.me.id !== self.id || r.readOnly || !r.capabilities.canRead ||
-        (r.status !== "live" && r.status !== "offline") || mini.collab.scope().key !== scope) return;
-      if ((e instanceof MiniApiError && [403, 404, 410].includes(e.status)) ||
-        r.unsent?.().some(w => w.id === id && (w.code === "room_changed" || w.code === "room_replaced"))) {
-        setNotice({ tone: "error", text: "The card could not be confirmed. Check your access to this session." });
-        return;
-      }
-      const reason = e instanceof CollabError && e.collabCode === "collab_too_large"
-        ? "This card was too large to add. Copy the draft before dismissing it."
-        : "Could not confirm this card was added. Check the board before adding it again.";
-      setDrafts(previous => [...previous, { id, text, reason }]);
-    });
-  }, []);
-  const draft = drafts[0];
+    r?.update(crypto.randomUUID(), card).catch(failed("The card was not added"));
+  }, [failed]);
 
   const copy = async () => {
     if (!room || !canCopy()) return;
@@ -558,13 +562,6 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
       {error ? <ErrorNote error={error} /> : notice && (
         <Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner>
       )}
-      {draft && !rs.readOnly && canCopy() && (
-        <Banner key={draft.id} class="creative-notice" tone="danger" role="alert" title={draft.reason}
-          dismissLabel="Dismiss card draft" onDismiss={() => setDrafts(previous => previous.filter(d => d.id !== draft.id))}>
-          <input class="inp" aria-label="Card draft" readOnly value={draft.text} />
-          {drafts.length > 1 && <span>{drafts.length - 1} more to review</span>}
-        </Banner>
-      )}
       {!room && !error && <p class="hint"><Spinner /> Opening the session…</p>}
 
       {live && (
@@ -588,7 +585,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
             {board.lanes.map((l, i) => (
               <LaneColumn
                 key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add}
-                starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} landed={landed.ids} follow={landed.follow}
+                starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
               />
             ))}
           </div>

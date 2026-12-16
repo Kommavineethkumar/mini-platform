@@ -1,7 +1,7 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, Select, Spinner, type CollabRoomState } from "@mini/kit";
-import { KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
+import { KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
 import { explain, ME, type Room } from "./rooms";
 
 const KIND_OPTIONS = KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }));
@@ -92,7 +92,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
     setTimeout(() => list?.querySelectorAll<HTMLElement>(".session-open")[ROW_CAP]?.focus(), 0);
   };
 
-  const section = (label: string, rows: Listed[]) => {
+  const section = (label: string, rows: Listed[], on = false) => {
     if (rows.length === 0) return null;
     const shown = opened.has(label) ? rows : rows.slice(0, ROW_CAP);
     const hidden = rows.length - shown.length;
@@ -103,8 +103,19 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
           {shown.map((row) => (
             <li key={row.session} class={`session-row ${row.kind}`}>
               <button type="button" class="session-open" title={`Started by ${row.by.name}`} onClick={() => onOpen(row)}>
-                <span class="session-title"><span class="t">{row.title}</span></span>
-                <span class="session-meta"><span class="kind-chip"><Icon name={KIND_ICON[row.kind]} size={12} />{KIND_LABEL[row.kind]}</span><span class="when">{whenText(row)}</span></span>
+                <span class="session-title">
+                  <span class="t">{row.title}</span>
+                  {/* Only a session on now asks to be joined: the one clear next step on the list. */}
+                  {on && <span class="join">Join</span>}
+                </span>
+                <span class="session-meta">
+                  {/* A session on now says so in a word beside its dot, and how long it has left; its times stay in the tooltip. */}
+                  {on && <span class="live-mark"><span class="live-dot" aria-hidden="true" />Live</span>}
+                  <span class="kind-chip"><Icon name={KIND_ICON[row.kind]} size={12} />{KIND_LABEL[row.kind]}</span>
+                  {on && row.ends !== undefined && timeLeft(row.ends, now)
+                    ? <span class="when" title={whenText(row)}>{timeLeft(row.ends, now)}</span>
+                    : <span class="when">{whenText(row)}</span>}
+                </span>
               </button>
               {!rs.readOnly && <span class="row-tools"><IconButton icon="x" label={`Remove ${row.title} from this list`} onClick={() => forget(row)} /></span>}
             </li>
@@ -143,7 +154,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
       ))}
 
       {!room && !error && <p class="hint"><Spinner /> Opening…</p>}
-      {section("On now", list.now)}
+      {section("On now", list.now, true)}
       {section("Coming up", list.next)}
       {section("Earlier", list.earlier)}
       {room && rs.status !== "loading" && count === 0 && (

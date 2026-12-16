@@ -324,3 +324,30 @@ export function summaryOf(title: string, kind: Kind, board: Board): string {
   }
   return `${out.join("\n")}\n`;
 }
+
+/**
+ * How long a running session has left, in plain words for its row on the list: "12 min left", "1 hr 5 min left".
+ * The list ticks once a minute, so a part minute counts as a whole one; nothing when the session is over.
+ */
+export function timeLeft(ends: number, now: number): string {
+  const ms = ends - now;
+  if (!(ms > 0)) return "";
+  const mins = Math.ceil(ms / 60_000);
+  if (mins < 60) return `${mins} min left`;
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return m === 0 ? `${h} hr left` : `${h} hr ${m} min left`;
+}
+
+/** The cards on a board that were not there before and that someone else wrote: what just arrived from the room. */
+export function newCards(before: ReadonlySet<string>, board: Board, me: string): string[] {
+  const out: string[] = [];
+  for (const l of board.lanes) for (const c of l.cards) if (!before.has(c.id) && c.card.by.id !== me) out.push(c.id);
+  return out;
+}
+
+/** Each card id on a board, to compare with the next one (see newCards). */
+export function cardIdsOf(board: Board): Set<string> {
+  const out = new Set<string>();
+  for (const l of board.lanes) for (const c of l.cards) out.add(c.id);
+  return out;
+}

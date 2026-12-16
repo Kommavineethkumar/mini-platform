@@ -55,6 +55,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .session-row:hover .row-tools, .creative-app .session-row:focus-within .row-tools { opacity: 1; }
 @media (hover: none) { .creative-app .row-tools { opacity: 1; } }
 .creative-app .sessions .more-rows { margin-top: var(--sp-15); }
+/* A session on now: a small dot beside the word Live (never the dot alone), its time left, and a Join pill. */
+.creative-app .live-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--danger); font-weight: var(--fw-semibold); }
+.creative-app .live-dot { position: relative; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
+.creative-app .live-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--danger); opacity: 0; }
+.creative-app .join { flex: none; margin-left: auto; padding: 1px var(--sp-25); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--accent); color: var(--on-accent); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 
 /* ---------------------------------------------------------------- a session */
 .creative-app .start { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px dashed var(--hair); border-radius: var(--r-md); }
@@ -111,6 +116,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .top-mark, .creative-app .landed-mark { display: inline-flex; align-items: center; gap: var(--sp-05, 3px); flex: none; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); font-size: var(--fs-sm); line-height: 18px; }
 .creative-app .top-mark { background: var(--k-wash); color: var(--k-ink); font-weight: var(--fw-semibold); }
 .creative-app .landed-mark { border: 1px solid var(--k); color: var(--k-ink); }
+/* A card someone else just added: the word New with a dot, for a few seconds. */
+.creative-app .new-mark { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); line-height: 18px; animation: creative-in 200ms var(--ease, ease-out) both; }
+.creative-app .new-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--k); }
+.creative-app .card.arrived { border-color: var(--k); }
 /* A moved card already arrives in its new lane with the usual entrance; the ring and the words say where it went,
    then fade with the card's own border transition. */
 .creative-app .card.landed { border-color: var(--k); box-shadow: 0 0 0 3px var(--k-wash); }
@@ -138,7 +147,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .lane > ul, .creative-app .people { overflow: visible; }
 }
 /* ---------------------------------------------------------------- motion
-   Small and quick: things arrive, lift a little under the pointer and confirm a vote. Nothing loops. */
+   Small and quick: things arrive, lift a little under the pointer and confirm a vote. Only a live dot loops, slowly. */
 @keyframes creative-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes creative-pop { 0% { transform: scale(1); } 40% { transform: scale(1.18); } 100% { transform: scale(1); } }
 @keyframes creative-stage { from { opacity: 0; transform: scale(.98); } to { opacity: 1; transform: none; } }
@@ -157,9 +166,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .vote-n > .tick-up { animation: creative-tick-up 160ms var(--ease, ease-out); }
 .creative-app .vote-n > .tick-down { animation: creative-tick-down 160ms var(--ease, ease-out); }
 .creative-app .landed-mark { animation: creative-in 200ms var(--ease, ease-out) both; }
-@media (prefers-reduced-motion: reduce) { .creative-app .card-more, .creative-app .row-tools, .creative-app .session-row, .creative-app .card, .creative-app .vote, .creative-app .lane-well, .creative-app .starter, .creative-app .key-hint { transition: none; } .creative-app .session-row, .creative-app .card, .creative-app .stage, .creative-app .vote svg, .creative-app .kind-guide, .creative-app .starter, .creative-app .vote-n > span, .creative-app .landed-mark { animation: none; } .creative-app .stage.leaving { display: none; } .creative-app .session-row:hover, .creative-app .card:hover { transform: none; } }
+/* The one slow loop: a live session's dot breathes out a soft ring, every two and a half seconds. */
+@keyframes creative-live { 0% { opacity: .5; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(2.6); } }
+.creative-app .live-dot::after { animation: creative-live 2500ms var(--ease, ease-out) infinite; }
+@media (prefers-reduced-motion: reduce) { .creative-app .card-more, .creative-app .row-tools, .creative-app .session-row, .creative-app .card, .creative-app .vote, .creative-app .lane-well, .creative-app .starter, .creative-app .key-hint { transition: none; } .creative-app .session-row, .creative-app .card, .creative-app .stage, .creative-app .vote svg, .creative-app .kind-guide, .creative-app .starter, .creative-app .vote-n > span, .creative-app .landed-mark, .creative-app .new-mark, .creative-app .live-dot::after { animation: none; } .creative-app .stage.leaving { display: none; } .creative-app .session-row:hover, .creative-app .card:hover { transform: none; } }
 /* Mini's own Reduce Motion setting (Settings > Appearance) as well as the system's: the new moments are instant. */
-:root[data-motion="reduced"] .creative-app .stage, :root[data-motion="reduced"] .creative-app .vote-n > span, :root[data-motion="reduced"] .creative-app .landed-mark { animation: none; }
+:root[data-motion="reduced"] .creative-app .stage, :root[data-motion="reduced"] .creative-app .vote-n > span, :root[data-motion="reduced"] .creative-app .landed-mark, :root[data-motion="reduced"] .creative-app .new-mark, :root[data-motion="reduced"] .creative-app .live-dot::after { animation: none; }
 :root[data-motion="reduced"] .creative-app .stage.leaving { display: none; }
 
 /* Under a look the one-token fallback var(--row, var(--sel)) read the row height as a colour, so these hovers drew no fill; they take the selection tint they were written to take. */
