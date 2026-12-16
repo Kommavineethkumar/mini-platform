@@ -39,7 +39,8 @@ export function reviewTarget(raw: unknown): ReviewRef | null {
   const revision = Number(r.revision), page = Number(r.page);
   if (!id || !Number.isInteger(revision) || revision < 1 || !Number.isInteger(page) || page < 1) return null;
   const quote = typeof r.quote === "string" && r.quote.trim() ? r.quote.slice(0, MAX_QUOTE) : undefined;
-  const commentId = typeof r.commentId === "string" ? r.commentId.slice(0, 80) : undefined;
+  // A note cue uses the whole ID. Invalid optional metadata still opens the PDF, without selecting a note.
+  const commentId = typeof r.commentId === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(r.commentId) ? r.commentId : undefined;
   return { reviewId: id, revision, page, ...(quote ? { quote } : {}), ...(commentId ? { commentId } : {}) };
 }
 
