@@ -18,7 +18,7 @@ import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, typ
 import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
 import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
-import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, SLASH_FILTERS, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, type FileMatch, type OpenTab, type SlashFilter } from "./composerAdd";
+import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, type FileMatch, type OpenTab, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
 import { foreignRunWords, viewKind, type RecoveredDraft } from "./uiState";
@@ -889,7 +889,11 @@ export function ForeignRunNote({ foreign, stopping, here }: { foreign: ForeignRu
 // ---------------------------------------------------------------- composer
 
 /** A prompt offered under the hero card, shown in plain words (its label, or the prompt itself). One that ends in a space goes into the composer to be finished; any other is sent as it is. */
-export interface HeroStarter { slug: string; prompt: string; label?: string }
+export interface HeroStarter {
+  slug: string; prompt: string; label?: string;
+  /** A starter for one open tab: pressing it reads that page and sends it as the message's attachment (`Controller.sendPage`). */
+  tab?: { id: string; title: string };
+}
 /** What the hero card of a new chat says about the agent, and the prompts offered under it. */
 /** What the screen with no chat open adds to the composer: its line, its starters, and anything it offers under them. */
 export interface ComposerHero { tagline: string; starters: HeroStarter[]; below?: ComponentChildren }
@@ -992,13 +996,29 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   };
   const noModels = s.modelsLoaded && !s.models.length;
   const dictationTarget = mic && !noModels && !draftLocked ? draftTarget : undefined;
+  // Where the person's caret stays while words are added at the end of the box: only when it is not already at the end.
+  const keepCaret = useRef<number>();
   const dict = useDictation((t) => {
     if (!draftWritable()) return;
+    // An input method is mid-word: its text is not touched; what was heard is shown once the word is committed.
+    if (compositionTarget.current === draftTarget) return false;
+    const box = ta.current;
+    const at = box && box.ownerDocument.activeElement === box && box.selectionStart < box.value.length ? Math.min(box.selectionStart, t.length) : undefined;
+    keepCaret.current = at;
     edits.current++;
     setText(t);
-    setCaret(t.length);
+    setCaret(at ?? t.length);
     c.saveDraft(s.conv?.id, t);
   }, undefined, dictationTarget);
+  // Words typed, pasted or picked while it listens are part of the box now: dictation goes on after them.
+  useLayoutEffect(() => {
+    if (dict.listening && compositionTarget.current !== draftTarget) dict.edited(text);
+  }, [text]);
+  useLayoutEffect(() => {
+    const at = keepCaret.current;
+    keepCaret.current = undefined;
+    if (at !== undefined && ta.current && ta.current.value.length >= at) ta.current.setSelectionRange(at, at);
+  }, [text]);
   useLayoutEffect(() => {
     const el = ta.current;
     if (!el) return;
@@ -1177,12 +1197,32 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       if (!sent) return;
       // Ensemble is for one message: the next one is an ordinary turn again unless the chip is pressed again.
       if (ensemble) c.setEnsemble?.(false);
+      // Back in the box after a click on Send, unless the person has moved on to another control.
+      const box = ta.current;
+      if (fromBox && box && (!box.ownerDocument.activeElement || box.ownerDocument.activeElement === box.ownerDocument.body)) box.focus({ preventScroll: true });
       if (!fromBox || !ta.current || edits.current !== at) return;
       setText("");
       c.saveDraft(convId, "");
     });
   };
   const submit = (flip = false) => sendText(text, { flip, fromBox: true });
+  /** A starter for an open tab: the page is read and sent with the message; the box and its chips are not touched. */
+  const sendPage = (tab: { id: string; title: string }) => {
+    if (s.failedSend || noModels || tabRead || s.attaching) return;
+    const pending = running ? sendWhileRunning(followUp, false) : undefined;
+    const how = running ? (pending === "ask" ? "queue" : pending) : undefined;
+    const ensemble = !!s.ensemble && how !== "steer";
+    setTabRead(true);
+    void c.sendPage(tab, { ...(how ? { how } : {}), text: ensembleText(PAGE_SUMMARY_PROMPT, ensemble) })
+      .then((sent) => { if (sent && ensemble) c.setEnsemble?.(false); })
+      .finally(() => setTabRead(false));
+  };
+  /** "Try again" on the line for tabs that could not be read. */
+  const retryTabs = () => {
+    if (s.attaching || tabRead) return;
+    setTabRead(true);
+    void c.retryTabReads().finally(() => setTabRead(false));
+  };
   const pickHow = (how: "queue" | "steer") => {
     // The controller can already be on the next run before this composer repaints.
     const current = c.state?.session ?? s.session;
@@ -1567,7 +1607,12 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       <Queue c={c} s={s} />
       <BudgetCard c={c} s={s} />
       <SkillOfferCard c={c} s={s} focusComposer={() => ta.current?.focus()} />
-      {s.error && <ErrorNote error={s.error} />}
+      {s.error && (s.attachRetry && s.error.includes(s.attachRetry.error)
+        ? <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+          <div style={{ flex: 1, minWidth: 0 }}><ErrorNote error={s.error} /></div>
+          <Button size="sm" kind="ghost" disabled={!!s.attaching || tabRead} onClick={retryTabs}>Try again</Button>
+        </div>
+        : <ErrorNote error={s.error} />)}
       {s.info && <div class="muted" role="status" style={{ fontSize: textPx(12.5) }}>{s.info}</div>}
       {mic && dict.error && <div class="muted" role="alert" style={{ fontSize: "var(--fs-sm)" }}>{dict.error}</div>}
     </>
@@ -1590,7 +1635,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     // The skills Mini ships wait behind the plain starters, so a growing set never pushes the starters off the screen.
     // They stay one "/" away, and fill any chip the starters leave free.
     for (const sk of skills) if (!isStarterSkill(sk)) addSkill(sk);
-    for (const st of hero.starters) add(st.slug, starterLabel(st), st.prompt.trim(), false, () => (st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
+    for (const st of hero.starters) add(st.slug, starterLabel(st), st.prompt.trim(), false, () => (st.tab ? sendPage(st.tab) : st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
     for (const sk of skills) if (isStarterSkill(sk)) addSkill(sk);
   }
   return (
@@ -1682,10 +1727,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               compositionTarget.current = draftTarget;
               paintComposingDraft(draftTarget);
             }}
-            onCompositionEnd={() => {
+            onCompositionEnd={(e) => {
               if (compositionTarget.current !== draftTarget) return;
               compositionTarget.current = undefined;
               paintComposingDraft(undefined);
+              if (dict.listening) { dict.edited(e.currentTarget.value); dict.release(); }
             }}
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;
@@ -1778,7 +1824,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
                 <Icon name="stop" size={13} />
               </button>
             )}
-            <button type="button" class={`send${text.trim() && !foreign ? "" : " empty"}`} aria-label={running ? words.sendLabel : "Send"} title={running ? words.sendTitle : foreign ? foreignRunWords(foreign.ownerView).sendTitle : "Send"} aria-expanded={running && followUp === "ask" ? askOpen : undefined} disabled={draftLocked || !text.trim() || noModels || !!s.failedSend || !!foreign} onClick={() => submit()}>
+            <button type="button" class={`send${text.trim() && !foreign ? "" : " empty"}`} aria-label={running ? words.sendLabel : "Send"} title={running ? words.sendTitle : foreign ? foreignRunWords(foreign.ownerView).sendTitle : "Send"} aria-expanded={running && followUp === "ask" ? askOpen : undefined} disabled={draftLocked || !text.trim() || noModels || !!s.failedSend || !!foreign} onMouseDown={(e) => e.preventDefault()} onClick={() => submit()}>
               <Icon name="send" size={14} />
             </button>
           </div>

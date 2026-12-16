@@ -44,7 +44,7 @@ import { playbookRunOptions } from "../core/playbook-run";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview } from "../core/resilience";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
-import { fileMatchesFrom, fileNameOf, fileSearchQuery, fileSearchSource, openTabsFrom, pdfAttachText, pdfSource, tabReadError, tabText, type FileMatch, type OpenTab } from "./composerAdd";
+import { fileMatchesFrom, fileNameOf, fileSearchQuery, fileSearchSource, openTabsFrom, pdfAttachText, pdfSource, tabReadError, tabReadErrors, tabReadRetryable, tabText, PAGE_SUMMARY_PROMPT, type FileMatch, type OpenTab, type TabFailure } from "./composerAdd";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
 import { claimCrossing } from "../core/customs-arrival";
 import { CABLE_SOURCE, cableText } from "../core/cable";
@@ -1580,12 +1580,15 @@ export class Controller {
   private readonly attachmentReads = new Set<object>();
   /** What the reads that ran together have said so far; the composer shows all of it, not just the last. */
   private attachmentErrors: string[] = [];
+  /** The tabs among those reads that could not be read, told together on one line (`tabReadErrors`) rather than one each. */
+  private tabFailures: TabFailure[] = [];
 
   private retireAttachmentRead() {
     if (!this.attachmentReads.size) return;
     this.attachmentReads.clear();
     this.attachmentErrors = [];
-    this.set({ attaching: undefined });
+    this.tabFailures = [];
+    this.set({ attaching: undefined, attachRetry: undefined });
   }
 
   /** An attachment is for the composer that asked for it, not whichever chat is open after reading. */
@@ -1596,18 +1599,24 @@ export class Controller {
     const current = () => !this.disposed && this.navSeq === nav && this.openId() === id &&
       this.state.newChatKey === slot && this.goalWorkspaceScope() === scope;
     const alone = !this.attachmentReads.size;
-    if (alone) this.attachmentErrors = [];
+    if (alone) { this.attachmentErrors = []; this.tabFailures = []; }
     this.attachmentReads.add(read);
-    this.set({ attaching: kind, ...(alone ? { error: undefined } : {}) });
+    this.set({ attaching: kind, ...(alone ? { error: undefined, attachRetry: undefined } : {}) });
     return {
       current,
-      finish: (error?: string) => {
+      /** `failure` is a tab that could not be read: it is told with the others on one line, and offered a "Try again" unless it is gone. */
+      finish: (error?: string, failure?: TabFailure) => {
         if (this.disposed || !this.attachmentReads.delete(read)) return;
         if (error && current() && !this.attachmentErrors.includes(error)) this.attachmentErrors.push(error);
-        const said = this.attachmentErrors.length ? { error: this.attachmentErrors.join(" ") } : {};
+        if (failure && current() && !this.tabFailures.some((f) => f.id === failure.id)) this.tabFailures.push(failure);
+        const tabLine = tabReadErrors(this.tabFailures);
+        const lines = tabLine ? [...this.attachmentErrors, tabLine] : this.attachmentErrors;
+        const said = lines.length ? { error: lines.join(" ") } : {};
+        const again = this.tabFailures.filter(tabReadRetryable).map(({ id, title }) => ({ id, title }));
+        const retry = again.length ? { attachRetry: { tabs: again, error: tabLine } } : {};
         // The spinner stays until the last read of the drop is done.
-        this.set(this.attachmentReads.size ? said : { attaching: undefined, ...said });
-        if (!this.attachmentReads.size) this.attachmentErrors = [];
+        this.set(this.attachmentReads.size ? { ...said, ...retry } : { attaching: undefined, ...said, ...retry });
+        if (!this.attachmentReads.size) { this.attachmentErrors = []; this.tabFailures = []; }
       },
     };
   }
@@ -1632,12 +1641,13 @@ export class Controller {
     }
     const read = this.startAttachmentRead(src.kind);
     let error: string | undefined;
+    let failure: TabFailure | undefined;
     try {
       // The margin leaves room for the page headings and the closing note: the Reader counts only the page text.
       const res = await this.mini.invoke(pdf ?? src.action, pdf ? { path: pdfPath, maxChars: ATTACH_MAX_CHARS - 4_000 } : src.needsPath ? { path } : tab ? { tabId: tab.id } : {});
       if (!read.current()) return;
       if (res.status !== "ok" && tab) {
-        error = tabReadError(res.status, res.status === "denied" ? res.error.code : undefined);
+        failure = { id: tab.id, title: tab.title, status: res.status, ...(res.status === "denied" ? { code: res.error.code } : {}) };
         return;
       }
       if (res.status !== "ok") throw new Error(res.status === "denied" ? res.error.message : "Waiting for approval to read it.");
@@ -1659,26 +1669,89 @@ export class Controller {
         this.set({ attachments: [...this.state.attachments, imageAttachment(uniqueLabel(src.label, this.state.attachments), img)] });
         return;
       }
+      if (tab) {
+        const chip = this.tabChip(res.output, tab);
+        this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "page" && x.refId === tab.id)), chip] });
+        return;
+      }
       const out = res.output as Record<string, unknown> | string;
       const text = typeof out === "string" ? out : String(out?.text ?? out?.content ?? out?.output ?? JSON.stringify(out, null, 1));
-      // A page that is not the tab the person picked is never attached in its place.
-      if (tab && typeof out === "object" && typeof out?.tabId === "string" && out.tabId !== tab.id) throw new Error("the page came from another tab");
-      const label = tab
-        ? tabText(typeof out === "object" ? out?.title : undefined, 40) || tabText(tab.title, 40) || "Tab"
-        : src.kind === "page" && typeof out === "object" && (out?.title || out?.url)
-          ? String(out.title ?? out.url).slice(0, 40)
-          : src.kind === "file" && path
-            ? fileNameOf(path) || path
-            : src.label;
-      // A tab's chip names the tab (`refId`) and carries no address, so a page that moved on is still the one picked.
-      const a: ContextAttachment = { kind: src.kind, label, text: text.slice(0, ATTACH_MAX_CHARS), ...(tab ? { refId: tab.id } : {}) };
+      const label = src.kind === "page" && typeof out === "object" && (out?.title || out?.url)
+        ? String(out.title ?? out.url).slice(0, 40)
+        : src.kind === "file" && path
+          ? fileNameOf(path) || path
+          : src.label;
+      const a: ContextAttachment = { kind: src.kind, label, text: text.slice(0, ATTACH_MAX_CHARS) };
       if (text.length > ATTACH_MAX_CHARS) this.cutAttachments.set(a, text.length);
-      this.set({ attachments: [...this.state.attachments.filter((x) => (tab ? !(x.kind === "page" && x.refId === tab.id) : !(x.kind === a.kind && x.label === a.label))), a] });
+      this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === a.kind && x.label === a.label)), a] });
     } catch (e) {
-      error = tab ? tabReadError("failed") : `Could not attach ${src.label.toLowerCase()}: ${errMessage(e)}`;
+      if (tab) failure = { id: tab.id, title: tab.title, status: "failed" };
+      else error = `Could not attach ${src.label.toLowerCase()}: ${errMessage(e)}`;
+    } finally {
+      read.finish(error, failure);
+    }
+  }
+
+  /**
+   * A tab's page as a chip: read by its id, wrapped as untrusted and cut like "This page", named by the page's title (then the
+   * row's) and carrying no address, so a page that moved on is still the one picked. A page that is not the tab asked for is
+   * never taken in its place.
+   */
+  private tabChip(output: unknown, tab: { id: string; title: string }): ContextAttachment {
+    const out = output as Record<string, unknown> | string;
+    const text = typeof out === "string" ? out : String(out?.text ?? out?.content ?? out?.output ?? JSON.stringify(out, null, 1));
+    if (typeof out === "object" && typeof out?.tabId === "string" && out.tabId !== tab.id) throw new Error("the page came from another tab");
+    const label = tabText(typeof out === "object" ? out?.title : undefined, 40) || tabText(tab.title, 40) || "Tab";
+    const chip: ContextAttachment = { kind: "page", label, text: text.slice(0, ATTACH_MAX_CHARS), refId: tab.id };
+    if (text.length > ATTACH_MAX_CHARS) this.cutAttachments.set(chip, text.length);
+    return chip;
+  }
+
+  /**
+   * Sends `opts.text` (by default "Summarize this page") with one open tab's page as this message's own attachment: the box, its words and its chips
+   * are left as they are. The page is read as the "@" pick reads it. When it cannot be read nothing is sent, and the line
+   * under the box names the tab and says why (no "Try again": the starter that sent it is the way to try again).
+   */
+  async sendPage(tab: { id: string; title: string }, opts: { how?: FollowUp; text?: string } = {}): Promise<boolean | undefined> {
+    const src = this.attachSources().find((x) => x.kind === "page");
+    if (!src) {
+      this.set({ error: tabReadError("failed", undefined, tab.title) });
+      return;
+    }
+    const read = this.startAttachmentRead("page");
+    let chip: ContextAttachment | undefined;
+    let error: string | undefined;
+    try {
+      const res = await this.mini.invoke(src.action, { tabId: tab.id });
+      if (!read.current()) return;
+      if (res.status !== "ok") error = tabReadError(res.status, res.status === "denied" ? res.error.code : undefined, tab.title);
+      else chip = this.tabChip(res.output, tab);
+    } catch {
+      error = tabReadError("failed", undefined, tab.title);
     } finally {
       read.finish(error);
     }
+    if (!chip || !read.current()) return;
+    return this.send(opts.text ?? PAGE_SUMMARY_PROMPT, { ...(opts.how ? { how: opts.how } : {}), attachments: [chip] });
+  }
+
+  /**
+   * "Try again" for tabs that could not be read: reads the tabs of `attachRetry` that are still open, as the "@" pick does.
+   * A tab that has been closed since is left out; when none is left the line says so.
+   */
+  async retryTabReads(): Promise<void> {
+    const retry = this.state.attachRetry;
+    const src = this.attachSources().find((x) => x.kind === "page");
+    if (!retry || !src || this.attachmentReads.size) return;
+    this.set({ attachRetry: undefined });
+    const open = new Set((await this.openTabs()).map((t) => t.id));
+    if (this.disposed) return;
+    const tabs = retry.tabs.filter((t) => open.has(t.id));
+    if (!tabs.length) {
+      this.set({ error: tabReadErrors(retry.tabs.map((t) => ({ ...t, status: "denied", code: "not_found" }))) });
+      return;
+    }
+    await this.attachTabGroup(src, tabs);
   }
 
   /**

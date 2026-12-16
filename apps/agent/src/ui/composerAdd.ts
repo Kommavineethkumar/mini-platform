@@ -115,7 +115,14 @@ export function openTabsFrom(raw: unknown): OpenTab[] {
 }
 
 /** A quiet suggestion for the empty chat. The prompt is fixed words: a page title or group name is shown at most, never sent. */
-export interface PageStarter { slug: string; label: string; prompt: string }
+export interface PageStarter {
+  slug: string; label: string; prompt: string;
+  /** The tab a starter reads and sends by itself; the prompt is what is sent when there is no way to read it. */
+  tab?: { id: string; title: string };
+}
+
+/** What a page starter sends along with the page it read. */
+export const PAGE_SUMMARY_PROMPT = "Summarize this page";
 
 /** Most tabs in a group that still read as "these tabs" to compare. */
 const COMPARE_MIN = 2;
@@ -133,7 +140,7 @@ export function pageStarters(tabs: readonly OpenTab[]): PageStarter[] {
   if (!here) return [];
   const title = tabText(here.title, 40);
   const name = !title || ADDRESS_LIKE.test(title) ? here.host : title;
-  const out: PageStarter[] = [{ slug: "sum-up-page", label: `Sum up “${name}”`, prompt: "Summarize the page I'm viewing in Browser" }];
+  const out: PageStarter[] = [{ slug: "sum-up-page", label: `Sum up “${name}”`, prompt: "Summarize the page I'm viewing in Browser", tab: { id: here.id, title: here.title } }];
   const n = here.group ? tabs.filter((t) => t.group === here.group).length : 0;
   if (n >= COMPARE_MIN && n <= COMPARE_MAX) {
     // No count in the label: sleeping tabs are left out of `tabs`, so the number could differ from the group's real size.
@@ -142,13 +149,56 @@ export function pageStarters(tabs: readonly OpenTab[]): PageStarter[] {
   return out;
 }
 
-/** What a tab that could not be read says, in words that never claim who decided (a Stop also reads as a denial). */
-export function tabReadError(status: string, code?: string): string {
-  if (status === "pending") return "Waiting for an answer in the Browser.";
-  if (code === "not_found") return "That tab was closed.";
-  if (code === "request_expired") return "There was no answer in time. Try again.";
-  if (code === "request_denied" || code === "forbidden") return "That tab was not shared.";
-  return "Could not read that tab.";
+/** A tab that could not be read, as the Browser answered: what `tabReadErrors` names and `retryTabReads` goes back to. */
+export interface TabFailure { id: string; title: string; status: string; code?: string }
+
+/** Why a tab could not be read, in words that never claim who decided (a Stop also reads as a denial). */
+type TabReadWhy = "pending" | "closed" | "expired" | "not-shared" | "other";
+const tabReadWhy = (status: string, code?: string): TabReadWhy =>
+  status === "pending" ? "pending" : code === "not_found" ? "closed" : code === "request_expired" ? "expired" : code === "request_denied" || code === "forbidden" ? "not-shared" : "other";
+
+/** Trying again can help for every reason except a tab that is gone. */
+export const tabReadRetryable = (f: Pick<TabFailure, "status" | "code">): boolean => tabReadWhy(f.status, f.code) !== "closed";
+
+/**
+ * What a tab that could not be read says. With the tab's `title` the line names it ("Could not read “Morning news”: it was
+ * closed."); without one it says "that tab". The title is plain text, cleaned and cut the way a chip's is.
+ */
+export function tabReadError(status: string, code?: string, title?: string): string {
+  const name = tabText(title, 40);
+  const why = tabReadWhy(status, code);
+  if (!name) {
+    if (why === "pending") return "Waiting for an answer in the Browser.";
+    if (why === "closed") return "That tab was closed.";
+    if (why === "expired") return "There was no answer in time. Try again.";
+    if (why === "not-shared") return "That tab was not shared.";
+    return "Could not read that tab.";
+  }
+  if (why === "pending") return `Waiting for an answer in the Browser to read “${name}”.`;
+  const reason = why === "closed" ? "it was closed" : why === "expired" ? "there was no answer in time" : why === "not-shared" ? "it was not shared" : "it could not be read";
+  return `Could not read “${name}”: ${reason}.`;
+}
+
+/** How many tab names one line carries before it says "and N more". */
+const TAB_NAMES_SHOWN = 3;
+
+/**
+ * One line for every tab of a drop or a group that could not be read: the names, and why when it is the same for all of
+ * them. One failure reads as `tabReadError` does. Empty when nothing failed.
+ */
+export function tabReadErrors(failed: readonly TabFailure[]): string {
+  if (!failed.length) return "";
+  const [only] = failed;
+  if (only && failed.length === 1) return tabReadError(only.status, only.code, only.title);
+  const named = failed.map((f) => tabText(f.title, 40)).filter(Boolean);
+  const shown = named.slice(0, TAB_NAMES_SHOWN).map((n) => `“${n}”`);
+  const rest = failed.length - shown.length;
+  const names = !shown.length ? `${rest} tabs` : !rest ? (shown.length === 1 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`) : `${shown.join(", ")} and ${rest} more`;
+  const whys = new Set(failed.map((f) => tabReadWhy(f.status, f.code)));
+  const why = whys.size === 1 ? [...whys][0] : undefined;
+  if (why === "pending") return `Waiting for an answer in the Browser to read ${names}.`;
+  const reason = why === "closed" ? "they were closed" : why === "expired" ? "there was no answer in time" : why === "not-shared" ? "they were not shared" : why === "other" ? "they could not be read" : undefined;
+  return reason ? `Could not read ${names}: ${reason}.` : `Could not read ${names}.`;
 }
 
 // ---------------------------------------------------------------- PDF by path
