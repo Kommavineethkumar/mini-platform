@@ -7,6 +7,7 @@ import { useSession, type Session } from "../session";
 import { bare, fmtDate, inviteWhen, parseEmails, restoreRefusal } from "../util";
 import { mini, plainText, toPortalError } from "../host";
 import { OffboardSheet } from "./Offboarding";
+import { MemberResetDialog } from "./MemberReset";
 import { AccessReviews } from "./AccessReviews";
 import type { Invite, InviteCreated, Member } from "../types";
 import { inviteBatchJournal, type InviteBatch } from "../inviteBatchJournal";
@@ -47,6 +48,7 @@ export function Members() {
   const dq = useDebounced(q);
   const [inviting, setInviting] = useState(s.nav.params.invite === "1");
   const [offboard, setOffboard] = useState<Member | null>(null);
+  const [resetFor, setResetFor] = useState<Member | null>(null);
   const [busy, wrap] = useBusy();
 
   const [breadcrumbs, setBreadcrumbs] = useState<{ filter: string; cursors: string[] }>({ filter: "", cursors: [] });
@@ -156,6 +158,7 @@ export function Members() {
   const actions = (m: Member) => m.userId === s.me.user.id ? null : (
     <span class="portal-rowacts">
       {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
+      {m.status === "active" && <IconButton icon="key" label={`Reset sign-in for ${m.name}`} onClick={() => setResetFor(m)} />}
       <IconButton icon="trash" label={`Remove ${m.name}`} onClick={async () => {
         if (!(await confirmMember(m, { title: `Remove ${memberLabel(m)} now?`, body: "They lose access straight away. For 30 days you can restore them from Removed people under More actions. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
         await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
@@ -227,7 +230,7 @@ export function Members() {
               { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} /> },
               { key: "role", title: "Role", width: 170, render: roleCell },
               { key: "status", title: "Status", width: 130, render: (m) => <StatusPill status={m.status} /> },
-              ...(manage ? [{ key: "act", title: "", width: 150, align: "right" as const, render: actions }] : []),
+              ...(manage ? [{ key: "act", title: "", width: 186, align: "right" as const, render: actions }] : []),
             ]} />
           )}
         </Async>
@@ -282,6 +285,7 @@ export function Members() {
 
       {inviting && manage && <InviteDialog key={JSON.stringify([s.account, s.org.id, s.me.user.id])} onClose={() => setInviting(false)} onSent={() => { pickTab("invited"); void refresh(); }} />}
       {offboard && <OffboardSheet member={offboard} onClose={() => setOffboard(null)} onDone={refresh} />}
+      {resetFor && manage && <MemberResetDialog org={org} member={resetFor} onClose={() => setResetFor(null)} />}
     </Page>
   );
 }

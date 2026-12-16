@@ -1,3 +1,4 @@
+import { normResetCode } from "./memberReset";
 import type { rehearsalReviewProjection } from "./strategyRehearsal";
 import { handoffResult, type HandoffInbox, type RunHandoff, type RunHandoffAction } from "./runHandoffs";
 import { packetHistoryOf, packetLineageOf } from "./packetHistory";
@@ -1026,6 +1027,8 @@ export async function removedMembers(o: string): Promise<Member[]> {
 export const restoreMember = (o: string, user: string) => req<any>("POST", `/orgs/${enc(o)}/members/${enc(user)}/restore`).then((r) => normMember(r?.member ?? r));
 export const setMemberRole = (o: string, user: string, role: string) => req("PATCH", `/orgs/${enc(o)}/members/${enc(user)}`, { role });
 export const offboardMember = (o: string, user: string, body: { transferTo: string; at?: number }) => req("POST", `/orgs/${enc(o)}/members/${enc(user)}/offboard`, body);
+/** A one-time reset code for a member (`undefined` when the portal's answer carries none). Never cached, never retried. */
+export const memberResetCode = (o: string, user: string) => req<unknown>("POST", `/orgs/${enc(o)}/members/${enc(user)}/reset-code`, {}).then(normResetCode);
 export const removeMember = (o: string, user: string) => req("DELETE", `/orgs/${enc(o)}/members/${enc(user)}`);
 /** Title for an admin or the person themself; manager and role for admins. `null` clears the title or the manager. */
 export const patchMember = (o: string, user: string, body: { role?: string; title?: string | null; managerUserId?: string | null }) =>
