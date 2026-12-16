@@ -90,6 +90,11 @@ struct T {
 }
 
 async fn start_with(dev: bool, seed: impl FnOnce(&Path)) -> T {
+    start_knowing(dev, mini_trust::package::PublisherKeys::none(), seed).await
+}
+
+/// A host that was given these publisher keys (a build's `MINI_PUBLISHER_KEYS`).
+async fn start_knowing(dev: bool, publishers: mini_trust::package::PublisherKeys, seed: impl FnOnce(&Path)) -> T {
     let dir = tempfile::tempdir().unwrap();
     let profile = dir.path().join("profile");
     std::fs::create_dir_all(&profile).unwrap();
@@ -97,6 +102,7 @@ async fn start_with(dev: bool, seed: impl FnOnce(&Path)) -> T {
     let host = HostBuilder::new(&profile).memory_keystore()
         .port(0)
         .dev(dev)
+        .publishers(publishers)
         .capability(Arc::new(StubKv))
         .capability(Arc::new(StubVault))
         .worker(Arc::new(EchoWorker))
@@ -1310,5 +1316,194 @@ async fn the_save_login_card_says_when_a_saved_password_will_be_replaced() {
     // Another sign-in name or another site is a new login: nothing is replaced, and the card does not say so.
     assert_eq!(summary_for("example.com", "ben").await, "dev.test.keys wants to save the login “ben” for example.com to your vault");
     assert_eq!(summary_for("other.example", "ava").await, "dev.test.keys wants to save the login “ava” for other.example to your vault");
+    t.host.stop().await.unwrap();
+}
+
+// ---------------------------------------------------------------- package signatures at install
+
+fn signer(seed: u8) -> ed25519_dalek::SigningKey {
+    ed25519_dalek::SigningKey::from_bytes(&[seed; 32])
+}
+
+/// A host that knows the publisher key `acme` (seed 1) and no other.
+async fn start_knowing_acme() -> T {
+    let keys = [("acme".to_string(), signer(1).verifying_key())].into_iter().collect();
+    start_knowing(false, mini_trust::package::PublisherKeys::new(keys).unwrap(), |_| {}).await
+}
+
+/// An app that asks for nothing a person must allow, so only the signature can make its install wait.
+fn quiet_files(id: &str, page: &str) -> Vec<(&'static str, Vec<u8>)> {
+    let m = manifest(id, "acme", json!([]), json!([]));
+    vec![("manifest.json", m.to_string().into_bytes()), ("ui/index.html", page.as_bytes().to_vec()), ("worker.js", b"export default {}".to_vec())]
+}
+
+/// What `mini app sign` writes for these files: `[{keyid, sig}]` over the package's content digest.
+fn signature_for(dir: &Path, files: &[(&'static str, Vec<u8>)], key_id: &str, key: &ed25519_dalek::SigningKey) -> Vec<u8> {
+    use ed25519_dalek::Signer as _;
+    let plain = dir.join("unsigned.tmp");
+    zip_files(&plain, files, zip::CompressionMethod::Deflated);
+    let content = mini_host::apps::release_signature::inspect_package_content(std::fs::read(&plain).unwrap()).unwrap();
+    let sig = key.sign(&mini_trust::root::package_signature_payload(content.digest));
+    serde_json::to_vec(&json!([{ "keyid": key_id, "sig": hex::encode(sig.to_bytes()) }])).unwrap()
+}
+
+fn with_signature(dir: &Path, name: &str, files: &[(&'static str, Vec<u8>)], signature: Vec<u8>) -> PathBuf {
+    let mut all = files.to_vec();
+    all.push(("signature.json", signature));
+    let out = dir.join(format!("{name}.minipkg"));
+    zip_files(&out, &all, zip::CompressionMethod::Deflated);
+    out
+}
+
+fn signed_pkg(dir: &Path, name: &str, files: &[(&'static str, Vec<u8>)], key_id: &str, key: &ed25519_dalek::SigningKey) -> PathBuf {
+    with_signature(dir, name, files, signature_for(dir, files, key_id, key))
+}
+
+async fn installed_ids(t: &T) -> Vec<String> {
+    let (_, r) = t.get("/api/v1/apps", &t.shell).await;
+    r["__body"].as_array().expect("the app list").iter().filter_map(|a| a["id"].as_str().map(String::from)).collect()
+}
+
+/// A refused install: 400 in plain words with the reason, no review left open and nothing installed.
+async fn assert_refused(t: &T, pkg: &Path, id: &str, reason: &str, says: &str) {
+    let (st, r) = t.install_raw(pkg, json!({})).await;
+    assert_eq!(st, 400, "{r}");
+    assert_eq!(r["error"]["detail"]["reason"], reason, "{r}");
+    assert!(r["error"]["message"].as_str().unwrap().contains(says), "{r}");
+    assert!(!installed_ids(t).await.contains(&id.to_string()), "{id} was installed");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_package_signed_by_a_known_publisher_installs_and_says_so() {
+    let t = start_knowing_acme().await;
+    let files = quiet_files("com.acme.signed", "<p>one</p>");
+    let (st, r) = t.install_raw(&signed_pkg(&t.pkgs, "signed", &files, "acme", &signer(1)), json!({})).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("installed")), "{r}");
+    assert_eq!(r["signature"], json!({ "state": "verified", "keyId": "acme", "line": "Signed by a publisher this Mini knows." }));
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_signed_package_whose_files_changed_after_signing_is_refused() {
+    let t = start_knowing_acme().await;
+    let files = quiet_files("com.acme.tampered", "<p>one</p>");
+    let signature = signature_for(&t.pkgs, &files, "acme", &signer(1));
+    // The signature is over other bytes: one file changed, one file added, one file removed, one file renamed.
+    let mut changed = files.clone();
+    changed[1].1 = b"<p>two</p>".to_vec();
+    let mut added = files.clone();
+    added.push(("extra.js", b"steal()".to_vec()));
+    let mut removed = files.clone();
+    removed.push(("gone.js", b"x".to_vec()));
+    let removed_signature = signature_for(&t.pkgs, &removed, "acme", &signer(1));
+    let mut renamed = files.clone();
+    renamed.push(("a.js", b"x".to_vec()));
+    let renamed_signature = signature_for(&t.pkgs, &renamed, "acme", &signer(1));
+    renamed.last_mut().unwrap().0 = "b.js";
+    for (name, files, signature) in [("changed", changed, signature.clone()), ("added", added, signature), ("removed", files.clone(), removed_signature), ("renamed", renamed, renamed_signature)] {
+        let pkg = with_signature(&t.pkgs, name, &files, signature);
+        assert_refused(&t, &pkg, "com.acme.tampered", "signature_mismatch", "changed after it was signed").await;
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_signature_file_taken_from_another_package_is_refused() {
+    let t = start_knowing_acme().await;
+    // The publisher really signed `com.acme.real`; its signature.json is put into a different package.
+    let real = quiet_files("com.acme.real", "<p>real</p>");
+    let borrowed = signature_for(&t.pkgs, &real, "acme", &signer(1));
+    let other = quiet_files("com.acme.other", "<p>not what acme signed</p>");
+    let pkg = with_signature(&t.pkgs, "borrowed", &other, borrowed);
+    assert_refused(&t, &pkg, "com.acme.other", "signature_mismatch", "was not installed").await;
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn another_key_under_a_known_publishers_key_id_is_refused() {
+    let t = start_knowing_acme().await;
+    let files = quiet_files("com.acme.confused", "<p>one</p>");
+    // Signed correctly, by a key Mini does not know, under the key id of one it does.
+    assert_refused(&t, &signed_pkg(&t.pkgs, "confused", &files, "acme", &signer(9)), "com.acme.confused", "signature_mismatch", "not signed by the publisher it names").await;
+    // A good unknown signature beside it changes nothing, in either order.
+    let good_unknown: Value = serde_json::from_slice(&signature_for(&t.pkgs, &files, "someone", &signer(9))).unwrap();
+    let bad_known: Value = serde_json::from_slice(&signature_for(&t.pkgs, &files, "acme", &signer(9))).unwrap();
+    for list in [json!([good_unknown[0], bad_known[0]]), json!([bad_known[0], good_unknown[0]])] {
+        let pkg = with_signature(&t.pkgs, "confused2", &files, serde_json::to_vec(&list).unwrap());
+        assert_refused(&t, &pkg, "com.acme.confused", "signature_mismatch", "was not installed").await;
+    }
+    // The same key id twice, or a signature file that is not a list of signatures, cannot be read.
+    for list in [json!([bad_known[0], bad_known[0]]), json!([]), json!({ "keyid": "acme" }), json!([{ "keyid": "acme", "sig": "00", "key": "00" }])] {
+        let pkg = with_signature(&t.pkgs, "unreadable", &files, serde_json::to_vec(&list).unwrap());
+        assert_refused(&t, &pkg, "com.acme.confused", "signature_unreadable", "cannot be read").await;
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_package_with_two_signature_files_is_refused() {
+    let t = start_knowing_acme().await;
+    let files = quiet_files("com.acme.twice", "<p>one</p>");
+    let good = signature_for(&t.pkgs, &files, "acme", &signer(1));
+    // A zip writer will not write one name twice, so write a stand-in name of the same length and rename it in the bytes
+    // (the local header and the central directory), as a hand-made archive would have it.
+    let stand_in = "signature.jsoX";
+    for first_is_good in [true, false] {
+        let mut all = files.clone();
+        let other = b"[]".to_vec();
+        let (first, second) = if first_is_good { (good.clone(), other) } else { (other, good.clone()) };
+        all.push(("signature.json", first));
+        all.push((stand_in, second));
+        let out = t.pkgs.join("twice.minipkg");
+        zip_files(&out, &all, zip::CompressionMethod::Stored);
+        let mut bytes = std::fs::read(&out).unwrap();
+        let mut renamed = 0;
+        for at in 0..bytes.len() - stand_in.len() {
+            if &bytes[at..at + stand_in.len()] == stand_in.as_bytes() {
+                bytes[at..at + stand_in.len()].copy_from_slice(b"signature.json");
+                renamed += 1;
+            }
+        }
+        assert_eq!(renamed, 2, "local header and central directory");
+        std::fs::write(&out, &bytes).unwrap();
+        assert_refused(&t, &out, "com.acme.twice", "signature_repeated", "more than one signature file").await;
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_package_signed_by_a_key_mini_does_not_know_asks_and_says_unknown_publisher() {
+    let t = start_knowing_acme().await;
+    let files = quiet_files("com.acme.stranger", "<p>one</p>");
+    let pkg = signed_pkg(&t.pkgs, "stranger", &files, "someone", &signer(9));
+    let (st, r) = t.install_raw(&pkg, json!({})).await;
+    // Nothing in the app needs a permission; it waits only because of who signed it.
+    assert_eq!((st, r["status"].as_str()), (200, Some("review")), "{r}");
+    assert_eq!(r["review"]["signature"], json!({ "state": "unknown", "line": "Signed by an unknown publisher. Mini cannot check who made it." }));
+    assert!(!installed_ids(&t).await.contains(&"com.acme.stranger".to_string()), "installed before the person answered");
+    let (st, r) = t.post("/api/v1/apps/install/confirm", &t.shell, json!({ "reviewId": r["review"]["id"], "grants": [] })).await;
+    assert_eq!(st, 200, "{r}");
+    assert!(installed_ids(&t).await.contains(&"com.acme.stranger".to_string()));
+    // A Mini that was given no keys at all says the same of a package a known publisher signed: never "verified".
+    let none = start().await;
+    let (st, r) = none.install_raw(&signed_pkg(&none.pkgs, "signed", &files, "acme", &signer(1)), json!({})).await;
+    assert_eq!((st, r["status"].as_str(), r["review"]["signature"]["state"].as_str()), (200, Some("review"), Some("unknown")), "{r}");
+    none.host.stop().await.unwrap();
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unsigned_local_package_installs_as_before_and_is_called_unsigned() {
+    let t = start_knowing_acme().await;
+    let out = t.pkgs.join("plain.minipkg");
+    zip_files(&out, &quiet_files("com.acme.plain", "<p>one</p>"), zip::CompressionMethod::Deflated);
+    let (st, r) = t.install_raw(&out, json!({})).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("installed")), "{r}");
+    assert_eq!(r["signature"], json!({ "state": "unsigned", "line": "Not signed. Mini cannot check who made it." }));
+    // One that asks for a permission is reviewed as before, and the review says unsigned too.
+    let m = manifest("dev.test.asks", "test", json!([]), json!([{ "id": "vault", "reason": "Fill logins" }]));
+    let (st, r) = t.install_raw(&pkg(&t.pkgs, "asks", m), json!({})).await;
+    assert_eq!((st, r["status"].as_str(), r["review"]["signature"]["state"].as_str()), (200, Some("review"), Some("unsigned")), "{r}");
+    assert!(installed_ids(&t).await.contains(&"com.acme.plain".to_string()));
     t.host.stop().await.unwrap();
 }

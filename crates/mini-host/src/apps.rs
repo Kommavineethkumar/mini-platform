@@ -846,6 +846,10 @@ pub fn review_json(r: &PendingReview) -> Value {
         // An update: `added` are the permissions the new version asks for that the installed one did not (the shell marks them).
         out["update"] = json!({ "from": u.from, "to": m.version, "added": u.added, "via": u.via });
     }
+    if let Some(signature) = &r.signature {
+        // What Mini can say about the package's own signature (`release_signature::describe`): `state` and one plain `line`.
+        out["signature"] = signature.clone();
+    }
     if let Some(prev) = &r.replaces {
         out["replaces"] = prev.clone();
         out["warning"] = json!(format!(
@@ -1257,10 +1261,30 @@ pub fn begin_install_with_options(
     auto_accept: bool,
     options: InstallOptions,
 ) -> MiniResult<InstallOutcome> {
+    begin_install_described(state, bytes, scope, source, required, auto_accept, options).map(|(outcome, _)| outcome)
+}
+
+/// [`begin_install_with_options`], and what Mini can say about the package's signature (`release_signature::describe`).
+///
+/// The signature a package carries is judged here, before anything is stored or unpacked: a signature that does not match
+/// the contents is refused whatever the source; a signed file whose signer this Mini does not know always waits for the
+/// person, whatever `auto_accept` says; an unsigned package goes on as before.
+pub fn begin_install_described(
+    state: &HostState,
+    bytes: Vec<u8>,
+    scope: Scope,
+    source: &str,
+    required: bool,
+    auto_accept: bool,
+    options: InstallOptions,
+) -> MiniResult<(InstallOutcome, Value)> {
     let (pkg, raw) = parse_package_manifest(bytes)?;
     check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION"))?;
     let trusted_bundle = options.trust_first_party && source == "local" && is_bundled_package(&pkg.sha256);
     let source = &resolve_source(state, &pkg, source);
+    let signature = release_signature::judge(&state.publishers, &pkg)?;
+    let ask_signer = release_signature::must_ask(&signature, source);
+    let signature = release_signature::describe(&signature, source);
     check_manifest_fields(&raw, source)?;
     check_namespace_in(state, &pkg.manifest, source, false)?;
     check_action_ids(state, &pkg.manifest)?;
@@ -1284,18 +1308,18 @@ pub fn begin_install_with_options(
     let prev_manifest = same_scope.as_ref().map(|a| &a.manifest);
     let third_party = !is_first_party_source(source);
     let force_review = third_party && (background_new_or_changed(prev_manifest, &pkg.manifest) || alerts_new_or_changed(prev_manifest, &pkg.manifest));
-    let needs_review = replaces.is_some() || pkg.manifest.capabilities.iter().any(|c| !AUTO_GRANTED.contains(&c.id.as_str())) || force_review;
-    if !needs_review || ((auto_accept || (trusted_bundle && crate::bgwork::first_party_source(&pkg.manifest, source))) && replaces.is_none()) {
+    let needs_review = replaces.is_some() || pkg.manifest.capabilities.iter().any(|c| !AUTO_GRANTED.contains(&c.id.as_str())) || force_review || ask_signer;
+    if !needs_review || ((auto_accept || (trusted_bundle && crate::bgwork::first_party_source(&pkg.manifest, source))) && replaces.is_none() && !ask_signer) {
         let has_alerts = mini_contract::topbar_activities::has_triggers(&pkg.manifest);
         if has_alerts && third_party && !auto_accept {
             // An unchanged reinstall of a third-party app: whatever the person said about its alerts stays said.
-            return Ok(InstallOutcome::Installed(Box::new(finish_install_with(state, pkg, scope, source, required, Accepted::Keep, None)?)));
+            return Ok((InstallOutcome::Installed(Box::new(finish_install_with(state, pkg, scope, source, required, Accepted::Keep, None)?)), signature));
         }
         let mut accepted: Vec<String> = pkg.manifest.capabilities.iter().map(|c| c.id.clone()).collect();
         if has_alerts {
             accepted.push(mini_contract::topbar_activities::CONSENT_ID.into());
         }
-        return Ok(InstallOutcome::Installed(Box::new(finish_install(state, pkg, scope, source, required, &accepted)?)));
+        return Ok((InstallOutcome::Installed(Box::new(finish_install(state, pkg, scope, source, required, &accepted)?)), signature));
     }
     let review = PendingReview {
         replaces,
@@ -1309,8 +1333,9 @@ pub fn begin_install_with_options(
         created_at: now_ms(),
         update: None,
         portal_update: None,
+        signature: Some(signature.clone()),
     };
-    Ok(InstallOutcome::Review(store_review(state, review)))
+    Ok((InstallOutcome::Review(store_review(state, review)), signature))
 }
 
 /// Keep a review for the person to answer (for an hour) and return its JSON.

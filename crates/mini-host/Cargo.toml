@@ -16,13 +16,14 @@ caps = []
 embedded-assets = ["dep:mini-assets"]
 bundled-catalog-from-disk = []
 # Read-only verification used by the first-party release rehearsal; does not enable an install source.
-first-party-release-review = ["dep:mini-trust"]
+first-party-release-review = []
 # Local rehearsal of one scoped, read-only Agent progress request.
 agent-progress-checkpoints = []
 
 [dependencies]
 mini-assets = { workspace = true, optional = true }
-mini-trust = { path = "../mini-trust", optional = true }
+# Package signatures at install (apps/release_signature.rs) and the first-party release review.
+mini-trust = { path = "../mini-trust" }
 mini-contract = { workspace = true }
 mini-store = { workspace = true }
 mini-caps = { workspace = true }

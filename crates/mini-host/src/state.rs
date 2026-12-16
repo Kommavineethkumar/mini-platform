@@ -40,6 +40,9 @@ pub struct PendingReview {
     pub update: Option<crate::updates::UpdateInfo>,
     /// Manual Portal updates recheck this exact install and context on confirmation.
     pub portal_update: Option<crate::updates::PortalUpdateReview>,
+    /// What Mini can say about the package's own signature (`apps::release_signature::describe`); `None` for an update,
+    /// which is checked against its catalog instead.
+    pub signature: Option<serde_json::Value>,
 }
 
 pub(crate) const FRAME_EVENT: &str = "webview.frame";
@@ -373,6 +376,8 @@ pub struct HostState {
     /// Local app file grants belong to the host that issued them.
     pub(crate) app_file_grants: Mutex<crate::grants::Grants<()>>,
     pub dev: bool,
+    /// The publisher keys this host was given (`apps::release_signature`): the only keys a package signature is checked with.
+    pub publishers: mini_trust::package::PublisherKeys,
     pub role: String,
     pub(crate) desktop_capabilities: std::sync::OnceLock<std::sync::Weak<dyn mini_contract::desktop_capabilities::Provider>>,
     pub started: Instant,

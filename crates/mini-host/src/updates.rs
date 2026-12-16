@@ -846,6 +846,7 @@ fn begin_update_in_context(
         portal_update: context.filter(|_| source.starts_with("portal:")).map(|context| PortalUpdateReview {
             context, previous_sha256: prev.sha256, previous_installed_at: prev.installed_at,
         }),
+        signature: None,
     };
     Ok(UpdateOutcome::Review(apps::store_review(state, review)))
 }
