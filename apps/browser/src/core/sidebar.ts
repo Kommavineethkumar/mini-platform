@@ -889,7 +889,7 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
 export const CLOSED_SUBTITLE = "Closed";
 /** The one action on a closed tab's entry: open it again, the way Shift+Cmd+T does. */
 export const REOPEN_ACTION = "reopen";
-const groupColor = (c: string) => (/^#[0-9a-f]{3}([0-9a-f]{3}([0-9a-f]{2})?)?$/i.test(c) || /^[a-z]{3,7}$/i.test(c) ? c : undefined);
+export const groupColor = (c: string) => (/^#[0-9a-f]{3}([0-9a-f]{3}([0-9a-f]{2})?)?$/i.test(c) || /^[a-z]{3,7}$/i.test(c) ? c : undefined);
 
 /**
  * Today's closed tabs as sidebar entries (`closed:` ids), newest first, so the shell can list them in its Earlier fold and

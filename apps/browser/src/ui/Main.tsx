@@ -32,10 +32,12 @@ import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, uid, wakeSnoozed } from "../state";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
-import { activate, closedCount, closeTab, copyAndToast, loadClosed, newTab, openTab, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
+import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
 import { startSiteZoom, zoomTab } from "../siteZoom";
 import { BookmarkDialog, bookmarkedToast, type BookmarkChoice, type BookmarkRemoveProblem, type BookmarkSaveProblem } from "./BookmarkDialog";
+import { closedGroupRows, closedToday } from "../core/closed";
+import { groupNameLine } from "../core/sidebar";
 import { BookmarksPage, HistoryPage, StartPage, type StartSearchDraft } from "./Pages";
 import { canPlace, type Owners } from "../core/ownership";
 import { IdentityChip } from "./IdentityChip";
@@ -850,6 +852,17 @@ export function Main() {
   commandRef.current = runCommand;
   shortcutRef.current = shortcut;
   const toastErr = (e: unknown) => setNote((e as Error).message);
+  /** History's "Reopen" on a closed group: says what came back, or why nothing did. */
+  const reopenGroupFromHistory = async (id: string) => {
+    try {
+      const back = await reopenClosedGroup(id);
+      if (!back.length) { mini.ui.toast("This group has no closed tabs to bring back."); return; }
+      const name = groupNameLine(back[0]?.entry.group?.name ?? "");
+      mini.ui.toast(`Reopened group${name ? ` “${name}”` : ""} (${back.length} ${back.length === 1 ? "tab" : "tabs"}).`);
+    } catch {
+      mini.ui.toastError("Couldn’t confirm which closed tabs this group has. Check your open tabs before trying again.");
+    }
+  };
 
   // --- page actions
   const bookmarked = tab ? findBookmark(bookmarks.value, tab.url) : undefined;
@@ -1504,7 +1517,7 @@ export function Main() {
             onOpen={(u) => goFromStart(tab, u)} onOpenAtChange={(u) => goFromStart(tab, u, true)}
             onOpenBackground={tab?.private ? undefined : (u) => void openTab(u, { after: tab?.id, activate: false, profile: tab?.profile ?? null }).catch(toastErr)}
             onOpenBeside={tab?.private ? undefined : beside} />}
-          {internal === "history" && <HistoryPage viewer={tab} onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })}
+          {internal === "history" && <HistoryPage viewer={tab} closedGroups={closedGroupRows(closedToday(closedList.value, Date.now()))} onReopenGroup={reopenGroupFromHistory} onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })}
             onOpenBackground={(u, profile) => void openTab(u, { after: tab?.id, activate: false, profile: profile ?? null }).catch(toastErr)}
             onOpenAtChange={(u, profile) => void openNewTabAtChange(u, profile, () => openTab(u, { after: tab?.id, profile: profile ?? null })).catch(toastErr)} />}
           {internal === "bookmarks" && <BookmarksPage viewer={tab} onOpen={(u) => void openTab(u, { after: tab?.id })}
