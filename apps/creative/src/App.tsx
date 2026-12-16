@@ -19,6 +19,8 @@ export function App() {
   /** A session another app sent the person to, until the list knows it. */
   const [sent, setSent] = useState<ScopedOpening | null>(null);
   const [refused, setRefused] = useState(false);
+  /** The session the person last came back from, so the list brings its row into view. */
+  const [back, setBack] = useState<string>();
   const [now, setNow] = useState(() => Date.now());
   const index = useRoom<SessionInfo>(SESSIONS_ROOM, validSession);
   const list = useCollabRoom<SessionInfo, unknown>(index.room);
@@ -79,10 +81,10 @@ export function App() {
 
   if (open && opening) return <SessionScope.Provider value={open.scope}>
     <Session key={open.opening.session} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
-      onBack={() => { slideOut(document.querySelector("main.creative-app.session")); setOpen(null); }} />
+      onBack={() => { slideOut(document.querySelector("main.creative-app.session")); setBack(open.opening.session); setOpen(null); }} />
   </SessionScope.Provider>;
   return (
-    <Home room={index.room} state={list} error={index.error} now={now} refused={refused} onOpen={opening => {
+    <Home room={index.room} state={list} error={index.error} now={now} refused={refused} back={back} onOpen={opening => {
       const scope = index.room?.scope.key;
       if (scope && scope === mini.collab.scope().key) setOpen({ opening, scope, from: "home" });
     }} />
