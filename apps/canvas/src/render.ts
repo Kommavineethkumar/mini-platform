@@ -4,6 +4,7 @@ import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { arrowhead, type ConnectorPath } from "./connector";
 import { kindName } from "./kinds";
 import { isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type ShapeId } from "./model";
+import { partLine } from "./motion";
 import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_LABEL, LINE, TEXT_SIZE, wrapLines } from "./textLayout";
@@ -50,6 +51,8 @@ export interface Scene {
   leaving?: readonly Ghost[];
   /** How opaque the snap guides are: below 1 while guides a drag let go of fade out. */
   guideAlpha?: number;
+  /** Connectors just drawn, growing from their start (motion.ts `growth`): how much of each line shows, 0..1. Live board only. */
+  growing?: ReadonlyMap<ShapeId, number>;
 }
 
 /** A shape no longer on the board, as it was last drawn: a box by its world transform, a connector by its line. */
@@ -400,7 +403,11 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   const hidden = layout.hidden;
   const hasHidden = hidden.size > 0;
   const boundsOf = (id: ShapeId): Rect | undefined => { const p = hasMoved ? moved.get(id) : undefined; return p ? placedBounds(p) : layout.bounds(id); };
-  const lineOf = (id: ShapeId): ConnectorPath | null | undefined => { const p = hasMoved ? moved.get(id) : undefined; return p ? ("path" in p ? p.path : null) : layout.path(id); };
+  const growing = scene.growing;
+  const lineOf = (id: ShapeId): ConnectorPath | null | undefined => {
+    const p = hasMoved ? moved.get(id) : undefined, line = p ? ("path" in p ? p.path : null) : layout.path(id), part = growing?.get(id);
+    return line && part !== undefined ? { ...line, points: partLine(line.points, part) } : line;
+  };
   const list: ShapeId[] = [];
   if (layout.index.isFullView(view)) {
     // Zoomed out over the whole board: walk tree.order directly in exact paint order (zero grid scan, zero O(N log N) sort).

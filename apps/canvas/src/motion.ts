@@ -1,6 +1,7 @@
 // Small motions on the live board that confirm what just happened: the view easing to where a zoom button or key
 // sends it, a shape just placed settling in, a selection outline fading in instead of popping, a shape taken off the
-// board fading away, and a snap guide fading once the drag lets go. All of it is
+// board fading away, a snap guide fading once the drag lets go, shapes gliding to where Align, Distribute or Tidy put
+// them, and a freshly drawn connector growing from its start to its end. All of it is
 // pure arithmetic over elapsed time, so the draw loop and the viewport stay in charge of when frames are asked for,
 // and pictures and exports never see any of it.
 import type { Viewport } from "./tools";
@@ -71,4 +72,47 @@ export function leaving(elapsed: number): { scale: number; alpha: number } | nul
 export function guideFade(elapsed: number): number | null {
   if (!(elapsed < GUIDE_FADE_MS)) return null;
   return 1 - easeOutCubic(Math.max(0, elapsed) / GUIDE_FADE_MS);
+}
+
+/** How long shapes take to glide to where Align, Distribute or Tidy put them. */
+export const GLIDE_MS = 200;
+/** How long a freshly drawn connector takes to grow from its start to its end. */
+export const GROW_MS = 160;
+
+/**
+ * How far from its new place a shape that Align, Distribute or Tidy moved is drawn `elapsed` ms after the move, when it
+ * was `dx`, `dy` away from it: all of the way at first, none at the end; null once it has arrived.
+ */
+export function glideOffset(elapsed: number, dx: number, dy: number): { dx: number; dy: number } | null {
+  if (!(elapsed < GLIDE_MS)) return null;
+  const left = 1 - easeOutCubic(Math.max(0, elapsed) / GLIDE_MS);
+  return { dx: dx * left, dy: dy * left };
+}
+
+/** How much of a freshly drawn connector shows `elapsed` ms after it was drawn, 0..1; null once it shows in full. */
+export function growth(elapsed: number): number | null {
+  if (!(elapsed < GROW_MS)) return null;
+  return easeOutCubic(Math.max(0, elapsed) / GROW_MS);
+}
+
+/** The first `part` (0..1) of a line through `points`, measured along its length: always at least its first point. */
+export function partLine(points: readonly { x: number; y: number }[], part: number): { x: number; y: number }[] {
+  const k = unit(part), first = points[0];
+  if (!first) return [];
+  if (k >= 1) return points.slice();
+  let total = 0;
+  for (let i = 1; i < points.length; i++) total += Math.hypot(points[i]!.x - points[i - 1]!.x, points[i]!.y - points[i - 1]!.y);
+  let left = total * k;
+  const out = [first];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!, b = points[i]!, len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len >= left) {
+      const f = len > 0 ? left / len : 0;
+      if (f > 0) out.push({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f });
+      return out;
+    }
+    out.push(b);
+    left -= len;
+  }
+  return out;
 }

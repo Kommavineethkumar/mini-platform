@@ -333,7 +333,7 @@ export function App() {
   }, [dupActs]);
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
-  const { invalidate, arrive, leave, rejoin, moved, localRect, pinsRef, placePins } = useDrawLoop({
+  const { invalidate, arrive, leave, rejoin, glide, grow, moved, localRect, pinsRef, placePins } = useDrawLoop({
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
@@ -425,7 +425,7 @@ export function App() {
     const shape = e.fixed && connectorBetween(layout, e.fixed, e.tip);
     if (!shape || !fits(1)) return;
     const id = nextId();
-    if (commit([{ op: "create", id, shape }])) { setSelection([id]); setTool("select"); }
+    if (commit([{ op: "create", id, shape }])) { grow(id); setSelection([id]); setTool("select"); }
   };
   const quickAdd = (dir: Dir) => {
     const from = selRef.current.length === 1 ? selRef.current[0] : undefined;
@@ -479,11 +479,13 @@ export function App() {
   const reorderSelection = (side: "front" | "back") => { const { doc, tree } = store.current; commit(reorder(doc, tree, topLevel(tree, selRef.current), side)); };
   // A nudge moves and nothing else: only letting go of a drag puts a shape in the frame under it or takes it out.
   const nudge = (dx: number, dy: number) => { if (selRef.current.length) commit(moveOps(store.current, selRef.current, dx, dy, false)); };
-  // Align and distribute (align.ts): one commit each, so one undo step.
+  // Align and distribute (align.ts): one commit each, so one undo step. The doc moves at once; the picture glides there.
   const tidy = (a: TidyAction) => {
     if (mode.current.kind !== "idle") return;
     const layout = store.current;
-    commit("align" in a ? alignOps(layout, selRef.current, a.align) : distributeOps(layout, selRef.current, a.distribute));
+    const ops = "align" in a ? alignOps(layout, selRef.current, a.align) : distributeOps(layout, selRef.current, a.distribute);
+    if (ops.length) glide(ops.map((op) => op.id));
+    commit(ops);
   };
   useTidyKeys(tidy, (t) => !t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t));
 
