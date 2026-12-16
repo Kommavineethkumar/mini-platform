@@ -22,12 +22,12 @@ import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
 import type { EditConfirmation } from "./edits";
-import { shapeName, threadsAt } from "./review";
+import { frameTitle, layerName, shapeName, threadsAt } from "./review";
 import { fullMessage, type CanvasRoom, type Coords } from "./collab";
 import {
-  isBox, textOf, type Rect, type Shape, type ShapeId, type Tree,
+  isBox, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
-import { TOOL_ENTRIES, kindName } from "./kinds";
+import { TOOL_ENTRIES } from "./kinds";
 import { readPalette } from "./palette";
 import { TEXT_SIZE, type Palette } from "./render";
 import type { Layout } from "./spatial";
@@ -71,8 +71,6 @@ const TAB_TOOLS: readonly Tool[] = ["select", "text", "sticky", "connector"];
 const SHAPE_TOOLS = TOOLS.filter((t) => !TAB_TOOLS.includes(t.value)).sort((a, b) => Number(a.value === "frame") - Number(b.value === "frame"));
 /** The shape tab before any shape is picked: Rectangle. */
 const FIRST_SHAPE = SHAPE_TOOLS[0];
-/** A layer row: a text shape by its first line, anything else by its kind (a kind this build does not know by its stored name). */
-const layerName = (s: Shape) => { const t = s.kind === "text" ? textOf(s)?.trim() : ""; return t ? `Text: ${(t.split("\n")[0] ?? "").slice(0, 40)}` : kindName(s.kind); };
 
 /** Everything the board view draws from: `App` works it out, this file only lays it out. */
 type BoardRoomState = ReturnType<typeof useCollabRoom<Shape, Coords, CanvasRoom>>;
@@ -237,6 +235,14 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const {
     annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
   } = p;
+  // Comments name a frame by its title, as Present does, and fall back to its number ("Frame 2"). Two frames with one
+  // title keep their numbers too, so a thread's frame is never in doubt.
+  const titleCount = new Map<string, number>();
+  for (const id of frameNo.keys()) { const t = frameTitle(store.current.doc.get(id), ""); if (t) titleCount.set(t, (titleCount.get(t) ?? 0) + 1); }
+  const commentFrameName = (id: ShapeId) => {
+    const s = store.current.doc.get(id);
+    return frameTitle(s, frameName(id), (titleCount.get(frameTitle(s, "")) ?? 0) > 1);
+  };
   const unavailable = rs.status === "closed" || rs.status === "access-removed";
   // The Layers pane slides out when closed; a canvas that has gone away takes it at once, and so does less motion.
   const layersPane = useLeaving(!unavailable && layersOpen, unavailable || reducedMotion() ? 0 : PANE_EXIT_MS);
@@ -527,7 +533,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             <ArrangeMenu count={tidyTargets(store.current, selection).length} onOrder={reorderSelection} onTidy={tidy} />
           </span>
         )}
-        {canComment && focus && <Button size="sm" kind="ghost" icon="note" label={`Comment on ${frameName(focus)}`} onClick={startComment}>Comment</Button>}
+        {canComment && focus && <Button size="sm" kind="ghost" icon="note" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment}>Comment</Button>}
         {!readOnly && (
           <span class="group">
             <Button size="sm" kind="ghost" disabled={!historyLen.undo} onClick={() => travel("undo")}>Undo</Button>
@@ -663,11 +669,11 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
           closeRequest={chatCloseRequest} onClose={() => setChatOpen(false)} />}
         {feedbackOpen && room && feedbackMod && (
-          <feedbackMod.FeedbackPanel room={feedback.room} state={fs} error={feedback.error} onRetryOpen={feedback.retry} views={views} focus={focus} frameName={frameName} me={me}
+          <feedbackMod.FeedbackPanel room={feedback.room} state={fs} error={feedback.error} onRetryOpen={feedback.retry} views={views} focus={focus} frameName={commentFrameName} me={me}
             draftStorage={kv?.compareExchange ? { kv, workspace: mini.context.workspace } : undefined}
             framesReady={rs.status === "live"} frameExists={(id) => store.current.doc.get(id)?.kind === "frame"}
             {...(team && rs.status === "live" ? { reviewQueue: { board: room, current: reviewQueueCurrent,
-              frameName: (id: ShapeId) => frameNo.has(id) ? frameName(id) : undefined } } : {})}
+              frameName: (id: ShapeId) => frameNo.has(id) ? commentFrameName(id) : undefined } } : {})}
             composeRequest={composeRequest} focusFromInspect={focusFromInspect} focusFromComment={focusFromComment} onShow={(id) => { if (id) showComment(id); else setSelection([]); }} onClose={closeFeedback} closeRequest={feedbackCloseRequest}
             {...(tagBots.on ? { tagBots } : {})}
             {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />

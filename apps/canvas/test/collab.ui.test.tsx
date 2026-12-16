@@ -4647,7 +4647,7 @@ describe("Comments on frames", () => {
     await click(button("Review queue"));
     const writes = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
     const opens = vi.spyOn(c.collab, "room");
-    const target = () => host.querySelector<HTMLButtonElement>('[aria-label="Review queue"] button[aria-label="Open comments on Frame 2, 1 open thread"]');
+    const target = () => host.querySelector<HTMLButtonElement>('[aria-label="Review queue"] button[aria-label="Open comments on Same heading (Frame 2), 1 open thread"]');
     expect(target()?.disabled).toBe(false);
     await openReply();
     const type = async (text: string) => {
@@ -4667,8 +4667,8 @@ describe("Comments on frames", () => {
     expect(target()?.disabled).toBe(false);
     must(target()).focus();
     await click(target());
-    await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe("Comments on Frame 2"));
-    expect(document.activeElement?.textContent).toBe("Comments on Frame 2");
+    await waitFor(() => expect(host.querySelector(".feedback")?.getAttribute("aria-label")).toBe("Comments on Same heading (Frame 2)"));
+    expect(document.activeElement?.textContent).toBe("Comments on Same heading (Frame 2)");
     expect(shownThreads().map(row => row.textContent)).toEqual([expect.stringContaining("Exact second frame feedback")]);
     await click(button("All comments"));
     if (originalThread === "resolved thread") {
@@ -4683,6 +4683,22 @@ describe("Comments on frames", () => {
     expect(notes.entries().filter(e => e.value.kind === "reply")).toEqual([]);
     expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual([writes[0], must(writes[1]) + (originalThread === "resolved thread" ? 2 : 0)]);
     expect(opens).not.toHaveBeenCalled();
+  });
+
+  it("names each thread's frame by its title, as Present does, and by number when it has none", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const titled = must(asha.get("asha1:1"));
+    await asha.update("asha1:1", { ...titled.value, text: "Plan for spring" }, { ifSeq: titled.seq });
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Titled frame feedback", 1));
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Untitled frame feedback", 2));
+    await mount(teamScope("member"));
+    await click(button("Comments"));
+    await waitFor(() => expect(shownThreads()).toHaveLength(2));
+    const frames = () => [...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].map(b => b.textContent);
+    expect(frames()).toEqual(expect.arrayContaining(["Plan for spring", "Frame 2"]));
+    expect(frames()).not.toContain("Frame 1");
   });
 
   it("keeps each private in-memory reply when ordinary Comments navigation hides its thread", async () => {
@@ -5622,7 +5638,7 @@ describe("Comments on frames", () => {
     await relabel("Original sticky label");
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Sticky note");
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Sticky note: Original sticky label");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
     await click(await reachButton("Inspect"));

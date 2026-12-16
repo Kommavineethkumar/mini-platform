@@ -138,23 +138,31 @@ describe("editor.widget.project.v1", () => {
   });
 });
 
-describe("the manifest's widget", () => {
+describe("the manifest's widgets", () => {
   const m = manifest as any;
   it("passes the install checks", () => expect(checkManifest(m)).toEqual([]));
-  it("is a none action with a valid preview under 8 KB, needs inside the app's capabilities, private, and refreshes no faster than 30 s", () => {
-    expect(m.widgets.map((w: any) => w.id)).toEqual(["project"]);
+  it("are none actions with a valid preview under 8 KB, needs inside the app's capabilities, private, and refresh no faster than 30 s", () => {
+    expect(m.widgets.map((w: any) => w.id)).toEqual(["project", "recent"]);
+    const needs: Record<string, string[]> = { project: ["host.fs"], recent: ["storage.kv"] };
     const caps = new Set(m.capabilities.map((c: any) => c.id));
-    const w = m.widgets[0];
-    expect(m.actions.find((a: any) => a.id === w.action)).toMatchObject({ sideEffect: "none", handler: "worker" });
-    expect(Object.keys(worker)).toContain(w.action);
-    valid(w.preview);
-    expect(JSON.stringify(w.preview).length).toBeLessThanOrEqual(8192);
-    expect(w.needs).toEqual(["host.fs"]);
-    expect(w.needs.every((n: string) => caps.has(n))).toBe(true);
-    expect(w.privacy).toBe("private");
-    expect(w.refreshSec).toBeGreaterThanOrEqual(30);
-    expect(w.sizes).toContain(w.defaultSize);
     const views = new Set(m.views.map((v: any) => v.id));
-    for (const i of [...w.preview.items, w.preview.footer]) expect(views.has(i.open.view)).toBe(true);
+    for (const w of m.widgets) {
+      expect(m.actions.find((a: any) => a.id === w.action)).toMatchObject({ sideEffect: "none", handler: "worker" });
+      expect(Object.keys(worker)).toContain(w.action);
+      valid(w.preview);
+      expect(JSON.stringify(w.preview).length).toBeLessThanOrEqual(8192);
+      expect(w.needs).toEqual(needs[w.id]);
+      expect(w.needs.every((n: string) => caps.has(n))).toBe(true);
+      expect(w.privacy).toBe("private");
+      expect(w.refreshSec).toBeGreaterThanOrEqual(30);
+      expect(w.sizes).toContain(w.defaultSize);
+      for (const i of [...w.preview.items, w.preview.footer]) expect(views.has(i.open.view)).toBe(true);
+    }
+  });
+  it("say in the storage reason that recent files are kept for a widget", () => {
+    const caps = m.capabilities as { id: string; reason: string }[];
+    const reason = caps.find((c) => c.id === "storage.kv")?.reason;
+    expect(reason).toMatch(/recent files/);
+    expect(reason).toMatch(/widget/);
   });
 });

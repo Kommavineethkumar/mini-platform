@@ -41,7 +41,10 @@ export const UNKNOWN_STORES_ROOM = "_unknown";
 /** The longest app name a stop keeps, for the chip. */
 export const MAX_APP_NAME = 40;
 
-/** Apps with a wall of their own, or none needed (see above). */
+/**
+ * Apps with a wall of their own, or none needed (see above). The retired Chromium spike (`dev.mini.browser-chromium`) is not
+ * here: an old install of it may still be on a computer, and leaving it out only walls it, never opens it.
+ */
 const OWN_WALLS = new Set([
   AGENT_APP_ID,
   "dev.mini.notes",
@@ -49,7 +52,6 @@ const OWN_WALLS = new Set([
   "dev.mini.editor",
   "dev.mini.terminal",
   "dev.mini.browser",
-  "dev.mini.browser-chromium",
   "dev.mini.reader",
 ]);
 const APP_ID = /^[a-z0-9][a-z0-9.-]{0,99}$/;

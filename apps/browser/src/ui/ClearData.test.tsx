@@ -10,6 +10,7 @@ vi.mock("../webview", () => ({ wv: { clearData } }));
 vi.mock("../live", () => ({ forgetSiteAnswers }));
 
 import { ClearDataPanel, ForgetSite } from "./ClearData";
+import { currentEngine } from "../engines/registry";
 
 let root: HTMLElement;
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
@@ -136,5 +137,20 @@ describe("Forget this site", () => {
       await show(<ForgetSite tab={t} />);
       expect(button("Forget this site"), t.url).toBeUndefined();
     }
+  });
+});
+
+describe("Clear browsing data with an engine pack", () => {
+  afterEach(() => { currentEngine.value = undefined; });
+  it("starts at Everything with Site data unticked, so the first press is not refused", async () => {
+    currentEngine.value = "dev.mini.engine.chromium";
+    await show(<ClearDataPanel onClose={() => {}} />);
+    const checked = (label: string) => [...root.querySelectorAll("label")].find((l) => l.textContent?.trim() === label)?.querySelector("input")?.checked;
+    expect(checked("Everything")).toBe(true);
+    expect(checked("Last hour")).toBe(false);
+    expect(checked("Site data")).toBe(false);
+    expect(clearData).not.toHaveBeenCalled();
+    await press("Clear");
+    expect(clearData).toHaveBeenCalledWith({ store: "personal", kinds: ["cookies", "cache"] });
   });
 });
