@@ -1,10 +1,11 @@
 // `host.webview` for the Browser: native views placed over a measured container, driven through `mini.cap`.
 //
-// `mini.webview` from the SDK is not used here: its `create` has no `private`/`agent`/`viewInstance` (the Browser needs
-// private and agent data stores), it has no zoom/stop/find/eval/capture, and its iframe fallback cannot be read or
-// searched by the Browser's agent actions. Without a desktop host `create` rejects `unsupported_role` and pages.ts
-// switches to its own sandboxed <iframe> mode (see docs/CHANGE_REQUESTS.md, Browser row on the SDK webview helper).
-import type { Bounds } from "@mini/sdk";
+// Pages are created through the SDK's `mini.webview.create` (private, agent, project and engine stores included) and
+// then driven by id. The Browser-only ops below (adopt, input, marks, x-ray, stores…) are not in the SDK, so they stay
+// direct `host.webview` calls. The SDK's iframe fallback is not used: it cannot be read or searched by the Browser's
+// agent actions, so without a desktop host `create` rejects `unsupported_role` and pages.ts switches to its own
+// sandboxed <iframe> mode (see docs/CHANGE_REQUESTS.md, Browser row on the SDK webview helper).
+import type { Bounds, WebviewCreated } from "@mini/sdk";
 import type { Snapshot } from "./core/automation";
 import type { LiveMark } from "./core/highlightsLive";
 import { mini, viewInstance } from "./mini";
@@ -108,12 +109,16 @@ const listeners = new Map<(e: WebviewEvent) => void, () => void>();
 
 export const wv = {
   /** `engine` is `"system"` or an engine pack's id (CONTRACT § 3.6); without it the host uses `browser.engine`. `scale` is the display's pixel ratio for off-screen engines. */
-  create: (a: { url: string; bounds: Bounds; visible?: boolean; private?: boolean; agent?: boolean; project?: string; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block" }) =>
-    call<{ id: string; engine?: string; kind?: string; offscreen?: boolean; navigationError?: string; loading?: boolean; canGoBack?: boolean; canGoForward?: boolean; loadVersion?: number }>("create", {
+  // Through the SDK's `mini.webview.create` (no container, so no iframe fallback: `unsupported_role` reaches pages.ts).
+  // The page is then driven by id; the SDK handle is dropped, which leaves nothing behind (it listens only when subscribed).
+  create: async (a: { url: string; bounds: Bounds; visible?: boolean; private?: boolean; agent?: boolean; project?: string; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block" }): Promise<WebviewCreated> => {
+    const made = await mini.webview.create({
       url: a.url, bounds: toBounds(a.bounds), visible: !!a.visible, private: !!a.private, agent: !!a.agent, viewInstance: viewInstance(),
       ...(a.project ? { project: a.project } : {}),
       ...(a.engine ? { engine: a.engine } : {}), ...(a.scale ? { scale: a.scale } : {}), ...(a.thirdPartyCookies ? { thirdPartyCookies: a.thirdPartyCookies } : {}),
-    }),
+    });
+    return made.created ?? { id: made.id };
+  },
   navigate: (id: string, url: string) => call<NavigationResult>("navigate", { id, url }),
   syncCookies: (fromEngine: string, toEngine: string, store: string) => call("syncCookies", { fromEngine, toEngine, store }),
   /**
