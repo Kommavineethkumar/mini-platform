@@ -19,7 +19,7 @@ describe("which pages can be watched", () => {
   });
 
   it("a sign-in name or password written in the address is never handed over", () => {
-    expect(watchUrl("https://ada:hunter2@shop.example/prices?x=1#top")).toBe("https://shop.example/prices?x=1#top");
+    expect(watchUrl("https://ada:hunter2@shop.example/prices?x=1#top")).toBe("https://shop.example/prices?x=1");
     expect(JSON.stringify(watchRequest(tab("https://ada:hunter2@shop.example/prices")))).not.toMatch(/ada|hunter2/);
   });
 
@@ -34,6 +34,16 @@ describe("which pages can be watched", () => {
     expect(watchIdFor("https://shop.example/prices")).toBe(watchIdFor("https://shop.example/prices"));
     expect(watchIdFor("https://shop.example/prices")).not.toBe(watchIdFor("https://shop.example/other"));
     expect(watchRequest(tab("https://shop.example/", { private: true }))).toBeNull();
+  });
+
+  it("one page is one watch wherever on it the person is: the part after # is not part of the page", () => {
+    expect(watchUrl("https://shop.example/prices#a")).toBe("https://shop.example/prices");
+    expect(watchUrl("https://shop.example/prices#b")).toBe(watchUrl("https://shop.example/prices#a"));
+    const [a, b, plain] = [watchRequest(tab("https://shop.example/prices#a")), watchRequest(tab("https://shop.example/prices#b")), watchRequest(tab("https://shop.example/prices"))];
+    expect(a?.inputs).toEqual(plain?.inputs);
+    expect(b?.inputs.watchId).toBe(plain?.inputs.watchId);
+    // the query is part of the page
+    expect(watchRequest(tab("https://shop.example/prices?page=2#a"))?.inputs.watchId).not.toBe(plain?.inputs.watchId);
   });
 
   it("says honestly that it only runs while Mini is open", () => {

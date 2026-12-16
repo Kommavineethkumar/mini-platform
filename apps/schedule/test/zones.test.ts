@@ -88,9 +88,25 @@ describe("the zone a calendar file names", () => {
     expect(zoneOfTzid("Lord Howe Standard Time")).toBe("Australia/Lord_Howe");
     expect(zoneOfTzid("UTC")).toBe("UTC");
   });
+  it("takes a zone named by one word, as it is or at the end of a longer id", () => {
+    expect(zoneOfTzid("Japan")).toBe("Japan");
+    expect(zoneOfTzid("CET")).toBe("CET");
+    expect(zoneOfTzid("Singapore")).toBe("Singapore");
+    expect(zoneOfTzid("/freeassociation.sourceforge.net/Tzfile/Singapore")).toBe("Singapore");
+    expect(zoneOfTzid("UTC")).toBe("UTC");
+    expect(zoneOfTzid("Etc/UTC")).toBe("Etc/UTC");
+    // the longer name wins when both are zones
+    expect(zoneOfTzid("/mozilla.org/20050126_1/Asia/Singapore")).toBe("Asia/Singapore");
+  });
   it("does not guess", () => {
     expect(zoneOfTzid("Customized Time Zone")).toBeUndefined();
+    // IANA's EST, MST and HST never change their clocks; a file that says "EST" nearly always means a place that does
+    // (and describes it in its own VTIMEZONE, which is read instead)
     expect(zoneOfTzid("EST")).toBeUndefined();
+    expect(zoneOfTzid("MST")).toBeUndefined();
+    expect(zoneOfTzid("HST")).toBeUndefined();
+    expect(zoneOfTzid("Z")).toBeUndefined();
+    expect(zoneOfTzid("Europe/Atlantis")).toBeUndefined();
     expect(zoneOfTzid("")).toBeUndefined();
   });
 });

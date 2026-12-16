@@ -173,20 +173,28 @@ const WINDOWS_LOWER = new Map(Object.entries(WINDOWS_ZONES).map(([k, v]) => [k.t
 const OLDER_NAME: Record<string, string> = { "Europe/Kyiv": "Europe/Kiev", "America/Nuuk": "America/Godthab", "Asia/Yangon": "Asia/Rangoon", "Asia/Kolkata": "Asia/Calcutta", "Asia/Kathmandu": "Asia/Katmandu" };
 
 /**
+ * One-word names IANA keeps for clocks that never change (UTC-5, -7, -10). A file that says "EST" nearly always means a
+ * place whose clocks do change, and describes it in its own VTIMEZONE block: that is read instead, so these are not taken.
+ */
+const FIXED_ABBREVIATION = /^(EST|MST|HST)$/i;
+
+/**
  * The IANA zone a calendar file's TZID means, or undefined when it cannot be told: an IANA name as it is, one inside
- * a longer id ("/mozilla.org/20050126_1/Europe/Berlin"), or a name Windows uses ("W. Europe Standard Time").
+ * a longer id ("/mozilla.org/20050126_1/Europe/Berlin"), a zone named by one word ("Japan", "CET"), or a name Windows
+ * uses ("W. Europe Standard Time").
  */
 export function zoneOfTzid(tzid: string): string | undefined {
   const name = tzid.trim().replace(/^"|"$/g, "").trim();
   if (!name || name.length > 120) return undefined;
   const windows = WINDOWS_LOWER.get(name.toLowerCase());
   if (windows) return knownZone(windows) ? windows : knownZone(OLDER_NAME[windows]) ? OLDER_NAME[windows] : undefined;
-  // "Z" and bare abbreviations are not places; only a Region/City name (or UTC itself) is taken from a file.
   if (/^(UTC|GMT)$/i.test(name)) return "UTC";
   const parts = name.split("/").filter(Boolean);
-  for (const take of [3, 2]) {
+  // The longest name first: Region/Area/City, Region/City, then a zone named by one word ("Japan", "CET", "Singapore").
+  for (const take of [3, 2, 1]) {
     if (parts.length < take) continue;
     const tail = parts.slice(-take).join("/");
+    if (take === 1 && FIXED_ABBREVIATION.test(tail)) continue;
     if (knownZone(tail)) return tail;
   }
   return undefined;

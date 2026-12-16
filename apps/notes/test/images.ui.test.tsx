@@ -49,11 +49,11 @@ const png = (name = "shot.png", size = 400) => new File([bytes(PNG, size)], name
 const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
 
 /** The person pasted (or dropped) these files into the text. Answers whether the editor took the event for itself. */
-async function give(type: "paste" | "drop", files: File[]) {
+async function give(type: "paste" | "drop", files: File[], text?: string) {
   // Preact listens under the DOM's own event name when the element has an `on…` property for it; this test DOM has none
   // for drop, so the listener sits under the name as written in JSX.
   const e = new Event(`on${type}` in textarea() ? type : type[0]?.toUpperCase() + type.slice(1), { bubbles: true, cancelable: true });
-  Object.defineProperty(e, type === "paste" ? "clipboardData" : "dataTransfer", { value: { files, items: [], types: files.length ? ["Files"] : ["text/plain"] } });
+  Object.defineProperty(e, type === "paste" ? "clipboardData" : "dataTransfer", { value: { files, items: [], types: [...(files.length ? ["Files"] : []), ...(text !== undefined || !files.length ? ["text/plain"] : [])], getData: (kind: string) => (kind === "text/plain" || kind === "text" ? text ?? "" : "") } });
   await act(async () => { textarea().dispatchEvent(e); });
   await tick(12);
   // The preview follows the text a moment later.
@@ -123,6 +123,21 @@ describe("an image pasted or dropped into a note", () => {
     await mount();
     expect(await give("paste", [])).toBe(false);
     expect(imageMocks.add).not.toHaveBeenCalled();
+  });
+
+  it("a paste that carries text and a picture of it (Word, a spreadsheet, a web page) pastes the text", async () => {
+    await mount();
+    expect(await give("paste", [png("clipboard.png")], "Quarterly totals\t42")).toBe(false);
+    expect(imageMocks.add).not.toHaveBeenCalled();
+    // only white space as text: the image is what was copied
+    expect(await give("paste", [png()], " \n")).toBe(true);
+    expect(imageMocks.add).toHaveBeenCalledTimes(1);
+  });
+
+  it("a dropped image file is kept whatever text rides along", async () => {
+    await mount();
+    expect(await give("drop", [png()], "shot.png")).toBe(true);
+    expect(imageMocks.add).toHaveBeenCalledTimes(1);
   });
 });
 

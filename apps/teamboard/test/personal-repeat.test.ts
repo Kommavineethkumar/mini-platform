@@ -1,7 +1,8 @@
 // Repeating tasks on the personal board: finishing one adds the next, once, with the next due date.
 import { describe, expect, it } from "vitest";
-import { personalApi, personalKey } from "../src/personal";
+import { drivePersonalWork, personalApi, personalBoard, personalKey, startPersonalWork } from "../src/personal";
 import type { KvStore, PersonalState } from "../src/personal";
+import { workLabel } from "../src/core";
 import type { Task } from "../src/core";
 
 function memStore(): KvStore & { map: Map<string, unknown> } {
@@ -85,13 +86,69 @@ describe("a repeating task on the personal board", () => {
     expect((await api.moveTask(t.id, "done")).repeatNext?.due).toBe("2026-12-22");
   });
 
-  it("adds one next task only: moving the finished one back and finishing it again adds no more", async () => {
+  it("undoing the finish takes the untouched next task away and gives the rule back: one open task that still repeats", async () => {
+    const { api } = board();
+    const t = await api.createTask({ title: "Review inbox", due: "2026-12-16", repeat: "daily" });
+    const done = await api.moveTask(t.id, "done");
+    const next = must(done.repeatNext);
+    const back = await api.moveTask(t.id, "todo");
+    expect(back.repeat).toEqual({ every: "daily", anchor: "2026-12-16" });
+    expect(back.repeatUndone).toBe(next.id);
+    const open = titled((await api.board()).tasks, "Review inbox");
+    expect(open.map((x) => [x.id, x.column, x.repeat?.every])).toEqual([[t.id, "todo", "daily"]]);
+    // nothing of the answer's extras or the kept way back is left on the stored task
+    expect(JSON.stringify(open)).not.toMatch(/repeated|repeatUndone/);
+    // finishing it again adds the next one again, once
+    const again = await api.moveTask(t.id, "done");
+    expect(again.repeatNext).toMatchObject({ due: "2026-12-17", column: "todo" });
+    expect(titled((await api.board()).tasks, "Review inbox")).toHaveLength(2);
+  });
+
+  it("undoing the finish by changing its status in the task does the same", async () => {
+    const { api } = board();
+    const t = await api.createTask({ title: "Review inbox", due: "2026-12-16", repeat: "daily" });
+    await api.updateTask(t.id, { column: "done" });
+    expect((await api.updateTask(t.id, { column: "doing" })).repeat).toEqual({ every: "daily", anchor: "2026-12-16" });
+    expect(titled((await api.board()).tasks, "Review inbox")).toHaveLength(1);
+  });
+
+  // The rule: the next task is only taken away while nobody has touched it. Once it was edited, moved, commented on, waited
+  // on or worked on, it is someone's task: both stay, and the earlier one does not get its rule back (the next one carries it).
+  it("undoing the finish after the next task was edited keeps both, and the series goes on from the next one only", async () => {
+    for (const touch of ["edit", "move", "comment"] as const) {
+      const { api, clock } = board();
+      const t = await api.createTask({ title: "Review inbox", due: "2026-12-16", repeat: "daily" });
+      const next = must((await api.moveTask(t.id, "done")).repeatNext);
+      clock.day = "2026-12-17"; // a later change has a later time
+      if (touch === "edit") await api.updateTask(next.id, { notes: "Start with the invoices" });
+      else if (touch === "move") await api.moveTask(next.id, "doing");
+      else await api.addComment(next.id, "Half done.");
+      const back = await api.moveTask(t.id, "todo");
+      expect(back.repeat).toBeUndefined();
+      expect(back.repeatUndone).toBeUndefined();
+      const both = titled((await api.board()).tasks, "Review inbox");
+      expect(both.map((x) => [x.id, x.repeat?.every])).toEqual([[t.id, undefined], [next.id, "daily"]]);
+      // finishing the earlier one again adds nothing more
+      expect((await api.moveTask(t.id, "done")).repeatNext).toBeUndefined();
+      expect(titled((await api.board()).tasks, "Review inbox")).toHaveLength(2);
+    }
+  });
+
+  it("undoing the finish after the next task was deleted gives the rule back (there is one open task either way)", async () => {
+    const { api } = board();
+    const t = await api.createTask({ title: "Review inbox", due: "2026-12-16", repeat: "daily" });
+    const next = must((await api.moveTask(t.id, "done")).repeatNext);
+    await api.deleteTask(next.id);
+    expect((await api.moveTask(t.id, "todo")).repeat).toEqual({ every: "daily", anchor: "2026-12-16" });
+    expect(titled((await api.board()).tasks, "Review inbox")).toHaveLength(1);
+  });
+
+  it("a rule set on the finished task itself is kept when it is moved back", async () => {
     const { api } = board();
     const t = await api.createTask({ title: "Review inbox", due: "2026-12-16", repeat: "daily" });
     await api.moveTask(t.id, "done");
-    await api.moveTask(t.id, "todo");
-    const again = await api.moveTask(t.id, "done");
-    expect(again.repeatNext).toBeUndefined();
+    await api.updateTask(t.id, { repeat: "weekly" });
+    expect((await api.moveTask(t.id, "todo")).repeat).toEqual({ every: "weekly", anchor: "2026-12-16" });
     expect(titled((await api.board()).tasks, "Review inbox")).toHaveLength(2);
   });
 
@@ -137,10 +194,63 @@ describe("a repeating task on the personal board", () => {
     const { api, other } = board();
     const mine = await api.createTask({ title: "Summarise the news", due: "2026-12-16", repeat: "daily", assignee: "bot:me/scout", assigneeLabel: "Scout" });
     const next = must((await api.moveTask(mine.id, "done")).repeatNext);
-    expect(next).toMatchObject({ assignee: "bot:me/scout", assigneeLabel: "Scout", writtenBy: ["me"], assignedVia: "me", work: { state: "queued" } });
+    expect(next).toMatchObject({ assignee: "bot:me/scout", assigneeLabel: "Scout", writtenBy: ["me"], assignedVia: "me" });
     // an agent's action finishes the next one: the one after it was handed to the bot by that agent, so it waits for the owner
     const after = must((await other("agent").moveTask(next.id, "done")).repeatNext);
-    expect(after).toMatchObject({ writtenBy: ["me"], assignedVia: "agent", work: { state: "queued" } });
+    expect(after).toMatchObject({ writtenBy: ["me"], assignedVia: "agent" });
+  });
+
+  it("a bot's next task is not queued when it is made: the bot starts it on the day it is due, not before", async () => {
+    const store = memStore();
+    const clock = { day: "2026-12-16" };
+    const b = personalBoard(store, { workspace: WS }, () => noon(clock.day));
+    const first = await b.api.createTask({ title: "Monthly report", due: "2026-12-16", repeat: "monthly", assignee: "bot:me/scout", assigneeLabel: "Scout" });
+    let runs: string[] = [];
+    const run = async (_bot: string, t: Task) => { runs.push(t.id); return { state: "done" as const, text: "Done." }; };
+    const drive = () => drivePersonalWork(b, run, { now: () => noon(clock.day) });
+    expect(await drive()).toBe(1); // this month's
+    const next = must((await b.api.moveTask(first.id, "done")).repeatNext);
+    expect(next.due).toBe("2027-01-16");
+    expect(next.work).toEqual({ state: "waiting_owner", wait: "start", whenDue: true });
+    expect(workLabel(next.work)).toBe("Starts when due");
+    runs = [];
+    expect(await drive()).toBe(0);
+    clock.day = "2027-01-15";
+    expect(await drive()).toBe(0);
+    expect(runs).toEqual([]);
+    clock.day = "2027-01-16";
+    expect(await drive()).toBe(1);
+    expect(runs).toEqual([next.id]);
+    expect((await b.api.task(next.id)).task.work).toEqual({ state: "done" });
+  });
+
+  it("a bot's next task: its owner can start it early, and a new due date moves the day it starts", async () => {
+    const store = memStore();
+    const clock = { day: "2026-12-16" };
+    const b = personalBoard(store, { workspace: WS }, () => noon(clock.day));
+    const run = async () => ({ state: "done" as const, text: "Done." });
+    const drive = () => drivePersonalWork(b, run, { now: () => noon(clock.day) });
+    const a = await b.api.createTask({ title: "A", due: "2026-12-16", repeat: "monthly", assignee: "bot:me/scout" });
+    const nextA = must((await b.api.moveTask(a.id, "done")).repeatNext);
+    expect(await startPersonalWork(b, nextA.id, run)).toBe(true);
+    expect((await b.api.task(nextA.id)).task.work).toEqual({ state: "done" });
+    const c = await b.api.createTask({ title: "C", due: "2026-12-16", repeat: "monthly", assignee: "bot:me/scout" });
+    await drive();
+    const nextC = must((await b.api.moveTask(c.id, "done")).repeatNext);
+    await b.api.updateTask(nextC.id, { due: "2026-12-20" });
+    clock.day = "2026-12-19";
+    expect(await drive()).toBe(0);
+    clock.day = "2026-12-21"; // the device was off on the day itself
+    expect(await drive()).toBe(1);
+    expect((await b.api.task(nextC.id)).task.work).toEqual({ state: "done" });
+  });
+
+  it("undoing the finish of a bot's task takes its waiting next task away too", async () => {
+    const { api } = board();
+    const t = await api.createTask({ title: "Summarise the news", due: "2026-12-16", repeat: "daily", assignee: "bot:me/scout" });
+    await api.moveTask(t.id, "done");
+    expect((await api.moveTask(t.id, "todo")).repeat?.every).toBe("daily");
+    expect(titled((await api.board()).tasks, "Summarise the news")).toHaveLength(1);
   });
 
   it("on a board of 10,000 tasks finishing one is a single bounded change", async () => {

@@ -10,7 +10,7 @@ import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
 import { FOLDERS_KEY, addFolder, changeFolder, dropFolder, folderOf, folderTree, inFolder, readFolders, requireFolder, requireFolderId, withDescendants, type Folder, type FolderView } from "./folders";
-import { MAX_NOTE_IMAGES, checkImage, imageKey, imageMarkdown, imagePrefix, imageRefs, newImageId, readImage, requireImageId, type StoredImage } from "./images";
+import { MAX_IMAGE_BYTES, MAX_NOTE_IMAGES, base64Bytes, checkImage, imageKey, imageMarkdown, imagePrefix, imageRefs, newImageId, readImage, requireImageId, type StoredImage } from "./images";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
@@ -425,6 +425,33 @@ const folderStore = {
     readFolders((await ctx.cap<{ value?: unknown }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key: FOLDERS_KEY, expectedWorkspace }))?.value),
   set: (ctx: WorkerCtx, folders: Folder[], expectedWorkspace?: string) =>
     ctx.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key: FOLDERS_KEY, value: folders, expectedWorkspace }),
+  /**
+   * Read the list, change it with `fn` and write it, as one step against any other writer (another window, an agent): the
+   * write is a compare-and-set on the value that was read, and when the list changed meanwhile it is read and changed again,
+   * so `fn`'s rules always meet the list as it is. `write: false` from `fn` writes nothing. A host without the conditional
+   * write saves as before (the last writer wins there).
+   */
+  async change<T extends { folders: Folder[]; write?: boolean }>(ctx: WorkerCtx, expectedWorkspace: string | undefined, fn: (folders: Folder[]) => T): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      const raw = (await ctx.cap<{ value?: unknown }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key: FOLDERS_KEY, expectedWorkspace }))?.value;
+      const out = fn(readFolders(raw));
+      if (out.write === false) return out;
+      let swapped: boolean | undefined;
+      try {
+        swapped = (await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", {
+          expectedWorkspace: expectedWorkspace ?? ctx.context.workspace,
+          checks: { [FOLDERS_KEY]: raw === null || raw === undefined ? { present: false } : { present: true, value: raw } },
+          entries: { [FOLDERS_KEY]: out.folders },
+        }))?.swapped === true;
+      } catch (e) {
+        if (!unsupported(e)) throw e;
+        await folderStore.set(ctx, out.folders, expectedWorkspace);
+        return out;
+      }
+      if (swapped) return out;
+      if (attempt >= 8) throw new Error("The folders kept changing while this was saved. Try again.");
+    }
+  },
 };
 
 const folderView = (folders: readonly Folder[], id: string): FolderView => {
@@ -462,6 +489,26 @@ async function forgetImages(ctx: WorkerCtx, noteId: string, expectedWorkspace?: 
       await ctx.cap("storage.kv", expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key, expectedWorkspace });
     }
   } catch (e) { ctx.log("images not removed", String((e as Error)?.message ?? e)); }
+}
+
+/**
+ * A copy of a note keeps the images its text names: an image lives under its note's id (images.ts), so each one is written
+ * again under the copy's. Only what a note may keep: an image of a kind and size Notes keeps, and no more than a note holds.
+ * Never fails the copy: an image that could not be read or written is only missing from the copy, and is logged.
+ */
+async function copyImages(ctx: WorkerCtx, from: string, to: string, text: string, expectedWorkspace?: string) {
+  const guarded = expectedWorkspace !== undefined;
+  let kept = 0;
+  try {
+    for (const imageId of imageRefs(text)) {
+      if (kept >= MAX_NOTE_IMAGES) break;
+      const image = readImage((await ctx.cap<{ value?: unknown }>("storage.kv", guarded ? "getGuarded" : "get", { key: imageKey(from, imageId), expectedWorkspace }))?.value);
+      const bytes = image ? base64Bytes(image.data) : -1;
+      if (!image || bytes <= 0 || bytes > MAX_IMAGE_BYTES) continue;
+      await ctx.cap("storage.kv", guarded ? "setGuarded" : "set", { key: imageKey(to, imageId), value: image, expectedWorkspace });
+      kept++;
+    }
+  } catch (e) { ctx.log("images not copied", from, to, String((e as Error)?.message ?? e)); }
 }
 
 const IN_TRASH = "That note is in Trash. Restore it to change it.";
@@ -526,6 +573,7 @@ export default defineWorker<NotesActions>({
     // "Kept about this": a note jotted in Notes' own panel about a chat cites that chat (about/source.ts).
     if (!note.source) { const about = aboutSource((input as { aboutChat?: unknown })?.aboutChat, ctx.actor); if (about) note.source = about; }
     await kv.set(ctx, note, input.expectedWorkspace);
+    if (original) await copyImages(ctx, original.id, note.id, note.text, input.expectedWorkspace);
     ctx.log("created", note.id);
     await publishSidebar(ctx);
     return { id: note.id, note: view(note), undo: undoCreate(note) };
@@ -726,8 +774,7 @@ export default defineWorker<NotesActions>({
 
   async "notes.folders.create.v1"(input, ctx) {
     if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error(WS_CHANGED);
-    const out = addFolder(await folderStore.get(ctx, input?.expectedWorkspace), { name: input?.name, parent: input?.parent });
-    await folderStore.set(ctx, out.folders, input?.expectedWorkspace);
+    const out = await folderStore.change(ctx, input?.expectedWorkspace, (folders) => addFolder(folders, { name: input?.name, parent: input?.parent }));
     ctx.log("folder created", out.folder.id);
     return { folder: folderView(out.folders, out.folder.id) };
   },
@@ -736,8 +783,8 @@ export default defineWorker<NotesActions>({
   async "notes.folders.update.v1"(input, ctx) {
     if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error(WS_CHANGED);
     const id = requireFolderId(input?.id);
-    const out = changeFolder(await folderStore.get(ctx, input.expectedWorkspace), id, { name: input.name, parent: input.parent });
-    if (out.changed) { await folderStore.set(ctx, out.folders, input.expectedWorkspace); ctx.log("folder changed", id); }
+    const out = await folderStore.change(ctx, input.expectedWorkspace, (folders) => { const o = changeFolder(folders, id, { name: input.name, parent: input.parent }); return { ...o, write: o.changed }; });
+    if (out.changed) ctx.log("folder changed", id);
     return { folder: folderView(out.folders, id) };
   },
 
@@ -769,7 +816,8 @@ export default defineWorker<NotesActions>({
       if (trashed) await publishSidebar(ctx);
       throw new Error(`Not every note could be moved to Trash, so the folder was kept. ${trashed} of ${inside.length} moved. Try again.`);
     }
-    await folderStore.set(ctx, out.folders, input.expectedWorkspace);
+    // Taken out of the list as it is now: a folder another writer made or renamed while the notes moved is kept.
+    await folderStore.change(ctx, input.expectedWorkspace, (now) => { const o = dropFolder(now, id); return { folders: o.folders, write: o.removed.size > 0 }; });
     ctx.log("folder deleted", id, "notes trashed", trashed);
     if (trashed) await publishSidebar(ctx);
     return { deleted: true, folders: out.removed.size, trashed };

@@ -6,8 +6,11 @@ import type { ImportFile } from "./portable";
 const notes = mini.typed<NotesActions>();
 
 export const api = {
-  /** `kind`: only notes of that kind (clips, recipes and so on); left out, every kind. */
-  list: (kind?: NoteKind) => notes.call("notes.list.v1", kind ? { kind } : {}).then((r) => r.notes),
+  /**
+   * `kind`: only notes of that kind (clips, recipes and so on); left out, every kind. `folder`: the notes filed in that folder
+   * or one inside it, however old (the plain list is the newest 200 of the library, which need not hold any of them).
+   */
+  list: (kind?: NoteKind, folder?: string) => notes.call("notes.list.v1", { ...(kind ? { kind } : {}), ...(folder ? { folder, limit: 500 } : {}) }).then((r) => r.notes),
   search: (query: string, kind?: NoteKind) => notes.call("notes.search.v1", { query, limit: 100, ...(kind ? { kind } : {}) }).then((r) => r.notes),
   /** `forkOf`: Passing paper's Copy only, the note the new one is a copy of (Notes' own id; the worker keeps it only from Notes itself). */
   create: (text: string, pinned = false, expectedWorkspace?: string, forkOf?: string, kind?: NoteKind) => notes.call("notes.create.v1", {

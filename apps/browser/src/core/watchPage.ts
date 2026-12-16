@@ -24,12 +24,15 @@ type WatchTab = Pick<Tab, "url" | "private" | "agent">;
 /** A web page in one of the person's own tabs. */
 export const canWatch = (tab: WatchTab | null | undefined): boolean => !!tab && !tab.private && !tab.agent && isWebUrl(tab.url) && watchUrl(tab.url) !== "";
 
-/** The address handed to Recipes: http or https, with any sign-in name and password taken out. "" when it is not a web address. */
+/**
+ * The address handed to Recipes: http or https, with any sign-in name and password taken out, and without the part after
+ * `#` (it is never sent to the site, so `page#a` and `page#b` are one page and one watch). "" when it is not a web address.
+ */
 export function watchUrl(url: string): string {
   try {
     const u = new URL(url);
     if (u.protocol !== "http:" && u.protocol !== "https:") return "";
-    u.username = ""; u.password = "";
+    u.username = ""; u.password = ""; u.hash = "";
     return u.href;
   } catch { return ""; }
 }

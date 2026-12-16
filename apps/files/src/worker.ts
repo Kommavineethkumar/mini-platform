@@ -269,7 +269,8 @@ async function renameToFreeName(ctx: WorkerCtx, from: string, folder: string, na
   }
 }
 
-type CopyPlan = { folders: string[]; files: { rel: string; size: number }[]; bytes: number; skipped: number };
+/** `mtime` and `folderTimes`: when each file and folder was last changed (ms), as its listing says; a zip stamps its items with them. */
+type CopyPlan = { folders: string[]; folderTimes: Map<string, number | null>; files: { rel: string; size: number; mtime?: number | null }[]; bytes: number; skipped: number };
 /** What one walk may take in, and the words its refusals use. */
 type PlanLimits = { verb: string; done: string; items: number; fileBytes: number; totalBytes: number };
 const COPY_LIMITS: PlanLimits = { verb: "copy", done: "copied", items: MAX_COPY_ITEMS, fileBytes: MAX_COPY_FILE_BYTES, totalBytes: MAX_COPY_TOTAL_BYTES };
@@ -280,11 +281,11 @@ const ZIP_LIMITS: PlanLimits = { verb: "compress", done: "compressed", items: MA
  * written. The walk itself is bounded: it stops at the first item past the limit, however many the folder lists.
  */
 async function planCopy(ctx: WorkerCtx, from: string, kind: string, size: number, limits: PlanLimits = COPY_LIMITS): Promise<CopyPlan> {
-  const plan: CopyPlan = { folders: [], files: [], bytes: 0, skipped: 0 };
+  const plan: CopyPlan = { folders: [], folderTimes: new Map(), files: [], bytes: 0, skipped: 0 };
   const tooMany = () => coded("invalid_input", `This folder holds more than ${limits.items} items, the most Files can ${limits.verb} at once. Nothing was ${limits.done}.`);
-  const add = (rel: string, name: string, bytes: number) => {
+  const add = (rel: string, name: string, bytes: number, mtime?: number | null) => {
     if (bytes > limits.fileBytes) throw coded("invalid_input", `“${name}” is larger than ${formatBytes(limits.fileBytes)}, the most Files can ${limits.verb}. Nothing was ${limits.done}.`);
-    plan.files.push({ rel, size: bytes });
+    plan.files.push({ rel, size: bytes, mtime });
     plan.bytes += bytes;
     if (plan.bytes > limits.totalBytes) throw coded("invalid_input", `This folder is larger than ${formatBytes(limits.totalBytes)}, the most Files can ${limits.verb} at once. Nothing was ${limits.done}.`);
   };
@@ -296,8 +297,8 @@ async function planCopy(ctx: WorkerCtx, from: string, kind: string, size: number
       // What Files never opens (secrets, keys), links and odd names stay behind; the caller is told how many.
       if (pathSafety(`${from}/${rel}`).blocked || entry.name.includes("\\") || (entry.kind !== "dir" && entry.kind !== "file") || dir.depth >= 32) { plan.skipped++; continue; }
       if (plan.folders.length + plan.files.length >= limits.items) throw tooMany();
-      if (entry.kind === "dir") { plan.folders.push(rel); todo.push({ rel, depth: dir.depth + 1 }); }
-      else add(rel, entry.name, entry.size);
+      if (entry.kind === "dir") { plan.folders.push(rel); plan.folderTimes.set(rel, entry.mtime ?? null); todo.push({ rel, depth: dir.depth + 1 }); }
+      else add(rel, entry.name, entry.size, entry.mtime);
     }
   }
   return plan;
@@ -646,7 +647,7 @@ export default defineWorker<FilesActions>({
     if (source.kind === "dir") {
       // The folder itself is the one item at the top of the zip, as desktop tools write it.
       zip.add(name, null, source.mtime);
-      for (const rel of plan.folders) zip.add(`${name}/${rel}`, null);
+      for (const rel of plan.folders) zip.add(`${name}/${rel}`, null, plan.folderTimes.get(rel));
     }
     for (const file of plan.files) {
       let data: Uint8Array;
@@ -657,7 +658,8 @@ export default defineWorker<FilesActions>({
         plan.skipped++;
         continue;
       }
-      zip.add(file.rel ? `${name}/${file.rel}` : name, data);
+      // Each item keeps the time it was last changed (a lone file's is its own stat), not the time the zip was made.
+      zip.add(file.rel ? `${name}/${file.rel}` : name, data, file.rel ? file.mtime : source.mtime);
       files++;
       if (zip.size > MAX_ZIP_BYTES) throw coded("invalid_input", `The zip of “${name}” would be larger than ${formatBytes(MAX_ZIP_BYTES)}, the most Files can write. Nothing was compressed.`);
     }

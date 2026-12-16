@@ -66,6 +66,34 @@ describe("compresses a file or folder to a .zip", () => {
     expect(ops(f, "write", "rename", "remove")).toEqual([]);
   });
 
+  it("stamps each item with the time its file or folder was last changed, not the time of the zip", async () => {
+    const at = (iso: string) => Date.parse(iso);
+    const f = fakeCtx({ "work/docs/a.txt": "alpha", "work/docs/sub/b.md": "# b", "work/solo.txt": "one" });
+    const set = (path: string, mtime: number) => { const rec = f.files.get(path); if (!rec) throw new Error(`no ${path}`); rec.mtime = mtime; };
+    set("work/docs/a.txt", at("2021-03-04T05:06:08Z"));
+    set("work/docs/sub/b.md", at("2019-12-31T23:59:58Z"));
+    set("work/solo.txt", at("2015-07-01T12:00:00Z"));
+    /** Each item's DOS stamp as the zip's directory holds it, said as UTC. */
+    const stamps = (bytes: Uint8Array) => {
+      const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), out: Record<string, string> = {};
+      for (let i = 0; i + 46 <= bytes.length; i++) {
+        if (v.getUint32(i, true) !== 0x02014b50) continue;
+        const [time, date, n] = [v.getUint16(i + 12, true), v.getUint16(i + 14, true), v.getUint16(i + 28, true)];
+        const name = new TextDecoder().decode(bytes.subarray(i + 46, i + 46 + n));
+        out[name] = new Date(Date.UTC(1980 + (date >> 9), ((date >> 5) & 15) - 1, date & 31, time >> 11, (time >> 5) & 63, (time & 31) * 2)).toISOString().slice(0, 19);
+      }
+      return out;
+    };
+    await zip(f, "work/docs");
+    const folder = stamps(bytesOf(f, "work/docs.zip"));
+    expect(folder["docs/a.txt"]).toBe("2021-03-04T05:06:08");
+    expect(folder["docs/sub/b.md"]).toBe("2019-12-31T23:59:58");
+    // the fake's folders were all changed at 100 ms after 1970, before a zip can say: the zip's earliest day, not today
+    expect(folder["docs/sub/"]).toBe("1980-01-01T00:00:00");
+    await zip(f, "work/solo.txt");
+    expect(stamps(bytesOf(f, "work/solo.zip"))["solo.txt"]).toBe("2015-07-01T12:00:00");
+  });
+
   it("compresses one file, named after it without its extension", async () => {
     const f = fakeCtx({ "notes/report.final.txt": "hello hello hello hello hello hello" });
     await expect(zip(f, "notes/report.final.txt")).resolves.toMatchObject({ path: "notes/report.final.zip", files: 1 });

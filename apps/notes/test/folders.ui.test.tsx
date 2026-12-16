@@ -112,6 +112,39 @@ describe("the folders row above the list", () => {
     expect(host.querySelector(".list")?.textContent).toContain("No notes in this folder");
   });
 
+  it("a folder shows its own notes however old they are, not only those among the newest 200", async () => {
+    // The list holds the newest 200 notes; none of them is in Work. The worker lists a folder's notes when asked for it.
+    const newest = Array.from({ length: 200 }, (_, i) => note(`n_new${i}`, `Recent ${i}`, { updatedAt: 1000 + i }));
+    const OLD = note("n_old", "Old memo", { folder: "f_work", updatedAt: 1 });
+    apiMocks.list.mockImplementation(async (...a: unknown[]) => (a[1] === "f_work" ? [OLD] : a[1] ? [] : newest));
+    folderMocks.list.mockResolvedValue([HOME, WORK, Q3]);
+    await act(async () => { render(<App />, host); });
+    await tick();
+    await press(chip("Work"));
+    expect(apiMocks.list.mock.calls.some((c: unknown[]) => c[1] === "f_work")).toBe(true);
+    expect(rows()).toEqual(["Old memo"]);
+    expect(host.textContent).not.toContain("No notes in this folder");
+    // and it opens, though it is not among the newest notes
+    await openNote("Old memo");
+    expect(host.querySelector<HTMLTextAreaElement>(".editor textarea")?.value).toContain("# Old memo");
+    expect(host.textContent).not.toContain("That note no longer exists");
+    // back among all notes it is still one list, and an empty folder still says so
+    await press(chip("All notes"));
+    await press(chip("Home"));
+    expect(rows()).toEqual([]);
+    expect(host.textContent).toContain("No notes in this folder");
+  });
+
+  it("claims no folder counts once the list is at its cap: older notes are not counted here", async () => {
+    const newest = Array.from({ length: 200 }, (_, i) => note(`n_new${i}`, `Recent ${i}`, { updatedAt: 1000 + i, ...(i < 3 ? { folder: "f_work" } : {}) }));
+    await mount(newest);
+    expect(chips().map((b) => b.textContent)).toEqual(["Home", "Work"]);
+    // below the cap the counts are exact and shown
+    render(null, host);
+    await mount(newest.slice(0, 199));
+    expect(chips().map((b) => b.textContent)).toEqual(["Home", "Work3"]);
+  });
+
   it("a folder named in the view's params opens", async () => {
     sdk.params = { folder: "f_home" };
     await mount();

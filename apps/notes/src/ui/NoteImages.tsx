@@ -229,6 +229,11 @@ export function useNoteImages({ refs: { selRef, draftRef, taRef, workspace, read
     const files = imageFiles(e.clipboardData);
     // No image: an ordinary paste of text goes on as it always did.
     if (!files.length) return;
+    // Text with a picture of it beside (Word, a spreadsheet and web pages copy both): the text is what the person copied, and
+    // the text box pastes it as always. The image is taken only when no text came with it.
+    let text = "";
+    try { text = e.clipboardData?.getData("text/plain") ?? ""; } catch { /* a clipboard that cannot be read as text has none */ }
+    if (text.trim()) return;
     e.preventDefault();
     take(files);
   };

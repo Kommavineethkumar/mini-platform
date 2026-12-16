@@ -175,3 +175,59 @@ describe("notes.export.v1 with images", () => {
     expect(out.text).toContain("![web](https://example.com/a.png)");
   });
 });
+
+describe("a copy of a note (notes.create.v1 with forkOf) keeps its images", () => {
+  const asNotes = (ctx: ReturnType<typeof fakeCtx>["ctx"]) => { ctx.actor = { kind: "app", appId: "dev.mini.notes" } as typeof ctx.actor; };
+
+  it("copies each image the copy's text names to the copy's own keys; the original keeps its own", async () => {
+    const { ctx, store } = fakeCtx();
+    const { id } = await worker["notes.create.v1"]({ text: "# Trip" }, ctx);
+    const map = file(PNG, 2000), photo = file(JPEG, 3000);
+    const a = await worker["notes.images.add.v1"]({ id, data: map, name: "map.png" }, ctx);
+    const b = await worker["notes.images.add.v1"]({ id, data: photo }, ctx);
+    const unused = await worker["notes.images.add.v1"]({ id, data: file(GIF) }, ctx);
+    const text = `# Trip\n${a.markdown}\n${b.markdown}`;
+    await worker["notes.update.v1"]({ id, text }, ctx);
+    asNotes(ctx);
+    const copy = await worker["notes.create.v1"]({ text: `# Copy of Trip\n${a.markdown}\n${b.markdown}`, forkOf: id }, ctx);
+    expect(imageKeys(store)).toEqual([a, b, unused].map((i) => `img:${id}:${i.imageId}`).concat([a, b].map((i) => `img:${copy.id}:${i.imageId}`)).sort());
+    expect(await worker["notes.images.get.v1"]({ id: copy.id, imageId: a.imageId }, ctx)).toMatchObject({ mime: "image/png", data: map, bytes: 2000, name: "map" });
+    expect(await worker["notes.images.get.v1"]({ id: copy.id, imageId: b.imageId }, ctx)).toMatchObject({ mime: "image/jpeg", data: photo, bytes: 3000 });
+    // deleting the original for good leaves the copy's images
+    await worker["notes.delete.v1"]({ id }, ctx);
+    await worker["notes.delete.v1"]({ id, permanent: true }, ctx);
+    expect(imageKeys(store)).toEqual([a, b].map((i) => `img:${copy.id}:${i.imageId}`).sort());
+    expect((await worker["notes.images.get.v1"]({ id: copy.id, imageId: a.imageId }, ctx)).data).toBe(map);
+  });
+
+  it("copies at most what a note keeps, skips what is not an image, and never fails the copy", async () => {
+    const { ctx, store, logs } = fakeCtx();
+    const { id } = await worker["notes.create.v1"]({ text: "# Many" }, ctx);
+    const ids = Array.from({ length: MAX_NOTE_IMAGES + 3 }, (_, i) => `i_x${i}`);
+    for (const i of ids) store.set(`img:${id}:${i}`, { mime: "image/png", data: file(PNG), bytes: 64, addedAt: 1 });
+    store.set(`img:${id}:i_bad`, { mime: "text/html", data: "PGI+" });
+    store.set(`img:${id}:i_huge`, { mime: "image/png", data: file(PNG, MAX_IMAGE_BYTES + 1), bytes: MAX_IMAGE_BYTES + 1, addedAt: 1 });
+    const text = `# Copy\n![bad](note-image:i_bad) ![gone](note-image:i_gone) ![huge](note-image:i_huge) ${ids.map((i) => `![x](note-image:${i})`).join(" ")}`;
+    asNotes(ctx);
+    const copy = await worker["notes.create.v1"]({ text, forkOf: id }, ctx);
+    const copied = imageKeys(store).filter((k) => k.startsWith(`img:${copy.id}:`));
+    expect(copied).toHaveLength(MAX_NOTE_IMAGES);
+    expect(copied).not.toContain(`img:${copy.id}:i_bad`);
+    expect(copied).not.toContain(`img:${copy.id}:i_huge`);
+    expect(copied).toContain(`img:${copy.id}:i_x0`);
+    // a storage failure while copying leaves the copy made, and is logged
+    const cap = ctx.cap.bind(ctx);
+    ctx.cap = (async (c: string, op: string, args: { key?: string }) => { if (op.startsWith("set") && args.key?.startsWith("img:")) throw new Error("disk full"); return cap(c, op, args); }) as typeof ctx.cap;
+    const again = await worker["notes.create.v1"]({ text: "# Copy 2\n![x](note-image:i_x0)", forkOf: id }, ctx);
+    expect(store.has(`note:${again.id}`)).toBe(true);
+    expect(JSON.stringify(logs)).toContain("images not copied");
+  });
+
+  it("copies nothing for anyone but Notes itself (forkOf names no original then)", async () => {
+    const { ctx, store } = fakeCtx();
+    const { id } = await worker["notes.create.v1"]({ text: "# Trip" }, ctx);
+    const a = await worker["notes.images.add.v1"]({ id, data: file(PNG) }, ctx);
+    const other = await worker["notes.create.v1"]({ text: `# Mine\n${a.markdown}`, forkOf: id }, ctx);
+    expect(imageKeys(store).filter((k) => k.startsWith(`img:${other.id}:`))).toEqual([]);
+  });
+});

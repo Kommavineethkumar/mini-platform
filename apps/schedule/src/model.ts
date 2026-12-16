@@ -8,7 +8,7 @@
 // An event may name its time zone (`zone`). The instants do not change with it: it says where the event's clock time
 // is kept. A series with a zone keeps its clock time there; one without keeps it in the zone of whoever is looking,
 // which is how every event read before zones existed, and still does.
-import { deviceZone, instantOf, knownZone, localWallOf, offsetAt, offsetSaid, wallOf, zonePlace, zoneShape } from "./zones";
+import { deviceZone, instantOf, knownZone, localInstantOf, localWallOf, offsetAt, offsetSaid, wallOf, zonePlace, zoneShape } from "./zones";
 
 export const SCHEDULE_ROOM = "schedule";
 /** "Only me" events: a second room opened with personal scope, so what is in it never leaves this device. */
@@ -296,6 +296,42 @@ export function isWeekend(ts: number): boolean {
   return isWeekendIn(LOCAL, ts);
 }
 
+// ------------------------------------------------------------------ whole days
+
+/**
+ * Whether an event is whole days on a clock that is not this device's: midnight to midnight in the zone it names. There is no
+ * all-day flag, so this is what an all-day event is. Such an event is a day (Christmas Day), not an instant: everyone draws
+ * it on those same calendar days, whatever their own zone. `own` is the event's clock (`timeIn`).
+ */
+const wholeDaysElsewhere = (own: OwnTime, e: Span): boolean => {
+  if (!own.zone || e.end <= e.start) return false;
+  const [a, b] = [own.toOwn(e.start), own.toOwn(e.end)];
+  return a === wallDay(a) && b === wallDay(b) && b > a;
+};
+
+/**
+ * The span an event is drawn at on this device. An event that is whole days in another zone is drawn on the same calendar
+ * days here (this device's midnights); every other event is its own instants.
+ */
+export function shownSpan(e: Span & { zone?: unknown }, device: string | undefined = deviceZone()): Span & { wholeDays: boolean } {
+  const own = timeIn(e.zone, device);
+  if (!wholeDaysElsewhere(own, e)) return { start: e.start, end: e.end, wholeDays: false };
+  return { start: localInstantOf(own.toOwn(e.start)), end: localInstantOf(own.toOwn(e.end)), wholeDays: true };
+}
+
+/**
+ * What a span on this device's grid means for `e`, the reverse of `shownSpan`: for an event that is whole days in another
+ * zone, whole days here are the same days there (so it stays a whole-day event when it is moved to another day). A span with
+ * clock times, and any span of any other event, is taken as the instants it shows.
+ */
+export function plannedSpan(e: Span & { zone?: unknown }, shown: Span, device: string | undefined = deviceZone()): Span {
+  const own = timeIn(e.zone, device);
+  if (!wholeDaysElsewhere(own, e)) return shown;
+  const [a, b] = [localWallOf(shown.start), localWallOf(shown.end)];
+  if (a !== wallDay(a) || b !== wallDay(b) || b <= a) return shown;
+  return { start: own.toReal(a), end: own.toReal(b) };
+}
+
 // ------------------------------------------------------------------ series
 
 /** A stored event with what the app knows about where it lives. */
@@ -310,6 +346,11 @@ export interface Occurrence extends Entry<ScheduleEvent> {
   repeating: boolean;
   private: boolean;
   readOnly: boolean;
+  /**
+   * The event is whole days in another zone, so `value.start` and `value.end` are this device's midnights of those days
+   * (`shownSpan`), not the stored instants. A change made on the grid goes back through `plannedSpan`.
+   */
+  wholeDays?: true;
 }
 
 const daysInMonth = (year: number, month: number): number => new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
@@ -420,10 +461,19 @@ export function expandEvents(events: Stored[], range: Span): Occurrence[] {
     const rep = e.repeat ?? "none";
     const base = { eventId: s.id, private: s.private, readOnly: s.readOnly };
     if (rep === "none") {
-      if (e.end > range.start && e.start < range.end) out.push({ ...base, id: `${room}${s.id}`, value: e, day: dayKey(e.start), repeating: false });
+      const shown = shownSpan(e, device);
+      if (shown.end > range.start && shown.start < range.end) {
+        out.push(shown.wholeDays
+          ? { ...base, id: `${room}${s.id}`, value: { ...e, start: shown.start, end: shown.end }, day: dayKey(shown.start), repeating: false, wholeDays: true }
+          : { ...base, id: `${room}${s.id}`, value: e, day: dayKey(e.start), repeating: false });
+      }
       continue;
     }
-    const { cal, zone, toOwn, toReal } = timeIn(e.zone, device);
+    const ownTime = timeIn(e.zone, device);
+    const { cal, zone, toOwn } = ownTime;
+    // A whole-day series is drawn on its own zone's days here: this device's midnight of each day, not the instant there.
+    const wholeDays = wholeDaysElsewhere(ownTime, e);
+    const toReal = wholeDays ? localInstantOf : ownTime.toReal;
     const own = zone ? { ...e, start: toOwn(e.start), end: toOwn(e.end) } : e;
     // Around a change of the clocks a wall time is up to a few hours from where the range's ends suggest: look a day wider.
     const wider = zone ? 1 : 0;
@@ -444,7 +494,7 @@ export function expandEvents(events: Stored[], range: Span): Occurrence[] {
       // A start the clocks skip is read later, and can pass its own end: the occurrence keeps its length instead of vanishing.
       if (end <= start) end = start + (spill * DAY_MINUTES + endMinute - startMinute) * MINUTE;
       if (end <= range.start || start >= range.end || end <= start) continue;
-      out.push({ ...base, id: `${room}${s.id}@${key}`, value: { ...e, start, end }, day: key, repeating: true });
+      out.push({ ...base, id: `${room}${s.id}@${key}`, value: { ...e, start, end }, day: key, repeating: true, ...(wholeDays ? { wholeDays: true as const } : {}) });
     }
   }
   return out;
