@@ -11,8 +11,9 @@ export type TextFont = string;
 /** The face Mini ships with, offered in Settings as an explicit choice. */
 export const WEB_FONT_NAME = "Google Sans";
 
-/** The system stack: the token's own value and the default. */
-const SYSTEM_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
+/** The system stack: the token's own value and the default. `var(--cjk)` is the Chinese, Japanese and Korean faces, ordered by
+ *  the page language (tokens.css), so a stack set on <html> keeps them without naming a family that ignores `lang`. */
+const SYSTEM_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, var(--cjk), sans-serif';
 /** The token's own value, kept in step with `--sans` in tokens.css (textFont.test.ts checks the two agree). */
 export const DEFAULT_STACK = SYSTEM_STACK;
 /** The bundled face ahead of the system stack. Only this stack makes the page fetch the web font. */
@@ -143,4 +144,25 @@ function init(): void {
     });
   } catch { /* no usable DOM: the font is applied when the shell calls setTextFont */ }
 }
+
+/** The language to set on <html>: the browser's own, when it is a well-formed tag, else null. */
+export function documentLangOf(language: string | null | undefined): string | null {
+  const tag = (language ?? "").trim();
+  if (!tag) return null;
+  try { return Intl.getCanonicalLocales(tag)[0] ?? null; } catch { return null; }
+}
+
+/** Set `<html lang>` from the person's language so the page picks the right Han variants (and the right --cjk order in
+ *  tokens.css). The hard-coded "en" of the HTML files is only a default: it gives way to the browser's language, while any
+ *  other `lang` a page chose for itself is left alone. Returns the language the document ends up with, or null with no DOM. */
+export function syncDocumentLang(doc: Document | null = typeof document === "undefined" ? null : document, language: string | null = typeof navigator === "undefined" ? null : navigator.language): string | null {
+  const el = doc?.documentElement;
+  if (!el) return null;
+  const current = el.getAttribute("lang")?.trim() ?? "";
+  const next = documentLangOf(language);
+  if (next && (current === "" || current.toLowerCase() === "en")) el.setAttribute("lang", next);
+  return el.getAttribute("lang");
+}
+
 init();
+syncDocumentLang();
