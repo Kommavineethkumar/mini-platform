@@ -492,3 +492,10 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Why:** In a person's first seven days the empty command bar suggests one step (move in bookmarks, connect a model). The existing Show tips switch turns it off, so no new setting was added. The switch's line, "The first time you use the sidebar, a split or search, a one-line tip shows its key, once on this device.", does not say so.
 - **Needs:** Shell pages (`ui/shell/src/pages/settings/General.tsx`, the `tips` setting): reword the line to something like "Tips show a key the first time you use the sidebar, a split or search, and the command bar suggests a step or two in your first week." Cosmetic; not blocking.
 - **Status:** open
+
+## mcp-presets-DOCS — § 3.10 says what "Start from" offers, and which Vault references work
+
+- **From:** shell (branch `host/mcp-presets-docs`).
+- **Why:** Settings › Tools for the agent › Add server now has a "Start from" picker (By hand, Slack, Figma). A preset fills a stdio server with a pinned package version and the name of the environment variable that carries the token; the person picks the token from their Vault by title, and the shell writes `NAME=vault:<item id>`. The form also stops accepting a literal `vault:` or `vault:<item id>` for a secret-looking name, because the host (`crates/mini-host/src/mcp_client.rs`) resolves only `vault:<id>` as a whole value or `${vault:<id>}` inside one, with no whitespace in the id.
+- **Needs:** Integrator (`docs/CONTRACT.md` § 3.10): add one sentence after the `mcp.json` example: "Settings offers Slack and Figma as starting points; each pins an exact package version and takes its token from a Vault item by reference, never as a value." No host change is needed.
+- **Status:** open
