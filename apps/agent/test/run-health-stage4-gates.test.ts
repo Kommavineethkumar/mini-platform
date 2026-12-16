@@ -215,7 +215,7 @@ describe("run health stage 4 gates", () => {
     const offered = manifest.actions.map((a) => ({ ...a, appId: AGENT_APP_ID, sideEffect: a.sideEffect ?? "none" }) as unknown as ActionInfo);
     expect(offered.length).toBeGreaterThan(0);
     const seen = filterActions(offered, { mode: "full" }).map((a) => a.id).sort();
-    expect(seen).toEqual(["agent.memory.files.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.remember.v1", "agent.skill.read.v1"]);
+    expect(seen).toEqual(["agent.conversations.read.v1", "agent.conversations.search.v1", "agent.memory.files.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.remember.v1", "agent.skill.read.v1"]);
     expect(seen).not.toContain("agent.bot.trigger.v1");
     expect(filterActions(offered, { mode: "full", memory: false }).map((a) => a.id)).toEqual(["agent.skill.read.v1"]);
 
@@ -226,7 +226,7 @@ describe("run health stage 4 gates", () => {
       "agent.bot.create.v1", "agent.bot.state.v1", "agent.ask.v1", "agent.delegate.v1", "agent.run.cancel.v1", "agent.run.pause.v1", "agent.bot.trigger.v1",
       "agent.bot.work.v1", "agent.bot.deadletter.v1", "agent.bot.test.v1", "agent.bot.runs.v1", "agent.bot.replay.v1", "agent.bot.export.v1",
       "agent.bot.import.v1", "agent.delegate.parallel.v1", "agent.chat.fork.v1", "agent.run.steer.v1", "agent.run.board.v1", "agent.run.get.v1", "agent.runs.list.v1",
-      "agent.health.printout.v1", "agent.conversations.list.v1", "agent.conversations.search.v1", "agent.bots.list.v1", "agent.bot.picture.v1", "agent.stain.notes.v1",
+      "agent.health.printout.v1", "agent.conversations.list.v1", "agent.conversations.search.v1", "agent.conversations.read.v1", "agent.bots.list.v1", "agent.bot.picture.v1", "agent.stain.notes.v1",
       "agent.stain.carried.forget.v1", "agent.stain.carried.restore.v1", "agent.stain.copies.v1", "agent.stain.places.v1",
       "agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.files.v1", "agent.skill.read.v1",
       "agent.widget.runs.v1", "agent.widget.needs.v1", "agent.widget.bots.v1", "agent.chat.new.v1",

@@ -69,25 +69,25 @@ export type Brought =
 const refuse = (why: BringWhy): Brought => ({ ok: false, why, message: BRING_WORDS[why] });
 
 /**
- * The words of an earlier chat for a chip: 'Earlier chat "<title>" (<date>)', then its newest turns as 'You: …' and 'Mini: …'
- * (a run's text segments, joined as the loop joins them), at most `max` characters, the newest kept. `runs` holds the chat's own
- * runs and `children` the sub-agent runs under them (as `subRunIds` names them). Every run is checked, not only those whose words
- * are carried: one that may not share, or that is not there, anywhere in the chat or under it, keeps the whole chat.
+ * Whether anything keeps a chat where it is: what the list knows of it (`bringRefusal`), then every run of the chat and every
+ * sub-agent run under them (`runMayShare`). A run that is not there cannot be checked, so it refuses too. `children` holds the
+ * sub-agent runs (as `subRunIds` names them). Shared by `bringChat` (the `@chat` chip) and the model's own look at earlier
+ * chats (core/recall.ts), so a chat is walled the same way wherever it would be read.
  */
-export function bringChat(
+export function shareRefusal(
   conv: Conversation,
   runs: ReadonlyMap<string, Run>,
-  opts: { currentId?: string; max: number; children?: ReadonlyMap<string, Run> },
-): Brought {
+  opts: { currentId?: string; children?: ReadonlyMap<string, Run> },
+): BringWhy | undefined {
   const early = bringRefusal(conv, opts.currentId);
-  if (early) return refuse(early);
+  if (early) return early;
 
   const own: Run[] = [];
   for (const item of conv.items ?? []) {
     if (item.kind !== "run") continue;
     const r = runs.get(item.runId);
-    if (!r) return refuse("missing");
-    if (!runMayShare(r)) return refuse("private");
+    if (!r) return "missing";
+    if (!runMayShare(r)) return "private";
     own.push(r);
   }
 
@@ -108,8 +108,24 @@ export function bringChat(
   };
   for (const r of own) {
     const blocked = check(r, 1);
-    if (blocked) return refuse(blocked);
+    if (blocked) return blocked;
   }
+  return undefined;
+}
+
+/**
+ * The words of an earlier chat for a chip: 'Earlier chat "<title>" (<date>)', then its newest turns as 'You: …' and 'Mini: …'
+ * (a run's text segments, joined as the loop joins them), at most `max` characters, the newest kept. `runs` holds the chat's own
+ * runs and `children` the sub-agent runs under them (as `subRunIds` names them). Every run is checked, not only those whose words
+ * are carried: one that may not share, or that is not there, anywhere in the chat or under it, keeps the whole chat.
+ */
+export function bringChat(
+  conv: Conversation,
+  runs: ReadonlyMap<string, Run>,
+  opts: { currentId?: string; max: number; children?: ReadonlyMap<string, Run> },
+): Brought {
+  const early = shareRefusal(conv, runs, opts);
+  if (early) return refuse(early);
 
   const all: string[] = [];
   for (const item of conv.items ?? []) {

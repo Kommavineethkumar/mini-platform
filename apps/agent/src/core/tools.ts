@@ -42,10 +42,15 @@ export interface ToolMap {
 }
 
 /**
- * The Agent's own actions the model may call: its memory and skills. Everything else the Agent app exposes
- * (ask, cancel, lists, widgets) is for other callers and stays out of the model's tools.
+ * Looking back at the person's earlier chats: search them (by words and dates) and read one. Both are reads, and both wall
+ * chats the way `@chat` does (core/recall.ts), but they are offered only where memory is (see `ToolFilter.recall`).
  */
-export const OWN_TOOLS = new Set(["agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.files.v1", "agent.skill.read.v1"]);
+export const RECALL_TOOLS = new Set(["agent.conversations.search.v1", "agent.conversations.read.v1"]);
+/**
+ * The Agent's own actions the model may call: its memory, skills and a look at earlier chats. Everything else the Agent app
+ * exposes (ask, cancel, lists, widgets) is for other callers and stays out of the model's tools.
+ */
+export const OWN_TOOLS = new Set(["agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.files.v1", "agent.skill.read.v1", ...RECALL_TOOLS]);
 export const PROGRESSIVE_TOOL_THRESHOLD = 48;
 
 export interface ToolFilter {
@@ -54,6 +59,8 @@ export interface ToolFilter {
   excludeApps?: string[];
   /** Leave out the memory actions (the person turned memory off). */
   memory?: boolean;
+  /** Leave out the earlier-chat search and read (`RECALL_TOOLS`): they are for the person's own chats, not a bot's or a mail chat's run. */
+  recall?: boolean;
   /** Bot or caller action allowlist. Reads remain available; mutations must match. */
   allowedActions?: string[];
 }
@@ -133,7 +140,9 @@ export function filterActions(actions: ActionInfo[], f: ToolFilter): ActionInfo[
   return actions.filter((a) => {
     if (!a || typeof a.id !== "string") return false;
     if (exclude.has(a.appId)) {
-      const ownTool = a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id) && (f.memory !== false || !a.id.startsWith("agent.memory."));
+      const memoryOk = f.memory !== false || !a.id.startsWith("agent.memory.");
+      const recallOk = (f.memory !== false && f.recall !== false) || !RECALL_TOOLS.has(a.id);
+      const ownTool = a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id) && memoryOk && recallOk;
       if (!ownTool) return false;
     }
     if (f.mode === "read" && a.sideEffect !== "none") return false;
