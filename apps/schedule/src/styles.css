@@ -45,7 +45,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .cols { flex: 1; min-width: 0; display: grid; }
 .schedule-app .cols.busy { user-select: none; cursor: grabbing; }
 /* An hour is 56px (HOUR_PX in WeekGrid.tsx): a line on the hour, a fainter one on the half. */
-.schedule-app .col { position: relative; min-width: 0; border-left: 1px solid var(--hair); touch-action: pan-y; background-image: linear-gradient(var(--hair) 1px, transparent 1px), linear-gradient(var(--hair2, var(--hair)) 1px, transparent 1px); background-size: 100% 56px, 100% 28px; }
+.schedule-app .col { position: relative; min-width: 0; border-left: 1px solid var(--hair); touch-action: pan-y; background-image: linear-gradient(var(--hair) 1px, transparent 1px), linear-gradient(color-mix(in srgb, var(--hair) 50%, transparent) 1px, transparent 1px); background-size: 100% 56px, 100% 28px; }
 /* Today is tinted with the accent, faintly: a grey column reads as a day that is switched off. */
 .schedule-app .col.today { background-color: color-mix(in srgb, var(--accent) 6%, transparent); }
 .schedule-app .now { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid var(--danger); pointer-events: none; z-index: 3; }
