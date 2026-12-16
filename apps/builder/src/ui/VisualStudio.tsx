@@ -398,6 +398,14 @@ export function VisualStudio({
           </div>}
           {editingPreview ? (!pending && <section class="studio-edit-preview" aria-label="Editing preview" ref={editingPreviewRegion}>
             <p class="muted">Simulated preview of the current draft. Connected actions do not run.</p>
+            <Button kind="ghost" size="sm" onClick={event => {
+              const opener = event.currentTarget;
+              if (!canCommit() || !(opener instanceof HTMLButtonElement) || !editingPreviewRegion.current?.contains(opener)) return;
+              const canvas = viewport.current;
+              const index = current ? visual.blocks.indexOf(current) : -1;
+              const inline = index < 0 ? undefined : canvas?.querySelector<HTMLElement>(`[data-inline-block-text="${index}"]`);
+              (inline ?? canvas)?.focus();
+            }}>{current ? "Edit selected block" : "Go to canvas"}</Button>
             {renderEditingPreview?.(draft)}
           </section>) : <>
             <h3>Templates</h3>

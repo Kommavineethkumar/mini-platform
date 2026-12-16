@@ -188,6 +188,12 @@ it("keeps the canvas editable with left live preview, and retires it on width or
   try {
     await act(async () => render(<App initial={initial} host={host} />, root));
     await click("Visual");
+    await switched("Live view");
+    expect(button("Go to canvas")).toBeDefined();
+    await click("Go to canvas");
+    expect(document.activeElement).toBe(canvas());
+    expect(save).not.toHaveBeenCalled();
+    await switched("Blocks");
     await click("1. Hero · Original title");
     const center = canvas();
     const contentEditable = center.querySelector<HTMLElement>('[aria-label="Edit Hero text"]')!;
@@ -210,6 +216,11 @@ it("keeps the canvas editable with left live preview, and retires it on width or
     const keptFrame = frame();
     expect(root.querySelector('[role="dialog"]')).toBeNull();
     expect(keptFrame?.getAttribute("sandbox")).toBe("allow-scripts");
+    await click("Edit selected block");
+    expect(document.activeElement).toBe(contentEditable);
+    await act(async () => contentEditable.blur());
+    expect(frame()).toBe(keptFrame);
+    expect(idea.value).toBe("A separate idea");
     expect(save).not.toHaveBeenCalled();
     expect(ask).not.toHaveBeenCalled();
     expect(button("Undo").disabled).toBe(true);
