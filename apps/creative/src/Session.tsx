@@ -6,7 +6,7 @@
 // a countdown, raised hands, reactions, and one card put on screen for everyone. All of that is the SDK's live layer.
 import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { liveSession, mini, type LiveSession } from "@mini/sdk";
+import { CollabConflictError, liveSession, mini, type LiveSession } from "@mini/sdk";
 import {
   AutoChunkSentinel, Banner, Button, CollabStatusPill, DoorwayPresence, doorwayLab, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, Popover, PresenceStack, Spinner,
   useAutoChunk, useCollabRoom, useLiveSession,
@@ -28,14 +28,15 @@ const menuAt = (e: MouseEvent): MenuAt => {
   return { x: r.right - MENU_WIDTH, y: r.bottom + 4 };
 };
 
-interface Notice { text: string; tone: "ok" | "error" }
+interface DecisionAttempt { room: Room<Item>; cardId: string; order: number }
+interface Notice { text: string; tone: "ok" | "error"; decision?: DecisionAttempt }
 
 interface CardMenuTarget { room: Room<Item>; role: string; seq: number; card: Card }
 
 interface CardActions {
   menuTarget(c: CardView): CardMenuTarget | undefined;
   vote(c: CardView): void;
-  move(c: CardView, lane: string): void;
+  move(c: CardView, lane: string, reviewed: CardMenuTarget): void;
   rewrite(c: CardView, text: string): void;
   remove(c: CardView): void;
   show(id: string | null): void;
@@ -130,7 +131,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           )}
           <MenuItem icon="edit" onClick={pick(() => setDraft(card.text))}>Edit</MenuItem>
           {laneOptions.filter((o) => o.value !== lane.id).map((o) => (
-            <MenuItem key={o.value} icon="move" onClick={pick(() => act.move(view, o.value))}>{`Move to ${o.label}`}</MenuItem>
+            <MenuItem key={o.value} icon="move" onClick={pick(() => act.move(view, o.value, shownMenu.target))}>{`Move to ${o.label}`}</MenuItem>
           ))}
           <MenuSep />
           <MenuItem icon="trash" danger onClick={pick(() => act.remove(view))}>Delete</MenuItem>
@@ -275,8 +276,9 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
     void p?.then((r) => { if (!r.ok) setNotice({ text: liveRefusalText(r.reason), tone: "error" }); });
   }, []);
 
-  const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live });
-  ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live };
+  const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live, notice });
+  ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live, notice };
+  const decisionOrder = useRef(0);
   const lastLookRef = useRef<{ live: LiveSession | null; id: string | null }>({ live: null, id: null });
 
   const act = useMemo<CardActions>(() => ({
@@ -295,8 +297,49 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
       const mine = entries.filter((e) => e.value.t === "vote" && e.value.card === c.id && e.value.by.id === self.id);
       r.batch(mine.map((e) => ({ op: "del" as const, id: e.id }))).catch(failed("Your vote could not be taken back"));
     },
-    move(c, lane) {
-      if (lane !== c.card.lane) ctxRef.current.room?.patch(c.id, { lane }, c.card).catch(failed("The card was not moved"));
+    move(c, lane, reviewed) {
+      const r = ctxRef.current.room;
+      if (!r || lane === c.card.lane) return;
+      if (c.card.lane !== "shortlist" || lane !== "decided") {
+        r.patch(c.id, { lane }, c.card).catch(failed("The card was not moved"));
+        return;
+      }
+      if (r !== reviewed.room || r.readOnly || r.scope.role !== reviewed.role) return;
+      const decision = { room: r, cardId: c.id, order: ++decisionOrder.current };
+      const previous = ctxRef.current.notice;
+      const report = (text: string) => {
+        if (ctxRef.current.room !== r || !r.capabilities.canRead) return;
+        setNotice((current) => {
+          // A newer attempt may succeed silently; only a newer notice can supersede this failure.
+          if (current?.decision && current.decision.order > decision.order) return current;
+          if (current && !current.decision && current !== previous) return current;
+          return { text, tone: "error", decision };
+        });
+      };
+      if (r.status !== "live") {
+        report("Reconnect and review this idea before moving it to Decided.");
+        return;
+      }
+      const current = r.get(c.id);
+      if (!current || current.pending || !Number.isSafeInteger(reviewed.seq) || reviewed.seq <= 0 ||
+        current.seq !== reviewed.seq || current.value !== reviewed.card) {
+        report("This version isn’t confirmed. Review the current idea before moving it to Decided.");
+        return;
+      }
+      // A decision is about the words the reviewer saw. Do not merge it into a different revision.
+      const unconfirmed = "Mini couldn’t confirm this decision. Check the current card before trying again.";
+      void r.update(c.id, { ...reviewed.card, lane }, { ifSeq: reviewed.seq }).then((receipt) => {
+        if (receipt.pending) { report(unconfirmed); return; }
+        if (ctxRef.current.room !== r || !r.capabilities.canRead) return;
+        setNotice((current) => {
+          const old = current?.decision;
+          return old?.room === r && old.cardId === c.id && old.order < decision.order ? null : current;
+        });
+      }, (e: unknown) => {
+        report(e instanceof CollabConflictError
+          ? "This idea changed. Review its current wording before moving it to Decided."
+          : unconfirmed);
+      });
     },
     rewrite(c, text) {
       ctxRef.current.room?.patch(c.id, { text }, c.card).catch(failed("The card was not changed"));

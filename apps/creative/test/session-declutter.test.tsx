@@ -3,6 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CollabConflictError } from "@mini/sdk";
 import { Session } from "../src/Session";
 
 type Snap = Record<string, unknown>;
@@ -60,11 +61,11 @@ const twoCards = () => [
 ];
 
 function fakeRoom(entries: unknown[]) {
-  let rows = (entries as { id: string; value: Record<string, unknown> }[]).map(row => ({ ...row, seq: 1 }));
+  let rows = (entries as { id: string; value: Record<string, unknown>; pending?: true }[]).map(row => ({ ...row, seq: 1 }));
   const listeners = new Map<string, Set<() => void>>();
   const room = {
     scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by, role: "member" },
-    status: "live", readOnly: false as boolean,
+    status: "live", readOnly: false as boolean, capabilities: { canRead: true },
     entries: () => rows, arrangement: () => ({}), presence: () => [], subscribe: (kind: string, fn: () => void) => {
       const set = listeners.get(kind) ?? new Set();
       listeners.set(kind, set); set.add(fn);
@@ -80,7 +81,8 @@ function fakeRoom(entries: unknown[]) {
       rows = rows.map(row => row.id === id ? { ...row, seq: row.seq + Number(numbered), value: { ...row.value, text } } : row);
       listeners.get("change")?.forEach(fn => fn());
     },
-    patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
+    patch: vi.fn(async () => {}), batch: vi.fn(async () => {}),
+    update: vi.fn(async (_id: string, _value: unknown, _options?: { ifSeq: number }): Promise<{ pending?: true }> => ({})),
   };
   return room;
 }
@@ -289,4 +291,137 @@ it("never takes focus from an unrelated current control while permission changes
   expect(document.activeElement).toBe(outside);
   await act(() => { room.setRole("viewer"); });
   expect(document.activeElement).toBe(outside);
+});
+
+const shortlisted = () => twoCards().map(row => row.id === "c2" ? { ...row, value: { ...row.value, lane: "shortlist" } } : row);
+
+it("records a Shortlist decision only against the exact current revision, without a merge base", async () => {
+  const room = await open(shortlisted());
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  await click(item("Move to Decided"));
+  expect(room.update).toHaveBeenCalledExactlyOnceWith("c2", expect.objectContaining({ text: "Customer day", lane: "decided" }), { ifSeq: 1 });
+  expect(room.patch).not.toHaveBeenCalled();
+  expect(root.querySelector(".creative-notice")).toBeNull();
+});
+
+it("leaves a changed idea in the Shortlist and never repeats the declined decision", async () => {
+  const room = await open(shortlisted());
+  room.update.mockImplementationOnce(async () => {
+    room.revise("c2", "Customer day for product teams only");
+    const latest = room.get("c2")!;
+    throw new CollabConflictError({ ...latest, by: me.id, at: 2 });
+  });
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  await click(item("Move to Decided"));
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  expect(root.querySelector('.creative-notice [aria-live="assertive"]')?.textContent ?? "").toContain("This idea changed");
+  expect(lane("Shortlist").textContent).toContain("Customer day for product teams only");
+  expect(lane("Decided").textContent).not.toContain("Customer day");
+  expect(room.update).toHaveBeenCalledTimes(1);
+  expect(room.patch).not.toHaveBeenCalled();
+
+  await click(named(cardOf("Customer day for product teams only"), "More for Customer day for product teams only"));
+  await click(item("Move to Decided"));
+  expect(room.update).toHaveBeenCalledTimes(2);
+  expect(room.update).toHaveBeenLastCalledWith("c2", expect.objectContaining({ text: "Customer day for product teams only", lane: "decided" }), { ifSeq: 2 });
+  await act(async () => { await Promise.resolve(); });
+  expect(root.querySelector(".creative-notice")).toBeNull();
+});
+
+it("does not attempt a Shortlist decision offline or on a pending idea, but keeps ordinary moves available", async () => {
+  const room = await open(shortlisted());
+  room.status = "offline";
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  await click(item("Move to Decided"));
+  expect(root.querySelector('.creative-notice [aria-live="assertive"]')?.textContent ?? "").toContain("Reconnect and review this idea");
+  expect(room.update).not.toHaveBeenCalled();
+  expect(room.patch).not.toHaveBeenCalled();
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  await click(item("Move to Ideas"));
+  expect(room.patch).toHaveBeenCalledTimes(1);
+
+  await act(() => render(null, root));
+  const unsettled = await open(shortlisted().map(row => row.id === "c2" ? { ...row, pending: true as const } : row));
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  await click(item("Move to Decided"));
+  expect(root.querySelector('.creative-notice [aria-live="assertive"]')?.textContent ?? "").toContain("This version isn’t confirmed");
+  expect(unsettled.update).not.toHaveBeenCalled();
+  expect(unsettled.patch).not.toHaveBeenCalled();
+});
+
+it("does not report an unacknowledged Shortlist decision as confirmed", async () => {
+  const room = await open(shortlisted());
+  room.update.mockResolvedValueOnce({ pending: true });
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  await click(item("Move to Decided"));
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  expect(root.querySelector('.creative-notice [aria-live="assertive"]')?.textContent ?? "").toContain("couldn’t confirm this decision");
+  expect(room.update).toHaveBeenCalledTimes(1);
+  expect(room.patch).not.toHaveBeenCalled();
+});
+
+it("does not clear another card’s newer decision notice when an earlier choice is confirmed", async () => {
+  const entries = shortlisted().map(row => row.id === "c1" ? { ...row, value: { ...row.value, lane: "shortlist" } } : row);
+  const room = await open(entries);
+  let settle!: (receipt: { pending?: true }) => void;
+  room.update.mockImplementationOnce(() => new Promise(resolve => { settle = resolve; }));
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  await click(item("Move to Decided"));
+  room.update.mockResolvedValueOnce({ pending: true });
+  await click(named(cardOf("Hack week"), "More for Hack week"));
+  await click(item("Move to Decided"));
+  await act(async () => { await Promise.resolve(); });
+  expect(root.querySelector('.creative-notice [aria-live="assertive"]')?.textContent ?? "").toContain("couldn’t confirm this decision");
+  await act(async () => { settle({}); });
+  expect(root.querySelector('.creative-notice [aria-live="assertive"]')?.textContent ?? "").toContain("couldn’t confirm this decision");
+});
+
+it("does not replace another card’s newer decision notice with an older conflict response", async () => {
+  const entries = shortlisted().map(row => row.id === "c1" ? { ...row, value: { ...row.value, lane: "shortlist" } } : row);
+  const room = await open(entries);
+  let reject!: (error: Error) => void;
+  room.update.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  await click(item("Move to Decided"));
+  room.update.mockResolvedValueOnce({ pending: true });
+  await click(named(cardOf("Hack week"), "More for Hack week"));
+  await click(item("Move to Decided"));
+  await act(async () => { await Promise.resolve(); });
+  expect(root.querySelector('.creative-notice [aria-live="assertive"]')?.textContent ?? "").toContain("couldn’t confirm this decision");
+
+  await act(async () => {
+    const current = room.get("c2")!;
+    reject(new CollabConflictError({ ...current, by: me.id, at: 2 }));
+  });
+  const notice = root.querySelector('.creative-notice [aria-live="assertive"]')?.textContent ?? "";
+  expect(notice).toContain("couldn’t confirm this decision");
+  expect(notice).not.toContain("This idea changed");
+});
+
+it("shows the first card’s genuine conflict after a second card starts and succeeds silently", async () => {
+  const entries = shortlisted().map(row => row.id === "c1" ? { ...row, value: { ...row.value, lane: "shortlist" } } : row);
+  const room = await open(entries);
+  let rejectFirst!: (error: Error) => void;
+  let confirmSecond!: (receipt: { pending?: true }) => void;
+  room.update.mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject; }));
+  room.update.mockImplementationOnce(() => new Promise(resolve => { confirmSecond = resolve; }));
+
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  await click(item("Move to Decided"));
+  await click(named(cardOf("Hack week"), "More for Hack week"));
+  await click(item("Move to Decided"));
+  expect(room.update).toHaveBeenCalledTimes(2);
+  expect(room.patch).not.toHaveBeenCalled();
+
+  await act(async () => {
+    room.revise("c2", "Customer day for the design team");
+    rejectFirst(new CollabConflictError({ ...room.get("c2")!, by: me.id, at: 2 }));
+  });
+  const conflict = () => root.querySelector('.creative-notice [aria-live="assertive"]')?.textContent ?? "";
+  expect(conflict()).toContain("This idea changed");
+  expect(lane("Shortlist").textContent).toContain("Customer day for the design team");
+
+  await act(async () => { confirmSecond({}); });
+  expect(conflict()).toContain("This idea changed");
+  expect(room.update).toHaveBeenCalledTimes(2);
 });
