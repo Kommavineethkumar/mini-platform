@@ -104,6 +104,14 @@ export const SOURCE_STATUS: Record<ReviewSource["status"], { label: string; tone
 /** Only a connected source can bring in a new item. */
 export const linkableSources = (sources: ReviewSource[]): ReviewSource[] => sources.filter((s) => s.status === "active");
 
+/** A link as the project's list gives it. `canUnlink` says whether the caller may unlink it (a project manager, or the person
+ * who linked it while they can still add tasks); a portal from before unlinking leaves it out. */
+export type LinkedReview = ExternalReview & { canUnlink?: boolean };
+
+/** Whether to offer Unlink: the portal's own answer when it gives one, else project managers only (the client does not know
+ * who made the link). */
+export const mayUnlink = (l: LinkedReview, manages: boolean): boolean => (typeof l.canUnlink === "boolean" ? l.canUnlink : manages);
+
 /** Plain words for a refused link. The portal's own message is already plain (a missing item names itself), so it is the fallback. */
 export function linkRefusal(e: { message?: string; detail?: unknown }, scope: string): string {
   const code = (e.detail as { code?: unknown } | undefined)?.code;

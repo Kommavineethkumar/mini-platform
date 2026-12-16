@@ -2415,6 +2415,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "task.approval.request" => "task.approval.requested",
         "task.approval.decide" => "task.approval.decided",
         "task.review_link" => "task.review_link",
+        "task.review_unlink" => "task.review_unlink",
         "workspace.create" => "workspace.created",
         "workspace.update" => "workspace.updated",
         "project.create" => "project.created",
@@ -2501,6 +2502,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         | "task.approval.requested"
         | "task.approval.decided"
         | "task.review_link"
+        | "task.review_unlink"
         | "project.updated"
         | "milestone.created"
         | "milestone.updated"

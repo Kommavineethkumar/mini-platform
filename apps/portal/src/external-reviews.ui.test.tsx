@@ -6,7 +6,7 @@ import type { ExternalReview } from "@mini/types";
 import { ExternalReviews } from "./sections/ExternalReviews";
 import { PortalError } from "./host";
 import { clearPortalGetCache, setAccount } from "./portal";
-import type { ReviewSource } from "./externalReview";
+import type { LinkedReview, ReviewSource } from "./externalReview";
 
 const fx = vi.hoisted(() => ({ request: vi.fn(), confirm: vi.fn(), toast: vi.fn() }));
 vi.mock("./host", async (original) => ({ ...await original<typeof import("./host")>(), mini: { portal: { request: fx.request } } }));
@@ -24,8 +24,9 @@ const link: ExternalReview = {
 };
 
 /** The portal as this view sees it: one project's sources and links, and its members. */
-let world: { sources: ReviewSource[]; links: ExternalReview[] };
+let world: { sources: ReviewSource[]; links: LinkedReview[] };
 let linkReply: () => unknown;
+let unlinkReply: () => unknown;
 const calls = () => fx.request.mock.calls.filter(([, method]) => method !== "GET").map(([, method, path, body]) => [method, path, body]);
 
 let root: HTMLElement;
@@ -61,6 +62,7 @@ beforeEach(() => {
   fx.request.mockReset(); fx.confirm.mockReset(); fx.toast.mockReset();
   world = { sources: [source()], links: [] };
   linkReply = () => ({ link, created: true });
+  unlinkReply = () => ({ unlinked: { id: "rlnk_1", taskId: "tsk_1", projectId: "prj_1" } });
   fx.request.mockImplementation(async (_account: string, method: string, path: string, body?: { scope?: string }) => {
     if (method === "GET" && path === "/projects/prj_1/review-links") return { sources: world.sources, links: world.links };
     if (method === "GET" && path === "/projects/prj_1/members") return { members: [{ userId: "usr_dee", name: "Dee", email: "dee@acme.test", role: "member" }] };
@@ -76,6 +78,11 @@ beforeEach(() => {
     if (method === "POST" && path === "/projects/prj_1/review-links") {
       const r = linkReply();
       world.links = [link];
+      return r;
+    }
+    if (method === "DELETE" && path === "/review-links/rlnk_1") {
+      const r = unlinkReply();
+      world.links = [];
       return r;
     }
     throw new Error(`Unexpected ${method} ${path}`);
@@ -172,4 +179,48 @@ it("keeps the form open and says why when the provider cannot be read", async ()
   expect(calls()).toEqual([["POST", "/projects/prj_1/review-links", { sourceId: "rsrc_1", kind: "issue", number: 9, reviewer: "usr_dee" }]]);
   expect(root.querySelector("[role=alert]")?.textContent).toBe("Mini could not reach the provider, so nothing was linked. Try again later.");
   expect(button("Link item")).toBeTruthy();
+});
+
+it("unlinks an item after saying the review task stays, then refreshes the list", async () => {
+  world.links = [{ ...link, canUnlink: true }];
+  await mount(false);
+  fx.confirm.mockResolvedValueOnce(false);
+  await press("Unlink pull request #42");
+  const asked = fx.confirm.mock.calls[0]?.[0];
+  expect(asked?.title).toBe("Unlink pull request #42?");
+  expect(asked?.body).toContain("The review task stays");
+  expect(asked?.confirmLabel).toBe("Unlink");
+  expect(calls()).toEqual([]);
+
+  fx.confirm.mockResolvedValueOnce(true);
+  await press("Unlink pull request #42");
+  expect(calls()).toEqual([["DELETE", "/review-links/rlnk_1", undefined]]);
+  expect(fx.toast).toHaveBeenCalledWith("Unlinked pull request #42. The review task stays.");
+  expect(root.textContent).toContain("No linked items yet");
+  expect(() => button("Unlink pull request #42")).toThrow();
+});
+
+it("offers Unlink only where the portal allows it, or to managers when it does not say", async () => {
+  world.links = [{ ...link, canUnlink: false }];
+  await mount(true);
+  expect(root.textContent).toContain("Add export");
+  expect(() => button("Unlink pull request #42")).toThrow();
+
+  const again = async (manages: boolean) => { await act(() => render(null, root)); clearPortalGetCache(); await mount(manages); };
+  world.links = [link];
+  await again(false);
+  expect(root.textContent).toContain("Add export");
+  expect(() => button("Unlink pull request #42")).toThrow();
+  await again(true);
+  expect(button("Unlink pull request #42")).toBeTruthy();
+});
+
+it("says why when unlinking is refused and keeps the item", async () => {
+  world.links = [{ ...link, canUnlink: true }];
+  unlinkReply = () => { throw new PortalError("forbidden", "Only a project manager or the person who linked this item can unlink it.", 403); };
+  await mount(false);
+  fx.confirm.mockResolvedValueOnce(true);
+  await press("Unlink pull request #42");
+  expect(fx.toast).toHaveBeenCalledWith("Only a project manager or the person who linked this item can unlink it.", "error");
+  expect(root.textContent).toContain("Add export");
 });

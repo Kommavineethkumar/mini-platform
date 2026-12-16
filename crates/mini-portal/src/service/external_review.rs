@@ -15,6 +15,8 @@
 //!   `X-Mini-Delivery`. A delivery id is applied at most once; an update older than the mirror changes nothing; an item that
 //!   is not linked is ignored (deliveries never create reviews); `access.revoked` makes the source `no_access`; a
 //!   disconnected source answers `410`.
+//! * **Unlink** (`DELETE /review-links/{id}`) removes the link and its mirror and keeps the task as an ordinary task. A
+//!   project manager may unlink any link; the person who made it may unlink it while they can still add tasks.
 //! * **Refresh** reads the item again. When the provider cannot be reached the mirror and the task stay, the failure is
 //!   recorded and the link reads `stale` with its last successful update; a `403` makes the source `no_access`. A later
 //!   successful read restores `active`.
@@ -402,15 +404,24 @@ pub fn disconnect_source(tx: &mut dyn Tx, user: &User, id: &str, now: i64) -> Mi
     Ok(json!({"source": source_json(&s)}))
 }
 
-/// `GET /projects/{p}/review-links`: the project's sources (never their secrets) and linked reviews.
+/// `GET /projects/{p}/review-links`: the project's sources (never their secrets) and linked reviews, each with whether the
+/// caller may unlink it (`canUnlink`, the rule of [`unlink`]).
 pub fn list(tx: &mut dyn Tx, user: &User, project: &str) -> MiniResult<Value> {
     let p = must_project(tx, project)?;
     perm::require(tx, user, Perm::ReadTasks, &Target::Project(p.id.clone()))?;
     let sources = tx.review_sources(&p.id)?;
     let links = tx.review_links(&p.id)?;
+    let target = Target::Project(p.id.clone());
+    let (manager, writer) = (perm::can(tx, user, Perm::ManageProject, &target)?, perm::can(tx, user, Perm::WriteTasks, &target)?);
     let out: Vec<Value> = links
         .iter()
-        .filter_map(|l| sources.iter().find(|s| s.id == l.source_id).map(|s| link_json(s, l)))
+        .filter_map(|l| {
+            sources.iter().find(|s| s.id == l.source_id).map(|s| {
+                let mut v = link_json(s, l);
+                v["canUnlink"] = json!(manager || (writer && l.created_by == user.id));
+                v
+            })
+        })
         .collect();
     Ok(json!({"sources": sources.iter().map(source_json).collect::<Vec<_>>(), "links": out}))
 }
@@ -602,6 +613,32 @@ pub fn refresh_commit(tx: &mut dyn Tx, user: &User, id: &str, fetched: Fetch, no
         }
     }
     Ok(json!({"link": link_json(&s2, &l2), "change": change}))
+}
+
+// ---------------------------------------------------------------- unlink
+
+/// Who may unlink: a project manager, or the person who made the link while they can still add tasks to the project.
+fn may_unlink(tx: &mut dyn Tx, user: &User, l: &ReviewLink) -> MiniResult<bool> {
+    let target = Target::Project(l.project_id.clone());
+    if perm::can(tx, user, Perm::ManageProject, &target)? {
+        return Ok(true);
+    }
+    Ok(l.created_by == user.id && perm::can(tx, user, Perm::WriteTasks, &target)?)
+}
+
+/// `DELETE /review-links/{id}`: removes the link and its mirror. The review task stays as an ordinary task (its title,
+/// notes, assignee, column and comments are Mini's and unchanged), so no work is lost. Later deliveries for the item are
+/// `ignored`; linking the item again makes a new review. Never reads the provider.
+pub fn unlink(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+    let (l, s) = readable_link(tx, user, id)?;
+    if !may_unlink(tx, user, &l)? {
+        return Err(MiniError::forbidden("Only a project manager or the person who linked this item can unlink it."));
+    }
+    tx.review_link_delete(&l.id)?;
+    let ws = tx.project_by_id(&l.project_id)?.map(|p| p.workspace_id);
+    let detail = json!({"workspaceId": ws, "projectId": l.project_id, "linkId": l.id, "sourceId": s.id, "change": "unlinked"});
+    audit(tx, Some(&l.org_id), Some(user), "task.review_unlink", "task", &l.task_id, detail)?;
+    Ok(json!({"unlinked": {"id": l.id, "taskId": l.task_id, "projectId": l.project_id}}))
 }
 
 // ---------------------------------------------------------------- deliveries

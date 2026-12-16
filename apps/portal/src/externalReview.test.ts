@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExternalReview } from "@mini/types";
-import { ago, externalReviewWords, itemNumber, linkRefusal, linkableSources, safeHref, scopeError, type ReviewSource } from "./externalReview";
+import { ago, externalReviewWords, itemNumber, linkRefusal, linkableSources, mayUnlink, safeHref, scopeError, type ReviewSource } from "./externalReview";
 
 const NOW = 10_000_000;
 const review = (over: Partial<ExternalReview> = {}): ExternalReview => ({
@@ -74,5 +74,12 @@ describe("connecting a source and linking an item", () => {
     expect(linkRefusal({ message: "Forbidden", detail: { code: "source_no_access" } }, "acme/widgets")).toBe("Mini no longer has access to acme/widgets. Connect it again first.");
     expect(linkRefusal({ message: "The provider has no issue #9 in acme/widgets." }, "acme/widgets")).toBe("The provider has no issue #9 in acme/widgets.");
     expect(linkRefusal({}, "acme/widgets")).toBe("Could not link the item. Try again.");
+  });
+
+  it("offers Unlink as the portal says, else to project managers only", () => {
+    expect(mayUnlink({ ...review(), canUnlink: true }, false)).toBe(true);
+    expect(mayUnlink({ ...review(), canUnlink: false }, true)).toBe(false);
+    expect(mayUnlink(review(), true)).toBe(true);
+    expect(mayUnlink(review(), false)).toBe(false);
   });
 });

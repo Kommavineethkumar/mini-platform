@@ -1,6 +1,7 @@
 // Linked external reviews for one project (Prompt 39, CR P39-1): the provider scopes it reads from, and the pull requests
 // or issues brought in as review tasks. Project managers connect and disconnect a scope; anyone who can add tasks links an
-// item, which makes a review task for the chosen teammate. The portal makes a signing secret on connect and returns it on
+// item, which makes a review task for the chosen teammate. A project manager, or whoever linked an item, can unlink it: the
+// link and its mirror go and the review task stays as an ordinary task. The portal makes a signing secret on connect and returns it on
 // that answer only: this view shows it once, in a dialog with a copy button, and keeps it nowhere after Done.
 import { useState } from "preact/hooks";
 import { Button, Dialog, Field, KV, Pill, Section, Select } from "@mini/kit";
@@ -8,9 +9,9 @@ import * as api from "../portal";
 import { toPortalError } from "../host";
 import { Async, CopyButton, EmptyState, Note, confirmDialog, toast, useBusy, useResource } from "../kitx";
 import {
-  SOURCE_STATUS, externalReviewWords, itemNumber, linkRefusal, linkableSources, scopeError, type ReviewItemKind, type ReviewSource,
+  SOURCE_STATUS, externalReviewWords, itemNumber, linkRefusal, linkableSources, mayUnlink, scopeError, type LinkedReview, type ReviewItemKind,
+  type ReviewSource,
 } from "../externalReview";
-import type { ExternalReview } from "@mini/types";
 import type { ScopeMember } from "../types";
 
 const meta = { fontSize: "var(--fs-meta)" } as const;
@@ -27,7 +28,7 @@ export function ExternalReviews({ projectId, projectName, manages }: { projectId
         <div style={stack}>
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Bring a pull request or issue in as a review task. Mini reads it from the local review simulator and never writes back.</div>
           <Sources projectId={projectId} projectName={projectName} sources={d.sources} manages={manages} onChanged={reload} />
-          <Links projectId={projectId} projectName={projectName} sources={d.sources} links={d.links} onChanged={reload} />
+          <Links projectId={projectId} projectName={projectName} sources={d.sources} links={d.links} manages={manages} onChanged={reload} />
         </div>
       )}
     </Async>
@@ -110,11 +111,30 @@ function Sources({ projectId, projectName, sources, manages, onChanged }: { proj
 
 // ---------------------------------------------------------------- linked items
 
+/** "pull request #42", for sentences. */
+const itemName = (l: LinkedReview) => `${l.item.kind === "issue" ? "issue" : "pull request"} #${l.item.number}`;
+
 const KINDS: { value: ReviewItemKind; label: string }[] = [{ value: "pull_request", label: "Pull request" }, { value: "issue", label: "Issue" }];
 
-function Links({ projectId, projectName, sources, links, onChanged }: { projectId: string; projectName: string; sources: ReviewSource[]; links: ExternalReview[]; onChanged: () => Promise<void> }) {
+function Links({ projectId, projectName, sources, links, manages, onChanged }: { projectId: string; projectName: string; sources: ReviewSource[]; links: LinkedReview[]; manages: boolean; onChanged: () => Promise<void> }) {
   const usable = linkableSources(sources);
   const [linking, setLinking] = useState(false);
+  const [busy, wrap] = useBusy();
+  const unlink = async (l: LinkedReview) => {
+    const what = itemName(l);
+    if (!(await confirmDialog({
+      title: `Unlink ${what}?`,
+      body: "The review task stays with its reviewer, notes and comments. Mini stops showing what it read from the provider and ignores later updates. You can link the item again later.",
+      confirmLabel: "Unlink",
+    }))) return;
+    await wrap(async () => {
+      try {
+        await api.unlinkExternalReview(l.id);
+        toast(`Unlinked ${what}. The review task stays.`);
+        await onChanged();
+      } catch (e) { toast(toPortalError(e).message || "Could not unlink. Try again.", "error"); }
+    });
+  };
   return (
     <Section title="Linked items" sub={links.length ? `${links.length}` : undefined}
       right={usable.length > 0 && !linking ? <Button size="sm" icon="plus" onClick={() => setLinking(true)}>Link an item</Button> : undefined}>
@@ -133,6 +153,7 @@ function Links({ projectId, projectName, sources, links, onChanged }: { projectI
                     <span class="muted" style={{ display: "block", ...meta }}>{w.status}</span>
                   </span>
                   {w.href && <a href={w.href} target="_blank" rel="noopener noreferrer" style={meta}>{w.open}</a>}
+                  {mayUnlink(l, manages) && <Button size="sm" disabled={busy} label={`Unlink ${itemName(l)}`} onClick={() => void unlink(l)}>Unlink</Button>}
                 </li>
               );
             })}
