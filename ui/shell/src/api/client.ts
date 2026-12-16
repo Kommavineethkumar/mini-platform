@@ -224,6 +224,19 @@ export interface AppUpdateStatus {
   stage: { state: AppUpdateStageState; error: string | null } | null;
   /** False in a build without a release page or release key: it cannot check a download, so none is offered. */
   canDownload: boolean;
+  /** Installing the checked download (host: `app_update_install.rs`). Absent on a host from before it could install. */
+  install?: {
+    /** "Install and restart" can replace this copy of Mini. */
+    supported: boolean;
+    /** Where it cannot: what to do instead, in the host's words. Only when `available` is set. */
+    help: string | null;
+    /** False where the checked download would be of no use (a system package, a read-only place). */
+    usesDownload: boolean;
+    /** The version just put in place; Mini is restarting into it. */
+    installed: string | null;
+    /** The last update that did not start, and the version Mini went back to. */
+    rolledBack: { failed: string; kept: string } | null;
+  };
   error: string | null;
 }
 export interface UpdatesPayload { updates: UpdateOfferWire[]; probation?: { appId: string; version: string; scope?: { kind: string; id?: string | null }; at?: number }[]; checkedAt?: number }
@@ -660,6 +673,8 @@ export const api = {
   appUpdateCheck: () => req<AppUpdateStatus>("POST", "/api/v1/app-update/check"),
   /** Start fetching the newer Mini; answers at once with stage `downloading`, the end comes as the `app.update.stage` event. */
   appUpdateDownload: () => req<AppUpdateStatus>("POST", "/api/v1/app-update/download"),
+  /** Check the held download again, put it in place of the installed Mini (the old one is kept) and restart. */
+  appUpdateInstall: () => req<AppUpdateStatus>("POST", "/api/v1/app-update/install"),
   updates: () => req<UpdatesPayload>("GET", `/api/v1/updates${q({ context: "current" })}`),
   updateApp: async (id: string, o: { version?: string; scope?: { kind: string; id?: string }; expectedSource?: string; expectedSha256?: string } = {}): Promise<{ status: "updated"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
     const r = await req<any>("POST", `/api/v1/apps/${encodeURIComponent(id)}/update`, o);

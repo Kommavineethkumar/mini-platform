@@ -14,7 +14,9 @@ pub use mini_seal as seal;
 mod api;
 mod blob;
 pub mod app_update; // Mini's own update check: a notice and a link
-pub mod app_update_stage; // a newer Mini fetched, checked against the release key and held ready (the swap is the desktop's)
+pub mod app_update_install; // "Install and restart": the held download checked again, swapped in, on probation
+pub mod app_update_stage; // a newer Mini fetched, checked against the release key and held ready
+pub mod app_update_swap; // the swap on disk: install kinds, safe unpacking, the kept old copy, roll back
 pub mod apps;
 mod assets;
 pub mod bundled;
