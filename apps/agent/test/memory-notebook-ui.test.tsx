@@ -31,7 +31,7 @@ const items: MemoryItem[] = [
 ];
 
 type NotebookEvidence = { lastRunId?: string; runs: Record<string, Pick<Run, "memory">> };
-function make(settings: Record<string, unknown>, used?: string[], evidence?: NotebookEvidence) {
+function make(settings: Record<string, unknown>, used?: string[], evidence?: NotebookEvidence, notes = items) {
   const c = {
     mini: { settings },
     editMemory: vi.fn(async () => true), addMemory: vi.fn(async () => true), exportMemory: vi.fn(async () => ""), closeMemory: vi.fn(),
@@ -39,7 +39,7 @@ function make(settings: Record<string, unknown>, used?: string[], evidence?: Not
     forgetMemory: vi.fn(async () => {}), acceptMemory: vi.fn(async () => {}), declineMemory: vi.fn(async () => {}), undoMemory: vi.fn(async () => {}),
   };
   const s = {
-    memory: { open: true, loading: false, items, files: [], commits: [], personWide: false, ctx: {} },
+    memory: { open: true, loading: false, items: notes, files: [], commits: [], personWide: false, ctx: {} },
     convs: [{ id: "c1", title: "Trip planning" }],
     conv: { id: "c1", lastRunId: evidence ? evidence.lastRunId : "r1" },
     runs: evidence?.runs ?? (used ? { r1: { memory: { used: used.length, saved: 0, proposed: 0, ids: used } } } : {}),
@@ -103,6 +103,30 @@ describe("the Notebook tab", () => {
     expect(c.keepHeldMemory).toHaveBeenCalledWith("m_web");
     await click(button("Forget: Invoices are approved by the vendor portal", waiting));
     expect(c.forgetMemory).toHaveBeenCalledWith("m_web");
+  });
+
+  it("asks again before keeping a flagged suggestion, without delaying ordinary proposals", async () => {
+    const flagged = item({ id: "held", status: "proposed", text: "Work starts at nine",
+      source: { kind: "run", at: T0, flagged: true, web: ["planner.example"] } });
+    const plain = item({ id: "plain", status: "proposed", text: "Lunch at noon" });
+    const { c, ui } = make({ labsNotebook: true }, undefined, undefined, [flagged, plain]);
+    await show(ui);
+    const keep = () => click(button("Keep", must(line(flagged.text))));
+    const dialog = () => document.querySelector('[role="alertdialog"]');
+    await keep();
+    expect(c.acceptMemory).not.toHaveBeenCalled();
+    expect(must(dialog()).textContent).toContain("planner.example");
+    expect(must(dialog()).textContent).toContain(flagged.text);
+    await click(button("Cancel", must(dialog())));
+    expect(dialog()).toBeNull();
+    expect(c.acceptMemory).not.toHaveBeenCalled();
+    await keep();
+    await act(async () => { must(button("Save anyway", must(dialog()))).click(); });
+    expect(c.acceptMemory).toHaveBeenCalledExactlyOnceWith("held");
+    expect(dialog()).toBeNull();
+    await click(button("Keep", must(line(plain.text))));
+    expect(c.acceptMemory).toHaveBeenNthCalledWith(2, "plain");
+    expect(dialog()).toBeNull();
   });
 
   it("strikes a line out, shows struck lines crossed out, and restores them", async () => {
