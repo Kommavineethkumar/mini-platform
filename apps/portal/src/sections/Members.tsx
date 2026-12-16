@@ -701,7 +701,10 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
             {accountAddress === "address" && <>Address used on this device: <span class="mono">{s.portalOrigin}</span>. Verify it works for your teammate before sharing. </>}
             {accountAddress === "unavailable" && <>Ask the person who runs this Portal for its address. </>}
             They can enter both in Mini. </>}
-          They’ll find these fields under <b>Join your organisation</b> during setup, or <b>Settings › Accounts › Add account</b> later.
+          For a new teammate, choose <b>Join my organisation</b> and <b>Continue</b> during setup, or{" "}
+          <b>Settings › Accounts and organisations › Connect a portal › I have an invite</b> after setup.{" "}
+          If they already joined in a browser, choose <b>Sign in</b> under <b>Connect a portal</b> with the same account
+          and the Portal address shown in the browser. They don’t need the invite again.
           {" "}Keep invitations private until they’re accepted or expire.
         </Note>}
       </Dialog>

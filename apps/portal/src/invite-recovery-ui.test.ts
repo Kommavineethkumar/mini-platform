@@ -149,7 +149,12 @@ it.each([true, false])("explains the available invite handoff without guessing t
     expect(root.textContent).toContain("https://portal.example.test:8443");
     expect(root.querySelector('input[aria-label="Invite link"]')).toBeNull();
   }
-  expect(root.textContent).toContain("Join your organisation");
+  expect(root.textContent).toContain("Join my organisation and Continue during setup");
+  expect(root.textContent).toContain("Settings › Accounts and organisations › Connect a portal › I have an invite");
+  expect(root.textContent).toContain("If they already joined in a browser, choose Sign in under Connect a portal");
+  expect(root.textContent?.replace(/\s+/g, " ")).toContain("with the same account and the Portal address shown in the browser.");
+  expect(root.textContent).toContain("They don’t need the invite again.");
+  expect(root.textContent).not.toContain("Add account");
   expect(root.textContent).not.toContain("http://portal.example.test:8443");
   expect(codes()).toEqual([token]);
   expect(posts()).toHaveLength(1);
