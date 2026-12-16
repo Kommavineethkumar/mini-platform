@@ -342,7 +342,7 @@ Owner names: an app (`browser app`, `agent app`, `terminal app`, `recipes app`, 
 | C5 Team/plugin/sync CLI | shipped | partial | `mini app install <file.minipkg> [--scope] [--yes]` | No `mini tasks`, plugin list/remove, import | S | P2 | core: integrator |
 | C6 UI shots | shipped | done | `tools/shell-shots.mjs` (headless Chrome screenshots of the real shell) | – | – | – | core: integrator |
 | O1 Welcome tour | shipped | partial | `ui/shell/src/pages/onboarding` (Just me / Join org / Set up portal, apps, engine, models, agent mode, account) | Functional, not the WebGL/video tour; no voice/shortcut step | S | P2 | core: shell-pages |
-| O2 First-run guidance | shipped | done | First-run gate latched until finished (CR EUX6), org template installs required apps | No default-browser prompt and no import offer (B13) | S | P2 | core: shell-pages |
+| O2 First-run guidance | shipped | done | First-run gate latched until finished (CR EUX6), org template installs required apps; in the first seven days the empty command bar suggests one step (move in bookmarks while Moving day is on, connect a model), turned off by Show tips | No default-browser prompt; the import offer needs the Moving day lab (B13) | S | P2 | core: shell-pages |
 
 ### 3.8 Privacy and egress
 

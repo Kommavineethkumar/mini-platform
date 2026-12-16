@@ -129,6 +129,9 @@ import { RemoteHandMount } from "./RemoteHand";
 import { windowBarKey } from "./palette/barPanes";
 import { FirstHintMount } from "./FirstHint";
 import { fastUse, wireFirstHints } from "../state/firstHints";
+import { wireFirstWeek } from "../state/firstWeek";
+import { labMoving } from "../state/labSignals";
+import { currentReaders } from "../state/movingStore";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
@@ -144,6 +147,8 @@ function runShellKey(k: ShellKey) {
   else if (k === "Mod+/") shortcutsOpen.value = !shortcutsOpen.value;
   else if (k === "Mod+\\") toggleSidebar();
 }
+/** First-week steps: the import page leads somewhere only with Moving day on and a Browser app that can import. */
+const importIsReady = (): boolean => labMoving.peek() && currentReaders().bookmarksFile;
 /** A reserved combo pressed outside the shell's own document is the shell's to run: not while the layout editor is on (its keys
  *  come first in the shell too), and not when the person moved its action to another key (Settings › Shortcuts). */
 const forwardedShellKeyTaken = (combo: ShellKey): boolean => layoutEditPhase.peek() === "off" && shellKeyStillBound(combo);
@@ -352,7 +357,7 @@ export function Frame() {
   useEffect(() => { if (focusAgent) { firstRunFocusAgent.value = false; focusFrontView(FIRST_RUN_FOCUS_MS); } }, [focusAgent]);
   // Narrow window (flow SHL-30): a sheet opened under 800 px is put away when the sidebar comes back to the side.
   useEffect(() => wireNarrowSheet(), []);
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireLedgerLinks(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireTouchPortal(); wireKinNotes(); wireKinMoves(); wireStainRenames(); wireStainNotes(); wireStainForgotAgent(); wireKinBrowser(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireClipKeep(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireLedgerLinks(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireTouchPortal(); wireKinNotes(); wireKinMoves(); wireStainRenames(); wireStainNotes(); wireStainForgotAgent(); wireKinBrowser(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireFirstWeek(importIsReady); wireClipKeep(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);
