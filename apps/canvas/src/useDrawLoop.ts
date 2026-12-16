@@ -130,6 +130,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       editing: m.kind === "editingText" ? m.id : null,
       handles: !roomRef.current?.readOnly && m.kind !== "dragging",
       guides: snapper.guides(),
+      grid: true,
     }, vpRef.current, { w, h, dpr }, palette.current);
   };
   // The frame runs the latest render's paint, whichever render asked for it.
