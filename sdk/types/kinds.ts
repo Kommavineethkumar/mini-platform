@@ -10,7 +10,7 @@
 //   7 nothing -> install error
 // A declared `kind` is optional and must agree with the derived one.
 
-import { languagePackProblem } from "./languagePack";
+import { languagePackProblem } from "./languagePack.ts";
 
 export type AppKind = "app" | "plugin" | "service" | "pack" | "extension";
 export const APP_KINDS: readonly AppKind[] = ["app", "plugin", "service", "pack", "extension"];

@@ -48,8 +48,13 @@ export interface LanguagePack {
 
 const P = "pack.languagePack";
 
+// A plain field, not a parameter property: Node loads this file (through kinds.ts from sdk/js/src/vite.ts) by stripping types,
+// and stripping cannot turn `constructor(readonly message)` into JavaScript.
 class Refusal {
-  constructor(readonly message: string) {}
+  readonly message: string;
+  constructor(message: string) {
+    this.message = message;
+  }
 }
 const fail = (message: string): never => {
   throw new Refusal(message);
