@@ -96,8 +96,30 @@ export function cardStep(from: HTMLElement, key: string): HTMLElement | null | u
   return null;
 }
 
+/** A card being dragged to another lane: which card, and the lane it is leaving. */
+export interface Dragging { id: string; from: string }
+
+/** Whether a lane takes the card being dragged: a writable board, and a lane other than the one it is in. */
+export const dropsOn = (drag: Dragging | null, lane: string, readonly: boolean): boolean =>
+  drag !== null && !readonly && drag.from !== lane;
+
+/**
+ * Whether pressing here may start dragging the card: a mouse or a pen (touch keeps the card's menu), and never from
+ * its buttons, its edit field or anything else in it a person presses or types in.
+ */
+export function grabbable(target: EventTarget | null, card: Element, pointerType: string): boolean {
+  if (pointerType === "touch") return false;
+  if (!(target instanceof Element) || !card.contains(target)) return false;
+  const control = target.closest("button, a, input, textarea, select, form, [contenteditable], [role=menu]");
+  return control === null || !card.contains(control);
+}
+
 interface CardProps {
   view: CardView; laneOptions: LaneOption[]; lane: Lane; readonly: boolean; onScreen: boolean; canShow: boolean; act: CardActions;
+  /** Dragging this card starts (a view) or ends (null); not given where cards cannot be dragged. */
+  onDrag?: (c: CardView | null) => void;
+  /** This card is the one being dragged. */
+  dragged?: boolean;
   /** The lane's clear leader by votes (see topOf). */
   top?: boolean;
   /** The card has just arrived in this lane from another one. */
@@ -110,9 +132,11 @@ interface CardProps {
   current?: boolean;
 }
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, top = false, landed = false, follow = false, arrived = false, current = false }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false }: CardProps) {
   const [draft, setDraft] = useState<{ base: Card; text: string } | null>(null);
   const el = useRef<HTMLLIElement>(null);
+  // Set on each press: whether a drag that follows may pick the card up (see grabbable).
+  const grab = useRef(true);
   // Editing started with E puts the pointer in the field, and Save, Cancel or Escape hands the keyboard back to the card.
   const keyEdit = useRef(false);
   const editing = draft !== null;
@@ -155,6 +179,21 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     if (k === "v") { e.preventDefault(); act.vote(view, true); }
     else if (k === "e") { e.preventDefault(); keyEdit.current = true; setDraft({ base: card, text: card.text }); }
   };
+  // A second way to move a card, beside its menu: pick it up with a mouse or pen and drop it on another lane.
+  const canDrag = onDrag !== undefined && !readonly && draft === null && menu === null;
+  const onDragStart = (e: DragEvent) => {
+    const self = el.current;
+    if (!canDrag || !grab.current || !self || e.target !== self) { e.preventDefault(); return; }
+    const dt = e.dataTransfer;
+    if (dt) {
+      dt.effectAllowed = "move";
+      dt.setData("text/plain", card.text);
+      // The picture under the pointer is the card itself, held where it was pressed.
+      const r = self.getBoundingClientRect();
+      dt.setDragImage?.(self, Math.max(0, e.clientX - r.left), Math.max(0, e.clientY - r.top));
+    }
+    onDrag(view);
+  };
   const onEditKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
     e.preventDefault();
@@ -164,9 +203,10 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
 
   return (
     <li
-      ref={el} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}`} data-card={view.id}
+      ref={el} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}`} data-card={view.id}
       tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={readonly ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : "ArrowUp ArrowDown ArrowLeft ArrowRight V E"}
-      onPointerDown={() => act.look(view.id)} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
+      draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => onDrag?.(null)}
+      onPointerDown={(e) => { grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
     >
       {draft === null ? (
         <p class="card-text">{card.text}</p>
@@ -228,12 +268,37 @@ interface LaneProps {
   follow?: string | null;
   /** Cards someone else has just added. */
   arrived?: ReadonlySet<string>;
+  /** The card being dragged, if any; dropped here, it moves the way the menu's "Move to" does. */
+  drag?: Dragging | null;
+  onDrag?: (c: CardView | null) => void;
+  onDrop?: (lane: string) => void;
 }
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const { lane, cards } = view;
+  // A lane that can take the dragged card shows it softly; the one under the pointer says "Drop here" in a dashed edge.
+  const takes = dropsOn(drag, lane.id, readonly);
+  const [over, setOver] = useState(false);
+  useEffect(() => { if (!takes) setOver(false); }, [takes]);
+  const onDragOver = (e: DragEvent) => {
+    if (!takes) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    if (!over) setOver(true);
+  };
+  const onDragLeave = (e: DragEvent) => {
+    const to = e.relatedTarget;
+    if (to instanceof Node && (e.currentTarget as HTMLElement).contains(to)) return;
+    setOver(false);
+  };
+  const onLaneDrop = (e: DragEvent) => {
+    setOver(false);
+    if (!takes) return;
+    e.preventDefault();
+    onDrop?.(lane.id);
+  };
   const chunk = useAutoChunk(cards.length, { initial: 40, step: 40, resetKey: lane.id });
   const visibleCards = chunk.hasMore ? cards.slice(0, chunk.shown) : cards;
   const top = useMemo(() => topOf(cards), [cards]);
@@ -268,8 +333,11 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   };
   const offered = !readonly && cards.length === 0 && starters !== undefined && starters.length > 0;
   return (
-    <section class="lane" aria-label={lane.title}>
-      <h2>{lane.title}{cards.length > 0 && <span class="count">{cards.length}</span>}</h2>
+    <section
+      class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}`} aria-label={lane.title}
+      onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onLaneDrop}
+    >
+      <h2>{lane.title}{cards.length > 0 && <span class="count">{cards.length}</span>}{takes && over && <span class="drop-here">Drop here</span>}</h2>
       {/* An empty lane you can write to says nothing: its add field is the way in, kept at the foot where it stays.
           The dashed space above it is only a picture of where cards go; pressing it puts the pointer in that field.
           On a new board, a lane with suggested first cards shows them there instead, one press each. */}
@@ -292,6 +360,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
             <CardItem
               key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act}
               top={top === c.id} landed={landed.has(c.id)} follow={follow === c.id} arrived={arrived.has(c.id)} current={current === c.id}
+              onDrag={readonly ? undefined : onDrag} dragged={drag?.id === c.id}
             />
           ))}
           {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
@@ -695,6 +764,28 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
     },
   }), [failed, host, patchCard]);
 
+  // Dragging a card to another lane: the drop goes through act.move, as the menu's "Move to" does. Escape puts it back.
+  const [dragging, setDragging] = useState<Dragging | null>(null);
+  const draggingRef = useRef<Dragging | null>(null);
+  draggingRef.current = dragging;
+  const cardsRef = useRef(cards);
+  cardsRef.current = cards;
+  const onDrag = useCallback((c: CardView | null) => setDragging(c ? { id: c.id, from: c.card.lane } : null), []);
+  const onDrop = useCallback((lane: string) => {
+    const d = draggingRef.current;
+    setDragging(null);
+    const c = d ? cardsRef.current.get(d.id) : undefined;
+    if (c && dropsOn(d, lane, ctxRef.current.room?.readOnly ?? true)) act.move(c, lane);
+  }, [act]);
+  useEffect(() => {
+    if (!dragging) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { draggingRef.current = null; setDragging(null); } };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [dragging]);
+  // A card that leaves the board, or a board that turns read-only, ends the drag.
+  useEffect(() => { if (dragging && (rs.readOnly || !cards.has(dragging.id))) setDragging(null); }, [dragging, cards, rs.readOnly]);
+
   // Keep failed adds apart from both the next draft and ordinary notices. The room can
   // regain access, or be replaced in place, before an earlier write settles.
   const addEpoch = useRef(0);
@@ -849,6 +940,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
               <LaneColumn
                 key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add}
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
+                drag={dragging} onDrag={onDrag} onDrop={onDrop}
               />
             ))}
           </div>
