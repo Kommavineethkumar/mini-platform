@@ -13,12 +13,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Offline is a calm line, not a warning: the board keeps working and sends the changes later. */
 .canvas-app .board-offline { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--side); color: var(--muted); font-size: var(--fs-sm); }
 /* While the board opens (BoardLoading.tsx): a few soft blocks where shapes will be, breathing in opacity only. */
-.canvas-app .board-skeleton { position: absolute; inset: 0; pointer-events: none; animation: canvas-fade 200ms var(--ease, ease-out) both; }
-.canvas-app .board-skeleton span { position: absolute; border-radius: var(--r-xl); background: var(--hair); animation: canvas-skeleton 1.4s ease-in-out infinite alternate; }
+.canvas-app .board-skeleton { position: absolute; inset: 0; pointer-events: none; animation: canvas-fade var(--dur-enter) var(--ease, ease-out) both; }
+.canvas-app .board-skeleton span { position: absolute; border-radius: var(--r-xl); background: var(--hair); animation: canvas-skeleton var(--dur-loop) ease-in-out infinite alternate; }
 .canvas-app .board-skeleton span:nth-child(1) { left: 14%; top: 18%; width: 22%; height: 18%; }
-.canvas-app .board-skeleton span:nth-child(2) { left: 44%; top: 22%; width: 16%; height: 14%; animation-delay: 120ms; }
-.canvas-app .board-skeleton span:nth-child(3) { left: 20%; top: 50%; width: 30%; height: 16%; animation-delay: 240ms; }
-.canvas-app .board-skeleton span:nth-child(4) { left: 58%; top: 46%; width: 20%; height: 22%; animation-delay: 360ms; }
+.canvas-app .board-skeleton span:nth-child(2) { left: 44%; top: 22%; width: 16%; height: 14%; animation-delay: var(--dur-layout); }
+.canvas-app .board-skeleton span:nth-child(3) { left: 20%; top: 50%; width: 30%; height: 16%; animation-delay: calc(2 * var(--dur-layout)); }
+.canvas-app .board-skeleton span:nth-child(4) { left: 58%; top: 46%; width: 20%; height: 22%; animation-delay: calc(3 * var(--dur-layout)); }
 @keyframes canvas-skeleton { from { opacity: .45; } to { opacity: .9; } }
 :root[data-motion="reduced"] .canvas-app .board-skeleton, :root[data-motion="reduced"] .canvas-app .board-skeleton span { animation: none; }
 @media (prefers-reduced-motion: reduce) { .canvas-app .board-skeleton, .canvas-app .board-skeleton span { animation: none; } }
@@ -269,14 +269,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @keyframes canvas-rise { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @keyframes canvas-slide { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
 @keyframes canvas-msg { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-.canvas-app .hint { animation: canvas-fade 400ms var(--ease, ease-out) 120ms both; }
-.canvas-app .toast-wrap { animation: canvas-rise 180ms var(--ease, ease-out) both; }
-.canvas-app .layers-pane, .canvas-app .chat { animation: canvas-slide 200ms var(--ease, ease-out) both; }
-.canvas-app .chat-msg { animation: canvas-msg 160ms var(--ease, ease-out) both; }
+.canvas-app .hint { animation: canvas-fade calc(var(--dur-slow) + var(--dur-enter)) var(--ease, ease-out) var(--dur-layout) both; }
+.canvas-app .toast-wrap { animation: canvas-rise var(--dur-enter) var(--ease, ease-out) both; }
+.canvas-app .layers-pane, .canvas-app .chat { animation: canvas-slide var(--dur-enter) var(--ease, ease-out) both; }
+.canvas-app .chat-msg { animation: canvas-msg var(--dur-enter) var(--ease, ease-out) both; }
 .canvas-app .layers button { transition: background-color var(--dur-fast) var(--ease); }
 /* A shape picked on the board: its Layers row comes into view with a short ring that fades. */
-@keyframes canvas-row-flash { from { box-shadow: inset 0 0 0 2px var(--accent); } to { box-shadow: inset 0 0 0 2px transparent; } }
-.canvas-app .layers button.layer-flash { animation: canvas-row-flash 600ms var(--ease, ease-out) both; }
+/* style-ok: a one-off accent ring that fades out; no shadow token is a ring */ @keyframes canvas-row-flash { from { box-shadow: inset 0 0 0 2px var(--accent); } to { box-shadow: inset 0 0 0 2px transparent; } }
+.canvas-app .layers button.layer-flash { animation: canvas-row-flash calc(2.5 * var(--dur-slow)) var(--ease, ease-out) both; }
 /* The first-run card settles in from just below and fades out once the board has something on it. */
 @keyframes canvas-card-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 6px)) scale(.98); } to { opacity: 1; transform: translate(-50%, -50%); } }
 @keyframes canvas-card-out { from { opacity: 1; transform: translate(-50%, -50%); } to { opacity: 0; transform: translate(-50%, calc(-50% - 4px)) scale(.98); } }
