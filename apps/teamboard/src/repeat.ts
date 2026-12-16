@@ -1,7 +1,7 @@
 // Repeating tasks: a task with a due date can come round again every day, week, month or year. Finishing it adds the next one.
 // Pure: no DOM and no host calls. Days are calendar days (`YYYY-MM-DD`) counted in UTC, so no clock change or time zone ever
 // moves one; "today" is the day the person's own clock shows, passed in by the caller.
-import { addDays, isDay } from "./plan";
+import { addDays, isDay, shortDay } from "./plan";
 
 export const REPEATS = ["daily", "weekly", "monthly", "yearly"] as const;
 export type RepeatEvery = (typeof REPEATS)[number];
@@ -60,3 +60,9 @@ export function nextDue(repeat: TaskRepeat, due: string, today: string): string 
 
 /** "Every month" for a repeating task, else "". */
 export const repeatSaid = (t: { repeat?: unknown }): string => { const r = repeatOf(t); return r ? REPEAT_LABEL[r.every] : ""; };
+
+/** What the task says under its Repeat choice: what finishing it does, with the date the next one would get today. */
+export function repeatHint(every: RepeatEvery, due: string, today: string): string {
+  const next = nextDue({ every, anchor: due }, due, today);
+  return next ? `When you finish it, the next one is added, due ${shortDay(next)}${next.slice(0, 4) === today.slice(0, 4) ? "" : `, ${next.slice(0, 4)}`}.` : "When you finish it, the next one is added.";
+}

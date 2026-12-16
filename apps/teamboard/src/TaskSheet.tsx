@@ -4,6 +4,7 @@ import { mergeText, mini, type CollabRoom } from "@mini/sdk";
 import { viewClient } from "./api";
 import { buildTaskPrompt } from "./handoff";
 import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
+import { REPEATS, REPEAT_LABEL, repeatHint, repeatOf, type RepeatEvery } from "./repeat";
 import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -181,6 +182,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const currentMilestone = useRef(milestoneId);
   const setMilestoneId = (value: string) => { currentMilestone.current = value; paintMilestoneId(value); };
   const [risk, setRisk] = useState<Risk | "">(task.risk ?? "");
+  // How the task repeats (personal board only; src/repeat.ts). It starts from the due date, so it is offered once there is one.
+  const [repeat, setRepeat] = useState<RepeatEvery | "">(repeatOf(task)?.every ?? "");
   const [held, setHeld] = useState<BlockedBy[] | null>(null);
   const [forceRefused, setForceRefused] = useState(false);
   const [deciding, setDeciding] = useState(false);
@@ -390,12 +393,14 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     if (due !== dueBase) p.due = due || null;
     if ((milestoneId || null) !== (baseTask.milestoneId ?? null)) p.milestoneId = milestoneId || null;
     if ((risk || null) !== (baseTask.risk ?? null)) p.risk = risk || null;
+    const repeats = due ? repeat : "";
+    if (data.board.personal && repeats !== (repeatOf(baseTask)?.every ?? "")) p.repeat = repeats || null;
     const l = parseLabels(labels);
     if (l.join("\u0000") !== baseTask.labels.join("\u0000")) p.labels = l;
     const f = fieldsPatch(defs, baseTask.fields, values);
     if (Object.keys(f).length) p.fields = f;
     return p;
-  }, [title, titleBase, notes, notesBase, column, columnBase, assignee, agentName, bots, due, dueBase, labels, milestoneId, risk, values, task]);
+  }, [title, titleBase, notes, notesBase, column, columnBase, assignee, agentName, bots, due, dueBase, labels, milestoneId, risk, repeat, data.board.personal, values, task]);
   const patchBase = (change: Pick<TaskPatch, "title" | "notes" | "due" | "column">) => {
     const title = change.title === undefined ? baseTask.title : titleBase;
     const notes = change.notes === undefined ? baseTask.notes : notesBase;
@@ -863,6 +868,18 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               <DateField ariaLabel="Due" value={displayedDue} disabled={!canEdit || saving} min="1970-01-01" max="2200-12-31" onInput={(value) => editDraft(() => setDue(value))} />
               {due && canEdit && <button type="button" class="btn ghost sm" disabled={saving} onClick={() => editDraft(() => setDue(""))}>Clear</button>}
             </div>
+            {data.board.personal && due && (canEdit || repeat) && (
+              <>
+                <label for="ts-repeat">Repeat</label>
+                <div class="fld-c">
+                  <select id="ts-repeat" class="inp" value={repeat} disabled={!canEdit || saving} onChange={(e) => editDraft(() => setRepeat(e.currentTarget.value as RepeatEvery | ""))}>
+                    <option value="">Does not repeat</option>
+                    {REPEATS.map((r) => <option value={r}>{REPEAT_LABEL[r]}</option>)}
+                  </select>
+                  {repeat && <span class="hint">{repeatHint(repeat, due, today)}</span>}
+                </div>
+              </>
+            )}
             <span class="k">Created by</span>
             <span class="v">{task.createdBy.name}{task.via ? <> <Pill kind="agent" icon="agent">via {task.via}</Pill></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
             <details class="set-disc kv-more" open={moreDetailsOpen || undefined}>

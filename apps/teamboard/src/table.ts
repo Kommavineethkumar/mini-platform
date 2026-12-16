@@ -2,9 +2,9 @@
 import { assigneeKind, assigneeName, bare, valueWords } from "./core";
 import type { Column, Ctx, FieldDef, Milestone, Person, Task } from "./core";
 
-export type ViewMode = "board" | "table" | "timeline";
-export const VIEW_ORDER: ViewMode[] = ["board", "table", "timeline"];
-/** The view `v` switches to: board, table, timeline, and round again. */
+export type ViewMode = "board" | "table" | "timeline" | "calendar";
+export const VIEW_ORDER: ViewMode[] = ["board", "table", "timeline", "calendar"];
+/** The view `v` switches to: board, table, timeline, calendar, and round again. */
 export const nextView = (v: ViewMode): ViewMode => VIEW_ORDER[(VIEW_ORDER.indexOf(v) + 1) % VIEW_ORDER.length]!;
 export type SortDir = "asc" | "desc";
 /** `title`, `column`, `assignee`, `due`, `milestone`, or `field:<field id>`. */
@@ -21,7 +21,7 @@ export function parsePrefs(raw: unknown): ViewPrefs {
   const o = raw as { view?: unknown; sort?: unknown };
   const s = o.sort as { key?: unknown; dir?: unknown } | null | undefined;
   const sort: Sort | null = s && typeof s.key === "string" && s.key && (s.dir === "asc" || s.dir === "desc") ? { key: s.key, dir: s.dir } : null;
-  return { view: o.view === "table" || o.view === "timeline" ? o.view : "board", sort };
+  return { view: o.view === "table" || o.view === "timeline" || o.view === "calendar" ? o.view : "board", sort };
 }
 
 /** Click on a column header: ascending, then descending, then back to the board's own order. */

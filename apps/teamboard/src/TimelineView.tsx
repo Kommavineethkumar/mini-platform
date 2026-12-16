@@ -21,7 +21,7 @@ export function weeksClearOfToday<W extends { offset: number }>(weeks: W[], toda
 
 const noAlso = (_taskId: string): string => "";
 
-function useNarrow(force: boolean | undefined): boolean {
+export function useNarrow(force: boolean | undefined): boolean {
   const query = () => (typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(`(max-width: ${NARROW_PX - 1}px)`) : null);
   const [narrow, setNarrow] = useState(() => !!query()?.matches);
   useEffect(() => {

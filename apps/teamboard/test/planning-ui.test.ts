@@ -970,7 +970,7 @@ describe("the blocked-move gate", () => {
 // ---------------------------------------------------------------- timeline
 
 describe("the timeline view", () => {
-  it("v cycles board, table and timeline, and the choice is remembered", async () => {
+  it("v cycles board, table, timeline and calendar, and the choice is remembered", async () => {
     await mount();
     expect(host.querySelector(".tb-cols")).toBeTruthy();
     await key("v");
@@ -979,7 +979,10 @@ describe("the timeline view", () => {
     expect(host.querySelector(".tl")).toBeTruthy();
     expect(sdk.kv.get("teamboard.view.prj_1")).toEqual({ view: "timeline", sort: null });
     const tabs = [...host.querySelectorAll('[role="tablist"][aria-label="View"] button')].map((b) => b.textContent?.trim());
-    expect(tabs).toEqual(["Board", "Table", "Timeline"]);
+    expect(tabs).toEqual(["Board", "Table", "Timeline", "Calendar"]);
+    await key("v");
+    await vi.waitFor(() => expect(host.querySelector("table.cv")).toBeTruthy());
+    expect(sdk.kv.get("teamboard.view.prj_1")).toEqual({ view: "calendar", sort: null });
     await key("v");
     expect(host.querySelector(".tb-cols")).toBeTruthy();
   });
