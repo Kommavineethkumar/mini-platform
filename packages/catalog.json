@@ -2588,6 +2588,67 @@
           "handler": "worker"
         },
         {
+          "id": "agent.chat.export.v1",
+          "title": "Export an agent chat as Markdown",
+          "description": "Returns a chat as Markdown text: its title and day, each turn under who said it, each run's actions as one short line, and the names of what was attached (never their contents). Nothing is changed and no file is written; save the text where you want it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "conversationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "steps": {
+                "type": "boolean",
+                "description": "List what each run did under its answer, and what each message carried. Default true."
+              },
+              "tzOffsetMinutes": {
+                "type": "integer",
+                "minimum": -840,
+                "maximum": 840,
+                "description": "The reader's time zone as minutes east of UTC, for the day under the title. Absent: the host's."
+              }
+            },
+            "required": [
+              "conversationId"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "conversationId": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "fileName": {
+                "type": "string",
+                "description": "A name for the file, made from the title."
+              },
+              "markdown": {
+                "type": "string"
+              },
+              "messages": {
+                "type": "integer"
+              },
+              "answers": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "conversationId",
+              "title",
+              "fileName",
+              "markdown",
+              "messages",
+              "answers"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "agent.run.steer.v1",
           "title": "Steer the agent's run",
           "description": "Sends a new message to a running task, which takes it at its next step as if the person had typed it. A pause or steer still waiting is kept. Pass an id to make a retried call deliver once.",

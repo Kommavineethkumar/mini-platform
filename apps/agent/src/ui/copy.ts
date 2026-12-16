@@ -109,11 +109,4 @@ export function stainFlavourOf(data: Pick<DataTransfer, "getData"> | null | unde
   return "";
 }
 
-/** A run's reply as the person reads it: its text segments, without reasoning or steps. */
-export function replyText(run: Pick<Run, "segments">): string {
-  return run.segments
-    .filter((s): s is Extract<Run["segments"][number], { type: "text" }> => s.type === "text")
-    .map((s) => s.text.trim())
-    .filter(Boolean)
-    .join("\n\n");
-}
+export { replyText } from "../core/chat-export";

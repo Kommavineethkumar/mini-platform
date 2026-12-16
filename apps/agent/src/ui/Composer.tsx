@@ -24,7 +24,7 @@ import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi
 import { foreignRunWords, viewKind, type RecoveredDraft } from "./uiState";
 import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
-import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
+import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
 import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc } from "./images";
 import { OFFICE_ACCEPT, OFFICE_ATTACH, officeFiles } from "./officeText";
@@ -1273,8 +1273,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         case "export": {
           // `/export` copies the chat; `/export file` saves it (with what each run did) as a .md file.
           const file = /^(file|save|download)\b/i.test(arg);
+          // The same file the chat's menu and Search save: dated, with every answer (read from storage when the view lacks it).
+          const made = file ? await chatFile(c).catch(() => undefined) : undefined;
           const r = file
-            ? downloadMarkdown(chatMarkdown(s, { steps: true }), exportFileName(s.conv?.title), "this chat")
+            ? downloadMarkdown(made?.markdown ?? "", made?.name ?? exportFileName(s.conv?.title), "this chat")
             : await copyMarkdown(chatMarkdown(s), "this chat");
           if (!r.ok) return fail(r.message);
           c.set({ info: r.message });

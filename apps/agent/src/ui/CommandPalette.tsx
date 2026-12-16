@@ -1,5 +1,5 @@
 // The command palette (⌘K), the keyboard shortcuts sheet (⌘/) and the workspace's global shortcuts.
-import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
+import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName, type ExportOutcome } from "./export";
 import { Icon, IconButton, Kbd, useFocusScope } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -67,9 +67,13 @@ const FILTERS: [ChatFilter, string][] = [["all", "all chats"], ["bots", "bots"],
 /** The open chat out of the app: onto the clipboard, or (with what each run did) into a `.md` file. */
 export async function exportChat(c: Controller, how: "copy" | "file"): Promise<void> {
   const conv = c.state.conv;
-  const r = how === "file"
-    ? downloadMarkdown(chatMarkdown(c.state, { steps: true }), exportFileName(conv?.title), "this chat")
-    : await copyMarkdown(chatMarkdown(c.state), "this chat");
+  let r: ExportOutcome;
+  if (how === "file") {
+    const file = await chatFile(c).catch(() => undefined);
+    // The chat it was asked for is the one it reports on: a switch made while its runs were read says nothing here.
+    if (c.state.conv?.id !== conv?.id) return;
+    r = downloadMarkdown(file?.markdown ?? "", file?.name ?? exportFileName(conv?.title), "this chat");
+  } else r = await copyMarkdown(chatMarkdown(c.state), "this chat");
   c.set(r.ok ? { info: r.message, error: undefined } : { error: r.message });
 }
 
