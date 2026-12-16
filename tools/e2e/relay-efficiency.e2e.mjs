@@ -128,7 +128,7 @@ async function pairSession(label, scope, base) {
   return { label, context, page, base };
 }
 async function openShell(s) {
-  await s.page.click('a:has-text("Open Full Mini")');
+  await s.page.click('a:has-text("Open full Mini")');
   await s.page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
   await until(`${s.label} events socket`, () => meter.openSockets(s.label, "/api/v1/events").length > 0, 20000);
   await until(`${s.label} hello frame`, () => meter.sockets.some((k) => k.session === s.label && Object.values(k.byPhase).some((b) => b.types.hello)), 20000);

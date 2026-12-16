@@ -68,7 +68,7 @@ try {
       catch (e) { console.log(redact(e.message).split("\n")[0]); return false; }
     }, 90000);
     await page.waitForSelector("#connected:not([hidden])", { timeout: 30000 });
-    await page.getByText("Open Full Mini", { exact: true }).click();
+    await page.getByText("Open full Mini", { exact: true }).click();
   } else await page.goto(host.url);
   await page.waitForSelector("aside.sidebar");
   const click = name => page.locator(`button.app-btn[aria-label="${name}"]:visible`).first().click();

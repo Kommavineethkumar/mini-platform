@@ -98,7 +98,7 @@ try {
     const pair = await server.pair("full");
     await p.goto(rewrite(pair.url), { waitUntil: "load", timeout: 60000 });
     await p.waitForSelector("#connected:not([hidden])", { timeout: 60000 });
-    await p.click('a:has-text("Open Full Mini")');
+    await p.click('a:has-text("Open full Mini")');
   };
   Object.assign(result, await runSession({ page, enter, link, apps: APPS, idleMs, say, onFail: (name) => page.screenshot({ path: `${out ?? "/tmp/mini-spike"}.${name.replace(/[^a-z0-9]+/gi, "-")}.png` }) }));
   Object.assign(result, extra());

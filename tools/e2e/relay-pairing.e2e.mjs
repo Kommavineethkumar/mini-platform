@@ -313,7 +313,7 @@ if (withUi) {
     await gotoRetry(page, code.url);
     await page.locator("#connected:not([hidden])").waitFor({ timeout: 30000 });
     must(/Full access/.test(await renderedText(page.locator("#scope"))), `scope text: ${await renderedText(page.locator("#scope"))}`);
-    must(await page.getByRole("link", { name: "Open Full Mini" }).isVisible(), "no Open Full Mini link");
+    must(await page.getByRole("link", { name: "Open full Mini" }).isVisible(), "no Open full Mini link");
     const frag = await page.evaluate(() => location.hash);
     must(!/pair=/.test(frag), "the pairing code stays in the address bar after use");
     await page.reload();
