@@ -6,7 +6,7 @@ const create = vi.hoisted(() => vi.fn(async (o: Record<string, unknown>) => {
   const r = await cap("host.webview", "create", o);
   return { id: r.id, created: r };
 }));
-vi.mock("./mini", () => ({ mini: { cap, webview: { create } }, viewInstance: () => "browser-view" }));
+vi.mock("./mini", () => ({ mini: { cap, webview: { create, attach: (id: string) => ({ call: (op: string, a: Record<string, unknown> = {}) => cap("host.webview", op, { ...a, id }) }) } }, viewInstance: () => "browser-view" }));
 
 describe("native page creation", () => {
   it.each(["system", "chromium"])("includes the project storage key for %s", async (engine) => {

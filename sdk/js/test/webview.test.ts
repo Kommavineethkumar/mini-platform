@@ -55,3 +55,30 @@ describe("mini.webview.create", () => {
     expect(d.hostEvent).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("mini.webview.attach", () => {
+  it("drives an existing page by id without creating anything", async () => {
+    const { d } = deps();
+    const w = makeWebview(d).attach("p9");
+    expect(w).toMatchObject({ id: "p9", native: true, created: undefined });
+    expect(d.cap).not.toHaveBeenCalled();
+    await w.navigate("https://b.test/");
+    await w.call("input", { events: [] });
+    expect(d.cap).toHaveBeenCalledWith("host.webview", "navigate", { url: "https://b.test/", id: "p9" });
+    expect(d.cap).toHaveBeenCalledWith("host.webview", "input", { events: [], id: "p9" });
+  });
+
+  it("refuses an empty id", () => {
+    const { d } = deps();
+    expect(() => makeWebview(d).attach("")).toThrow(/page id/);
+  });
+
+  it("hears only its own page's events", async () => {
+    const { d, fire } = deps();
+    const seen: string[] = [];
+    makeWebview(d).attach("p9").on((e) => seen.push(e.event));
+    fire({ id: "other", type: "webview.event", event: "loaded" } as never);
+    fire({ id: "p9", type: "webview.event", event: "loaded" } as never);
+    expect(seen).toEqual(["loaded"]);
+  });
+});

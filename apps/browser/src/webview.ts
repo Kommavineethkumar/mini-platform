@@ -1,8 +1,8 @@
-// `host.webview` for the Browser: native views placed over a measured container, driven through `mini.cap`.
+// `host.webview` for the Browser: native views placed over a measured container, driven through `mini.webview`.
 //
 // Pages are created through the SDK's `mini.webview.create` (private, agent, project and engine stores included) and
-// then driven by id. The Browser-only ops below (adopt, input, marks, x-ray, stores…) are not in the SDK, so they stay
-// direct `host.webview` calls. The SDK's iframe fallback is not used: it cannot be read or searched by the Browser's
+// then driven by id through `mini.webview.attach(id)`, which also carries the Browser-only page ops (adopt, input,
+// marks, x-ray…) via the handle's `call`. The SDK's iframe fallback is not used: it cannot be read or searched by the Browser's
 // agent actions, so without a desktop host `create` rejects `unsupported_role` and pages.ts switches to its own
 // sandboxed <iframe> mode (see docs/CHANGE_REQUESTS.md, Browser row on the SDK webview helper).
 import type { Bounds, WebviewCreated } from "@mini/sdk";
@@ -102,7 +102,10 @@ export interface NavigationResult { navigated?: boolean; canGoBack?: boolean; ca
 export interface InspectOptions { mode?: "open" | "pick" | "point"; x?: number; y?: number }
 export interface HitTest { linkUrl?: string; srcUrl?: string; mediaType?: string; selectionText?: string }
 
-const call = <T = any>(op: string, args: Record<string, unknown>) => mini.cap<T>("host.webview", op, args);
+// Every op on one page goes through the SDK's handle for it (`mini.webview.attach(id).call`); the few store-wide ops
+// with no page id (syncCookies, setStorePolicy) are not page ops and go to `host.webview` directly.
+const call = <T = any>(op: string, args: Record<string, unknown>): Promise<T> =>
+  typeof args.id === "string" ? mini.webview.attach(args.id).call<T>(op, args) : mini.cap<T>("host.webview", op, args);
 export const toBounds = (r: Bounds) => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)) });
 
 const listeners = new Map<(e: WebviewEvent) => void, () => void>();

@@ -151,11 +151,6 @@ export function makeWebview(d: WebviewDeps) {
       throw e;
     }
     const id = created.id;
-    // Listen to the host only while someone is subscribed, so a page whose events nobody reads (or that is closed by id
-    // through `call`, never through `close()`) leaves no listener behind.
-    const subs = new Set<(e: WebviewEvent) => void>();
-    let offHost: (() => void) | undefined;
-    const offEvents = () => { offHost?.(); offHost = undefined; };
     let offRo: (() => void) | undefined;
     // Keep the native view glued to the container: resize/scroll of the container and shell-reported moves of the iframe.
     if (opts.container && !opts.bounds) {
@@ -165,6 +160,22 @@ export function makeWebview(d: WebviewDeps) {
       const offRect = d.onRect(sync);
       offRo = () => { ro?.disconnect(); offRect(); };
     }
+    return nativeWebview(id, created, offRo);
+  }
+
+  /** A handle on a native page this app already has open (by id), for example one it adopted or created in an earlier
+   *  frame. Nothing is sent to the host until an op is called; ops on a page the app does not own fail as the host says. */
+  function attach(id: string): Webview {
+    if (typeof id !== "string" || !id) throw new MiniApiError("invalid_input", "mini.webview.attach needs a page id.");
+    return nativeWebview(id, undefined);
+  }
+
+  function nativeWebview(id: string, created: WebviewCreated | undefined, offRo?: () => void): Webview {
+    // Listen to the host only while someone is subscribed, so a page whose events nobody reads (or that is closed by id
+    // through `call`, never through `close()`) leaves no listener behind.
+    const subs = new Set<(e: WebviewEvent) => void>();
+    let offHost: (() => void) | undefined;
+    const offEvents = () => { offHost?.(); offHost = undefined; };
     const callRaw = <T = unknown>(op: string, args: Record<string, unknown> = {}) => d.cap<T>("host.webview", op, { ...args, id });
     const call = (op: string, args: Record<string, unknown> = {}) => callRaw(op, args).then(() => undefined);
     return {
@@ -223,7 +234,7 @@ export function makeWebview(d: WebviewDeps) {
     return Array.isArray(r) ? r : r?.webviews ?? [];
   }
 
-  return { create, list };
+  return { create, attach, list };
 }
 
 /** The host sends `event`; older SDK code read `kind`. Deliver both. */
