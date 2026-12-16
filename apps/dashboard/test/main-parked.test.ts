@@ -47,6 +47,7 @@ vi.mock("../src/store", () => ({ Store: class {
   async refreshDecls(_resync = true, force = true) { if (force) this.calls.declsForced++; else this.calls.declsResume++; }
   async pullInbox() { this.calls.inbox++; }
   oweDecls() { this.calls.owe++; }
+  expireBoardScope() {}
   async portalChanged() {}
   async flush() {}
   focused() {}
