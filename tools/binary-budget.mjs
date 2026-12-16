@@ -47,7 +47,8 @@ const UNITS = { "": 1, b: 1, k: 1000, kb: 1000, kib: 1024, m: 1e6, mb: 1e6, mib:
 /** "26214400", "25MiB", "25 MB", "1.5GiB" -> bytes. Throws on anything else. */
 export function parseSize(text) {
   const m = /^\s*([0-9][0-9_,]*(?:\.[0-9]+)?)\s*([a-z]*)\s*$/i.exec(String(text));
-  const unit = m && UNITS[m[2].toLowerCase()];
+  const key = m?.[2].toLowerCase();
+  const unit = m && Object.hasOwn(UNITS, key) && UNITS[key];
   if (!m || !unit) throw new Error(`cannot read "${text}" as a size (try 26214400, 25MiB or 512KiB)`);
   return Math.round(Number(m[1].replace(/[_,]/g, "")) * unit);
 }
