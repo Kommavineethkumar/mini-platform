@@ -32,13 +32,13 @@ function assigneeName(t: OrgTask): string {
   return isBotTask(t) ? `${t.assigneeLabel ?? "A bot"} (bot)` : t.assigneeLabel || "Someone";
 }
 
-type ProjectSheetProps = { row: ProjectRow; tasks: OrgTask[] | undefined; taskState?: TaskReadState; today: string; initialTab?: string; onClose: () => void; onChanged: () => Promise<void> };
+type ProjectSheetProps = { row: ProjectRow; tasks: OrgTask[] | undefined; taskState?: TaskReadState; today: string; initialTab?: string; onClose: () => void; onLeaveHome?: () => void; onChanged: () => Promise<void> };
 export function ProjectSheet(props: ProjectSheetProps) {
   const s = useSession();
   return <ProjectView key={JSON.stringify([s.account, s.org.id, props.row.workspaceId, props.row.projectId])} {...props} />;
 }
 
-function ProjectView({ row, tasks, taskState, today, initialTab, onClose, onChanged }: ProjectSheetProps) {
+function ProjectView({ row, tasks, taskState, today, initialTab, onClose, onLeaveHome, onChanged }: ProjectSheetProps) {
   const s = useSession();
   const isProject = row.kind === "project" && !!row.projectId;
   const [tab, setTab] = useState<Tab>(isProject ? tabFrom(initialTab) ?? "home" : "overview");
@@ -46,6 +46,7 @@ function ProjectView({ row, tasks, taskState, today, initialTab, onClose, onChan
   const [exporting, setExporting] = useState(false);
   useEffect(() => { const t = tabFrom(initialTab); if (t) setTab(t); }, [initialTab, row.key]);
   const visibleTab = tab === "access" && !row.manages ? "overview" : tab;
+  const pickTab = (next: Tab) => { if (visibleTab === "home" && next !== "home") onLeaveHome?.(); setTab(next); };
   useEffect(() => { if (visibleTab !== tab) setTab(visibleTab); }, [tab, visibleTab]);
 
   return (
@@ -53,7 +54,7 @@ function ProjectView({ row, tasks, taskState, today, initialTab, onClose, onChan
       footer={<>
         <MoreMenu label={`More for ${row.name}`} up items={[
           ...(canEditProject(row) ? [{ label: "Edit project", icon: "edit", onClick: () => setEditing(true) }, { label: "Export…", icon: "download", onClick: () => setExporting(true) }] : []),
-          ...(isProject && row.manages ? [{ label: "Who has access", icon: "user", onClick: () => setTab("access") }] : []),
+          ...(isProject && row.manages ? [{ label: "Who has access", icon: "user", onClick: () => pickTab("access") }] : []),
         ]} />
         <span style={{ flex: 1 }} />
         <Button onClick={onClose}>Close</Button>
@@ -66,7 +67,7 @@ function ProjectView({ row, tasks, taskState, today, initialTab, onClose, onChan
         </>}
         {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
       </div>
-      {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, ...(visibleTab === "access" ? [{ value: "access" as const, label: "Access" }] : [])]} />}
+      {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={pickTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, ...(visibleTab === "access" ? [{ value: "access" as const, label: "Access" }] : [])]} />}
       {!isProject || visibleTab === "overview" ? <Overview row={row} tasks={tasks} taskState={taskState} today={today} />
         : visibleTab === "home" ? <ProjectHome row={row} tasks={tasks} taskState={taskState} today={today} />
         : visibleTab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />

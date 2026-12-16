@@ -1,7 +1,7 @@
 // Project hub: every project the person can see, with progress, overdue work and their own share, and a way into the
 // Team board. Counts come from the server's project summaries (`GET /workspaces/{ws}/projects/summary`) when the portal
 // has them, otherwise from one `GET /orgs/{o}/tasks` and one pass over it (projects.ts). Cards or a roadmap.
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Pill, Segmented, Select, SegBar, Stat } from "@mini/kit";
 import * as api from "../portal";
 import { mini, plainError } from "../host";
@@ -9,6 +9,8 @@ import { ImportProjectDialog } from "./ProjectMove";
 import { EmptyState, LoadingRows, Note, Page, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
 import { Fold } from "../fold";
 import { useSession, type Session } from "../session";
+import { subscribeLive } from "../live";
+import { currentProjectHome, rememberProjectHome, retireProjectHome, verifyProjectHome } from "../projectScope";
 import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isoDay, rollupProjects, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
 import { bare, fmtDate, plural } from "../util";
 import { NoticeItems, ProjectUnavailable, useAccessNotices } from "./AccessNotices";
@@ -45,6 +47,14 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const org = bare(s.org.id);
   const today = isoDay();
   const [importing, setImporting] = useState(false);
+  const params = s.nav.params;
+  const cancelHome = () => retireProjectHome(params);
+  // Retire an in-flight return on current membership changes, but retain ordinary selection through sign-out.
+  useLayoutEffect(() => {
+    const cancelChecked = () => { if (currentProjectHome(params, s.account)?.checked) cancelHome(); };
+    const stop = subscribeLive(scopes => { if (scopes.has("members") || scopes.has("tree")) cancelChecked(); });
+    return () => { stop(); cancelChecked(); };
+  }, [params]);
   const wsKey = JSON.stringify(s.org.workspaces.map(w => [w.id, w.projects.map(p => p.id).sort()]));
   const detailsRoster = useRef(wsKey);
   const summariesRoster = useRef(wsKey);
@@ -61,10 +71,23 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const extra = useResource(async () => {
     const changed = detailsRoster.current !== wsKey;
     detailsRoster.current = wsKey;
-    const read = () => Promise.all(s.org.workspaces.map(w => api.projects(bare(w.id)).catch(() => null)));
+    const home = currentProjectHome(params, s.account);
+    const waiting = home?.checked && verifyProjectHome(home, s.me) ? home : undefined;
+    const read = () => Promise.all(s.org.workspaces.map(w => {
+      const id = bare(w.id);
+      if (waiting?.scope.workspace === id) {
+        return waiting.list ??= api.projects(id, { account: s.account, org, signal: waiting.stop.signal }).catch(() => null);
+      }
+      return api.projects(id).catch(() => null);
+    }));
     const lists = await (changed ? api.withFreshPortalReads(read) : read());
     const available = lists.filter((list): list is Project[] => list !== null);
-    return { rows: new Map(available.flat().map(p => [bare(p.id), p])), partial: available.length !== lists.length };
+    const exact = waiting && (await waiting.list)?.filter(p => p && typeof p.id === "string" && bare(p.id) === waiting.scope.project);
+    const project = waiting && s.org.workspaces.find(w => bare(w.id) === waiting.scope.workspace)
+      ?.projects.find(p => bare(p.id) === waiting.scope.project);
+    const proved = !!project && exact?.length === 1 && Object.hasOwn(exact[0], "role") && exact[0].role === project.role;
+    return { rows: new Map(available.flat().map(p => [bare(p.id), p])),
+      partial: available.length !== lists.length, resume: waiting ? { waiting, proved } : undefined };
   }, [org, wsKey]);
   // Server rollups (migration 9). `undefined` from a portal without the route: the tasks are rolled up here instead.
   const summaries = useResource(async () => {
@@ -89,6 +112,15 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const rows = useMemo(() => sortRows(filterRows(all, { q: typed, workspace: ws, scope }), sort), [all, typed, ws, scope, sort]);
   const sum = totals(all);
   const open = all.find((r) => r.key === openKey?.key) ?? null;
+  useLayoutEffect(() => {
+    const evidence = extra.data?.resume;
+    if (extra.loading || extra.error || !evidence || currentProjectHome(params, s.account) !== evidence.waiting) return;
+    const { waiting, proved } = evidence;
+    const row = proved && !openKey && mini.visible !== false && verifyProjectHome(waiting, s.me) && all.find(r => r.kind === "project"
+      && r.workspaceId === waiting.scope.workspace && r.projectId === waiting.scope.project);
+    cancelHome();
+    if (row) setOpenKey({ key: row.key });
+  }, [extra.data, extra.loading, extra.error, params, s.me, all, openKey]);
   const missingTaskList = taskRows === undefined;
   const retrying = useRef<typeof taskRoster>();
   const retryTasks = async () => {
@@ -109,13 +141,17 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const archived = rows.filter((r) => r.status === "archived");
   const card = (r: ProjectRow) => <li key={r.key}><ProjectCard row={r} today={today}
     countsStatus={missingTaskList && r.countsFrom !== "server" ? (tasks.error ? "unavailable" : "loading") : "known"}
-    onOpen={() => setOpenKey({ key: r.key })} onBoard={() => openBoard(s, r)} /></li>;
+    onOpen={() => {
+      cancelHome();
+      if (r.projectId) rememberProjectHome(params, s.me, { account: s.account, viewer: bare(s.me.user.id), org, workspace: r.workspaceId, project: r.projectId });
+      setOpenKey({ key: r.key });
+    }} onBoard={() => { cancelHome(); openBoard(s, r); }} /></li>;
 
   return (
     <Page>
       <PageHead title="Projects" sub="Progress, overdue work and what is yours, across every project you can see." count={all.filter((r) => r.kind === "project").length || undefined}
         right={s.isAdmin ? <Button kind={all.length > 0 ? "primary" : undefined} icon="plus" onClick={() => s.go("adminws")}>New project</Button> : undefined}
-        more={s.isAdmin ? [{ label: "Import project…", icon: "upload", onClick: () => setImporting(true) }] : undefined} />
+        more={s.isAdmin ? [{ label: "Import project…", icon: "upload", onClick: () => { cancelHome(); setImporting(true); } }] : undefined} />
       {s.nav.params.project && openKey?.key === s.nav.params.project && !open && <ProjectUnavailable id={s.nav.params.project} onChanged={notices.reload} />}
 
       <div class="portal-stats" aria-live="polite">
@@ -132,14 +168,14 @@ function ScopedProjects({ session: s }: { session: Session }) {
       </Note>}
 
       <div class="portal-toolbar" role="search">
-        <Segmented<View> label="View" items={[{ value: "cards", label: "Cards" }, { value: "roadmap", label: "Roadmap" }]} value={view} onChange={setView} />
-        <SearchBox value={q} onInput={setQ} placeholder="Search projects" />
+        <Segmented<View> label="View" items={[{ value: "cards", label: "Cards" }, { value: "roadmap", label: "Roadmap" }]} value={view} onChange={value => { cancelHome(); setView(value); }} />
+        <SearchBox value={q} onInput={value => { cancelHome(); setQ(value); }} placeholder="Search projects" />
       </div>
       <Fold id="projects-filters" title="Filters" sub="Show, workspace and order" autoOpen={scope !== "all" || !!ws || sort !== "attention"}>
         <div class="portal-toolbar">
-          <Segmented<RowScope> label="Show" items={SCOPES} value={scope} onChange={setScope} />
-          {s.org.workspaces.length > 1 && <Select label="" width={180} value={ws} options={[{ value: "", label: "Every workspace" }, ...s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))]} onChange={setWs} />}
-          {view === "cards" && <Select<RowSort> label="" width={190} value={sort} options={SORTS} onChange={setSort} />}
+          <Segmented<RowScope> label="Show" items={SCOPES} value={scope} onChange={value => { cancelHome(); setScope(value); }} />
+          {s.org.workspaces.length > 1 && <Select label="" width={180} value={ws} options={[{ value: "", label: "Every workspace" }, ...s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))]} onChange={value => { cancelHome(); setWs(value); }} />}
+          {view === "cards" && <Select<RowSort> label="" width={190} value={sort} options={SORTS} onChange={value => { cancelHome(); setSort(value); }} />}
         </div>
       </Fold>
 
@@ -150,9 +186,9 @@ function ScopedProjects({ session: s }: { session: Session }) {
         <EmptyState icon="kanban" title="No projects yet" sub={s.isAdmin ? "Create a workspace and a project, then add the people who work on it." : "You have not been added to a project. A workspace admin can add you."}
           action={s.isAdmin ? <Button kind="primary" onClick={() => s.go("adminws")}>Create a project</Button> : undefined} />
       ) : rows.length === 0 ? (
-        <EmptyState icon="filter" title="No projects match" sub="Clear the search or show all projects." action={<Button onClick={() => { setQ(""); setScope("all"); setWs(""); }}>Show all projects</Button>} />
+        <EmptyState icon="filter" title="No projects match" sub="Clear the search or show all projects." action={<Button onClick={() => { cancelHome(); setQ(""); setScope("all"); setWs(""); }}>Show all projects</Button>} />
       ) : view === "roadmap" ? (
-        <Roadmap rows={rows} today={today} onOpen={(key, tab) => setOpenKey({ key, tab })} />
+        <Roadmap rows={rows} today={today} onOpen={(key, tab) => { cancelHome(); setOpenKey({ key, tab }); }} />
       ) : (
         <>
           {(live.length > 0 || lost.length > 0 || archived.length === 0) && <ul class="portal-cards portal-list" aria-label="Projects">
@@ -166,7 +202,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
       )}
 
       {importing && <ImportProjectDialog org={org} workspaces={s.org.workspaces.map((w) => ({ id: bare(w.id), name: w.name }))} onClose={() => setImporting(false)} onImported={reloadAll} />}
-      {open && <ProjectSheet row={open} taskState={taskState} tasks={taskRows === undefined ? undefined : tasksOf(open, taskRows)} today={today} initialTab={openKey?.tab} onClose={() => setOpenKey(null)} onChanged={reloadAll} />}
+      {open && <ProjectSheet row={open} taskState={taskState} tasks={taskRows === undefined ? undefined : tasksOf(open, taskRows)} today={today} initialTab={openKey?.tab} onLeaveHome={cancelHome} onClose={() => { cancelHome(); setOpenKey(null); }} onChanged={reloadAll} />}
     </Page>
   );
 }

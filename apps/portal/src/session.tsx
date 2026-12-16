@@ -6,6 +6,7 @@ import { hostStatus, isSessionEnded, mini, toPortalError, type PortalError } fro
 import { seesAdminGroup, isAdminRole, canOpenSection, type SectionId } from "./perms";
 import { createCoalescer, publishLive, scopesOf, subscribeLive, touches, type HostPortalEvent, type LiveScope } from "./live";
 import type { Me, MeOrg, Member, Org } from "./types";
+import { currentProjectHome, retireProjectHome, verifyProjectHome, type ProjectHomeResume } from "./projectScope";
 import { bare, hostOf } from "./util";
 
 export interface Badges { approvals: number; catalog: number; devices: number; members: number; invited: number }
@@ -101,6 +102,7 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
   const portalUrl = portalLocation?.account === account ? portalLocation.url : "";
   const [badges, setBadges] = useState<Badges>({ approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 });
   const [attempt, setAttempt] = useState(0);
+  const returningHome = useRef<{ params: Nav["params"]; resume: ProjectHomeResume }>();
   const [liveOn, setLiveOn] = useState(false);
   const [liveAt, setLiveAt] = useState(0);
   const navRef = useRef(nav);
@@ -116,9 +118,26 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
     api.setAccount(account);
     setBoot({ state: "loading" });
     setMe(null);
-    api.me().then((m) => { if (live) setMe(m); }, (e) => { if (live) setBoot(bootErrorFor(e)); });
+    const returning = returningHome.current;
+    returningHome.current = undefined;
+    const resume = returning?.resume;
+    const reply = resume ? api.me(account, true) : api.me();
+    reply.then((m) => {
+      if (!live) return;
+      if (returning && resume && (!m?.user || !Array.isArray(m.orgs))) {
+        retireProjectHome(returning.params);
+        setBoot(bootErrorFor(new Error("Portal did not confirm the current sign-in.")));
+        return;
+      }
+      if (returning && resume && navRef.current.params === returning.params && currentProjectHome(returning.params, account) === resume) {
+        if (verifyProjectHome(resume, m)) resume.checked = true;
+        else retireProjectHome(returning.params);
+      }
+      setMe(m);
+    }, (e) => { if (live) setBoot(bootErrorFor(e)); });
+    const offContext = mini.on("context", () => currentProjectHome(navRef.current.params, account));
     hostStatus().then((s) => { const p = s.portals?.find((x) => x.id === account); if (live && p) setPortalLocation({ account, url: p.url }); }, () => {});
-    return () => { live = false; };
+    return () => { live = false; offContext(); };
   }, [account, attempt]);
 
   const org: MeOrg | undefined = useMemo(() => me?.orgs.find((o) => bare(o.id) === orgId) ?? me?.orgs[0], [me, orgId]);
@@ -204,7 +223,12 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
     return () => { stopPoll(); offActive(); co.dispose(); window.removeEventListener("focus", onFocus); offs.forEach((f) => f()); };
   }, [org?.id, role, account]);
 
-  const go = useCallback((section: SectionId, params: Record<string, string> = {}) => { const n = { section, params }; setNav(n); onNavRef.current(n); }, []);
+  const go = useCallback((section: SectionId, params: Record<string, string> = {}) => {
+    retireProjectHome(navRef.current.params);
+    const n = { section, params };
+    setNav(n);
+    onNavRef.current(n);
+  }, []);
 
   const nameOf = useCallback((id?: string | null) => {
     if (!id) return "System";
@@ -251,7 +275,14 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
     });
   }, [me, org, orgInfo, role, portalUrl, people, nameOf, badges, nav, go, account, liveOn, liveAt]);
 
-  return { boot, reload: () => setAttempt((n) => n + 1) };
+  return { boot, reload: () => {
+    const active = navRef.current;
+    if (boot.state === "error" && boot.signedOut && active.section === "projects") {
+      const resume = currentProjectHome(active.params, account);
+      if (resume) returningHome.current = { params: active.params, resume };
+    }
+    setAttempt((n) => n + 1);
+  } };
 }
 
 export function SessionProvider({ session, children }: { session: Session; children?: ComponentChildren }) {

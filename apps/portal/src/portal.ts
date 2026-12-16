@@ -975,7 +975,8 @@ export async function decideRunHandoff(targetAccount: string, offer: RunHandoff,
 
 export const snapshotStorage = (o: string) => req<{ usedBytes: number; limitBytes: number | null; remainingBytes: number | null }>("GET", `/orgs/${enc(o)}/snapshot-storage`);
 
-export const me = (targetAccount?: string) => req<Me>("GET", "/me", undefined, targetAccount);
+export const me = (targetAccount?: string, fresh = false) => fresh && targetAccount
+  ? readPortalReviewFresh<Me>(targetAccount, "/me") : req<Me>("GET", "/me", undefined, targetAccount);
 export const org = async (o: string) => { const r: any = await req("GET", `/orgs/${enc(o)}`); return (r?.org ?? r) as Org; };
 export const patchOrg = (o: string, body: { name?: string; color?: string | null; logoSvg?: string | null; sharedBots?: boolean | null }) => req("PATCH", `/orgs/${enc(o)}`, body);
 
@@ -1099,7 +1100,18 @@ export const workspaces = async (o: string, targetAccount?: string) => asList<Wo
 export const createWorkspace = (o: string, body: { name: string; slug: string }) => req<any>("POST", `/orgs/${enc(o)}/workspaces`, body).then((r): Workspace => r?.workspace ?? r);
 export const patchWorkspace = (ws: string, body: { name?: string; slug?: string; description?: string; leadUserId?: string | null }) => req<any>("PATCH", `/workspaces/${enc(ws)}`, body).then((r): Workspace => r?.workspace ?? r);
 export const deleteWorkspace = (ws: string) => req("DELETE", `/workspaces/${enc(ws)}`);
-export const projects = async (ws: string) => asList<Project>(await req("GET", `/workspaces/${enc(ws)}/projects`), "projects");
+export const projects = async (ws: string, fresh?: { account: string; org: string; signal: AbortSignal }) => {
+  const path = `/workspaces/${enc(ws)}/projects`;
+  if (!fresh) return asList<Project>(await req("GET", path), "projects");
+  const current = () => getAccount() === fresh.account && !fresh.signal.aborted;
+  if (!current()) throw new Error("The current Portal view changed.");
+  const r = await readPortalReviewFresh<{ projects?: (Project & { orgId?: unknown })[] }>(fresh.account, path, fresh.signal);
+  if (!current() || !Array.isArray(r?.projects) || r.projects.some(p => typeof p?.id !== "string" ||
+      typeof p.orgId !== "string" || bare(p.orgId) !== fresh.org || typeof p.workspaceId !== "string" || bare(p.workspaceId) !== ws)) {
+    throw new Error("Portal did not confirm the project list.");
+  }
+  return r.projects;
+};
 export const createProject = (ws: string, body: { name: string; slug: string }) => req<any>("POST", `/workspaces/${enc(ws)}/projects`, body).then((r): Project => r?.project ?? r);
 export const patchProject = (p: string, body: ProjectPatch) => req<any>("PATCH", `/projects/${enc(p)}`, body).then((r): Project => r?.project ?? r);
 
