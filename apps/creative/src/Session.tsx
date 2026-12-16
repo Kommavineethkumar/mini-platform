@@ -30,6 +30,11 @@ import { useFlipSettled } from "./flipSettled";
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
 export const START_FAILED = "Could not start the session. Try again.";
+const VOTE_FAILED = "Your vote was not counted";
+const UNVOTE_FAILED = "Your vote could not be taken back";
+const DELETE_FAILED = "The card was not deleted";
+/** The line over the draft of a card that someone deleted while it was being edited here. */
+export const EDIT_GONE = "This card was deleted while you were editing it. Copy your draft if you still need it.";
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "Oldest first" }, { value: "votes", label: "Most votes first" }];
 
 /** Where a ⋯ menu opens: under its button, right edges lined up. */
@@ -40,7 +45,8 @@ const menuAt = (e: MouseEvent): MenuAt => {
   return { x: r.right - MENU_WIDTH, y: r.bottom + 4 };
 };
 
-interface Notice { text: string; tone: "ok" | "error" }
+/** For a failed change to a card, the change (`what`) and the card (`of`): doing it again to that card puts the line away. */
+interface Notice { text: string; tone: "ok" | "error"; what?: string; of?: string }
 
 /** How long a card that moved to another lane stays marked, so the eye can find where it went. */
 export const LANDED_MS = 1600;
@@ -68,7 +74,13 @@ interface CardActions {
   remove(c: CardView): void;
   show(id: string | null): void;
   look(id: string): void;
+  /** A card's open edit, kept by the session so it outlives the card's place on screen: a card moved to another lane
+   *  while it is being edited opens there with the same draft, and one deleted meanwhile leaves its draft to copy. */
+  kept(id: string): CardDraft | null;
+  keep(id: string, draft: CardDraft | null): void;
 }
+
+type CardDraft = { base: Card; text: string };
 
 type LaneOption = { value: string; label: string };
 
@@ -198,7 +210,8 @@ interface CardProps {
 }
 
 const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false }: CardProps) {
-  const [draft, setDraft] = useState<{ base: Card; text: string } | null>(null);
+  const [draft, setDraftNow] = useState<CardDraft | null>(() => act.kept(view.id));
+  const setDraft = (d: CardDraft | null) => { act.keep(view.id, d); setDraftNow(d); };
   const el = useRef<HTMLLIElement>(null);
   // Set on each press: whether a drag that follows may pick the card up (see grabbable).
   const grab = useRef(true);
@@ -217,6 +230,11 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   }, [saved]);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
+  // A card that moved lane while being edited opens in its new place with the draft; the keyboard follows if it was lost.
+  useLayoutEffect(() => {
+    const a = document.activeElement;
+    if (draft !== null && (a === null || a === document.body)) el.current?.querySelector<HTMLTextAreaElement>(".card-edit textarea")?.focus();
+  }, []);
   // Before the first paint, so the field's foot line shows with it and the card grows once, not twice.
   useLayoutEffect(() => {
     if (!keyEdit.current) return;
@@ -265,7 +283,13 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     if (!draft || changed || readonly) return;
     const text = draft.text.trim();
     if (text !== "" && text !== card.text) {
-      void act.rewrite({ ...view, card: draft.base }, text).then((ok) => { if (ok && alive.current) setSaved((n) => n + 1); });
+      const kept = { base: draft.base, text };
+      void act.rewrite({ ...view, card: draft.base }, text).then((ok) => {
+        if (!alive.current) return;
+        if (ok) setSaved((n) => n + 1);
+        // Not stored: the edit opens again with what was written, so Save tries again and nothing has to be retyped.
+        else setDraftNow((d) => { if (d !== null) return d; act.keep(view.id, kept); return kept; });
+      });
     }
     stopEdit();
   };
@@ -1364,9 +1388,11 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   useEffect(() => {
     if (!ready) { seenCards.current = null; return; }
     const before = seenCards.current;
-    seenCards.current = cardIdsOf(board);
-    if (!before) return;
+    const ids = cardIdsOf(board);
+    if (!before) { seenCards.current = ids; return; }
+    // Every card seen on this screen stays seen: one that comes back (Undo, or a delete that did not go through) is not new.
     const added = newCards(before, board, me.id);
+    for (const id of ids) before.add(id);
     if (added.length === 0) return;
     setArrived((prev) => new Set([...prev, ...added]));
     // Each batch fades on its own clock: later changes to the board must not keep it marked.
@@ -1407,7 +1433,15 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     return () => document.removeEventListener("keydown", onKey);
   }, [hasStage]);
 
-  const failed = useCallback((what: string) => (e: unknown) => setNotice({ text: `${what}: ${explain(e)}`, tone: "error" }), []);
+  // Cards being edited here, by id (see CardActions.kept).
+  const edits = useRef(new Map<string, CardDraft>());
+  // A change that could not reach the room says so and that it can simply be done again; the board already shows
+  // what is really there.
+  const failed = useCallback((what: string, of?: string) => (e: unknown) => setNotice({
+    text: `${what}: ${explain(e)}${e instanceof CollabError && e.collabCode === "collab_offline" ? " Try again." : ""}`, tone: "error", what, of,
+  }), []);
+  // The same change made again to the same card (for a vote, either way) puts away the line about its earlier failure.
+  const retried = useCallback((of: string, ...what: string[]) => setNotice((n) => (n?.of === of && n.what !== undefined && what.includes(n.what) ? null : n)), []);
   // A deleted card can be put back for a few seconds, votes and all.
   const { offer: undoOffer, offerUndo, undo, drop: dropUndo, hold: holdUndo } = useUndo<Item>(room);
   const renameTo = useMemo(() => rename && ((title: string, base: string) => track(rename(title, base))), [rename, track]);
@@ -1437,11 +1471,11 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   const patchCard = useCallback((c: CardView, change: Partial<Pick<Card, "lane" | "text">>, failure: string) => {
     const r = ctxRef.current.room;
     if (!r) return Promise.resolve(false);
-    return track(r.patch(c.id, change, c.card)).then(() => true, (e: unknown) => { failed(failure)(e); return false; }).finally(() => {
+    return track(r.patch(c.id, change, c.card)).then(() => { retried(c.id, failure); return true; }, (e: unknown) => { failed(failure, c.id)(e); return false; }).finally(() => {
       // An unchanged merge receipt clears pending without emitting a card change.
       if (ctxRef.current.room === r && ctxRef.current.spot === c.id) repaintSpotlight(n => n + 1);
     });
-  }, [failed, track]);
+  }, [failed, retried, track]);
 
   // A vote pressed with V is read out once the board shows it: the card keeps focus, so its button's label is not.
   const sayVote = useRef<{ id: string; mine: boolean } | null>(null);
@@ -1464,10 +1498,11 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
       const { room: r, entries, me: self } = ctxRef.current;
       if (!r) return;
       sayVote.current = say ? { id: c.id, mine: c.mine } : null;
-      if (!c.mine) { track(r.update(voteId(c.id, self.id), { t: "vote", card: c.id, by: self, at: Date.now() })).catch(failed("Your vote was not counted")); return; }
+      const voted = () => retried(c.id, VOTE_FAILED, UNVOTE_FAILED);
+      if (!c.mine) { track(r.update(voteId(c.id, self.id), { t: "vote", card: c.id, by: self, at: Date.now() })).then(voted, failed(VOTE_FAILED, c.id)); return; }
       // Every vote of mine for the card, in case another client stored one under a different id.
       const mine = entries.filter((e) => e.value.t === "vote" && e.value.card === c.id && e.value.by.id === self.id);
-      track(r.batch(mine.map((e) => ({ op: "del" as const, id: e.id })))).catch(failed("Your vote could not be taken back"));
+      track(r.batch(mine.map((e) => ({ op: "del" as const, id: e.id })))).then(voted, failed(UNVOTE_FAILED, c.id));
     },
     move(c, lane) {
       if (lane === c.card.lane) return;
@@ -1493,15 +1528,18 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
       const gone = entries.filter((e) => ids.has(e.id)).map((e) => ({ id: e.id, value: e.value }));
       gone.sort((a, b) => (a.id === c.id ? -1 : b.id === c.id ? 1 : 0));
       const offered = !r.readOnly && gone[0]?.id === c.id ? offerUndo(r, { text: "Card deleted", items: gone }) : null;
-      if (offered) setNotice((n) => (n?.tone === "ok" ? null : n));
-      track(r.batch(ops)).catch((e: unknown) => { if (offered?.()) dropUndo(); failed("The card was not deleted")(e); });
+      // Deleting a card again after its delete did not go through puts that line away, so the Undo of this one shows.
+      if (offered) setNotice((n) => (n?.tone === "ok" || (n?.what === DELETE_FAILED && n.of === c.id) ? null : n));
+      track(r.batch(ops)).catch((e: unknown) => { if (offered?.()) dropUndo(); failed(DELETE_FAILED, c.id)(e); });
     },
     show(id) { host(ctxRef.current.live?.spotlight(id)); },
     look(id) {
       // The live session deduplicates focus and clears it on stop; an idle gesture does not publish.
       ctxRef.current.live?.lookAt(id);
     },
-  }), [failed, host, patchCard, track, offerUndo, dropUndo]);
+    kept: (id) => edits.current.get(id) ?? null,
+    keep(id, d) { if (d) edits.current.set(id, d); else edits.current.delete(id); },
+  }), [failed, retried, host, patchCard, track, offerUndo, dropUndo]);
 
   // Dragging a card to another lane: the drop goes through act.move, as the menu's "Move to" does. Escape puts it back.
   const [dragging, setDragging] = useState<Dragging | null>(null);
@@ -1535,7 +1573,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   const addEpoch = useRef(0);
   const [drafts, setDrafts] = useState<{ id: string; text: string; reason: string }[]>([]);
   useLayoutEffect(() => {
-    const retire = () => { addEpoch.current++; setDrafts([]); };
+    const retire = () => { addEpoch.current++; setDrafts([]); edits.current.clear(); };
     const off = [
       room?.subscribe("replaced", retire),
       room?.subscribe("access", ({ readOnly }) => { if (readOnly) retire(); }),
@@ -1564,6 +1602,16 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
       setDrafts(previous => [...previous, { id, text, reason }]);
     });
   }, [track]);
+  // A card deleted by someone else while it was being edited here: what was written is kept to copy, as a failed add is.
+  useEffect(() => {
+    if (!ready || rs.room !== room) return;
+    for (const [id, d] of edits.current) {
+      if (cards.has(id)) continue;
+      edits.current.delete(id);
+      const text = d.text.trim();
+      if (text !== "" && text !== d.base.text) setDrafts((previous) => [...previous, { id: `edit-${id}`, text, reason: EDIT_GONE }]);
+    }
+  }, [cards, ready, rs.room, room]);
   const draft = drafts[0];
   const showDraft = !!draft && !rs.readOnly && canCopy();
   // Being offline is one calm line at the top, yielding to anything that needs the person's attention more.
@@ -1594,8 +1642,9 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   copyRecapNow.current = copyRecap;
   const onRecapCopy = useCallback(() => copyRecapNow.current(), []);
 
-  // The undo notice yields to anything that needs the person more: an error, or a card draft to review.
-  const undoShown = !!undoOffer && !rs.readOnly && notice?.tone !== "error" && !showDraft;
+  // The undo notice yields to an error. A card draft to review stays below it: the draft can wait for as long as the
+  // person likes, and must not quietly take Undo away from every card deleted meanwhile.
+  const undoShown = !!undoOffer && !rs.readOnly && notice?.tone !== "error";
   const undoRemoval = () => {
     const back = undoOffer?.items[0]?.id;
     void track(undo()).then((ok) => {
@@ -1806,20 +1855,23 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
       )}
 
       {/* One message at a time: a room that failed to open says so before anything else, then a failed action or a
-          card draft to review, then being offline, then a quiet confirmation. The room offers no retry, so no Try again. */}
+          card draft to review, then being offline, then a quiet confirmation. The room offers no retry, so no Try again.
+          A failure comes a moment after the change was shown: its slot opens, so the board eases down rather than jumps. */}
       {error ? <ErrorNote error={error} /> : undoShown && undoOffer ? (
         <UndoNotice text={undoOffer.text} onUndo={undoRemoval} onDismiss={dropUndo} hold={holdUndo} />
       ) : notice?.tone === "error" || (notice && !offlineLine) ? (
-        <Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner>
+        <NoticeSlot class="creative-error-slot"><Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner></NoticeSlot>
       ) : offlineLine && (
         <NoticeSlot class="creative-offline-slot"><Banner class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{OFFLINE_TEXT}</Banner></NoticeSlot>
       )}
       {showDraft && (
-        <Banner key={draft.id} class="creative-notice" tone="danger" role="alert" title={draft.reason}
-          dismissLabel="Dismiss card draft" onDismiss={() => setDrafts(previous => previous.filter(d => d.id !== draft.id))}>
-          <input class="inp" aria-label="Card draft" readOnly value={draft.text} />
-          {drafts.length > 1 && <span>{drafts.length - 1} more to review</span>}
-        </Banner>
+        <NoticeSlot class="creative-error-slot">
+          <Banner key={draft.id} class="creative-notice" tone="danger" role="alert" title={draft.reason}
+            dismissLabel="Dismiss card draft" onDismiss={() => setDrafts(previous => previous.filter(d => d.id !== draft.id))}>
+            <input class="inp" aria-label="Card draft" readOnly value={draft.text} />
+            {drafts.length > 1 && <span>{drafts.length - 1} more to review</span>}
+          </Banner>
+        </NoticeSlot>
       )}
 
       {live && (
