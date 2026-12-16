@@ -83,6 +83,8 @@ export const AUTO_GRANTED: readonly string[] = ["storage.kv", "storage.docs", "n
 const MAX_VALUE_BYTES = 1024 * 1024;
 const MAX_KEY_BYTES = 512;
 const MAX_BATCH = 500;
+/** The most one conditional batch may weigh, as the host counts it (`MAX_BATCH_BYTES` in kv.rs). */
+const MAX_BATCH_BYTES = 4 * 1024 * 1024;
 const KV_OPS = ["get", "set", "delete", "list", "getMany", "getPrefix", "setMany", "deleteMany", "getGuarded", "setGuarded", "deleteGuarded", "listGuarded", "compareExchange", "compareExchangeMany"];
 
 const invalid = (message: string, detail?: unknown) => new MiniApiError("invalid_input", message, 400, detail);
@@ -179,8 +181,24 @@ function kvCall(store: Map<string, unknown>, workspace: string, op: string, a: u
       const entries = Object.entries(isRecord(args.entries) ? args.entries : {});
       const deletes: unknown[] = Array.isArray(args.deleteKeys) ? args.deleteKeys : [];
       if (checks.length + entries.length + deletes.length > MAX_BATCH) throw invalid("a conditional batch may name at most 500 keys");
-      const writes = entries.map(([k, v]) => [keyOf(k), stored(v)] as const);
-      const gone = deletes.map((k) => { if (typeof k !== "string") throw invalid("each delete key must be a string"); return keyOf(k); });
+      // The host's own count (`conditional_batch` in kv.rs): a base of 64, then each key with its value and a little per row.
+      let approxBytes = 64;
+      for (const [k, c] of checks) {
+        const size = c.present ? bytes(asJson(c.value)) : 4;
+        if (size > MAX_VALUE_BYTES) throw invalid("value is larger than 1 MB");
+        approxBytes += bytes(k) + size + 32;
+      }
+      const writes = entries.map(([k, v]) => {
+        const key = keyOf(k);
+        approxBytes += bytes(key) + bytes(asJson(v)) + 8;
+        return [key, stored(v)] as const;
+      });
+      const gone = deletes.map((k) => {
+        if (typeof k !== "string") throw invalid("each delete key must be a string");
+        approxBytes += bytes(k) + 4;
+        return keyOf(k);
+      });
+      if (approxBytes > MAX_BATCH_BYTES) throw invalid("a conditional batch may be at most 4 MiB");
       if (!checks.every(([k, c]) => matches(store, k, c))) return { swapped: false };
       for (const [k, v] of writes) store.set(k, v);
       for (const k of gone) store.delete(k);
