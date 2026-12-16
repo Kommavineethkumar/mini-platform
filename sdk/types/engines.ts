@@ -202,6 +202,36 @@ export interface WebviewNavigatedEvent { id: string; event: "navigated"; url?: s
 /** `webview.event` `cursor`: the CSS cursor over the pointer on an off-screen page changed (`default` for `auto`). */
 export interface WebviewCursorEvent { id: string; event: "cursor"; cursor: string }
 
+/**
+ * `webview.event` `download` (CONTRACT § 3.1 and § 3.1.1). On a page created with `holdDownloads: true`, `started` says how
+ * the engine waits for `answerDownload`: `held: true` when it paused the transfer (nothing written before the answer);
+ * `held: false` with `awaitsAnswer: true` when it cannot pause it (Chromium packs: the bytes arrive under a temporary name,
+ * no `completed` before the answer, a denial deletes them). Without `awaitsAnswer` the download is already on its way and the
+ * app stops it with `cancelDownload` or `stop`. A download that gets no answer within 60 s is denied, and a denied one ends
+ * with `failed` and `denied: true`.
+ */
+export interface WebviewDownloadEvent {
+  id: string;
+  event: "download";
+  state: "started" | "progress" | "completed" | "failed";
+  downloadId?: string;
+  url?: string;
+  path?: string | null;
+  filename?: string | null;
+  suggestedFilename?: string;
+  receivedBytes?: number;
+  totalBytes?: number;
+  /** `started` only: the engine paused the transfer until `answerDownload`. */
+  held?: boolean;
+  /** `started` only: the engine waits for `answerDownload` before the file lands. */
+  awaitsAnswer?: boolean;
+  /** `failed` only: `answerDownload {allow: false}`, a `cancelDownload` of a waiting download, or no answer in time. */
+  denied?: boolean;
+}
+
+/** `answerDownload` (CONTRACT § 3.1.1): only the app that owns the page; an engine that does not wait refuses `unsupported`. */
+export interface WebviewAnswerDownloadArgs { id: string; downloadId: string; allow: boolean }
+
 export type EngineDownloadPhase = "downloading" | "verifying" | "unpacking" | "ready" | "error";
 
 /** `engine.progress`: a download of an engine's artifact. `error: "cancelled"` comes at once when a download is cancelled. */

@@ -71,7 +71,7 @@ const BASE_OPS: &[&str] = &[
 ];
 /// Ops added by § 3.6.
 const ENGINE_OPS: &[&str] = &[
-    "adopt", "syncCookies", "setMuted", "setBlocked", "edit", "hitTest", "cancelDownload",
+    "adopt", "syncCookies", "setMuted", "setBlocked", "edit", "hitTest", "cancelDownload", "answerDownload",
     "frameAck", "input", "cookies.export", "cookies.import", "cookies.sync",
     // § 3.1.1
     "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins", "anchor", "marks", "stored", "docCache",
@@ -2190,6 +2190,17 @@ impl WebviewRouter {
             return Err(MiniError::forbidden("Mini shows file dialogs itself; apps cannot call this."));
         }
         refuse_agent_pick(&call.actor, &op, &args)?;
+        // Whether a page's download goes ahead is the app's call for the person (the Browser applies the organization's
+        // rule), never an agent's (CONTRACT § 3.1.1). Checked before any engine sees the answer.
+        if op == mini_contract::webview_download::OP {
+            if call.actor.is_agentic() {
+                return Err(MiniError::forbidden("Only the app that opened the page answers its downloads; an agent cannot.").with_detail(json!({ "reason": "agent", "code": "forbidden" })));
+            }
+            mini_contract::webview_download::DownloadAnswer::parse(&args)?;
+        }
+        if op == "create" {
+            mini_contract::webview_download::hold_requested(&args)?;
+        }
         // Speculative DNS + TCP/TLS/QUIC preconnect on link/tab hover or URL typing (best-effort, zero error on fallback).
         if op == "preconnect" {
             let queued = args.get("url").and_then(Value::as_str).is_some_and(|u| eng.cef.preconnect(u));
@@ -2314,7 +2325,8 @@ impl WebviewRouter {
                 if let Some(p) = args.get("thirdPartyCookies").filter(|v| !v.is_null()) {
                     cr.set_store_policy(store, autoplan::parse_policy(p.as_str().unwrap_or(""))?).await;
                 }
-                let (id, navigation_error) = cr.create(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality).await?;
+                let hold = mini_contract::webview_download::hold_requested(&args)?;
+                let (id, navigation_error) = cr.create(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality, hold).await?;
                 let mut response = json!({ "id": id, "engine": launch.pack, "offscreen": true });
                 if let Some(error) = navigation_error {
                     response["loading"] = json!(false);
@@ -2459,6 +2471,10 @@ impl WebviewRouter {
                             result => result,
                         };
                     }
+                    // An engine that does not wait for an answer says so the way every engine refuses what it cannot do.
+                    if op == mini_contract::webview_download::OP && !eng.system_has(&op) {
+                        return Err(autoplan::err::unsupported("This page's engine does not hold downloads for an answer. Stop the download with cancelDownload instead."));
+                    }
                     if matches!(op.as_str(),"edit"|"setMuted"|"setBlocked"|"hitTest"|"cancelDownload") && !eng.system_has(&op) {
                         return Err(MiniError::new(ErrorCode::UnsupportedRole,format!("The native view handles {op} directly or does not support it.")));
                     }
@@ -2474,6 +2490,10 @@ impl WebviewRouter {
                     "edit" => cr.edit(&id,&app,acting_of(&call.actor,&args)?,&args).await?,
                     "hitTest" => cr.hit_test(&id,&app,chromium::coordinate(&args,"x")?,chromium::coordinate(&args,"y")?).await?,
                     "cancelDownload" => cr.cancel_download(&id,&app,arg_str(&args,"downloadId")?).await?,
+                    "answerDownload" => {
+                        let a = mini_contract::webview_download::DownloadAnswer::parse(&args)?;
+                        cr.answer_download(&id, &app, &a.download_id, a.allow).await?
+                    }
                     "navigate" => {
                         if cr.navigate(&id, &app, view_of(&args), &validate_nav_url(arg_str(&args, "url")?)?).await? {
                             json!({})
@@ -2597,7 +2617,7 @@ impl Capability for WebviewRouter {
         match op {
             "navigate" | "eval" | "fillCredentials" => SideEffect::External,
             // Acting on a page, and answering what a page asks for, is acting on the outside world.
-            "edit" | "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => SideEffect::External,
+            "edit" | "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" | "answerDownload" => SideEffect::External,
             "syncCookies" | "adopt" | "setMuted" | "setBlocked" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" | "setAppearance" | "clearStore" | "data.clear" => SideEffect::Local,
             _ => SideEffect::None,
         }

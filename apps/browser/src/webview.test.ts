@@ -27,6 +27,17 @@ describe("native page creation", () => {
   });
 });
 
+describe("downloads that wait for an answer (CONTRACT § 3.1.1)", () => {
+  it("asks every page it creates to hold its downloads", async () => {
+    await wv.create({ url: "https://example.test/", bounds: { x: 0, y: 0, w: 500, h: 300 } });
+    expect(cap).toHaveBeenLastCalledWith("host.webview", "create", expect.objectContaining({ holdDownloads: true }));
+  });
+  it("answers a download by its page and id", async () => {
+    await wv.answerDownload("page", "g-1", false);
+    expect(cap).toHaveBeenLastCalledWith("host.webview", "answerDownload", { id: "page", downloadId: "g-1", allow: false });
+  });
+});
+
 describe("native page bounds", () => {
   const b = { x: 0, y: 0, w: 500, h: 300 };
   it("sends the bottom-corner radius next to the bounds", async () => {

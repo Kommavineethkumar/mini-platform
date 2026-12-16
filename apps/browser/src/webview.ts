@@ -19,6 +19,11 @@ export interface WebviewEvent {
   url?: string; title?: string; loading?: boolean; loadVersion?: number; reason?: string; error?: string;
   /** `download`: started | progress | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too). */
   downloadId?: string; suggestedFilename?: string; receivedBytes?: number; totalBytes?: number;
+  /**
+   * `download` `started` on a page created with `holdDownloads` (CONTRACT § 3.1.1): `awaitsAnswer` when the engine waits for
+   * `answerDownload` before the file lands, `held` when it also paused the transfer. `denied` on the `failed` of a denied one.
+   */
+  held?: boolean; awaitsAnswer?: boolean; denied?: boolean;
   state?: "started" | "progress" | "completed" | "failed" | "confirmed"; filename?: string | null; name?: string | null; path?: string | null;
   /** `navigated` (CR B3c). */
   canGoBack?: boolean; canGoForward?: boolean;
@@ -118,6 +123,9 @@ export const wv = {
   create: async (a: { url: string; bounds: Bounds; visible?: boolean; private?: boolean; agent?: boolean; project?: string; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block" }): Promise<WebviewCreated> => {
     const made = await mini.webview.create({
       url: a.url, bounds: toBounds(a.bounds), visible: !!a.visible, private: !!a.private, agent: !!a.agent, viewInstance: viewInstance(),
+      // Every download of a Browser page waits for its answer where the engine can (pages.ts answers at once, by the
+      // organization's rule); an engine that cannot ignores it and the download runs as before.
+      holdDownloads: true,
       ...(a.project ? { project: a.project } : {}),
       ...(a.engine ? { engine: a.engine } : {}), ...(a.scale ? { scale: a.scale } : {}), ...(a.thirdPartyCookies ? { thirdPartyCookies: a.thirdPartyCookies } : {}),
     });
@@ -171,6 +179,8 @@ export const wv = {
   reload: (id: string) => call<NavigationResult>("reload", { id }),
   stop: (id: string) => call("stop", { id }),
   cancelDownload: (id: string, downloadId: string) => call<{ ok?: boolean }>("cancelDownload", { id, downloadId }),
+  /** Answer a download whose `started` event said `awaitsAnswer` (CONTRACT § 3.1.1). An engine that does not wait rejects `unsupported_role`. */
+  answerDownload: (id: string, downloadId: string, allow: boolean) => call<Record<string, never>>("answerDownload", { id, downloadId, allow }),
   /** See {@link MuteResult}. An older host answers without `state`; one without the op rejects it as unknown (`not_found` "no operation", or `unsupported_role`), and only then does the caller fall back to eval. */
   setMuted: (id: string, muted: boolean, requestId?: string) => call<MuteResult>("setMuted", requestId === undefined ? { id, muted } : { id, muted, requestId }),
   close: (id: string) => call("close", { id }),
