@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyTextFont, DEFAULT_STACK, fontInstalled, fontOptions, fontStackOf, getTextFont, onTextFont, readFont, setTextFont, systemFontName, WEB_FONT_STACK } from "./textFont";
+import { applyTextFont, DEFAULT_STACK, hanVariantOf, fontInstalled, fontOptions, fontStackOf, getTextFont, onTextFont, readFont, setTextFont, syncHanVariant, systemFontName, WEB_FONT_STACK } from "./textFont";
 
 const html = () => document.documentElement;
 const sans = () => html().style.getPropertyValue("--sans");
@@ -111,5 +111,75 @@ describe("the fonts Settings lists", () => {
 
   it("finds nothing installed where text cannot be measured", () => {
     expect(fontInstalled("Arial", undefined)).toBe(false);
+  });
+});
+
+describe("Chinese, Japanese and Korean text", () => {
+  const tokens = () => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "tokens.css"), "utf8");
+  const cjkOf = (selector: string) => {
+    const rule = tokens().split("\n").find((line) => line.trimStart().startsWith(selector));
+    return rule?.match(/--cjk: ([^;]+);/)?.[1] ?? "";
+  };
+
+  it("keeps the CJK faces at the end of every text stack, ahead of the generic family", () => {
+    for (const stack of [DEFAULT_STACK, WEB_FONT_STACK, fontStackOf("Inter") ?? ""]) expect(stack).toMatch(/var\(--cjk\), sans-serif$/);
+    expect(tokens()).toMatch(/--mono: [^;]*Consolas, var\(--cjk\), monospace;/);
+  });
+
+  it("names the system faces for each language, with that language's own first", () => {
+    expect(cjkOf("--cjk:")).toMatch(/^"PingFang SC".*"Hiragino Sans".*"Apple SD Gothic Neo".*"Microsoft YaHei".*"Malgun Gothic".*"Noto Sans CJK SC"$/);
+    expect(cjkOf(':root[data-han="ja"]')).toMatch(/^"Hiragino Sans"/);
+    expect(cjkOf(':root[data-han="ko"]')).toMatch(/^"Apple SD Gothic Neo"/);
+    expect(cjkOf(':root[data-han="zh-Hant"]')).toMatch(/^"PingFang TC"/);
+    expect(cjkOf(':root[data-han="zh-HK"]')).toMatch(/^"PingFang HK"/);
+  });
+
+  it("keeps the CJK tail when a chosen family is written on <html>", () => {
+    setTextFont("Inter");
+    expect(sans()).toMatch(/var\(--cjk\), sans-serif$/);
+  });
+
+  it("picks the Han variant from the person's language", () => {
+    expect(hanVariantOf("ja-JP")).toBe("ja");
+    expect(hanVariantOf("ko")).toBe("ko");
+    expect(hanVariantOf("zh-CN")).toBe("zh-Hans");
+    expect(hanVariantOf("zh")).toBe("zh-Hans");
+    expect(hanVariantOf("zh-TW")).toBe("zh-Hant");
+    expect(hanVariantOf("zh-MO")).toBe("zh-Hant");
+    expect(hanVariantOf("zh-hant-tw")).toBe("zh-Hant");
+    expect(hanVariantOf("zh-HK")).toBe("zh-HK");
+    expect(hanVariantOf("not a language")).toBeNull();
+    expect(hanVariantOf("de-DE")).toBeNull();
+    expect(hanVariantOf("en-US")).toBeNull();
+    expect(hanVariantOf("")).toBeNull();
+    expect(hanVariantOf(undefined)).toBeNull();
+  });
+
+  it("keeps <html lang> truthful: the text is English whatever the browser's language", () => {
+    for (const language of ["ja-JP", "ko-KR", "zh-CN", "zh-TW", "zh-HK", "de-DE", "en-US", "", null]) {
+      const doc = document.implementation.createHTMLDocument("");
+      doc.documentElement.setAttribute("lang", "en");
+      syncHanVariant(doc, language);
+      expect(doc.documentElement.getAttribute("lang")).toBe("en");
+    }
+    const bare = document.implementation.createHTMLDocument("");
+    bare.documentElement.removeAttribute("lang");
+    syncHanVariant(bare, "ja-JP");
+    expect(bare.documentElement.hasAttribute("lang")).toBe(false);
+    const chosen = document.implementation.createHTMLDocument("");
+    chosen.documentElement.setAttribute("lang", "fr");
+    syncHanVariant(chosen, "ja-JP");
+    expect(chosen.documentElement.getAttribute("lang")).toBe("fr");
+  });
+
+  it("sets html[data-han] for the font stack, and clears it when the language needs none", () => {
+    const doc = document.implementation.createHTMLDocument("");
+    expect(syncHanVariant(doc, "ko-KR")).toBe("ko");
+    expect(doc.documentElement.getAttribute("data-han")).toBe("ko");
+    expect(syncHanVariant(doc, "ja")).toBe("ja");
+    expect(doc.documentElement.getAttribute("data-han")).toBe("ja");
+    expect(syncHanVariant(doc, "en-US")).toBeNull();
+    expect(doc.documentElement.hasAttribute("data-han")).toBe(false);
+    expect(syncHanVariant(null, "ja")).toBeNull();
   });
 });
