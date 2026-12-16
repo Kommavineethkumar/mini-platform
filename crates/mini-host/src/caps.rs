@@ -129,7 +129,7 @@ pub(crate) async fn call_in(
     // Vault use by an app or agent is asked per use (CONTRACT § 3): accepting `vault` at install
     // only lets the app ask. It is silent only under an explicit allow rule or an "always allow"
     // the person gave on an earlier request; a deny rule blocks it.
-    let per_use_vault = cap == "vault" && matches!(op, "fill" | "list" | "totpCode" | "create" | "delete") && !matches!(actor, Actor::User | Actor::System);
+    let per_use_vault = cap == "vault" && matches!(op, "fill" | "list" | "totpCode" | "create" | "saveLogin" | "delete") && !matches!(actor, Actor::User | Actor::System);
     let constraints = match dispatch::grant_constraints(state, &app, cap) {
         Ok(c) => c,
         // Opening its own views needs no declaration (shell_views checks the target).
@@ -504,6 +504,15 @@ async fn ask_for_capability(
             match name {
                 Some(name) => format!("{who} wants to add {kind} “{name}” to your vault"),
                 None => format!("{who} wants to add a {kind} to your vault"),
+            }
+        }
+        // The Browser's "Save login" offer (through Vault's `vault.login.save.v1`): the site and the sign-in name, never the password.
+        ("vault", "saveLogin") => {
+            let text = |key: &str| args.get(key).and_then(Value::as_str).map(|s| s.chars().filter(|c| !c.is_control()).take(80).collect::<String>()).filter(|s| !s.trim().is_empty());
+            match (text("site"), text("username")) {
+                (Some(site), Some(name)) => format!("{who} wants to save the login “{name}” for {site} to your vault"),
+                (Some(site), None) => format!("{who} wants to save a login for {site} to your vault"),
+                _ => format!("{who} wants to save a login to your vault"),
             }
         }
         ("vault", "delete") => format!("{who} wants to permanently delete a saved item from your vault"),

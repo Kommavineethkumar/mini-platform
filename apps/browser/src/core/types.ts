@@ -199,6 +199,10 @@ export const KV = {
   focus: "browser.focus",
   /** Time (ms) the person pressed Stop on an agent tab; agent actions are refused for a while after. */
   agentStop: "browser.agentStop",
+  /** Offer to save a login (loginSave.ts): sites the person marked "Never for this site". Hosts only. */
+  loginSaveNever: "browser.loginSave.never",
+  /** Offer to save a login: per site, the sign-in names Vault said it holds. Never a password, never from a private tab. */
+  loginSaveKnown: "browser.loginSave.known",
   readerPrefs: "browser.readerPrefs",
   /** Labs, Gathered highlights (core/highlights.ts): passages marked in Reader, by page. Never from private tabs. */
   highlights: "browser.highlights",

@@ -32,6 +32,7 @@ mod interaction;
 mod downloads;
 pub mod frame_wire;
 mod media;
+mod print;
 mod scroll;
 #[cfg(test)]
 mod lifecycle_tests;

@@ -45,6 +45,7 @@ vi.mock("./highlightsLive", () => ({ startHighlightsLive: vi.fn() }));
 vi.mock("./duplicate", () => ({ startDuplicate: vi.fn() }));
 vi.mock("./pdfLinks", () => ({ startPdfLinks: vi.fn() }));
 vi.mock("./loginOffer", () => ({ startLoginOffer: vi.fn() }));
+vi.mock("./loginSave", () => ({ startLoginSave: vi.fn() }));
 vi.mock("./premended", () => ({ watchPremended: vi.fn() }));
 vi.mock("./closedTabsLab", () => ({ watchClosedTabs: vi.fn() }));
 vi.mock("./gravity", () => ({ gravityOn: { value: false }, watchGravity: vi.fn() }));

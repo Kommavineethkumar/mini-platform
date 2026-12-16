@@ -78,6 +78,8 @@ export interface StoredData { sites: { domain: string; own: boolean; kinds: stri
 /** `data` is absent from engines built before it, and null where the engine cannot list it. */
 export interface StoredResult { top: string | null; cookies: StoredCookies | null; data?: StoredData | null; local: StorageSize | null; session: StorageSize | null }
 /** Look again (`docCache`): what the top document's own response said about keeping a copy; nulls where the engine does not know. */
+/** `print`: the PDF the host wrote, by path and file name. */
+export interface PrintResult { path?: string; name?: string; bytes?: number }
 export interface DocCacheResult { top: string | null; noStore: boolean | null; private: boolean | null }
 export interface OriginsResult { top: string | null; origins: OriginCount[]; other: number; since: number; complete: boolean }
 /** Ask from where it asked (`anchor`): what on the page raised a permission request, as the engine's page layer found it.
@@ -200,6 +202,8 @@ export const wv = {
   stored: (id: string) => call<StoredResult>("stored", { id }),
   /** Look again: whether the page's own response asked that no copy be kept (`no-store`) or was meant for one person (`private`). */
   docCache: (id: string) => call<DocCacheResult>("docCache", { id }),
+  /** Save the page as a PDF in the Downloads folder. Only an engine whose row says `features.page.print` serves it. */
+  print: (id: string) => call<PrintResult>("print", { id }),
   /** X-ray, cut a site (BRW-20): the page loads nothing more from these hosts (and hosts under them) while it is another site; `[]` lifts it. */
   setBlocked: (id: string, hosts: string[]) => call<{ ok: boolean; blocked: number }>("setBlocked", { id, hosts }),
   /** Ask from where it asked: arm the page to remember the person's last press, find what raised a request, or clear its outline. */

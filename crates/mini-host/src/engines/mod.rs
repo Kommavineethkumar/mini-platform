@@ -76,6 +76,8 @@ const ENGINE_OPS: &[&str] = &[
     "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins", "anchor", "marks", "stored", "docCache",
     "setStorePolicy", "setAppearance", "clearStore", "clearStore.check", "preconnect",
     "setKeepAlive",
+    // Save the page as a PDF: served by the downloadable Chromium engines only (their row says `features.page.print`).
+    "print",
 ];
 
 /// `setAppearance {scheme}`: the `prefers-color-scheme` pages in the downloadable engines report. `"system"` (None)
@@ -232,6 +234,17 @@ pub fn platform() -> &'static str {
 /// that the Browser keeps its fail-safe for an engine that cannot, and for a host older than this field.
 fn page_features() -> Value {
     json!({ "evalReturnsValues": true })
+}
+
+/// The `features.page` block of a downloadable engine's row. `print` is `true` only for a Chromium the host drives over
+/// CDP, where `host.webview/print` saves the page as a PDF (`chromium/print.rs`, proven against a real Chrome by its own
+/// test). The built-in engine and CEF do not say `true`: the Browser shows "Save as PDF" only where a row does.
+fn pack_page_features(family: Option<&str>) -> Value {
+    let mut page = page_features();
+    if family == Some("chromium") {
+        page["print"] = json!(true);
+    }
+    page
 }
 
 /// What a person can use on a page of the CEF engine today: the `features.automation` flags of its engine row. A flag is
@@ -870,8 +883,10 @@ impl Engines {
                 "diskBytes": du_cached(&root), "offscreen": true,
                 "running": self.chromium.running(&app.id),
             });
+            let mut family: Option<String> = None;
             match spec {
                 Ok(spec) => {
+                    family = Some(spec.family.clone());
                     let art = spec.artifact();
                     let downloaded = local || is_downloaded(&self.profile, &app.id, &spec);
                     let stale = spec.min_upstream.as_deref().and_then(|d| er1::staleness(d, now_ms() / 86_400_000));
@@ -923,7 +938,7 @@ impl Engines {
                     e["features"] = json!({});
                 }
             }
-            e["features"]["page"] = page_features();
+            e["features"]["page"] = pack_page_features(family.as_deref());
             out.push(e);
         }
         if self.cef.enabled() {
@@ -2451,6 +2466,7 @@ impl WebviewRouter {
                         json!({})
                     }
                     "capture" => cr.capture_area(&id, &app, &args).await?,
+                    "print" => cr.print_pdf(&id, &app).await?,
                     "snapshot" => cr.snapshot(&id, &app, &args).await?,
                     "frames" => cr.frames_op(&id, &app).await?,
                     "console" => cr.console_op(&id, &app, &args).await?,
@@ -2509,7 +2525,7 @@ impl Capability for WebviewRouter {
             "navigate" | "eval" | "fillCredentials" => SideEffect::External,
             // Acting on a page, and answering what a page asks for, is acting on the outside world.
             "edit" | "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => SideEffect::External,
-            "syncCookies" | "adopt" | "setMuted" | "setBlocked" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" | "setAppearance" | "clearStore" => SideEffect::Local,
+            "syncCookies" | "adopt" | "setMuted" | "setBlocked" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" | "setAppearance" | "clearStore" | "print" => SideEffect::Local,
             _ => SideEffect::None,
         }
     }
@@ -2778,6 +2794,18 @@ mod tests {
     #[test]
     fn every_engine_says_its_scripts_return_values() {
         assert_eq!(page_features(), json!({ "evalReturnsValues": true }));
+    }
+
+    #[test]
+    fn only_a_downloadable_chromium_says_it_can_save_a_page_as_pdf() {
+        assert_eq!(pack_page_features(Some("chromium")), json!({ "evalReturnsValues": true, "print": true }));
+        // A pack of another family, or one whose engine block is not valid, says nothing about printing.
+        assert_eq!(pack_page_features(Some("webkit")), json!({ "evalReturnsValues": true }));
+        assert_eq!(pack_page_features(None), json!({ "evalReturnsValues": true }));
+        // The built-in engine's row carries `page_features()` as it is: no print flag until its print op is proven in a window.
+        assert!(page_features().get("print").is_none());
+        assert_eq!(cef_features()["page"]["print"], json!(false));
+        assert!(ENGINE_OPS.contains(&"print"), "Browser can only call ops the engines advertise");
     }
 
     /// The ops a CEF page used to answer with a made-up success.

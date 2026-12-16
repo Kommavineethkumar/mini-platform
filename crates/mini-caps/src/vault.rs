@@ -915,7 +915,7 @@ fn key_error(e: VaultKeyError) -> MiniError {
     }
 }
 
-fn host_of(s: &str) -> String {
+pub(crate) fn host_of(s: &str) -> String {
     let s = s.trim().to_lowercase();
     let s = s.split_once("://").map(|(_, r)| r).unwrap_or(&s);
     let s = s.split(['/', '?', '#']).next().unwrap_or("");
