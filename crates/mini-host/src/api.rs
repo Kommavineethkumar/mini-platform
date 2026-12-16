@@ -93,6 +93,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}/stop", post(stop_app))
         .route("/apps/{id}/settings", get(get_settings).put(put_settings))
         .route("/apps/{id}/icon", get(app_icon))
+        .route("/apps/{id}/icon/{n}", get(app_icon_layer))
         .route("/apps/{id}/org-config", get(app_org_config))
         .route("/apps/{id}/token", post(app_token))
         .route("/catalog", get(catalog))
@@ -1152,34 +1153,54 @@ async fn put_settings(State(s): State<S>, c: Caller, Path(id): Path<String>, Jso
 
 const DEFAULT_ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><rect x="4" y="4" width="56" height="56" rx="14" fill="#232329" stroke="#3c3c46" stroke-width="2"/><rect x="19" y="19" width="26" height="26" rx="7" stroke="#d4d4dc" stroke-width="3"/></svg>"##;
 
-async fn app_icon(
-    State(s): State<S>,
-    Path(id): Path<String>,
-    Query(q): Q,
-    headers: axum::http::HeaderMap,
-) -> Response {
+async fn app_icon(State(s): State<S>, Path(id): Path<String>, Query(q): Q, headers: axum::http::HeaderMap) -> Response {
+    serve_icon(&s, id, None, &q, &headers)
+}
+
+/// `GET /apps/{id}/icon/{n}`: one layer (0-based, back to front) of a layered icon. 404 when the app has no such layer.
+async fn app_icon_layer(State(s): State<S>, Path((id, n)): Path<(String, String)>, Query(q): Q, headers: axum::http::HeaderMap) -> Response {
+    match n.parse::<usize>() {
+        Ok(layer) if layer.to_string() == n => serve_icon(&s, id, Some(layer), &q, &headers),
+        _ => axum::http::StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+fn serve_icon(s: &S, id: String, layer: Option<usize>, q: &HashMap<String, String>, headers: &axum::http::HeaderMap) -> Response {
     let rev = s.store.app_revision();
-    let cached = s.caches.icons.read().ok().filter(|g| g.0 == rev).and_then(|g| g.1.get(&id).cloned());
+    // A layer is cached under `id#n`: an app id never holds `#`.
+    let key = match layer {
+        Some(n) => format!("{id}#{n}"),
+        None => id.clone(),
+    };
+    let cached = s.caches.icons.read().ok().filter(|g| g.0 == rev).and_then(|g| g.1.get(&key).cloned());
     let (svg, etag) = match cached {
         Some(pair) => pair,
         None => {
-            let found = apps::find_app(&s, &id).ok().flatten();
+            let found = apps::find_app(s, &id).ok().flatten();
             let is_dev = found.as_ref().is_some_and(|a| a.source == "dev");
-            let raw = found
-                .and_then(|app| {
-                    if apps::is_first_party(&app) {
-                        if let Some(bundled) = apps::local_icon(&app.id) {
-                            return Some(bundled);
-                        }
-                    }
-                    let name = app.manifest.icon.clone().unwrap_or_else(|| "icon.svg".into());
-                    if name.contains("..") || name.starts_with('/') {
-                        return None;
-                    }
-                    std::fs::read_to_string(app.dir.join(name)).ok()
-                })
-                .or_else(|| apps::local_icon(&id))
-                .unwrap_or_else(|| DEFAULT_ICON.to_string());
+            let raw = match layer {
+                Some(n) => found.and_then(|app| apps::app_icon_layer(&app, n)),
+                None => Some(
+                    found
+                        .and_then(|app| {
+                            if apps::is_first_party(&app) {
+                                if let Some(bundled) = apps::local_icon(&app.id) {
+                                    return Some(bundled);
+                                }
+                            }
+                            let name = app.manifest.icon.clone().unwrap_or_else(|| "icon.svg".into());
+                            if name.contains("..") || name.starts_with('/') {
+                                return None;
+                            }
+                            std::fs::read_to_string(app.dir.join(name)).ok()
+                        })
+                        .or_else(|| apps::local_icon(&id))
+                        .unwrap_or_else(|| DEFAULT_ICON.to_string()),
+                ),
+            };
+            let Some(raw) = raw else {
+                return axum::http::StatusCode::NOT_FOUND.into_response();
+            };
             let tag: std::sync::Arc<str> = format!("\"{}\"", &crate::state::sha256_hex(raw.as_bytes())[..16]).into();
             let pair = (axum::body::Bytes::from(raw), tag);
             if !is_dev {
@@ -1188,7 +1209,7 @@ async fn app_icon(
                         g.0 = rev;
                         g.1.clear();
                     }
-                    g.1.insert(id, pair.clone());
+                    g.1.insert(key, pair.clone());
                 }
             }
             pair

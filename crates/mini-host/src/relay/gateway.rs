@@ -267,9 +267,16 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
         && (path.starts_with("/assets/")
             || asset_prefix.is_some()
             || path.starts_with("/licenses/")
-            || (path.starts_with("/api/v1/apps/") && path.ends_with("/icon"))
+            || (path.starts_with("/api/v1/apps/") && (path.ends_with("/icon") || is_icon_layer_path(&path)))
             || (path.starts_with("/api/v1/catalog/") && path.contains("/listing/")));
     finish(response, static_asset)
+}
+
+/// True for `/api/v1/apps/{id}/icon/{digits}`, the route of one icon layer.
+fn is_icon_layer_path(path: &str) -> bool {
+    path.strip_prefix("/api/v1/apps/")
+        .and_then(|rest| rest.rsplit_once("/icon/"))
+        .is_some_and(|(id, n)| !id.is_empty() && !id.contains('/') && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The tunnel's whole answer to a request for an app file's public path (`/apps/...`): app files are
@@ -501,5 +508,26 @@ mod cache_tests {
         assert_eq!(js.headers()[header::CACHE_CONTROL], "private, max-age=31536000, immutable");
         let html = asset(StatusCode::OK, "text/html; charset=utf-8", "public, max-age=31536000, immutable", true);
         assert_eq!(html.headers()[header::CACHE_CONTROL], "private, max-age=31536000, immutable");
+    }
+}
+
+#[cfg(test)]
+mod icon_layer_tests {
+    use super::is_icon_layer_path;
+
+    #[test]
+    fn only_a_layer_number_after_icon_counts_as_an_icon_layer_path() {
+        assert!(is_icon_layer_path("/api/v1/apps/dev.mini.notes/icon/0"));
+        assert!(is_icon_layer_path("/api/v1/apps/dev.mini.notes/icon/11"));
+        for bad in [
+            "/api/v1/apps/dev.mini.notes/icon/",
+            "/api/v1/apps/dev.mini.notes/icon/x",
+            "/api/v1/apps/dev.mini.notes/icon/1/2",
+            "/api/v1/apps//icon/1",
+            "/api/v1/apps/a/b/icon/1",
+            "/api/v1/apps/dev.mini.notes/other/1",
+        ] {
+            assert!(!is_icon_layer_path(bad), "{bad}");
+        }
     }
 }

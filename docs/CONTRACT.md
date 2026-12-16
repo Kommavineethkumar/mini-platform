@@ -11,6 +11,7 @@ manifest.json        required
 ui/index.html        required if the app has views (any static files under ui/)
 worker.js            optional, ES module, runs headless in the host (QuickJS)
 icon.svg             optional, 16-px-grid stroke icon, currentColor
+icon/*.svg           optional, the layers of a layered icon (manifest `iconLayers`), back to front
 README.md            optional
 ```
 
@@ -30,6 +31,7 @@ README.md            optional
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Quick notes for each workspace.",
   "icon": "icon.svg",
+  "iconLayers": ["icon/1-back.svg", "icon/2-body.svg"],   // optional: a layered icon, 1 to 12 .svg files, back to front
   "category": "productivity",            // browser|agent|developer|productivity|communication|data|admin|other
   "audience": "any",                     // optional: any (default) or person
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
@@ -180,6 +182,8 @@ An app may offer an interface to other apps (`provides`) or use one (`consumes`)
 | `destructive` | deletes, overwrites, spends, pushes | asks; org policy may route to admins |
 
 People acting through the UI are not asked for their own actions on their own apps. The same holds for an app calling its own action with its own token, `destructive` included and in normal mode as in `--dev`: the column above is for agents, and an app is asked only when a person's rule for `any` caller says so or the call carries `stain` (HOST_API.md, `POST /api/v1/actions/invoke`). Another app's `destructive` action needs an `actions.invoke` grant that covers it (with an `actions` list, one that names it exactly) and is then decided the same way.
+
+**Layered icon (optional `iconLayers`).** `iconLayers` is 1 to 12 package-relative `.svg` paths, back to front (no `..`, no absolute or backslash paths, no repeats, at most 200 characters each). The host serves layer `N` (0-based) at `GET /api/v1/apps/{id}/icon/{N}`, an SVG of at most 64 KB, with the same headers, ETag and caching as `GET /api/v1/apps/{id}/icon` (`?v=` makes it immutable); it answers 404 when the app has no such layer. App rows, update entries and the remote snapshot carry `iconLayers` as a count (0 when none) beside the icon URL; the slim manifest keeps the list. The portal scan warns about a listed layer that is missing, over 64 KB or not an SVG, and `@mini/sdk/vite` copies every layer into the package (a missing one fails the build).
 
 ## 3. Capabilities
 

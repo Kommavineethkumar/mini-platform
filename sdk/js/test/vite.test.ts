@@ -7,6 +7,16 @@ const ok = {
 };
 describe("checkManifest", () => {
   it("accepts a good manifest", () => expect(checkManifest(ok)).toEqual([]));
+  it("accepts 1 to 12 distinct .svg icon layers and refuses the rest", () => {
+    expect(checkManifest({ ...ok, iconLayers: ["icon/a.svg"] })).toEqual([]);
+    expect(checkManifest({ ...ok, iconLayers: Array.from({ length: 12 }, (_, i) => `icon/${i}.svg`) })).toEqual([]);
+    expect(checkManifest({ ...ok, iconLayers: [] })).toContain("iconLayers needs 1 to 12 entries");
+    expect(checkManifest({ ...ok, iconLayers: Array.from({ length: 13 }, (_, i) => `icon/${i}.svg`) })).toContain("iconLayers needs 1 to 12 entries");
+    expect(checkManifest({ ...ok, iconLayers: ["icon/a.svg", "icon/a.svg"] })).toContain("iconLayers lists a file twice");
+    for (const bad of ["../x.svg", "/x.svg", "a\\b.svg", "./x.svg", "icon/a.png", "a//b.svg", "C:x.svg", 3]) {
+      expect(checkManifest({ ...ok, iconLayers: [bad] }).length, String(bad)).toBe(1);
+    }
+  });
   it("reports what the host would reject", () => {
     const p = checkManifest({ ...ok, schema: "x", id: "A", version: "1", views: [{ id: "m" }], actions: [{ id: "bad", sideEffect: "huge", handler: "cloud" }, { id: "a.b.v1", sideEffect: "none", handler: "ui" }, { id: "a.b.v1", sideEffect: "none", handler: "ui" }] });
     expect(p.join("\n")).toMatch(/schema[\s\S]*id must be[\s\S]*semver[\s\S]*views\[0\][\s\S]*actions\[0\]\.id[\s\S]*sideEffect[\s\S]*handler[\s\S]*duplicate action id a\.b\.v1/);

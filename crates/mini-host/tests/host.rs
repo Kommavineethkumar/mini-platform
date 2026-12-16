@@ -1515,6 +1515,69 @@ async fn same_version_installations_serve_their_own_assets() {
     assert_eq!(response_header(alias, "cache-control").await, (200, Some("no-cache".into())));
 }
 
+/// A layered icon: the host serves each layer at `/apps/{id}/icon/{n}` like the flat icon (same headers, ETag, caching), 404
+/// for a layer the app does not have, and the app row counts the layers beside `icon`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn icon_layers_are_served_one_by_one_and_counted() {
+    let t = start(false).await;
+    let manifest = json!({
+        "schema": "mini.app/v1", "id": "dev.test.layered", "name": "Layered", "version": "1.0.0",
+        "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
+        "iconLayers": ["icon/1-back.svg", "icon/2-body.svg"],
+        "entry": {"ui": "ui/index.html"},
+        "views": [{"id": "main", "title": "Main", "slots": ["pane"]}]
+    });
+    let pkg = build_pkg(&t.pkgs, "layered", &[
+        ("manifest.json", manifest.to_string()),
+        ("ui/index.html", "<p>hi</p>".into()),
+        ("icon.svg", "<svg id=\"flat\"/>".into()),
+        ("icon/1-back.svg", "<svg id=\"back\"/>".into()),
+        ("icon/2-body.svg", "<svg id=\"body\"/>".into()),
+    ]);
+    t.install(&pkg, json!({ "kind": "user" }), &[]).await;
+    let plain = t.install(&notes_pkg(&t.pkgs), json!({ "kind": "user" }), &[]).await;
+    assert_eq!(plain["iconLayers"], 0, "an app without layers counts zero");
+
+    let (st, apps) = t.get("/api/v1/apps", &t.shell).await;
+    assert_eq!(st, 200);
+    let row = apps.as_array().unwrap().iter().find(|a| a["id"] == "dev.test.layered").unwrap();
+    assert_eq!(row["iconLayers"], 2, "{row}");
+    assert_eq!(row["manifest"]["iconLayers"].as_array().unwrap().len(), 2);
+
+    for (n, id) in [(0, "back"), (1, "body")] {
+        let url = t.url(&format!("/api/v1/apps/dev.test.layered/icon/{n}"));
+        let (st, body) = call("GET", url.clone(), None, None).await;
+        assert_eq!(st, 200);
+        assert!(body.as_str().unwrap().contains(&format!("id=\"{id}\"")), "{body}");
+        let (_, ctype) = response_header(url.clone(), "content-type").await;
+        assert_eq!(ctype.as_deref(), Some("image/svg+xml"));
+        let (_, csp) = response_header(url.clone(), "content-security-policy").await;
+        assert_eq!(csp.as_deref(), Some("default-src 'none'; style-src 'unsafe-inline'"));
+        let (_, cache) = response_header(url.clone(), "cache-control").await;
+        assert_eq!(cache.as_deref(), Some("no-cache"));
+        let (_, cache) = response_header(format!("{url}?v=1"), "cache-control").await;
+        assert_eq!(cache.as_deref(), Some("public, max-age=31536000, immutable"));
+        let (_, etag) = response_header(url.clone(), "etag").await;
+        let etag = etag.expect("a layer carries an ETag");
+        let status = tokio::task::spawn_blocking(move || agent().get(&url).header("If-None-Match", &etag).call().unwrap().status().as_u16()).await.unwrap();
+        assert_eq!(status, 304);
+    }
+
+    for path in [
+        "/api/v1/apps/dev.test.layered/icon/2",
+        "/api/v1/apps/dev.test.layered/icon/01",
+        "/api/v1/apps/dev.test.layered/icon/x",
+        "/api/v1/apps/dev.test.notes/icon/0",
+        "/api/v1/apps/dev.test.missing/icon/0",
+    ] {
+        let (st, _) = response_header(t.url(path), "etag").await;
+        assert_eq!(st, 404, "{path}");
+    }
+    let (st, flat) = call("GET", t.url("/api/v1/apps/dev.test.layered/icon"), None, None).await;
+    assert_eq!(st, 200);
+    assert!(flat.as_str().unwrap().contains("id=\"flat\""));
+}
+
 /// The same app installed for the person and for a workspace is ONE row in the list with both installs under it;
 /// the more specific scope runs; removing one scope leaves the other.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
