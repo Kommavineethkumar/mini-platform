@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { takeProjectPin } from "./projectScope";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -310,7 +311,12 @@ it("retires expired project evidence and blocks stale actions at the expiry boun
     expect(button("Pin")?.disabled).toBe(true);
     expect(read).toHaveBeenCalledTimes(1);
     await act(() => root.querySelector<HTMLButtonElement>('[aria-label="Open Still-readable pin in Shared"]')?.click());
-    expect(go).toHaveBeenCalledExactlyOnceWith("shared", { tab: "snapshots", snapshot: "other-pin" });
+    expect(go).toHaveBeenCalledExactlyOnceWith("shared", {
+      tab: "snapshots", snapshotAccount: "fixture-account", snapshotOrg: "fixture", snapshotWorkspace: "ws", snapshotProject: "p",
+    });
+    const params = go.mock.calls[0]?.[1];
+    expect(takeProjectPin(params)).toMatchObject({ id: "other-pin", scope: { viewer: "u_me", project: "p" } });
+    expect(takeProjectPin(params)).toBeUndefined();
   } finally {
     await act(() => render(null, root));
     vi.useRealTimers();

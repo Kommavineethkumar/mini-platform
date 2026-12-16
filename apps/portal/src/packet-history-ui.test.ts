@@ -13,12 +13,15 @@ import { ConfirmHost } from "./kitx";
 import { clearPortalGetCache, setAccount } from "./portal";
 import { comparePacketEntries } from "./packetComparison";
 import { packetOf } from "./collab";
+import { projectPinParams } from "./projectScope";
 
-const fx = vi.hoisted(() => ({ navParams: {} as Record<string, string>, projectWorkspaces: null as MeWorkspace[] | null, go: vi.fn(), orgRole: "member", role: "member", request: vi.fn(), fresh: vi.fn(), openView: vi.fn(), user: "reader", orgId: "org", account: "reader-account", active: new Set<(shown: boolean) => void>(), store: new Map<string, unknown>() }));
+const fx = vi.hoisted(() => ({ navParams: {} as Record<string, string>, projectWorkspaces: null as MeWorkspace[] | null, go: vi.fn(), membershipCallbacks: null as Set<() => void> | null, portalOrigin: "https://fixture.invalid" as string | undefined, orgRole: "member", role: "member", request: vi.fn(), fresh: vi.fn(), openView: vi.fn(), user: "reader", orgId: "org", account: "reader-account", active: new Set<(shown: boolean) => void>(), store: new Map<string, unknown>() }));
 vi.mock("./session", () => ({ useSession: () => ({
-  nav: { params: fx.navParams }, account: fx.account, role: fx.role, me: { user: { id: fx.user } },
+  nav: { params: fx.navParams }, account: fx.account, portalOrigin: fx.portalOrigin, portalHost: "fixture.invalid", role: fx.role, me: { user: { id: fx.user } },
   org: { id: fx.orgId, role: fx.orgRole, workspaces: fx.projectWorkspaces ?? [{ id: "alpha", name: "Alpha workspace", projects: [] }, { id: "beta", name: "Beta workspace", projects: [] }] }, nameOf: () => "Author", go: fx.go,
-}), useLive: () => {} }));
+}), useLive: (scopes: readonly string[], callback: () => void) => {
+  if (scopes.includes("members") && scopes.includes("tree")) fx.membershipCallbacks?.add(callback);
+} }));
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
   mini: { request: fx.fresh, context: { workspace:"scope-workspace" },
@@ -48,7 +51,7 @@ const item = (n: number, readable: boolean) => ({ snapshotId: `snap_${n}`, revis
 let unavailable: boolean, latestReadable: boolean, revokeRevisionOne: boolean;
 
 beforeEach(() => {
-  fx.navParams = {}; fx.projectWorkspaces = null; fx.go.mockReset();
+  fx.navParams = {}; fx.projectWorkspaces = null; fx.portalOrigin = "https://fixture.invalid"; fx.membershipCallbacks = null; fx.go.mockReset();
   fx.role = "member";
   fx.orgRole = "member";
   unavailable = false; latestReadable = false; revokeRevisionOne = false; fx.user = "reader"; fx.orgId = "org"; fx.account = "reader-account"; fx.openView.mockClear();
@@ -1488,6 +1491,110 @@ it("keeps an unsent team skill draft on incidental dismissal", async () => {
   await act(() => editor()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click());
   expect(editor()).toBeNull();
   expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+});
+
+it.each(["confirmed", "unavailable", "outside this page"] as const)("checks the same scoped first page before opening a project pin (%s)", async outcome => {
+  fx.projectWorkspaces = [{ id: "pilot", name: "Platform", role: "viewer", projects: [{ id: "atlas", name: "Atlas Review", role: "viewer" }] }];
+  const scope = { account: fx.account, viewer: fx.user, org: fx.orgId, workspace: "pilot", project: "atlas" };
+  const meta = { id: "first-pin", title: "Start here", kind: "report", visibility: "org", workspaceId: "pilot",
+    projectId: "atlas", orgId: "org", expiresAt: Date.now() + 60_000, createdAt: Date.now(), pinnedAt: Date.now(), authorId: "author" };
+  const params = projectPinParams({ scope, portal: "https://fixture.invalid", id: meta.id });
+  fx.navParams = params;
+  const listPath = "/api/v1/portal/reader-account/orgs/org/snapshots?project=atlas&limit=50";
+  const bodyPath = "/api/v1/portal/reader-account/snapshots/first-pin";
+  let finish!: (result: { snapshots: typeof meta[] }) => void, fail!: (error: Error) => void;
+  const held = new Promise<{ snapshots: typeof meta[] }>((resolve, reject) => { finish = resolve; fail = reject; });
+  fx.fresh.mockImplementation((_method, path) => path === listPath ? held
+    : path === bodyPath ? Promise.resolve({ snapshot: meta, content: "Exact fixture report", readOnly: true })
+    : Promise.reject(new Error("Unexpected request")));
+  fx.request.mockResolvedValue({ snapshots: [] });
+  await act(async () => render(h(Shared, null), root));
+  await vi.waitFor(() => expect(fx.fresh).toHaveBeenCalledExactlyOnceWith("GET", listPath, undefined, { cache: "no-store", signal: expect.any(AbortSignal) }));
+  expect(fx.request).not.toHaveBeenCalled();
+  expect(whereSelect()?.value).toBe("p:atlas");
+  expect(root.querySelector('[role="dialog"]')).toBeNull();
+  await act(async () => {
+    if (outcome === "unavailable") fail(new Error("Could not load the fixture list"));
+    else finish({ snapshots: outcome === "confirmed" ? [meta] : Array.from({ length: 50 }, (_, i) =>
+      ({ ...meta, id: `item-${i}`, title: "Earlier item in the same project" })) });
+    await held.catch(() => undefined);
+  });
+  if (outcome === "confirmed") {
+    await waitText("Exact fixture report");
+    expect(fx.fresh.mock.calls.map(([, path]) => path)).toEqual([listPath, bodyPath]);
+    const close = need(root.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]'), "Close snapshot");
+    await act(() => close.click());
+    expect(root.querySelector('[role="dialog"]')).toBeNull();
+  } else {
+    await waitText("Couldn’t confirm the pinned item in this view.");
+    expect(fx.fresh.mock.calls.map(([, path]) => path)).toEqual([listPath]);
+    expect(root.querySelector('[role="dialog"]')).toBeNull();
+  }
+  expect(whereSelect()?.value).toBe("p:atlas");
+  expect(fx.request).not.toHaveBeenCalled();
+  await act(async () => { render(null, root); render(h(Shared, null), root); });
+  await vi.waitFor(() => expect(fx.request).toHaveBeenCalledExactlyOnceWith("reader-account", "GET", "/orgs/org/snapshots?project=atlas&limit=50", undefined));
+  expect(fx.fresh.mock.calls.filter(([, path]) => path === bodyPath)).toHaveLength(outcome === "confirmed" ? 1 : 0);
+  expect(root.querySelector('[role="dialog"]')).toBeNull();
+  expect(whereSelect()?.value).toBe("p:atlas");
+});
+
+it.each(["ordinary row", "membership refresh", "replaced navigation"] as const)("retires the held pinned body on %s", async event => {
+  fx.projectWorkspaces = [{ id: "pilot", name: "Platform", role: "viewer", projects: [{ id: "atlas", name: "Atlas Review", role: "viewer" }] }];
+  fx.membershipCallbacks = new Set();
+  const scope = { account: fx.account, viewer: fx.user, org: fx.orgId, workspace: "pilot", project: "atlas" };
+  const meta = { id: "first-pin", title: "Start here", kind: "report", visibility: "org", workspaceId: "pilot",
+    projectId: "atlas", orgId: "org", expiresAt: Date.now() + 60_000, createdAt: Date.now(), pinnedAt: Date.now(), authorId: "author" };
+  const other = { ...meta, id: "ordinary", title: "Another item" };
+  fx.navParams = projectPinParams({ scope, portal: "https://fixture.invalid", id: meta.id });
+  const list = "/api/v1/portal/reader-account/orgs/org/snapshots?project=atlas&limit=50";
+  const pin = "/api/v1/portal/reader-account/snapshots/first-pin";
+  const otherPath = "/api/v1/portal/reader-account/snapshots/ordinary";
+  type Reply = { snapshot: typeof meta; content: string; readOnly: true };
+  let finish!: (value: Reply) => void;
+  const held = new Promise<Reply>(resolve => { finish = resolve; });
+  fx.fresh.mockImplementation((_method, path) => path === list ? Promise.resolve({ snapshots: [meta, other] })
+    : path === pin ? held
+    : path === otherPath ? Promise.resolve({ snapshot: other, content: "Ordinary item remains open", readOnly: true })
+    : Promise.reject(new Error("Unexpected request")));
+  await act(async () => render(h(Shared, null), root));
+  await vi.waitFor(() => expect(fx.fresh.mock.calls.map(([, path]) => path)).toEqual([list, pin]));
+  const signal: AbortSignal = fx.fresh.mock.calls[1]?.[3]?.signal;
+  const close = need(root.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]'), "Close waiting pin");
+  if (event === "ordinary row") {
+    await act(() => close.click());
+    const row = need(root.querySelector<HTMLButtonElement>('button[aria-label^="Another item,"]'), "ordinary project row");
+    await act(() => row.click());
+    await waitText("Ordinary item remains open");
+  } else if (event === "membership refresh") {
+    expect(fx.membershipCallbacks.size).toBeGreaterThan(0);
+    await act(() => { for (const callback of [...fx.membershipCallbacks!]) callback(); });
+  } else {
+    fx.navParams = { ...fx.navParams };
+    await act(async () => render(h(Shared, null), root));
+  }
+  expect(signal.aborted).toBe(true);
+  await act(async () => { finish({ snapshot: meta, content: "Obsolete held content", readOnly: true }); await held; });
+  expect(root.textContent).not.toContain("Obsolete held content");
+  if (event === "ordinary row") {
+    expect(root.textContent).toContain("Ordinary item remains open");
+    expect(fx.fresh.mock.calls.map(([, path]) => path)).toEqual([list, pin, otherPath]);
+  } else {
+    expect(root.querySelector('[role="dialog"]')).toBeNull();
+    expect(fx.fresh.mock.calls.map(([, path]) => path)).toEqual([list, pin]);
+  }
+  expect(whereSelect()?.value).toBe("p:atlas");
+});
+
+it("keeps a pin in scoped Shared without a body request when Portal origin has not been confirmed", async () => {
+  fx.portalOrigin = undefined;
+  fx.projectWorkspaces = [{ id: "pilot", name: "Platform", role: "viewer", projects: [{ id: "atlas", name: "Atlas Review", role: "viewer" }] }];
+  fx.navParams = projectPinParams({ scope: { account: fx.account, viewer: fx.user, org: fx.orgId, workspace: "pilot", project: "atlas" }, id: "first-pin" });
+  await act(async () => render(h(Shared, null), root));
+  await waitText("Couldn’t confirm the pinned item in this view.");
+  expect(fx.request).toHaveBeenCalledExactlyOnceWith("reader-account", "GET", "/orgs/org/snapshots?project=atlas&limit=50", undefined);
+  expect(fx.fresh).not.toHaveBeenCalled();
+  expect(whereSelect()?.value).toBe("p:atlas");
 });
 
 describe("project Shared entry", () => {

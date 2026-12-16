@@ -9,6 +9,23 @@ export interface ProjectReadScope {
 
 export interface ProjectReadReceipt { workspaceName: string; projectName: string }
 
+export interface ProjectPinEntry { scope: ProjectReadScope; portal?: string; id: string }
+const pinEntries = new WeakMap<Record<string, string>, ProjectPinEntry>();
+
+/** Navigation params carry the project; only this in-app press adds a one-use item choice. */
+export function projectPinParams(entry: ProjectPinEntry): Record<string, string> {
+  const { account, org, workspace, project } = entry.scope;
+  const params = { tab: "snapshots", snapshotAccount: account, snapshotOrg: org, snapshotWorkspace: workspace, snapshotProject: project };
+  pinEntries.set(params, entry);
+  return params;
+}
+
+export function takeProjectPin(params: Record<string, string>): ProjectPinEntry | undefined {
+  const entry = pinEntries.get(params);
+  pinEntries.delete(params);
+  return entry;
+}
+
 function exact<T extends { id: string }>(rows: readonly T[], id: string): T | undefined {
   const matches = rows.filter(row => typeof row?.id === "string" && bare(row.id) === id);
   if (matches.length > 1) throw new Error("Portal returned an ambiguous project directory.");

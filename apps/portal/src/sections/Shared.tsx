@@ -14,8 +14,8 @@ import type { Session } from "../session";
 import { PacketHistory } from "./PacketHistory";
 import { PacketCorrections } from "./PacketCorrections";
 import { mini, PortalError } from "../host";
-import { ofProject } from "../projectHome";
-import { checkProjectReadScope, type ProjectReadReceipt, type ProjectReadScope } from "../projectScope";
+import { evidenceIsCurrent, ofProject } from "../projectHome";
+import { checkProjectReadScope, takeProjectPin, type ProjectPinEntry, type ProjectReadReceipt, type ProjectReadScope } from "../projectScope";
 import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./PartnerReview";
 import { PartnerWorkOrders } from "./PartnerWorkOrders";
 import { Fold } from "../fold";
@@ -88,8 +88,10 @@ function ProjectSnapshots({ s, scope, takeLaunch }: { s: Session; scope: Project
     } finally { if (flight.current === read) flight.current = undefined; }
   };
   const initialWhere = `p:${scope.project}`;
+  // A later access check may open the project list, not replay an earlier pin.
+  useLayoutEffect(() => { if (!project) takeProjectPin(s.nav.params); }, [project, s.nav.params]);
   return <div ref={region} role="region" aria-label="Project shared evidence" tabIndex={-1}>
-    {project || confirmed ? <Snapshots initialWhere={initialWhere} takeLaunch={takeLaunch} returnRegion={region}
+    {project || confirmed ? <Snapshots initialWhere={initialWhere} takeLaunch={takeLaunch} pinScope={project ? scope : undefined} returnRegion={region}
       checkedWhere={!project && confirmed ? { value: initialWhere, label: `${confirmed.workspaceName} › ${confirmed.projectName}` } : undefined} />
       : <>
         <div role="status"><Note icon="lock">
@@ -117,7 +119,7 @@ function Partners({ initial }: { initial?: string }) {
 const PAGE = 50;
 type KindFilter = "" | (typeof SNAPSHOT_KINDS)[number];
 
-function Snapshots({ initialWhere, takeLaunch, checkedWhere, returnRegion }: { initialWhere: string; takeLaunch: () => string | undefined; checkedWhere?: { value: string; label: string }; returnRegion?: RefObject<HTMLDivElement> }) {
+function Snapshots({ initialWhere, takeLaunch, checkedWhere, returnRegion, pinScope }: { initialWhere: string; takeLaunch: () => string | undefined; checkedWhere?: { value: string; label: string }; returnRegion?: RefObject<HTMLDivElement>; pinScope?: ProjectReadScope }) {
   const s = useSession();
   const [kind, setKind] = useState<KindFilter>("");
   const [where, setWhere] = useState(initialWhere);
@@ -140,12 +142,20 @@ function Snapshots({ initialWhere, takeLaunch, checkedWhere, returnRegion }: { i
         </div>
       </Fold>
       <SnapshotList key={JSON.stringify([kind, where, mine])} kind={kind} where={where} mine={mine} projectEntry={!!initialWhere} defaultProject={!!initialWhere && where === initialWhere} takeLaunch={takeLaunch}
-        returnRegion={where === initialWhere ? returnRegion : undefined} confirmedLocation={checkedWhere?.value === where ? checkedWhere.label : undefined} />
+        returnRegion={where === initialWhere ? returnRegion : undefined} pinScope={pinScope} confirmedLocation={checkedWhere?.value === where ? checkedWhere.label : undefined} />
     </div>
   );
 }
 
-function SnapshotList({ kind, where, mine, projectEntry, defaultProject, takeLaunch, confirmedLocation, returnRegion }: { kind: KindFilter; where: string; mine: boolean; projectEntry: boolean; defaultProject: boolean; takeLaunch: () => string | undefined; confirmedLocation?: string; returnRegion?: RefObject<HTMLDivElement> }) {
+type PinRead = { entry: ProjectPinEntry; signal: AbortSignal; current: () => boolean; confirmed: () => void; unconfirmed: () => void };
+
+function exactPinMeta(item: SnapshotMeta & { visibility?: string; revokedAt?: number | null }, { id, scope }: ProjectPinEntry) {
+  return item.id === id && item.visibility === "org" && item.revokedAt == null &&
+    typeof item.expiresAt === "number" && evidenceIsCurrent(item) &&
+    bare(item.orgId) === scope.org && bare(item.workspaceId) === scope.workspace && bare(item.projectId) === scope.project;
+}
+
+function SnapshotList({ kind, where, mine, projectEntry, defaultProject, takeLaunch, confirmedLocation, returnRegion, pinScope }: { kind: KindFilter; where: string; mine: boolean; projectEntry: boolean; defaultProject: boolean; takeLaunch: () => string | undefined; confirmedLocation?: string; returnRegion?: RefObject<HTMLDivElement>; pinScope?: ProjectReadScope }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [older, setOlder] = useState<SnapshotMeta[]>([]);
@@ -157,8 +167,39 @@ function SnapshotList({ kind, where, mine, projectEntry, defaultProject, takeLau
   const pending = useRef<object>();
   const deletion = useRef<AbortController>();
   const mounted = useRef(false);
+  const [pinRead, setPinRead] = useState<PinRead>();
+  const [pinUnconfirmed, setPinUnconfirmed] = useState(false);
+  const checkingPin = useRef<AbortController>();
+  const pinLifetime = useRef<{ controller: AbortController; waiting: boolean }>();
+  const livePinView = useRef({ params: s.nav.params, pinScope, portal: s.portalOrigin });
+  livePinView.current = { params: s.nav.params, pinScope, portal: s.portalOrigin };
   const closeDeleteReview = () => { deletion.current?.abort(); deletion.current = undefined; };
-  const openSnapshot = (id: string | null) => { closeDeleteReview(); setOpenId(id); };
+  const cancelPinCheck = (notice = true) => {
+    if (!checkingPin.current) return;
+    checkingPin.current.abort();
+    checkingPin.current = undefined;
+    if (notice && mounted.current) setPinUnconfirmed(true);
+  };
+  const openSnapshot = (id: string | null, pin?: PinRead) => {
+    closeDeleteReview();
+    if (!pin) {
+      cancelPinCheck(false);
+      pinLifetime.current?.controller.abort();
+      pinLifetime.current = undefined;
+    }
+    setPinRead(pin);
+    setOpenId(id);
+    if (id) setPinUnconfirmed(false);
+  };
+  const retirePendingPin = () => {
+    cancelPinCheck();
+    if (pinLifetime.current?.waiting) {
+      openSnapshot(null);
+      setPinUnconfirmed(true);
+    }
+  };
+  useLive(["members", "tree"], retirePendingPin);
+  useLayoutEffect(retirePendingPin, [s.nav.params, s.portalOrigin, pinScope?.account, pinScope?.viewer, pinScope?.org, pinScope?.workspace, pinScope?.project]);
   const rowTrigger = useRef<HTMLButtonElement>();
   const returnAfterClose = useRef(false);
   const closeSnapshot = () => {
@@ -185,6 +226,8 @@ function SnapshotList({ kind, where, mine, projectEntry, defaultProject, takeLau
       mounted.current = false;
       pending.current = undefined;
       closeDeleteReview();
+      cancelPinCheck();
+      pinLifetime.current?.controller.abort();
     };
   }, []);
   const filter = useMemo(() => ({
@@ -196,9 +239,47 @@ function SnapshotList({ kind, where, mine, projectEntry, defaultProject, takeLau
   const scopedProject = projectEntry ? filter.project : undefined;
   const readPage = async (before?: number) => {
     if (projectEntry && api.getAccount() !== s.account) throw new Error("This project is no longer available here.");
-    const rows = await api.snapshots(org, { ...filter, limit: PAGE, ...(before === undefined ? {} : { before }) });
-    // The snapshot endpoint may ignore the query and return all visible org metadata.
-    return scopedProject ? ofProject(rows, scopedProject) : rows;
+    const query = { ...filter, limit: PAGE, ...(before === undefined ? {} : { before }) };
+    const params = s.nav.params;
+    if (before === undefined) cancelPinCheck();
+    const entry = before === undefined && pinScope ? takeProjectPin(params) : undefined;
+    const sameView = () => {
+      const now = livePinView.current, expect = entry?.scope, actual = now.pinScope;
+      return !!entry && !!expect && !!actual && mounted.current && mini.visible !== false &&
+        now.params === params && !!entry.portal && now.portal === entry.portal && api.getAccount() === expect.account &&
+        actual.account === expect.account && actual.viewer === expect.viewer && actual.org === expect.org &&
+        actual.workspace === expect.workspace && actual.project === expect.project;
+    };
+    if (!entry || !defaultProject || kind || mine || !sameView()) {
+      if (entry) setPinUnconfirmed(true);
+      const rows = await api.snapshots(org, query);
+      // The snapshot endpoint may ignore the query and return all visible org metadata.
+      return scopedProject ? ofProject(rows, scopedProject) : rows;
+    }
+    const read = new AbortController();
+    checkingPin.current = read;
+    const current = () => sameView() && !read.signal.aborted;
+    const unconfirmed = () => {
+      if (mounted.current && livePinView.current.params === params && !read.signal.aborted) {
+        openSnapshot(null);
+        setPinUnconfirmed(true);
+      }
+    };
+    try {
+      const rows = await api.snapshots(org, query, { account: entry.scope.account, signal: read.signal });
+      const matches = rows.filter(row => row.id === entry.id);
+      if (current() && matches.length === 1 && matches[0] && exactPinMeta(matches[0], entry)) {
+        const lifetime = { controller: read, waiting: true };
+        pinLifetime.current = lifetime;
+        openSnapshot(entry.id, { entry, signal: read.signal, current, unconfirmed, confirmed: () => { lifetime.waiting = false; } });
+      } else if (!read.signal.aborted) unconfirmed();
+      return ofProject(rows, entry.scope.project);
+    } catch (error) {
+      unconfirmed();
+      throw error;
+    } finally {
+      if (checkingPin.current === read) checkingPin.current = undefined;
+    }
   };
   const res = useResource(() => readPage(), [org, filter], false, ["snapshots"]);
   useLive(["snapshots"], () => {
@@ -290,24 +371,33 @@ function SnapshotList({ kind, where, mine, projectEntry, defaultProject, takeLau
           </>
         )}
       </Async>
-      {openId && <SnapshotSheet key={JSON.stringify([s.account, org, openId])} id={openId} project={scopedProject} confirmedLocation={confirmedLocation} onOpen={openSnapshot} onClose={closeSnapshot} onDelete={remove} />}
+      {pinUnconfirmed && <div role="status" class="muted">Couldn’t confirm the pinned item in this view.</div>}
+      {openId && <SnapshotSheet key={JSON.stringify([s.account, org, openId])} id={openId} project={scopedProject} confirmedLocation={confirmedLocation} pinRead={pinRead} onOpen={openSnapshot} onClose={closeSnapshot} onDelete={remove} />}
     </>
   );
 }
 
-type SnapshotSheetProps = { id: string; project?: string; confirmedLocation?: string; onOpen: (id: string) => void; onClose: () => void; onDelete: (m: SnapshotMeta) => Promise<boolean> };
+type SnapshotSheetProps = { id: string; project?: string; confirmedLocation?: string; pinRead?: PinRead; onOpen: (id: string) => void; onClose: () => void; onDelete: (m: SnapshotMeta) => Promise<boolean> };
 export function SnapshotSheet(props: SnapshotSheetProps) {
   const s = useSession();
   return <ScopedSnapshotSheet key={JSON.stringify([s.account, s.portalOrigin ?? s.portalHost, s.org.id, s.me.user.id, props.project, props.id])} {...props} />;
 }
-function ScopedSnapshotSheet({ id, project, confirmedLocation, onOpen, onClose, onDelete }: SnapshotSheetProps) {
+function ScopedSnapshotSheet({ id, project, confirmedLocation, pinRead, onOpen, onClose, onDelete }: SnapshotSheetProps) {
   const s = useSession();
   const res = useResource(async () => {
-    const snap = await api.freshSnapshot(id, s.account);
+    const notConfirmed = () => {
+      pinRead?.unconfirmed();
+      throw new Error("Couldn’t confirm the pinned item in this view.");
+    };
+    if (pinRead && !pinRead.current()) return notConfirmed();
+    const snap = pinRead
+      ? await api.freshSnapshot(id, s.account, pinRead.signal).catch(notConfirmed)
+      : await api.freshSnapshot(id, s.account);
+    if (pinRead && (!pinRead.current() || !exactPinMeta(snap, pinRead.entry))) return notConfirmed();
     if (project && ofProject([snap], project).length === 0)
       throw new PortalError("not_found", "This snapshot is no longer shared with this project.", 404);
     return snap;
-  }, [id, s.account, project], false, ["snapshots"]);
+  }, [id, s.account, project, pinRead], false, ["snapshots"]);
   const retrying = useRef(false);
   const retryable = useRef(false);
   retryable.current = !!res.error && res.error.code !== "not_found";
@@ -318,7 +408,8 @@ function ScopedSnapshotSheet({ id, project, confirmedLocation, onOpen, onClose, 
     retrying.current = true;
     void res.reload();
   };
-  const snap = res.error || (res.loading && retrying.current) ? undefined : res.data;
+  const snap = res.error || (res.loading && retrying.current) || (pinRead && !pinRead.current()) ? undefined : res.data;
+  useLayoutEffect(() => { if (snap) pinRead?.confirmed(); }, [snap, pinRead]);
   const packet = snap ? packetOf(snap.body) : null;
   const closing = useRef(false);
   const close = () => { closing.current = true; onClose(); };

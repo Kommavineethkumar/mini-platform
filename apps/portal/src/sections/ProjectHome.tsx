@@ -6,7 +6,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, LinkButton, Pill, Section, Select, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
-import { toPortalError } from "../host";
+import { mini, toPortalError } from "../host";
+import { projectPinParams } from "../projectScope";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare } from "../util";
@@ -199,6 +200,15 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
   const pinsWritable = useRef(false);
   pinsWritable.current = pinsKnown && list !== null;
   useLayoutEffect(() => () => { pinsWritable.current = false; }, []);
+  const scope = { account: s.account, viewer: bare(s.me.user.id), org, workspace: bare(row.workspaceId), project: bare(row.projectId) };
+  const portal = s.portalOrigin;
+  const key = JSON.stringify([scope, portal]);
+  const pinView = useRef(key);
+  useLayoutEffect(() => { pinView.current = key; return () => { pinView.current = ""; }; }, [key]);
+  const openPin = (m: SnapshotMeta) => {
+    if (pinView.current !== key || mini.visible === false || !scope.project || !evidenceIsCurrent(m)) return;
+    s.go("shared", projectPinParams({ scope, portal, id: m.id }));
+  };
   const choose = (id: string) => { currentPick.current = id; setPick(id); };
   if (list === null) return <div class="muted" style={{ fontSize: 12.5 }}>Shared items are not available on this portal.</div>;
   const mayPin = (m: SnapshotMeta) => pinsKnown && canPin(m, s.me.user.id, row.manages);
@@ -234,7 +244,7 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
           <ul class="portal-list" aria-label={`Pinned evidence in ${row.name}`}>
             {pinned.map((m) => (
               <li key={m.id} class="portal-row">
-                <button type="button" class="portal-rowbtn" onClick={() => { if (evidenceIsCurrent(m)) s.go("shared", { tab: "snapshots", snapshot: m.id }); }} aria-label={`Open ${m.title} in Shared`}>
+                <button type="button" class="portal-rowbtn" onClick={() => openPin(m)} aria-label={`Open ${m.title} in Shared`}>
                   <Tile icon={snapshotIcon(m.kind)} size={26} />
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{m.title}</span>

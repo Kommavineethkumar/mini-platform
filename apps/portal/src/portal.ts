@@ -1718,8 +1718,15 @@ export async function readProjectLinkPortfolio(account: string, id: string, sign
   return data;
 }
 
-export async function snapshots(o: string, f: { kind?: string; workspace?: string; project?: string; mine?: boolean; limit?: number; before?: number } = {}): Promise<SnapshotMeta[]> {
-  return asList<unknown>(await req("GET", `/orgs/${enc(o)}/snapshots${qs({ kind: f.kind, workspace: f.workspace, project: f.project, mine: f.mine ? 1 : undefined, limit: f.limit, before: f.before })}`), "snapshots").map(snapshotMetaOf);
+export async function snapshots(o: string, f: { kind?: string; workspace?: string; project?: string; mine?: boolean; limit?: number; before?: number } = {}, fresh?: { account: string; signal: AbortSignal }): Promise<SnapshotMeta[]> {
+  const path = `/orgs/${enc(o)}/snapshots${qs({ kind: f.kind, workspace: f.workspace, project: f.project, mine: f.mine ? 1 : undefined, limit: f.limit, before: f.before })}`;
+  if (!fresh) return asList<unknown>(await req("GET", path), "snapshots").map(snapshotMetaOf);
+  if (getAccount() !== fresh.account || fresh.signal.aborted) throw new Error("The current Portal view changed.");
+  const result = await readPortalReviewFresh<{ snapshots?: unknown[] }>(fresh.account, path, fresh.signal);
+  if (!Array.isArray(result?.snapshots) || getAccount() !== fresh.account || fresh.signal.aborted) {
+    throw new Error("Portal did not confirm the current shared items.");
+  }
+  return result.snapshots.map(snapshotMetaOf);
 }
 /** `GET /snapshots/{id}` answers `{ snapshot, content, readOnly }`: the body is the `content`. */
 type SnapshotResponse = { snapshot?: { packetLineage?: unknown; packetCorrectionVersion?: number }; content?: unknown; body?: unknown; packetLineage?: unknown; packetCorrectionVersion?: number };
