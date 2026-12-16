@@ -1699,7 +1699,7 @@
     {
       "id": "browser.tabs.list.v1",
       "title": "List tabs",
-      "description": "Lists open tabs, each with the name of its tab group. Private tabs are never included.",
+      "description": "Lists open tabs, each with the name of its tab group and, for a tab in a project profile, the project's name. Private tabs are never included.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1741,6 +1741,10 @@
                 },
                 "snoozedUntil": {
                   "description": "When a snoozed tab wakes, in epoch milliseconds; null when it is not snoozed"
+                },
+                "profile": {
+                  "type": "string",
+                  "description": "The project's name, only for a tab that belongs to a project; left out for personal tabs"
                 }
               }
             }
@@ -1753,7 +1757,7 @@
     {
       "id": "browser.tabs.export.v1",
       "title": "Export tabs and bookmarks as Markdown",
-      "description": "Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. Private tabs, snoozed tabs and the agent's tabs are left out. If the list is too long it is cut, and `cut` and `message` say how much.",
+      "description": "Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. Tabs that belong to a project are listed under the project's name. Private tabs, snoozed tabs and the agent's tabs are left out. If the list is too long it is cut, and `cut` and `message` say how much.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1784,7 +1788,7 @@
     {
       "id": "browser.tabs.group.v1",
       "title": "Tidy tabs into groups",
-      "description": "Lists the person's open tabs by id, title and host only, with duplicateOf naming a tab that already shows the same page (call it with no input), or files tabs into named groups and takes tabs out of groups. Pinned and snoozed tabs stay where they are; private tabs are never included.",
+      "description": "Lists the person's open tabs by id, title and host only, with duplicateOf naming a tab that already shows the same page (call it with no input), or files tabs into named groups and takes tabs out of groups. `edit` renames and recolours groups by their current name (colours: blue, green, pink, purple, orange, sky, or #rrggbb). `dissolve` removes groups by name; their tabs stay open. A group is never folded or closed. Pinned and snoozed tabs stay where they are; private tabs are never included.",
       "input": {
         "type": "object",
         "properties": {
@@ -1826,6 +1830,41 @@
               "type": "string"
             },
             "description": "Tab ids to take out of their group."
+          },
+          "edit": {
+            "type": "array",
+            "maxItems": 20,
+            "description": "Groups to rename or recolour, found by their current name. Give a new name, a colour, or both.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "group": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The group's current name."
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 40,
+                  "description": "The new name."
+                },
+                "color": {
+                  "type": "string",
+                  "description": "One of blue, green, pink, purple, orange, sky, or #rrggbb."
+                }
+              },
+              "required": [
+                "group"
+              ]
+            }
+          },
+          "dissolve": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of groups to remove. Their tabs stay open and become ungrouped."
           }
         }
       },
@@ -1876,7 +1915,8 @@
             }
           },
           "applied": {
-            "type": "object"
+            "type": "object",
+            "description": "What changed: grouped, ungrouped and skipped tabs. After edit or dissolve it also has edited (renamed, recoloured, dissolved) and skippedGroups, which gives a reason for each group it could not change."
           }
         }
       },

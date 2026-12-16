@@ -6,6 +6,8 @@ import { searchHistory, type HistoryWindow } from "./core/history";
 import { ABOUT_DEFAULT, ABOUT_MAX, LIST_DEFAULT, LIST_MAX, keptAboutPage, keptList, offsetOf } from "./core/kept";
 import { wakeEntries, type SidebarEntry } from "./core/sidebar";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
+import { dissolveConflict, planGroupEdits, type GroupEdit } from "./core/groupEdit";
+import { profileNameOf, readProfiles, type ProjectProfile } from "./core/identity";
 import { emptyTabs, tabsReducer } from "./core/tabs";
 import { EXPORT_CHARS_AGENT, EXPORT_CHARS_PERSON, tabsMarkdown } from "./core/tabsMarkdown";
 import { duplicateOf } from "./core/sameTabs";
@@ -65,6 +67,52 @@ async function updateSharedTabs<T>(ctx: Ctx, plan: (current: TabsState) => { sta
 
 class InvalidInput extends Error { code = "invalid_input"; }
 
+/**
+ * The person's project profiles, or null when the list cannot be read. Null, not an empty list: a tab in a project must not be
+ * called "Missing project profile" just because the list failed to load.
+ */
+async function readProfileList(ctx: Ctx): Promise<ProjectProfile[] | null> {
+  try {
+    const stored = await get<unknown>(ctx, KV.profiles);
+    return Array.isArray(stored) ? readProfiles(stored) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether any tab the caller may see is in a project profile (so the profile list is worth reading). */
+const hasProjectTabs = (tabs: readonly { private?: boolean; agent?: boolean; profile?: string }[] | undefined) =>
+  !!tabs?.some((t) => !t.private && !t.agent && !!t.profile);
+
+const MAX_EDITS = 20;
+
+/** The `edit` and `dissolve` inputs of the group tool, checked. Nothing changes when one is wrong. */
+function groupEditsOf(input: { edit?: unknown; dissolve?: unknown } | undefined): { edit: GroupEdit[]; dissolve: string[] } | null {
+  if (input?.edit === undefined && input?.dissolve === undefined) return null;
+  const edit: GroupEdit[] = [];
+  if (input.edit !== undefined) {
+    if (!Array.isArray(input.edit) || input.edit.length > MAX_EDITS) throw new InvalidInput(`Give at most ${MAX_EDITS} group edits at a time.`);
+    for (const raw of input.edit as unknown[]) {
+      const e = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+      if (typeof e.group !== "string" || !e.group.trim()) throw new InvalidInput("Each edit needs the name of the group to change.");
+      if (e.name === undefined && e.color === undefined) throw new InvalidInput(`Edit "${e.group.trim()}" needs a new name or a colour.`);
+      if ((e.name !== undefined && typeof e.name !== "string") || (e.color !== undefined && typeof e.color !== "string")) {
+        throw new InvalidInput(`The name and colour for "${e.group.trim()}" must be text.`);
+      }
+      edit.push({ group: e.group, ...(e.name !== undefined ? { name: e.name as string } : {}), ...(e.color !== undefined ? { color: e.color as string } : {}) });
+    }
+  }
+  const dissolve: string[] = [];
+  if (input.dissolve !== undefined) {
+    if (!Array.isArray(input.dissolve) || input.dissolve.length > MAX_EDITS) throw new InvalidInput(`Give at most ${MAX_EDITS} groups to dissolve at a time.`);
+    for (const raw of input.dissolve as unknown[]) {
+      if (typeof raw !== "string" || !raw.trim()) throw new InvalidInput("Each group to dissolve needs a name.");
+      dissolve.push(raw);
+    }
+  }
+  return { edit, dissolve };
+}
+
 const id = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
 /** Apps that may be shown highlight text through `kept.items`: Notes (the shelf) and the Browser itself. */
@@ -115,15 +163,25 @@ function historyWindowOf(input: { since?: unknown; until?: unknown } | undefined
 }
 
 export default {
+  /**
+   * Each open tab the person may share (never a private one). A tab in a project profile also carries `profile`: the project's
+   * plain name. Personal and agent tabs have none, and nobody gets one when the profile list cannot be read.
+   */
   async "browser.tabs.list.v1"(_input: unknown, ctx: Ctx) {
     const s = await get<TabsState>(ctx, KV.tabs);
     const groups = new Map((s?.groups ?? []).map((g) => [g.id, g.name]));
-    const tabs = (s?.tabs ?? []).filter((t) => !t.private).map((t) => ({
-      id: t.id, url: t.url, title: t.title, pinned: t.pinned, agent: t.agent,
-      group: t.group ? groups.get(t.group) ?? null : null, sleeping: !!t.sleeping,
-      active: t.id === s?.activeId, lastActive: t.lastActive,
-      snoozedUntil: t.snoozedUntil ?? null,
-    }));
+    const visible = (s?.tabs ?? []).filter((t) => !t.private);
+    const profiles = hasProjectTabs(visible) ? await readProfileList(ctx) : null;
+    const tabs = visible.map((t) => {
+      const profile = profileNameOf(t, profiles);
+      return {
+        id: t.id, url: t.url, title: t.title, pinned: t.pinned, agent: t.agent,
+        group: t.group ? groups.get(t.group) ?? null : null, sleeping: !!t.sleeping,
+        active: t.id === s?.activeId, lastActive: t.lastActive,
+        snoozedUntil: t.snoozedUntil ?? null,
+        ...(profile !== null ? { profile } : {}),
+      };
+    });
     return { tabs };
   },
 
@@ -134,7 +192,8 @@ export default {
   async "browser.tabs.export.v1"(_input: unknown, ctx: Ctx) {
     const person = seesPrivateBookmarks(ctx);
     const [tabs, bookmarks] = await Promise.all([readExportTabs(ctx), get<BookmarksState>(ctx, KV.bookmarks)]);
-    return tabsMarkdown(tabs, bookmarks, { privateBookmarks: person, max: person ? EXPORT_CHARS_PERSON : EXPORT_CHARS_AGENT });
+    const profiles = hasProjectTabs(tabs?.tabs) ? await readProfileList(ctx) : null;
+    return tabsMarkdown(tabs, bookmarks, { privateBookmarks: person, max: person ? EXPORT_CHARS_PERSON : EXPORT_CHARS_AGENT, profiles });
   },
 
   /**
@@ -142,9 +201,10 @@ export default {
    * host and group name, and `duplicateOf` (the id of a tab already showing the same page, as "Close duplicate tabs" decides it),
    * never the full address, so a path or query string with a token in it stays out of the model's hands.
    * With `groups` it files tabs into named groups (an existing group of that name is reused) and with `ungroup` takes tabs out.
+   * With `edit` it renames and recolours groups by name, and with `dissolve` it removes groups by name; their tabs stay open.
    * Private tabs are not in storage the worker reads; pinned and snoozed tabs are left where they are.
    */
-  async "browser.tabs.group.v1"(input: { groups?: { name?: string; tabIds?: string[]; color?: string }[]; ungroup?: string[] } | undefined, ctx: Ctx) {
+  async "browser.tabs.group.v1"(input: { groups?: { name?: string; tabIds?: string[]; color?: string }[]; ungroup?: string[]; edit?: unknown; dissolve?: unknown } | undefined, ctx: Ctx) {
     const wanted = Array.isArray(input?.groups) ? input!.groups! : [];
     if (wanted.length > 20) throw new InvalidInput("Give at most 20 groups at a time.");
     for (const g of wanted) {
@@ -153,6 +213,11 @@ export default {
       if (!Array.isArray(g.tabIds) || g.tabIds.length === 0 || g.tabIds.length > 60 || g.tabIds.some((x) => typeof x !== "string")) throw new InvalidInput(`Group "${name}" needs 1 to 60 tab ids from this list.`);
     }
     if (input?.ungroup !== undefined && (!Array.isArray(input.ungroup) || input.ungroup.length > 100 || input.ungroup.some((x) => typeof x !== "string"))) throw new InvalidInput("ungroup must list up to 100 tab ids.");
+    const groupEdits = groupEditsOf(input);
+    if (groupEdits) {
+      const clash = dissolveConflict({ filled: wanted.map((g) => g.name ?? ""), ...groupEdits });
+      if (clash !== null) throw new InvalidInput(`Fill or dissolve a group, not both: "${clash}".`);
+    }
     const { state, result: applied } = await updateSharedTabs(ctx, (current) => {
       let state = current;
       const skipped: { id: string; reason: string }[] = [];
@@ -199,7 +264,9 @@ export default {
         for (const t of state.tabs) if (t.group) usedGroups.add(t.group);
         for (const grp of state.groups) if (!usedGroups.has(grp.id)) state = tabsReducer(state, { type: "removeGroup", id: grp.id });
       }
-      return { state, result: { grouped, ungrouped, skipped } };
+      const plan = groupEdits ? planGroupEdits(state, groupEdits) : null;
+      if (plan) state = plan.state;
+      return { state, result: { grouped, ungrouped, skipped, ...(plan ? { edited: plan.edited, skippedGroups: plan.skipped } : {}) } };
     });
     const names = new Map(state.groups.map((x) => [x.id, x.name]));
     const groupCounts = new Map<string, number>();
