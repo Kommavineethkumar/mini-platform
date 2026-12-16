@@ -3,7 +3,8 @@
 // portal client, so the board view, the task sheet and the worker's actions work on it unchanged.
 // No DOM and no host calls here: the view and the worker each pass their own `KvStore`.
 import { addressParts, parseAddress, userAddress, workMoveAllowed, type BotAddress, type TaskAssignee } from "@mini/types";
-import { assigneeKind, bare, isAssignedTo, isBotTask, moveLocal } from "./core";
+import { assigneeKind, bare, dayString, isAssignedTo, isBotTask, moveLocal } from "./core";
+import { isRepeatEvery, nextDue, repeatOf, type RepeatEvery, type TaskRepeat } from "./repeat";
 import type { AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, Milestone, MyTask, Person, Risk, Task, TaskWork, WorkState } from "./core";
 import type { BoardApi, ListFilter, MilestoneIn, MilestonePatch, MoveArgs, NewTask, TaskPatch } from "./portal";
 import { MAX_DEPENDENCIES } from "./plan";
@@ -169,6 +170,13 @@ function dueOk(due: string | null | undefined): string | null | undefined {
   if (due === undefined || due === null || due === "") return due === "" ? null : due;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) throw Object.assign(new Error('"due" must be a date like 2026-12-01.'), { code: "invalid_input" });
   return due;
+}
+
+/** A repeat rule as it was asked for: a known one, on a task that has the due date it starts from. */
+function repeatOk(every: unknown, due: string | null): TaskRepeat {
+  if (!isRepeatEvery(every)) throw Object.assign(new Error('"repeat" must be daily, weekly, monthly or yearly.'), { code: "invalid_input" });
+  if (!due) throw Object.assign(new Error("A repeating task needs a due date."), { code: "invalid_input" });
+  return { every: every as RepeatEvery, anchor: due };
 }
 
 /** Field values keyed by id or name; select values by option id or label. What the portal would accept, checked here. */
@@ -382,6 +390,32 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
   const nextId = (s: PersonalState, now: number) => { s.seq += 1; return taskId(now, s.seq); };
   const place = (s: PersonalState, id: string, column: string, index?: number) => { s.tasks = moveLocal(s.tasks, id, column, index); };
 
+  /**
+   * The task after a change, and, when that change finished a repeating task (it came into the last column), the next one of
+   * its series: the same task in the first column with the next due date (src/repeat.ts `nextDue`; today is this device's own
+   * day). The finished one keeps its due date and loses the rule, so finishing it twice adds one task, not two. The next one
+   * starts clean: no comments, no blockers and no milestone (a milestone would never be finished). Given to a bot, it is the
+   * owner's own work only when the owner finished this one: `assignedVia` names who did.
+   */
+  const finished = (s: PersonalState, id: string, from: string, now: number): Task => {
+    const cur = find(s, id);
+    const rule = repeatOf(cur);
+    if (!rule || !cur.due || from === LAST_COLUMN || cur.column !== LAST_COLUMN) return out(s, id);
+    const due = nextDue(rule, cur.due, dayString(new Date(now)));
+    delete cur.repeat;
+    if (!due) return out(s, id);
+    const next = makeTask(ws, nextId(s, now), now, {
+      title: cur.title, notes: cur.notes, column: FIRST_COLUMN, order: s.tasks.reduce((m, x) => (x.column === FIRST_COLUMN ? Math.max(m, x.order + 1) : m), 0),
+      assignee: cur.assignee, assigneeLabel: cur.assigneeLabel, due, labels: [...cur.labels], fields: { ...cur.fields }, repeat: rule,
+      ...(cur.writtenBy ? { writtenBy: [...cur.writtenBy] } : {}), ...(cur.risk ? { risk: cur.risk } : {}),
+    });
+    const work = workFor(next);
+    if (work) next.work = work;
+    if (next.assignee) next.assignedVia = writer;
+    s.tasks.push(next);
+    return { ...out(s, id), repeatNext: withBlockers(s, next) };
+  };
+
   const api: BoardApi = {
     board: async (f: ListFilter = {}) => data(await queue.then(read), f),
     createTask: (t: NewTask) => change((s, now) => {
@@ -394,6 +428,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
         ...(milestoneRef(s, t.milestoneId) ? { milestoneId: milestoneRef(s, t.milestoneId) } : {}),
         ...(riskOk(t.risk) ? { risk: riskOk(t.risk) } : {}),
       });
+      if (t.repeat !== undefined && t.repeat !== null) task.repeat = repeatOk(t.repeat, task.due);
       const work = workFor(task);
       if (work) task.work = work;
       if (task.assignee) task.assignedVia = writer;
@@ -419,6 +454,12 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       if (next.title !== cur.title || next.notes !== cur.notes) next.writtenBy = addWriter(cur.writtenBy, writer);
       if (milestoneId !== undefined) { if (milestoneId) next.milestoneId = milestoneId; else delete next.milestoneId; }
       if (risk !== undefined) { if (risk) next.risk = risk; else delete next.risk; }
+      // a rule starts from the task's due date: a new due date restarts it there, and a task with no due date has none
+      const rule = repeatOf(cur);
+      if (p.repeat === null) delete next.repeat;
+      else if (p.repeat !== undefined) next.repeat = repeatOk(p.repeat, next.due);
+      else if (rule && !next.due) delete next.repeat;
+      else if (rule && next.due && next.due !== cur.due) next.repeat = { every: rule.every, anchor: next.due };
       // a new assignee starts over: one of my bots' tasks is queued again, anything earlier is dropped
       if (next.assignee !== cur.assignee) {
         const w = workFor(next);
@@ -427,7 +468,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       }
       s.tasks = s.tasks.map((x) => (x.id === id ? next : x));
       if ((column && column !== cur.column) || p.index !== undefined) place(s, id, column ?? cur.column, p.index);
-      return out(s, id);
+      return finished(s, id, cur.column, now);
     }),
     moveTask: (id: string, to: string | MoveArgs, index?: number) => change((s, now) => {
       const a: MoveArgs = typeof to === "string" ? { column: to, index } : to;
@@ -436,7 +477,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       gateMove(s, cur, column, a.force);
       place(s, id, column, a.index);
       s.tasks = s.tasks.map((x) => (x.id === id ? { ...x, updatedAt: now } : x));
-      return out(s, id);
+      return finished(s, id, cur.column, now);
     }),
     deleteTask: (id: string) => change((s) => {
       find(s, id);

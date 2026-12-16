@@ -22,6 +22,7 @@ import { runPersonalTask, stopPersonalTask } from "./bots";
 import type { KvStore } from "./personal";
 import { agentHandoff, runBlockedReason, sharedHandoffReason } from "./handoff";
 import type { HandoffContext } from "./handoff";
+import { repeatSaid } from "./repeat";
 import { adjustProgress, agentGate, applyMilestone, blockedGate, canApproveRuns, isDay, leavesFirstColumnBlocked, milestoneOption, milestoneProgress, orderMilestones, shortDay } from "./plan";
 import type { AgentGate } from "./plan";
 import { POLL_LIVE_MS, POLL_PLAIN_MS, useLiveSync } from "./live";
@@ -61,6 +62,7 @@ const BoardSettings = lazyPanel(() => import("./BoardSettings").then((m) => m.Bo
 const ChooseTemplateCard = lazyPanel(() => import("./Templates").then((m) => m.ChooseTemplateCard));
 const TableView = lazyPanel(() => import("./TableView").then((m) => m.TableView));
 const TimelineView = lazyPanel(() => import("./TimelineView").then((m) => m.TimelineView));
+const CalendarView = lazyPanel(() => import("./CalendarView").then((m) => m.CalendarView));
 const MilestoneManager = lazyPanel(() => import("./Milestones").then((m) => m.MilestoneManager));
 
 type ReviewedTaskView = { title: string; notes: string; fields: FieldValues;
@@ -131,7 +133,7 @@ const SEARCH_DEBOUNCE_MS = 120;
 
 type ReadQuickAddDraft = () => { version: symbol; input: HTMLInputElement | null } | "composing" | undefined;
 
-const VIEW_TITLES: Record<ViewMode, string> = { board: "Board", table: "Table", timeline: "Timeline" };
+const VIEW_TITLES: Record<ViewMode, string> = { board: "Board", table: "Table", timeline: "Timeline", calendar: "Calendar" };
 
 /** The view's `storage.kv`, guarded by the workspace the board was opened in: a write never lands in another one. */
 export function viewStore(workspace: string): KvStore {
@@ -496,6 +498,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       TaskSheet.preload();
       TableView.preload();
       TimelineView.preload();
+      CalendarView.preload();
     }).then(() => sync()).then(() => drive());
     if (!personal) whoAmI(ctx.account ?? "").then(setMe).catch(() => {});
     const onFocus = () => refreshOnResume();
@@ -840,13 +843,28 @@ export function Board({ ctx }: { ctx: Ctx }) {
       if (handoffRead.current === attempt) handoffRead.current = undefined;
     }
   };
-  const replaceTask = (t: Task, { keepNewer = false } = {}) => setData(d => {
-    if (!d) return d;
-    const current = d.tasks.find(task => task.id === t.id);
-    // The original save can succeed before a newer board read, but arrive back at the sheet after it.
-    if (!current || (keepNewer && current.updatedAt > t.updatedAt)) return d;
-    return { ...d, tasks: d.tasks.map(task => task === current ? { ...task, ...t } : task) };
-  });
+  const replaceTask = (answer: Task, { keepNewer = false } = {}) => {
+    // Finishing a repeating task (personal board) answers with the next one of its series: it joins the board, and is said.
+    const { repeatNext: next, ...t } = answer;
+    setData(d => {
+      if (!d) return d;
+      const current = d.tasks.find(task => task.id === t.id);
+      // The original save can succeed before a newer board read, but arrive back at the sheet after it.
+      if (!current || (keepNewer && current.updatedAt > t.updatedAt)) return d;
+      const tasks = d.tasks.map(task => {
+        if (task !== current) return task;
+        const merged: Task = { ...task, ...t };
+        if (personal && !("repeat" in t)) delete merged.repeat; // the personal board answers with the whole task: no rule means it stopped
+        return merged;
+      });
+      return { ...d, tasks: next && !tasks.some(task => task.id === next.id) ? [...tasks, next] : tasks };
+    });
+    if (next) {
+      const words = `${t.title} repeats: the next one is in ${columns[0]?.name ?? "the first column"}, due ${isDay(next.due) ? shortDay(next.due) : "later"}.`;
+      mini.ui.toast(words);
+      say(words);
+    }
+  };
   const write = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
     busy.current++;
     try { return await fn(); }
@@ -1268,6 +1286,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // ---- render
   const subtitle = [data?.board.workspace?.name, data?.board.project?.name].filter(Boolean).join(" · ");
+  // Table and Calendar have no columns to add in: "New task" opens its field above them.
+  const quickAddSlot = adding !== null ? <div class="tv-add"><QuickAdd draftProbe={quickAddDraft} column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v) => quickAdd(adding, t, v)} onClose={() => setAdding(null)} /></div> : undefined;
   const hasTimelineTargets = view === "timeline" && timelineMs.some(m => isDay(m.dueDate));
   const timelineMilestoneError = view === "timeline" && effMs !== "none" ? milestoneError : null;
   const empty = !!data && tasks.length === 0 && adding === null && !hasTimelineTargets;
@@ -1370,7 +1390,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {data && searchPending && <span class="muted" role="status">Searching tasks… Showing previous results.</span>}
           {data && filtering && !searchPending && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
           <Segmented<ViewMode> label="View" value={view} onChange={chooseView}
-            items={[{ value: "board", label: <><Icon name="kanban" size={13} /> Board</> }, { value: "table", label: <><Icon name="list" size={13} /> Table</> }, { value: "timeline", label: <><Icon name="cal" size={13} /> Timeline</> }]} />
+            items={[{ value: "board", label: <><Icon name="kanban" size={13} /> Board</> }, { value: "table", label: <><Icon name="list" size={13} /> Table</> }, { value: "timeline", label: <><Icon name="cal" size={13} /> Timeline</> }, { value: "calendar", label: <><Icon name="grid" size={13} /> Calendar</> }]} />
           <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu((m) => m ? null : { x: Math.max(8, r.right - 240), y: r.bottom + 4 }); }} />
         </div>
@@ -1465,7 +1485,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {view === "table" && (
         <TableView doneColumn={doneColumn} tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
           filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
-          addSlot={adding !== null ? <div class="tv-add"><QuickAdd draftProbe={quickAddDraft} column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v) => quickAdd(adding, t, v)} onClose={() => setAdding(null)} /></div> : undefined} />
+          addSlot={quickAddSlot} />
+      )}
+
+      {view === "calendar" && (
+        <CalendarView doneColumn={doneColumn} tasks={shown} today={today} selected={openId} filtered={filtering} total={tasks.length} alsoOn={surface.alsoOn} onOpen={(t) => setOpenId(t.id)} addSlot={quickAddSlot} />
       )}
 
       {view === "timeline" && (
@@ -1823,6 +1847,7 @@ function Card({ task, completed, alsoOn = "", cardDefs, people, today, milestone
   onOpen: (t: Task) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
   const due = completed ? null : dueInfo(task.due, today);
+  const repeats = repeatSaid(task);
   const targetDate = completed && isDay(task.due) ? task.due : null;
   const who = assigneeName(task);
   const quietOwner = personal && !task.assignee && !task.assigneeLabel;
@@ -1851,7 +1876,7 @@ function Card({ task, completed, alsoOn = "", cardDefs, people, today, milestone
         <span class="who">{isBotTask(task) ? `Bot · ${who}` : who}</span></>}
         {task.work && <WorkPill work={task.work} />}
         {targetDate ? <time class="due" dateTime={targetDate} title={`Target date ${targetDate}`}>Target {shortDay(targetDate)}</time>
-          : due && <span class={`due ${due.tone}`}>{due.label}</span>}
+          : due && <span class={`due ${due.tone}`}>{repeats && <Icon name="refresh" size={11} />}{due.label}{repeats && <span class="tb-sr">, repeats {repeats.toLowerCase()}</span>}</span>}
         {task.commentCount > 0 && <span class="cc" title={`${task.commentCount} comments`}><Icon name="note" size={12} /> {task.commentCount}</span>}
       </span>}
     </button>

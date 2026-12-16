@@ -24,7 +24,8 @@ export const APP_ID = "dev.mini.teamboard";
 export interface ListFilter { assignee?: string; column?: string; label?: string; q?: string; field?: string; milestone?: string }
 /** `fields` are keyed by field id or name; the portal checks every value against the field's type. */
 /** `assigneeLabel` names a bot assignee (`bot:<owner>/<botId>`); the portal ignores it for anyone else. */
-export interface NewTask { title: string; notes?: string; column?: string; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; via?: string; viaApp?: string }
+/** `repeat`: a personal board only (the portal keeps no repeat rule, so it is never sent there). */
+export interface NewTask { title: string; repeat?: import("./repeat").RepeatEvery | null; notes?: string; column?: string; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; via?: string; viaApp?: string }
 /** `force` lets a blocked task leave the first column anyway (the portal answers `409 blocked_by_dependencies` without it). */
 export type ProposalField = "title" | "notes";
 export type ProposalChoice = "left" | "right" | "keep_current";
@@ -212,7 +213,7 @@ function readCompletionReference(value: unknown): CompletionReference | undefine
   return { revision, availability, item: { kind, number, title, state } };
 }
 export interface CompletionReceipt { column: string; receipt: { recordedAt: number } | null }
-export interface TaskPatch { base?: Partial<Task>; reviewedRevision?: string; title?: string; notes?: string; column?: string; workflowRevision?: string; index?: number; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; force?: boolean; via?: string; viaApp?: string }
+export interface TaskPatch { base?: Partial<Task>; repeat?: import("./repeat").RepeatEvery | null; reviewedRevision?: string; title?: string; notes?: string; column?: string; workflowRevision?: string; index?: number; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; force?: boolean; via?: string; viaApp?: string }
 export interface MoveArgs { column: string; index?: number; force?: boolean; workflowRevision?: string }
 export interface MilestoneIn { title: string; description?: string; dueDate?: string | null }
 export interface MilestonePatch { title?: string; description?: string; dueDate?: string | null; status?: "open" | "closed" }

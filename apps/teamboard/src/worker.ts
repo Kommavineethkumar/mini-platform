@@ -9,6 +9,7 @@ import { NoBoardError, boardApi, workspaceProjects } from "./portal";
 import { portfolioApi } from "./portfolio-model";
 import { readPortfolioSchedule, type PortfolioScheduleInput, type PortfolioScheduleView } from "./portfolio-schedule";
 import { installedGuard } from "./installedGuard";
+import { isRepeatEvery, type RepeatEvery } from "./repeat";
 import { dueSoonWidget, myOpenWidget, notInOrganisation, personalUnreadable } from "./widgets";
 import type { TaskWidget } from "./widgets";
 import type { BoardApi, PortalClient } from "./portal";
@@ -29,14 +30,14 @@ export type Actions = {
     output: { columns: { id: string; name: string }[]; fields: FieldInfo[]; cardFields: string[]; template: string | null };
   };
   "teamboard.task.create.v1": {
-    input: { title: string; notes?: string; column?: string; assignee?: string; due?: string; labels?: string[]; fields?: Record<string, unknown>; project?: string };
+    input: { title: string; notes?: string; column?: string; assignee?: string; due?: string; labels?: string[]; fields?: Record<string, unknown>; project?: string; repeat?: RepeatEvery | null };
     output: { task: SlimTask };
   };
   "teamboard.projects.list.v1": { input: Record<string, never>; output: { projects: { id: string; name: string }[] } };
   "teamboard.project.people.v1": { input: { project?: string }; output: { people: { id: string; name: string; email?: string }[] } };
   "teamboard.task.update.v1": {
-    input: { id: string; title?: string; notes?: string; column?: string; assignee?: string | null; due?: string | null; labels?: string[]; fields?: Record<string, unknown> };
-    output: { task: SlimTask };
+    input: { id: string; title?: string; notes?: string; column?: string; assignee?: string | null; due?: string | null; labels?: string[]; fields?: Record<string, unknown>; repeat?: RepeatEvery | null };
+    output: { task: SlimTask; next?: SlimTask };
   };
   "teamboard.task.comment.v1": { input: { id: string; body: string }; output: { comment: Comment } };
   "teamboard.task.delete.v1": { input: { id: string }; output: { deleted: boolean } };
@@ -204,6 +205,18 @@ function dueOf(v: unknown): string | null | undefined {
   return v.trim() === "" ? null : v.trim();
 }
 
+/**
+ * `repeat` as an action gave it. Only the personal board repeats tasks: the portal keeps no rule, so on an organisation's board
+ * it is refused here, before anything is sent, rather than dropped.
+ */
+function repeatIn(ctx: WorkerCtx, v: unknown): RepeatEvery | null | undefined {
+  if (v === undefined) return undefined;
+  if (!isPersonal(ctx)) throw new Error("Repeating tasks are on your personal board only (a local workspace). Leave repeat out on an organisation's board.");
+  if (v === null || v === "") return null;
+  if (!isRepeatEvery(v)) throw new Error('"repeat" must be daily, weekly, monthly or yearly, or null to stop repeating.');
+  return v;
+}
+
 /** Run a widget on the context's board; outside an organisation it says so instead of failing. */
 async function widget(ctx: WorkerCtx, title: string, assignee: string | undefined, draw: (d: Awaited<ReturnType<ReturnType<typeof boardApi>["board"]>>) => TaskWidget): Promise<TaskWidget> {
   let api;
@@ -277,6 +290,7 @@ export default defineWorker<Actions>({
   async "teamboard.task.create.v1"(input, ctx) {
     const api = needIn(ctx, input?.project);
     const title = requireText(input?.title, "title", 200);
+    const repeat = repeatIn(ctx, input?.repeat);
     const needsBoard = input?.column !== undefined || input?.assignee !== undefined || input?.fields !== undefined;
     const data = needsBoard ? await api.board() : null;
     const me = makeMe(ctx);
@@ -293,6 +307,7 @@ export default defineWorker<Actions>({
       fields,
       via: viaOf(ctx.actor),
       ...(viaAppOf(ctx.actor) ? { viaApp: viaAppOf(ctx.actor) } : {}),
+      ...(repeat ? { repeat } : {}),
     });
     ctx.log("created task", task.id);
     if (ctx.actor.kind === "user" && isBotTask(task)) {
@@ -308,6 +323,7 @@ export default defineWorker<Actions>({
   async "teamboard.task.update.v1"(input, ctx) {
     const api = need(ctx);
     const id = requireId(input?.id);
+    const repeat = repeatIn(ctx, input?.repeat);
     const data = await api.board();
     const me = makeMe(ctx);
     const column = resolveColumn(data.board.columns, input.column);
@@ -321,8 +337,9 @@ export default defineWorker<Actions>({
       due: dueOf(input.due),
       labels: labelsOf(input.labels),
       fields,
+      repeat,
     };
-    if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to change: pass title, notes, column, assignee, due, labels or fields.");
+    if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to change: pass title, notes, column, assignee, due, labels, fields or repeat.");
     const via = viaOf(ctx.actor);
     const viaApp = viaAppOf(ctx.actor);
     const task = await api.updateTask(id, { ...patch, ...(column && data.board.reviewWorkflow ? { workflowRevision: data.board.reviewWorkflow.revision } : {}), ...(via ? { via } : {}), ...(via && viaApp ? { viaApp } : {}) });
@@ -333,7 +350,9 @@ export default defineWorker<Actions>({
         payload: { taskId: task.id, title: task.title, assignee: assignedTo(task) },
       }))).catch(() => {});
     }
-    return { task: slimTask(task, data.board.columns, 600, data.board.fields ?? [], data.people) };
+    const slim = (t: Task) => slimTask(t, data.board.columns, 600, data.board.fields ?? [], data.people);
+    // finishing a repeating task added the next one of its series
+    return { task: slim(task), ...(task.repeatNext ? { next: slim(task.repeatNext) } : {}) };
   },
 
   async "teamboard.task.comment.v1"(input, ctx) {

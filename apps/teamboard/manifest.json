@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -213,6 +213,11 @@
             "type": "object",
             "description": "Custom field values, keyed by field id or name, e.g. {\"Priority\": \"High\", \"Story points\": 5}. Select fields take an option label or id, multi select and tags a list, person an email, name or \"me\", agent \"agent:<name>\", date YYYY-MM-DD, checkbox true or false. Use teamboard.fields.list.v1 to see the board's fields."
           },
+          "repeat": {
+            "type": "string",
+            "enum": ["daily", "weekly", "monthly", "yearly"],
+            "description": "Personal board only (a local workspace): the task repeats. It needs a due date. Finishing it adds the next one, with the next due date."
+          },
           "project": {
             "type": "string",
             "description": "Project id (from teamboard.projects.list.v1) to add the task to instead of the current one. Organisation boards only."
@@ -321,7 +326,7 @@
     {
       "id": "teamboard.task.update.v1",
       "title": "Update a team board task",
-      "description": "Changes a task: title, notes, column (moving it), assignee, due date, labels or custom fields. Only the fields you pass change; pass null for assignee, due or a custom field to clear it.",
+      "description": "Changes a task: title, notes, column (moving it), assignee, due date, labels, custom fields or, on a personal board, how it repeats. Only the fields you pass change; pass null for assignee, due or a custom field to clear it.",
       "input": {
         "type": "object",
         "properties": {
@@ -353,6 +358,11 @@
             ],
             "description": "YYYY-MM-DD, or null to clear"
           },
+          "repeat": {
+            "type": ["string", "null"],
+            "enum": ["daily", "weekly", "monthly", "yearly", null],
+            "description": "Personal board only (a local workspace): the task repeats daily, weekly, monthly or yearly from its due date; null stops it. Moving a repeating task to the last column adds the next one, returned as next."
+          },
           "labels": {
             "type": "array",
             "items": {
@@ -373,6 +383,10 @@
         "properties": {
           "task": {
             "type": "object"
+          },
+          "next": {
+            "type": "object",
+            "description": "Only when this change finished a repeating task on a personal board: the next task of the series."
           }
         },
         "required": [
