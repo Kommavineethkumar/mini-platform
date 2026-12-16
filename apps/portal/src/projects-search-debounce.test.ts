@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const spy = vi.hoisted(() => ({ filterRows: vi.fn(), orgTasks: vi.fn(async () => []), postCheckIn:vi.fn(), getUpdates:vi.fn(async (_project?: string):Promise<unknown[]> => []), getMilestones:vi.fn(async ():Promise<unknown[]> => []), deleteUpdate:vi.fn(), deleteMilestone:vi.fn(), patchProject:vi.fn(), createMilestone:vi.fn(), patchMilestone:vi.fn(), useRealUpdates:false, wire:vi.fn() }));
+const spy = vi.hoisted(() => ({ filterRows: vi.fn(), orgTasks: vi.fn(async (..._args: Parameters<typeof import("./portal").orgTasks>): Promise<unknown[]> => []), postCheckIn:vi.fn(), getUpdates:vi.fn(async (_project?: string):Promise<unknown[]> => []), getMilestones:vi.fn(async ():Promise<unknown[]> => []), deleteUpdate:vi.fn(), deleteMilestone:vi.fn(), patchProject:vi.fn(), createMilestone:vi.fn(), patchMilestone:vi.fn(), useRealUpdates:false, wire:vi.fn() }));
 vi.mock("./projects", async (orig) => {
   const real = await orig<typeof import("./projects")>();
   spy.filterRows.mockImplementation(real.filterRows);
@@ -119,6 +119,99 @@ it("does not claim the project task and review lists are empty after a read fail
   await advance(0);
   expect(sheet().textContent).toContain("Nothing open here");
   expect(sheet().textContent).toContain("No tasks yet");
+});
+
+// An old task can itself create a board row, even after the project has left the tree.
+it("checks the new roster once and never calls a teammate’s project empty while checking or retrying", async () => {
+  const org = (session as { org: { workspaces: MeWorkspace[] } }).org;
+  const original = org.workspaces;
+  const show = async (id: string, name: string) => {
+    org.workspaces = [{ ...original[0], projects: [{ id, name, role: "member" }] }];
+    await act(() => render(h(Projects, {}), root));
+    await advance(0);
+  };
+  const task = (id: string, name: string) => ({ id, title: "Review " + name, workspaceId: "ws_1", projectId: id,
+    scope: { workspace: { id: "ws_1", name: "Engineering" }, project: { id, name } } });
+  const card = (name: string) => root.querySelector('article[aria-label="' + name + '"]');
+  const button = (name: string) => must([...root.querySelectorAll("button")].find(b => b.textContent === name), name);
+  const actual = await vi.importActual<typeof import("./portal")>("./portal");
+  const saved = actual.getAccount();
+  actual.setAccount("acct");
+  const read = vi.fn().mockResolvedValueOnce({ tasks: [task("atlas", "Atlas")] });
+  let fail!: (err: Error) => void;
+  read.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }))
+    .mockResolvedValueOnce({ tasks: [task("orion", "Orion"), task("other", "Other board")] });
+  spy.orgTasks.mockImplementation(actual.orgTasks);
+  spy.wire.mockImplementation(async (account, method, path) => path === "/orgs/org_1/tasks" ? read(account, method) : {});
+  try {
+    await show("atlas", "Atlas");
+    expect(card("Atlas")?.textContent).toContain("0 of 1 done");
+    await show("orion", "Orion");
+    await show("orion", "Orion");
+    expect(card("Atlas")).toBeNull();
+    expect(card("Orion")?.textContent).toContain("Checking task counts");
+    expect(read.mock.calls).toEqual([["acct", "GET"], ["acct", "GET"]]);
+    await act(() => must(card("Orion")?.querySelector<HTMLButtonElement>('button[title="Details"]'), "Orion").click());
+    await advance(0);
+    const sheet = () => must(root.querySelector('[role="dialog"]'), "project").textContent;
+    expect(sheet()).toContain("Checking tasks");
+    expect(sheet()).toContain("Checking reviews");
+    expect(sheet()).not.toMatch(/No open tasks|Nothing is waiting|unavailable/);
+    await act(() => button("Overview").click());
+    expect(sheet()).toContain("Checking tasks");
+    await act(() => fail(new Error("Fixture offline")));
+    await advance(0);
+    expect(card("Atlas")).toBeNull();
+    expect(sheet()).toContain("Task list unavailable");
+    expect(sheet()).not.toContain("Nothing open here");
+    await act(() => button("Home").click());
+    expect(sheet()).toContain("Review list unavailable");
+    const retry = button("Retry tasks");
+    await act(() => { retry.click(); retry.click(); });
+    await advance(0);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(sheet()).toContain("Review Orion");
+    expect(card("Other board")).not.toBeNull();
+    expect(card("Atlas")).toBeNull();
+  } finally {
+    org.workspaces = original;
+    actual.clearPortalGetCache("acct");
+    actual.setAccount(saved);
+    spy.orgTasks.mockReset();
+    spy.wire.mockReset();
+  }
+});
+
+it("does not revive a previous visit’s tasks when a roster switches back before a late read", async () => {
+  const org = (session as { org: { workspaces: MeWorkspace[] } }).org;
+  const original = org.workspaces;
+  const show = async (projects: MeWorkspace["projects"]) => {
+    org.workspaces = [{ ...original[0], projects }];
+    await act(() => render(h(Projects, {}), root));
+    await advance(0);
+  };
+  let late!: (tasks: unknown[]) => void;
+  let current!: (tasks: unknown[]) => void;
+  spy.orgTasks.mockResolvedValueOnce([{ id: "old", projectId: "p1", workspaceId: "ws_1" }])
+    .mockImplementationOnce(() => new Promise(resolve => { late = resolve; }))
+    .mockImplementationOnce(() => new Promise(resolve => { current = resolve; }));
+  try {
+    await show(original[0].projects);
+    await show([{ id: "orion", name: "Orion", role: "member" }]);
+    await show(original[0].projects);
+    expect(root.textContent).toContain("Checking task counts");
+    await act(() => current([]));
+    await advance(0);
+    expect(root.textContent).toContain("No tasks yet");
+    await act(() => late([{ id: "late", projectId: "orion", workspaceId: "ws_1" }]));
+    await advance(0);
+    expect(root.querySelectorAll("article")).toHaveLength(2);
+    expect(root.textContent).not.toContain("0 of 1 done");
+    expect(spy.orgTasks).toHaveBeenCalledTimes(3);
+  } finally {
+    org.workspaces = original;
+    spy.orgTasks.mockReset();
+  }
 });
 
 it("filters once for a burst of keystrokes, after the pause", async () => {

@@ -4,7 +4,7 @@
 // the card, evidence in Shared. Personal boards, chats and files never reach this view: the tasks
 // are the project's own and the server only lists snapshots the caller may see in this project.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Pill, Section, Select, Tile, ago } from "@mini/kit";
+import { Button, LinkButton, Pill, Section, Select, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
@@ -18,7 +18,18 @@ import { LINK_LIMIT, MAX_PORTFOLIOS_READ, linkLine, projectLinks, type LinkData,
 import { openBoard } from "./Projects";
 import { DocumentReviews } from "./DocumentReviews";
 
-export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string }) {
+export interface TaskReadState { checking: boolean; retry?: () => void }
+
+export function TaskListStatus({ state }: { state?: TaskReadState }) {
+  return (
+    <div class="muted" role="status">
+      {state?.checking ? "Checking tasks…" : "Task list unavailable."}
+      {state?.retry && <>{" "}<LinkButton onClick={state.retry}>Retry tasks</LinkButton></>}
+    </div>
+  );
+}
+
+export function ProjectHome({ row, tasks, taskState, today }: { row: ProjectRow; tasks: OrgTask[] | undefined; taskState?: TaskReadState; today: string }) {
   const s = useSession();
   const org = bare(s.org.id);
   const pid = row.projectId ? bare(row.projectId) : "";
@@ -51,13 +62,13 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
       )}
 
       <Section title="Next up" sub={more(home.nextTotal)} right={<Button size="sm" kind="ghost" onClick={() => openBoard(s, where)}>Open board</Button>}>
-        {tasks === undefined ? <div class="muted">Task list unavailable.</div> : home.next.length === 0
+        {tasks === undefined ? <TaskListStatus state={taskState} /> : home.next.length === 0
           ? <div class="muted" style={{ fontSize: 12.5 }}>No open tasks outside review. Add the next piece of work on the project board.</div>
           : <ul class="portal-list" aria-label={`Next tasks in ${row.name}`}>{home.next.map((n) => <NextRow key={n.task.id} n={n} today={today} onOpen={openTask} />)}</ul>}
       </Section>
 
       <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
-        {tasks === undefined ? <div class="muted">Review list unavailable.</div> : home.reviews.length === 0
+        {tasks === undefined ? <div class="muted">{taskState?.checking ? "Checking reviews…" : "Review list unavailable."}</div> : home.reviews.length === 0
           ? <div class="muted" style={{ fontSize: 12.5 }}>Nothing is waiting for review in this project.</div>
           : <ul class="portal-list" aria-label={`Reviews in ${row.name}`}>{home.reviews.map((r) => <ReviewRow key={r.task.id} r={r} onOpen={openTask} />)}</ul>}
       </Section>

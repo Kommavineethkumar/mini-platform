@@ -15,7 +15,7 @@ import { fmtDate, fmtTime, plural } from "../util";
 import { ProjectAccess } from "./ProjectAccess";
 import { MembershipEditor } from "./Memberships";
 import { ExportProjectDialog } from "./ProjectMove";
-import { ProjectHome } from "./ProjectHome";
+import { ProjectHome, TaskListStatus, type TaskReadState } from "./ProjectHome";
 import { ProjectSearch } from "./ProjectSearch";
 import { Progress, openBoard } from "./Projects";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
@@ -32,13 +32,13 @@ function assigneeName(t: OrgTask): string {
   return isBotTask(t) ? `${t.assigneeLabel ?? "A bot"} (bot)` : t.assigneeLabel || "Someone";
 }
 
-type ProjectSheetProps = { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; initialTab?: string; onClose: () => void; onChanged: () => Promise<void> };
+type ProjectSheetProps = { row: ProjectRow; tasks: OrgTask[] | undefined; taskState?: TaskReadState; today: string; initialTab?: string; onClose: () => void; onChanged: () => Promise<void> };
 export function ProjectSheet(props: ProjectSheetProps) {
   const s = useSession();
   return <ProjectView key={JSON.stringify([s.account, s.org.id, props.row.workspaceId, props.row.projectId])} {...props} />;
 }
 
-function ProjectView({ row, tasks, today, initialTab, onClose, onChanged }: ProjectSheetProps) {
+function ProjectView({ row, tasks, taskState, today, initialTab, onClose, onChanged }: ProjectSheetProps) {
   const s = useSession();
   const isProject = row.kind === "project" && !!row.projectId;
   const [tab, setTab] = useState<Tab>(isProject ? tabFrom(initialTab) ?? "home" : "overview");
@@ -67,8 +67,8 @@ function ProjectView({ row, tasks, today, initialTab, onClose, onChanged }: Proj
         {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
       </div>
       {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, ...(visibleTab === "access" ? [{ value: "access" as const, label: "Access" }] : [])]} />}
-      {!isProject || visibleTab === "overview" ? <Overview row={row} tasks={tasks} today={today} />
-        : visibleTab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} />
+      {!isProject || visibleTab === "overview" ? <Overview row={row} tasks={tasks} taskState={taskState} today={today} />
+        : visibleTab === "home" ? <ProjectHome row={row} tasks={tasks} taskState={taskState} today={today} />
         : visibleTab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />
         : visibleTab === "updates" ? <CheckIns row={row} onChanged={onChanged} />
         : visibleTab === "access" && row.projectId ? <ProjectAccess projectId={row.projectId} onChanged={onChanged} />
@@ -79,7 +79,7 @@ function ProjectView({ row, tasks, today, initialTab, onClose, onChanged }: Proj
   );
 }
 
-function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string }) {
+function Overview({ row, tasks, taskState, today }: { row: ProjectRow; tasks: OrgTask[] | undefined; taskState?: TaskReadState; today: string }) {
   const s = useSession();
   const countsKnown = tasks !== undefined || row.countsFrom === "server";
   const open = [...(tasks ?? [])].filter((t) => !t.done).sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.title.localeCompare(b.title));
@@ -108,7 +108,7 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | u
       )}
 
       <Section title="Open tasks" sub={open.length ? `${open.length}` : undefined}>
-        {tasks === undefined ? <div class="muted">Task list unavailable.</div>
+        {tasks === undefined ? <TaskListStatus state={taskState} />
           : open.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing open here.</div> : (
           <ul class="portal-list" aria-label={`Open tasks in ${row.name}`}>
             {open.slice(0, 10).map((t) => (

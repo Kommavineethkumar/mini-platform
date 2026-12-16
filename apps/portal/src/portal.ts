@@ -1673,8 +1673,11 @@ export const applyBoardTemplate = (o: string, templateId: string, body: { level:
 // ---------------------------------------------------------------- collaboration: tasks, snapshots, skills, published policy
 
 /** Tasks across every board the caller can read (`GET /orgs/{o}/tasks`). */
-export async function orgTasks(o: string, f: { assignee?: string; column?: string; label?: string; q?: string } = {}): Promise<OrgTask[]> {
-  return asList(await req("GET", `/orgs/${enc(o)}/tasks${qs(f)}`), "tasks").map(normTask);
+export async function orgTasks(o: string, f: { assignee?: string; column?: string; label?: string; q?: string } = {}, freshForAccount?: string): Promise<OrgTask[]> {
+  const path = `/orgs/${enc(o)}/tasks${qs(f)}`;
+  // A roster-specific read must neither join nor populate a GET shared with a previous roster.
+  const reply = freshForAccount === undefined ? await req("GET", path) : await readForExplicitCheck(freshForAccount, path);
+  return asList(reply, "tasks").map(normTask);
 }
 export function normTask(r: any): OrgTask {
   const ws = r?.scope?.workspace, pr = r?.scope?.project;

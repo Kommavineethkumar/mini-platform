@@ -48,7 +48,13 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const wsKey = JSON.stringify(s.org.workspaces.map(w => [w.id, w.projects.map(p => p.id).sort()]));
   const detailsRoster = useRef(wsKey);
   const summariesRoster = useRef(wsKey);
-  const tasks = useResource(() => api.orgTasks(org), [org], false, ["tasks"]);
+  // Tasks can supply whole boards missing from the tree. Keep them only for this visit to
+  // this roster, even when the same projects return before an intervening read finishes.
+  const taskRoster = useMemo(() => ({ org, wsKey }), [org, wsKey]);
+  const tasks = useResource(async () => ({
+    roster: taskRoster, rows: await api.orgTasks(org, {}, s.account),
+  }), [taskRoster], false, ["tasks"]);
+  const taskRows = tasks.data?.roster === taskRoster ? tasks.data.rows : undefined;
   // Extra project fields (description, status, target date, lead) when the portal sends them; a failure only loses those.
   // It declares no `live` scope, so it reloads on every flush: project create, delete, import and access changes never
   // reach the host (crates/mini-portal/src/events.rs), and only a flush of some other kind brings them in.
@@ -78,12 +84,20 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const [view, setView] = useState<View>(s.nav.params.view === "roadmap" ? "roadmap" : "cards");
   const [openKey, setOpenKey] = useState<{ key: string; tab?: string } | null>(s.nav.params.project ? { key: s.nav.params.project } : null);
 
-  const all = useMemo(() => rollupProjects({ workspaces: s.org.workspaces, tasks: tasks.data ?? [], meId: s.me.user.id, today, orgAdmin: s.isAdmin, orgRole: s.role, extra: extra.data?.rows, summaries: summaries.data }),
-    [s.org.workspaces, tasks.data, extra.data, summaries.data, s.me.user.id, today, s.isAdmin, s.role]);
+  const all = useMemo(() => rollupProjects({ workspaces: s.org.workspaces, tasks: taskRows ?? [], meId: s.me.user.id, today, orgAdmin: s.isAdmin, orgRole: s.role, extra: extra.data?.rows, summaries: summaries.data }),
+    [s.org.workspaces, taskRows, extra.data, summaries.data, s.me.user.id, today, s.isAdmin, s.role]);
   const rows = useMemo(() => sortRows(filterRows(all, { q: typed, workspace: ws, scope }), sort), [all, typed, ws, scope, sort]);
   const sum = totals(all);
   const open = all.find((r) => r.key === openKey?.key) ?? null;
-  const missingTaskList = tasks.data === undefined;
+  const missingTaskList = taskRows === undefined;
+  const retrying = useRef<typeof taskRoster>();
+  const retryTasks = async () => {
+    if (retrying.current === taskRoster || tasks.loading || !tasks.error) return;
+    retrying.current = taskRoster;
+    try { await tasks.reload(); }
+    finally { if (retrying.current === taskRoster) retrying.current = undefined; }
+  };
+  const taskState = missingTaskList ? { checking: !tasks.error, retry: tasks.error ? retryTasks : undefined } : undefined;
   const loadingCounts = missingTaskList && !tasks.error && summaries.data === undefined;
   const unknownTotals = missingTaskList && (!all.length || all.some(r => r.countsFrom !== "server"));
   const reloadAll = () => Promise.all([tasks.reload(), extra.reload(), summaries.reload(), s.reloadMe()]).then(() => undefined);
@@ -112,7 +126,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
         {!unknownTotals && sum.attention > 0 && <StatCard n={sum.attention} label="Need attention" loading={false} tone="warn" />}
       </div>
 
-      {tasks.error && <Note icon="warn">Task counts are not available right now: {plainError(tasks.error)} <Button size="sm" onClick={() => tasks.reload()}>Try again</Button></Note>}
+      {tasks.error && <Note icon="warn">Task counts are not available right now: {plainError(tasks.error)} <Button size="sm" onClick={retryTasks}>Try again</Button></Note>}
       {extra.data?.partial && <Note icon="warn">Some project details couldn’t be loaded. Project names and available details are still shown.{" "}
         <Button size="sm" disabled={extra.loading} onClick={() => void extra.reload()}>Retry project details</Button>
       </Note>}
@@ -152,7 +166,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
       )}
 
       {importing && <ImportProjectDialog org={org} workspaces={s.org.workspaces.map((w) => ({ id: bare(w.id), name: w.name }))} onClose={() => setImporting(false)} onImported={reloadAll} />}
-      {open && <ProjectSheet row={open} tasks={tasks.data === undefined ? undefined : tasksOf(open, tasks.data)} today={today} initialTab={openKey?.tab} onClose={() => setOpenKey(null)} onChanged={reloadAll} />}
+      {open && <ProjectSheet row={open} taskState={taskState} tasks={taskRows === undefined ? undefined : tasksOf(open, taskRows)} today={today} initialTab={openKey?.tab} onClose={() => setOpenKey(null)} onChanged={reloadAll} />}
     </Page>
   );
 }
