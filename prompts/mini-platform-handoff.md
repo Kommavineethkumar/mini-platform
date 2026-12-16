@@ -28864,3 +28864,33 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Distinguish checking and a failed read from an unsupported view. Retry only the current existing bounded read, once per click sequence. Ignore retired views and leave access rules and retention unchanged.
 
 **Verification:** Two old-source failures reproduced. All 75 offline tests and Browser TypeScript passed with synthetic data only.
+
+## Prompt 3432: Confirm a shared mind-map paste before saying it was added
+
+**Status:** Proposed; not implemented. Extends Prompt 3297’s destination check with post-write confirmation.
+
+**Why:** On `26d31d63`, copying a decision summary in Creative and explicitly pasting it as a mind map in shared Canvas announced success before the board confirmed the edit. In an offline two-peer renderer test, the receiving teammate had no imported nodes while confirmation was held. Ordinary acceptance produced the exact decision on both boards; refusal left both unchanged.
+
+**Task:** Keep the existing explicit Copy and Paste actions, destination guard, optimistic editing and Undo. Show a clear pending state before an acknowledgement. Say the map was added only when the exact original board and edit have durable confirmation for all of the map’s operations. If refused, partially applied, or still unconfirmed, keep the user’s source text editable locally and separate it from confirmed shared content. Never re-paste or retry automatically.
+
+**Acceptance:** Use a disposable, two-member fixture with the same Creative text in held, accepted, refused, and partial cases. Check the other member’s board after a fresh read, not just the initiator’s UI. Only full acceptance announces success. Verify ordinary Undo touches only confirmed parts and never discards an unrelated edit. Keep board switches and older receipts from changing the current view. Record separately whether the test used real transport.
+
+## Prompt 3433: Check a pending device in Settings without changing the active workspace
+
+**Status:** Proposed; not implemented. Requires the broader account-refresh integration gate. Separate from P85 and P3270 onboarding checks and P2332 browser-to-native continuation.
+
+**Why:** On `26d31d63`, the Settings account row offered Leave but no immediate next step when an administrator approved the pending device. An offline Shell renderer confirmed the exact role and workspace once the account directory updated, without switching away from the current workspace.
+
+**Task:** In Settings → Accounts and organisations, show a manual Check Portal again only for the exact signed-in account awaiting device approval and not currently active. Reuse the existing deliberate onboarding check for that account. Keep the current workspace regardless of result. After a matching fresh receipt and directory update confirm access, show the confirmed role and workspace with the existing deliberate Switch action. Do not poll, re-register, auto-switch, discover providers, grant access, or add a parallel cache.
+
+**Acceptance:** Use two distinct test accounts with same-named workspaces. Exercise pending, confirmed, failed, retry, sign-out, and a late result after replacing the selected account. Each press starts at most one check, never checks the neighbor, and does not change the active workspace. In an isolated Host/Portal setup, verify only the authorized account’s existing directory and policy summaries change. Separate that evidence from any deployed HTTPS or installed-app claim.
+
+## Prompt 3434: Show a safe action hint before a no-code Builder author binds a search
+
+**Status:** Proposed; not implemented. No new action, permission, or package contract. Production Builder changes still require the saved and installed output parity checks from P3412.
+
+**Why:** A cloud proof on `26d31d63` exercised the existing Reader and Notes search-preview contract. Each matched only in its owning pane and returned a bounded status, not titles or snippets. Builder already receives action catalogue metadata but currently omits the declared preview hint in the Inspector.
+
+**Task:** For one exact selected first-party read-only action, show a clearly labelled static Action hint using its existing declared preview metadata and local sample input. Use the current account, workspace, project and action identity; omit the hint when missing, retired, or unsupported. Do not call any search, model, pane bridge, storage, or network action for the hint. No private results, added grants, or exported behavior.
+
+**Acceptance:** Check real Reader and Notes declarations with synthetic data. The hint follows the current selected action and supported sample fields, never a previous pane or account. Missing and changed declarations leave a neutral state. Prove no new requests or capability calls, and that saved and installed output bytes and the action’s ordinary explicit execution behavior are unchanged. If current metadata is insufficient, stop and report the missing contract rather than widening access.
