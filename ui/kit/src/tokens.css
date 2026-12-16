@@ -227,8 +227,8 @@
   --font-display: var(--sans);
   --mono: "Google Sans Code", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, var(--cjk), monospace;
   /* Chinese, Japanese and Korean text: the system faces for them, after the Latin faces and before the generic one. A named
-     family ignores the page language, so the order follows it: <html lang> (set from the person's language, textFont.ts
-     syncDocumentLang) puts the right Han variants first. */
+     family ignores the page language, so the order follows the person's language: html[data-han] (textFont.ts syncHanVariant)
+     puts the right Han variants first. <html lang> stays the language Mini's text is written in (English). */
   --cjk: "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Microsoft YaHei", "Malgun Gothic", "Noto Sans CJK SC";
   /* OpenType: kerning, standard ligatures and contextual forms only. Google Sans also carries stylistic sets (ss02, ss09)
      that swap its round letterforms for alternates; they stay off, and code keeps every character literal. */
@@ -276,11 +276,11 @@
   --vvh: calc(100 * var(--dvh));
   --bottom-inset: max(var(--safe-bottom), var(--kb));
 }
-/* The Han variants and the Kana and Hangul faces follow the page language; Traditional Chinese covers Taiwan, Hong Kong and Macau. */
-:root:lang(ja) { --cjk: "Hiragino Sans", "Yu Gothic UI", Meiryo, "Noto Sans CJK JP", "PingFang SC", "Apple SD Gothic Neo", "Malgun Gothic"; }
-:root:lang(ko) { --cjk: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "PingFang SC", "Hiragino Sans", "Microsoft YaHei"; }
-:root:lang(zh-Hant), :root:lang(zh-TW), :root:lang(zh-MO) { --cjk: "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", "Hiragino Sans", "Apple SD Gothic Neo", "Malgun Gothic"; }
-:root:lang(zh-HK) { --cjk: "PingFang HK", "Microsoft JhengHei", "Noto Sans CJK HK", "Hiragino Sans", "Apple SD Gothic Neo", "Malgun Gothic"; }
+/* The Han variants and the Kana and Hangul faces follow the person's language (html[data-han], not lang); Traditional Chinese covers Taiwan, Hong Kong and Macau. */
+:root[data-han="ja"] { --cjk: "Hiragino Sans", "Yu Gothic UI", Meiryo, "Noto Sans CJK JP", "PingFang SC", "Apple SD Gothic Neo", "Malgun Gothic"; }
+:root[data-han="ko"] { --cjk: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "PingFang SC", "Hiragino Sans", "Microsoft YaHei"; }
+:root[data-han="zh-Hant"] { --cjk: "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", "Hiragino Sans", "Apple SD Gothic Neo", "Malgun Gothic"; }
+:root[data-han="zh-HK"] { --cjk: "PingFang HK", "Microsoft JhengHei", "Noto Sans CJK HK", "Hiragino Sans", "Apple SD Gothic Neo", "Malgun Gothic"; }
 @supports (height: 1dvh) { :root { --dvh: 1dvh; } }
 /* A finger, not a mouse (phones, tablets, touch laptops in tablet mode): every control grows to a comfortable target.
    html[data-pointer] wins when it is set: platform.ts writes it from the same query, and a host or a test may choose. */

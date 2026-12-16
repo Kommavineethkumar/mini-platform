@@ -12,7 +12,7 @@ export type TextFont = string;
 export const WEB_FONT_NAME = "Google Sans";
 
 /** The system stack: the token's own value and the default. `var(--cjk)` is the Chinese, Japanese and Korean faces, ordered by
- *  the page language (tokens.css), so a stack set on <html> keeps them without naming a family that ignores `lang`. */
+ *  the person's language (`html[data-han]`, tokens.css), so a stack set on <html> keeps them without naming a family that ignores the person's language. */
 const SYSTEM_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, var(--cjk), sans-serif';
 /** The token's own value, kept in step with `--sans` in tokens.css (textFont.test.ts checks the two agree). */
 export const DEFAULT_STACK = SYSTEM_STACK;
@@ -145,32 +145,31 @@ function init(): void {
   } catch { /* no usable DOM: the font is applied when the shell calls setTextFont */ }
 }
 
-/** The languages whose text needs its own Han variants or Kana and Hangul faces. */
-const CJK_LANGUAGES: ReadonlySet<string> = new Set(["zh", "ja", "ko"]);
-
-/** The language to set on <html>: the browser's own, when it is a well-formed tag for Chinese, Japanese or Korean, else null.
- *  Only those change what a person sees (the Han variants); Mini's words are English, so any other language would only make
- *  a screen reader, the spell checker and hyphenation treat English text as German, French and so on. */
-export function documentLangOf(language: string | null | undefined): string | null {
+/** The Han variant to prefer, from the person's language: "ja", "ko", "zh-Hans", "zh-Hant" (Taiwan, Macau) or "zh-HK"; null for any
+ *  other language, or a tag that is not well formed. This is a font choice only. Mini's words are English, so `<html lang>`
+ *  stays "en" (a screen reader, the spell checker and hyphenation read the language the text is written in); the faces in
+ *  tokens.css key on `html[data-han]` instead. */
+export function hanVariantOf(language: string | null | undefined): string | null {
   const tag = (language ?? "").trim();
   if (!tag) return null;
   try {
-    const canonical = Intl.getCanonicalLocales(tag)[0];
-    return canonical && CJK_LANGUAGES.has(new Intl.Locale(canonical).language) ? canonical : null;
+    const locale = new Intl.Locale(Intl.getCanonicalLocales(tag)[0] ?? "").maximize();
+    if (locale.language === "ja" || locale.language === "ko") return locale.language;
+    if (locale.language !== "zh") return null;
+    if (locale.script !== "Hant") return "zh-Hans";
+    return locale.region === "HK" ? "zh-HK" : "zh-Hant";
   } catch { return null; }
 }
 
-/** Set `<html lang>` from the person's language, when it is Chinese, Japanese or Korean, so the page picks the right Han
- *  variants (and the right --cjk order in tokens.css). The hard-coded "en" of the HTML files is only a default: it gives way to the browser's language, while any
- *  other `lang` a page chose for itself is left alone. Returns the language the document ends up with, or null with no DOM. */
-export function syncDocumentLang(doc: Document | null = typeof document === "undefined" ? null : document, language: string | null = typeof navigator === "undefined" ? null : navigator.language): string | null {
+/** Set `html[data-han]` from the person's language so the CJK faces in tokens.css put that language's glyph forms first. It never
+ *  writes `lang`. Removes the attribute when the language needs no variant. Returns the variant, or null with no DOM. */
+export function syncHanVariant(doc: Document | null = typeof document === "undefined" ? null : document, language: string | null = typeof navigator === "undefined" ? null : navigator.language): string | null {
   const el = doc?.documentElement;
   if (!el) return null;
-  const current = el.getAttribute("lang")?.trim() ?? "";
-  const next = documentLangOf(language);
-  if (next && (current === "" || current.toLowerCase() === "en")) el.setAttribute("lang", next);
-  return el.getAttribute("lang");
+  const han = hanVariantOf(language);
+  if (han) el.setAttribute("data-han", han); else el.removeAttribute("data-han");
+  return han;
 }
 
 init();
-syncDocumentLang();
+syncHanVariant();
