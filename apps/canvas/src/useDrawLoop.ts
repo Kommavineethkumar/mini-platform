@@ -8,13 +8,13 @@ import type { CollabPeer } from "@mini/types";
 import { liveDrag, type CanvasRoom } from "./collab";
 import { connectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
-import { arrival, glideOffset, growth, guideFade, leaving, selectionFade } from "./motion";
+import { arrival, between, constrainEase, glideOffset, growth, guideFade, leaving, readoutFade, selectionFade, sizeText } from "./motion";
 import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Rect, type Shape, type ShapeId } from "./model";
 import { readPalette } from "./palette";
 import { draw, type Departed, type Ghost, type Palette } from "./render";
 import type { Guide, createSnapper } from "./snap";
 import { placedBounds, type Layout, type Placed } from "./spatial";
-import { rectFrom, type Mode, type Pt, type Tip, type Viewport } from "./tools";
+import { CLICK_SLOP, angleTo, drawnTo, rectFrom, squareTo, type Mode, type Pt, type Tip, type Viewport } from "./tools";
 import { applyLinear, invert } from "./transform";
 
 /** A change that takes more shapes than this off the board at once is not animated. */
@@ -281,6 +281,51 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     }
     return out;
   };
+  // Shift held while drawing: the preview eases between the shape as dragged (0) and held square (1). Each gesture
+  // starts where it is, so a press with Shift already down does not ease at all.
+  const squared = useRef<{ gesture: Pt | null; to: number; from: number; t0: number }>({ gesture: null, to: 0, from: 0, t0: 0 });
+  /** How far the shape being drawn is from as dragged to held square, 0..1, and whether it is still easing. */
+  const squareness = (t: number, gesture: Pt, on: boolean): { k: number; easing: boolean } => {
+    const q = squared.current, to = on ? 1 : 0;
+    if (q.gesture !== gesture || reducedMotion()) { squared.current = { gesture, to, from: to, t0: t }; return { k: to, easing: false }; }
+    if (q.to !== to) {
+      const was = constrainEase(q.from, q.to, t - q.t0) ?? q.to;
+      squared.current = { gesture, to, from: was, t0: t };
+    }
+    const cur = squared.current, k = constrainEase(cur.from, cur.to, t - cur.t0);
+    return k === null ? { k: cur.to, easing: false } : { k, easing: true };
+  };
+  /** The draft of a box or a new connector in flight, eased toward held square; and the size to show beside the pointer, if any. */
+  const drafting = (t: number, m: Mode, zoom: number) => {
+    if (m.kind === "drawing") {
+      const { k, easing } = squareness(t, m.from, !!m.square);
+      const shown = rectFrom(m.from, between(m.to, squareTo(m.from, m.to), k)), end = rectFrom(m.from, drawnTo(m));
+      // A press that has not gone past a click shows no size: it places a shape of the default size instead.
+      const dragged = Math.max(Math.abs(m.to.x - m.from.x), Math.abs(m.to.y - m.from.y)) * zoom >= CLICK_SLOP;
+      return { draft: { kind: m.shape, rect: shown }, tip: null, easing, readout: dragged ? { text: sizeText(end.w, end.h), at: m.to } : null };
+    }
+    if (m.kind === "connecting" && m.id === null && "at" in m.tip) {
+      const { k, easing } = squareness(t, m.start, !!m.square), raw = m.tip.at, end = m.square ? angleTo(m.start, raw) : raw;
+      const loose = !!m.fixed && "at" in m.fixed, dragged = Math.max(Math.abs(raw.x - m.start.x), Math.abs(raw.y - m.start.y)) * zoom >= CLICK_SLOP;
+      // The size of a line from a point: how far across and down it goes. From a shape it starts at that shape's edge, so none is shown.
+      return { draft: null, tip: { at: between(raw, angleTo(m.start, raw), k) } as Tip, easing, readout: loose && dragged ? { text: sizeText(end.x - m.start.x, end.y - m.start.y), at: raw } : null };
+    }
+    squared.current.gesture = null;
+    return { draft: null, tip: null, easing: false, readout: null };
+  };
+  // The size shown while drawing: the last one, and when the drag let go of it, so it fades instead of vanishing.
+  const lastReadout = useRef<{ text: string; at: Pt; since: number | null } | null>(null);
+  const readoutNow = (t: number, live: { text: string; at: Pt } | null, m: Mode): { text: string; at: Pt; alpha?: number } | null => {
+    // Not in print, and not with reduced motion once let go: it goes at once.
+    const printing = typeof matchMedia === "function" && matchMedia("print").matches;
+    if (live && !printing) { lastReadout.current = { ...live, since: null }; return live; }
+    const last = lastReadout.current;
+    if (!last || printing || reducedMotion() || (m.kind !== "idle" && m.kind !== "editingText")) { lastReadout.current = null; return null; }
+    if (last.since === null) last.since = t;
+    const alpha = readoutFade(t - last.since);
+    if (alpha === null) { lastReadout.current = null; return null; }
+    return { text: last.text, at: last.at, alpha };
+  };
   const paint = () => {
     frameReq.current = 0;
     if (!dirty.current) return;
@@ -298,12 +343,13 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     placePins(placed);
     const growingNow = growing(t, doc), settling = arriving(t, doc), fadingIn = fading(t, selRef.current, m.kind === "idle" || m.kind === "editingText");
     const gone = ghosts(t, doc), guides = guidesNow(t, m.kind === "idle");
+    const inFlight = drafting(t, m, shown().zoom), readout = readoutNow(t, inFlight.readout, m);
     draw(g, {
       layout, moved: placed, selection: selRef.current,
       peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
       marquee: m.kind === "selecting" ? rectFrom(m.from, m.to) : null,
-      draft: m.kind === "drawing" ? { kind: m.shape, rect: rectFrom(m.from, m.to) } : null,
-      link: m.kind === "connecting" ? { path: m.id ? null : draftLine(m.fixed, m.tip), over: "shape" in m.tip ? m.tip.shape : null }
+      draft: inFlight.draft,
+      link: m.kind === "connecting" ? { path: m.id ? null : draftLine(m.fixed, inFlight.tip ?? m.tip), over: "shape" in m.tip ? m.tip.shape : null }
         // A dragged mind map node: the node it would hang from if let go here.
         : m.kind === "dragging" && m.moved ? { path: null, over: host.mindOver(m.ids, { x: m.from.x + m.dx, y: m.from.y + m.dy }) } : null,
       editing: m.kind === "editingText" ? m.id : null,
@@ -315,10 +361,11 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(settling.size ? { arriving: settling } : {}),
       ...(fadingIn.size ? { selectionAlpha: fadingIn } : {}),
       ...(growingNow.size ? { growing: growingNow } : {}),
+      ...(readout ? { readout } : {}),
     }, shown(), { w, h, dpr }, palette.current);
     host.afterPaint?.();
     // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
-    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size) invalidate();
+    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined) invalidate();
   };
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);

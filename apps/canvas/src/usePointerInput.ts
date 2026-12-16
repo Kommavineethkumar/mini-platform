@@ -407,6 +407,20 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (p.ids.includes(e.pointerId)) pinch.current = null;
     return true;
   };
+  // Where the pointer in hand last was: Shift pressed or let go without moving it still squares the shape being drawn.
+  const lastPoint = useRef<{ at: Pt; screen: Pt } | null>(null);
+  useEffect(() => {
+    const onShift = (e: KeyboardEvent) => {
+      if (e.key !== "Shift" || e.repeat || activePointer.current === null) return;
+      const m = hostRef.current.mode.current, p = lastPoint.current;
+      if (!p || !(m.kind === "drawing" || (m.kind === "connecting" && m.id === null))) return;
+      const over = m.kind === "connecting" ? boxAtPoint(hostRef.current.store.current, p.at.x, p.at.y) : null;
+      dispatch({ type: "move", at: p.at, screen: p.screen, over, shift: e.type === "keydown" });
+    };
+    window.addEventListener("keydown", onShift);
+    window.addEventListener("keyup", onShift);
+    return () => { window.removeEventListener("keydown", onShift); window.removeEventListener("keyup", onShift); };
+  }, []);
   const onPointerDown = (e: PointerEvent) => {
     if (e.pointerType === "touch" && touchDown(e)) return;
     const { canvasRef, canvasRect, vpRef, store, mode, selRef, annotating, spaceDown, toolRef, readOnly, setComposeFor } = hostRef.current;
@@ -430,6 +444,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const end = line && !readOnly ? endAt(line, at.x, at.y, (wide ? TOUCH_GRAB_SLOP : GRAB_SLOP) / z) : null;
     const over = toolRef.current === "connector" ? boxAtPoint(layout, at.x, at.y) : null;
     activePointer.current = e.pointerId;
+    lastPoint.current = { at, screen };
     dispatch({ type: "down", at, screen, hit, handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, end });
   };
   const onPointerMove = (e: PointerEvent) => {
@@ -438,7 +453,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const screen = local(e), at = toWorld(screen);
     sendCursor({ x: Math.round(at.x), y: Math.round(at.y) });
     const m = mode.current;
-    if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, over: m.kind === "connecting" ? boxAtPoint(store.current, at.x, at.y) : null });
+    if (activePointer.current === e.pointerId) lastPoint.current = { at, screen };
+    if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, over: m.kind === "connecting" ? boxAtPoint(store.current, at.x, at.y) : null, shift: e.shiftKey });
     // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; a closed hand while the
     // board is pulled along; elsewhere the stylesheet's cursor for the tool.
     const now = mode.current, grip = now.kind === "resizing" ? { handle: now.handle, rot: now.rot } : now.kind === "idle" ? handleUnder(at) : null;

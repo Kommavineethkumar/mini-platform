@@ -53,6 +53,34 @@ export interface Scene {
   guideAlpha?: number;
   /** Connectors just drawn, growing from their start (motion.ts `growth`): how much of each line shows, 0..1. Live board only. */
   growing?: ReadonlyMap<ShapeId, number>;
+  /**
+   * The size of the shape being drawn ("240 × 120"), in a small pill beside the pointer at `at` (canvas coordinates);
+   * `alpha` below 1 while it fades once the drag lets go. Live board only: pictures, exports and print never show it.
+   */
+  readout?: { text: string; at: { x: number; y: number }; alpha?: number } | null;
+}
+
+/** How far the size pill sits from the pointer, and how far it keeps from the edge of the board, in screen pixels. */
+export const READOUT_GAP = 14;
+const READOUT_EDGE = 4;
+
+/** The size pill beside the pointer, in screen pixels: the same size at every zoom, and kept inside the board. */
+function drawReadout(g: CanvasRenderingContext2D, r: NonNullable<Scene["readout"]>, vp: Viewport, size: { w: number; h: number; dpr: number }, pal: Palette) {
+  g.save();
+  g.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
+  if (r.alpha !== undefined) g.globalAlpha = r.alpha;
+  g.font = `600 11px ${pal.font}`;
+  const w = g.measureText(r.text).width + 12, h = 20;
+  const sx = (r.at.x - vp.x) * vp.zoom + READOUT_GAP, sy = (r.at.y - vp.y) * vp.zoom + READOUT_GAP;
+  const x = Math.max(READOUT_EDGE, Math.min(sx, size.w - w - READOUT_EDGE)), y = Math.max(READOUT_EDGE, Math.min(sy, size.h - h - READOUT_EDGE));
+  g.fillStyle = pal.ink;
+  g.beginPath();
+  if (typeof g.roundRect === "function") g.roundRect(x, y, w, h, h / 2); else g.rect(x, y, w, h);
+  g.fill();
+  g.fillStyle = pal.ground;
+  g.textBaseline = "middle";
+  g.fillText(r.text, x + 6, y + h / 2);
+  g.restore();
 }
 
 /** A shape no longer on the board, as it was last drawn: a box by its world transform, a connector by its line. */
@@ -553,5 +581,6 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     g.fillStyle = pal.sel; g.fillRect(m.x, m.y, m.w, m.h);
     g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent; g.strokeRect(m.x, m.y, m.w, m.h);
   }
+  if (scene.readout) drawReadout(g, scene.readout, vp, size, pal);
   return list.length;
 }
