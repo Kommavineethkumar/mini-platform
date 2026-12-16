@@ -265,16 +265,39 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
 // ------------------------------------------------------------------ host.fs
 export interface FsEntry { name: string; kind: "file" | "dir" | "symlink" | "other"; size: number; mtime: number }
 export interface FsStat { kind: FsEntry["kind"]; size: number; mtime: number; [k: string]: unknown }
-/** One entry the host saw change in a watched folder (`name` is absent when the watched path is a file). */
+/**
+ * One entry the host saw change in a watched folder (`name` is absent when the watched path is a file). For a
+ * recursive watch `name` is the path below the watched folder, with `/` between folders (`src/app/main.ts`).
+ */
 export interface FsChange { name?: string; kind: "created" | "modified" | "removed" }
+/**
+ * Why a recursive watch could not list what changed: the tree has more `entries` than the watch follows, reaches
+ * below the `depth` it reads, or too many `changes` came at once. `recovered`: the tree fits again. While `entries`
+ * holds only part of the tree is followed: watch a subfolder or ignore more names.
+ */
+export type FsWatchOverflow = "entries" | "depth" | "changes" | "recovered";
+export interface FsWatchOptions {
+  /** Follow the whole folder tree below `path`, folders created later included. Counts as one watch. */
+  recursive?: boolean;
+  /** Recursive only. More file or folder names to skip at any depth, on top of `.git`, `node_modules`, `target` and `.mini-trash`. */
+  ignore?: string[];
+  /** Recursive only. Follow fewer entries than the host's 20,000. */
+  maxEntries?: number;
+  /** Recursive only. Read fewer folders deep than the host's 24. */
+  maxDepth?: number;
+  /** Recursive only. Changes happened that the watch cannot list: look at the folder again yourself. */
+  onOverflow?: (reason: FsWatchOverflow) => void;
+}
 /** Listens for host events by type; `mini.on` is the real one. */
 export type FsEventSource = (type: "fs.changed", cb: (e: MiniEvent) => void) => () => void;
 export interface Fs {
   /**
    * Report changes to one file or one folder (not its subfolders) as the host sees them, a few moments after they happen.
    * Resolves once the watch is live, with the function that ends it. An app may hold 16 watches.
+   * With `{ recursive: true }` it reports the whole folder tree below `path`, within bounds: `onOverflow` says when
+   * changes could not be listed.
    */
-  watch(path: string, onChange: (changes: FsChange[]) => void): Promise<() => void>;
+  watch(path: string, onChange: (changes: FsChange[]) => void, opts?: FsWatchOptions): Promise<() => void>;
   read(path: string, opts?: { encoding?: "utf8" | "base64" }): Promise<string>;
   read(path: string, opts: FsReadRangeOptions): Promise<FsReadRange>;
   fetchBlobRange(path: string, range: FsByteRange): Promise<Response>;
@@ -291,6 +314,11 @@ const changesOf = (raw: unknown): FsChange[] => (Array.isArray(raw) ? raw : []).
   const name = (r as { name?: unknown }).name;
   return [typeof name === "string" ? { name, kind } : { kind }];
 });
+const OVERFLOWS: readonly unknown[] = ["entries", "depth", "changes", "recovered"];
+const overflowsOf = (raw: unknown): FsWatchOverflow[] => (Array.isArray(raw) ? raw : []).flatMap((r) => {
+  const o = r as { kind?: unknown; reason?: unknown } | null;
+  return o?.kind === "overflow" && OVERFLOWS.includes(o.reason) ? [o.reason as FsWatchOverflow] : [];
+});
 export const makeFs = (c: CapCaller, events: FsEventSource): Fs => {
   function read(path: string, opts?: { encoding?: "utf8" | "base64" }): Promise<string>;
   function read(path: string, opts: { offset: number; length: number; encoding?: "utf8" | "base64" }): Promise<FsReadRange>;
@@ -303,15 +331,24 @@ export const makeFs = (c: CapCaller, events: FsEventSource): Fs => {
     }
     return (r as { content: string }).content;
   }
-  async function watch(path: string, onChange: (changes: FsChange[]) => void): Promise<() => void> {
+  async function watch(path: string, onChange: (changes: FsChange[]) => void, opts?: FsWatchOptions): Promise<() => void> {
     // The host starts reporting the moment it answers, so listen first and hold what arrives before the id is known.
     let id: string | null = null;
     const early: MiniEvent[] = [];
-    const deliver = (e: MiniEvent) => { const changes = changesOf(e.changes); if (changes.length) onChange(changes); };
+    const deliver = (e: MiniEvent) => {
+      const changes = changesOf(e.changes);
+      if (changes.length) onChange(changes);
+      for (const reason of overflowsOf(e.changes)) opts?.onOverflow?.(reason);
+    };
+    const tree = opts?.recursive
+      ? { recursive: true, ...(opts.ignore ? { ignore: opts.ignore } : {}), ...(opts.maxEntries ? { maxEntries: opts.maxEntries } : {}), ...(opts.maxDepth ? { maxDepth: opts.maxDepth } : {}) }
+      : {};
     const off = events("fs.changed", (e) => { if (id === null) early.push(e); else if (e.watchId === id) deliver(e); });
     try {
-      const r = await c.cap<{ watchId: string }>("host.fs", "watch", { path });
+      const r = await c.cap<{ watchId: string; overflow?: unknown }>("host.fs", "watch", { path, ...tree });
       id = r.watchId;
+      // The tree was already too large or too deep when the watch started.
+      if (r.overflow === "entries" || r.overflow === "depth") opts?.onOverflow?.(r.overflow);
     } catch (e) { off(); throw e; }
     for (const e of early) if (e.watchId === id) deliver(e);
     let ended = false;

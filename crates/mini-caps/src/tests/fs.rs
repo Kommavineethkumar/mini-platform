@@ -716,3 +716,313 @@ async fn watch_refuses_paths_outside_roots_and_missing_paths() {
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound);
 }
+
+// ---------------------------------------------------------------- watch {recursive: true} (CONTRACT § 3.12)
+
+/// A watch of a whole folder tree, held by its own app id so tests running side by side never share the per-app limit.
+struct TreeWatch<'a> {
+    f: &'a Fx,
+    app: &'static str,
+    id: String,
+    started: Value,
+}
+
+async fn tree_call(f: &Fx, app: &str, op: &str, args: Value) -> MiniResult<Value> {
+    let grant = json!({"roots": ["${workspace}"], "mode": "rw"});
+    call_cap(&f.env, &FsCap, Some(app), "local:ws_1", op, args, grant).await
+}
+
+async fn tree_watch<'a>(f: &'a Fx, app: &'static str, mut args: Value) -> TreeWatch<'a> {
+    args["recursive"] = json!(true);
+    let started = tree_call(f, app, "watch", args).await.unwrap();
+    let id = started["watchId"].as_str().unwrap().to_string();
+    TreeWatch { f, app, id, started }
+}
+
+impl TreeWatch<'_> {
+    /// Every change this watch has reported so far, in order.
+    fn changes(&self) -> Vec<Value> {
+        self.f
+            .env
+            .events_of("fs.changed")
+            .into_iter()
+            .filter(|e| e.payload["watchId"] == self.id.as_str())
+            .flat_map(|e| e.payload["changes"].as_array().cloned().unwrap_or_default())
+            .collect()
+    }
+    fn saw(&self, name: &str, kind: &str) -> bool {
+        self.changes().iter().any(|c| c["name"] == name && c["kind"] == kind)
+    }
+    fn saw_overflow(&self, reason: &str) -> bool {
+        self.changes().iter().any(|c| c["kind"] == "overflow" && c["reason"] == reason)
+    }
+    fn wait(&self, what: &str, done: impl Fn(&Self) -> bool) {
+        let t = std::time::Instant::now();
+        while !done(self) {
+            assert!(
+                t.elapsed() < std::time::Duration::from_secs(8),
+                "no {what}; reported so far: {:?}",
+                self.changes()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    fn wait_for(&self, name: &str, kind: &str) {
+        self.wait(&format!("{kind} {name}"), |w| w.saw(name, kind));
+    }
+    /// Let anything still on its way arrive, then forget what was reported.
+    fn settle(&self) {
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        self.f.env.events.lock().unwrap().clear();
+    }
+    async fn stop(self) {
+        let r = tree_call(self.f, self.app, "unwatch", json!({"watchId": self.id})).await.unwrap();
+        assert_eq!(r["stopped"], true);
+    }
+}
+
+#[tokio::test]
+async fn recursive_watch_reports_a_change_in_a_nested_folder() {
+    let f = fx();
+    std::fs::create_dir_all(f.ws.join("a/b/c")).unwrap();
+    std::fs::write(f.ws.join("a/b/c/f.txt"), "1").unwrap();
+    // A plain watch of the same folder keeps its old behaviour: direct entries only.
+    let flat = tree_call(&f, "dev.tree.nested", "watch", json!({"path": "."})).await.unwrap();
+    assert!(flat.get("recursive").is_none());
+    let w = tree_watch(&f, "dev.tree.nested", json!({"path": "."})).await;
+    assert_eq!(w.started["recursive"], true);
+    assert!(w.started.get("overflow").is_none());
+    std::fs::write(w.f.ws.join("a/b/c/f.txt"), "changed, longer").unwrap();
+    w.wait_for("a/b/c/f.txt", "modified");
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    let flat_events: Vec<_> = w
+        .f
+        .env
+        .events_of("fs.changed")
+        .into_iter()
+        .filter(|e| e.payload["watchId"] == flat["watchId"])
+        .collect();
+    assert!(flat_events.is_empty(), "the plain watch reported a nested change: {flat_events:?}");
+    tree_call(&f, "dev.tree.nested", "unwatch", json!({"watchId": flat["watchId"]})).await.unwrap();
+    w.stop().await;
+}
+
+#[tokio::test]
+async fn recursive_watch_follows_folders_created_later() {
+    let f = fx();
+    let w = tree_watch(&f, "dev.tree.later", json!({"path": "."})).await;
+    std::fs::create_dir_all(w.f.ws.join("new/deep")).unwrap();
+    std::fs::write(w.f.ws.join("new/deep/x.txt"), "1").unwrap();
+    w.wait_for("new", "created");
+    w.wait_for("new/deep", "created");
+    w.wait_for("new/deep/x.txt", "created");
+    w.settle();
+    // The new folders are now followed like the ones that were there at the start.
+    std::fs::write(w.f.ws.join("new/deep/x.txt"), "second, longer").unwrap();
+    w.wait_for("new/deep/x.txt", "modified");
+    std::fs::write(w.f.ws.join("new/deep/y.txt"), "1").unwrap();
+    w.wait_for("new/deep/y.txt", "created");
+    w.stop().await;
+}
+
+#[tokio::test]
+async fn recursive_watch_of_a_deep_tree_stops_at_the_depth_cap_and_says_so() {
+    let f = fx();
+    // 12 folders deep, within the default cap: a change at the bottom is reported.
+    let deep = (1..=12).map(|n| format!("d{n}")).collect::<Vec<_>>().join("/");
+    std::fs::create_dir_all(f.ws.join(&deep)).unwrap();
+    let w = tree_watch(&f, "dev.tree.deep", json!({"path": ".", "maxDepth": 1000})).await;
+    assert_eq!(w.started["maxDepth"], 24, "a caller cannot raise the depth cap");
+    assert!(w.started.get("overflow").is_none());
+    std::fs::write(w.f.ws.join(&deep).join("bottom.txt"), "1").unwrap();
+    w.wait_for(&format!("{deep}/bottom.txt"), "created");
+    // A stricter cap: folders below it are not read, and the answer says the tree was cut.
+    let cut = tree_watch(&f, "dev.tree.deep", json!({"path": ".", "maxDepth": 3})).await;
+    assert_eq!(cut.started["maxDepth"], 3);
+    assert_eq!(cut.started["overflow"], "depth");
+    cut.settle();
+    std::fs::write(w.f.ws.join("d1/d2/in.txt"), "1").unwrap();
+    std::fs::write(w.f.ws.join("d1/d2/d3/d4/below.txt"), "1").unwrap();
+    cut.wait_for("d1/d2/in.txt", "created");
+    w.wait_for("d1/d2/d3/d4/below.txt", "created");
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    assert!(!cut.saw("d1/d2/d3/d4/below.txt", "created"));
+    // A tree that grows past the cap later is announced once, as an overflow.
+    let shallow = tree_watch(
+        &f,
+        "dev.tree.deep",
+        json!({"path": "d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11", "maxDepth": 2}),
+    )
+    .await;
+    assert!(shallow.started.get("overflow").is_none());
+    std::fs::create_dir_all(w.f.ws.join(&deep).join("x/y")).unwrap();
+    shallow.wait("depth overflow", |s| s.saw_overflow("depth"));
+    shallow.stop().await;
+    cut.stop().await;
+    w.stop().await;
+}
+
+#[tokio::test]
+async fn recursive_watch_is_bounded_on_a_huge_tree_and_says_so_instead_of_losing_changes() {
+    // The real cap (20,000 entries) is what a 200,000-file tree meets; the same code path is driven here by a
+    // stricter cap the caller asks for, so the test does not have to create that many files.
+    let f = fx();
+    std::fs::create_dir_all(f.ws.join("big")).unwrap();
+    for n in 0..300 {
+        std::fs::write(f.ws.join(format!("big/f{n:03}.txt")), "x").unwrap();
+    }
+    let asked = tree_call(&f, "dev.tree.huge", "watch", json!({"path": ".", "recursive": true, "maxEntries": 200_000}))
+        .await
+        .unwrap();
+    assert_eq!(asked["maxEntries"], 20_000, "a caller cannot raise the entry cap");
+    tree_call(&f, "dev.tree.huge", "unwatch", json!({"watchId": asked["watchId"]})).await.unwrap();
+
+    let w = tree_watch(&f, "dev.tree.huge", json!({"path": ".", "maxEntries": 100})).await;
+    assert_eq!(w.started["maxEntries"], 100);
+    assert_eq!(w.started["overflow"], "entries");
+    // A change in a tree too large to follow is one plain overflow notice, never a partial list.
+    std::fs::write(w.f.ws.join("big/another.txt"), "x").unwrap();
+    w.wait("entries overflow", |w| w.saw_overflow("entries"));
+    assert!(w.changes().iter().all(|c| c["kind"] == "overflow"), "{:?}", w.changes());
+    w.settle();
+    // Back under the cap: said once, then changes are listed again.
+    std::fs::remove_dir_all(w.f.ws.join("big")).unwrap();
+    w.wait("recovery", |w| w.saw_overflow("recovered"));
+    w.settle();
+    std::fs::write(w.f.ws.join("small.txt"), "x").unwrap();
+    w.wait_for("small.txt", "created");
+    w.settle();
+    // A burst too large for one event is an overflow notice too, and no event outgrows what the host hands on.
+    let long = "n".repeat(100);
+    for n in 0..60 {
+        std::fs::write(w.f.ws.join(format!("{long}{n:03}")), "x").unwrap();
+    }
+    w.wait("changes overflow", |w| w.saw_overflow("changes"));
+    for e in w.f.env.events_of("fs.changed") {
+        assert!(e.payload["changes"].to_string().len() <= 4096);
+    }
+    w.stop().await;
+}
+
+#[tokio::test]
+async fn recursive_watch_ignores_build_and_trash_folders_and_only_takes_a_stricter_list() {
+    let f = fx();
+    for d in [".git/objects", "node_modules/pkg", "target/debug", ".mini-trash", "src/node_modules/inner", "dist", "src"] {
+        std::fs::create_dir_all(f.ws.join(d)).unwrap();
+    }
+    let e = tree_call(&f, "dev.tree.ignore", "watch", json!({"path": ".", "recursive": true, "ignore": ["a/b"]}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidInput);
+    let e = tree_call(&f, "dev.tree.ignore", "watch", json!({"path": ".", "recursive": true, "ignore": "dist"}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidInput);
+    // The caller's names are added to the built-in ones; there is no way to take one away.
+    let w = tree_watch(&f, "dev.tree.ignore", json!({"path": ".", "ignore": ["dist"]})).await;
+    assert_eq!(w.started["ignore"], json!([".git", "node_modules", "target", ".mini-trash", "dist"]));
+    for p in [
+        ".git/objects/o",
+        ".git/HEAD",
+        "node_modules/pkg/index.js",
+        "target/debug/out",
+        ".mini-trash/gone.txt",
+        "src/node_modules/inner/x.js",
+        "dist/bundle.js",
+    ] {
+        std::fs::write(w.f.ws.join(p), "x").unwrap();
+    }
+    std::fs::create_dir_all(w.f.ws.join("src/target/later")).unwrap();
+    std::fs::write(w.f.ws.join("src/target/later/z"), "x").unwrap();
+    std::fs::write(w.f.ws.join("src/a.txt"), "x").unwrap();
+    w.wait_for("src/a.txt", "created");
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(w.changes(), vec![json!({"name": "src/a.txt", "kind": "created"})]);
+    w.stop().await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn recursive_watch_never_follows_a_symlink_out_of_the_folder_or_round_a_loop() {
+    let f = fx();
+    std::fs::create_dir_all(f.ws.join("loop")).unwrap();
+    std::os::unix::fs::symlink(&f.outside, f.ws.join("out")).unwrap();
+    std::os::unix::fs::symlink(f.ws.join("loop"), f.ws.join("loop/self")).unwrap();
+    std::os::unix::fs::symlink(&f.ws, f.ws.join("loop/up")).unwrap();
+    // Starting ends (a followed loop would never end or would hit the entry cap).
+    let w = tree_watch(&f, "dev.tree.links", json!({"path": "."})).await;
+    assert!(w.started.get("overflow").is_none());
+    std::fs::write(w.f.outside.join("new.txt"), "x").unwrap();
+    std::fs::write(w.f.outside.join("secret.txt"), "changed, longer").unwrap();
+    std::fs::write(w.f.ws.join("loop/real.txt"), "x").unwrap();
+    w.wait_for("loop/real.txt", "created");
+    // A link made later is reported as an entry and still not followed.
+    std::os::unix::fs::symlink(&w.f.outside, w.f.ws.join("late")).unwrap();
+    w.wait_for("late", "created");
+    std::fs::write(w.f.outside.join("after.txt"), "x").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let names: Vec<String> = w.changes().iter().filter_map(|c| c["name"].as_str().map(String::from)).collect();
+    assert_eq!(names, ["loop/real.txt", "late"]);
+    w.stop().await;
+}
+
+#[tokio::test]
+async fn recursive_watch_survives_rename_and_delete_of_a_watched_subfolder() {
+    let f = fx();
+    std::fs::create_dir_all(f.ws.join("sub/inner")).unwrap();
+    std::fs::write(f.ws.join("sub/a.txt"), "x").unwrap();
+    std::fs::write(f.ws.join("sub/inner/b.txt"), "x").unwrap();
+    let w = tree_watch(&f, "dev.tree.moves", json!({"path": "."})).await;
+    std::fs::rename(w.f.ws.join("sub"), w.f.ws.join("moved")).unwrap();
+    w.wait_for("sub", "removed");
+    w.wait_for("moved/inner/b.txt", "created");
+    // A removed folder is one change, not one per file that was in it.
+    let removed: Vec<Value> = w.changes().into_iter().filter(|c| c["kind"] == "removed").collect();
+    assert_eq!(removed, vec![json!({"name": "sub", "kind": "removed"})]);
+    w.settle();
+    // The renamed folder is still followed under its new name.
+    std::fs::write(w.f.ws.join("moved/inner/c.txt"), "x").unwrap();
+    w.wait_for("moved/inner/c.txt", "created");
+    w.settle();
+    std::fs::remove_dir_all(w.f.ws.join("moved")).unwrap();
+    w.wait_for("moved", "removed");
+    w.settle();
+    // A folder made again at the same path is followed again.
+    std::fs::create_dir_all(w.f.ws.join("moved/inner")).unwrap();
+    w.wait_for("moved/inner", "created");
+    w.settle();
+    std::fs::write(w.f.ws.join("moved/inner/d.txt"), "x").unwrap();
+    w.wait_for("moved/inner/d.txt", "created");
+    // The watched folder itself going away and coming back is survived too.
+    w.settle();
+    std::fs::rename(&w.f.ws, w.f.ws.with_extension("away")).unwrap();
+    w.wait_for("moved", "removed");
+    w.settle();
+    std::fs::create_dir_all(w.f.ws.join("again")).unwrap();
+    w.wait_for("again", "created");
+    w.settle();
+    std::fs::write(w.f.ws.join("again/e.txt"), "x").unwrap();
+    w.wait_for("again/e.txt", "created");
+    w.stop().await;
+}
+
+#[tokio::test]
+async fn recursive_watch_needs_a_folder_and_counts_toward_the_per_app_limit() {
+    let f = fx();
+    std::fs::write(f.ws.join("n.txt"), "1").unwrap();
+    let e = tree_call(&f, "dev.tree.limit", "watch", json!({"path": "n.txt", "recursive": true})).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidInput);
+    let e = tree_call(&f, "dev.tree.limit", "watch", json!({"path": ".", "recursive": "yes"})).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidInput);
+    let mut ids = Vec::new();
+    for n in 0..16 {
+        let w = tree_call(&f, "dev.tree.limit", "watch", json!({"path": ".", "recursive": n % 2 == 0})).await.unwrap();
+        ids.push(w["watchId"].clone());
+    }
+    let e = tree_call(&f, "dev.tree.limit", "watch", json!({"path": ".", "recursive": true})).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    assert_eq!(e.detail.as_ref().unwrap()["reason"], "too_many_watches");
+    for id in ids {
+        tree_call(&f, "dev.tree.limit", "unwatch", json!({"watchId": id})).await.unwrap();
+    }
+}

@@ -200,7 +200,7 @@ Host events an app commonly wants: `apps.changed`, `app.settings`, `context.chan
 <!-- sdk:begin mini.fs -->
 | Member | What it does |
 | --- | --- |
-| `mini.fs.watch(path: string, onChange: (changes: FsChange[]) => void): Promise<() => void>` | Report changes to one file or one folder (not its subfolders) as the host sees them, a few moments after they happen. Resolves once the watch is live, with the function that ends it. An app may hold 16 watches. |
+| `mini.fs.watch(path: string, onChange: (changes: FsChange[]) => void, opts?: FsWatchOptions): Promise<() => void>` | Report changes to one file or one folder (not its subfolders) as the host sees them, a few moments after they happen. Resolves once the watch is live, with the function that ends it. An app may hold 16 watches. With `{ recursive: true }` it reports the whole folder tree below `path`, within bounds: `onOverflow` says when changes could not be listed. |
 | `mini.fs.read(path: string, opts?: { encoding?: "utf8" \| "base64"; }): Promise<string>` | Read a file as text, or as base64 with `encoding: "base64"`. Files over 10 MB are refused. |
 | `mini.fs.read(path: string, opts: FsReadRangeOptions): Promise<FsReadRange>` | (overload) |
 | `mini.fs.fetchBlobRange(path: string, range: FsByteRange): Promise<Response>` |  |
@@ -428,7 +428,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | --- | --- |
 | `mini.ui.setTitle(title: string, subtitle?: string): void` | Set the pane title and an optional subtitle (for example a count). |
 | `mini.ui.island(state: string, text: string, progress?: number): void` | Dynamic-island content: state is a short word ("working", "done", …). |
-| `mini.ui.toast(text: string, action?: string, secondAction?: string): void` | Show a toast. With `action`, the toast has a button; a click arrives as `command toast.action` with that label. `secondAction` adds a second button after it, only beside `action` and never with its label; its click arrives the same way with its own label (an older shell shows `action` alone). |
+| `mini.ui.toast(text: string, action?: string, secondAction?: string): void` | A toast with up to two buttons. A press sends this app `command toast.action {action}` with the label pressed. `secondAction` (shell 2026-12-16 or later; an older shell shows `action` alone) is drawn after `action`, only with one, and is left out when it has the same label. Neither is kept once the toast is gone. |
 | `mini.ui.toastError(text: string): void` | A toast for something that did not work ("Couldn't copy the link"): drawn with the failure icon and colour, not the neutral check mark. |
 | `mini.ui.openView(opts: OpenViewOptions): void` | Ask the shell to open a view (of this app, or another installed app). |
 | `mini.ui.close(): void` | Ask the shell to close this view (the one this document is), as the person's Close view would: a sheet another app opened, done once the person saved or cancelled. Only this app's own view; the shell decides (a view not on screen is left open). An older shell ignores it, so keep a way for the person to move on. |
@@ -504,7 +504,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `openedAt?` | `number` | Milliseconds. Day places entries on its time spine. |
 | `lastActiveAt?` | `number` | Milliseconds; the Day layout places entries on its time spine. |
 | `snoozedUntil?` | `number` | Hidden until then; Day's "Later" section. |
-| `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number \| string; }` | Active, loading, audible, agent, unread, asks, badge. |
+| `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number \| string; }` | `asks` (added 2026-12-16, additive): the agent in this row waits on the person's answer, as opposed to `unread` alone, which also covers a turn that ended while nobody looked. Absent: the app does not say. |
 | `thumbnail?` | `string` | `data:` URL ≤ 64 KB (Stacks piles). |
 | `spark?` | `{ values: number[]; max?: number; tint?: "accent" \| "ok" \| "warn" \| "danger"; label?: string; }` | A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). |
 | `order?` | `number` | Publish a stable order on tab rows to keep them in app order as focus moves. When the automatic Thread lens selects Tabs, Mini gives the focused app a compact sidebar with a Workspace toggle. An explicit lens choice takes precedence. |
