@@ -359,6 +359,31 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (next) next.focus(); else canvasRef.current?.focus({ preventScroll: true });
   });
 
+  // A notice (the delete notice with Undo, a problem) or Comments can go while it has keyboard focus: its own button, a
+  // time-out, Escape. Remember the focused element before the DOM changes; if it went with them and focus fell to the
+  // page, hand it back to the board (or, for Comments, to its toolbar button), never to nothing. Focus moving inside a
+  // panel that stays is the panel's own business: this only acts once the whole notice or panel is gone.
+  const lostFocus = useRef<{ from: Element; to: "board" | "comments" } | null>(null);
+  {
+    const at = stageRef.current?.ownerDocument.activeElement;
+    const app = stageRef.current?.closest(".canvas-app");
+    const notice = at && app?.contains(at) ? at.closest(".mini-toast") : null;
+    const comments = at && app?.contains(at) && !notice ? at.closest(".chat.feedback") : null;
+    lostFocus.current = notice ? { from: notice, to: "board" } : comments ? { from: comments, to: "comments" } : null;
+  }
+  useLayoutEffect(() => {
+    const lost = lostFocus.current;
+    lostFocus.current = null;
+    if (!lost || lost.from.isConnected) return;
+    const doc = lost.from.ownerDocument;
+    if (doc.activeElement && doc.activeElement !== doc.body) return;
+    const board = canvasRef.current;
+    const toggle = lost.to === "comments" ? board?.closest(".canvas-app")?.querySelector<HTMLButtonElement>('.bar button[aria-label^="Comments"]') : null;
+    toggle?.focus({ preventScroll: true });
+    if (doc.activeElement === toggle && toggle) return;
+    if (board?.isConnected && !board.hidden) board.focus({ preventScroll: true });
+  });
+
   // The notes under the toolbar share one slot, most urgent first; the rest wait behind "Show N more notes".
   const notes: { key: string; node: JSX.Element }[] = [];
   if (error) notes.push({ key: "error", node: <><ErrorNote error={error} />{retryOpen && <Button size="sm" onClick={retryOpen}>Retry canvas</Button>}</> });
@@ -439,6 +464,20 @@ export function BoardView(p: BoardViewProps): JSX.Element {
 
   // The toolbar readout marks a zoom under way (zoomReadout.ts); it is the one place the zoom is shown.
   const zoomStirring = useZoomStirring(vp.zoom);
+  // The board's name for screen readers says what is on it. While a press is down (a drag, a box select, a draw) it
+  // keeps the words it had, so it is not re-read on every move; it catches up once the press lifts.
+  const boardLabel = unavailable ? undefined : `Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}`;
+  const [heldLabel, setHeldLabel] = useState<{ label: string | undefined } | null>(null);
+  const pressEnd = () => setHeldLabel(null);
+  // A press can lift off the board (outside the frame, or without pointer capture): let go of the words then too.
+  const holding = heldLabel !== null;
+  useEffect(() => {
+    const win = stageRef.current?.ownerDocument.defaultView;
+    if (!holding || !win) return;
+    win.addEventListener("pointerup", pressEnd);
+    win.addEventListener("pointercancel", pressEnd);
+    return () => { win.removeEventListener("pointerup", pressEnd); win.removeEventListener("pointercancel", pressEnd); };
+  }, [holding]);
 
   return (
     <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined}>
@@ -494,8 +533,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       )}
       <div class="main">
         <div ref={stageRef} class="stage" data-mini-region="off" aria-busy={room && rs.status === "loading" ? "true" : undefined}>
-          <canvas ref={canvasRef} hidden={unavailable} style={unavailable ? { display: "none" } : undefined} tabIndex={unavailable ? -1 : 0} role="img" aria-label={unavailable ? undefined : `Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}`}
-            onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onLostPointerCapture={onPointerCancel}
+          <canvas ref={canvasRef} hidden={unavailable} style={unavailable ? { display: "none" } : undefined} tabIndex={unavailable ? -1 : 0} role="img" aria-label={unavailable ? undefined : heldLabel ? heldLabel.label : boardLabel}
+            onPointerDown={(e) => { setHeldLabel((was) => was ?? { label: boardLabel }); onPointerDown(e); }} onPointerMove={onPointerMove}
+            onPointerUp={(e) => { onPointerUp(e); pressEnd(); }} onPointerCancel={(e) => { onPointerCancel(e); pressEnd(); }} onLostPointerCapture={(e) => { onPointerCancel(e); pressEnd(); }}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
           {unavailable ? <p class="hint" role="status">This canvas is no longer available.</p> : <>
           {doorwayOn ? door.items.map((it) => {

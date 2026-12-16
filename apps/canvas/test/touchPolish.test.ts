@@ -45,6 +45,15 @@ describe("touch targets", () => {
     expect(chip).toMatch(/height: var\(--hit\)/);
   });
 
+  it("gives the presenting bar, the notice's Undo and Dismiss, and the comment markers a 44 px target", () => {
+    const hit = decls(coarse, /:is\(\.canvas-present-bar, \.toast-wrap\) :is\(\.btn, \.ib\)/);
+    expect(hit).toMatch(/min-width: var\(--hit\)/);
+    expect(hit).toMatch(/min-height: var\(--hit\)/);
+    // The marker keeps its drawn size; an invisible edge around it takes the finger.
+    expect(decls(coarse, /\.fb-pin::before/)).toMatch(/inset: min\(0px, calc\(\(100% - var\(--hit\)\) \/ 2\)\)/);
+    expect(css).toMatch(/\.canvas-app \.fb-pin \{[^}]*min-width: 24px; height: 24px;/);
+  });
+
   it("keeps the mouse sizes outside the coarse block", () => {
     expect(css).toMatch(/\.canvas-app \.colour-chip \{[^}]*width: 28px; height: 28px;/);
     expect(css).toMatch(/\.canvas-app \.review-swatch \{ width: 20px; height: 20px;/);
