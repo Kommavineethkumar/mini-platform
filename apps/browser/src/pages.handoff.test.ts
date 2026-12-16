@@ -886,7 +886,7 @@ describe("wv.probeAdoptFencing (the host capability probe)", () => {
     vi.resetModules();
     vi.doUnmock("./webview");
     const cap = vi.fn(async (_c: string, _o: string, args: any) => answer(args));
-    vi.doMock("./mini", () => ({ mini: { cap }, viewInstance: () => "v" }));
+    vi.doMock("./mini", () => ({ mini: { cap, webview: { attach: (id: string) => ({ call: (op: string, a: Record<string, unknown> = {}) => cap("host.webview", op, { ...a, id }) }) } }, viewInstance: () => "v" }));
     const { wv } = await import("./webview");
     return { result: await wv.probeAdoptFencing("cr_wv_1"), cap };
   }

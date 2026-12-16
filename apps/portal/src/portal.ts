@@ -1027,6 +1027,10 @@ export const restoreMember = (o: string, user: string) => req<any>("POST", `/org
 export const setMemberRole = (o: string, user: string, role: string) => req("PATCH", `/orgs/${enc(o)}/members/${enc(user)}`, { role });
 export const offboardMember = (o: string, user: string, body: { transferTo: string; at?: number }) => req("POST", `/orgs/${enc(o)}/members/${enc(user)}/offboard`, body);
 export const removeMember = (o: string, user: string) => req("DELETE", `/orgs/${enc(o)}/members/${enc(user)}`);
+/** A one-time code an owner hands to a member who forgot their password; nothing changes until they use it. */
+export interface PasswordResetCode { code: string; expiresAt: number; email: string }
+export const issueMemberPasswordReset = (o: string, user: string) =>
+  req<PasswordResetCode>("POST", `/orgs/${enc(o)}/members/${enc(user)}/password-reset`);
 /** Title for an admin or the person themself; manager and role for admins. `null` clears the title or the manager. */
 export const patchMember = (o: string, user: string, body: { role?: string; title?: string | null; managerUserId?: string | null }) =>
   req<any>("PATCH", `/orgs/${enc(o)}/members/${enc(user)}`, body).then((r) => normMember(r?.member ?? r));
