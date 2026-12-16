@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.20.0",
+    "version": "1.21.0",
     "sha256": "d0e37d72683e20bd2578fd81489bde90ebbcd98d822626f033287950c6779d42",
     "size": 1466927,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.20.0",
+      "version": "1.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -121,6 +121,15 @@
           "slots": [
             "pane",
             "full-page"
+          ],
+          "default": "full-page"
+        },
+        {
+          "id": "spend",
+          "title": "Spending",
+          "slots": [
+            "full-page",
+            "pane"
           ],
           "default": "full-page"
         },

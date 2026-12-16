@@ -78,7 +78,7 @@ export async function exportChat(c: Controller, how: "copy" | "file"): Promise<v
 }
 
 /** Everything the palette can do right now, in the order it lists them. */
-export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => void } = {}): PaletteCommand[] {
+export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => void; onSpend?: () => void } = {}): PaletteCommand[] {
   const out: PaletteCommand[] = [];
   const conv = s.conv;
   const workspaceScope = () => {
@@ -91,6 +91,8 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   out.push({ id: "chat.new", label: "New chat", group: "Chats", icon: "plus", run: () => c.newChat() });
   out.push({ id: "bot.new", label: "New bot…", group: "Bots", icon: "agent", words: "create bot studio", run: () => c.openBotStudio() });
   out.push({ id: "tasks", label: "Open Tasks", group: "Workspace", icon: "list", words: "runs usage", run: () => (o.onTasks ? o.onTasks() : openView(c, { view: "tasks", slot: "full-page" })) });
+  out.push({ id: "spend", label: "Open Spending", group: "Workspace", icon: "chart", words: "spend cost usage tokens money price bill by day model chat export csv",
+    run: () => (o.onSpend ? o.onSpend() : openView(c, { view: "spend", slot: "full-page" })) });
   out.push({ id: "send.checks", label: "Agent send checks", group: "Workspace", icon: "clock", words: "recover pending receipt needs a check",
     run: () => openView(c, { view: "agent-send-checks", slot: "pane" }) });
   out.push({ id: "playbook.checks", label: "Playbook checks", group: "Workspace", icon: "clock",
@@ -188,7 +190,7 @@ export function filterCommands(cmds: PaletteCommand[], query: string): PaletteCo
   return [...hits.filter((x) => x.label.toLowerCase().startsWith(first)), ...hits.filter((x) => !x.label.toLowerCase().startsWith(first))];
 }
 
-function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?: () => void }) {
+function PaletteDialog({ c, s, onTasks, onSpend }: { c: Controller; s: UiState; onTasks?: () => void; onSpend?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [q, setQ] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -203,7 +205,7 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
     c.togglePalette(false);
   };
   useFocusScope(ref, { onEscape: close, trap: true, first: "input" });
-  const all = useMemo(() => paletteCommands(c, s, { onTasks }), [s]);
+  const all = useMemo(() => paletteCommands(c, s, { onTasks, onSpend }), [s]);
   const list = filterCommands(all, q).slice(0, 60);
   const indexOf = (id?: string) => id === undefined ? 0 : list.findIndex((cmd) => cmd.id === id);
   const active = indexOf(sel);
@@ -291,10 +293,10 @@ function ShortcutsDialog({ c }: { c: Controller }) {
 }
 
 /** The palette and the shortcuts sheet, each shown while its flag is on. */
-export function CommandPalette({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?: () => void }) {
+export function CommandPalette({ c, s, onTasks, onSpend }: { c: Controller; s: UiState; onTasks?: () => void; onSpend?: () => void }) {
   return (
     <>
-      {s.paletteOpen && <PaletteDialog c={c} s={s} onTasks={onTasks} />}
+      {s.paletteOpen && <PaletteDialog c={c} s={s} onTasks={onTasks} onSpend={onSpend} />}
       {s.shortcutsOpen && !s.paletteOpen && <ShortcutsDialog c={c} />}
     </>
   );

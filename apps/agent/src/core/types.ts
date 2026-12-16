@@ -645,6 +645,8 @@ export interface RunSummary {
   parentRunId?: string;
   interactionMode?: InteractionMode;
   model?: string;
+  /** What the run cost, as its record had it when this entry was last written. Absent: not recorded. */
+  cost?: import("./pricing").Cost;
   dryRun?: boolean;
   triggerSource?: string;
   error?: string;

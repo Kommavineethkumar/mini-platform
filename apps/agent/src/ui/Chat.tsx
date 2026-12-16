@@ -60,6 +60,7 @@ const LazyRecoveryBanner = lazyModule(() => import("./BotStudio").then((m) => m.
 const LazyResponsibilities = lazyModule(() => import("./BotStudio").then((m) => m.Responsibilities));
 const LazyInspector = lazyModule(() => import("./Inspector").then((m) => m.Inspector));
 const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
+const LazySpendPage = lazyModule(() => import("./Spend").then((m) => m.SpendPage));
 const LazyPlaybooksPage = lazyModule(() => import("./Playbooks").then((m) => m.PlaybooksPage));
 const LazyTasks = lazyModule(() => import("./Tasks").then((m) => m.Tasks));
 const LazyMailView = lazyModule(() => import("./MailView").then((m) => m.MailView));
@@ -828,7 +829,7 @@ export function Chat({ c }: { c: Controller }) {
   const railRoom = useWide(960);
   const [showList, setShowList] = useState<boolean | null>(null);
   const listOpen = showList ?? (hosted ? false : wide);
-  const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work" | "playbooks" | "bots">("chat");
+  const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work" | "playbooks" | "bots" | "spend">("chat");
   // The one bot sheet the chat owns: making a bot (blank, or from a template), or the settings of one bot, shown while
   // that bot's chat is open.
   const [studio, setStudio] = useState<{ make: string | undefined } | { settings: string } | null>(null);
@@ -902,7 +903,7 @@ export function Chat({ c }: { c: Controller }) {
   // frame around the conversation, its text on smoked-glass cushions (`.ag-art-thread` in agent.css).
   const hero = page === "chat" && s.ready && !conv && !noModels;
   const heroPage = usePageStarters(c, hero);
-  const title = page === "tasks" ? "Tasks" : page === "mail" ? "Mail" : conv?.title || "New chat";
+  const title = page === "tasks" ? "Tasks" : page === "spend" ? "Spending" : page === "mail" ? "Mail" : conv?.title || "New chat";
   useEffect(() => {
     // The shell's top band shows this next to the app's name, for every view and not only a chat that was just opened.
     if (!s.ready) return;
@@ -957,7 +958,7 @@ export function Chat({ c }: { c: Controller }) {
   // its "More…". A narrow column (a phone, a third-width pane) only crops the title and squares Stop: it never wraps.
   const mainRef = useRef<HTMLElement>(null);
   const compact = useCompactBar(mainRef);
-  const togglePage = (p: "tasks" | "playbooks" | "bots" | "mail" | "work") => setPage(page === p ? "chat" : p);
+  const togglePage = (p: "tasks" | "playbooks" | "bots" | "mail" | "work" | "spend") => setPage(page === p ? "chat" : p);
   // The chat list has its own Tasks button (with the count); while it is closed, Tasks is a row of More, and More carries the count.
   const runningChats = Object.values(s.sessions).filter((x) => x.running).length;
   const moreAttention = !listOpen && runningChats > 1 ? `${runningChats} tasks running` : undefined;
@@ -970,6 +971,7 @@ export function Chat({ c }: { c: Controller }) {
     ...(replay !== undefined && page === "chat" && conv ? [{ icon: "history", label: "Replay", on: !!scrubbing, disabled: replay, onPick: () => setScrub(scrubbing ? null : { convId: conv.id }) }] : []),
     { icon: "mail", label: "Bot mail", on: page === "mail", extra: true, onPick: () => togglePage("mail") },
     { icon: "kanban", label: "Bot work", on: page === "work", extra: true, onPick: () => togglePage("work") },
+    { icon: "chart", label: "Spending", on: page === "spend", extra: true, onPick: () => togglePage("spend") },
     ...(page === "chat" && conv && checkpoints ? [{ icon: "flag", label: "Checkpoints", on: !!s.checkpointsOpen, extra: true, onPick: () => c.toggleCheckpoints() }] : []),
     ...(currentRun ? [{ icon: "history", label: "Open run inspector", extra: true, onPick: () => openRun(c, currentRun.id) }] : []),
     ...(typeof c.toggleFollowRemote === "function" ? [{ icon: "sync", label: "Switch to chats started from another device", on: s.followRemote !== false, extra: true, onPick: () => c.toggleFollowRemote() }] : []),
@@ -1031,7 +1033,7 @@ export function Chat({ c }: { c: Controller }) {
           <HeaderMore items={moreItems} color={onArt} attention={moreAttention} />
           {!hero && <IconButton icon="edit" label="New chat" shortcut="Mod+Shift+O" color={onArt} onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>
-        {page === "tasks" ? <LazyTasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <LazyPlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <LazyMailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <LazyWorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
+        {page === "spend" ? <LazySpendPage c={c} /> : page === "tasks" ? <LazyTasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <LazyPlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <LazyMailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <LazyWorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
           : page === "bots" ? <BotsHome c={c} s={s} onOpen={(id) => { setPage("chat"); if (id !== convId) void c.open(id).catch(fail); }} onNew={(template) => setStudio({ make: template })} />
           : conv && compare && compare.convId === conv.id ? <LazyBranchCompare c={c} conv={conv} choices={compareChoices(conv, s.convs)} {...(compare.initial ? { initial: compare.initial } : {})} onBack={closeCompare} /> : <>
         {checkpoints && s.checkpointsOpen && conv && <CheckpointPicker key={conv.id} c={c} s={s} conv={conv} locked={replayLocked(s)} onClose={() => c.toggleCheckpoints(false)} />}
@@ -1114,7 +1116,7 @@ export function Chat({ c }: { c: Controller }) {
       </main>
       {v2 && page === "chat" && s.inspectorOpen && roomy && <ColumnResizer mini={c.mini} col="inspector" />}
       {v2 && page === "chat" && s.inspectorOpen && <LazyInspector c={c} s={s} sheet={!roomy} />}
-      {v2 && (s.paletteOpen || s.shortcutsOpen) && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} />}
+      {v2 && (s.paletteOpen || s.shortcutsOpen) && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} onSpend={() => setPage("spend")} />}
       {v2 && s.studioOpen && <LazyBotStudioModal c={c} s={s} />}
       {studio && "make" in studio && <BotCreateSheet c={c} s={s} template={studio.make} onClose={() => setStudio(null)} onCreated={() => setPage("chat")} />}
       {worktreeOpen && <LazyWorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
