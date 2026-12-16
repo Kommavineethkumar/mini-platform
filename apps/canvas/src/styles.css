@@ -334,6 +334,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    little smaller. A mouse keeps the sizes above. The colour bar's finger size is BAR_TOUCH_SIZE in recolour.ts: keep the two in step. */
 @media (pointer: coarse) {
   :root:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib, .mini-seg > button), :root:not([data-pointer="fine"]) .canvas-app :is(.layers-head, .chat-head, .annot-head) .ib { min-width: var(--hit); min-height: var(--hit); }
+  /* The presenting bar and the notice at the bottom (Undo, Dismiss) are pressed with a finger too. */
+  :root:not([data-pointer="fine"]) .canvas-app :is(.canvas-present-bar, .toast-wrap) :is(.btn, .ib) { min-width: var(--hit); min-height: var(--hit); }
+  /* A comment marker stays small on the board, but a finger gets a 44 px target around it (an invisible edge). */
+  :root:not([data-pointer="fine"]) .canvas-app .fb-pin::before { content: ""; position: absolute; inset: min(0px, calc((100% - var(--hit)) / 2)); }
   :root:not([data-pointer="fine"]) .canvas-app .colour-bar { height: calc(var(--hit) + 8px); }
   :root:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch) { width: var(--hit); height: var(--hit); transition: transform var(--dur-fast) var(--ease); }
   :root:not([data-pointer="fine"]) .canvas-app .review-fills { flex-wrap: wrap; }
@@ -372,4 +376,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .layers button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .canvas-app .board-skeleton span { border: 1px solid GrayText; }
   .canvas-app .hint.first-run { border: 1px solid CanvasText; }
+  /* The slide counter keeps its edge over the board, and the zoom line under the readout is drawn in the button's ink. */
+  .canvas-app .canvas-present-counter { border: 1px solid CanvasText; }
+  .canvas-app .zoom-readout::after { forced-color-adjust: none; background: ButtonText; }
+  /* A resolved comment marker is not faded (that would drop below the theme's contrast); a dashed edge says resolved. */
+  .canvas-app .fb-pin[data-resolved] { opacity: 1; border-style: dashed; }
 }

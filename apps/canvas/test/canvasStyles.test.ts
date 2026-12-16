@@ -1,5 +1,5 @@
 // The Canvas stylesheet keeps to the theme's tokens: no raw hex colours and no type smaller than 12 px, and the newer
-// pieces (colour bar, Layers rows, loading blocks, first-run card) keep an edge or a state under forced colours.
+// pieces (colour bar, Layers rows, loading blocks, first-run card, slide counter, zoom line, resolved markers) keep an edge or a state under forced colours.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -24,6 +24,10 @@ describe("the Canvas stylesheet", () => {
     expect(forced).toMatch(/\.layers button\[aria-pressed="true"\] \{[^}]*background: Highlight;/);
     expect(forced).toMatch(/\.board-skeleton span \{ border: 1px solid GrayText; \}/);
     expect(forced).toMatch(/\.hint\.first-run \{ border: 1px solid CanvasText; \}/);
+    expect(forced).toMatch(/\.canvas-present-counter \{ border: 1px solid CanvasText; \}/);
+    expect(forced).toMatch(/\.zoom-readout::after \{ forced-color-adjust: none; background: ButtonText; \}/);
+    // A resolved comment marker is told apart by its edge, not by a fade that drops below contrast.
+    expect(forced).toMatch(/\.fb-pin\[data-resolved\] \{ opacity: 1; border-style: dashed; \}/);
     // System colours only: no theme token stands in for a colour the system now owns.
     expect(forced.slice(0, forced.indexOf("\n}") + 2)).not.toMatch(/var\(--/);
   });

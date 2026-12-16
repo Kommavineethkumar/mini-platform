@@ -13,3 +13,7 @@ thiserror = { workspace = true }
 uuid = { workspace = true }
 semver = { workspace = true }
 futures-core = "0.3"
+# Unify `log` feature flags across the whole workspace (matching `crates/mini/Cargo.toml`) so
+# switching between `cargo test -p mini-host` and `cargo build -p mini` never triggers a duplicate
+# recompile of core crates (`tokio`, `rustls`, `rusqlite`, `mini-store`, `mini-host`, `mini-portal`).
+log = { version = "0.4", features = ["release_max_level_off"] }

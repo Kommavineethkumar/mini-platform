@@ -6,14 +6,27 @@
 // Preserves `pnpm build` semantics while skipping packages whose transitive inputs and on-disk outputs are
 // unchanged. Uses stat-accelerated SHA-256 hashing and direct parallel child execution (no noisy pnpm
 // ANSI redraw spam) so no-op checks take <50ms and incremental builds stay under 2-3s.
-import { spawn } from "node:child_process";
+import { fork, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { availableParallelism } from "node:os";
 import { delimiter, dirname, join, normalize, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkCase } from "./check-case.mjs";
 import { packAll } from "./pack-apps.mjs";
+import { getSharedCacheRoot } from "./worktree-pool.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CACHE_VERSION = 3; // Cached references now retain individual paths under assets/.
@@ -247,33 +260,108 @@ function writeCache(cacheFile, cache) {
   renameSync(tmp, cacheFile);
 }
 
+const HEAVY_PACKAGES = new Set(["ui/shell", "apps/portal", "apps/agent", "apps/browser", "apps/canvas"]);
+const VITE_WORKER_PATH = join(dirname(fileURLToPath(import.meta.url)), "vite-worker.mjs");
+
+/** Parse a package's build script so Vite builds skip redundant `tsc --noEmit` (already covered by `pnpm typecheck`). */
+export function parseBuildScript(script) {
+  const trimmed = String(script ?? "").trim();
+  if (!trimmed) return { kind: "noop" };
+  if (/^tsc\b.*--noEmit\s*$/.test(trimmed)) return { kind: "noop" };
+  const stripped = trimmed.replace(/^tsc\b[^&]*--noEmit\s*&&\s*/, "").trim();
+  const viteMatch = /^vite\s+build(?:\s+(?:-c|--config)\s+(\S+))?$/.exec(stripped);
+  if (viteMatch) return { kind: "vite", configFile: viteMatch[1] ?? null };
+  return { kind: "shell", script: stripped };
+}
+
+function hardlinkOrCopyDir(src, dst) {
+  mkdirSync(dst, { recursive: true });
+  for (const name of readdirSync(src)) {
+    const s = join(src, name);
+    const d = join(dst, name);
+    const st = lstatSync(s);
+    if (st.isDirectory()) {
+      hardlinkOrCopyDir(s, d);
+    } else if (st.isFile()) {
+      try { linkSync(s, d); } catch { copyFileSync(s, d); }
+    }
+  }
+}
+
+function pkgCacheDir(root, pkg, inputHash) {
+  if (process.env.MINI_NO_CACHE === "1") return null;
+  const cacheRoot = getSharedCacheRoot(root);
+  const slug = pkg.relDir.replace(/[^A-Za-z0-9._-]/g, "_");
+  return join(cacheRoot, "js-pkg-cache", `${slug}-${inputHash.slice(0, 24)}`);
+}
+
+function tryRestorePkgDist(root, pkg, inputHash) {
+  const dir = pkgCacheDir(root, pkg, inputHash);
+  if (!dir || !existsSync(dir)) return false;
+  const distDir = join(pkg.dir, "dist");
+  const tmp = `${distDir}.restore.${process.pid}`;
+  try {
+    rmSync(tmp, { recursive: true, force: true });
+    hardlinkOrCopyDir(dir, tmp);
+    rmSync(distDir, { recursive: true, force: true });
+    renameSync(tmp, distDir);
+    return true;
+  } catch {
+    rmSync(tmp, { recursive: true, force: true });
+    return false;
+  }
+}
+
+function storePkgDist(root, pkg, inputHash) {
+  const dir = pkgCacheDir(root, pkg, inputHash);
+  const distDir = join(pkg.dir, "dist");
+  if (!dir || existsSync(dir) || !existsSync(distDir)) return;
+  const tmp = `${dir}.${process.pid}.tmp`;
+  try {
+    mkdirSync(dirname(dir), { recursive: true });
+    rmSync(tmp, { recursive: true, force: true });
+    hardlinkOrCopyDir(distDir, tmp);
+    renameSync(tmp, dir);
+  } catch {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 /** Run a single `vite build` package in-process via Vite's JS API (eliminates ~400ms Node+Vite CLI cold boot). */
 let _viteModule;
-async function runViteInProcess(root, pkg, verbose) {
+async function runViteInProcess(root, pkg, configFileOpt, verbose) {
   if (!_viteModule) {
     const viteEntry = join(root, "node_modules", "vite", "dist", "node", "index.js");
     _viteModule = await import(pathToFileURL(viteEntry).href);
   }
-  const configFile = ["vite.config.ts", "vite.config.mts", "vite.config.js", "vite.config.mjs"]
-    .map((f) => join(pkg.dir, f))
-    .find(existsSync);
-  if (!configFile) return false;
-  await _viteModule.build({
-    root: pkg.dir,
-    configFile,
-    logLevel: verbose ? "info" : "error",
-  });
-  return true;
+  const configFile = configFileOpt
+    ? join(pkg.dir, configFileOpt)
+    : ["vite.config.ts", "vite.config.mts", "vite.config.js", "vite.config.mjs"]
+        .map((f) => join(pkg.dir, f))
+        .find(existsSync);
+  if (!configFile || !existsSync(configFile)) return false;
+  const prevCwd = process.cwd();
+  try {
+    process.chdir(pkg.dir);
+    await _viteModule.build({
+      root: pkg.dir,
+      configFile,
+      logLevel: verbose ? "info" : "error",
+    });
+    return true;
+  } finally {
+    try { process.chdir(prevCwd); } catch {}
+  }
 }
 
 /** Run a single workspace package's build script directly (no pnpm -r startup or ANSI spam). */
-function runOnePackage(root, pkg, verbose) {
+function runOnePackage(root, pkg, scriptOverride, verbose) {
   return new Promise((resolvePromise, rejectPromise) => {
     const binDirs = [join(pkg.dir, "node_modules", ".bin"), join(root, "node_modules", ".bin")].filter(existsSync);
     const env = { ...process.env };
     const pathKey = Object.keys(env).find((k) => k.toLowerCase() === "path") ?? "PATH";
     env[pathKey] = [...binDirs, env[pathKey] ?? ""].join(delimiter);
-    const child = spawn(pkg.buildScript, {
+    const child = spawn(scriptOverride ?? pkg.buildScript, {
       cwd: pkg.dir,
       env,
       shell: true,
@@ -297,21 +385,107 @@ function runOnePackage(root, pkg, verbose) {
   });
 }
 
+function runViteBatchInWorkers(root, items, { concurrency, verbose, onItemStart, onItemDone }) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const numWorkers = Math.min(concurrency, items.length);
+    const workers = [];
+    let nextIdx = 0;
+    let doneCount = 0;
+    let settled = false;
+    let reqId = 1;
+
+    const cleanup = () => {
+      for (const w of workers) {
+        try { w.kill(); } catch {}
+      }
+    };
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      rejectPromise(err);
+    };
+
+    const assign = (w) => {
+      if (settled) return;
+      if (nextIdx >= items.length) {
+        try { w.kill(); } catch {}
+        return;
+      }
+      const item = items[nextIdx++];
+      const id = reqId++;
+      w._current = { id, item };
+      onItemStart?.(item.pkg);
+      w.send({
+        type: "build",
+        id,
+        root,
+        pkgDir: item.pkg.dir,
+        configFile: item.parsed.configFile,
+        verbose,
+      });
+    };
+
+    for (let i = 0; i < numWorkers; i++) {
+      const w = fork(VITE_WORKER_PATH, [], {
+        cwd: root,
+        env: process.env,
+        stdio: verbose ? "inherit" : ["ignore", "ignore", "pipe", "ipc"],
+      });
+      const stderrChunks = [];
+      w.stderr?.on("data", (d) => stderrChunks.push(d));
+      w.on("message", (msg) => {
+        if (settled || !w._current || msg?.id !== w._current.id) return;
+        const { item } = w._current;
+        w._current = null;
+        if (msg.ok) {
+          onItemDone?.(item.pkg);
+          doneCount++;
+          if (doneCount === items.length) {
+            settled = true;
+            cleanup();
+            resolvePromise();
+          } else {
+            assign(w);
+          }
+        } else {
+          const stderr = Buffer.concat(stderrChunks).toString("utf8").trim();
+          fail(new Error(`build failed for ${item.pkg.relDir} (${item.pkg.name}): ${msg.error || stderr}`));
+        }
+      });
+      w.on("error", fail);
+      w.on("exit", (code) => {
+        if (!settled && w._current) {
+          const stderr = Buffer.concat(stderrChunks).toString("utf8").trim();
+          fail(new Error(`vite worker exited (${code}) while building ${w._current.item.pkg.relDir}${stderr ? `\n${stderr}` : ""}`));
+        }
+      });
+      workers.push(w);
+      assign(w);
+    }
+  });
+}
+
 async function defaultRunBuild(root, selectedPkgs, { verbose = false, onProgress } = {}) {
-  // For small incremental rebuilds (1-2 pure `vite build` packages), run Vite programmatically in-process
-  // to skip ~400ms per-package Node + Vite CLI cold startup (apps/notes drops from ~1.0s to ~0.45s!).
-  const allPlainVite =
-    selectedPkgs.length <= 2 &&
-    selectedPkgs.every((p) => p.buildScript?.trim() === "vite build") &&
-    existsSync(join(root, "node_modules", "vite", "dist", "node", "index.js"));
-  if (allPlainVite) {
+  const hasVite = existsSync(join(root, "node_modules", "vite", "dist", "node", "index.js"));
+  const items = selectedPkgs
+    .map((pkg) => ({ pkg, parsed: parseBuildScript(pkg.buildScript) }))
+    .filter((x) => x.parsed.kind !== "noop");
+  if (items.length === 0) return;
+
+  // Schedule heaviest bundles first (ui/shell, apps/portal, ...) so they overlap with smaller apps.
+  items.sort((a, b) => (HEAVY_PACKAGES.has(b.pkg.relDir) ? 1 : 0) - (HEAVY_PACKAGES.has(a.pkg.relDir) ? 1 : 0));
+
+  // For small incremental rebuilds (1-2 vite packages), run Vite programmatically in-process.
+  if (hasVite && items.length <= 2 && items.every((x) => x.parsed.kind === "vite")) {
     let done = 0;
-    for (const pkg of selectedPkgs) {
-      onProgress?.({ phase: "js", done, total: selectedPkgs.length, active: [pkg.relDir] });
-      const ran = await runViteInProcess(root, pkg, verbose);
-      if (!ran) await runOnePackage(root, pkg, verbose);
+    for (const item of items) {
+      onProgress?.({ phase: "js", done, total: items.length, active: [item.pkg.relDir] });
+      const ran = await runViteInProcess(root, item.pkg, item.parsed.configFile, verbose);
+      if (!ran) await runOnePackage(root, item.pkg, null, verbose);
       done++;
-      onProgress?.({ phase: "js", done, total: selectedPkgs.length, active: [] });
+      onProgress?.({ phase: "js", done, total: items.length, active: [] });
     }
     return;
   }
@@ -319,45 +493,63 @@ async function defaultRunBuild(root, selectedPkgs, { verbose = false, onProgress
   const envConc = Number(process.env.MINI_BUILD_JS_CONCURRENCY);
   const concurrency = Number.isSafeInteger(envConc) && envConc > 0
     ? envConc
-    : Math.max(4, Math.min(12, availableParallelism()));
+    : Math.max(2, Math.min(6, availableParallelism()));
 
-  const total = selectedPkgs.length;
+  const viteItems = hasVite && existsSync(VITE_WORKER_PATH) ? items.filter((x) => x.parsed.kind === "vite") : [];
+  const shellItems = hasVite && existsSync(VITE_WORKER_PATH) ? items.filter((x) => x.parsed.kind !== "vite") : items;
+
+  const total = items.length;
   let completed = 0;
-  let idx = 0;
-  let firstError = null;
   const active = new Set();
-
-  const report = () => {
-    onProgress?.({
-      phase: "js",
-      done: completed,
-      total,
-      active: [...active],
-    });
-  };
+  const report = () => onProgress?.({ phase: "js", done: completed, total, active: [...active] });
   report();
 
-  const worker = async () => {
-    while (!firstError) {
-      const i = idx++;
-      if (i >= total) return;
-      const pkg = selectedPkgs[i];
-      active.add(pkg.relDir);
-      report();
-      try {
-        await runOnePackage(root, pkg, verbose);
-        completed++;
-      } catch (err) {
-        firstError = firstError ?? err;
-      } finally {
-        active.delete(pkg.relDir);
+  const tasks = [];
+  if (viteItems.length > 0) {
+    tasks.push(
+      runViteBatchInWorkers(root, viteItems, {
+        concurrency,
+        verbose,
+        onItemStart(pkg) {
+          active.add(pkg.relDir);
+          report();
+        },
+        onItemDone(pkg) {
+          active.delete(pkg.relDir);
+          completed++;
+          report();
+        },
+      }),
+    );
+  }
+  if (shellItems.length > 0) {
+    let idx = 0;
+    let firstError = null;
+    const worker = async () => {
+      while (!firstError) {
+        const i = idx++;
+        if (i >= shellItems.length) return;
+        const item = shellItems[i];
+        active.add(item.pkg.relDir);
         report();
+        try {
+          await runOnePackage(root, item.pkg, item.parsed.script, verbose);
+          completed++;
+        } catch (err) {
+          firstError = firstError ?? err;
+        } finally {
+          active.delete(item.pkg.relDir);
+          report();
+        }
       }
-    }
-  };
-
-  await Promise.all(Array.from({ length: Math.min(concurrency, total) }, worker));
-  if (firstError) throw firstError;
+    };
+    tasks.push(
+      Promise.all(Array.from({ length: Math.min(concurrency, shellItems.length) }, worker)).then(() => {
+        if (firstError) throw firstError;
+      }),
+    );
+  }
+  await Promise.all(tasks);
 }
 
 function defaultRunCheckCase(root, { quiet = false } = {}) {
@@ -413,16 +605,34 @@ export async function buildJs({
   }
 
   const rebuilt = [];
+  const usePkgCache = !force && runBuild === defaultRunBuild;
   for (const wave of [stalePrereqs, staleLeaves]) {
     if (!wave.length) continue;
-    await runBuild(root, wave, { verbose, onProgress });
+    const toBuild = [];
     for (const pkg of wave) {
-      // Freshly built dist/ files: bypass prevStats so newly written files are always hashed from disk.
-      const outHash = packageOutputHash(pkg, root, {}, nextStats);
-      if (outHash === null) throw new Error(`build for ${pkg.relDir} did not produce expected dist/ output`);
-      outputHashes.set(pkg.relDir, outHash);
-      cache.packages[pkg.relDir] = { inputHash: inputHashes.get(pkg.relDir), outputHash: outHash };
-      rebuilt.push(pkg.relDir);
+      const inHash = inputHashes.get(pkg.relDir);
+      if (usePkgCache && tryRestorePkgDist(root, pkg, inHash)) {
+        const outHash = packageOutputHash(pkg, root, {}, nextStats);
+        if (outHash !== null) {
+          outputHashes.set(pkg.relDir, outHash);
+          cache.packages[pkg.relDir] = { inputHash: inHash, outputHash: outHash };
+          continue;
+        }
+      }
+      toBuild.push(pkg);
+    }
+    if (toBuild.length) {
+      await runBuild(root, toBuild, { verbose, onProgress });
+      for (const pkg of toBuild) {
+        // Freshly built dist/ files: bypass prevStats so newly written files are always hashed from disk.
+        const outHash = packageOutputHash(pkg, root, {}, nextStats);
+        if (outHash === null) throw new Error(`build for ${pkg.relDir} did not produce expected dist/ output`);
+        outputHashes.set(pkg.relDir, outHash);
+        const inHash = inputHashes.get(pkg.relDir);
+        cache.packages[pkg.relDir] = { inputHash: inHash, outputHash: outHash };
+        if (runBuild === defaultRunBuild) storePkgDist(root, pkg, inHash);
+        rebuilt.push(pkg.relDir);
+      }
     }
     cache.fileStats = nextStats;
     writeCache(cacheFile, cache);

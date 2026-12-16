@@ -9,8 +9,8 @@ import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
-  AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover,
-  useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
+  AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover, Spinner,
+  useAutoChunk, useCollabRoom, useDoorway, useFlip, useLiveSession, type CollabPeerLike,
 } from "@mini/kit";
 import {
   boardOf, cardIdsOf, endsView, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, STARTERS, tallyOf, topOf, validItem, voteId,
@@ -27,6 +27,8 @@ import { UndoNotice, useUndo } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 
 type Order = "written" | "votes";
+/** The line in the notice slot when starting the live session did not go through. */
+export const START_FAILED = "Could not start the session. Try again.";
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "Oldest first" }, { value: "votes", label: "Most votes first" }];
 
 /** Where a ⋯ menu opens: under its button, right edges lined up. */
@@ -187,6 +189,21 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const tagLeaving = useLeaving(onScreen);
   const { card } = view;
   const short = oneLine(card.text, 40);
+  // A long card shows its first few lines; "Show more" opens the rest in place, and "Show less" folds it again.
+  const textEl = useRef<HTMLParagraphElement>(null);
+  const [long, setLong] = useState(false);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const p = textEl.current;
+    if (!p || open) return;
+    const measure = () => setLong(p.scrollHeight > p.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(p);
+    return () => ro.disconnect();
+  }, [card.text, open, draft === null]);
+  const textId = `card-text-${view.id}`;
   // A room refresh must not turn a peer's newer text into the base of our older draft.
   const changed = draft !== null && draft.base.text !== card.text;
   const startEdit = () => {
@@ -241,13 +258,20 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
 
   return (
     <li
-      ref={el} style={hold !== null ? { minHeight: `${hold}px` } : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}`} data-card={view.id}
+      ref={el} style={hold !== null ? { minHeight: `${hold}px` } : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}`} data-card={view.id} data-flip-key={view.id}
       tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={readonly ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : "ArrowUp ArrowDown ArrowLeft ArrowRight V E"}
       draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => onDrag?.(null)}
       onPointerDown={(e) => { grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
     >
       {draft === null ? (
-        <p class="card-text">{card.text}</p>
+        <>
+          <p ref={textEl} id={textId} class={`card-text${open ? "" : " clamped"}`}>{card.text}</p>
+          {(long || open) && (
+            <button type="button" class="card-text-toggle" aria-expanded={open} aria-controls={textId} onClick={() => setOpen(!open)}>
+              {open ? "Show less" : "Show more"}
+            </button>
+          )}
+        </>
       ) : (
         <form class="card-edit" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={onEditKey}>
           <CardField ariaLabel="Card text" value={draft.text} onInput={(v) => setDraft({ ...draft, text: v.slice(0, LIMITS.text) })} onEnter={save} />
@@ -418,6 +442,10 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   const wrote = useRef(false);
   const seen = useRef<ReadonlySet<string>>(new Set(cards.map((c) => c.id)));
   const list = useRef<HTMLUListElement>(null);
+  // When votes reorder the lane, or a card comes or goes, the cards slide to their new places instead of jumping
+  // (transform only; under reduced motion they are simply there).
+  const flipKeys = useMemo(() => visibleCards.map((c) => c.id), [visibleCards]);
+  useFlip(flipKeys, list, { selector: ".card[data-flip-key]" });
   useEffect(() => {
     const before = seen.current;
     seen.current = new Set(cards.map((c) => c.id));
@@ -585,9 +613,13 @@ function SessionTime({ starts, ends }: { starts: number; ends: number }) {
   const firstTone = useRef<string | null>(v.tone);
   if (firstTone.current !== null && firstTone.current !== v.tone) firstTone.current = null;
   const say = firstTone.current === null;
+  // The minutes cross-fade quietly when they change (once a minute at most), never on the first render.
+  const firstText = useRef<string | null>(v.text);
+  if (firstText.current !== null && firstText.current !== v.text) firstText.current = null;
+  const ticked = firstText.current === null;
   return (
     <div class="session-time" data-tone={v.tone} title={`Planned to end at ${at}`}>
-      <span class="session-time-text">{v.tone !== "ok" && <Icon name="clock" size={12} />}{v.text}</span>
+      <span class="session-time-text">{v.tone !== "ok" && <Icon name="clock" size={12} />}<span key={v.text} class={ticked ? "session-time-tick" : undefined}>{v.text}</span></span>
       {v.tone !== "up" && (
         <span class="session-time-line" aria-hidden="true"><span style={{ transform: `scaleX(${v.share})` }} /></span>
       )}
@@ -596,9 +628,25 @@ function SessionTime({ starts, ends }: { starts: number; ends: number }) {
   );
 }
 
-function LiveHeader({ live, opening, onPeople, onStart }: { live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => void }) {
+function LiveHeader({ live, opening, onPeople, onStart }: { live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void }) {
   const snap = useLiveSession(live);
+  // While a start is in flight the button says "Starting…" with the kit spinner and takes no second press. The two
+  // labels share one slot (the unseen one is ::after), so the button keeps its width, and the new one fades in.
+  const [starting, setStarting] = useState(false);
+  const swapped = useRef(false);
+  // The start section eases in when a running session ends here, not when the page opens on an ended one.
+  const lastPhase = useRef<string | null>(null);
+  const eased = useRef(false);
+  const begin = () => {
+    if (starting) return;
+    swapped.current = true;
+    setStarting(true);
+    void Promise.resolve(onStart()).finally(() => setStarting(false));
+  };
   if (!snap) return null;
+  if (snap.phase === "live") eased.current = false;
+  else if (lastPhase.current === "live" && snap.phase === "ended") eased.current = true;
+  lastPhase.current = snap.phase;
   const running = snap.phase === "live" && snap.state !== null;
   return (
     <>
@@ -608,14 +656,25 @@ function LiveHeader({ live, opening, onPeople, onStart }: { live: LiveSession; o
       )}
       {/* After the end, someone who cannot start again already reads that in the bar's ended row. */}
       {snap.phase !== "live" && (snap.phase === "idle" || snap.canStart) && (
-        <section class="start" aria-label="Start the session">
+        <section class={eased.current ? "start start-in" : "start"} aria-label="Start the session">
           <div>
             <strong>{snap.phase === "ended" ? "This session has ended." : "This session has not started."}</strong>
             <span class="muted">
               {snap.canStart ? "Starting adds a countdown, raised hands, reactions and a card on screen." : "Someone who can host has to start it."}
             </span>
           </div>
-          {snap.canStart && <Button kind="primary" icon="play" onClick={onStart}>{snap.phase === "ended" ? "Start again" : "Start session"}</Button>}
+          {snap.canStart && (() => {
+            const idleLabel = snap.phase === "ended" ? "Start again" : "Start session";
+            const label = starting ? "Starting…" : idleLabel;
+            return (
+              <Button kind="primary" class="start-now" busy={starting} disabled={starting} onClick={begin}>
+                <span class="start-go-icon" aria-hidden="true">{starting ? <Spinner size={14} color="currentColor" /> : <Icon name="play" size={14} />}</span>
+                <span class="start-go-words" data-alt={starting ? idleLabel : "Starting…"}>
+                  <span key={label} class={swapped.current ? "swap" : undefined}>{label}</span>
+                </span>
+              </Button>
+            );
+          })()}
         </section>
       )}
     </>
@@ -1085,8 +1144,15 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   const { offer: undoOffer, offerUndo, undo, drop: dropUndo, hold: holdUndo } = useUndo<Item>(room);
   const renameTo = useMemo(() => rename && ((title: string, base: string) => track(rename(title, base))), [rename, track]);
   const renameFailed = useCallback((e: unknown) => failed("The title was not changed")(e), [failed]);
-  const host = useCallback((p: Promise<{ ok: true } | { ok: false; reason: string }> | undefined) => {
-    void p?.then((r) => { if (!r.ok) setNotice({ text: liveRefusalText(r.reason), tone: "error" }); });
+  // `failure`, when given, is the plain line for a call that threw or was refused for no named reason; the call's
+  // settlement is returned so a button can show it is busy until then.
+  const host = useCallback((p: Promise<{ ok: true } | { ok: false; reason: string }> | undefined, failure?: string) => {
+    const shown = (text: string) => setNotice({ text, tone: "error" });
+    return p?.then((r) => {
+      if (r.ok) return;
+      const said = liveRefusalText(r.reason);
+      shown(failure && said === liveRefusalText("") ? failure : said);
+    }, failure ? () => shown(failure) : undefined);
   }, []);
 
   const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live, session: opening.session });
@@ -1335,7 +1401,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     return () => clearTimeout(t);
   }, [stageId, ready, running]);
 
-  const start = useCallback(() => host(ctxRef.current.live?.start({ title: opening.title, kind: opening.kind })), [host, opening.title, opening.kind]);
+  const start = useCallback(() => host(ctxRef.current.live?.start({ title: opening.title, kind: opening.kind }), START_FAILED), [host, opening.title, opening.kind]);
   // The keyboard is never left on nothing: when what had it goes (the stage or Full view as the card leaves the screen,
   // a notice put away, a card deleted), it goes to the card that was on screen, else the lane's card, else its add field.
   const screen = useRef<HTMLElement | null>(null);
@@ -1371,14 +1437,16 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
       </header>
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Session options" onClose={() => setMenu(null)}>
-          {sortable && ORDERS.map((o) => (
-            <MenuItem key={o.value} check={order === o.value} onClick={() => { setMenu(null); setOrder(o.value); }}>{o.label}</MenuItem>
-          ))}
-          {sortable && (copyable || live) && <MenuSep />}
+          {/* The actions people reach for most come first, then the order of the cards as one checked pair. A row
+              that does not apply here is left out, not greyed. */}
           {copyable && <MenuItem icon="copy" onClick={() => { setMenu(null); void copy(); }}>Copy summary</MenuItem>}
           {live && (
             <MenuItem icon="users" onClick={() => { setMenu(null); setPeople(!showPeople); }}>{showPeople ? "Hide people" : "Show people"}</MenuItem>
           )}
+          {sortable && (copyable || live) && <MenuSep />}
+          {sortable && ORDERS.map((o) => (
+            <MenuItem key={o.value} check={order === o.value} onClick={() => { setMenu(null); setOrder(o.value); }}>{o.label}</MenuItem>
+          ))}
         </Popover>
       )}
 
