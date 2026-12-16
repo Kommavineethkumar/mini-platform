@@ -52,6 +52,17 @@ export const LANES: Record<Kind, readonly Lane[]> = {
   ],
 };
 
+/**
+ * A few first cards for a new, empty session, keyed by the lane they go into. They are offered only while the board
+ * has no cards at all; pressing one adds it as a real card that anyone can edit, vote on or delete.
+ */
+export const STARTERS: Record<Kind, Readonly<Record<string, readonly string[]>>> = {
+  meeting: { agenda: ["Goals for today", "Updates since last time"], actions: ["Who does what, by when"] },
+  brainstorm: { ideas: ["What if we…?", "What problem are we solving?"] },
+  build: { todo: ["The smallest first version", "What is blocking us"] },
+  review: { good: ["What worked?"], question: ["What is unclear?"], change: ["What would you change first?"] },
+};
+
 export const LIMITS = { title: 120, text: 500, name: 120, id: 256 } as const;
 
 export interface Person { id: string; name: string }

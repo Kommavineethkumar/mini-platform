@@ -460,3 +460,56 @@ it.each([
     if (doc) Object.defineProperty(document, "execCommand", doc); else Reflect.deleteProperty(document, "execCommand");
   }
 });
+
+it("offers a few first cards on a new board, adds one as a real card, and stops offering once there is a card", async () => {
+  const room = await open([]);
+  const ideas = lane("Ideas");
+  const chips = [...ideas.querySelectorAll<HTMLElement>('ul[aria-label="Suggested cards for Ideas"] button')];
+  expect(chips.map((c) => c.textContent?.trim())).toEqual(["What if we…?", "What problem are we solving?"]);
+  for (const c of chips) expect(c.textContent).not.toContain("!");
+  // Lanes without suggestions keep their quiet picture; the header gains nothing.
+  expect(lane("Shortlist").querySelector(".lane-starters")).toBeNull();
+  expect(lane("Shortlist").querySelector(".lane-well")).not.toBeNull();
+  expect(header().textContent).not.toContain("What if");
+
+  await click(chips[1]);
+  expect(room.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ t: "card", text: "What problem are we solving?", lane: "ideas" }));
+  expect(document.activeElement).toBe(ideas.querySelector('input[aria-label="Add an idea"]'));
+});
+
+it("does not offer first cards once the board has any card", async () => {
+  await open();
+  expect(root.querySelector(".lane-starters")).toBeNull();
+});
+
+it("puts the pointer in the first lane's add field when / is pressed outside a field", async () => {
+  await open();
+  const first = lane("Ideas").querySelector('input[aria-label="Add an idea"]') as HTMLInputElement;
+  expect(first.getAttribute("aria-keyshortcuts")).toBe("/");
+  expect(lane("Ideas").querySelector(".key-hint")?.textContent).toBe("/");
+  expect(lane("Shortlist").querySelector(".key-hint")).toBeNull();
+
+  const slash = (target: EventTarget) => act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })); });
+  await slash(document.body);
+  expect(document.activeElement).toBe(first);
+
+  // Typing "/" into a field types it: the shortcut leaves fields alone.
+  const other = lane("Shortlist").querySelector("input") as HTMLInputElement;
+  other.focus();
+  await slash(other);
+  expect(document.activeElement).toBe(other);
+});
+
+it("clears a typed card with Escape, then lets go of the field", async () => {
+  await open();
+  const field = lane("Ideas").querySelector('input[aria-label="Add an idea"]') as HTMLInputElement;
+  field.focus();
+  await act(() => { field.value = "Half a thought"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(lane("Ideas").querySelector(".key-hint")).toBeNull();
+  const esc = () => act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  await esc();
+  expect(field.value).toBe("");
+  expect(document.activeElement).toBe(field);
+  await esc();
+  expect(document.activeElement).not.toBe(field);
+});

@@ -102,3 +102,15 @@ it("explains the four kinds in one line each when there are no sessions yet", as
   // The guide only explains: the one way to start stays the form above.
   expect(root.querySelector('ul[aria-label="Kinds of session"] button')).toBeNull();
 });
+
+it("starts with the pointer in the new session field when there are no sessions yet", async () => {
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  await show({ rows: [] });
+  expect(document.activeElement).toBe(root.querySelector('input[placeholder="What is it about?"]'));
+});
+
+it("leaves the keyboard where it is when there are sessions", async () => {
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  await show();
+  expect(document.activeElement).not.toBe(root.querySelector('input[placeholder="What is it about?"]'));
+});

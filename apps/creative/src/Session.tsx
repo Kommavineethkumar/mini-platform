@@ -12,7 +12,7 @@ import {
   useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
 } from "@mini/kit";
 import {
-  boardOf, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, LIMITS, oneLine, removalOf, roomOf, summaryOf, validItem, voteId,
+  boardOf, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, LIMITS, oneLine, removalOf, roomOf, STARTERS, summaryOf, validItem, voteId,
   type Card, type CardView, type Item, type Kind, type Lane, type LaneView, type Opening,
 } from "./model";
 import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
@@ -108,15 +108,28 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   );
 });
 
-interface LaneProps { view: LaneView; laneOptions: LaneOption[]; readonly: boolean; spot: string | null; canShow: boolean; act: CardActions; onAdd: (lane: string, text: string) => void }
+interface LaneProps {
+  view: LaneView; laneOptions: LaneOption[]; readonly: boolean; spot: string | null; canShow: boolean; act: CardActions;
+  onAdd: (lane: string, text: string) => void;
+  /** First cards to offer while the whole board is empty; pressing one adds it here. */
+  starters?: readonly string[];
+  /** The lane that "/" jumps to: its add field says so with a small key hint. */
+  shortcut?: boolean;
+}
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const { lane, cards } = view;
   const chunk = useAutoChunk(cards.length, { initial: 40, step: 40, resetKey: lane.id });
   const visibleCards = chunk.hasMore ? cards.slice(0, chunk.shown) : cards;
   const field = () => form.current?.querySelector<HTMLInputElement>("input") ?? null;
+  useEffect(() => {
+    const input = field();
+    if (!input) return;
+    if (shortcut) input.setAttribute("aria-keyshortcuts", "/");
+    else input.removeAttribute("aria-keyshortcuts");
+  }, [shortcut, readonly]);
   const add = () => {
     const t = text.trim();
     if (t === "") return;
@@ -125,12 +138,32 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
     // The + button goes away with the text it sent: the field keeps focus so the next card can follow straight away.
     field()?.focus();
   };
+  // Escape clears what is typed; pressed again on an empty field, it lets go of the field.
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.target !== field()) return;
+    e.preventDefault();
+    if (text !== "") setText("");
+    else field()?.blur();
+  };
+  const offered = !readonly && cards.length === 0 && starters !== undefined && starters.length > 0;
   return (
     <section class="lane" aria-label={lane.title}>
       <h2>{lane.title}{cards.length > 0 && <span class="count">{cards.length}</span>}</h2>
       {/* An empty lane you can write to says nothing: its add field is the way in, kept at the foot where it stays.
-          The dashed space above it is only a picture of where cards go; pressing it puts the pointer in that field. */}
-      {cards.length === 0 ? (readonly ? <p class="lane-empty muted">Nothing here yet.</p> : (
+          The dashed space above it is only a picture of where cards go; pressing it puts the pointer in that field.
+          On a new board, a lane with suggested first cards shows them there instead, one press each. */}
+      {cards.length === 0 ? (readonly ? <p class="lane-empty muted">Nothing here yet.</p> : offered ? (
+        <ul class="lane-starters" aria-label={`Suggested cards for ${lane.title}`}>
+          {starters.map((s) => (
+            <li key={s}>
+              {/* The suggestions go once the board has a card: the pointer moves on to this lane's add field. */}
+              <button type="button" class="starter" title="Add this card" onClick={() => { onAdd(lane.id, s); field()?.focus(); }}>
+                <Icon name="plus" size={12} /><span>{s}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
         <div class="lane-well" aria-hidden="true" onClick={() => field()?.focus()}><Icon name="plus" size={16} /></div>
       )) : (
         <ul>
@@ -139,14 +172,25 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
         </ul>
       )}
       {!readonly && (
-        <form ref={form} class="lane-add" onSubmit={(e) => { e.preventDefault(); add(); }}>
-          <Field ariaLabel={lane.add} placeholder={lane.add} value={text} onInput={(v) => setText(v.slice(0, LIMITS.text))} />
+        <form ref={form} class="lane-add" onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={onKeyDown}>
+          <Field
+            ariaLabel={lane.add} placeholder={lane.add} value={text} onInput={(v) => setText(v.slice(0, LIMITS.text))}
+            trailing={shortcut && text === "" ? <span class="kbd key-hint" aria-hidden="true" title="Press / to add a card here">/</span> : undefined}
+          />
           {text.trim() !== "" && <IconButton icon="plus" label={lane.add} onClick={add} />}
         </form>
       )}
     </section>
   );
 });
+
+/** Whether a key press belongs to something the person is typing in, so a shortcut must leave it alone. */
+function typingIn(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
 
 interface LiveBoardState {
   running: boolean;
@@ -259,6 +303,8 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   const canCopy = () => room !== null && (room.status === "live" || room.status === "offline") && room.capabilities.canRead;
   const copyable = board.cards > 0 && canCopy();
   const hasMenu = sortable || copyable || live !== null;
+  // A board with nothing on it yet, once the room has loaded: it offers a few first cards.
+  const fresh = board.cards === 0 && rs.status !== "loading" && rs.room === room;
 
   const failed = useCallback((what: string) => (e: unknown) => setNotice({ text: `${what}: ${explain(e)}`, tone: "error" }), []);
   const host = useCallback((p: Promise<{ ok: true } | { ok: false; reason: string }> | undefined) => {
@@ -328,6 +374,24 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
     setNotice(ok ? { text: "Summary copied. Paste it into a note or a message.", tone: "ok" } : { text: "The summary could not be copied: Mini was not allowed to use the clipboard.", tone: "error" });
   };
 
+  // "/" anywhere outside a field puts the pointer in the first lane's add field, as search does elsewhere in Mini.
+  const lanesRef = useRef<HTMLDivElement>(null);
+  const writable = room !== null && !rs.readOnly;
+  useEffect(() => {
+    if (!writable) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || typingIn(e.target)) return;
+      // An open menu or dialog keeps the keyboard.
+      if (document.querySelector('[role="menu"], [role="dialog"]')) return;
+      const input = lanesRef.current?.querySelector<HTMLInputElement>(".lane-add input");
+      if (!input) return;
+      e.preventDefault();
+      input.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [writable]);
+
   const start = useCallback(() => host(ctxRef.current.live?.start({ title: opening.title, kind: opening.kind })), [host, opening.title, opening.kind]);
   const focusLabel = useCallback((id: string): string | null => {
     const c = cards.get(id);
@@ -383,9 +447,12 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
 
       {room && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
-          <div class="lanes">
-            {board.lanes.map((l) => (
-              <LaneColumn key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add} />
+          <div class="lanes" ref={lanesRef}>
+            {board.lanes.map((l, i) => (
+              <LaneColumn
+                key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add}
+                starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0}
+              />
             ))}
           </div>
           {showPeople && live && (

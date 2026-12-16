@@ -1,5 +1,5 @@
 // The sessions of this workspace or project, and the form that starts a new one.
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, Select, Spinner, type CollabRoomState } from "@mini/kit";
 import { KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
 import { explain, ME, type Room } from "./rooms";
@@ -44,6 +44,19 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
   const count = list.now.length + list.next.length + list.earlier.length;
   // A personal workspace is named by its id, which says nothing to the person reading it.
   const place = !room ? "" : room.scope.kind === "personal" ? "on this device" : `in ${room.scope.label.project ?? room.scope.label.workspace}`;
+
+  // With no sessions yet, the only thing to do is name one: the pointer starts in that field, once per list, and only
+  // when nothing else on the page has the keyboard.
+  const form = useRef<HTMLFormElement>(null);
+  const greeted = useRef<Room<SessionInfo> | null>(null);
+  const empty = !!room && !rs.readOnly && rs.status !== "loading" && count === 0;
+  useEffect(() => {
+    if (!empty || greeted.current === room) return;
+    greeted.current = room;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement) return;
+    form.current?.querySelector<HTMLInputElement>("input")?.focus();
+  }, [empty, room]);
 
   const start = async () => {
     const named = title.trim();
@@ -122,7 +135,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
       {room && (rs.readOnly ? (
         <p class="hint">You can join the sessions here. Your role cannot start one.</p>
       ) : (
-        <form class="new" onSubmit={(e) => { e.preventDefault(); void start(); }}>
+        <form ref={form} class="new" onSubmit={(e) => { e.preventDefault(); void start(); }}>
           <Field label="New session" value={title} onInput={(v) => setTitle(v.slice(0, LIMITS.title))} placeholder="What is it about?" />
           <Select label="Kind" value={kind} options={KIND_OPTIONS} onChange={setKind} />
           <Button kind="primary" icon="plus" type="submit" disabled={busy || title.trim() === ""}>{busy ? "Starting…" : "Open session"}</Button>

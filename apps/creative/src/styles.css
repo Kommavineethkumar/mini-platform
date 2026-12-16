@@ -77,6 +77,19 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* An empty lane shows where cards will go: a soft dashed space with a plus, above its add field. */
 .creative-app .lane-well { flex: 1; min-height: 72px; display: grid; place-items: center; border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-sm)); color: var(--muted); cursor: text; transition: border-color 140ms var(--ease, ease), background-color 140ms var(--ease, ease), color 140ms var(--ease, ease); }
 .creative-app .lane-well:hover, .creative-app .lane:focus-within .lane-well { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); }
+/* A new board's suggested first cards: quiet chips in the lane they go into, one press adds a real card. */
+.creative-app .lane > .lane-starters { flex: 1; min-height: 72px; overflow: visible; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--sp-1); padding: var(--sp-2); border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-sm)); }
+.creative-app .starter { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--ground); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; animation: creative-in 200ms var(--ease, ease-out) both; transition: border-color 140ms var(--ease, ease), background-color 140ms var(--ease, ease), color 140ms var(--ease, ease); }
+.creative-app .starter svg { flex: none; color: var(--k-ink); }
+.creative-app .starter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .starter:hover { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); }
+.creative-app .starter:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.creative-app .lane-starters li:nth-child(2) .starter { animation-delay: 40ms; }
+.creative-app .lane-starters li:nth-child(3) .starter { animation-delay: 80ms; }
+/* The "/" key hint sits inside the first lane's add field; it steps aside while the field has the keyboard, and on touch. */
+.creative-app .key-hint { pointer-events: none; transition: opacity var(--dur-fast, 120ms) var(--ease, ease); }
+.creative-app .lane-add:focus-within .key-hint { opacity: 0; }
+@media (hover: none) { .creative-app .key-hint { display: none; } }
 .creative-app .lane > ul { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-15); }
 .creative-app .lane-add { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
 .creative-app .lane-add > :first-child { flex: 1; min-width: 0; }
@@ -122,7 +135,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .vote { transition: color 120ms ease, border-color 120ms ease, background-color 120ms ease; }
 .creative-app .vote[aria-pressed="true"] svg { animation: creative-pop 260ms var(--ease, ease-out); }
 .creative-app .stage { animation: creative-stage 220ms var(--ease, ease-out) both; }
-@media (prefers-reduced-motion: reduce) { .creative-app .card-more, .creative-app .row-tools, .creative-app .session-row, .creative-app .card, .creative-app .vote, .creative-app .lane-well { transition: none; } .creative-app .session-row, .creative-app .card, .creative-app .stage, .creative-app .vote svg, .creative-app .kind-guide { animation: none; } .creative-app .session-row:hover, .creative-app .card:hover { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .creative-app .card-more, .creative-app .row-tools, .creative-app .session-row, .creative-app .card, .creative-app .vote, .creative-app .lane-well, .creative-app .starter, .creative-app .key-hint { transition: none; } .creative-app .session-row, .creative-app .card, .creative-app .stage, .creative-app .vote svg, .creative-app .kind-guide, .creative-app .starter { animation: none; } .creative-app .session-row:hover, .creative-app .card:hover { transform: none; } }
 
 /* Under a look the one-token fallback var(--row, var(--sel)) read the row height as a colour, so these hovers drew no fill; they take the selection tint they were written to take. */
 @media not ((forced-colors: active) or (prefers-contrast: more)) {
