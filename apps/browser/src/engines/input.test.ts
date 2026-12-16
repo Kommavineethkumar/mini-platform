@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { InputQueue, SCROLL_END_MS, ScrollGesture, agentStorageShortcut, buttonName, isAppShortcut, keyEvent, modifiers, mouseEvent, toPage, wheelEvent, type InputEvent, type ScrollMark } from "./input";
+import { InputQueue, SCROLL_END_MS, ScrollGesture, agentStorageShortcut, backToPinShortcut, buttonName, inspectShortcut, isAppShortcut, keyEvent, markdownLinkShortcut, modifiers, mouseEvent, newTabInGroupShortcut, toPage, wheelEvent, type InputEvent, type ScrollMark } from "./input";
 
 const mods = (o: Partial<Record<"altKey" | "ctrlKey" | "metaKey" | "shiftKey", boolean>> = {}) => ({ altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...o });
 
@@ -249,6 +249,51 @@ describe("native editing and Browser shortcuts", () => {
     expect(agentStorageShortcut({ ...mods({ altKey: true }), ...k })).toBe(false);
     expect(agentStorageShortcut({ ...mods({ ctrlKey: true, altKey: true }), ...k, getModifierState: (m: string) => m === "AltGraph" })).toBe(false);
     expect(agentStorageShortcut({ ...mods({ metaKey: true, altKey: true }), key: "j", code: "KeyJ" })).toBe(false);
+  });
+  it("keeps ⇧⌘C for Inspect Element and gives ⌥⇧⌘C and Ctrl+Alt+Shift+C to Copy as Markdown", () => {
+    const c = { key: "Ç", code: "KeyC" };
+    expect(inspectShortcut({ ...mods({ metaKey: true, shiftKey: true }), key: "C", code: "KeyC" })).toBe("pick");
+    expect(inspectShortcut({ ...mods({ ctrlKey: true, shiftKey: true }), key: "C", code: "KeyC" })).toBe("pick");
+    expect(inspectShortcut({ ...mods({ metaKey: true, shiftKey: true, altKey: true }), ...c })).toBeNull();
+    expect(markdownLinkShortcut({ ...mods({ metaKey: true, shiftKey: true, altKey: true }), ...c })).toBe(true);
+    expect(markdownLinkShortcut({ ...mods({ ctrlKey: true, shiftKey: true, altKey: true }), ...c })).toBe(true);
+    expect(isAppShortcut({ ...mods({ metaKey: true, shiftKey: true, altKey: true }), ...c })).toBe(true);
+    expect(markdownLinkShortcut({ ...mods({ metaKey: true, shiftKey: true }), ...c })).toBe(false);
+    expect(markdownLinkShortcut({ ...mods({ metaKey: true, altKey: true }), ...c })).toBe(false);
+    expect(markdownLinkShortcut({ ...mods({ shiftKey: true, altKey: true }), ...c })).toBe(false);
+    expect(markdownLinkShortcut({ ...mods({ ctrlKey: true, shiftKey: true, altKey: true }), ...c, getModifierState: (m: string) => m === "AltGraph" })).toBe(false);
+  });
+  it("opens a tab in the group with ⌥⌘T on a Mac only, and keeps ⇧⌥⌘T for the closed window", () => {
+    const t = { key: "†", code: "KeyT" };
+    expect(newTabInGroupShortcut({ ...mods({ metaKey: true, altKey: true }), ...t })).toBe(true);
+    expect(isAppShortcut({ ...mods({ metaKey: true, altKey: true }), ...t })).toBe(true);
+    expect(newTabInGroupShortcut({ ...mods({ ctrlKey: true, altKey: true }), ...t })).toBe(false);
+    expect(newTabInGroupShortcut({ ...mods({ metaKey: true }), ...t })).toBe(false);
+    expect(newTabInGroupShortcut({ ...mods({ metaKey: true, altKey: true, shiftKey: true }), ...t })).toBe(false);
+    expect(newTabInGroupShortcut({ ...mods({ metaKey: true, altKey: true }), key: "k", code: "KeyK" })).toBe(false);
+  });
+  it("goes back to the pinned page on ⌘Return and Ctrl+Return, never in a text field, while composing, or with other keys", () => {
+    const enter = { key: "Enter", code: "Enter", target: document.body as EventTarget | null };
+    expect(backToPinShortcut({ ...mods({ metaKey: true }), ...enter })).toBe(true);
+    expect(backToPinShortcut({ ...mods({ ctrlKey: true }), ...enter })).toBe(true);
+    expect(backToPinShortcut({ ...mods({ metaKey: true }), ...enter, target: null })).toBe(true);
+    expect(backToPinShortcut({ ...mods(), ...enter })).toBe(false);
+    expect(backToPinShortcut({ ...mods({ metaKey: true, shiftKey: true }), ...enter })).toBe(false);
+    expect(backToPinShortcut({ ...mods({ metaKey: true, altKey: true }), ...enter })).toBe(false);
+    expect(backToPinShortcut({ ...mods({ metaKey: true }), key: "Enter", target: document.body })).toBe(true);
+    expect(backToPinShortcut({ ...mods({ metaKey: true }), ...enter, isComposing: true })).toBe(false);
+    expect(backToPinShortcut({ ...mods({ metaKey: true }), ...enter, keyCode: 229 })).toBe(false);
+    expect(backToPinShortcut({ ...mods({ metaKey: true }), ...enter, repeat: true })).toBe(false);
+    for (const tag of ["input", "textarea", "select"]) {
+      expect(backToPinShortcut({ ...mods({ metaKey: true }), ...enter, target: document.createElement(tag) }), tag).toBe(false);
+    }
+    const editable = document.createElement("div");
+    editable.setAttribute("contenteditable", "true");
+    const inner = document.createElement("span");
+    editable.append(inner);
+    expect(backToPinShortcut({ ...mods({ metaKey: true }), ...enter, target: inner })).toBe(false);
+    // Return has no key path from a focused native page, so it is not one of the keys the Browser keeps from the page.
+    expect(isAppShortcut({ ...mods({ metaKey: true }), key: "Enter", code: "Enter" })).toBe(false);
   });
   it("chunks a large burst into requests no larger than 128 events", async () => {
     const send = vi.fn(async (_events: InputEvent[]) => {});

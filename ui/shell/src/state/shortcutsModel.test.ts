@@ -126,6 +126,21 @@ describe("bindings and dispatch", () => {
   });
 });
 
+describe("the Browser's fixed chords", () => {
+  const owned = (os: "mac" | "windows" | "linux") => new Map(reservedChords(os).map((r) => [r.chord, r.owner]));
+  it("reserves reopen window, back to the pinned page and copy as Markdown on every system", () => {
+    for (const os of ["mac", "windows", "linux"] as const) {
+      const map = owned(os);
+      for (const c of ["Mod+Alt+Shift+T", "Mod+Enter", "Mod+Alt+Shift+C"]) expect(map.get(String(canonical(c, os))), `${os} ${c}`).toMatch(/Browser/);
+    }
+  });
+  it("reserves New Tab in Group (Mod+Alt+T) for the Browser on a Mac only; Linux keeps it for the terminal", () => {
+    expect(owned("mac").get(String(canonical("Mod+Alt+T", "mac")))).toMatch(/Browser/);
+    expect(owned("linux").get(String(canonical("Mod+Alt+T", "linux")))).toBe("your desktop");
+    expect(owned("windows").has(String(canonical("Mod+Alt+T", "windows")))).toBe(false);
+  });
+});
+
 describe("recording", () => {
   it("accepts a free chord and says when it is already the key", () => {
     expect(checkChord("Mod+Shift+J", "closeView", "key", {}, mac)).toEqual({ kind: "ok", chord: "Mod+Shift+J" });

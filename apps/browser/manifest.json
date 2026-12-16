@@ -2266,6 +2266,46 @@
       "handler": "ui"
     },
     {
+      "id": "browser.tabs.backToPin.v1",
+      "title": "Back to the pinned page",
+      "description": "Takes the front pinned tab back to the page it was pinned on. A tab that is not pinned, or is already there, is refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Takes this tab back to its pinned page" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.tabs.newInGroup.v1",
+      "title": "New tab in this group",
+      "description": "Opens a blank tab at the end of the group the front tab is in. Outside a group it opens an ordinary new tab. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Opens a new tab in this group" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.tabs.reopenAll.v1",
       "title": "Reopen closed tabs",
       "description": "Reopens the tabs you closed today. Needs Closed tabs in the sidebar turned on in Labs. A private tab in front is refused. Only a person can run this, from the command bar.",

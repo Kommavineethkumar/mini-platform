@@ -12,7 +12,12 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
   if (!mod) return null;
   const code = e.code || `Key${e.key.toUpperCase()}`;
   if (code === "KeyI" && ((e.metaKey && (e.altKey || e.shiftKey)) || (e.ctrlKey && e.shiftKey))) return "browser.inspect";
-  if (code === "KeyC" && e.shiftKey) return "browser.inspectPick";
+  // Inspect Element is ⇧⌘C; with Option as well (⌥⇧⌘C, Ctrl+Alt+Shift+C) the chord copies the page link as Markdown, by the physical key
+  // (Option changes what C types on a Mac). Not where Ctrl+Alt is AltGr, which types a letter on many keyboards.
+  if (code === "KeyC" && e.shiftKey && !e.altKey) return "browser.inspectPick";
+  if (code === "KeyC" && e.shiftKey && e.altKey && !e.getModifierState?.("AltGraph")) return "browser.copyMarkdownLink";
+  // New tab in this group (⌥⌘T): the Mac only. Ctrl+Alt+T is the Linux terminal and AltGr+T on Windows layouts, so it has no key there.
+  if (code === "KeyT" && e.altKey && !e.shiftKey && e.metaKey && !e.ctrlKey) return "browser.newTabInGroup";
   // Agent storage (⌥⌘K, Ctrl+Alt+K): by the physical key, as Option changes what K types on a Mac. Not where Ctrl+Alt is AltGr, which
   // types a letter on many keyboards. Checked before the Alt guard below, which keeps every other Alt chord for the page.
   if (code === "KeyK" && e.altKey && !e.shiftKey && !e.getModifierState?.("AltGraph")) return "browser.agentStorage";
@@ -53,4 +58,4 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
 }
 
 /** Commands that must be sent once while a key is held: the frame still consumes the repeats. */
-export const browserKeyOnce = (cmd: string): boolean => cmd === "browser.reopenClosedTab" || cmd === "browser.reopenWindow" || cmd === "browser.pinTab";
+export const browserKeyOnce = (cmd: string): boolean => cmd === "browser.reopenClosedTab" || cmd === "browser.reopenWindow" || cmd === "browser.pinTab" || cmd === "browser.copyMarkdownLink" || cmd === "browser.newTabInGroup";

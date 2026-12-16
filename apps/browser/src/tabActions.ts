@@ -2,7 +2,7 @@
 import { signal } from "@preact/signals";
 import { CLOSED_CAP, closedEntry, closedGroups, closedIds, closedToday, isTabId, keptClosedIds, popClosed, pushClosed, pushClosedBatch, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
-import { findTab, type TabAction } from "./core/tabs";
+import { findTab, groupTail, type TabAction } from "./core/tabs";
 import { cleanZoom } from "./core/siteZoom";
 import type { OpenedBy } from "./core/kinOpened";
 import { KV, type Tab } from "./core/types";
@@ -43,7 +43,18 @@ export async function openTab(url: string, opts: { private?: boolean; after?: st
   return id;
 }
 
-export const newTab = (opts: { private?: boolean } = {}) => openTab(INTERNAL_SCHEME + "newtab", { private: opts.private });
+/**
+ * A new Start tab. With `inGroup`, from a tab of a group it opens at the end of that group (the same place "Open new tabs in the
+ * current group" uses) and joins it. It never makes a group and never opens private; from any other tab it is an ordinary new tab.
+ */
+export const newTab = (opts: { private?: boolean; inGroup?: boolean } = {}) => {
+  const state = tabs.peek();
+  const current = opts.inGroup && !opts.private ? findTab(state.tabs, state.activeId) : undefined;
+  const group = current && !current.private && !current.agent && !current.peek ? current.group : null;
+  const tail = group ? groupTail(state, group) : undefined;
+  const start = `${INTERNAL_SCHEME}newtab`;
+  return group && tail ? openTab(start, { group, after: tail.id }) : openTab(start, { private: opts.private });
+};
 export const newHomeTab = () => openTab(homeUrl());
 
 export async function activate(id: string) {

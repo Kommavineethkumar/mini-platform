@@ -125,7 +125,8 @@ import { PeekBar, dismissPeek, startPeek } from "./Peek";
 import { PageContextMenu, type PageMenu } from "./PageContextMenu";
 import { pendingSwitches, requestEngine, startPendingSwitches } from "../engines/switch";
 import { focusSurface } from "../engines/offscreen";
-import { agentStorageShortcut, inspectShortcut } from "../engines/input";
+import { isAway } from "../core/place";
+import { agentStorageShortcut, backToPinShortcut, inspectShortcut, markdownLinkShortcut, newTabInGroupShortcut } from "../engines/input";
 import { allowTabDrop, dropTab } from "../tabDrag";
 import { OffscreenPages } from "./Offscreen";
 import { HandsLayer } from "./HandsLayer";
@@ -661,9 +662,9 @@ export function Main() {
   function focusAddress() {
     if (hostedBar.peek().on) postShell({ type: "toolbar.omnibox", op: "focus" }); else omni.current?.focus();
   }
-  function openBlank(isPrivate: boolean) {
+  function openBlank(isPrivate: boolean, inGroup = false) {
     // Dispatch selects synchronously. Wait for the new tab's toolbar to render before focusing it.
-    void newTab({ private: isPrivate }).catch(toastErr);
+    void newTab({ private: isPrivate, inGroup }).catch(toastErr);
     const id = tabs.peek().activeId;
     idleBlank.current = !isPrivate && hostedBar.peek().on ? id : null;
     requestAddress({ id });
@@ -694,6 +695,14 @@ export function Main() {
         break;
       }
       case "browser.newPrivateTab": openBlank(true); break;
+      // A new tab at the end of the group you are in. An idle blank is never reused: it belongs to no group.
+      case "browser.newTabInGroup": openBlank(false, true); break;
+      case "browser.copyMarkdownLink": {
+        const t = activeTab.peek();
+        if (t) void handleSidebarCommand("sidebar.action", { id: t.id, action: "copyMarkdownLink" }).catch((e) => quietToast((e as Error).message));
+        break;
+      }
+      case "browser.backToPin": void backToPin(); break;
       // The shell's Agent button in front of this view (flow SHL-07): the Agent opens beside the page, with it attached.
       case "browser.askAgent": {
         const current = activeTab.peek();
@@ -765,6 +774,14 @@ export function Main() {
       quietToast(unpin ? "Unpinned" : "Pinned", undo ? { label: "Undo", run: () => { void handleSidebarCommand("sidebar.action", { id: t.id, action: undo }).catch((e) => quietToast((e as Error).message)); } } : undefined, undo ? 10_000 : undefined);
     } catch (e) { quietToast((e as Error).message); }
   }
+  // ⌘Return: the active pinned tab goes back to the page it was pinned on, by the sidebar's own "Back to …" plan (spot, Look again).
+  // A tab that is not pinned is left alone, with no message: a stray press must not nag.
+  async function backToPin() {
+    const t = activeTab.peek();
+    if (!t || t.peek || !t.pinned || !t.home) return;
+    if (!isAway(t)) { quietToast("This tab is already on its pinned page."); return; }
+    try { await handleSidebarCommand("sidebar.action", { id: t.id, action: "home" }); } catch (e) { quietToast((e as Error).message); }
+  }
   async function reopenClosed() {
     try {
       const e = await reopenClosedTab();
@@ -806,6 +823,9 @@ export function Main() {
       e.preventDefault(); runCommand(e.key === "PageUp" ? "browser.prevTab" : "browser.nextTab"); return;
     }
     if (agentStorageShortcut(e)) { e.preventDefault(); runCommand("browser.agentStorage"); return; }
+    if (markdownLinkShortcut(e)) { e.preventDefault(); if (!e.repeat) runCommand("browser.copyMarkdownLink"); return; }
+    if (newTabInGroupShortcut(e)) { e.preventDefault(); if (!e.repeat) runCommand("browser.newTabInGroup"); return; }
+    if (backToPinShortcut(e) && !document.querySelector('[role="dialog"]')) { e.preventDefault(); runCommand("browser.backToPin"); return; }
     const inspection = inspectShortcut(e);
     if (inspection) { e.preventDefault(); runCommand(inspection === "pick" ? "browser.inspectPick" : "browser.inspect"); return; }
     if ((e.altKey || e.metaKey) && ["ArrowLeft", "ArrowRight"].includes(e.key)) {

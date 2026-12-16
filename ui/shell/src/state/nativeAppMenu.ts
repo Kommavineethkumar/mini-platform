@@ -25,6 +25,8 @@ export const shellAppActions = computed<ActionInfo[]>(() =>
 
 const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { id: "browser.newTab", label: "New Tab", shortcut: "t" },
+  // ⌥⌘T: a Mac chord only (Ctrl+Alt+T is the Linux terminal and AltGr+T on Windows layouts), and the menu is a Mac menu.
+  { id: "browser.newTabInGroup", label: "New Tab in Group", shortcut: "Alt+t" },
   { id: "browser.newPrivateTab", label: "New Private Tab", shortcut: "Shift+n" },
   { id: "browser.reopenClosedTab", label: "Reopen Closed Tab", shortcut: "Shift+t" },
   { id: "browser.reopenWindow", label: "Reopen Closed Window", shortcut: "Alt+Shift+t" },
@@ -35,6 +37,7 @@ const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { id: "browser.reload", label: "Reload Page", shortcut: "r" },
   { id: "browser.reader", label: "Toggle Reader", shortcut: "Shift+r" },
   { id: "browser.bookmark", label: "Bookmark Page", shortcut: "d" },
+  { id: "browser.copyMarkdownLink", label: "Copy Page Link as Markdown", shortcut: "Alt+Shift+c" },
   { id: "browser.history", label: "Show History", shortcut: "y" },
   { id: "browser.downloads", label: "Show Downloads", shortcut: "Shift+j" },
   { separator: true },
@@ -52,6 +55,8 @@ const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { id: "browser.agentStorage", label: "Agent storage", shortcut: "Alt+k" },
 ];
 
+const BROWSER_MENU_DUPLICATES = new Set(["browser.page.copyMarkdownLink.v1"]);
+
 export function buildNativeAppMenu(
   f: ViewItem | null | undefined,
   app: ShellApp | undefined,
@@ -68,7 +73,8 @@ export function buildNativeAppMenu(
   ];
   const separators = items.length ? 2 : 1;
   const room = MAX_MENU_ITEMS - items.length - viewItems.length - separators;
-  const appActions = actions.filter((a) => a.appId === f.appId).slice(0, Math.max(0, Math.min(MAX_APP_ACTIONS, room)));
+  // The Browser's own rows already offer what these actions do, so the menu does not list them twice.
+  const appActions = actions.filter((a) => a.appId === f.appId && !(f.appId === "dev.mini.browser" && BROWSER_MENU_DUPLICATES.has(a.id))).slice(0, Math.max(0, Math.min(MAX_APP_ACTIONS, room)));
   if (items.length && appActions.length) items.push({ separator: true });
   // An action that needs input opens the palette to ask for it, so its item ends in an ellipsis; the id stays bare.
   for (const a of appActions) items.push({ id: `action:${a.id}`, label: requiresInput(a) ? `${a.title}…` : a.title });
