@@ -3,7 +3,7 @@
 import { motionLevel } from "@mini/kit";
 
 /** How long the session takes to slide out; the CSS animation is the same length. */
-export const SLIDE_OUT_MS = 180;
+export const SLIDE_OUT_MS = 170; // = var(--dur-enter), the token the CSS slide uses
 
 /** Leave a sliding picture of `el` over whatever is shown next. Does nothing under reduced motion. */
 export function slideOut(el: Element | null): HTMLElement | null {
@@ -19,6 +19,7 @@ export function slideOut(el: Element | null): HTMLElement | null {
     n.removeAttribute("id");
     if (n !== ghost) { n.removeAttribute("role"); n.removeAttribute("aria-live"); }
   }
+  // style-ok: the ghost sits just above the list it slides over, under every shell layer (no app-level z token)
   Object.assign(ghost.style, { position: "fixed", top: `${r.top}px`, left: `${r.left}px`, width: `${r.width}px`, height: `${r.height}px`, pointerEvents: "none", zIndex: "10" });
   document.body.appendChild(ghost);
   const done = () => ghost.remove();
