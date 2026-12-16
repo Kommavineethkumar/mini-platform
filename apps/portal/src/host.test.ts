@@ -49,6 +49,37 @@ describe("standalone dev mode", () => {
   });
 });
 
+describe("package upload", () => {
+  it("sends the picked file as multipart with the token and no JSON content type", async () => {
+    const H = await import("./host");
+    await H.boot();
+    const file = new File([new Uint8Array([1, 2, 3])], "notes.minipkg");
+    await H.uploadPackage("acme", file, { scopeKind: "org", scopeId: "o_1", availability: "all" }).catch(() => {});
+    const call = calls.at(-1)!;
+    expect(call.url).toBe("http://127.0.0.1:7410/api/v1/portal/acme/packages");
+    expect(call.init.method).toBe("POST");
+    const headers = new Headers(call.init.headers as HeadersInit);
+    expect(headers.get("authorization")).toBe("Bearer tok_0123456789");
+    expect(headers.get("content-type") ?? "").not.toContain("application/json");
+    const body = call.init.body as FormData;
+    expect(body).toBeInstanceOf(FormData);
+    expect(body.get("scopeKind")).toBe("org");
+    expect(body.get("scopeId")).toBe("o_1");
+    expect((body.get("file") as File).name).toBe("notes.minipkg");
+  });
+
+  it("words a too-large file as the person's input, not a fault in Mini", async () => {
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response("Payload Too Large", { status: 413 });
+    });
+    const H = await import("./host");
+    await H.boot();
+    const file = new File([new Uint8Array([1])], "big.minipkg");
+    await expect(H.uploadPackage("acme", file, { scopeKind: "org" })).rejects.toMatchObject({ code: "invalid_input" });
+  });
+});
+
 describe("plain wording of transport failures", () => {
   it("turns developer-worded failures into a next step", async () => {
     const { plainText, toPortalError, NOT_REACHED } = await import("./host");
