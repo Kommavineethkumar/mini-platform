@@ -124,6 +124,10 @@ export interface Host {
 export function App({ initial, host }: { initial: Draft; host: Host }) {
   const [draft, setDraft] = useState<Draft>(initial);
   const [pane, setPane] = useState<Pane>("compose");
+  const visualKey = draft.projectId ? `project:${draft.projectId}` : `blueprint:${draft.blueprint}`;
+  const [visualWords, setVisualWords] = useState(() => new Map<string, string>());
+  const [visualTransfer, setVisualTransfer] = useState<{ key: string; kept: boolean; focus: boolean }>();
+  const transfer = visualTransfer?.key === visualKey ? visualTransfer : undefined;
   // Keep the visual editor mounted. A preview belongs to this revision, not a project that finishes loading later.
   const [preview, setPreview] = useState<{ source: Draft; snapshot: Draft }>();
   const visualPreview = pane === "visual" && draft === preview?.source ? preview.snapshot : undefined;
@@ -274,6 +278,20 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     return () => { cancelled = true; };
   }, [pane, host.workshop, host.loadWorkshop, workshopStore]);
 
+  const writeVisualWords = (text: string) => setVisualWords(words => {
+    const next = new Map(words);
+    if (text) next.set(visualKey, text); else next.delete(visualKey);
+    return next;
+  });
+  const useInVisual = (text: string) => {
+    if (pane !== "compose" || currentDraft.current !== draft || !text.trim() ||
+      (draft.visual && draft.visual.intent !== "app")) return;
+    const existing = visualWords.get(visualKey);
+    const kept = !!existing && existing !== text;
+    if (!kept && existing !== text) writeVisualWords(text);
+    setVisualTransfer({ key: visualKey, kept, focus: true });
+    setPane("visual");
+  };
   const showCompose = pane === "compose";
   const showCode = pane === "code";
   const showWidget = pane === "widget";
@@ -381,7 +399,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
             title={PANE_LABEL[p]}
             selected={pane === p}
             current="page"
-            onClick={() => setPane(p)}
+            onClick={() => { setVisualTransfer(undefined); setPane(p); }}
             meta={p === "problems" && problems > 0 ? <span class="badge-n num">{problems}</span> : undefined}
             aria-label={p === "problems" && problems > 0 ? `Problems, ${problems} open` : undefined}
           />
@@ -424,6 +442,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
                   preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active /> : undefined} />
               : <p class="muted pad" role="status">Loading…</p>)
             : <DraftBar draft={draft} ask={host.ask ?? null} initial={host.prefill} onApply={applyDrafted}
+                onUseInVisual={showCompose && (!draft.visual || draft.visual.intent === "app") ? useInVisual : undefined}
                 extra={talkLab || sentenceLab || rapidLab ? (
                   <>
                     {rapidLab && <button type="button" class="btn" onClick={() => { setPicked(""); setTalking(false); setSentencing(false); setRapiding(true); }}>Rapid</button>}
@@ -458,6 +477,12 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           )}
 
           {pane === "visual" && <VisualStudio draft={draft} set={update} store={host.store} actions={loadedActions}
+            description={{
+              text: visualWords.get(visualKey) ?? "",
+              set: (text) => { setVisualTransfer(undefined); writeVisualWords(text); },
+              kept: transfer?.kept,
+              focus: transfer?.focus ? () => setVisualTransfer(current => current === transfer ? { ...current, focus: false } : current) : undefined,
+            }}
             onPreview={(snapshot) => setPreview({ source: draft, snapshot })}
             renderSuggestionPreview={(snapshot, back) => previewMod
               ? <previewMod.PreviewPane draft={snapshot} theme={theme} onTheme={setTheme} only="view" onSuggestionEscape={() => {

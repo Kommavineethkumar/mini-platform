@@ -25,6 +25,7 @@ export function VisualStudio({
   set,
   store,
   actions = [],
+  description,
   onPreview,
   renderSuggestionPreview,
   onEditCode,
@@ -33,6 +34,7 @@ export function VisualStudio({
   set(d: Draft, expected?: Draft): void;
   store: Store;
   actions?: InstalledAction[];
+  description?: { text: string; set(text: string): void; kept?: boolean; focus?(): void };
   onPreview(snapshot: Draft): void;
   renderSuggestionPreview?(snapshot: Draft, back: () => void): ComponentChildren;
   onEditCode?(): void;
@@ -42,7 +44,15 @@ export function VisualStudio({
   const [zoom, setZoom] = useState(100);
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
   const [error, setError] = useState("");
-  const [prompt, setPrompt] = useState("");
+  const [localPrompt, setLocalPrompt] = useState("");
+  const prompt = description?.text ?? localPrompt;
+  const setPrompt = description?.set ?? setLocalPrompt;
+  const promptForm = useRef<HTMLFormElement>(null);
+  useLayoutEffect(() => {
+    if (!description?.focus) return;
+    promptForm.current?.querySelector("input")?.focus();
+    description.focus();
+  }, [description?.focus]);
   const [switching, setSwitching] = useState(false);
   const projectPending = useRef(false);
   const layoutSequence = useRef(0);
@@ -217,6 +227,7 @@ export function VisualStudio({
       </div>
       <form
         class="studio-helper"
+        ref={promptForm}
         onSubmit={(e) => {
           e.preventDefault();
           if (projectPending.current) return;
@@ -251,6 +262,7 @@ export function VisualStudio({
             width="100%"
             value={prompt}
             onInput={(text) => { closeLayout(); setPrompt(text); }}
+            hint={description?.kept ? "Kept your Visual description. The other text is still in Compose." : undefined}
             placeholder="A weekly team dashboard with goals and a check-in button"
           />
           <button class="btn" type="submit" disabled={switching || !prompt.trim()}>

@@ -210,7 +210,8 @@ it("ignores a layout request and any retired approval while a different project 
 
     await act(async () => finish(next));
     expect(root.querySelector<HTMLInputElement>('.studio-projects input')?.value).toBe(next.name);
-    expect(button("Suggest layout").disabled).toBe(false);
+    expect(button("Suggest layout").disabled).toBe(true);
+    expect(root.querySelector<HTMLInputElement>(".studio-helper input")?.value).toBe("");
     expect(button("Team dashboard").disabled).toBe(false);
     expect(review()).toBeNull();
   } finally { act(() => render(null, root)); root.remove(); }
@@ -520,5 +521,57 @@ it("honors Back from only the focused, ready suggestion frame and ignores retire
     expect(mounted()).toBe(normal.frame);
     expect(save).not.toHaveBeenCalled();
     expect(button("Undo").disabled).toBe(true);
+  } finally { act(() => render(null, root)); root.remove(); }
+});
+
+it("carries the Compose description into the current Visual project once, without running or overwriting anything", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const store = new Store(null), save = vi.spyOn(store, "save"), ask = vi.fn();
+  const host: Host = { store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light",
+    onTheme: () => {}, setTitle: () => {}, ask };
+  const start = draftOf("focus");
+  const initial = applyVisual({ ...start, name: "Exact project", projectId: "prj_exact" },
+    { ...visualOf(start), blocks: [{ ...block("Hero"), text: "My untouched draft" }] });
+  const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  const click = (text: string) => act(async () => { const b = button(text); b.focus(); b.click(); });
+  const compose = () => root.querySelector<HTMLInputElement>("#db-in")!;
+  const visual = () => root.querySelector<HTMLInputElement>(".studio-helper input")!;
+  const type = (el: HTMLInputElement, text: string) => act(async () => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  const words = "  A weekly studio dashboard with a check-in button  ";
+  const local = "A very different local page";
+  const verifyNoWork = () => {
+    expect(root.querySelector('[role="dialog"]')).toBeNull();
+    expect(root.querySelector('[aria-label="Hero: My untouched draft"]')).not.toBeNull();
+    expect(root.querySelector<HTMLInputElement>(".studio-projects input")?.value).toBe("Exact project");
+    expect(button("Undo").disabled).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
+  };
+  try {
+    await act(async () => render(<App initial={initial} host={host} />, root));
+    expect(button("Use description in Visual")?.disabled).toBe(true);
+    await type(compose(), words);
+    await click("Use description in Visual");
+    expect(visual().value).toBe(words);
+    expect(compose().value).toBe(words);
+    expect(document.activeElement).toBe(visual());
+    expect(button("Suggest layout").disabled).toBe(false);
+    verifyNoWork();
+
+    await type(visual(), local);
+    await click("Compose");
+    expect(compose().value).toBe(words);
+    await click("Use description in Visual");
+    expect(visual().value).toBe(local);
+    expect(compose().value).toBe(words);
+    expect(document.activeElement).toBe(visual());
+    expect(document.getElementById(visual().getAttribute("aria-describedby")!)?.textContent).toContain("Kept your Visual description");
+    verifyNoWork();
+
+    await click("Compose");
+    await click("Visual");
+    expect(visual().value).toBe(local);
+    expect(document.activeElement).not.toBe(visual()); // ordinary navigation does not request handoff focus
+    verifyNoWork();
   } finally { act(() => render(null, root)); root.remove(); }
 });

@@ -17,10 +17,11 @@ const FILE_NAME: Record<FileKey, string> = { view: "src/main.tsx", styles: "src/
  * "Describe what to build": one sentence becomes a proposed draft. Mini's agent picks and words it when Agent is installed;
  * otherwise Builder reads the sentence itself. Nothing touches the project until the person presses Apply.
  */
-export function DraftBar({ draft, ask, onApply, extra, initial }: {
+export function DraftBar({ draft, ask, onApply, extra, initial, onUseInVisual }: {
   draft: Draft; ask: Ask | null; onApply: (d: Draft, base: Draft) => Promise<boolean>; extra?: ComponentChildren;
   /** A sentence to start with in the box. It is shown, not sent. */
   initial?: string;
+  onUseInVisual?(description: string): void;
 }) {
   const [text, setText] = useState(initial ?? "");
   const [busy, setBusy] = useState(false);
@@ -73,6 +74,8 @@ export function DraftBar({ draft, ask, onApply, extra, initial }: {
         <input id="db-in" ref={input} class="inp" value={text} maxLength={600} placeholder="Describe what to build…" autocomplete="off" aria-describedby="db-help"
           onInput={(e) => setText((e.target as HTMLInputElement).value)} />
         <button type="submit" class="btn primary" disabled={!text.trim() || busy || applying}>{busy ? "Drafting…" : "Draft"}</button>
+        {onUseInVisual && <button type="button" class="btn" disabled={!text.trim() || busy || applying}
+          onClick={() => { if (text.trim() && !busy && !applying) onUseInVisual(text); }}>Use description in Visual</button>}
         {extra}
       </form>
       {/* Example chips (BLD-03): a press puts the sentence in the box and nothing more. Drafting still waits for Draft. */}
@@ -84,6 +87,7 @@ export function DraftBar({ draft, ask, onApply, extra, initial }: {
       </ChipGroup>
       <p id="db-help" class="muted small">
         {ask ? "Mini's agent chooses a blueprint and words the app, when Agent is installed." : "Builder is outside Mini, so it drafts from its own templates."} You review the changes before anything is applied.
+        {onUseInVisual && " Use description in Visual keeps your text local and doesn’t start a draft."}
       </p>
       <p class="sr" role="status" aria-live="polite">{busy ? "Drafting" : applied}</p>
 
