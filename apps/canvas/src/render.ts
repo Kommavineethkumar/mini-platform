@@ -4,11 +4,11 @@ import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { arrowhead, type ConnectorPath } from "./connector";
 import { kindName } from "./kinds";
 import { isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type ShapeId } from "./model";
-import { partLine } from "./motion";
+import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_LABEL, LINE, TEXT_SIZE, wrapLines } from "./textLayout";
-import type { Viewport } from "./tools";
+import type { Handle, Viewport } from "./tools";
 import { isTranslation, type Mat, type Pt } from "./transform";
 
 export interface Palette {
@@ -58,6 +58,26 @@ export interface Scene {
    * `alpha` below 1 while it fades once the drag lets go. Live board only: pictures, exports and print never show it.
    */
   readout?: { text: string; at: { x: number; y: number }; alpha?: number } | null;
+  /**
+   * How the resize handles look: `grow` draws a handle larger (the one under the pointer, easing in and out; motion.ts
+   * `handleGrow`), and while `active` is dragged it is drawn at full size and the others faded. Live board only.
+   */
+  handleLook?: { grow?: Partial<Record<Handle, number>>; active?: Handle | null } | null;
+  /** Where the one dashed box around several selected shapes is drawn, while it eases after the selection changed; otherwise it is drawn around them. */
+  groupBox?: Rect | null;
+}
+
+/** The box around several selected shapes, as drawn (`moved` first): null for fewer than two, or none that shows. */
+export function selectionBounds(layout: Layout, moved: ReadonlyMap<ShapeId, Placed>, ids: readonly ShapeId[]): Rect | null {
+  if (ids.length < 2) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const id of ids) {
+    if (layout.hidden.has(id)) continue;
+    const p = moved.get(id), b = p ? placedBounds(p) : layout.bounds(id);
+    if (!b) continue;
+    x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
+  }
+  return x0 <= x1 && y0 <= y1 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
 }
 
 /** How far the size pill sits from the pointer, and how far it keeps from the edge of the board, in screen pixels. */
@@ -308,12 +328,18 @@ function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: numb
   g.restore();
 }
 
-/** The eight resize handles of `r`, in the space the context is drawing in (spatial.ts `handleAt` hit-tests the same squares). */
-function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number) {
-  const half = 4 / zoom;
-  for (const [, x, y] of handlePoints(r)) {
+/**
+ * The eight resize handles of `r`, in the space the context is drawing in (spatial.ts `handleAt` hit-tests the same
+ * squares). One under the pointer or in hand is drawn larger; while one is in hand the others are faded.
+ */
+function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number, look?: Scene["handleLook"]) {
+  const active = look?.active ?? null, base = g.globalAlpha;
+  for (const [h, x, y] of handlePoints(r)) {
+    const half = (4 / zoom) * (h === active ? HANDLE_HOVER_SCALE : look?.grow?.[h] ?? 1), faded = active !== null && h !== active;
+    if (faded) { g.save(); g.globalAlpha = base * HANDLE_IDLE_ALPHA; }
     g.fillStyle = pal.ground; g.fillRect(x - half, y - half, half * 2, half * 2);
     g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent; g.strokeRect(x - half, y - half, half * 2, half * 2);
+    if (faded) g.restore();
   }
 }
 
@@ -536,12 +562,12 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       g.save();
       g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
       outline(g, ownBox(s), pal.accent, zoom, false);
-      if (resizable) handles(g, ownBox(s), pal, zoom);
+      if (resizable) handles(g, ownBox(s), pal, zoom, scene.handleLook);
       g.restore();
       return;
     }
     outline(g, b, pal.accent, zoom, false);
-    if (resizable) handles(g, b, pal, zoom);
+    if (resizable) handles(g, b, pal, zoom, scene.handleLook);
   };
   const fading = scene.selectionAlpha;
   for (const id of scene.selection) {
@@ -552,6 +578,9 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     drawSelected(id, b, line, alpha ?? 1);
     if (alpha !== undefined) g.restore();
   }
+  // Several shapes selected: one dashed box around them all, so they read as one selection.
+  const group = scene.selection.length > 1 ? scene.groupBox ?? selectionBounds(layout, moved, scene.selection) : null;
+  if (group) outline(g, group, pal.accent, zoom, true);
   if (scene.guides?.length) {
     g.save();
     if (scene.guideAlpha !== undefined) g.globalAlpha = scene.guideAlpha;

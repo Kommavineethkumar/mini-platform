@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { liveOf, type CanvasRoom, type LiveDrag } from "./collab";
 import { isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type BoxKind, type End, type ParentId, type Rect, type ShapeId } from "./model";
+import { setHover } from "./handleHover";
 import type { useMindMap } from "./mindmap";
 import { TEXT_SIZE } from "./render";
 import type { PresentState } from "./slides";
@@ -320,6 +321,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
       ct.last = 0;
       ct.room = room;
     }
+    // The pointer left the board: no handle is under it any more.
+    if (cursor === null) hover(null);
     if (cursor === null || !room) { room?.setPresence({ cursor: null }); return; }
     const now = performance.now();
     const wait = CURSOR_THROTTLE_MS - (now - ct.last);
@@ -407,13 +410,14 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (p.ids.includes(e.pointerId)) pinch.current = null;
     return true;
   };
-  // Where the pointer in hand last was: Shift pressed or let go without moving it still squares the shape being drawn.
+  // Where the pointer in hand last was: Shift pressed or let go without moving it still squares the shape being drawn,
+  // or keeps the proportions of the one being resized.
   const lastPoint = useRef<{ at: Pt; screen: Pt } | null>(null);
   useEffect(() => {
     const onShift = (e: KeyboardEvent) => {
       if (e.key !== "Shift" || e.repeat || activePointer.current === null) return;
       const m = hostRef.current.mode.current, p = lastPoint.current;
-      if (!p || !(m.kind === "drawing" || (m.kind === "connecting" && m.id === null))) return;
+      if (!p || !(m.kind === "drawing" || m.kind === "resizing" || (m.kind === "connecting" && m.id === null))) return;
       const over = m.kind === "connecting" ? boxAtPoint(hostRef.current.store.current, p.at.x, p.at.y) : null;
       dispatch({ type: "move", at: p.at, screen: p.screen, over, shift: e.type === "keydown" });
     };
@@ -461,6 +465,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const cursor = grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" ? "grabbing" : "";
     const el = canvasRef.current;
     if (el && el.style.cursor !== cursor) el.style.cursor = cursor;
+    // The handle under the pointer grows a little (the draw loop eases it), so it is clear what a press takes hold of.
+    if (now.kind === "idle" || now.kind === "resizing") hover(now.kind === "resizing" ? now.handle : grip?.handle ?? null);
+  };
+  const hover = (handle: Handle | null) => {
+    const { mode, invalidate } = hostRef.current;
+    if (setHover(mode, handle, performance.now())) invalidate();
   };
   const onPointerUp = (e: PointerEvent) => {
     if (e.pointerType === "touch" && touchUp(e)) return;
@@ -473,6 +483,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       dispatch({ type: "up", release: { at, over: boxAtPoint(store.current, at.x, at.y) } });
     } else dispatch({ type: "up" });
     if (canvasRef.current) canvasRef.current.style.cursor = "";
+    hover(null);
   };
   const onPointerCancel = (e: PointerEvent) => {
     if (e.pointerType === "touch" && touchUp(e)) return;
@@ -481,6 +492,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const { mode, canvasRef } = hostRef.current;
     if (mode.current.kind !== "idle" && mode.current.kind !== "editingText") dispatch({ type: "cancel" });
     if (canvasRef.current) canvasRef.current.style.cursor = "";
+    hover(null);
   };
   const onDblClick = (e: MouseEvent) => {
     const { readOnly, store, vpRef } = hostRef.current;

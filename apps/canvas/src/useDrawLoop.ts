@@ -8,13 +8,14 @@ import type { CollabPeer } from "@mini/types";
 import { liveDrag, type CanvasRoom } from "./collab";
 import { connectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
-import { arrival, between, constrainEase, glideOffset, growth, guideFade, leaving, readoutFade, selectionFade, sizeText } from "./motion";
+import { hoverOf } from "./handleHover";
+import { HANDLE_HOVER_SCALE, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, readoutFade, selectionBoxEase, selectionFade, sizeText } from "./motion";
 import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Rect, type Shape, type ShapeId } from "./model";
 import { readPalette } from "./palette";
-import { draw, type Departed, type Ghost, type Palette } from "./render";
+import { draw, selectionBounds, type Departed, type Ghost, type Palette, type Scene } from "./render";
 import type { Guide, createSnapper } from "./snap";
 import { placedBounds, type Layout, type Placed } from "./spatial";
-import { CLICK_SLOP, angleTo, drawnTo, rectFrom, squareTo, type Mode, type Pt, type Tip, type Viewport } from "./tools";
+import { CLICK_SLOP, angleTo, drawnTo, keepAspect, rectFrom, squareTo, type Handle, type Mode, type Pt, type Tip, type Viewport } from "./tools";
 import { applyLinear, invert } from "./transform";
 
 /** A change that takes more shapes than this off the board at once is not animated. */
@@ -96,8 +97,11 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const layout = store.current, c = toLocal(layout, layout.tree.parents.get(id) ?? "root", { x: r.x + r.w / 2, y: r.y + r.h / 2 });
     return { x: c.x - r.w / 2, y: c.y - r.h / 2, w: r.w, h: r.h };
   };
-  /** Where shapes are drawn away from the doc; `extra` shifts some top-level shapes further, by a world offset. */
-  const placedWith = (extra?: ReadonlyMap<ShapeId, { dx: number; dy: number }>): Map<ShapeId, Placed> => {
+  /**
+   * Where shapes are drawn away from the doc; `extra` shifts some top-level shapes further, by a world offset, and
+   * `resized` is the box to draw the shape being resized at, when not where the hand has it (easing as Shift goes down or up).
+   */
+  const placedWith = (extra?: ReadonlyMap<ShapeId, { dx: number; dy: number }>, resized?: Rect | null): Map<ShapeId, Placed> => {
     const layout = store.current, { doc, tree } = layout, changes = new Map<ShapeId, Shape>();
     const shift = (ids: ShapeId[], dx: number, dy: number, further = false) => {
       for (const id of topLevel(tree, ids.filter((i) => doc.has(i)))) {
@@ -110,7 +114,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     for (const p of peers()) { const d = liveDrag(p); if (d && (d.dx || d.dy)) shift(d.ids, d.dx, d.dy); }
     const m = mode.current;
     if (m.kind === "dragging" && m.moved) shift(m.ids, m.dx - m.written.x, m.dy - m.written.y);
-    if (m.kind === "resizing") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, ...localRect(m.id, m.rect) }); }
+    if (m.kind === "resizing") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, ...localRect(m.id, resized ?? m.rect) }); }
     // A connector's end being dragged somewhere else: the line as it would be if dropped here.
     if (m.kind === "connecting" && m.id) {
       const s = doc.get(m.id), [op] = reattachOps(layout, m.id, m.end, m.tip);
@@ -310,8 +314,49 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       // The size of a line from a point: how far across and down it goes. From a shape it starts at that shape's edge, so none is shown.
       return { draft: null, tip: { at: between(raw, angleTo(m.start, raw), k) } as Tip, easing, readout: loose && dragged ? { text: sizeText(end.x - m.start.x, end.y - m.start.y), at: raw } : null };
     }
+    if (m.kind === "resizing") {
+      // Shift held while resizing: the box eases between as dragged and with the shape's proportions kept.
+      const { k, easing } = squareness(t, m.from, !!m.keep), free = m.free ?? m.rect;
+      const resized = easing ? betweenRects(free, keepAspect(m.start, m.rot, m.handle, free), k) : null;
+      const changed = m.rect.w !== m.start.w || m.rect.h !== m.start.h;
+      return { draft: null, tip: null, easing, resized, readout: m.free && changed ? { text: sizeText(m.rect.w, m.rect.h), at: m.at ?? m.from } : null };
+    }
     squared.current.gesture = null;
     return { draft: null, tip: null, easing: false, readout: null };
+  };
+  /**
+   * How the resize handles look: the one under the pointer grows (and the one it left shrinks back), and while one is
+   * dragged it stays grown and the rest fade. With reduced motion a handle is grown or not, at once.
+   */
+  const handleLook = (t: number, m: Mode): { look: NonNullable<Scene["handleLook"]> | null; easing: boolean } => {
+    const active = m.kind === "resizing" ? m.handle : null, hv = hoverOf(mode), still = reducedMotion();
+    const grow: Partial<Record<Handle, number>> = {};
+    let easing = false;
+    if (hv?.on) {
+      const k = still ? null : handleGrow(t - hv.onSince, true);
+      grow[hv.on] = k ?? HANDLE_HOVER_SCALE;
+      easing ||= k !== null;
+    }
+    if (hv?.off && hv.off !== hv.on && !still) {
+      const k = handleGrow(t - hv.offSince, false);
+      if (k !== null) { grow[hv.off] = k; easing = true; }
+    }
+    return { look: active || hv?.on || easing ? { grow, active } : null, easing };
+  };
+  // The dashed box around several selected shapes: when the selection changes it eases from where it was drawn to
+  // where it goes, instead of jumping. A drag or a resize moves it with the hand.
+  const groupSeen = useRef<{ sel: readonly ShapeId[]; from: Rect | null; t0: number; shown: Rect | null }>({ sel: [], from: null, t0: 0, shown: null });
+  const groupBoxNow = (t: number, sel: readonly ShapeId[], placed: ReadonlyMap<ShapeId, Placed>, idle: boolean): { box: Rect | null; easing: boolean } => {
+    const target = selectionBounds(store.current, placed, sel), seen = groupSeen.current;
+    if (seen.sel !== sel) {
+      // Only a box that was already showing moves; one that appears fades in with the outlines.
+      groupSeen.current = { sel, from: seen.shown && target && !reducedMotion() ? seen.shown : null, t0: t, shown: seen.shown };
+    }
+    const cur = groupSeen.current, k = cur.from && idle ? selectionBoxEase(t - cur.t0) : null;
+    if (k === null) cur.from = null;
+    const box = target && cur.from && k !== null ? betweenRects(cur.from, target, k) : target;
+    cur.shown = box;
+    return { box, easing: k !== null };
   };
   // The size shown while drawing: the last one, and when the drag let go of it, so it fades instead of vanishing.
   const lastReadout = useRef<{ text: string; at: Pt; since: number | null } | null>(null);
@@ -339,11 +384,12 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     if (!g) return;
     palette.current ??= readPalette(stage);
     const m = mode.current, layout = store.current, { doc } = layout, t = now(), glidingNow = gliding(t, m.kind === "idle");
-    const placed = glidingNow?.size ? placedWith(glidingNow) : moved();
+    const inFlight = drafting(t, m, shown().zoom), readout = readoutNow(t, inFlight.readout, m);
+    const placed = glidingNow?.size || inFlight.resized ? placedWith(glidingNow ?? undefined, inFlight.resized) : moved();
     placePins(placed);
     const growingNow = growing(t, doc), settling = arriving(t, doc), fadingIn = fading(t, selRef.current, m.kind === "idle" || m.kind === "editingText");
     const gone = ghosts(t, doc), guides = guidesNow(t, m.kind === "idle");
-    const inFlight = drafting(t, m, shown().zoom), readout = readoutNow(t, inFlight.readout, m);
+    const look = handleLook(t, m), group = groupBoxNow(t, selRef.current, placed, m.kind === "idle" || m.kind === "editingText");
     draw(g, {
       layout, moved: placed, selection: selRef.current,
       peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
@@ -362,10 +408,12 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(fadingIn.size ? { selectionAlpha: fadingIn } : {}),
       ...(growingNow.size ? { growing: growingNow } : {}),
       ...(readout ? { readout } : {}),
+      ...(look.look ? { handleLook: look.look } : {}),
+      ...(group.box ? { groupBox: group.box } : {}),
     }, shown(), { w, h, dpr }, palette.current);
     host.afterPaint?.();
     // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
-    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined) invalidate();
+    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing) invalidate();
   };
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);
