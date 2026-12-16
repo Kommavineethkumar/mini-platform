@@ -298,7 +298,7 @@ fn check_password(password: &str) -> Value {
     {
         pool += 33;
     }
-    if password.chars().any(|c| !c.is_ascii()) {
+    if !password.is_ascii() {
         pool += 32;
     }
     let count = password.chars().count();

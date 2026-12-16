@@ -626,7 +626,8 @@ fn the_cli_and_mcp_crates_never_open_the_database() {
             }
         }
     }
-    for krate in ["mini-mcp"] {
+    {
+        let krate = "mini-mcp";
         let toml = std::fs::read_to_string(root.join(krate).join("Cargo.toml")).unwrap();
         assert!(!toml.contains("rusqlite") && !toml.contains("mini-store") && !toml.contains("mini-seal"));
     }

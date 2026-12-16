@@ -651,6 +651,7 @@ pub trait CefSurfacePresenter: Send + Sync {
     fn mach_service_name(&self) -> Option<String>;
     /// Mount a native GPU-backed view (`MiniCefView`) in `window` at `bounds` `(x, y, w, h)` and forward native input
     /// commands to `input_tx`.
+    #[allow(clippy::too_many_arguments)]
     fn create_surface(
         &self,
         id: &str,
@@ -1370,10 +1371,9 @@ pub fn extract_http_origin(url: &str) -> Option<String> {
     let trimmed = url.trim();
     let (scheme, rest) = if let Some(r) = trimmed.strip_prefix("https://") {
         ("https://", r)
-    } else if let Some(r) = trimmed.strip_prefix("http://") {
-        ("http://", r)
     } else {
-        return None;
+        let r = trimmed.strip_prefix("http://")?;
+        ("http://", r)
     };
     let authority = rest.split(['/', '?', '#']).next()?;
     if authority.is_empty() || authority.contains('@') || authority.chars().any(|c| c.is_whitespace() || c.is_control()) {

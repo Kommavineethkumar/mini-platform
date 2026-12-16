@@ -1644,17 +1644,29 @@ mod address_tests {
             self.pick(b"ABCxyz019_.-", 1, 20)
         }
         fn host(&mut self) -> Option<Host> {
-            if self.next() % 3 == 0 {
+            if self.next().is_multiple_of(3) {
                 return None;
             }
-            let labels: Vec<String> = (0..1 + self.next() % 3).map(|_| format!("a{}0", self.pick(b"abc-9", 0, 5))).collect();
-            let port = if self.next() % 2 == 0 { format!(":{}", 1 + self.next() % 65535) } else { String::new() };
-            Some(Host::parse(&format!("{}{port}", labels.join("."))).expect("generated hosts are valid"))
+            let labels: Vec<String> = (0..1 + self.next() % 3)
+                .map(|_| format!("a{}0", self.pick(b"abc-9", 0, 5)))
+                .collect();
+            let port = if self.next().is_multiple_of(2) {
+                format!(":{}", 1 + self.next() % 65535)
+            } else {
+                String::new()
+            };
+            Some(
+                Host::parse(&format!("{}{port}", labels.join(".")))
+                    .expect("generated hosts are valid"),
+            )
         }
         fn address(&mut self) -> Address {
             let host = self.host();
-            if self.next() % 2 == 0 {
-                Address::User { id: self.id(), host }
+            if self.next().is_multiple_of(2) {
+                Address::User {
+                    id: self.id(),
+                    host,
+                }
             } else {
                 Address::Bot { owner: self.id(), bot: self.id(), host }
             }
@@ -1715,7 +1727,11 @@ mod address_tests {
     #[test]
     fn local_addresses_sort_as_they_always_have() {
         // A direct message's key is its two members in this order, so it must not move for stored conversations.
-        let mut v = vec![Address::bot("a", "b").unwrap(), Address::user("b").unwrap(), Address::user("a").unwrap()];
+        let mut v = [
+            Address::bot("a", "b").unwrap(),
+            Address::user("b").unwrap(),
+            Address::user("a").unwrap(),
+        ];
         v.sort();
         assert_eq!(v.iter().map(Address::to_string).collect::<Vec<_>>(), ["user:a", "user:b", "bot:a/b"]);
     }

@@ -1272,7 +1272,7 @@ fn bench_event_storm() {
                         let take = (pres_per_thread - done).min(1_000);
                         for j in 0..take {
                             let idx = (done + j) as u64;
-                            let scope = ((idx + tid * 333) % 4_096) as u64;
+                            let scope = (idx + tid * 333) % 4_096;
                             pkt.push((
                                 scope,
                                 PresenceDelta {
@@ -1286,7 +1286,7 @@ fn bench_event_storm() {
                         }
                         h.presence().ingest_batch(&pkt);
                         done += take;
-                        if tid == 0 && (done % 5_000_000) == 0 {
+                        if tid == 0 && done.is_multiple_of(5_000_000) {
                             let _ = h.flush_presence_batches(seq);
                             seq += 1;
                         }

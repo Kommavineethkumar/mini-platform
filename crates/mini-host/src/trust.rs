@@ -1261,7 +1261,7 @@ pub fn lines_with(state: &HostState, include: Include) -> MiniResult<Vec<TrustLi
         let org = |l: &TrustLine| (l.source != "org") as u8;
         org(a).cmp(&org(b)).then_with(|| a.expires_at.unwrap_or(i64::MAX).cmp(&b.expires_at.unwrap_or(i64::MAX))).then_with(|| b.given_at.cmp(&a.given_at))
     });
-    gone.sort_by(|a, b| b.ended_at.cmp(&a.ended_at));
+    gone.sort_by_key(|l| std::cmp::Reverse(l.ended_at));
     out.extend(gone);
     out.truncate(MAX_LINES);
     // Agent IDs (Labs): the IDs issued for each line's agent and `wag` server, worked out on read (a struck or ended line's

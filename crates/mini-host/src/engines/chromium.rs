@@ -1513,10 +1513,14 @@ impl Chromium {
             if t.streaming == Some(spec) {
                 return Some(None);
             }
-            if t.streaming.is_none() {
-                return None;
-            }
-            Some(Some((t.cdp.clone(), t.session.clone(), spec, t.scroll.active(), t.scale)))
+            t.streaming?;
+            Some(Some((
+                t.cdp.clone(),
+                t.session.clone(),
+                spec,
+                t.scroll.active(),
+                t.scale,
+            )))
         });
         let Some(maybe) = prepared else {
             return self.start_screencast(id, false).await;
@@ -2174,12 +2178,15 @@ impl Chromium {
             } else if t.shot.is_some() {
                 // Rare idle resting-capture window: fall back to the shared Shot handler.
                 RawFate::FallbackToValue
-            } else if t.rested && raw_css.is_some_and(|(w, h)| {
-                let (kw, kh) = t.frame_size.unwrap_or((f64::from(t.width), f64::from(t.height)));
-                (w - kw).abs() > 1.0 || (h - kh).abs() > 1.0
-            }) {
-                RawFate::Drop(t.cdp.clone())
-            } else if t.rested && t.last_frame == Some(fp) {
+            } else if t.rested
+                && (raw_css.is_some_and(|(w, h)| {
+                    let (kw, kh) = t
+                        .frame_size
+                        .unwrap_or((f64::from(t.width), f64::from(t.height)));
+                    (w - kw).abs() > 1.0 || (h - kh).abs() > 1.0
+                }) || t.last_frame == Some(fp))
+            {
+                // Resting and either the page resized under us or nothing changed: drop the frame.
                 RawFate::Drop(t.cdp.clone())
             } else {
                 t.seq += 1;

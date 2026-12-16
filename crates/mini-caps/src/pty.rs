@@ -1914,7 +1914,7 @@ mod meta_tests {
         assert_eq!(sc.feed(b"tial\x07").title.as_deref(), Some("partial"));
         // An over-long sequence is dropped without eating what follows.
         let mut long = b"\x1b]2;".to_vec();
-        long.extend(std::iter::repeat(b'x').take(OSC_MAX * 2));
+        long.extend(std::iter::repeat_n(b'x', OSC_MAX * 2));
         long.extend(b"\x07\x1b]2;ok\x07");
         assert_eq!(sc.feed(&long).title.as_deref(), Some("ok"));
     }

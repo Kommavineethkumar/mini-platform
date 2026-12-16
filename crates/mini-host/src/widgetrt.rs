@@ -186,7 +186,11 @@ impl Entry {
         }
         let eff = self.effective_refresh_sec(declared_refresh) as i64;
         // After an error try again sooner than a long period, but never hammer.
-        let wait = if self.error.is_some() && !self.throttled { eff.min(120).max(30) } else { eff };
+        let wait = if self.error.is_some() && !self.throttled {
+            eff.clamp(30, 120)
+        } else {
+            eff
+        };
         self.next_due = now + wait * 1000;
         changed
     }

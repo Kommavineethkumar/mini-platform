@@ -177,7 +177,8 @@ impl Manifest {
         };
         self.validate_extends()?;
         self.validate_pack()?;
-        for (name, v) in [("webExtension", &self.web_extension)] {
+        {
+            let (name, v) = ("webExtension", &self.web_extension);
             if v.as_ref().is_some_and(|v| !v.is_object()) {
                 return Err(MiniError::invalid(format!("{name} must be an object")));
             }
@@ -259,10 +260,8 @@ impl Manifest {
 
     /// AK13: a known `pack.type`, exactly the block that type needs, and never a worker.
     fn validate_pack(&self) -> MiniResult<()> {
-        if self.pack.is_some() || self.engine.is_some() {
-            if self.entry.worker.is_some() {
-                return Err(MiniError::invalid(MSG_PACK_WORKER));
-            }
+        if (self.pack.is_some() || self.engine.is_some()) && self.entry.worker.is_some() {
+            return Err(MiniError::invalid(MSG_PACK_WORKER));
         }
         let Some(p) = &self.pack else {
             if self.engine.as_ref().is_some_and(|e| !e.is_object()) {

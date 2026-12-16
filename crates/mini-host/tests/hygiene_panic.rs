@@ -31,6 +31,7 @@ fn a_panic_logs_the_place_and_never_the_payload() {
     let canary = "PANIC-CANARY-0e41-passphrase-hunter2";
     let r = std::panic::catch_unwind(|| {
         let v: Result<(), String> = Err(canary.to_string());
+        #[allow(clippy::unnecessary_literal_unwrap)] // the panic is the point of this test
         v.expect(canary);
     });
     assert!(r.is_err());

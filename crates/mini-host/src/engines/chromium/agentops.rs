@@ -278,7 +278,17 @@ impl Chromium {
 
     // ------------------------------------------------------------------------------------ snapshot
 
-    fn snap_frame<'a>(&'a self, t: &'a Tab, b: &'a Arc<Browser>, frames: &'a [FrameRec], frame: &'a str, a: &'a SnapshotArgs, budget: usize, depth: u8) -> BoxFuture<'a, MiniResult<SnapOut>> {
+    #[allow(clippy::too_many_arguments)]
+    fn snap_frame<'a>(
+        &'a self,
+        t: &'a Tab,
+        b: &'a Arc<Browser>,
+        frames: &'a [FrameRec],
+        frame: &'a str,
+        a: &'a SnapshotArgs,
+        budget: usize,
+        depth: u8,
+    ) -> BoxFuture<'a, MiniResult<SnapOut>> {
         Box::pin(async move {
             let rec = frames.iter().find(|f| f.id == frame).ok_or_else(|| err::not_found(format!("No such frame: {}.", frame.chars().take(40).collect::<String>())))?;
             let opts = json!({ "maxNodes": budget.max(1), "includeHidden": a.include_hidden, "bounds": a.bounds });

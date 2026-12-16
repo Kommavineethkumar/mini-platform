@@ -196,7 +196,9 @@ impl WidgetClaim {
     }
     /// May a run under this claim use `capability`?
     pub fn allows(&self, capability: &str) -> bool {
-        self.needs.as_ref().map_or(true, |n| n.iter().any(|c| c == capability))
+        self.needs
+            .as_ref()
+            .is_none_or(|n| n.iter().any(|c| c == capability))
     }
 }
 
