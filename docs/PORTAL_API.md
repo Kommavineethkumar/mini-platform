@@ -160,6 +160,7 @@ Auth and me
 * `POST /auth/register {email, name, password, inviteToken?}` → `{token, user}` (first user becomes operator)
 * `POST /auth/login {email, password, device?:{name, os, miniVersion}}` → `{token, user, device}`
 * `POST /auth/verify-password {password}` (bearer token required) → `{valid: true|false}`. Answers whether `password` is the signed-in account's password, and nothing else. It creates no device or token and writes no audit row, and the password is never logged. A wrong password counts against the account's `login` failure budget (the same counter as `POST /auth/login`, so the two cannot be used to guess faster than one); a right one clears it. `400` when `password` is missing, `401` without a good token, `403 device_pending` for a pending device, `429` + `Retry-After` when the account or the client address is limited.
+* `POST /auth/password {currentPassword, newPassword}` (bearer token required) → `{ok: true, otherSessionsRevoked}`. Changes the signed-in account's password. A wrong `currentPassword` is `401` and counts against the same `login` failure budget; a right one clears it. On success every other token of the account is deleted (those sessions are signed out) and the caller's own token stays valid; the change is audited as `auth.password_changed`. `400` when a field is missing or `newPassword` is under 8 or over 256 characters, `401` without a good token, `429` + `Retry-After` when limited.
 * `POST /auth/logout`, `GET /me` → `{user, orgs:[{id,name,role, workspaces:[{id,name,role, projects:[…]}]}]}`
 * `GET /me/devices`
 

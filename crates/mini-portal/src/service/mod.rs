@@ -616,6 +616,23 @@ pub fn logout(tx: &mut dyn Tx, caller: &Caller) -> MiniResult<Value> {
     Ok(json!({"ok": true}))
 }
 
+/// Sets a new password for the signed-in user (the caller already proved the current one) and signs
+/// out every other session; the caller's own token stays valid.
+pub fn change_password(tx: &mut dyn Tx, caller: &Caller, password_hash: &str) -> MiniResult<Value> {
+    tx.set_password_hash(&caller.user.id, password_hash)?;
+    let revoked = tx.delete_user_tokens_except(&caller.user.id, &caller.token_id)?;
+    audit(
+        tx,
+        None,
+        Some(&caller.user),
+        "auth.password_changed",
+        "user",
+        &caller.user.id,
+        json!({"otherSessionsRevoked": revoked}),
+    )?;
+    Ok(json!({"ok": true, "otherSessionsRevoked": revoked}))
+}
+
 /// `GET /me`: the user plus their orgs → workspaces → projects they can see.
 pub fn me(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
     let mut ws_roles = std::collections::HashMap::new();
