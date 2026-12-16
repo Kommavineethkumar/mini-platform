@@ -1,11 +1,13 @@
 import "@mini/kit";
-import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, IconSwapButton, MenuItem, Popover, ProgressRing, Range, inShell } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, IconSwapButton, MenuItem, MenuSep, Popover, ProgressRing, Range, inShell } from "@mini/kit";
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { entropy, filterItems, generatePassphrase, generatePassword, groups, kindLabel, passphraseEntropy, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { clearCopied, copyText } from "./clipboard";
+import { createReuseTracker, type ReuseTracker } from "./reuse";
+import { ExportCard, ImportCard } from "./Transfer";
 import "./styles.css";
 
 type VaultState = { status: "connecting" | "unavailable" | "locked"; items: Item[] } | { status: "unlocked"; items: Item[] } | { status: "declined"; items: Item[]; expired: boolean };
@@ -26,6 +28,13 @@ const filterLabel = Object.fromEntries(filters) as Record<Filter, string>;
 const labels: Record<Group, string> = { lower: "a–z", upper: "A–Z", digits: "0–9", symbols: "Symbols" };
 const groupOrder: Group[] = ["lower", "upper", "digits", "symbols"];
 const MENU_WIDTH = 220;
+/** "Bank", "Bank and Mail", "Bank, Mail and 3 more": the other logins by name, never by id. */
+function reuseNames(ids: string[], items: Item[]): string {
+  const names = ids.map(id => items.find(item => item.id === id)?.name).filter((name): name is string => !!name);
+  const shown = names.slice(0, 2);
+  const more = names.length - shown.length;
+  return more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(" and ");
+}
 // The generator folds away by default; whether the person left it open is remembered on this device. Storage can throw
 // in a sandboxed frame, so both ways are guarded.
 const GEN_OPEN_KEY = "vault.generatorOpen";
@@ -246,6 +255,19 @@ export function App() {
   // The rare login fields fold under "More details", which opens itself while one of them holds a value or a save failed.
   const detailsOpen = userDetailsOpen || !!form.totpSecret || !!form.notes || !!formError;
   const [saving, setSaving] = useState(false);
+  // The import and export cards. One thing is open at a time: a card, or the new item form.
+  const [panel, setPanel] = useState<"import" | "export" | null>(null);
+  // Fingerprints of the passwords saved while Vault is open (reuse.ts). Made on first use, kept in memory only.
+  const reuse = useRef<ReuseTracker | null>(null);
+  const [reuseTick, setReuseTick] = useState(0);
+  const notePasswords = (saved: { id: string; password: string }[]) => {
+    try {
+      reuse.current ??= createReuseTracker();
+      const tracker = reuse.current;
+      for (const { id, password } of saved) tracker.note(id, password);
+      setReuseTick(n => n + 1);
+    } catch { /* no secure randomness here: the marker is left out rather than made with a guessable salt */ }
+  };
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const [genOpen, setGenOpen] = useState(readGenOpen);
   const setGenOpenAndStore = (open: boolean) => { setGenOpen(open); storeGenOpen(open); };
@@ -266,6 +288,7 @@ export function App() {
   const generatedStore = useRef<GeneratedStore>({ secret: "", rating: "", listeners: new Set() }).current;
   const request = useRef(0);
   const items = useMemo(() => filterItems(vault.items, query, filter), [vault.items, query, filter]);
+  const reused = useMemo(() => reuse.current?.groups(vault.items.filter(item => item.kind === "login").map(item => item.id)) ?? new Map<string, string[]>(), [vault.items, reuseTick]);
 
   // Mini holds a vault call until the person answers its approval request, and says nothing meanwhile: after a
   // short delay a call still running is shown as waiting for that answer.
@@ -346,6 +369,7 @@ export function App() {
     setForm(blankForm()); setFormError(""); setSaving(true);
     try {
       const created = await waitingOn(mini.vault.create(payload));
+      if (payload.kind === "login") notePasswords([{ id: created.id, password: payload.password }]);
       setFormOpen(false); setDetail(null); setMessage("");
       await refresh(created.id);
     } catch (error) {
@@ -363,6 +387,7 @@ export function App() {
     setDeleteId("");
     try {
       await waitingOn(mini.vault.delete(id));
+      reuse.current?.forget(id);
       setVault(current => current.status === "unlocked" ? { ...current, items: current.items.filter(item => item.id !== id) } : current);
       if (selectedDetail.current?.id === id) { setDetail(null); setMessage(""); }
     } catch (error) {
@@ -370,7 +395,15 @@ export function App() {
     } finally { pendingDeletes.current.delete(id); }
   }
 
-  function startCreate() { setForm(blankForm()); setFormError(""); setDetailsOpen(false); setNewKind("login"); setFormOpen(true); }
+  function startCreate() { setForm(blankForm()); setFormError(""); setDetailsOpen(false); setNewKind("login"); setPanel(null); setFormOpen(true); }
+  function openPanel(next: "import" | "export") { closeForm(); setDetail(null); setPanel(next); }
+  // What an import saved: fingerprint the passwords, read the list again, and answer how many of them are reused.
+  async function imported(saved: { id: string; password: string }[]): Promise<number> {
+    notePasswords(saved);
+    await refresh();
+    const groups = reuse.current?.groups(saved.map(s => s.id));
+    return groups ? saved.filter(s => groups.has(s.id)).length : 0;
+  }
   function closeForm() { setFormOpen(false); setForm(blankForm()); }
 
   function openMenu(e: MouseEvent) {
@@ -428,13 +461,18 @@ export function App() {
           <h2 id="library-title">Items {hasItems && <span class="count">{vault.items.length}</span>}</h2>
           <div class="heading-actions">
             {embedded && status}
-            {hasItems && !formOpen && <Button kind="primary" icon="plus" class="new-item" onClick={startCreate}>New item</Button>}
+            {hasItems && !formOpen && !panel && <Button kind="primary" icon="plus" class="new-item" onClick={startCreate}>New item</Button>}
             <IconButton icon="more" label="More" haspopup="menu" expanded={!!menuAt} onClick={openMenu} />
           </div>
         </div>
         {menuAt && <Popover x={menuAt.x} y={menuAt.y} width={MENU_WIDTH} label="Vault" onClose={() => setMenuAt(null)}>
           <MenuItem icon="refresh" onClick={() => { setMenuAt(null); void refresh(); }}>Refresh</MenuItem>
           <MenuItem icon="key" check={genOpen} onClick={() => { setMenuAt(null); toggleGenerator(); }}>Password generator</MenuItem>
+          {vault.status === "unlocked" && <>
+            <MenuSep />
+            <MenuItem icon="upload" onClick={() => { setMenuAt(null); openPanel("import"); }}>Import logins…</MenuItem>
+            {hasItems && <MenuItem icon="download" onClick={() => { setMenuAt(null); openPanel("export"); }}>Export list…</MenuItem>}
+          </>}
         </Popover>}
 
         {banner}
@@ -449,6 +487,9 @@ export function App() {
             {chips.map(value => <Chip key={value} pressed={filter === value} onClick={() => setFilter(value)}>{filterLabel[value]}</Chip>)}
           </ChipGroup>}
         </div>}
+
+        {panel === "import" && <ImportCard items={vault.items} hideSignal={hideSignal} create={item => waitingOn(mini.vault.create(item))} onAdded={imported} onClose={() => setPanel(null)} />}
+        {panel === "export" && <ExportCard items={vault.items} onClose={() => setPanel(null)} />}
 
         {formOpen && <section class="create-card" aria-labelledby="create-title" onKeyDown={e => { if (e.key === "Escape") closeForm(); }}>
           <div class="card-head">
@@ -497,14 +538,16 @@ export function App() {
                   <strong>{item.name}</strong>
                   <small>{item.site || item.username || kindLabel(item.kind)}</small>
                 </span>
+                {reused.has(item.id) && <Chip size="sm" tone="warn" icon="warn">Reused password</Chip>}
                 {item.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}
                 <Icon name="right" size={13} />
               </button>
             </div>)}
-          </div> : (vault.items.length > 0 || !formOpen) && <EmptyPanel size="compact" icon={vault.items.length ? "search" : "lock"}
+          </div> : (vault.items.length > 0 || (!formOpen && !panel)) && <EmptyPanel size="compact" icon={vault.items.length ? "search" : "lock"}
             title={vault.items.length ? "No matches found" : "Your vault is ready for its first item"}
             body={vault.items.length ? "Try another search or filter." : "Save logins, API keys, and secure notes in your encrypted vault."}
-            action={vault.items.length ? undefined : { label: "New item", icon: "plus", onClick: startCreate }} />)}
+            action={vault.items.length ? undefined : { label: "New item", icon: "plus", onClick: startCreate }}
+            secondary={vault.items.length ? undefined : { label: "Import logins", icon: "upload", onClick: () => openPanel("import") }} />)}
 
           {detail && <section class="detail" aria-label="Item details" onKeyDown={e => { if (e.key === "Escape") setDetail(null); }}>
             <span class="sr-only">ITEM DETAILS</span>
@@ -528,6 +571,10 @@ export function App() {
                 </dd>
               </div>
             </dl>
+            {reused.has(detail.id) && <p class="reuse-note">
+              <Icon name="warn" size={13} />
+              <span>Uses the same password as {reuseNames(reused.get(detail.id) ?? [], vault.items)}. A different password for each site is safer. <small>Vault compares only passwords added while it is open.</small></span>
+            </p>}
             {detail.kind === "login" && detail.hasTotp && <TotpCard key={detail.id} itemId={detail.id} waitingOn={waitingOn} onCopy={copyAndReport} onMessage={setMessage} />}
             <div class="delete-area">
               {deleteReview?.id === detail.id
