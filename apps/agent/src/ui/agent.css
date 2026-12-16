@@ -640,16 +640,25 @@ button.bot-working-open:hover { background: var(--wash); }
 .run-failed { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .run-failed > :first-child { flex: 1; min-width: 0; }
 .run-stopped { display: flex; align-items: center; gap: var(--sp-2); font-size: 12.5px; }
-/* AGT-09 · The "Halted safely" card under a stopped or paused run (HaltedCard.tsx): what finished, what was left. */
-.halted-card { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--warn-wash); box-shadow: var(--canvas-shadow); font-size: var(--fs-meta); }
+/* AGT-09 · The card under a stopped or paused run (HaltedCard.tsx): a head line, the one warning when a step may still go
+   through, one next step, and the rest (what finished, what was left) behind "More" or "Details". It is calm unless a step is
+   unsure, which tints it; the warning line says so in words too. */
+.halted-card { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: var(--fs-meta); }
+.halted-card.unsure { background: var(--warn-wash); }
+:is(.halted-warning, .halted-unsure) { display: flex; align-items: flex-start; gap: var(--sp-1); color: var(--warn-ink); }
+:is(.halted-warning, .halted-unsure) .halted-warn-icon { display: inline-flex; flex: none; margin-top: var(--sp-05); }
 .halted-head { display: flex; align-items: baseline; gap: var(--sp-15); flex-wrap: wrap; }
-.halted-head > svg { color: var(--warn-ink); flex: none; align-self: center; }
-.halted-why { font-size: var(--fs-meta); }
+.halted-icon { display: inline-flex; color: var(--muted); flex: none; align-self: center; }
+.halted-card.unsure .halted-icon { color: var(--warn-ink); }
 .halted-line { margin: 0; overflow-wrap: anywhere; }
 .halted-left { margin: 0; padding-left: var(--sp-4); }
-.halted-unsure { display: flex; align-items: flex-start; gap: var(--sp-1); color: var(--warn-ink); }
-.halted-unsure > svg { flex: none; margin-top: var(--sp-05); }
 .halted-acts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; margin-top: var(--sp-05); }
+.halted-more { min-width: 0; }
+.halted-more[open] { flex: 1 1 100%; }
+.halted-toggle { width: fit-content; color: var(--muted); cursor: pointer; }
+.halted-toggle:hover { color: var(--ink); }
+.halted-more-body { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-1); }
+.halted-more-body > .halted-acts { margin-top: 0; }
 /* AGT-09 · The run row menu on the Tasks page: each control with its help sentence on a line under it. */
 .mi.run-menu-item { align-items: flex-start; white-space: normal; padding-block: var(--sp-15); }
 .mi.run-menu-item .mi-ic { margin-top: var(--sp-05); }
@@ -1371,8 +1380,9 @@ button.todo-strip:hover { background: var(--hover); }
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 .ag-art-thread .run-failed > [role="alert"] { background: transparent !important; }
 .ag-art-thread .run-stopped { align-self: flex-start; }
-/* The halted card lost its blur with the rest, so it gets the same denser fill as a failed run. */
-.ag-art-thread .halted-card { background: linear-gradient(var(--warn-wash), var(--warn-wash)), var(--cushion-msg); }
+/* The halted card lost its blur with the rest, so it gets a denser fill: the message cushion, under the warn wash when a step is unsure. */
+.ag-art-thread .halted-card { background: var(--cushion-msg); }
+.ag-art-thread .halted-card.unsure { background: linear-gradient(var(--warn-wash), var(--warn-wash)), var(--cushion-msg); }
 .ag-art-thread :is(.bot-welcome-id, .bot-turn, .run-working) { background: var(--cushion); box-shadow: 0 0 0 1px var(--cushion-rim); }
 .ag-art-thread .bot-welcome-id { align-self: center; border-radius: var(--r-xl); padding: var(--sp-4) 22px; }
 .ag-art-thread :is(.bot-turn, .run-working) { align-self: flex-start; border-radius: var(--r-pill); padding: 3px var(--sp-25) 3px var(--sp-1); }

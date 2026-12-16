@@ -1103,18 +1103,37 @@ function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: Component
   );
 }
 
-/** What a paused run's card offers (AGT-09): carry on (Resume, or Hand back after a take over), or Stop. Each is the
- *  controller's existing control; a stand-in controller without them shows none. */
-function PausedActions({ run, c }: { run: Run; c: Controller }) {
-  if (typeof c.requestStop !== "function") return null;
+/**
+ * The card under a stopped run (AGT-09). The chat's last run, while nothing runs, offers one next step: Continue when it can
+ * carry on in the same chat from what the run already finished, otherwise Retry, which starts the turn again. The other of
+ * the two and "Look at where it stopped" wait behind "More"; an older run's sit behind "Details", with no Continue.
+ */
+function StoppedCard({ run, c, acts, canContinue, retry }: { run: Run; c: Controller; acts: ReturnType<typeof runActions>; canContinue: boolean; retry: () => void }) {
+  const canRetry = run.reason !== "max_steps" && acts.can;
+  const continues = canContinue && acts.latest;
+  const retryButton = (primary: boolean) => <Button size="sm" kind={primary ? "primary" : "ghost"} icon="refresh" onClick={retry}>Retry</Button>;
   return (
-    <>
-      {run.takenOver
-        ? <Button size="sm" kind="primary" icon="play" onClick={() => void c.handBack(run.id)}>Hand back</Button>
-        : <Button size="sm" kind="primary" icon="play" onClick={() => void c.requestResume(run.id)}>Resume</Button>}
-      <Button size="sm" icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>
-    </>
+    <HaltedCard run={run} masked view={acts.latest ? "latest" : "older"}
+      primary={continues
+        ? <Button size="sm" kind="primary" icon="play" onClick={() => void c.continueRun(run.id)}>Continue</Button>
+        : acts.latest && canRetry && retryButton(true)}
+      actions={<>
+        {canRetry && (continues || !acts.latest) && retryButton(false)}
+        <Button size="sm" kind="ghost" onClick={() => openRun(c, run.id)}>Look at where it stopped</Button>
+      </>} />
   );
+}
+
+/** What a paused run's card offers (AGT-09): carry on (Resume, or Hand back after a take over) as its one next step, and Stop
+ *  behind "More". Each is the controller's existing control; a stand-in controller without them shows none. */
+function pausedControls(run: Run, c: Controller): { primary?: ComponentChildren; actions?: ComponentChildren } {
+  if (typeof c.requestStop !== "function") return {};
+  return {
+    primary: run.takenOver
+      ? <Button size="sm" kind="primary" icon="play" onClick={() => void c.handBack(run.id)}>Hand back</Button>
+      : <Button size="sm" kind="primary" icon="play" onClick={() => void c.requestResume(run.id)}>Resume</Button>,
+    actions: <Button size="sm" icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>,
+  };
 }
 
 export function InterruptedRunActions({ c, runId, current, size }: { c: Controller; runId: string; current: () => boolean; size?: "sm" }) {
@@ -1318,15 +1337,8 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           </> : <Button size="sm" kind={offerPlain ? "ghost" : undefined} icon="refresh" onClick={retry}>Retry</Button>)}
         </div>
       )}
-      {run.status === "stopped" && (
-        <HaltedCard run={run} masked actions={<>
-          {/* Continue carries on in the same chat from what the run already finished; Retry starts the turn again. */}
-          {canContinue && acts.latest && <Button size="sm" kind="primary" icon="play" onClick={() => void c.continueRun(run.id)}>Continue</Button>}
-          {run.reason !== "max_steps" && acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}
-          <Button size="sm" kind="ghost" onClick={() => openRun(c, run.id)}>Look at where it stopped</Button>
-        </>} />
-      )}
-      {live && run.paused && <HaltedCard run={run} masked actions={<PausedActions run={run} c={c} />} />}
+      {run.status === "stopped" && <StoppedCard run={run} c={c} acts={acts} canContinue={canContinue} retry={retry} />}
+      {live && run.paused && <HaltedCard run={run} masked view="latest" {...pausedControls(run, c)} />}
       {(reply || (acts.latest && run.status === "done")) && (
         <div class="msg-actions">
           {shareAnswer && !compact && !live && <ChatAnswerShare run={run} c={c} />}
