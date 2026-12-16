@@ -155,7 +155,8 @@ function ReviewPane(p: ReviewPanelProps) {
   const replyReady = !!replyStorage && readyReplyStore === replyStorage;
   const keyedReplies = active?.view.replyReceipts === 1;
   const pendingReply = (id: string) => replyReady ? pendingReplies.find(r => r.reviewId === reviewId && r.commentId === id) : undefined;
-  const replyBlock = replyStorage && !replyReady ? "Waiting for private reply storage." : keyedReplies && !replyStorage
+  const replyBlock = replyReadFailed ? "Replies are unavailable until Reader can check pending replies." :
+    replyStorage && !replyReady ? "Checking for pending replies on this device." : keyedReplies && !replyStorage
     ? "This workspace needs private reply storage before sending." : "";
   const mayEditReply = (id: string) => !replyBlock && !pendingReply(id)
     && (replies.has(replyKey(reviewId, id)) || replies.size < MAX_REPLY_DRAFTS);
