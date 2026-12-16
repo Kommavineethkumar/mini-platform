@@ -12,9 +12,10 @@ import type { Note, NoteKind, NoteView, SearchHit } from "../core";
 import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
 import { TAG_LIMIT, visibleTags } from "./tagChips";
 import { NoteRow } from "../NoteRow";
+import type { FoldersUi } from "./Folders";
 import type { PurgeChoice, Ref, Sel } from "./types";
 
-type Hits = { query: string; kind: NoteKind | null; list: SearchHit[]; error?: string };
+type Hits = { query: string; kind: NoteKind | null; list: SearchHit[]; error?: string; folder?: string };
 type Shown = NoteView & { snippet?: string };
 type Peer = CollabRoomState<Note, NotesArrangement, NotesRoom>["peers"][number];
 
@@ -36,6 +37,8 @@ export interface NoteListProps {
   peerByNote: Map<string, Peer>; pickRow: (n: NoteView, trash: boolean) => void;
   /** The sources rail is beside the list: it holds the kind filters, so the chips are not drawn. */
   railOn?: boolean;
+  /** Folders (Folders.tsx): the row above the list, the folder on screen, and the way to make one. Off in a shared or view-only space. */
+  folders?: FoldersUi;
 }
 
 /** Inside the header of the notes: search, my sort (in a room) and New note. */
@@ -64,7 +67,7 @@ export function TrashListHead({ closeTrash, setConfirmPurge, trash, purging, tra
 }
 
 /** Between the header and the rows: the kind and tag chips, and whatever could not be read (with its retry). */
-export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, tags, tag, pickTag, setTag, error, setError, load, loadTrash, listError, setListError, notes, hits, query, retryableSearch, workspace, setHits, setSearchAttempt, trashError }: NoteListProps) {
+export function NoteListNotices({ folders, inTrash, railOn, kinds, kind, setKind, tags, tag, pickTag, setTag, error, setError, load, loadTrash, listError, setListError, notes, hits, query, retryableSearch, workspace, setHits, setSearchAttempt, trashError }: NoteListProps) {
   // The most-used tags show; "+N more" opens the rest in place.
   const [allTags, setAllTags] = useState(false);
   const { shown: shownTags, hidden: hiddenTags } = visibleTags(tags, tag, allTags);
@@ -80,6 +83,7 @@ export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, tags, t
   const foldTags = (all: boolean) => { moved.current = true; setAllTags(all); };
   return (
     <>
+      {folders?.bar}
       {!inTrash && !railOn && kinds.length > 0 && (
         // biome-ignore lint/a11y/useSemanticElements: the same labelled group as the tag filters below; a fieldset would restyle the chips
         <div class="tags kinds" role="group" aria-label="Filter by kind" data-mini-region="note-list/kinds" data-mini-region-label="Kind filters">
@@ -122,7 +126,7 @@ export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, tags, t
 }
 
 /** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
-export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, sections, sel, peerByNote, pickRow }: NoteListProps) {
+export function NoteListItems({ folders, inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, sections, sel, peerByNote, pickRow }: NoteListProps) {
   return (
     <>
       {(inTrash && trashError !== null && !shown?.length) || (!inTrash && ((hits?.query === query && hits.error) || (notes === null && listError))) ? null : shown === null || (!inTrash && notes === null) ? (
@@ -134,17 +138,20 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
       ) : !inTrash && notes?.length === 0 && !error && !listError ? (
         <Empty icon="note" title="No notes yet" sub={team && !personalCopy && scope ? `Notes here are shared with everyone in ${scopeName(scope)}.` : "Capture a thought, a link or a to-do. Notes stay on this device, and your agent can read them."} action={readOnly || !compact ? undefined : <Button kind="primary" icon="plus" onClick={startNew}>New note</Button>} />
       ) : shown.length === 0 && query.trim() && !error && !listError ? (
-        <Empty icon="search" title="No matches" sub={kind ? `Nothing in your ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged #${tag}` : ""} has “${query.trim()}”.` : tag ? `Nothing tagged #${tag} has “${query.trim()}”.` : `Nothing in your notes has “${query.trim()}”.`} />
+        <Empty icon="search" title="No matches" sub={folders?.currentName ? `Nothing in the folder “${folders.currentName}”${tag ? ` tagged #${tag}` : ""} has “${query.trim()}”.` : kind ? `Nothing in your ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged #${tag}` : ""} has “${query.trim()}”.` : tag ? `Nothing tagged #${tag} has “${query.trim()}”.` : `Nothing in your notes has “${query.trim()}”.`} />
       ) : shown.length === 0 && kind && !error && !listError ? (
         <Empty icon="filter" title={`No ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged #${tag}` : ""}`} sub="Nothing in this library matches the filters." action={<Button size="sm" onClick={() => { setKind(null); setTag(null); }}>Show all notes</Button>} />
       ) : shown.length === 0 && tag && !error && !listError ? (
         <Empty icon="tag" title={`No notes tagged #${tag}`} sub="Write the tag anywhere in a note to file it here." action={<Button size="sm" onClick={() => setTag(null)}>Show all notes</Button>} />
+      ) : shown.length === 0 && folders?.currentName && !kind && !tag && !error && !listError ? (
+        <Empty icon="folder" title="No notes in this folder" sub={`New note writes one in “${folders.currentName}”. To bring a note here, open it and choose More, then Move to folder.`} />
       ) : (
         sections.map((s) => (
           <div key={s.label || "all"}>
             {s.label && <div class="sec">{s.label}</div>}
             {s.items.map((n) => (
-              <NoteRow key={n.id} note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} peer={!inTrash ? peerByNote.get(n.id) : undefined} onPick={pickRow} />
+              <NoteRow key={n.id} note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} peer={!inTrash ? peerByNote.get(n.id) : undefined} onPick={pickRow}
+                where={!inTrash && query.trim() ? folders?.whereOf(n) : undefined} />
             ))}
           </div>
         ))
@@ -154,7 +161,7 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
 }
 
 /** Under the rows of a personal workspace: the way into Trash. */
-export function NoteListFoot({ inTrash, room, openTrash, trash }: NoteListProps) {
+export function NoteListFoot({ folders, inTrash, room, openTrash, trash }: NoteListProps) {
   const trashCount = trash?.length ?? 0;
   if (!(!inTrash && !room)) return null;
   return (
@@ -162,6 +169,11 @@ export function NoteListFoot({ inTrash, room, openTrash, trash }: NoteListProps)
         <button type="button" class="btn sm ghost trash-open" onClick={() => void openTrash()}>
           <Icon name="trash" size={13} />Trash{trashCount > 0 && <Badge>{trashCount}</Badge>}
         </button>
+        {folders?.on && (
+          <button type="button" class="btn sm ghost folder-new" onClick={folders.askNew}>
+            <Icon name="folder" size={13} />New folder
+          </button>
+        )}
       </div>
   );
 }

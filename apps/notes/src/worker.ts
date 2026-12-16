@@ -9,6 +9,8 @@ import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf } from "@mini/types";
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
+import { FOLDERS_KEY, addFolder, changeFolder, dropFolder, folderOf, folderTree, inFolder, readFolders, requireFolder, requireFolderId, withDescendants, type Folder, type FolderView } from "./folders";
+import { MAX_NOTE_IMAGES, checkImage, imageKey, imageMarkdown, imagePrefix, imageRefs, newImageId, readImage, requireImageId, type StoredImage } from "./images";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
@@ -226,10 +228,10 @@ async function newestLive(ctx: WorkerCtx, limit: number, pinnedOnly: boolean): P
  * The reply is not capped here. `limit` notes with more text than the worker or its result may hold still fail
  * with the host's own error, as they always did; no note outside the reply is held on the way to it.
  */
-async function listNotes(ctx: WorkerCtx, listing: Listing, limit: number, pinnedOnly = false, kind?: NoteKind): Promise<Note[]> {
+async function listNotes(ctx: WorkerCtx, listing: Listing, limit: number, pinnedOnly = false, kind?: NoteKind, within?: ReadonlySet<string>): Promise<Note[]> {
   const read = manyReader(ctx);
-  // `kind` is part of what is shown, so `limit` counts only notes of that kind, on every path below.
-  const shown = (v: unknown): v is Note => isNote(v) && isTrashed(v) === (listing === "trash") && (!pinnedOnly || v.pinned) && ofKind(v, kind);
+  // `kind` and the folder are part of what is shown, so `limit` counts only those notes, on every path below.
+  const shown = (v: unknown): v is Note => isNote(v) && isTrashed(v) === (listing === "trash") && (!pinnedOnly || v.pinned) && ofKind(v, kind) && (!within || inFolder(v, within));
   const sorted = (notes: Note[]) => (listing === "trash" ? trashedNotes(notes) : sortNotes(notes, listing)).slice(0, limit);
   const order = rankOrder(listing);
   const rank = (key: string, at: number, n: Note): Rank => ({
@@ -279,11 +281,13 @@ async function listNotes(ctx: WorkerCtx, listing: Listing, limit: number, pinned
  * index is asked for candidates of that kind; one that predates kinds answers with candidates of every kind. Both
  * are supersets, read and checked here like the rest.
  */
-async function search(ctx: WorkerCtx, query: string, limit: number, kind?: NoteKind): Promise<SearchHit[]> {
+async function search(ctx: WorkerCtx, query: string, limit: number, kind?: NoteKind, within?: ReadonlySet<string>): Promise<SearchHit[]> {
   const terms = words(query);
   if (!terms.length) return [];
   const read = manyReader(ctx);
-  const among = (values: unknown[]) => searchNotes(liveNotes(values.filter(isNote)).filter((n) => ofKind(n, kind)), query, limit);
+  // A folder narrows like a kind does: before the notes are ranked, so `limit` counts only the matches inside it.
+  const here = (n: Note) => ofKind(n, kind) && (!within || inFolder(n, within));
+  const among = (values: unknown[]) => searchNotes(liveNotes(values.filter(isNote)).filter(here), query, limit);
   let keys = await indexedSearchKeys(ctx, "notes", terms, undefined, facetOf(kind));
   const have = new Map<string, unknown>();
   if (keys !== undefined) {
@@ -308,7 +312,7 @@ async function search(ctx: WorkerCtx, query: string, limit: number, kind?: NoteK
       for (const k of window) {
         const n = have.has(k) ? have.get(k) : got.get(k);
         have.delete(k);
-        if (isNote(n) && !isTrashed(n) && ofKind(n, kind)) ranker.offer(k, n);
+        if (isNote(n) && !isTrashed(n) && here(n)) ranker.offer(k, n);
       }
     }
     have.clear();
@@ -320,7 +324,7 @@ async function search(ctx: WorkerCtx, query: string, limit: number, kind?: NoteK
       for (const p of picks) {
         const hit = ranker.confirm(p, got.get(p.key) as Note | undefined);
         // A note reclassified between the reads no longer belongs: rank again, as for any other change.
-        if (!hit || !ofKind(hit, kind)) { changed = true; break; }
+        if (!hit || !here(hit)) { changed = true; break; }
         hits.push(hit);
       }
     }
@@ -413,6 +417,53 @@ async function forkOriginal(ctx: WorkerCtx, forkOf: unknown, expectedWorkspace?:
   return original && original.id === forkOf && !isTrashed(original) ? original : undefined;
 }
 
+const WS_CHANGED = "Workspace changed; return to the original workspace to save.";
+
+/** Every folder of this workspace (folders.ts): one small stored list, guarded like a note. */
+const folderStore = {
+  get: async (ctx: WorkerCtx, expectedWorkspace?: string): Promise<Folder[]> =>
+    readFolders((await ctx.cap<{ value?: unknown }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key: FOLDERS_KEY, expectedWorkspace }))?.value),
+  set: (ctx: WorkerCtx, folders: Folder[], expectedWorkspace?: string) =>
+    ctx.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key: FOLDERS_KEY, value: folders, expectedWorkspace }),
+};
+
+const folderView = (folders: readonly Folder[], id: string): FolderView => {
+  const f = folderTree(folders).find((x) => x.id === id);
+  if (!f) throw new Error("That folder is no longer there.");
+  return f;
+};
+
+/** The folder a list or a search was narrowed to, with the folders inside it; undefined when none was asked for. */
+async function folderScope(ctx: WorkerCtx, folder: unknown): Promise<ReadonlySet<string> | undefined> {
+  if (folder === undefined || folder === null) return undefined;
+  const id = requireFolderId(folder, "folder");
+  const folders = await folderStore.get(ctx);
+  requireFolder(folders, id);
+  return withDescendants(folders, id);
+}
+
+/** `note` as it is stored in `folder`: a note in no folder carries no `folder` key at all. */
+function withFolder(note: Note, folder: string | undefined): Note {
+  if (folder !== undefined) return { ...note, folder };
+  const { folder: _none, ...rest } = note;
+  return rest;
+}
+
+/** The keys of the images kept with a note (images.ts). */
+async function imageKeysOf(ctx: WorkerCtx, noteId: string, expectedWorkspace?: string): Promise<string[]> {
+  const r = await ctx.cap<{ keys?: unknown }>("storage.kv", expectedWorkspace === undefined ? "list" : "listGuarded", { prefix: imagePrefix(noteId), expectedWorkspace });
+  return Array.isArray(r?.keys) ? r.keys.filter((k): k is string => typeof k === "string") : [];
+}
+
+/** A note deleted for good takes its images with it. Never fails the delete: what is left is only unreachable bytes, and is logged. */
+async function forgetImages(ctx: WorkerCtx, noteId: string, expectedWorkspace?: string) {
+  try {
+    for (const key of await imageKeysOf(ctx, noteId, expectedWorkspace)) {
+      await ctx.cap("storage.kv", expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key, expectedWorkspace });
+    }
+  } catch (e) { ctx.log("images not removed", String((e as Error)?.message ?? e)); }
+}
+
 const IN_TRASH = "That note is in Trash. Restore it to change it.";
 /** Entries `sidebarEntries` keeps. */
 const SIDEBAR_LIMIT = 50;
@@ -469,7 +520,9 @@ export default defineWorker<NotesActions>({
     // What it is: the kind asked for; else a copy is what its original is; else a capture that names a web page (its
     // `url`, or the Browser tab it was saved from) is a clip; else a plain note, which stores no `kind` at all.
     const kind = asked ?? (original ? kindOf(original) : source || /^https?:/i.test(safeUrl(input.url) ?? "") ? "clip" : "note");
-    const note = withKind<Note>({ id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}), ...(forkedFrom ? { forkedFrom } : {}) }, kind);
+    // Filed at once when a folder is named; it must be one that is there.
+    const folder = input.folder === undefined || input.folder === null ? undefined : requireFolder(await folderStore.get(ctx, input.expectedWorkspace), requireFolderId(input.folder, "folder")).id;
+    const note = withKind<Note>({ id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}), ...(forkedFrom ? { forkedFrom } : {}), ...(folder ? { folder } : {}) }, kind);
     // "Kept about this": a note jotted in Notes' own panel about a chat cites that chat (about/source.ts).
     if (!note.source) { const about = aboutSource((input as { aboutChat?: unknown })?.aboutChat, ctx.actor); if (about) note.source = about; }
     await kv.set(ctx, note, input.expectedWorkspace);
@@ -483,16 +536,18 @@ export default defineWorker<NotesActions>({
     const by = ctx.settings?.sort === "title" ? "title" : "recent";
     const pinnedOnly = input?.pinned === true;
     const kind = optionalKind(input?.kind);
+    const within = await folderScope(ctx, input?.folder);
     // The index orders by recency only, so a title sort ranks the library itself. It can narrow to a kind, so that
     // `limit` counts the notes of that kind and not the newest notes of any kind; where it cannot (an older host),
     // `indexedLive` says so and the library is ranked here, to the same answer.
-    const indexed = by === "recent" ? await indexedLive(ctx, pinnedOnly ? "pinnedOnly" : "pinnedFirst", limit, true, kind) : undefined;
-    return { notes: (indexed?.notes ?? (await listNotes(ctx, by, limit, pinnedOnly, kind))).map(view) };
+    // The index does not know folders, so a list of one folder ranks the library itself too.
+    const indexed = by === "recent" && !within ? await indexedLive(ctx, pinnedOnly ? "pinnedOnly" : "pinnedFirst", limit, true, kind) : undefined;
+    return { notes: (indexed?.notes ?? (await listNotes(ctx, by, limit, pinnedOnly, kind, within))).map(view) };
   },
 
   async "notes.search.v1"(input, ctx) {
     if (typeof input?.query !== "string") throw new Error('"query" must be a string');
-    return { notes: await search(ctx, input.query, clampLimit(input.limit, 50, 200), optionalKind(input.kind)) };
+    return { notes: await search(ctx, input.query, clampLimit(input.limit, 50, 200), optionalKind(input.kind), await folderScope(ctx, input.folder)) };
   },
 
   async "notes.update.v1"(input, ctx) {
@@ -510,6 +565,19 @@ export default defineWorker<NotesActions>({
     // Reclassifying: only when the kind asked for is not what the note already is, so a stored note is not rewritten for nothing.
     const rekind = kind !== undefined && kind !== kindOf(cur);
     if (rekind) next = withKind(next, kind);
+    // Filing: `folder` moves the note into a folder that is there; null takes it out of its folder. Filing alone is not
+    // an edit: the text, the pin and the time it was last edited stay as they were.
+    if (input.folder !== undefined) {
+      const to = input.folder === null || input.folder === "" ? undefined : requireFolder(await folderStore.get(ctx, input.expectedWorkspace), requireFolderId(input.folder, "folder")).id;
+      if (to !== cur.folder) {
+        next = withFolder(next, to);
+        if (next.text === cur.text && next.pinned === cur.pinned && !rekind) {
+          await kv.set(ctx, next, input.expectedWorkspace);
+          ctx.log("filed", id);
+          return { note: view(next) };
+        }
+      }
+    }
     if (next.text !== cur.text || next.pinned !== cur.pinned || rekind) {
       // Baton (labs): who wrote the text last, so an open pane can hold an agent's edit; and an agent's text that anyone
       // else writes over is always kept in History, so an edit a pane held and never took is not lost.
@@ -587,7 +655,7 @@ export default defineWorker<NotesActions>({
         if (unsupported(e)) throw new Error("Update Mini before permanently deleting a reviewed note.");
         throw e;
       });
-      if (result?.swapped === true) { await forgetSpot(ctx, id); await forgetHeld(ctx, id); }
+      if (result?.swapped === true) { await forgetSpot(ctx, id); await forgetHeld(ctx, id); await forgetImages(ctx, id, input.expectedWorkspace); }
       return { deleted: result?.swapped === true };
     }
     if (input.permanent !== true) {
@@ -604,6 +672,7 @@ export default defineWorker<NotesActions>({
     catch (e) { ctx.log("revisions not removed", String((e as Error)?.message ?? e)); }
     await forgetSpot(ctx, id);
     await forgetHeld(ctx, id);
+    await forgetImages(ctx, id, input.expectedWorkspace);
     ctx.log("deleted", id);
     if (!isTrashed(cur)) await publishSidebar(ctx);
     return { deleted: true };
@@ -616,7 +685,14 @@ export default defineWorker<NotesActions>({
     if (!cur) throw new Error(`No note with id ${id}. It may have been deleted permanently.`);
     if (!isTrashed(cur)) return { note: view(cur), restored: false };
     // Everything else comes back as it was: text, pin, history and the time it was last edited.
-    const { trashedAt: _trashedAt, ...next } = cur;
+    const { trashedAt: _trashedAt, ...kept } = cur;
+    // Its folder too, while that folder is still there; a note whose folder was deleted comes back in no folder.
+    let next: Note = kept;
+    if (kept.folder !== undefined) {
+      let folders: Folder[] | null = null;
+      try { folders = await folderStore.get(ctx, input.expectedWorkspace); } catch (e) { ctx.log("folders not read", String((e as Error)?.message ?? e)); }
+      if (folders && folderOf(kept, folders) === undefined) next = withFolder(kept, undefined);
+    }
     const expected = input.expectedTrashedAt;
     if (expected !== undefined) {
       const changed = () => new Error("This note changed in Trash after that action. Review it in Trash before restoring.");
@@ -643,6 +719,62 @@ export default defineWorker<NotesActions>({
     return { notes: (await listNotes(ctx, "trash", clampLimit(input?.limit, 200, 500), false, optionalKind(input?.kind))).map(view) };
   },
 
+  // Folders (folders.ts). Reading them changes nothing.
+  async "notes.folders.list.v1"(_input, ctx) {
+    return { folders: folderTree(await folderStore.get(ctx)) };
+  },
+
+  async "notes.folders.create.v1"(input, ctx) {
+    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error(WS_CHANGED);
+    const out = addFolder(await folderStore.get(ctx, input?.expectedWorkspace), { name: input?.name, parent: input?.parent });
+    await folderStore.set(ctx, out.folders, input?.expectedWorkspace);
+    ctx.log("folder created", out.folder.id);
+    return { folder: folderView(out.folders, out.folder.id) };
+  },
+
+  // Rename and/or move. The folder's notes name it by id, so they go with it and none is rewritten.
+  async "notes.folders.update.v1"(input, ctx) {
+    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error(WS_CHANGED);
+    const id = requireFolderId(input?.id);
+    const out = changeFolder(await folderStore.get(ctx, input.expectedWorkspace), id, { name: input.name, parent: input.parent });
+    if (out.changed) { await folderStore.set(ctx, out.folders, input.expectedWorkspace); ctx.log("folder changed", id); }
+    return { folder: folderView(out.folders, id) };
+  },
+
+  // Deleting a folder moves every note in it, and in the folders inside it, to Trash, then removes those folders. The
+  // notes go first: if one cannot be moved the folder is kept, so nothing is left filed under a folder that is gone and
+  // the delete can be tried again. The library goes past a window at a time; only the ids to move are held.
+  async "notes.folders.delete.v1"(input, ctx) {
+    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error(WS_CHANGED);
+    const id = requireFolderId(input?.id);
+    const folders = await folderStore.get(ctx, input.expectedWorkspace);
+    const out = dropFolder(folders, id);
+    if (!out.removed.size) return { deleted: false, folders: 0, trashed: 0 };
+    const inside: string[] = [];
+    await eachWindow(manyReader(ctx), await opening(ctx), (rows) => {
+      for (const { value } of rows) if (isNote(value) && !isTrashed(value) && inFolder(value, out.removed)) inside.push(value.id);
+    });
+    let trashed = 0;
+    const trashedAt = Date.now();
+    try {
+      for (const noteId of inside) {
+        const cur = await kv.get(ctx, noteId, input.expectedWorkspace);
+        // Moved out, trashed or deleted since the read: no longer this folder's to trash.
+        if (!cur || isTrashed(cur) || !inFolder(cur, out.removed)) continue;
+        await kv.set(ctx, { ...cur, trashedAt }, input.expectedWorkspace);
+        trashed++;
+      }
+    } catch (e) {
+      ctx.log("folder not deleted", id, String((e as Error)?.message ?? e));
+      if (trashed) await publishSidebar(ctx);
+      throw new Error(`Not every note could be moved to Trash, so the folder was kept. ${trashed} of ${inside.length} moved. Try again.`);
+    }
+    await folderStore.set(ctx, out.folders, input.expectedWorkspace);
+    ctx.log("folder deleted", id, "notes trashed", trashed);
+    if (trashed) await publishSidebar(ctx);
+    return { deleted: true, folders: out.removed.size, trashed };
+  },
+
   // A note as a file (portable.ts). Reads the note and answers the file's name and text; whoever asked saves it. A note in
   // Trash can still be exported: it is the person's text until it is deleted for good.
   async "notes.export.v1"(input, ctx) {
@@ -650,7 +782,51 @@ export default defineWorker<NotesActions>({
     const format = exportFormat(input?.format);
     const note = await kv.get(ctx, id);
     if (!note) throw new Error(`No note with id ${id}`);
-    return exportNote(note, format);
+    // The note's own images go into the file (images.ts): each one its text names is read once, and one that cannot be
+    // read is counted as not included, never a reason to fail the export.
+    const images = new Map<string, StoredImage>();
+    for (const imageId of imageRefs(typeof note.text === "string" ? note.text : "").slice(0, MAX_NOTE_IMAGES)) {
+      try {
+        const image = readImage((await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: imageKey(id, imageId) }))?.value);
+        if (image) images.set(imageId, image);
+      } catch (e) { ctx.log("image not read", String((e as Error)?.message ?? e)); }
+    }
+    return exportNote(note, format, (imageId) => images.get(imageId));
+  },
+
+  // An image kept with a note (images.ts): one storage value per image, beside the note. The note's text is not touched
+  // here; the caller writes the Markdown this answers into the note. Refused for a note in Trash, as an edit is.
+  async "notes.images.add.v1"(input, ctx) {
+    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error(WS_CHANGED);
+    const id = requireId(input?.id);
+    const imageId = input.imageId === undefined ? newImageId() : requireImageId(input.imageId);
+    const image = checkImage(input);
+    const ws = input.expectedWorkspace;
+    const note = await kv.get(ctx, id, ws);
+    if (!note) throw new Error(`No note with id ${id}`);
+    if (isTrashed(note)) throw new Error(IN_TRASH);
+    const key = imageKey(id, imageId);
+    const keys = await imageKeysOf(ctx, id, ws);
+    if (keys.includes(key)) throw new Error("That image is already kept.");
+    if (keys.length >= MAX_NOTE_IMAGES) {
+      // Full: images that neither the note's text nor any of its kept versions names any more make room.
+      const named = new Set(imageRefs(note.text));
+      for (const rev of await revs.get(ctx, id, ws)) for (const ref of imageRefs(rev.text)) named.add(ref);
+      const spare = keys.filter((k) => !named.has(k.slice(imagePrefix(id).length)));
+      if (!spare.length) throw new Error(`This note already keeps ${MAX_NOTE_IMAGES} images. Take one out of the note first.`);
+      for (const k of spare) await ctx.cap("storage.kv", ws === undefined ? "delete" : "deleteGuarded", { key: k, expectedWorkspace: ws });
+    }
+    await ctx.cap("storage.kv", ws === undefined ? "set" : "setGuarded", { key, value: image, expectedWorkspace: ws });
+    ctx.log("image kept", id, imageId, image.bytes);
+    return { imageId, markdown: imageMarkdown(imageId, image.name ?? "Image"), mime: image.mime, bytes: image.bytes };
+  },
+
+  async "notes.images.get.v1"(input, ctx) {
+    const id = requireId(input?.id);
+    const imageId = requireImageId(input?.imageId);
+    const image = readImage((await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: imageKey(id, imageId) }))?.value);
+    if (!image) throw new Error("That image is no longer kept with this note.");
+    return { imageId, mime: image.mime, data: image.data, bytes: image.bytes, ...(image.name ? { name: image.name } : {}) };
   },
 
   // `.md` files as new plain notes (portable.ts). Every file ends as a note or in `skipped` with a reason; no note is

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -74,6 +74,10 @@
             ],
             "description": "What this is: note, clip, bookmark, transcript, recipe or notebook. Left out, a capture with a web url or from a Browser tab is a clip, and anything else a plain note"
           },
+          "folder": {
+            "type": "string",
+            "description": "File the note in this folder: a folder id from notes.folders.list.v1. Left out, the note is in no folder"
+          },
           "expectedWorkspace": {
             "type": "string",
             "description": "Reject the write if the active workspace has changed"
@@ -142,7 +146,7 @@
     {
       "id": "notes.list.v1",
       "title": "List notes",
-      "description": "Lists notes, pinned first, then most recently edited. Notes in Trash are left out. Give kind to list only clips, recipes and so on. Each note says its kind.",
+      "description": "Lists notes, pinned first, then most recently edited. Notes in Trash are left out. Give kind to list only clips, recipes and so on. Each note says its kind. Give folder to list one folder. A note in a folder says so in folder.",
       "input": {
         "type": "object",
         "properties": {
@@ -161,6 +165,10 @@
               "notebook"
             ],
             "description": "Only notes of this kind. note means plain notes"
+          },
+          "folder": {
+            "type": "string",
+            "description": "Only notes in this folder or in a folder inside it: a folder id from notes.folders.list.v1"
           },
           "limit": {
             "type": "integer",
@@ -208,6 +216,10 @@
             ],
             "description": "Only notes of this kind. note means plain notes"
           },
+          "folder": {
+            "type": "string",
+            "description": "Search only this folder and the folders inside it: a folder id from notes.folders.list.v1"
+          },
           "limit": {
             "type": "integer",
             "minimum": 1,
@@ -242,7 +254,7 @@
     {
       "id": "notes.update.v1",
       "title": "Update a note",
-      "description": "Changes a note's text, pinned state and/or kind.",
+      "description": "Changes a note's text, pinned state, kind and/or the folder it is in.",
       "input": {
         "type": "object",
         "properties": {
@@ -266,6 +278,13 @@
               "notebook"
             ],
             "description": "Change what the note is: note, clip, bookmark, transcript, recipe or notebook"
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Move the note into this folder (a folder id from notes.folders.list.v1), or null to take it out of its folder. Moving alone does not change the text or the time it was last edited"
           },
           "expectedWorkspace": {
             "type": "string",
@@ -712,9 +731,328 @@
       "handler": "worker"
     },
     {
+      "id": "notes.folders.list.v1",
+      "title": "List note folders",
+      "description": "Lists the folders notes can be filed in, as a tree read top to bottom: each folder, then the folders inside it. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "The folder: its id, its name, the id of the folder it is inside as parent (absent at the top), its path as read (“Work / Q3”) and its depth",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "parent": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "depth": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "folders"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.folders.create.v1",
+      "title": "Create a note folder",
+      "description": "Makes a folder for notes, at the top or inside another folder. Folders nest at most 5 deep, a workspace keeps at most 200, and two folders in one place cannot share a name.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The folder's name, at most 60 characters"
+          },
+          "parent": {
+            "type": "string",
+            "description": "The id of the folder to make it inside. Left out, it is made at the top"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "object",
+            "description": "The folder: its id, its name, the id of the folder it is inside as parent (absent at the top), its path as read (“Work / Q3”) and its depth",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "parent": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "depth": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "required": [
+          "folder"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.folders.update.v1",
+      "title": "Rename or move a note folder",
+      "description": "Renames a folder and/or moves it into another folder (parent) or to the top (parent: null). Its notes and the folders inside it go with it; no note is changed.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "The new name, at most 60 characters"
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The id of the folder to move it into, or null for the top"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "object",
+            "description": "The folder: its id, its name, the id of the folder it is inside as parent (absent at the top), its path as read (“Work / Q3”) and its depth",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "parent": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "depth": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "required": [
+          "folder"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.folders.delete.v1",
+      "title": "Delete a note folder",
+      "description": "Deletes a folder and the folders inside it. Every note in them moves to Trash, where it can be restored (it comes back in no folder). No note is deleted for good. If a note cannot be moved the folder is kept.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          },
+          "folders": {
+            "type": "integer",
+            "description": "How many folders were deleted"
+          },
+          "trashed": {
+            "type": "integer",
+            "description": "How many notes moved to Trash"
+          }
+        },
+        "required": [
+          "deleted",
+          "folders",
+          "trashed"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.images.add.v1",
+      "title": "Keep an image with a note",
+      "description": "Keeps one image with a note on this device and answers the Markdown that shows it; write that Markdown into the note's text to place the image. PNG, JPEG, GIF or WebP, told from the file's own bytes, at most 750 KB each and 20 per note. The note's text is not changed by this. The image is deleted when the note is deleted for good.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          },
+          "data": {
+            "type": "string",
+            "description": "The image file as base64, at most 750 KB of image"
+          },
+          "mime": {
+            "type": "string",
+            "description": "What the file says it is, for example image/png. Refused when the bytes are something else"
+          },
+          "name": {
+            "type": "string",
+            "description": "The file's name; it becomes the words that describe the image"
+          },
+          "imageId": {
+            "type": "string",
+            "description": "An id for the image like i_abc123, when the caller has already written it into the text. Left out, one is made"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id",
+          "data"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "imageId": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string",
+            "description": "What to write into the note to show the image: ![words](note-image:id)"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "imageId",
+          "markdown",
+          "mime",
+          "bytes"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.images.get.v1",
+      "title": "Read an image kept with a note",
+      "description": "Answers one image a note keeps, as base64 with its kind. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          },
+          "imageId": {
+            "type": "string",
+            "description": "The image's id, as written in the note: ![words](note-image:id)"
+          }
+        },
+        "required": [
+          "id",
+          "imageId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "imageId": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string",
+            "description": "The image file as base64"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "imageId",
+          "mime",
+          "data",
+          "bytes"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "notes.export.v1",
       "title": "Export a note as a file",
-      "description": "Gives a note as a file to save: Markdown (the note's text under a short header with its title and tags) or a web page that stands alone, with every character of the note escaped. Answers the file's name and its text. Changes nothing.",
+      "description": "Gives a note as a file to save: Markdown (the note's text under a short header with its title and tags) or a web page that stands alone, with every character of the note escaped. Answers the file's name and its text. Changes nothing. Images kept with the note are written into the file itself (as data: addresses); images says how many the file carries and how many it could not (not found, or over about 4.5 MB of images in one file).",
       "input": {
         "type": "object",
         "properties": {
@@ -750,6 +1088,21 @@
           },
           "title": {
             "type": "string"
+          },
+          "images": {
+            "type": "object",
+            "description": "Only for a note that names images of its own: included, missing and tooLarge counts",
+            "properties": {
+              "included": {
+                "type": "integer"
+              },
+              "missing": {
+                "type": "integer"
+              },
+              "tooLarge": {
+                "type": "integer"
+              }
+            }
           }
         },
         "required": [

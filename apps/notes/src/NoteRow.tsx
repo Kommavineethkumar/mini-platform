@@ -19,6 +19,8 @@ type NoteRowProps = {
   peer: CollabPeerLike | undefined;
   /** Stable for the life of the list, or every row re-renders with it. */
   onPick: (note: NoteView, inTrash: boolean) => void;
+  /** The folder the note is in, as a path, when the list is not already showing that folder (a search across folders). */
+  where?: string;
 };
 
 /** One entry of the notes list. It re-renders only when one of its props changes, so typing in the open note does not re-preview every row. */
@@ -26,9 +28,9 @@ export class NoteRow extends Component<NoteRowProps> {
   /** Every prop must be compared here: a prop left out would leave its row stale. */
   shouldComponentUpdate(next: NoteRowProps) {
     const p = this.props;
-    return next.note !== p.note || next.query !== p.query || next.selected !== p.selected || next.inTrash !== p.inTrash || next.peer !== p.peer || next.onPick !== p.onPick;
+    return next.note !== p.note || next.query !== p.query || next.selected !== p.selected || next.inTrash !== p.inTrash || next.peer !== p.peer || next.onPick !== p.onPick || next.where !== p.where;
   }
-  render({ note: n, query, selected, inTrash, peer, onPick }: NoteRowProps) {
+  render({ note: n, query, selected, inTrash, peer, onPick, where }: NoteRowProps) {
     const marked = inTrash ? "" : query;
     const kind = kindOf(n);
     const item = (
@@ -40,6 +42,7 @@ export class NoteRow extends Component<NoteRowProps> {
           <span class="when">{inTrash ? `deleted ${ago(n.trashedAt ?? n.updatedAt)}` : ago(n.updatedAt)}</span>
         </div>
         <div class="sub"><Highlight text={n.snippet || previewOf(n.text) || "No additional text"} query={marked} /></div>
+        {where && <div class="where"><Icon name="folder" size={10} /><span class="sr-only">In the folder </span>{where}</div>}
       </button>
     );
     return peer ? <PeerSelection peer={peer} editing={peer.editing === n.id} block>{item}</PeerSelection> : item;

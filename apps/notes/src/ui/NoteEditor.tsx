@@ -46,6 +46,10 @@ export interface NoteEditorProps {
   togglePin: () => Promise<void>; changeKind: (kind: NoteKind) => Promise<void>; deleting: string | null; onDelete: () => void; onShareBrief: () => void; copy: () => Promise<boolean>;
   /** Export the open note as a file; import `.md` files (NoteFiles.tsx). */
   files: Pick<NoteFiles, "exportAs" | "pick">;
+  /** Images in the note (NoteImages.tsx): what a paste or a drop into the text does, and how the preview draws them. */
+  images?: Pick<import("./NoteImages").NoteImages, "onPaste" | "onDrop" | "onDragOver" | "render">;
+  /** "Move to folder…" for the open note, and the folder it is in now. Absent where folders do not apply (a shared space, view only). */
+  moveToFolder?: { ask: () => void; where?: string };
   surface: Surface; baton: Baton; history: NoteHistory;
   actionItems: unknown[]; handOff: () => void; taskTitleCopy?: ComponentChildren; sharedChanges?: ComponentChildren;
   conflict: NoteConflict | null; conflictErr: string | null; settle: (choice: Choice, reviewed: NoteConflict) => Promise<void>;
@@ -71,7 +75,7 @@ function selKey(sel: Sel): string {
 export function NoteEditor({
   refs: { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer },
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
-  back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, deleting, onDelete, onShareBrief, copy, files,
+  back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, deleting, onDelete, onShareBrief, copy, files, moveToFolder, images,
   surface, baton, history, actionItems, handOff, taskTitleCopy, sharedChanges, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
   toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
@@ -103,7 +107,7 @@ export function NoteEditor({
             <Button size="sm" kind="danger" icon="trash" onClick={() => trashed && setConfirmPurge({ kind: "one", id: trashed.id, title: trashed.title, trashedAt: trashed.trashedAt })} disabled={!trashed || purging}>Delete permanently</Button>
           </div>
           {trashed ? (
-            <div class="preview solo" role="document" aria-label={`Deleted note: ${trashed.title}`} tabIndex={0}><Markdown text={trashed.text} readOnly /></div>
+            <div class="preview solo" role="document" aria-label={`Deleted note: ${trashed.title}`} tabIndex={0}><Markdown text={trashed.text} image={images?.render} readOnly /></div>
           ) : <div class="center"><span class="muted">This note is no longer in Trash.</span></div>}
           <div class="foot" role="status" data-mini-region="editor/status-bar" data-mini-region-label="Status bar"><Icon name="trash" size={11} /> In Trash{trashed?.trashedAt ? ` · deleted ${ago(trashed.trashedAt)}` : ""} · read only</div>
         </>
@@ -136,7 +140,7 @@ export function NoteEditor({
                 <Icon name="history" size={13} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} files={files} onShareBrief={onShareBrief} onDelete={onDelete} changeKind={changeKind} />
+                surface={surface} copy={copy} files={files} moveToFolder={moveToFolder} onShareBrief={onShareBrief} onDelete={onDelete} changeKind={changeKind} />
             </div>
           </div>
           <SurfaceStrip surface={surface} sel={sel} current={current} draft={draft} />
@@ -177,10 +181,11 @@ export function NoteEditor({
                   if (!readOnlyRef.current) { baton.batonTyped(); onInput(e.currentTarget.value); }
                   else { pending.current = e.currentTarget.value; setDraft(e.currentTarget.value); }
                 }}
+                onPaste={images?.onPaste} onDrop={images?.onDrop} onDragOver={images?.onDragOver}
                 onInput={e => { if (!readOnlyRef.current) { baton.batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
-                  <Markdown text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} />
+                  <Markdown text={previewDraft} image={images?.render} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} />
                 </div>
               )}
             </div>

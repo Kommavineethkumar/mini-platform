@@ -105,8 +105,14 @@ body { overflow: hidden; background: var(--ground); }
 
 /* ---- Notes 2.0: tag pills, Trash, Write / Split / Preview, rendered Markdown, backlinks */
 .notes .tags { flex: none; display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: 0 var(--sp-25) var(--sp-2); max-height: 84px; overflow: auto; }
-.notes .list-foot { flex: none; display: flex; padding: var(--sp-15) var(--sp-2); border-top: 1px solid var(--hair); }
-.notes .trash-open { gap: var(--sp-15); color: var(--muted); }
+.notes .list-foot { flex: none; display: flex; justify-content: space-between; gap: var(--sp-1); padding: var(--sp-15) var(--sp-2); border-top: 1px solid var(--hair); }
+.notes .trash-open, .notes .folder-new { gap: var(--sp-15); color: var(--muted); }
+/* Folders: one row above the list, drawn like the tag chips. The open folder's name reads as where you are, not as a button. */
+.notes .folders { align-items: center; }
+.notes .folder-here { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+.notes .folder-here-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .item .where { display: flex; align-items: center; gap: var(--sp-1); margin-top: var(--sp-05); font-size: var(--fs-micro); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-note { margin: var(--sp-2) 0 0; }
 .notes .trash-title { display: flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 
 .notes .bar .mini-seg { flex: none; margin-right: var(--sp-1); }
@@ -146,6 +152,9 @@ body { overflow: hidden; background: var(--ground); }
 .notes .md table { border-collapse: collapse; font-size: var(--fs-body); }
 .notes .md th, .notes .md td { border: 1px solid var(--hair); padding: 5px var(--sp-25); text-align: left; vertical-align: top; }
 .notes .md th { background: var(--wash); font-weight: var(--fw-semibold); }
+/* One of the note's own images: never wider than the note, and words in its place while it loads or when it is gone. */
+.notes .md .md-image { display: block; max-width: 100%; height: auto; margin: var(--sp-2) 0; border-radius: var(--r-sm); }
+.notes .md .md-image-words { color: var(--muted); font-style: italic; }
 .notes .md-wiki, .notes .md-tag { border: 0; background: transparent; padding: 0; font: inherit; min-height: 0; min-width: 0; color: var(--accent); }
 .notes .md-wiki { text-decoration: underline; text-underline-offset: 2px; }
 .notes .md-wiki.missing { color: var(--muted); text-decoration-style: dashed; }

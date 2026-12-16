@@ -10,6 +10,7 @@ import { api, explain } from "../api";
 import type { NoteView } from "../core";
 import { PICK_ACCEPT, importFiles, importSummary, runImport, saveTextFile, type SendImport } from "../noteFiles";
 import { exportNote, type ExportFormat, type ImportFile, type ImportReport } from "../portable";
+import { MAX_NOTE_IMAGES, imageRefs, imageTallyWords, type StoredImage } from "../images";
 import type { Announce, Ref } from "./types";
 
 export interface NoteFiles {
@@ -23,8 +24,10 @@ export interface NoteFiles {
 
 type Outcome = { report: ImportReport; duplicates: ImportFile[]; workspace: string | undefined };
 
-export function useNoteFiles({ current, draft, canImport, load, workspace, announce }: {
+export function useNoteFiles({ current, draft, canImport, load, workspace, announce, readImage }: {
   current: NoteView | undefined; draft: string; canImport: boolean; load: () => Promise<void>; workspace: Ref<string | undefined>; announce: Announce;
+  /** Reads one of the open note's own images for the file. Absent where notes keep none (a shared space): the file then says the image is not in it. */
+  readImage?: (noteId: string, imageId: string) => Promise<Pick<StoredImage, "mime" | "data"> | null>;
 }): NoteFiles {
   const input = useRef<HTMLInputElement>(null);
   const busy = useRef(false);
@@ -33,10 +36,23 @@ export function useNoteFiles({ current, draft, canImport, load, workspace, annou
 
   const exportAs = (format: ExportFormat) => {
     const now = Date.now();
-    const file = exportNote({ text: draft, createdAt: current?.createdAt ?? now, updatedAt: current?.updatedAt ?? now }, format);
-    // The frame's downloads take it from here: Notes cannot see where it lands, so it says "Saving", not "Saved".
-    if (saveTextFile(file)) void mini.ui.toast(`Saving as ${file.fileName}`);
-    else mini.ui.toastError("Could not save a file here. Use Copy as Markdown instead.");
+    const text = draft, note = current;
+    const save = (images: Map<string, Pick<StoredImage, "mime" | "data">>) => {
+      const file = exportNote({ text, createdAt: note?.createdAt ?? now, updatedAt: note?.updatedAt ?? now }, format, (id) => images.get(id));
+      // An image the file could not carry is said with the save, in the same breath: the file itself says it too.
+      const left = imageTallyWords(file.images);
+      // The frame's downloads take it from here: Notes cannot see where it lands, so it says "Saving", not "Saved".
+      if (saveTextFile(file)) void mini.ui.toast(left ? `Saving as ${file.fileName}. ${left}` : `Saving as ${file.fileName}`);
+      else mini.ui.toastError("Could not save a file here. Use Copy as Markdown instead.");
+    };
+    // The note's own images are read first and written into the file (images.ts). A note with none saves at once.
+    const ids = imageRefs(text).slice(0, MAX_NOTE_IMAGES);
+    if (!ids.length || !note || !readImage) { save(new Map()); return; }
+    void (async () => {
+      const images = new Map<string, Pick<StoredImage, "mime" | "data">>();
+      for (const id of ids) { const image = await readImage(note.id, id).catch(() => null); if (image) images.set(id, image); }
+      save(images);
+    })();
   };
 
   /** One import from start to report. Only one runs at a time. */
