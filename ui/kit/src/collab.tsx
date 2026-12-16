@@ -101,7 +101,15 @@ export interface CollabRoomState<T, A, R extends CollabRoomLike<T, A> = CollabRo
 function snapshot<T, A, R extends CollabRoomLike<T, A>>(room: R | null | undefined): CollabRoomState<T, A, R> {
   // No room yet reads as loading and read-only: nothing can be written to a room that is not there.
   if (!room) return { entries: [], arrangement: {}, peers: [], readOnly: true, status: "loading" };
-  return { room, entries: room.entries(), arrangement: room.arrangement(), peers: room.presence(), readOnly: room.readOnly, status: room.status };
+  const status = room.status;
+  return { room, entries: room.entries(), arrangement: room.arrangement(), peers: status === "closed" ? [] : room.presence(), readOnly: status === "closed" || room.readOnly, status };
+}
+
+function closedSnapshot<T, A, R extends CollabRoomLike<T, A>>(previous: CollabRoomState<T, A, R>): CollabRoomState<T, A, R> {
+  // Closing retires presence and writes; keep the content already rendered from this handle.
+  return previous.status === "closed" && previous.readOnly && !previous.peers.length
+    ? previous
+    : { ...previous, peers: [], readOnly: true, status: "closed" };
 }
 
 /**
@@ -126,14 +134,12 @@ export function useCollabRoom<T = unknown, A = unknown, R extends CollabRoomLike
           ? { ...prev, readOnly: room.readOnly, entries: room.entries(), arrangement: room.arrangement() }
           : snapshot<T, A, R>(room),
       );
-    const onStatus = () =>
-      setState((prev) =>
-        prev.room === room
-          ? prev.status === room.status
-            ? prev
-            : { ...prev, status: room.status }
-          : snapshot<T, A, R>(room),
-      );
+    const onStatus = () => setState((prev) => {
+      if (prev.room !== room) return snapshot<T, A, R>(room);
+      const status = room.status;
+      if (status === "closed") return closedSnapshot(prev);
+      return status === prev.status ? prev : { ...prev, status };
+    });
     const offs = [
       room.subscribe("change", onChange),
       room.subscribe("arrange", onArrange),
@@ -145,6 +151,7 @@ export function useCollabRoom<T = unknown, A = unknown, R extends CollabRoomLike
     setState((prev) => {
       if (prev.room !== room) return snapshot<T, A, R>(room);
       const nextStatus = room.status;
+      if (nextStatus === "closed") return closedSnapshot(prev);
       const nextReadOnly = room.readOnly;
       const nextEntries = room.entries();
       const nextPeers = room.presence();
@@ -254,11 +261,41 @@ export function CollabStatusPill(p: CollabStatusPillProps): JSX.Element {
   const short = state === "edit" && scope.kind === "workspace" && p.status === "live" ? p.workspaceLabel : undefined;
   const compact = p.compact || short === "icon";
   const offline = p.status === "offline";
+  const closed = p.status === "closed";
   const [own, setOwn] = useState(false);
-  const open = p.open ?? own;
+  const [retired, setRetired] = useState(false);
+  const wantedOpen = p.open ?? own;
+  const open = wantedOpen && !retired;
   const setOpen = (v: boolean) => { if (p.open === undefined) setOwn(v); p.onOpenChange?.(v); };
   const btn = useRef<HTMLButtonElement>(null);
+  const closedPill = useRef<HTMLSpanElement>(null);
   const popId = useId();
+  const connection = useRef({ closed });
+  if (connection.current.closed !== closed) connection.current = { closed };
+  const opening = connection.current;
+  const current = () => connection.current === opening && !opening.closed;
+  // Read focus before replacing the old button or its popover. Don't pull focus out of other views.
+  const doc = btn.current?.ownerDocument;
+  const active = doc?.activeElement;
+  const ownedFocus = closed && !!active && (active === btn.current || !!doc?.getElementById(popId)?.contains(active));
+  useLayoutEffect(() => {
+    if (closed && open) {
+      // A caller controlling "open" may still hold its earlier choice. It isn't approval to open a replacement room.
+      setRetired(true);
+      if (p.open === undefined) setOwn(false);
+      p.onOpenChange?.(false);
+    } else if (!wantedOpen && retired) setRetired(false);
+    if (ownedFocus && doc) queueMicrotask(() => {
+      // The portal may remove its focused action after the parent commits. Never override a new focus target.
+      if (connection.current === opening && doc.activeElement === doc.body) closedPill.current?.focus({ preventScroll: true });
+    });
+  }, [closed, open, wantedOpen, retired, ownedFocus, doc, opening, p.open, p.onOpenChange]);
+  if (closed) {
+    return <span class="collab-pill" data-state="closed" role="status" ref={closedPill} tabIndex={-1}>
+      <Icon name="stop" size={14} />
+      <span class="collab-pill-label">Collaboration closed</span>
+    </span>;
+  }
   if (p.status === "access-removed") {
     return <span class="collab-pill" data-state="readonly" data-readonly="true" role="status">
       <Icon name="lock" size={14} />
@@ -281,7 +318,11 @@ export function CollabStatusPill(p: CollabStatusPillProps): JSX.Element {
         aria-controls={open ? popId : undefined}
         aria-label={collabPillSentence(scope, { personalCopy, offline, people: peers.length })}
         title={compact ? collabPillText(scope, { personalCopy, offline }) : undefined}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          if (!current()) return;
+          if (retired) setRetired(false);
+          setOpen(!open);
+        }}
       >
         <span class="collab-pill-icon">
           <Icon name={PILL_ICON[state]} size={14} />
@@ -290,20 +331,21 @@ export function CollabStatusPill(p: CollabStatusPillProps): JSX.Element {
         <span class="collab-pill-label">{short ? scopeName(scope) : collabPillText(scope, { personalCopy })}</span>
         {offline && <><Icon name="cloudoff" size={13} /><span class="collab-pill-label"> · Offline</span></>}
       </button>
-      {open && <Portal><CollabPopover {...p} scope={scope} id={popId} state={state} offline={offline} anchor={btn} onClose={() => setOpen(false)} /></Portal>}
+      {open && <Portal><CollabPopover {...p} scope={scope} id={popId} state={state} offline={offline} anchor={btn}
+        canAct={current} onClose={() => setOpen(false)} /></Portal>}
     </>
   );
 }
 
 const POP_WIDTH = 300;
 
-function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPillState; offline: boolean; anchor: { current: HTMLElement | null }; onClose: () => void }) {
+function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPillState; offline: boolean; anchor: { current: HTMLElement | null }; canAct: () => boolean; onClose: () => void }) {
   const { scope, peers = [], state, offline, anchor } = p;
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(p.onClose);
   close.current = p.onClose;
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
-  const titleId = useId();
+  const titleId = `${p.id}-title`;
   useOverlayHold("dialog");
   useFocusScope(ref, { onEscape: () => close.current(), trap: true });
   // Under the pill, kept inside the window.
@@ -329,7 +371,7 @@ function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPil
     document.addEventListener("pointerdown", onDown, true);
     return () => document.removeEventListener("pointerdown", onDown, true);
   }, []);
-  const act = (f: () => void) => () => { close.current(); f(); };
+  const act = (f: () => void) => () => { if (p.canAct()) { close.current(); f(); } };
   const readOnly = state === "readonly";
   const ask = p.askWhom ?? (scope.kind === "project" ? "Ask a project manager for edit access." : "Ask a workspace admin for edit access.");
   return (

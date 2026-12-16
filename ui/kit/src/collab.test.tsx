@@ -372,6 +372,35 @@ describe("useCollabRoom", () => {
     expect(seen!.status).toBe("offline");
   });
 
+
+  it.each(["live", "offline"] as const)("keeps the last rendered content but removes peers and editability when a %s room closes", status => {
+    const room = fakeRoom({ status, entries: [entry("a", "one")] });
+    room.arr = { a: 2 };
+    room.peers = [asha];
+    mount(<Probe room={room} />);
+    const { entries, arrangement } = seen!;
+    expect(seen).toMatchObject({ status, readOnly: false, peers: [asha] });
+
+    // SDK close clears peer/capability reads and emits status only. Cached content is not freshly read from a closed handle.
+    room.status = "closed";
+    room.peers = [];
+    room.readOnly = true;
+    room.list = [];
+    room.arr = {};
+    room.emit("status");
+    expect(seen).toMatchObject({ status: "closed", readOnly: true, peers: [] });
+    expect(seen!.entries).toBe(entries);
+    expect(seen!.arrangement).toBe(arrangement);
+    const closed = seen;
+    room.emit("status");
+    expect(seen).toBe(closed);
+
+    const next = fakeRoom({ entries: [entry("new", "two")] });
+    next.peers = [three[1]!];
+    mount(<Probe room={next} />);
+    expect(seen).toMatchObject({ room: next, status: "live", readOnly: false, peers: next.peers, entries: next.list });
+  });
+
   it("unsubscribes on unmount and when the room is swapped, and never shows the old room's data", () => {
     const first = fakeRoom({ entries: [entry("a", "one")] });
     const second = fakeRoom({ entries: [entry("z", "last")], readOnly: true });
@@ -385,6 +414,71 @@ describe("useCollabRoom", () => {
     expect(seen!.readOnly).toBe(true);
     act(() => { render(null, root); });
     expect(second.listeners()).toBe(0);
+  });
+});
+
+describe("a closed collaboration view", () => {
+  it.each([true, false])("labels what happened without an edit or copy action (compact: %s)", async compact => {
+    const copy = vi.fn(), fork = vi.fn();
+    await mount(<CollabStatusPill scope={team} status="closed" compact peers={three} onPersonalCopy={copy} onFork={fork} />);
+    const status = root.querySelector(".collab-pill");
+    expect(status?.getAttribute("role")).toBe("status");
+    expect(status?.textContent).toBe("Collaboration closed");
+    expect(status?.tagName).toBe("SPAN");
+    expect(status?.getAttribute("tabindex")).toBe("-1");
+    expect(root.querySelector("button")).toBeNull();
+    expect(pop()).toBeNull();
+    expect(copy).not.toHaveBeenCalled();
+    expect(fork).not.toHaveBeenCalled();
+  });
+
+  it("retires a controlled popover and stale action on close, restores owned focus and requires a new open", async () => {
+    const copy = vi.fn(), changed = vi.fn();
+    const show = (status: CollabStatusLike) => mount(<><CollabStatusPill scope={team}
+      status={status} open onOpenChange={changed} onPersonalCopy={copy} /><button id="after-pill">After pill</button></>);
+    await show("live");
+    const dialog = pop();
+    const oldAction = dialog?.querySelector<HTMLButtonElement>("button");
+    const titleId = dialog?.getAttribute("aria-labelledby");
+    expect(titleId).not.toBe(dialog?.id);
+    expect(document.getElementById(titleId ?? "")?.textContent).toBe("Team workspace Design review");
+    if (!oldAction) throw new Error("Missing fixture popover action");
+    oldAction.focus();
+    expect(document.activeElement).toBe(oldAction);
+
+    await show("closed");
+    expect(pop()).toBeNull();
+    expect(changed).toHaveBeenCalledExactlyOnceWith(false);
+    expect(document.activeElement).toBe(root.querySelector('[role="status"]'));
+    await act(() => oldAction.click());
+    expect(copy).not.toHaveBeenCalled();
+
+    await show("live");
+    expect(pop()).toBeNull();
+    expect(pill().getAttribute("aria-expanded")).toBe("false");
+    await act(() => { pill().focus(); pill().click(); });
+    expect(changed.mock.calls).toEqual([[false], [true]]);
+    await act(() => oldAction.click());
+    expect(copy).not.toHaveBeenCalled();
+    await act(() => pop()?.querySelector("button")?.click());
+    expect(copy).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("does not steal focus from work beside a closed status and keeps offline as a different state", async () => {
+    const show = (status: CollabStatusLike) => mount(<>
+      <CollabStatusPill scope={team} status={status} />
+      <button>Keep working</button>
+    </>);
+    await show("offline");
+    const outside = [...root.querySelectorAll("button")].find(b => b.textContent === "Keep working");
+    if (!outside) throw new Error("Missing other focus target");
+    expect(pill().getAttribute("aria-label")).toContain("offline");
+    expect(pill().textContent).toContain("Offline");
+    outside.focus();
+    await show("closed");
+    expect(document.activeElement).toBe(outside);
+    expect(root.textContent).not.toContain("Offline");
+    expect(root.textContent).toContain("Collaboration closed");
   });
 });
 

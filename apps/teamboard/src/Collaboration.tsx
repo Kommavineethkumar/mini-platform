@@ -58,6 +58,9 @@ export function BoardCollaboration({ room, onOpen }: { room: BoardRoom | null; o
 
 function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: OpenFollowedTask }) {
   const activeRoom = useRef<BoardRoom>();
+  const row = useRef<HTMLDivElement>(null);
+  const followControl = useRef<HTMLSelectElement>(null);
+  const closedFocus = useRef<BoardRoom>();
   const state = useCollabRoom(room);
   const [following, follow] = useState("");
   const currentFollow = useRef("");
@@ -81,12 +84,25 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
       follow("");
       setFollowEnded(true);
     }
-    return () => { activeRoom.current = undefined; };
+    const offStatus = room.subscribe("status", () => {
+      if (activeRoom.current !== room || room.status !== "closed") return;
+      if (document.activeElement === followControl.current) closedFocus.current = room;
+      currentFollow.current = "";
+      handledSelection.current = undefined;
+      follow("");
+      setFollowEnded(false);
+    });
+    return () => { activeRoom.current = undefined; offStatus(); };
   }, [room]);
+  useLayoutEffect(() => {
+    if (state.status !== "closed" || closedFocus.current !== room) return;
+    closedFocus.current = undefined;
+    if (document.activeElement === document.body) row.current?.querySelector<HTMLElement>('[role="status"][data-state="closed"]')?.focus();
+  }, [room, state.status]);
   useEffect(
     () =>
       room.subscribe("presence", (e) => {
-        if (activeRoom.current !== room) return;
+        if (activeRoom.current !== room || room.status === "closed") return;
         setActivity((current) =>
           [
             ...e.joined.map((p) => `${p.name} joined the board`),
@@ -143,10 +159,10 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
   // The row shows only what applies: the status pill when the room needs attention, the follow picker when someone is here
   // (or a follow is running or just ended), and recent activity once something happened. Alone and live, it takes no space.
   const pill = state.status === "offline" || state.status === "access-removed" || state.status === "closed";
-  const canFollow = state.peers.length > 0 || !!following || followEnded;
+  const canFollow = state.status !== "closed" && (state.peers.length > 0 || !!following || followEnded);
   if (!pill && !canFollow && !activity.length) return null;
   return (
-    <div class="tb-team">
+    <div ref={row} class="tb-team">
       {pill && <CollabStatusPill
         scope={room.scope}
         status={state.status}
@@ -154,17 +170,20 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
       />}
       <CollabAvatarStack peers={state.peers} />
       {canFollow && <select
+        ref={followControl}
         class="inp sm collab-follow"
         aria-label="Follow teammate"
         value={following}
         onChange={(e) => {
-          if (activeRoom.current !== room) return;
+          // The SDK can close before Preact removes the old native select.
+          if (activeRoom.current !== room || room.status === "closed") return;
           const id = e.currentTarget.value;
+          const peer = id ? room.presence().find((p) => p.session === id) : undefined;
+          if (id && !peer) return;
           currentFollow.current = id;
           handledSelection.current = undefined;
           follow(id);
           setFollowEnded(false);
-          const peer = state.peers.find((p) => p.session === id);
           followSelection(peer?.selection?.[0]);
         }}
       >
@@ -176,7 +195,7 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
           </option>
         ))}
       </select>}
-      {followEnded && <span class="muted" role="status">Stopped following. Choose them again to keep following.</span>}
+      {state.status !== "closed" && followEnded && <span class="muted" role="status">Stopped following. Choose them again to keep following.</span>}
       {activity.length > 0 && <details class="collab-disclosure">
         <summary>Recent activity</summary>
         {activity.length ? (

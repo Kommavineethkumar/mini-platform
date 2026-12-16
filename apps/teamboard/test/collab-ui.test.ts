@@ -574,6 +574,79 @@ describe("organisation board", () => {
     }
   });
 
+
+  it.each(["live", "offline"] as const)("stops following before a %s Board room closes and requires a fresh choice", async status => {
+    const { BoardCollaboration } = await import("../src/Collaboration");
+    const picked = { id: "local-fixture-peer", session: "fixture-session", name: "Teammate", role: "member" as const, hue: 0, selection: ["t1"] };
+    const next = { ...picked, selection: ["t2"] };
+    const scope = {
+      kind: "project" as const, key: "j:acct/org_1/ws_1/prj_1", account: "acct", orgId: "org_1",
+      workspaceId: "ws_1", projectId: "prj_1", role: "member" as const,
+      label: { workspace: "Engineering", project: "Mini 1.4" },
+      capabilities: { canRead: true, canWrite: true, canArrange: false, isPersonal: false },
+    };
+    type TestRoom = NonNullable<Parameters<typeof BoardCollaboration>[0]["room"]>;
+    const simulation = (initial: typeof picked) => {
+      let peers = [initial];
+      const subscriptions = new Map<string, Set<(event: any) => void>>();
+      const emit = (kind: string, event: unknown) => subscriptions.get(kind)?.forEach(fn => fn(event));
+      const room: TestRoom & { status: TestRoom["status"]; readOnly: boolean } = {
+        scope, status, readOnly: false, entries: () => [], arrangement: () => ({}), presence: () => peers,
+        subscribe(kind, fn) {
+          const listeners = subscriptions.get(kind) ?? new Set<(event: any) => void>();
+          subscriptions.set(kind, listeners);
+          listeners.add(fn);
+          return () => { listeners.delete(fn); };
+        },
+      };
+      return {
+        room,
+        publish(current: typeof picked) { peers = [current]; emit("presence", { peers, joined: [], left: [] }); },
+        close(retainedEvent: () => void) {
+          const latePresence = [...(subscriptions.get("presence") ?? [])];
+          room.readOnly = true;
+          room.status = "closed";
+          peers = [];
+          emit("status", { status: "closed" });
+          subscriptions.clear();
+          retainedEvent();
+          latePresence.forEach(fn => fn({ peers: [next], joined: [], left: [] }));
+        },
+      };
+    };
+    const first = simulation(picked), replacement = simulation(next);
+    const onOpen = vi.fn(() => true);
+    const show = (room: TestRoom) => act(() => render(
+      h("div", {}, h(BoardCollaboration, { room, onOpen }), h("button", { id: "outside" }, "Cached board")), host,
+    ));
+    const picker = () => host.querySelector<HTMLSelectElement>('[aria-label="Follow teammate"]');
+    const choose = (control: HTMLSelectElement, id: string) => {
+      control.value = id;
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    await show(first.room);
+    const old = must(picker());
+    await act(() => choose(old, picked.session));
+    expect(onOpen.mock.calls).toEqual([["t1"]]);
+    old.focus();
+    await act(() => first.close(() => choose(old, picked.session)));
+    expect.soft(onOpen.mock.calls).toEqual([["t1"]]);
+    expect.soft(picker()).toBeNull();
+    const closed = host.querySelector('[role="status"][data-state="closed"]');
+    expect.soft(closed?.textContent).toBe("Collaboration closed");
+    expect.soft(document.activeElement).toBe(closed);
+    expect(host.querySelector("#outside")?.textContent).toBe("Cached board");
+
+    await act(() => { host.querySelector<HTMLButtonElement>("#outside")!.focus(); });
+    await show(replacement.room);
+    await act(() => { replacement.publish(next); choose(old, picked.session); });
+    expect.soft(onOpen.mock.calls).toEqual([["t1"]]);
+    expect.soft(picker()?.value).toBe("");
+    expect(document.activeElement?.id).toBe("outside");
+    await act(() => choose(must(picker()), picked.session));
+    expect.soft(onOpen.mock.calls).toEqual([["t1"], ["t2"]]);
+  });
+
   it("keeps a local task draft while following a teammate and follows again when clean", async () => {
     const listeners = new Set<(event: unknown) => void>();
     let peer = { session: "fixture-peer", name: "Teammate", hue: 0, selection: ["t1"] };

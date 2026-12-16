@@ -35,6 +35,8 @@ vi.mock("@mini/sdk", async (actual) => ({
 import { createCollabRoom, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { useCopyActions, type CollabRefs } from "../src/ui/useCollabSession";
 import { App } from "../src/App";
+import { useCollabRoom } from "@mini/kit";
+import { CollabHeader } from "../src/ui/CollabHeader";
 import { BRIEF_ROOM, validSection, type BriefArrangement, type Section } from "../src/brief";
 import { NOTE_ENTRY_BYTES, type NotesArrangement, type NotesRoom } from "../src/collab";
 import { titleOf, type Note } from "../src/core";
@@ -790,6 +792,36 @@ describe("Notes in a team workspace", () => {
     await tick(150);
     expect(asha.presence().find((p) => p.id === "usr_me")?.editing).toBeUndefined();
   });
+});
+
+it.each(["overflow", "outside", "moves before paint"] as const)("retains understandable Notes focus when a room closes from %s", async mode => {
+  const room = await teammate("Reader");
+  const peers = await Promise.all(["Asha", "Ben", "Chen", "Dee", "Ezra"].map(name => teammate(name)));
+  const openCopy = vi.fn(async () => {});
+  const setPillOpen = vi.fn();
+  function Header() {
+    const state = useCollabRoom<Note, NotesArrangement, NotesRoom>(room);
+    return <>
+      <CollabHeader scope={room.scope} rs={state} room={room} width={345} shell={false} team personalCopy={false} readOnly={state.readOnly}
+        teamRoom={{ current: room }} openCopy={openCopy} backToTeam={openCopy} notes={[]} pillOpen={false} setPillOpen={setPillOpen}
+        briefOpen={false} onBrief={() => {}} said={{ polite: "", assertive: "" }} />
+      <button type="button" class="fixture-outside">Another Notes control</button>
+    </>;
+  }
+  await act(() => render(<Header />, host));
+  await act(() => { peers.forEach(peer => peer.setPresence({ selection: ["fixture-note"] })); });
+  const overflow = await vi.waitFor(() => must(host.querySelector<HTMLButtonElement>(".presence-more")));
+  const outside = must(host.querySelector<HTMLButtonElement>(".fixture-outside"));
+  (mode === "outside" ? outside : overflow).focus();
+  expect(document.activeElement).toBe(mode === "outside" ? outside : overflow);
+  await act(() => { room.close(); if (mode === "moves before paint") outside.focus(); });
+  const status = must(host.querySelector('[role="status"][data-state="closed"]'));
+  expect(status.textContent).toBe("Collaboration closed");
+  expect(host.querySelector(".presence-more")).toBeNull();
+  expect(document.activeElement).toBe(mode === "overflow" ? status : outside);
+  expect(setPillOpen).not.toHaveBeenCalled();
+  expect(openCopy).not.toHaveBeenCalled();
+  expect(net.log).toEqual([]);
 });
 
 describe("A note's kind in a team workspace", () => {
