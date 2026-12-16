@@ -22,6 +22,7 @@ const BROWSER_TAB_ACTIONS: NonNullable<SbEntry["actions"]> = [
   { id: "group:new", label: "Add to new group" },
   { id: "copyLink", label: "Copy link" },
   { id: "copyMarkdownLink", label: "Copy as Markdown link" },
+  { id: "bookmarkTabs:window", label: "Bookmark all tabs" },
   { id: "splitTab", label: "Open in Split Pane" },
   { id: "windowTab", label: "Open in New Window" },
   { id: "mute", label: "Mute Tab" },

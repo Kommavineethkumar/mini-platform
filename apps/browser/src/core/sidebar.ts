@@ -9,7 +9,7 @@ import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
 import { hostOf, isWebUrl, pageTitle } from "./url";
 import { MAX_GROUP_NAME, suggestGroupName } from "./groupName";
 import { canMarkdownLink } from "./tabsMarkdown";
-import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW, copyLinkFlags, copyRowsOf, linksOf, linksText, type CopyLinkFlags, type CopyLinkRows } from "./tabLinks";
+import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW, copyLinkFlags, copyRowsOf, linksOf, linksText, shareableTabs, type CopyLinkFlags, type CopyLinkRows } from "./tabLinks";
 import { UNDO_PLACE, atPlace, canAddPlace, canRestorePlace, canTakeBackPlace, hasSpot, isAway, isMoved, morePlaceNames, morePlaces, placeName, type Spot } from "./place";
 import { ASKING_BADGE } from "./askPulse";
 import { foundLinkOf } from "./kinFound";
@@ -40,7 +40,7 @@ export const MORE_PLACE_RESTORE = "restorePlace:";
 export const ADD_PLACE = "addPlace";
 
 /**
- * Keep a menu within `MAX_ACTIONS`, so the host never refuses the tab's entry: the two "copy links" rows go first, then the
+ * Keep a menu within `MAX_ACTIONS`, so the host never refuses the tab's entry: the "bookmark" row and the two "copy links" rows go first, then the
  * moves to other groups (from the last), then the engine choices, the tidy row and "Reopen group", then the end of the list.
  */
 export function fitActions(out: SidebarAction[], max = MAX_ACTIONS): SidebarAction[] {
@@ -50,7 +50,7 @@ export function fitActions(out: SidebarAction[], max = MAX_ACTIONS): SidebarActi
     for (let i = next.length - 1; i >= 0 && next.length > max; i--) { const a = next[i]; if (a && pred(a)) next.splice(i, 1); }
     return next;
   };
-  let next = drop((a) => a.id === COPY_LINKS_GROUP || a.id === COPY_LINKS_WINDOW, out);
+  let next = drop((a) => a.id === BOOKMARK_TABS_GROUP || a.id === BOOKMARK_TABS_WINDOW || a.id === COPY_LINKS_GROUP || a.id === COPY_LINKS_WINDOW, out);
   next = drop((a) => a.id.startsWith("group:") && a.id !== "group:new" && a.id !== "group:none", next);
   next = drop((a) => a.id.startsWith("site:") || a.id.startsWith("reopen:") || a.id === TIDY_ACTION || a.id.startsWith(REOPEN_GROUP_PREFIX), next);
   return next.slice(0, max);
@@ -176,6 +176,9 @@ export const RENAME_RESET_ACTION = "renameReset";
 export const TIDY_ACTION = "tidyInactive";
 /** The tab-menu row that closes every tab of the tab's group in one step (tabActions.ts `closableGroups`, `groupToClose`). */
 export const CLOSE_GROUP_ACTION = "closeGroup";
+/** The tab-menu rows that save the tab's group, or every tab, into a new bookmarks folder (apps/browser/src/sidebar.ts `bookmarkOpenTabs`). */
+export const BOOKMARK_TABS_GROUP = "bookmarkTabs:group";
+export const BOOKMARK_TABS_WINDOW = "bookmarkTabs:window";
 
 const muteVerb = (muted: boolean) => (muted ? "mute" : "unmute");
 /** What the sidebar says about an unsettled mute, next to any other subtitle. */
@@ -223,6 +226,9 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
       const rows = copy ?? copyRowsOf(t, copyLinkFlags(s));
       if (rows.group) out.push({ id: COPY_LINKS_GROUP, label: "Copy links for this group" });
       if (rows.all) out.push({ id: COPY_LINKS_WINDOW, label: "Copy all tab links" });
+      // One row for the same condition as the copy rows: the group's for a grouped tab, every tab's otherwise.
+      if (rows.group) out.push({ id: BOOKMARK_TABS_GROUP, label: "Bookmark this group" });
+      else if (rows.all && !t.group) out.push({ id: BOOKMARK_TABS_WINDOW, label: "Bookmark all tabs" });
     }
   }
   if (eng && !t.agent) for (const a of engineActions(t, eng)) out.push({ id: a.id, label: a.label });
@@ -1004,6 +1010,7 @@ export type Effect =
   /** Close the inactive tabs in one step (`tidyTabs`); the view works out which when it performs, so a stale menu can't close the wrong ones. */
   | { kind: "tidyInactive"; id: string }
   /** Close every tab of a group in one step (`closeGroupTabs`); the view works out which when it performs, so a stale menu can't close the wrong ones. */
+  | { kind: "bookmarkTabs"; id: string; groupId?: string }
   | { kind: "closeGroup"; id: string; groupId: string }
   /** Bring back the tabs of one closed group (`reopenSessionGroup`); the view reads the ring when it performs. */
   | { kind: "reopenGroup"; id: string; groupId: string }
@@ -1340,6 +1347,17 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
       const links = linksOf(s, inGroup && t.group ? { group: t.group } : "window");
       if (links.length < 2) throw new CommandError("conflict", inGroup ? "There are no other links to copy in this group." : "There are no other links to copy.");
       return { actions: [], effects: [{ kind: "copyLinks", id: t.id, text: linksText(links), count: links.length }] };
+    }
+    case BOOKMARK_TABS_GROUP: case BOOKMARK_TABS_WINDOW: {
+      if (t.private) throw new CommandError("conflict", "Private tabs can't bookmark other tabs.");
+      if (t.agent) throw new CommandError("conflict", "Agent tabs can't bookmark other tabs.");
+      const inGroup = action === BOOKMARK_TABS_GROUP;
+      if (inGroup && !t.group) throw new CommandError("conflict", "This tab isn't in a group.");
+      // Only the tab and the group travel: the Browser works the pages out again from its live tabs when it runs.
+      if (shareableTabs(s, inGroup && t.group ? { group: t.group } : "window").length < 2) {
+        throw new CommandError("conflict", inGroup ? "There are no other pages to bookmark in this group." : "There are no other pages to bookmark.");
+      }
+      return { actions: [], effects: [inGroup && t.group ? { kind: "bookmarkTabs", id: t.id, groupId: t.group } : { kind: "bookmarkTabs", id: t.id }] };
     }
     case REOPEN_ALL_ACTION:
       if (t.private) throw new CommandError("conflict", "Private tabs can't reopen closed tabs.");

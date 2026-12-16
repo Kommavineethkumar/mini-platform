@@ -128,3 +128,82 @@ export function folderUrls(s: BookmarksState, folderId: string): string[] {
   }
   return urls;
 }
+
+// ---------------------------------------------------------------- "Bookmark all tabs" / "Bookmark this group"
+
+/** The most pages one press saves, so one press cannot grow the stored list without bound. */
+export const BOOKMARK_TABS_MAX = 200;
+/** The longest folder name (a longer one is cut), and the longest title kept for a page. */
+export const FOLDER_NAME_MAX = 80;
+const TITLE_MAX = 300;
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** A group's own name, or "Open tabs, 16 Dec 2026" (English month names, so the name reads the same everywhere). */
+export function defaultFolderName(groupName: string | undefined, now: Date): string {
+  const own = groupName?.trim();
+  return own || `Open tabs, ${now.getDate()} ${MONTHS[now.getMonth()]} ${now.getFullYear()}`;
+}
+
+/** A folder name no other folder has (`addFolder` quietly refuses a repeat): the name, or "Name (2)", "Name (3)". Cut to the limit first. */
+export function uniqueFolderName(s: BookmarksState, wanted: string): string {
+  const base = wanted.trim().slice(0, FOLDER_NAME_MAX).trim() || "Open tabs";
+  const taken = new Set(s.folders.map((f) => f.name.trim().toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let n = 2; ; n++) {
+    const suffix = ` (${n})`;
+    const name = `${base.slice(0, FOLDER_NAME_MAX - suffix.length).trimEnd()}${suffix}`;
+    if (!taken.has(name.toLowerCase())) return name;
+  }
+}
+
+export interface TabBookmarkPlan {
+  state: BookmarksState;
+  /** The new bookmarks' ids, for Remove folder. */
+  ids: string[];
+  /** Pages saved now. */
+  added: number;
+  /** Pages that were already bookmarked: left where they are, not moved. */
+  alreadyHad: number;
+  /** Pages left out for the cap. */
+  left: number;
+}
+
+/**
+ * Save pages into one new folder in a single step. A page that is already bookmarked is skipped (`addBookmark` would move it
+ * into the new folder). With nothing to save, no folder is made and `state` is the same object.
+ */
+export function planTabBookmarks(
+  s: BookmarksState,
+  pages: ReadonlyArray<{ url: string; title: string }>,
+  o: { folderName: string; folderId: string; newId: () => string; at: number; private?: boolean },
+): TabBookmarkPlan {
+  const seen = new Set<string>();
+  const fresh: Array<{ url: string; title: string }> = [];
+  let alreadyHad = 0;
+  for (const p of pages) {
+    const key = bookmarkUrlKey(p.url);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (findBookmark(s, p.url)) alreadyHad++;
+    else fresh.push(p);
+  }
+  const take = fresh.slice(0, BOOKMARK_TABS_MAX);
+  const left = fresh.length - take.length;
+  if (!take.length) return { state: s, ids: [], added: 0, alreadyHad, left };
+  const name = uniqueFolderName(s, o.folderName);
+  const items: Bookmark[] = take.map((p) => ({
+    id: o.newId(), url: p.url, title: p.title.trim().slice(0, TITLE_MAX) || p.url, folder: o.folderId, addedAt: o.at, ...(o.private ? { private: true as const } : {}),
+  }));
+  return { state: { folders: [...s.folders, { id: o.folderId, name }], items: [...s.items, ...items] }, ids: items.map((b) => b.id), added: items.length, alreadyHad, left };
+}
+
+/** "Remove folder": takes back what the press saved. The folder goes only if nothing else has been put in it since. */
+export function undoTabBookmarks(s: BookmarksState, saved: { folderId: string; ids: readonly string[] }): BookmarksState {
+  const drop = new Set(saved.ids);
+  const items = s.items.filter((b) => !drop.has(b.id));
+  const keepFolder = items.some((b) => b.folder === saved.folderId);
+  const folders = keepFolder ? s.folders : s.folders.filter((f) => f.id !== saved.folderId);
+  if (items.length === s.items.length && folders.length === s.folders.length) return s;
+  return { folders, items };
+}

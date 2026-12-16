@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkEntryKin } from "@mini/types";
-import { buildEntries, CommandError, diffEntries, fitActions, planAction, planCommand, tabActions, tabToEntry, wakeEntries, CLOSE_GROUP_ACTION, MAX_ACTIONS, MAX_ENTRIES, TIDY_ACTION } from "./sidebar";
+import { buildEntries, CommandError, diffEntries, fitActions, planAction, planCommand, tabActions, tabToEntry, wakeEntries, BOOKMARK_TABS_GROUP, BOOKMARK_TABS_WINDOW, CLOSE_GROUP_ACTION, MAX_ACTIONS, MAX_ENTRIES, TIDY_ACTION } from "./sidebar";
 import { MAX_GROUP_NAME } from "./groupName";
 import { markdownLink } from "./tabsMarkdown";
 import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW } from "./tabLinks";
@@ -842,5 +842,57 @@ describe("Close group (tab menu)", () => {
     expect(() => plan(s, "a", CLOSE_GROUP_ACTION)).toThrowError(
       expect.objectContaining({ code: "conflict", message: "This tab isn't in a group." }),
     );
+  });
+});
+
+describe("Bookmark this group and Bookmark all tabs (tab menu)", () => {
+  const tab = (s: TabsState, id: string) => {
+    const found = s.tabs.find((t) => t.id === id);
+    if (!found) throw new Error(`No tab ${id} in the test state`);
+    return found;
+  };
+  const rows = (s: TabsState, id: string) => tabActions(tab(s, id), s).filter((a) => a.id === BOOKMARK_TABS_GROUP || a.id === BOOKMARK_TABS_WINDOW);
+  const plan = (s: TabsState, id: string, action: string) => planCommand(s, "sidebar.action", { id, action }, env);
+  /** a, b, c and d on the web; b and c in the group g1. */
+  const trip = () => {
+    let s = open(open(open(open(emptyTabs(), "a"), "b"), "c"), "d");
+    s = r(s, { type: "createGroup", id: "g1", name: "Trip", tabId: "b" });
+    return r(s, { type: "setGroup", id: "c", group: "g1" });
+  };
+
+  it("offers one row: the group for a grouped tab, all tabs for an ungrouped one", () => {
+    const s = trip();
+    expect(rows(s, "b")).toEqual([{ id: BOOKMARK_TABS_GROUP, label: "Bookmark this group" }]);
+    expect(rows(s, "a")).toEqual([{ id: BOOKMARK_TABS_WINDOW, label: "Bookmark all tabs" }]);
+  });
+
+  it("offers nothing on a private or agent tab, or when there is only one page", () => {
+    let s = open(emptyTabs(), "a");
+    expect(rows(s, "a")).toEqual([]);
+    s = open(open(s, "b", { private: true }), "c", { agent: true, activate: false });
+    expect(rows(s, "b")).toEqual([]);
+    expect(rows(s, "c")).toEqual([]);
+  });
+
+  it("plans a bookmarkTabs effect that carries only the tab and the group, never addresses", () => {
+    const s = trip();
+    expect(plan(s, "b", BOOKMARK_TABS_GROUP)).toEqual({ actions: [], effects: [{ kind: "bookmarkTabs", id: "b", groupId: "g1" }] });
+    expect(plan(s, "a", BOOKMARK_TABS_WINDOW)).toEqual({ actions: [], effects: [{ kind: "bookmarkTabs", id: "a" }] });
+  });
+
+  it("refuses a private or agent tab, an ungrouped tab for the group row, and a lone page", () => {
+    let s = trip();
+    expect(() => plan(s, "a", BOOKMARK_TABS_GROUP)).toThrowError(expect.objectContaining({ code: "conflict", message: "This tab isn't in a group." }));
+    s = open(s, "p", { private: true });
+    expect(() => plan(s, "p", BOOKMARK_TABS_WINDOW)).toThrowError(expect.objectContaining({ code: "conflict" }));
+    const alone = open(emptyTabs(), "a");
+    expect(() => plan(alone, "a", BOOKMARK_TABS_WINDOW)).toThrowError(expect.objectContaining({ code: "conflict", message: "There are no other pages to bookmark." }));
+  });
+
+  it("is dropped before the copy rows when the menu is too long", () => {
+    const filler = Array.from({ length: MAX_ACTIONS }, (_, i) => ({ id: `row:${i}`, label: `R${i}` }));
+    const fit = fitActions([...filler, { id: BOOKMARK_TABS_WINDOW, label: "Bookmark all tabs" }, { id: "close", label: "Close tab" }]);
+    expect(fit.map((a) => a.id)).not.toContain(BOOKMARK_TABS_WINDOW);
+    expect(fit).toHaveLength(MAX_ACTIONS);
   });
 });
