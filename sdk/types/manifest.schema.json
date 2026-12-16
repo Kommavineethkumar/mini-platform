@@ -712,6 +712,79 @@
       "const": "mini.app/v1",
       "description": "Always \"mini.app/v1\"."
     },
+    "search": {
+      "description": "The app's search provider: one of its own read-only worker actions that the shell's search asks as a person types. Optional; grants nothing.",
+      "properties": {
+        "action": {
+          "description": "One of this app's own actions, with sideEffect none and handler worker.",
+          "type": "string"
+        },
+        "fields": {
+          "description": "The result shape: which property of a row is its id, its title and its second line.",
+          "properties": {
+            "id": {
+              "description": "A string or number that names the row. Absent: id.",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$",
+              "type": "string"
+            },
+            "snippet": {
+              "description": "The second line. Absent: none.",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$",
+              "type": "string"
+            },
+            "title": {
+              "description": "The first line. Absent: title.",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "label": {
+          "description": "What the results are called, plural, for example Notebook pages. Absent: the app's name.",
+          "maxLength": 40,
+          "minLength": 1,
+          "type": "string"
+        },
+        "limit": {
+          "description": "The input property that takes the most rows wanted. Absent: no limit is sent.",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$",
+          "type": "string"
+        },
+        "open": {
+          "description": "How a row opens. Absent: the app's main view opens.",
+          "properties": {
+            "param": {
+              "description": "The view param that takes the row's id.",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$",
+              "type": "string"
+            },
+            "view": {
+              "description": "One of the app's views. Absent: the main view.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "param"
+          ],
+          "type": "object"
+        },
+        "query": {
+          "description": "The input property that takes the typed text. Absent: query.",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$",
+          "type": "string"
+        },
+        "results": {
+          "description": "The output property that holds the rows, an array of objects. Absent: results.",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
     "settings": {
       "items": {
         "properties": {

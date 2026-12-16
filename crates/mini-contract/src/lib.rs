@@ -21,6 +21,8 @@ pub mod data_compat;
 pub use kinds::{kind_of_json, AppKind, Extends, PackBlock, PACK_TYPES};
 pub mod surfaces; // AK7, AK7b: the `surfaces` block, per-surface needs, `system.read` fields
 pub use surfaces::SurfaceDef;
+pub mod search;
+pub use search::{SearchBlock, SearchFields, SearchOpen};
 pub mod widgets;
 pub use widgets::{normalize_widget_style, RunStats, WidgetClaim, WidgetDetail, WidgetExt, WidgetSource, WidgetStyle};
 pub mod redaction; // AK9: presentation levels, the one redaction function for widget output
@@ -250,6 +252,10 @@ pub struct Manifest {
     /// only, shown as text and never as markup or links; it grants nothing and runs nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intro: Option<IntroBlock>,
+    /// The app's search provider: one of its own read-only worker actions the shell's search asks, and the shape of its
+    /// rows (CONTRACT § 3.17, `search.rs`). Declarative only; it grants nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<SearchBlock>,
 }
 
 /// Most notes an `intro` may have (shown as steps: 1 of 3).
@@ -772,6 +778,7 @@ impl Manifest {
         self.validate_surfaces()?;
         self.validate_topbar()?;
         self.validate_intro()?;
+        search::validate(self)?;
         self.validate_background()?;
         self.validate_widget_privacy()?;
         self.validate_sidebar_privacy()?;

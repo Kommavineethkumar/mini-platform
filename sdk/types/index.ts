@@ -157,6 +157,8 @@ export interface Manifest {
   topbar?: TopbarBlock;
   /** A short note shown once to each person the first time they open this version (Labs: First look; plain text only). */
   intro?: IntroBlock;
+  /** The app's search provider: one of its own read-only worker actions that the shell's search asks as a person types (CONTRACT § 3.17). */
+  search?: SearchProvider;
   /** Engine packs, the older way: the engine block at the top level (CONTRACT § 3.6). New packs use `pack.engine`; read it with `engineBlock(manifest)`. */
   engine?: EngineBlock;
 }
@@ -168,6 +170,44 @@ export interface Manifest {
  */
 export interface IntroBlock { badge?: string; notes: IntroNote[] }
 export interface IntroNote { title: string; body: string; view?: string }
+
+/**
+ * A search provider (CONTRACT § 3.17): the app's own action the shell's search asks, and the shape of its rows. The action must
+ * have `sideEffect: "none"` and `handler: "worker"`. The shell sends the typed text in the input property `query` (default
+ * `"query"`) and, when `limit` names one, the most rows it wants; it reads the rows (objects) from the output property `results`
+ * (default `"results"`), shows a few per app and gives a slow provider a short time before leaving it out. It grants nothing.
+ * Every name here is a plain property name: a letter, then letters, digits or `_`, at most 40.
+ */
+export interface SearchProvider {
+  /** One of this app's own actions, with `sideEffect: "none"` and `handler: "worker"`. */
+  action: string;
+  /** What the results are called, plural ("Notebook pages"), 1 to 40 characters. Absent: the app's name. */
+  label?: string;
+  /** The input property that takes the typed text. Absent: `"query"`. */
+  query?: string;
+  /** The input property that takes the most rows wanted (a whole number). Absent: no limit is sent. */
+  limit?: string;
+  /** The output property that holds the rows, an array of objects. Absent: `"results"`. */
+  results?: string;
+  /** The result shape: which property of a row is its id, its title and its second line. */
+  fields?: SearchFields;
+  /** How a row opens. Absent: the app's main view opens with no params. */
+  open?: SearchOpen;
+}
+export interface SearchFields {
+  /** A string or number that names the row. Absent: `"id"`. A row without one is named by its title. */
+  id?: string;
+  /** The first line. Absent: `"title"`. A row without a title is left out. */
+  title?: string;
+  /** The second line. Absent: none. */
+  snippet?: string;
+}
+export interface SearchOpen {
+  /** One of the app's views. Absent: the main view. */
+  view?: string;
+  /** The view param that takes the row's id. */
+  param: string;
+}
 
 /** Data classes an app can declare; the same ones the person sets in Settings, Privacy and data. Audit rows belong to the host. */
 export type RetentionClass = "transcripts" | "history";

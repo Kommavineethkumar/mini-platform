@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 pub const KNOWN_FIELDS: &[&str] = &[
     "$schema", "schema", "id", "name", "version", "publisher", "description", "icon", "category", "entry", "views", "actions", "capabilities",
     "settings", "orgSettings", "roles", "needsComputer", "minHost", "maxHost", "dataVersion", "hostApi", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind", "audience",
-    "extends", "contributes", "webExtension", "pack", "background", "topbar", "intro",
+    "extends", "contributes", "webExtension", "pack", "background", "topbar", "intro", "search",
 ];
 
 const SEMVER: &str = r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$";
@@ -171,6 +171,7 @@ pub fn manifest_json_schema() -> Value {
                     } }
                 }
             },
+            "search": crate::search::json_schema(),
             "skills": string("Folder inside the package with the app's SKILL.md skills, for example skills/."),
             "provides": { "type": "array", "maxItems": LINKS_MAX, "items": {
                 "type": "object", "required": ["id", "version"],
@@ -263,7 +264,7 @@ mod tests {
         let Manifest {
             schema: _, id: _, name: _, version: _, publisher: _, description: _, icon: _, category: _, entry: _, views: _, actions: _,
             capabilities: _, settings: _, org_settings: _, roles: _, needs_computer: _, min_host: _, max_host: _, data_version: _, host_api: _, engine: _, widgets: _, intents: _, skills: _,
-            provides: _, consumes: _, retention: _, kind: _, extends: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, audience: _, intro: _,
+            provides: _, consumes: _, retention: _, kind: _, extends: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, audience: _, intro: _, search: _,
         } = Manifest::default();
         let schema = manifest_json_schema();
         let mut props: Vec<&str> = schema["properties"].as_object().unwrap().keys().map(String::as_str).collect();
@@ -271,7 +272,7 @@ mod tests {
         props.sort();
         known.sort();
         assert_eq!(props, known);
-        assert_eq!(known.len(), 38, "37 manifest fields plus $schema");
+        assert_eq!(known.len(), 39, "38 manifest fields plus $schema");
     }
 
     #[test]
