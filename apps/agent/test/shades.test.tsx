@@ -179,12 +179,12 @@ describe("Shades in the composer", () => {
     expect(root.querySelector(".ag-shade-now")).toBeNull();
   });
 
-  it("shows Research and Ensemble as chips whose × turns them off", async () => {
+  it("shows Research and Double-check as chips whose × turns them off", async () => {
     const { c, state, calls } = setup({ labsShades: true });
     await show(c, state({ research: true, ensemble: true }));
     expect(root.querySelector(".ensemble-badge")).toBeNull();
     await act(() => { (root.querySelector('[aria-label="Turn Research off"]') as HTMLButtonElement).click(); });
-    await act(() => { (root.querySelector('[aria-label="Turn Ensemble off"]') as HTMLButtonElement).click(); });
+    await act(() => { (root.querySelector('[aria-label="Turn Double-check off"]') as HTMLButtonElement).click(); });
     expect(calls).toEqual(["research:false", "ensemble:false"]);
   });
 

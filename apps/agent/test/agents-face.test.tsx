@@ -131,9 +131,11 @@ describe("agents.css", () => {
     for (const line of css.split("\n").filter((l) => l.includes("border-radius: var(--r-") && /^\.ag-face[[ :]/.test(l))) expect(line).toContain('[data-shape="tile"]');
   });
 
-  it("hover actions take the place of the state and time, which are hidden whole; no mask cuts the text", () => {
-    // Going rows too: their actions no longer sit in the flow, so every row's state and time end on one edge.
-    expect(css).toContain(".ag-agent-row:has(.ag-agent-acts):is(:hover, :focus-within) .ag-agent-end { visibility: hidden; }");
+  it("hover actions sit beside the state and time, which stay; no mask cuts the text", () => {
+    // Each row keeps room for the busiest row's actions, so every row's state and time end on one edge and hovering a
+    // row never swaps its status for the actions.
+    expect(css).not.toMatch(/\.ag-agent-row[^{]*:hover[^{]*\.ag-agent-end \{ visibility: hidden; \}/);
+    expect(css).toContain('.ag-agents[data-acts="2"] :is(.ag-agent-open, .ag-agents-head) { padding-inline-end:');
     expect(css).not.toContain(".ag-agent-row[data-going] .ag-agent-acts {");
     expect(css).not.toContain("mask-image");
   });

@@ -4,7 +4,7 @@ import { reportScopeOf } from "../core/run-health-reports";
 import { runHealthSettingOf } from "../core/run-health-store";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeExtra, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
-import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, islandText, swappedInputOf } from "./common";
+import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, decidedByOf, islandText, swappedInputOf } from "./common";
 export { islandText };
 
 export interface UiPlatformOptions {
@@ -182,7 +182,8 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         // `allowed` answer without a result means the action has not run (`WaitResult.execution`).
         // Stain (labs): a request whose address the person swapped on the card binds its approval to the rewritten input.
         const swapped = swappedInputOf(req);
-        return { status, decision: typeof req.decision === "string" ? req.decision : undefined, answer: answerOf(req), result, ...(status === "allowed" && !result ? { execution: "not_run" as const } : {}), ...(status === "allowed" && !result && swapped ? { input: swapped } : {}) };
+        const decidedBy = decidedByOf(req, status);
+        return { status, decision: typeof req.decision === "string" ? req.decision : undefined, answer: answerOf(req), ...(decidedBy ? { decidedBy } : {}), result, ...(status === "allowed" && !result ? { execution: "not_run" as const } : {}), ...(status === "allowed" && !result && swapped ? { input: swapped } : {}) };
       } catch {
         if (!signal?.aborted) await backOff(signal);
         return { status: "pending" };

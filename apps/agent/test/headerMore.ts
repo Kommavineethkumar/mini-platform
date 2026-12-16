@@ -41,3 +41,38 @@ export async function pickMore(label: string): Promise<void> {
   if (!row) throw new Error(`no "${label}" row in the header's More menu`);
   await press(row);
 }
+
+/** A row's name: its words, without the shortcut shown at its end. */
+export const rowName = (b: Element) => (b.querySelector(".t")?.textContent ?? b.textContent ?? "").trim();
+/** The names of the rows of the header's More menu as it is open now (none while it is closed). */
+export const headerMoreNames = () => rows().map(rowName);
+
+/** The header's More button. */
+export const headerMoreButton = (scope: ParentNode = document) => scope.querySelector<HTMLButtonElement>('header [aria-label="More"]');
+
+/** Opens the header's More menu (if it is closed) and every row of it ("More…"). */
+export async function openHeaderMore(scope: ParentNode = document): Promise<void> {
+  const more = headerMoreButton(scope);
+  if (!more) throw new Error("the header has no More button");
+  if (more.getAttribute("aria-expanded") !== "true") await act(async () => { more.click(); });
+  const rest = rows().find((b) => rowName(b) === "More…");
+  if (rest) await act(async () => { rest.click(); });
+}
+
+/**
+ * A header action by its name: the header's own button when it has one, else the row under More, with More (and
+ * "More…") opened as needed. Undefined when it is not offered. Clicking it does what the header's button did.
+ */
+export async function headerAction(name: string, scope: ParentNode = document): Promise<HTMLButtonElement | undefined> {
+  const own = [...scope.querySelectorAll<HTMLButtonElement>("header button")].find((b) => b.getAttribute("aria-label") === name);
+  if (own) return own;
+  const find = () => rows().find((b) => rowName(b) === name);
+  if (!find()) await openHeaderMore(scope);
+  return find();
+}
+
+/** Closes the header's More menu if it is open. */
+export async function closeHeaderMore(scope: ParentNode = document): Promise<void> {
+  const more = headerMoreButton(scope);
+  if (more?.getAttribute("aria-expanded") === "true") await act(async () => { more.click(); });
+}

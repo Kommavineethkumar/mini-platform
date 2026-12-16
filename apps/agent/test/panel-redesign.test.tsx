@@ -227,10 +227,18 @@ describe("the panel's transcript, drawn", () => {
     // The clock times what the line names (the step in hand), not the whole run.
     expect(one('[role="timer"]', line).textContent).toBe("2s");
     await click(line);
-    // Opened, the list leaves out the step the line already names: its words are said once.
-    expect(all(".pn-act-steps .step.running")).toHaveLength(0);
-    expect(all(".pn-act-steps .step").map((r) => r.textContent)).toEqual([expect.stringContaining("Read the page")]);
-    expect(one(".pn-act-steps").textContent).not.toContain("Search the notes");
+    // Opened, the line sums the work up and the list is every step in the order taken, the one in hand last (as an ended
+    // run's opened list reads): the step in hand is named once, in its place, never above the steps before it.
+    expect(one(".pn-act-t", line).textContent).toBe("Working · 2 steps");
+    expect(all(".pn-act-steps .step").map((r) => r.textContent)).toEqual([expect.stringContaining("Read the page"), expect.stringContaining("Search the notes")]);
+    expect(all(".pn-act-steps .step.running")).toHaveLength(1);
+    // The one spinner stays on the line: the call in hand in the list is quiet.
+    expect(maybe(".pn-act-steps .mini-spin")).toBeNull();
+    // What is announced is still the step in hand, and the clock now times the whole run.
+    expect(one('[role="status"]', act1).textContent).toBe("Search the notes");
+    expect(one('[role="timer"]', line).textContent).toBe("5s");
+    await click(line);
+    expect(one(".pn-act-t", line).textContent).toBe("Search the notes");
   });
 
   it("a live line on a step that started a sub-agent counts from the sub-agent's start, as the strip's chip does", async () => {
@@ -309,8 +317,8 @@ describe("the panel's transcript, drawn", () => {
     Object.defineProperty(mini, "request", { value: getDecision });
     const invoke = vi.spyOn(mini, "invoke"), askModel = vi.spyOn(mini, "capStream");
     const asked = step("q", "Which list", { virtual: "ask", action: "agent.ask_user.v1", request: "req_1", summary: "Shopping", ask: { prompt: "Which list should I tidy?", choices: [{ id: "a", label: "Shopping" }] } });
-    const allowed = step("w", "Create a note · Notes", { request: "req_2" });
-    const declined = step("x", "Send the mail", { action: "mail.send.v1", request: "req_3", status: "denied", error: "The person denied it." });
+    const allowed = step("w", "Create a note · Notes", { request: "req_2", resolvedBy: "person" });
+    const declined = step("x", "Send the mail", { action: "mail.send.v1", request: "req_3", status: "denied", error: "The person denied it.", resolvedBy: "person" });
     const expired = step("y", "Send the mail", { action: "mail.send.v1", request: "req_4", status: "denied", error: "The request expired before anyone answered." });
     const cancelled = step("z", "Which note", { virtual: "ask", action: "agent.ask_user.v1", request: "req_5", status: "denied",
       error: "You cancelled the question.", ask: { prompt: "Which note should I use?" } });
@@ -320,11 +328,11 @@ describe("the panel's transcript, drawn", () => {
     })]);
     await show(c);
     const lines = all(".pn-run .ask-answered");
-    expect(lines.map((x) => x.textContent)).toEqual(["You answered: Shopping", "You allowed: Create a note", "Request declined: Send the mail", "You cancelled: Which note should I use?"]);
+    expect(lines.map((x) => x.textContent)).toEqual(["You answered: Shopping", "You allowed: Create a note", "You declined: Send the mail", "You cancelled: Which note should I use?"]);
     expect(lines[0]?.getAttribute("title")).toBe("You answered: Shopping");
     // In the run's order: the lead-in, what was answered, then the words after it.
     const order = all(".pn-run > *").map((x) => x.className.includes("ask-answered") ? x.textContent : x.className.includes("pn-reply") ? (x.textContent ?? "").trim() : null).filter(Boolean);
-    expect(order).toEqual(["Before I start I need one thing from you.", "You answered: Shopping", "Thanks. I will start with that list.", "You allowed: Create a note", "Request declined: Send the mail", "You cancelled: Which note should I use?", "All done."]);
+    expect(order).toEqual(["Before I start I need one thing from you.", "You answered: Shopping", "Thanks. I will start with that list.", "You allowed: Create a note", "You declined: Send the mail", "You cancelled: Which note should I use?", "All done."]);
     expect(maybe(".pn-handoff")).toBeNull();
     expect(getDecision).not.toHaveBeenCalled();
     expect(invoke).not.toHaveBeenCalled();
@@ -333,6 +341,7 @@ describe("the panel's transcript, drawn", () => {
 
   it("a sub-agent's answered request leaves its line under the step that started it", async () => {
     const { c } = await setup();
+    // Recorded before steps named who decided: the line names nobody.
     const sub = run("sub", { parentRunId: "r1", steps: [step("w", "Create a note", { request: "req_2" })], segments: [] });
     const delegate = step("d", "Worker · File one note", { action: "agent.delegate.v1", virtual: "delegate", subRunId: "sub" });
     await seed(c, chat(), [sub, run("r1", { steps: [delegate], segments: [{ type: "text", text: "A helper will file it." }, { type: "step", stepId: "d" }, { type: "text", text: "Filed." }] })]);
@@ -340,7 +349,7 @@ describe("the panel's transcript, drawn", () => {
     // The sub-agent's run is not in memory: the panel reads it, then draws the line.
     await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
     const line = one(".pn-run .ask-answered");
-    expect(all(".pn-run .ask-answered").map((x) => x.textContent)).toEqual(["You allowed: Create a note"]);
+    expect(all(".pn-run .ask-answered").map((x) => x.textContent)).toEqual(["Allowed: Create a note"]);
     expect(line.previousElementSibling?.textContent).toContain("A helper will file it.");
     expect(all(".pn-reply").at(-1)?.textContent).toContain("Filed.");
   });
@@ -844,15 +853,28 @@ describe("faces where rows had none", () => {
 });
 
 const panelCss = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../src/ui/panel.css"), "utf8");
-describe("the waiting line and the handoff title share one dot column", () => {
+describe("every leading mark of the panel shares one column", () => {
   const css = panelCss;
   const rule = (sel: string) => css.split("\n").find((l) => l.startsWith(`${sel} {`)) ?? "";
-  it("draws both dots a dot's width wide on the text edge, with the same gap before their words", () => {
-    // The waiting line's dot box is the dot itself (not the 16px icon box it was centred in), so it stands on the edge.
-    expect(rule(".ag-panel .pn-act[data-waiting] .pn-act-line > .sicon")).toContain("width: var(--sp-15);");
+  it("centres the waiting dot and the handoff dot in the marks' column, with the same gap before their words", () => {
+    // The waiting line's dot sits in the 16px icon box (.sicon), as every other mark does: no narrower box of its own.
+    expect(rule(".ag-panel .pn-act[data-waiting] .pn-act-line > .sicon")).toBe("");
     expect(rule(".ag-panel .pn-dot")).toContain("width: var(--sp-15);");
-    // The same gap after each dot: one edge for "Waiting for you" and "The agent needs you".
+    // The handoff's dot is centred in the same --sp-4 column.
+    expect(rule(".ag-panel .pn-handoff-title .pn-dot")).toContain("margin-inline: calc((var(--sp-4) - var(--sp-15)) / 2);");
+    // The same gap after each mark: one edge for "Waiting for you", "The agent needs you" and the sentence under it.
     expect(rule(".ag-panel .pn-act-line")).toContain("gap: var(--sp-15);");
     expect(rule(".ag-panel .pn-handoff-title")).toContain("gap: var(--sp-15);");
+    expect(rule(".ag-panel .pn-handoff-s")).toContain("padding-inline-start: calc(var(--sp-4) + var(--sp-15));");
+  });
+
+  it("puts an earlier turn's mark and the allowed line's shield in that column: their rows stand out by their padding", () => {
+    const rows = rule(".ag-panel :is(.pn-past-row, .pn-allowed-line)");
+    expect(rows).toContain("margin-inline: calc(var(--sp-15) * -1);");
+    expect(rows).toContain("width: calc(100% + 2 * var(--sp-15));");
+    expect(rows).toContain("gap: var(--sp-15);");
+    // The 12px shield is padded to the column's 16px.
+    expect(rule(".ag-panel .pn-allowed-line > svg:first-child")).toContain("margin-inline: var(--sp-05);");
+    expect(rule(".ag-panel .pn-allowed-body")).toContain("calc(var(--sp-4) + var(--sp-15))");
   });
 });

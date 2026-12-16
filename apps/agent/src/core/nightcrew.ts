@@ -192,6 +192,8 @@ export function readBoard(raw: unknown): CrewBoard {
     if (typeof x.tokens === "number" && x.tokens >= 0) card.tokens = Math.floor(x.tokens);
     if (typeof x.night === "number" && x.night > 0) card.night = Math.floor(x.night);
     if (x.capped === true) card.capped = true;
+    // A draft to review was once titled "Read the draft: <task>"; its card now names the task and says what is needed.
+    if (card.kind === "review") card.title = card.title.replace(/^Read the draft:\s*/, "") || card.title;
     cards.push(card);
   }
   const board: CrewBoard = {
@@ -294,11 +296,29 @@ export function setOnDuty(board: CrewBoard, id: CrewId, on: boolean): void {
   board.offDuty = on ? board.offDuty.filter((x) => x !== id) : [...new Set([...board.offDuty, id])];
 }
 
-/** Clear the done column. */
+/** Clear the done column. A done task whose draft still waits for review stays: its review card shows that draft. */
 export function clearDone(board: CrewBoard): number {
   const before = board.cards.length;
-  board.cards = board.cards.filter((c) => c.state !== "done");
+  const held = reviewedTasks(board);
+  board.cards = board.cards.filter((c) => c.state !== "done" || held.has(c.id));
   return before - board.cards.length;
+}
+
+/** The done tasks whose draft waits for the person's review (a review card in Needs you came from each). */
+function reviewedTasks(board: Pick<CrewBoard, "cards">): Set<string> {
+  return new Set(board.cards.filter((c) => c.kind === "review" && c.state === "need" && c.from !== undefined).map((c) => c.from as string));
+}
+
+/**
+ * The board's four columns. A card stands in one column only: a done task whose draft waits for review is shown once,
+ * under Needs you, as its review card ("Review the draft"), not also under Done. Dismissing the review puts it back under
+ * Done. It is still a done task for every count (the standup's "3 done · 1 of them needs you").
+ */
+export function boardColumns(board: Pick<CrewBoard, "cards">): Record<CardState, CrewCard[]> {
+  const held = reviewedTasks(board);
+  const cols: Record<CardState, CrewCard[]> = { queue: [], working: [], done: [], need: [] };
+  for (const c of board.cards) if (!(c.state === "done" && held.has(c.id))) cols[c.state].push(c);
+  return cols;
 }
 
 // ---------------------------------------------------------------- narrowing: what a crew member may do
@@ -538,7 +558,7 @@ async function runMember(host: NightHost, board: CrewBoard, night: NightRecord, 
         c.state = "need";
         c.capped = true;
         c.night = n;
-        c.why = `Not started: ${member.name}'s share of ${kTok(share)} tokens is used. Raise the budget or leave it for the next night.`;
+        c.why = `Not started: ${member.name} ran out of its share of the budget. Raise the budget or leave it for the next night.`;
       }
       host.onChange(board);
       return;
@@ -575,7 +595,7 @@ async function runMember(host: NightHost, board: CrewBoard, night: NightRecord, 
     if (capped) {
       card.state = "need";
       card.capped = true;
-      card.why = `Stopped at a checkpoint: ${member.name}'s share of ${kTok(share)} tokens ran out on this card. What it had so far is below.`;
+      card.why = `Stopped at a checkpoint: ${member.name} ran out of its share of the budget on this card. What it had so far is below.`;
     } else if (host.signal.aborted || status === "stopped" || status === "interrupted") {
       card.state = "queue";
       card.why = "Stopped by you before it finished. It runs again only when you press Run the night.";
@@ -593,9 +613,11 @@ async function runMember(host: NightHost, board: CrewBoard, night: NightRecord, 
       board.cards.push({ id: cardId(host.now()), title: q, member: member.id, state: "need", kind: "question", createdAt: host.now(), from: card.id, night: n, chatId: card.chatId,
         why: `${member.name} needs your answer on "${line(card.title, 60)}". Nothing was done about it.` });
     }
+    // The draft waits for the person under Needs you, on a card named after the task (it is shown there, not also under
+    // Done: `boardColumns`); the card says what is needed.
     if (member.kind === "draft" && card.state === "done" && card.result && board.cards.length < MAX_CARDS) {
-      board.cards.push({ id: cardId(host.now()), title: `Read the draft: ${line(card.title, 100)}`, member: member.id, state: "need", kind: "review", createdAt: host.now(), from: card.id, night: n, chatId: card.chatId,
-        why: `${member.name} wrote it on the card. Nothing was sent; sending it is yours.` });
+      board.cards.push({ id: cardId(host.now()), title: line(card.title, MAX_TITLE), member: member.id, state: "need", kind: "review", createdAt: host.now(), from: card.id, night: n, chatId: card.chatId,
+        why: `${member.name} wrote a draft for you to review. Nothing was sent; sending it is yours.` });
     }
     host.onChange(board);
   }
@@ -614,10 +636,26 @@ export function stopNight(board: CrewBoard, now: number): CrewBoard {
 // ---------------------------------------------------------------- the standup
 
 export interface StandupLine { member: CrewMember; on: boolean; finished: number; used: number; share: number }
+
+/**
+ * How much of a budget was used, in a person's words: "none", "under 1%", "40%", "all". Token counts are not the main
+ * text anywhere on the board (docs/dev/SIMPLE_FIRST.md, rule 4); the exact figure is the `title` behind these words.
+ */
+export function usedWords(used: number, of: number): string {
+  if (used <= 0 || of <= 0) return used > 0 ? "all" : "none";
+  const pct = (used / of) * 100;
+  if (pct >= 100) return "all";
+  if (pct < 1) return "under 1%";
+  return `${Math.min(99, Math.round(pct))}%`;
+}
+
+/** The exact figure behind `usedWords`, for a tooltip: "7.7k of 100k tokens". */
+export const usedExact = (used: number, of: number): string => `${kTok(used)} of ${kTok(of)} tokens`;
+
 export interface Standup {
   /** "Overnight: 3 done, 2 need you." */
   headline: string;
-  /** "Used 120k of 300k tokens." */
+  /** "Used 40% of the budget." The tokens are in `usedExact`. */
   spend: string;
   /** Cards that need you, questions first, then drafts to read, then the rest. */
   needs: CrewCard[];
@@ -641,17 +679,17 @@ export function standup(board: CrewBoard): Standup | undefined {
   }));
   return {
     headline: `Overnight: ${done.length} done, ${needs.length} ${needs.length === 1 ? "needs" : "need"} you.`,
-    spend: `Used ${kTok(used)} of ${kTok(night.budget)} tokens.`,
+    spend: `Used ${usedWords(used, night.budget)} of the budget.`,
     needs,
     lines,
     ...(!night.endedAt ? { note: "The night is still running." } : night.stopped ? { note: "You stopped the night early." } : night.interrupted ? { note: "The night was cut short: the Agent view closed while it ran." } : {}),
   };
 }
 
-/** One line per colleague for the standup. */
+/** One line per colleague for the standup, in words; the tokens it used are `usedExact(l.used, l.share)`. */
 export function standupLine(l: StandupLine): string {
   if (!l.on) return `${l.member.name} (${l.member.role.toLowerCase()}): off duty.`;
-  return `${l.member.name} (${l.member.role.toLowerCase()}): finished ${l.finished}, used ${kTok(l.used)} of ${kTok(l.share)} tokens.`;
+  return `${l.member.name} (${l.member.role.toLowerCase()}): finished ${l.finished}, used ${usedWords(l.used, l.share)} of its share.`;
 }
 
 export const tokensLabel = kTok;

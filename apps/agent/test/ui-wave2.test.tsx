@@ -2067,7 +2067,7 @@ describe("7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they
 // ===========================================================================================================================
 
 describe("8 · Side panel: switch between bots and chats", () => {
-  it("lists bots (pinned first) and recent chats, opens one, and shows the bot it talks to", async () => {
+  it("lists bots (in the Bots page's order, a pin does not lift one) and recent chats, opens one, and shows the bot it talks to", async () => {
     const { c } = await setup();
     await act(async () => { await c.createBot("Orion"); });
     await act(async () => { await c.createBot("Atlas"); });
@@ -2087,9 +2087,10 @@ describe("8 · Side panel: switch between bots and chats", () => {
     const menu = root.querySelector<HTMLElement>('[role="menu"][aria-label="Chats and bots"]')!;
     expect([...menu.querySelectorAll(".menu-head")].map((h) => h.textContent)).toEqual(["Bots", "Recent chats"]);
     const rows = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
-    expect(rows.map((r) => r.querySelector(".t")!.textContent)).toEqual(["Orion", "Atlas", "Plan the launch"]);
-    expect(drawn(rows[0])).toBe(hueOf("Orion"));
-    expect(rows[1]!.getAttribute("aria-checked")).toBe("true");
+    // The Bots page's order (bots/roster.ts): Orion's pin does not lift it above Atlas.
+    expect(rows.map((r) => r.querySelector(".t")!.textContent)).toEqual(["Atlas", "Orion", "Plan the launch"]);
+    expect(drawn(rows[1])).toBe(hueOf("Orion"));
+    expect(rows[0]!.getAttribute("aria-checked")).toBe("true");
     await act(async () => { rows[2]!.click(); await new Promise((r) => setTimeout(r, 10)); });
     expect(opened).toHaveBeenCalledWith("conv_plain");
     expect(c.state.conv?.id).toBe("conv_plain");
@@ -2319,7 +2320,7 @@ describe("the hero card of a new chat", () => {
     expect(pick().textContent).not.toContain("Fable-5.2");
   });
 
-  it("gives Tasks and the run inspector different icons where they sit side by side", async () => {
+  it("gives Tasks and the run inspector different icons where they sit in the header's More menu", async () => {
     const { c } = await setup();
     await show(c);
     await seed(c, chat([user("m1", "first"), runItem("i1", "r1")], [{ role: "user", content: "first" }, assistant("A")], { lastRunId: "r1", lastStatus: "done" }), [run("r1", { prompt: "first" })]);
@@ -2366,7 +2367,7 @@ describe("the hero card of a new chat", () => {
     await act(() => research.click());
     expect(c.state.research).toBe(true);
     expect(research.getAttribute("aria-pressed")).toBe("true");
-    const ensemble = byLabel<HTMLButtonElement>("Ensemble (2×2 verify)")!;
+    const ensemble = byLabel<HTMLButtonElement>("Double-check")!;
     await act(() => ensemble.click());
     expect(c.state.ensemble).toBe(true);
     expect(ensemble.getAttribute("aria-pressed")).toBe("true");

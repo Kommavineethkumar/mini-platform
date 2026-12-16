@@ -592,18 +592,30 @@ export function runOwnerView(run: Run | undefined): RunOwnerView | undefined {
 }
 
 /**
+ * The kind of view a view id is, as runs record it (`RunOwnerView`): the side panel, or the full view (the default view).
+ * The same rule as the controller's own (`Controller.ownerView`); other views are not named.
+ */
+export function viewKind(viewId: string | undefined): RunOwnerView | undefined {
+  return viewId === "panel" ? "panel" : viewId === undefined || viewId === "main" ? "main" : undefined;
+}
+
+/**
  * What the composer, the toolbar and a refused send say about a run another view owns, naming that view when its record
  * says which (`ForeignRun.ownerView`): the side panel, the full view, or the background (Remote's worker, no view), else
  * "another view". Sentence case; the four states keep their meaning whatever the place.
+ *
+ * `here` is the kind of view that shows the words. A run owned by a view of the same kind (another side panel, a full
+ * view in another window) is never said to run "in the side panel" to a side panel: it runs "in another window". A run
+ * that waits for the person is not said to wait elsewhere either: every view shows its request card in the thread, so
+ * the person answers it right here.
  */
-export function foreignRunWords(view: RunOwnerView | undefined) {
-  const where = view === "panel" ? "in the side panel" : view === "main" ? "in the full view" : view === "worker" ? "in the background" : "in another view";
-  const owner = view === "panel" ? "the side panel" : view === "main" ? "the full view" : view === "worker" ? "the background run" : "the other view";
+export function foreignRunWords(view: RunOwnerView | undefined, here?: RunOwnerView) {
+  const twin = !!here && view === here && view !== "worker";
+  const where = twin ? "in another window" : view === "panel" ? "in the side panel" : view === "main" ? "in the full view" : view === "worker" ? "in the background" : "in another view";
+  const owner = twin ? "the other window" : view === "panel" ? "the side panel" : view === "main" ? "the full view" : view === "worker" ? "the background run" : "the other view";
   return {
     running: `This task is running ${where}. Send once it ends, or stop it.`,
-    waiting: view === "worker"
-      ? "This task is running in the background and is waiting for you. Send once it ends, or stop it."
-      : `This task is waiting for you ${where}. Send once it ends, or stop it.`,
+    waiting: "This task is waiting for your answer above. Send once it ends, or stop it.",
     stopping: view === "worker"
       ? "Asked the background run to stop this task. It ends at its next step."
       : `Asked ${owner} to stop this task. It ends at that view’s next look.`,

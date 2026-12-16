@@ -59,6 +59,9 @@ body { background: var(--ground); overflow: hidden; }
 .step.waiting .t { color: var(--agent-ink); }
 .step.error .t { color: var(--danger-ink); }
 .step.denied .t { color: var(--muted); }
+/* A step held on a sub-agent that waits on you keeps its task in the row's own ink: the dot on its icon says it waits,
+   and the request card under the block is the one that speaks up. */
+.step[data-held] .t { color: inherit; }
 .step-held { flex: none; font-size: var(--fs-meta); color: var(--agent-ink); white-space: nowrap; }
 .step-state { flex: none; font-size: var(--fs-meta); color: var(--muted); }
 .step.error .step-state { color: var(--danger-ink); }
@@ -130,6 +133,10 @@ body { background: var(--ground); overflow: hidden; }
 /* The values read as body text, so the title above them stays the card's strongest line. (`:not(.cap)` keeps the
    selector's last part apart from the sheet's later plain dd rules, so their order is not read as a cascade clash.) */
 .req.mini-approval .mini-approval-cell > dd:not(.cap) { font-size: var(--fs-body); font-weight: var(--fw-regular); }
+/* The thread's compact card: the labels are one column and the values another (each line a subgrid of the list), so
+   every value starts on one edge, a leading glyph included (Undo's), however long the label beside it. */
+.req.mini-approval[data-variant="compact"] .mini-approval-cells { grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--sp-2); }
+.req.mini-approval[data-variant="compact"] .mini-approval-cell { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
 /* Review, when it leads the row, is pulled back by its side padding: its icon stands on the labels' edge. */
 .req.mini-approval .mini-approval-verbs > .btn.ghost[data-action="review"]:first-child { margin-inline-start: calc(var(--sp-2) * -1); padding-inline: var(--sp-2); }
 /* A request in the thread (TRUST-SPEC 5.11): the compact card, then what it would change (diff, stained values, preview). */
@@ -202,7 +209,11 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .composer .btn.composer-review { min-width: 0; padding: 0 var(--sp-15); color: var(--muted); font-weight: var(--fw-regular); }
 .composer .btn.composer-review:hover:not(:disabled) { color: var(--ink); }
 .composer .chips > .chips-end { margin-inline-start: auto; min-height: 0; }
-@container ag-composer (max-width: 700px) {
+/* Research and Double-check keep only their icons (their word stays their name and tooltip) below 840px, so a model's
+   name ("mock-agent-large", "Sonnet 4.5") has room to show whole in a chat-width composer while a run goes, rather than
+   the model being cut to a few letters; a very long name is capped and cut with an ellipsis. */
+.composer:not(.hero) .bar .pick-label { max-width: 20ch; }
+@container ag-composer (max-width: 840px) {
   .composer .pick-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 @container ag-composer (max-width: 500px) {
@@ -338,7 +349,8 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .ag-filter-n { font-variant-numeric: tabular-nums; color: var(--muted); }
 .ag-filter-bar button[data-attention] .ag-filter-n { color: var(--agent-ink); font-weight: var(--fw-semibold); }
 .ag-list-toggle { position: relative; display: inline-flex; flex: none; }
-.ag-attn { position: absolute; top: -6px; right: -8px; min-width: 14px; height: 14px; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--muted); color: var(--ground); font-size: var(--fs-micro); line-height: 14px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
+/* The chats waiting on the person: a small count pill beside the list toggle, clear of its glyph and inside the bar (it hung over the icon's corner at the window's top edge). */
+.ag-attn { position: static; align-self: center; margin-inline: calc(-1 * var(--sp-05)) var(--sp-1); min-width: 14px; height: 14px; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--muted); color: var(--ground); font-size: var(--fs-micro); line-height: 14px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
 .ag-attn.needs { background: var(--agent); color: var(--on-accent); }
 .ag-list .row .del { position: relative; }
 .rowmenu { position: fixed; width: min(220px, calc(100vw - 8px)); max-height: calc(100vh - 8px); overflow: auto; border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); z-index: 35; display: flex; flex-direction: column; gap: var(--sp-05); }
@@ -481,7 +493,9 @@ button.bot-working-open:hover { background: var(--wash); }
 .bot-create-template[aria-checked="true"] { background: var(--agent-wash); box-shadow: inset 0 0 0 1.5px var(--agent-line); }
 .bot-create-template-text, .bots-template-text { display: grid; gap: var(--sp-05); min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-meta); line-height: 1.35; color: var(--muted); }
 .bot-create-template-text b, .bots-template-text b { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
-.bot-create-template-text .bot-create-brings, .bots-template-text .bots-template-brings { color: var(--ink2); }
+/* What a ready-to-run template brings ("Ready to run: works on a schedule…"): the quietest line of the row, at the
+   meta size like the tagline above it and one step fainter. */
+.bot-create-template-text .bot-create-brings, .bots-template-text .bots-template-brings { font-size: var(--fs-meta); color: var(--faint); }
 .bot-create-group { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .bot-create-group legend { padding: 0; }
 .bot-create-inline { min-width: 52px; font-size: var(--fs-sm); color: var(--ink2); }
@@ -591,9 +605,10 @@ button.bot-working-open:hover { background: var(--wash); }
 .drop-hint { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: var(--sp-15); border-radius: var(--r-2xl); border: 1.5px dashed var(--agent-line); color: var(--agent-ink); font-size: 12.5px; font-weight: var(--fw-semibold); background: var(--agent-wash); pointer-events: none; }
 .img-chip { max-width: 220px; }
 .img-chip img { width: 34px; height: 34px; flex: none; object-fit: cover; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--hair); background: var(--fill2); }
-.msg-user-row { align-self: flex-end; max-width: 80%; min-width: 0; display: flex; align-items: center; gap: var(--sp-1); }
+.msg-user-row { align-self: flex-end; max-width: 80%; min-width: 0; display: flex; align-items: center; gap: var(--sp-1); position: relative; }
 .msg-user-row .msg-user { max-width: 100%; }
-.msg-user-acts { opacity: 0; transition: opacity var(--dur-fast) var(--ease); flex: none; }
+/* Out of flow, so a bubble is as wide before its actions exist (while the run goes) as after. */
+.msg-user-acts { position: absolute; inset-inline-end: calc(100% + var(--sp-1)); opacity: 0; transition: opacity var(--dur-fast) var(--ease); flex: none; }
 .msg-user-row:hover .msg-user-acts, .msg-user-row:focus-within .msg-user-acts { opacity: 1; }
 @media (hover: none), (pointer: coarse) { .msg-user-acts { opacity: 1; } }
 .att-imgs { display: flex; gap: var(--sp-15); flex-wrap: wrap; margin-bottom: var(--sp-15); }
@@ -716,10 +731,11 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-status-dot.done, .ag-status-dot.ok { background: var(--ok); }
 .ag-status-dot.error, .ag-status-dot.failed { background: var(--danger); }
 .ag-status-dot.unread { background: var(--agent); }
-.ag-insp-tabs { scrollbar-width: none; box-shadow: inset 0 calc(-1 * var(--bw)) 0 var(--hair); }
+/* The underline under the tabs is drawn by the whole head (tabs and the close button), so it runs the inspector's full
+   width to its edges, not only under the tab list, and whether or not a tab is cut (the mask below clears the list). */
+.ag-insp-head { box-shadow: inset 0 calc(-1 * var(--bw)) 0 var(--hair); }
+.ag-insp-tabs { scrollbar-width: none; }
 .ag-insp-tabs::-webkit-scrollbar { display: none; }
-/* The row's underline is drawn by its box (above), not by the tab list, which the mask below clears past the last whole
-   tab: the line runs the full width of the row whether or not a tab is cut. */
 .ag-insp-tabs .mini-tabs { gap: var(--sp-25); scroll-padding-inline: var(--sp-8); box-shadow: none; }
 /* More tabs than the column holds: the row scrolls (the open tab is kept in view) and a tab the edge cuts is not drawn,
    so every label shown is whole. InspectorTabs (Inspector.tsx) measures the tabs' own boxes: `data-cut` on the row
@@ -1049,8 +1065,9 @@ button.bot-working-open:hover { background: var(--wash); }
   .ag-topbar { gap: 0; padding-inline: var(--sp-2); }
   .ag-topbar .ag-follow { width: var(--icon-hit); min-width: var(--icon-hit); padding-inline: 0; }
 }
-/* A narrow column (Chat.tsx `useCompactBar`): the bar holds the list toggle, the run's state, Stop, Following, More and
-   New chat, the rest under More, so it is one row at every pointer size and never hangs over the thread. */
+/* The bar holds the list toggle, the run's state, Following, the command palette, More and New chat at every width (the
+   rest is under More; Stop is the composer's). A narrow column (Chat.tsx `useCompactBar`) keeps it one row at every
+   pointer size, so it never hangs over the thread. */
 .ag-topbar.ag-topbar-compact { flex-wrap: nowrap; }
 @media (hover: none), (pointer: coarse) { .ag-turn-actions { opacity: 1; } }
 @media (pointer: coarse) {
@@ -1111,6 +1128,13 @@ button.bot-working-open:hover { background: var(--wash); }
 .steps-chat .result { background: var(--wash); box-shadow: none; }
 .steps-chat .explore-head { gap: var(--sp-2); min-height: var(--hit-sm); padding: 0 var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .steps-chat .explore-body { margin: 0 0 var(--sp-1) var(--step-indent); padding-left: 0; border-left: 0; gap: 0; }
+/* A sub-agent's own steps are detail, not headline: the report line's quiet size and ink. Each row's icon stands in the
+   face's column (the small glyph's box starts on the face's left edge) and its label on the name's edge: the face's
+   width and the head's gap (agents.css .sub-head) less the glyph's width (--sp-3, stepIcons GLYPH_PX.small). */
+.sub-card .sub-steps .step { width: 100%; margin-inline-end: 0; padding-inline: 0; gap: calc(var(--sp-4) + var(--sp-15) - var(--sp-3)); font-size: var(--fs-meta); color: var(--muted); }
+.sub-card .sub-steps .sicon { width: var(--sp-3); }
+.sub-card .sub-earlier { font-size: var(--fs-meta); }
+.sub-head > .sub-count { flex: none; line-height: var(--hit-sm); white-space: nowrap; color: var(--muted); }
 /* One spinner per run: a running row nested in a sub-agent or an explore batch (and a live batch's own head there) is
    drawn quiet (StepIcon: data-quiet, no spinner): its icon carries a still ring that breathes (`.smark[data-m="quiet"]`). */
 
@@ -1825,6 +1849,15 @@ button.todo-strip:hover { background: var(--hover); }
    after it) and thumb in both schemes, its focus ring and forced-colours rules included. Here it keeps a fixed width
    beside the label instead of filling the row. */
 .nc-ctl .mini-range { flex: 0 1 200px; width: auto; min-width: 160px; }
+/* While the night runs the budget cannot change. The kit dims a disabled range to --op-disabled, which in dark left an
+   accent thumb that read as dark navy on the ground. Here it is a quiet neutral at full opacity in both schemes: a
+   flat --hair2 track (no accent fill) and the thumb in --muted where the value is, so it reads as off and stays visible. */
+.nc-ctl .mini-range:disabled { opacity: 1; }
+.nc-ctl .mini-range:disabled::-webkit-slider-runnable-track { background: var(--hair2); }
+.nc-ctl .mini-range:disabled::-moz-range-track { background: var(--hair2); }
+.nc-ctl .mini-range:disabled::-moz-range-progress { background: var(--hair2); }
+.nc-ctl .mini-range:disabled::-webkit-slider-thumb { background: var(--muted); }
+.nc-ctl .mini-range:disabled::-moz-range-thumb { background: var(--muted); }
 /* Run the night while it cannot run: a quiet neutral button whose label stays readable (the kit only dims a disabled
    button to --op-disabled, which left the primary's white label on a dimmed blue at low contrast in dark). */
 .nc-ctl .btn.primary:disabled { opacity: 1; background: var(--fill2); box-shadow: none; color: var(--muted); filter: none; }
@@ -1876,6 +1909,9 @@ button.todo-strip:hover { background: var(--hover); }
 .nc-paper h4 { margin: var(--sp-25) 0 var(--sp-1); font-size: var(--fs-meta); text-transform: uppercase; }
 .nc-paper p { margin: 0 0 var(--sp-15); }
 .nc-needs, .nc-lines { margin: 0; padding-left: var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-1); }
+/* The standup's "Open its chat" stands on its own line under the item's text, at its left edge, as a card's links stand
+   under the card's text: the one .nc-link rule above sets its size, nothing here does. */
+.nc-needs .nc-link { display: block; margin-top: var(--sp-1); }
 
 /* The receipt under a turn that changed files or notes: "1 note · Undo · Review", "3 files +12 −4 · Undo · Review". */
 /* The receipt reads as a second run-footer line: the same muted meta text, Undo and Review as the footer's quiet links

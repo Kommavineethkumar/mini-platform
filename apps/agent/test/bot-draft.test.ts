@@ -5,6 +5,8 @@ import { BOT_ARCHETYPES } from "../src/core/bot-pack";
 import { BOT_LIMITS } from "../src/core/bot-limits";
 import { ALL_BLUEPRINTS } from "../src/ui/bot";
 import type { Conversation } from "../src/core/types";
+import { HUE_GAP, bringsWords, distinctSeed, takenHues } from "../src/ui/bots/draft";
+import { botLook } from "@mini/kit";
 import { BLANK_TEMPLATE, BOT_TEMPLATES, DRAFT_BOT_ID, archetypeSpec, draftBot, draftCreate, draftProblem, editDraft, editIdentity, fillDraft, freeTitle, identityProblem, newDraft, pickTemplate, profileBot, profileDraft, profileSave, sameIdentity, templateById, TEMPLATE_PAIRS, archetypeTemplate, choiceKey, templateChoices, templateKey, templateSeed } from "../src/ui/bots/draft";
 
 const fresh = () => newDraft("seed1");
@@ -31,7 +33,13 @@ describe("templates", () => {
   it("says what a ready-to-run template brings besides its settings", () => {
     const t = templateById("archetype:morning-briefing");
     expect(t.kind).toBe("archetype");
-    expect(t.brings).toMatch(/trigger|test|memory/);
+    // In plain words in front (no "trigger", "test case" or "starter memory"), the exact parts behind for a tooltip.
+    expect(t.brings).toBe("Ready to run: works on a schedule and remembers between runs");
+    expect(t.bringsDetail).toBe("1 trigger, 1 test case and starter memory");
+    expect(templateById("archetype:ci-build-watchdog").brings).toBe("Ready to run: works when something happens and remembers between runs");
+    for (const x of BOT_TEMPLATES) if (x.brings) expect(x.brings).not.toMatch(/trigger|test case|starter memory|\d/);
+    // Only triggers it starts with switched on count; being asked by name is what every bot does.
+    expect(bringsWords({ triggers: [{ id: "a", kind: "mention", label: "Asked", enabled: true }, { id: "b", kind: "schedule", label: "Hourly", enabled: false }] })).toBeUndefined();
     expect(templateById("reviewer").brings).toBeUndefined();
   });
 
@@ -55,7 +63,7 @@ describe("templates", () => {
   it("lists a blueprint and the archetype of the same job as one choice, the blueprint, unless the draft is on the archetype", () => {
     expect(TEMPLATE_PAIRS.map(([b, a]) => [b, a])).toEqual([
       ["triage", "archetype:board-inbox-triage"],
-      ["watcher", "archetype:ci-build-watchdog"],
+      ["watchdog", "archetype:ci-build-watchdog"],
       ["reviewer", "archetype:pr-diff-reviewer"],
       ["research", "archetype:research-scout"],
     ]);
@@ -82,7 +90,7 @@ describe("templates", () => {
 
   it("names every template in sentence case, acronyms kept", () => {
     const titles = BOT_TEMPLATES.map((t) => t.title);
-    expect(titles).toEqual(expect.arrayContaining(["Morning briefing", "Board triage", "Repo and build watcher", "Research digest", "Code reviewer", "PR and test watchdog", "Docs maintainer", "PR and diff reviewer", "CI and build watchdog"]));
+    expect(titles).toEqual(expect.arrayContaining(["Morning briefing", "Board triage", "Workspace health check", "Research digest", "Code reviewer", "Build and test watchdog", "Docs maintainer", "PR and diff reviewer", "CI and build watchdog"]));
     for (const t of titles) {
       expect(t).not.toContain("&");
       // After the first word, only acronyms (all capitals) keep a capital.
@@ -359,5 +367,58 @@ describe("a bot's profile, edited", () => {
     expect(identityProblem(editIdentity(d, { tagline: "x".repeat(BOT_LIMITS.tagline + 1) }))).toBe(draftProblem(editDraft(fresh(), { name: "Scout", tagline: "x".repeat(BOT_LIMITS.tagline + 1) })));
     expect(identityProblem(editIdentity(d, { glyph: "ab" }))).toMatch(/one character/);
     expect(identityProblem(editIdentity(d, { starters: ["a", "b", "c", "d", "e", "f", "g"].slice(0, BOT_LIMITS.starters + 1) }))).toMatch(/starters/);
+  });
+});
+
+describe("a new bot's face, kept apart from the bots that exist", () => {
+  const apart = (a: number, b: number) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
+  const hue = (seed: string) => botLook(seed).hue;
+  // A seed and a bot whose orb wears nearly its hue: the two would read as one orb.
+  const near = (seed: string) => [((hue(seed) + 7) % 360)];
+
+  it("keeps a seed already clear of every bot, and with no bots at all", () => {
+    expect(distinctSeed("seed1", [])).toBe("seed1");
+    expect(distinctSeed("seed1", [(hue("seed1") + 180) % 360])).toBe("seed1");
+  });
+
+  it("moves a seed that lands near a bot's hue on to its first clear variant, the same one every time", () => {
+    const taken = near("seed1");
+    const picked = distinctSeed("seed1", taken);
+    expect(picked).not.toBe("seed1");
+    expect(picked).toMatch(/^seed1~\d+$/);
+    expect(apart(hue(picked), taken[0] as number)).toBeGreaterThanOrEqual(HUE_GAP);
+    expect(distinctSeed("seed1", taken)).toBe(picked);
+    // A variant already picked is clear, so it is kept as it is.
+    expect(distinctSeed(picked, taken)).toBe(picked);
+  });
+
+  it("takes the farthest variant when no variant is clear of a crowded fleet", () => {
+    const crowded = Array.from({ length: 36 }, (_, i) => i * 10);
+    const picked = distinctSeed("seed1", crowded);
+    expect(Math.min(...crowded.map((h) => apart(hue(picked), h)))).toBeGreaterThanOrEqual(Math.min(...crowded.map((h) => apart(hue("seed1"), h))));
+  });
+
+  it("reads each bot's hue from its chosen colour, its seed, or its id", () => {
+    expect(takenHues([{ id: "bot_a" }, { id: "bot_b", botIdentity: { look: { seed: "s2" } } }, { id: "bot_c", botIdentity: { look: { seed: "s3", hue: 42 } } }])).toEqual([hue("bot_a"), hue("s2"), 42]);
+  });
+
+  it("applies to a new draft's own face, a template's face and a shuffle, and leaves the face the person set", () => {
+    const taken = near("seed1");
+    const d = newDraft("seed1", taken);
+    expect(d.ownSeed).toBe(distinctSeed("seed1", taken));
+    expect(d.seed).toBe(d.ownSeed);
+    const tpl = templateSeed("reviewer");
+    const onTemplate = pickTemplate(d, "reviewer", near(tpl));
+    expect(onTemplate.seed).toBe(distinctSeed(tpl, near(tpl)));
+    expect(onTemplate.seed).not.toBe(tpl);
+    // Without bots near it, a template's face is the one its row shows.
+    expect(pickTemplate(d, "reviewer").seed).toBe(tpl);
+    const shuffled = editDraft(d, { seed: "shuffle1", hue: undefined }, near("shuffle1"));
+    expect(shuffled.seed).toBe(distinctSeed("shuffle1", near("shuffle1")));
+    expect(shuffled.lookSet).toBe(true);
+    // A colour the person chose is theirs: it is not moved.
+    expect(editDraft(d, { hue: (taken[0] as number) }, taken).hue).toBe(taken[0]);
+    // What is created wears the draft's face.
+    expect(draftCreate(onTemplate).extras.identity?.look?.seed).toBe(onTemplate.seed);
   });
 });

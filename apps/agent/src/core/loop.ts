@@ -3210,6 +3210,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         if (w.status === "pending") continue; // long-poll timed out; keep waiting
         run.status = "running";
         step.status = "running";
+        // Who settled it, as the host's request record names them; nothing when it does not say (an expiry has nobody).
+        if (w.decidedBy && w.status !== "expired") step.resolvedBy = w.decidedBy;
+        else delete step.resolvedBy;
         if (w.status === "allowed") {
           if (!run.grantsUsed.includes(action.id)) run.grantsUsed.push(action.id);
           if (w.result) res = w.result;
