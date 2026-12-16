@@ -324,6 +324,8 @@ export async function saveDraft(): Promise<boolean> {
   const problem = saveProblem(d, title);
   if (problem) { recdoError.value = problem; return false; }
   const recipe = toRecipe(d, title, deps.now());
+  // Recording again or editing the review while Save waits must not let its reply clear the newer work.
+  const stillCurrent = () => recdoDraft.peek() === d && recdoTitle.peek().trim() === title;
   recdoSaving.value = true;
   recdoError.value = null;
   try {
@@ -331,21 +333,19 @@ export async function saveDraft(): Promise<boolean> {
     if (r.status === "ok") {
       const out = r.output as { recipe?: { id?: unknown } } | undefined;
       const id = typeof out?.recipe?.id === "string" ? out.recipe.id : String(recipe.id);
-      recdoDraft.value = null;
-      recdoShown.value = false;
+      if (stillCurrent()) discardDraft();
       deps.toast(`Saved “${title}” in Recipes. Nothing has run; run it from Recipes when you want.`, { icon: "wand", action: "Open", onAction: () => deps.openRecipe(id) });
       return true;
     }
     if (r.status === "pending") {
-      recdoDraft.value = null;
-      recdoShown.value = false;
+      if (stillCurrent()) discardDraft();
       deps.toast(`Saving “${title}” waits for your approval.`, { icon: "shield", action: "Review", onAction: () => { reviewRequestId.value = r.request; } });
       return true;
     }
-    recdoError.value = r.error?.message ?? "Recipes did not save it.";
+    if (stillCurrent()) recdoError.value = r.error?.message ?? "Recipes did not save it.";
     return false;
   } catch (e) {
-    recdoError.value = (e as { message?: string })?.message ?? "Recipes did not save it.";
+    if (stillCurrent()) recdoError.value = (e as { message?: string })?.message ?? "Recipes did not save it.";
     return false;
   } finally {
     recdoSaving.value = false;

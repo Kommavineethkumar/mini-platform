@@ -49,7 +49,7 @@ export function Rapid({ draft, onApply, onUsed, onClose, preview, initial }: {
   };
 
   return (
-    <section class="rp" aria-label="Rapid" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+    <section class="rp" aria-label="Rapid" onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229) onClose(); }}>
       <div class="ph">
         <h2 class="cap-t">Rapid</h2>
         <span class="grow" />
@@ -59,7 +59,7 @@ export function Rapid({ draft, onApply, onUsed, onClose, preview, initial }: {
         <label class="lbl" for="rp-in">Describe it in one sentence</label>
         <textarea id="rp-in" ref={box} class="inp sa-in" rows={2} maxLength={600} value={text} placeholder={EXAMPLES[0]?.text}
           onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); make(text); } }} />
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); make(text); } }} />
         <fieldset class="row-gap sa-ex">
           <legend class="sr">Examples</legend>
           {EXAMPLES.map((x) => (

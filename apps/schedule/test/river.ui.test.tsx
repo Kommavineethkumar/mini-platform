@@ -741,7 +741,7 @@ describe("the River in Schedule", () => {
     await vi.waitFor(() => expect(button("Undo")).toBeTruthy());
   });
 
-  it("shows no undo from a plan that finished after the lab was turned off", async () => {
+  it.each(["while off", "after re-enabling"])("shows no undo from a plan that finished after the lab was turned off (%s)", async timing => {
     let finish: () => void = () => {};
     mineUpdate.mockImplementationOnce((id: string, value: unknown) => new Promise((resolve) => {
       finish = () => { mock.mine.push({ id, value, seq: 7 }); resolve({ id, value, seq: 7 }); };
@@ -753,10 +753,16 @@ describe("the River in Schedule", () => {
     await act(() => need(buttonStarting("Write the release notes"), "release notes block").click());
     await act(async () => { need(buttonStarting("Plan here"), "Plan here").click(); });
     await act(() => mock.onSettings?.({ labsRiver: false }));
-    await act(async () => { finish(); });
+    if (timing === "while off") await act(async () => { finish(); });
     await act(() => mock.onSettings?.({ labsRiver: true }));
     await act(() => need(button("River"), "River").click());
+    if (timing === "after re-enabling") await act(async () => { finish(); });
     expect(root.querySelector(".river-planned")).toBeNull();
+    expect(root.querySelector(".river-tasks")?.textContent).not.toContain("Planned");
+    expect(mineUpdate).toHaveBeenCalledTimes(1);
+    expect(mock.mine).toHaveLength(1);
+    expect(mineRemove).not.toHaveBeenCalled();
+    expect(sharedUpdate).not.toHaveBeenCalled();
   });
 
   it("undoes one private block once without removing the newer undo offer", async () => {

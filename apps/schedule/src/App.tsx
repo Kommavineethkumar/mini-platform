@@ -210,6 +210,7 @@ export function App() {
   const riverLayoutChosen = useRef(false);
   const [planned, renderPlanned] = useState<Planned | null>(null);
   const latestPlan = useRef<Planned | null>(null);
+  const planAttempt = useRef(0);
   const setPlanned = (next: Planned | null) => { latestPlan.current = next; renderPlanned(next); };
   const planning = useRef(new WeakMap<Room, Set<string>>());
   const undoing = useRef(new Set<Planned>());
@@ -339,13 +340,19 @@ export function App() {
   useEffect(() => {
     try {
       return mini.on("settings", (s) => {
-        riverRef.current = riverLab(s);
-        setRiver(riverRef.current);
+        const enabled = riverLab(s);
+        if (riverRef.current && !enabled) {
+          // A pending save may finish after River is turned back on. Retire its receipt, not the block.
+          planAttempt.current++;
+          setPlanned(null);
+        }
+        riverRef.current = enabled;
+        setRiver(enabled);
         setRemind(remindersOn(s));
       });
     } catch { return undefined; }
   }, []);
-  useEffect(() => { if (!river) { setPlanned(null); setView((v) => (v === "river" ? "day" : v)); } }, [river]);
+  useEffect(() => { if (!river) setView((v) => (v === "river" ? "day" : v)); }, [river]);
 
   // Meeting reminders (opt-in): the `meetingReminders` setting, followed live. The worker arms or removes its one-minute
   // check to match. Nothing is asked while it is off, unless it was on earlier in this session and must now be taken away.
@@ -836,7 +843,6 @@ export function App() {
   const confirmedTaskId = visiblePlan && ownsOverlayRoom() &&
     (visiblePlan.private ? ps : rs).entries.some(entry => entry.id === visiblePlan.id && entry.seq === visiblePlan.seq)
     ? visiblePlan.taskId : undefined;
-  const planAttempt = useRef(0);
   const cannotPlan = nowOnDay(riverDay, now) === 1440
     ? "This day has passed, so nothing can be planned on it. Your tasks are listed here to look at."
     : planWhere === null
