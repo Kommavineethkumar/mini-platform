@@ -108,7 +108,7 @@ function Thing({ o, column }: { o: DeskObject; column: number }) {
             <span class="dh-title">{o.thing.title}</span>
             <span class="dh-sub">{doWords(o.thing)}</span>
           </button>
-          <Button size="sm" kind="ghost" onClick={(e) => { const desk = e.currentTarget.closest<HTMLElement>(".dh"); notNowNextThing(o.thing); keepFocus(desk); }}>Not now</Button>
+          <Button size="sm" kind="ghost" onClick={(e) => { const target = e.currentTarget; const desk = target instanceof HTMLElement ? target.closest<HTMLElement>(".dh") : null; notNowNextThing(o.thing); keepFocus(desk); }}>Not now</Button>
         </div>
       );
     case "event":
