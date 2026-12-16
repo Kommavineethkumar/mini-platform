@@ -123,7 +123,7 @@ it("marks a card someone else adds as New in a word, without moving focus or scr
   try {
     const rows = [cardRow("a", "Hack week")];
     const room = await open(rows);
-    const field = lane("Ideas").querySelector<HTMLInputElement>(".lane-add input");
+    const field = lane("Ideas").querySelector<HTMLInputElement>(".lane-add textarea");
     field?.focus();
     vi.useFakeTimers();
     rows.push(byAmy("b", "Customer day"));

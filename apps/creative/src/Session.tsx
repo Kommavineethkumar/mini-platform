@@ -8,7 +8,7 @@ import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
-  AutoChunkSentinel, Banner, Button, CollabStatusPill, DoorwayStack, doorwayLab, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover, PresenceStack, Spinner,
+  AutoChunkSentinel, Banner, Button, CollabStatusPill, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover, PresenceStack, Spinner,
   useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
 } from "@mini/kit";
 import {
@@ -17,6 +17,7 @@ import {
 } from "./model";
 import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
 import { HandsUp, ReactionFloat } from "./liveSignals";
+import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
 
 type Order = "written" | "votes";
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "Oldest first" }, { value: "votes", label: "Most votes first" }];
@@ -143,7 +144,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const editing = draft !== null;
   useEffect(() => {
     if (!keyEdit.current) return;
-    if (editing) el.current?.querySelector<HTMLInputElement>(".card-edit input")?.focus();
+    if (editing) el.current?.querySelector<HTMLTextAreaElement>(".card-edit textarea")?.focus();
     else { keyEdit.current = false; el.current?.focus(); }
   }, [editing]);
   // The count rolls the way it changed, once per change; a card drawn for the first time does not roll.
@@ -213,7 +214,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         <p class="card-text">{card.text}</p>
       ) : (
         <form class="card-edit" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={onEditKey}>
-          <Field ariaLabel="Card text" value={draft.text} onInput={(v) => setDraft({ ...draft, text: v.slice(0, LIMITS.text) })} />
+          <CardField ariaLabel="Card text" value={draft.text} onInput={(v) => setDraft({ ...draft, text: v.slice(0, LIMITS.text) })} onEnter={save} />
           {changed && <p class="card-text" role="alert">This card changed. Copy your draft before cancelling to review the new text: {card.text}</p>}
           <Button size="sm" kind="primary" type="submit" disabled={readonly || changed || draft.text.trim() === ""}>Save</Button>
           <Button size="sm" onClick={() => setDraft(null)}>Cancel</Button>
@@ -310,17 +311,39 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
     const id = (e.target as HTMLElement | null)?.dataset?.card;
     if (id && (e.target as HTMLElement).classList.contains("card")) setFocused(id);
   };
-  const field = () => form.current?.querySelector<HTMLInputElement>("input") ?? null;
+  const field = () => form.current?.querySelector<HTMLTextAreaElement>("textarea") ?? null;
   useEffect(() => {
     const input = field();
     if (!input) return;
     if (shortcut) input.setAttribute("aria-keyshortcuts", "/");
     else input.removeAttribute("aria-keyshortcuts");
   }, [shortcut, readonly]);
+  // A paste of a few lines offers to add them as separate cards; typing after it, or sending, puts the offer away.
+  const [offer, setOffer] = useState<string[] | null>(null);
+  const pasting = useRef(false);
+  const onPaste = (e: ClipboardEvent) => {
+    const lines = pastedCards(e.clipboardData?.getData("text/plain") ?? "");
+    const fits = lines.length >= PASTE_CARDS.min && lines.length <= PASTE_CARDS.max;
+    pasting.current = fits;
+    setOffer(fits ? lines : null);
+  };
+  const onType = (v: string) => {
+    if (pasting.current) pasting.current = false;
+    else if (offer) setOffer(null);
+    setText(v.slice(0, LIMITS.text));
+  };
+  const addAll = () => {
+    if (!offer) return;
+    for (const line of offer) onAdd(lane.id, line);
+    setOffer(null);
+    setText("");
+    field()?.focus();
+  };
   const add = () => {
     const t = text.trim();
     if (t === "") return;
     onAdd(lane.id, t);
+    setOffer(null);
     setText("");
     // The + button goes away with the text it sent: the field keeps focus so the next card can follow straight away.
     field()?.focus();
@@ -329,6 +352,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.target !== field()) return;
     e.preventDefault();
+    setOffer(null);
     if (text !== "") setText("");
     else field()?.blur();
   };
@@ -369,8 +393,9 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
       )}
       {!readonly && (
         <form ref={form} class="lane-add" onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={onKeyDown}>
-          <Field
-            ariaLabel={lane.add} placeholder={lane.add} value={text} onInput={(v) => setText(v.slice(0, LIMITS.text))}
+          <CardField
+            ariaLabel={lane.add} placeholder={lane.add} value={text} onInput={onType} onEnter={add} onPaste={onPaste}
+            offer={offer && <Button size="sm" onClick={addAll}>{`Add ${offer.length} cards`}</Button>}
             trailing={shortcut && text === "" ? <span class="kbd key-hint" aria-hidden="true" title="Press / to add a card here">/</span> : undefined}
           />
           {text.trim() !== "" && <IconButton icon="plus" label={lane.add} onClick={add} />}
@@ -851,7 +876,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
       if (e.key !== "/" || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || typingIn(e.target)) return;
       // An open menu or dialog keeps the keyboard.
       if (document.querySelector('[role="menu"], [role="dialog"]')) return;
-      const input = lanesRef.current?.querySelector<HTMLInputElement>(".lane-add input");
+      const input = lanesRef.current?.querySelector<HTMLTextAreaElement>(".lane-add textarea");
       if (!input) return;
       e.preventDefault();
       input.focus();

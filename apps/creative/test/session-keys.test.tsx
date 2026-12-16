@@ -182,7 +182,7 @@ describe("keyboard on cards", () => {
     await key(must(card("First idea").querySelector(".vote"), "vote button"), "v");
     expect(room.update).not.toHaveBeenCalled();
     // The add field is for typing.
-    const input = must(lane("Ideas").querySelector<HTMLInputElement>(".lane-add input"), "add field");
+    const input = must(lane("Ideas").querySelector<HTMLInputElement>(".lane-add textarea"), "add field");
     await key(input, "v");
     expect(room.update).not.toHaveBeenCalled();
     // An open menu keeps the keyboard.
@@ -214,7 +214,7 @@ describe("keyboard on cards", () => {
     const room = await open(board());
     await focus(card("Second idea"));
     await key(card("Second idea"), "e");
-    const input = must(root.querySelector<HTMLInputElement>(".card-edit input"), "card edit field");
+    const input = must(root.querySelector<HTMLInputElement>(".card-edit textarea"), "card edit field");
     expect(input).not.toBeNull();
     expect(document.activeElement).toBe(input);
     // Typing V in the field is text, not a vote.
