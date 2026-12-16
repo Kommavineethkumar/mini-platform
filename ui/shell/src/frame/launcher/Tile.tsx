@@ -32,13 +32,15 @@ export interface TileProps {
   digit?: number;
   /** Return in the search field opens this tile: marked, with a ↵ hint, while the field has focus. */
   isDefault?: boolean;
+  /** Every app is in the same one place, so the place badge is left out (the title still names it). */
+  quietScope?: boolean;
   onOpen(row: LauncherApp): void;
   onArrange(row: LauncherApp, target: ArrangeTarget): void;
   onToggleArrange(row: LauncherApp, group: LauncherGroupId): void;
   onDragStart(row: LauncherApp, group: LauncherGroupId, e: PointerEvent): void;
 }
 
-export function Tile({ row, group, index, arranging, options, lift, gap, digit, isDefault, onOpen, onArrange, onToggleArrange, onDragStart }: TileProps) {
+export function Tile({ row, group, index, arranging, options, lift, gap, digit, isDefault, quietScope, onOpen, onArrange, onToggleArrange, onDragStart }: TileProps) {
   const { app, pinned } = row;
   const name = app.manifest.name;
   const iconLayers = useIconLayers(app);
@@ -56,13 +58,15 @@ export function Tile({ row, group, index, arranging, options, lift, gap, digit, 
             {what && <span class="lc-s"><span class="d">{what}</span></span>}
           </span>
           <span class="lc-badges">
-            {row.badges.slice(0, 2).map((b) => <Chip key={b.label} size="sm" tone={b.origin === "org" ? "progress" : "neutral"} class={b.active ? "lc-badge" : "lc-badge lc-badge-off"}>{b.label}</Chip>)}
-            {row.badges.length > 2 && <Chip size="sm" class="lc-badge" title={row.badges.slice(2).map((b) => b.label).join(", ")}>+{row.badges.length - 2}</Chip>}
+            {!quietScope && row.badges.slice(0, 2).map((b) => <Chip key={b.label} size="sm" tone={b.origin === "org" ? "progress" : "neutral"} class={b.active ? "lc-badge" : "lc-badge lc-badge-off"}>{b.label}</Chip>)}
+            {!quietScope && row.badges.length > 2 && <Chip size="sm" class="lc-badge" title={row.badges.slice(2).map((b) => b.label).join(", ")}>+{row.badges.length - 2}</Chip>}
             {row.required && <Chip size="sm" tone="warn" class="lc-badge">Required</Chip>}
           </span>
         </button>
         {isDefault && <span class="lc-ret" aria-hidden="true">{formatShortcut("Enter")}</span>}
-        {digit && <span class="lc-num" aria-hidden="true">{formatShortcut(`Mod+${digit}`)}</span>}
+        {digit ? <span class="lc-num" aria-hidden="true">{formatShortcut(`Mod+${digit}`)}</span>
+          // A row with no number key keeps the key's room, so the badges of every row line up in one column.
+          : group !== "pinned" && <span class="lc-num lc-num-slot" aria-hidden="true">{formatShortcut("Mod+9")}</span>}
         <UpdateButton appId={app.id} class="lc-upd" />
         <button type="button" class="lc-arr" aria-expanded={arranging} aria-label={`Choose where to open ${name}`} title="Open as… (Alt+Return)" onClick={() => onToggleArrange(row, group)}>
           <Icon name="columns" size={15} />
