@@ -1,5 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
-import { canReplaceVisualLayout } from "../core/draftCreate";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Draft } from "../core/types";
 import type {
   VisualProject,
@@ -13,6 +12,7 @@ export function Inspector({
   visual,
   current,
   actions,
+  editable,
   update,
   change,
   onRemove,
@@ -21,6 +21,7 @@ export function Inspector({
   visual: VisualProject;
   current: VisualBlock | undefined;
   actions: InstalledAction[];
+  editable: boolean;
   update(patch: Partial<VisualBlock>): void;
   change(patch: Partial<VisualProject>): void;
   onRemove(): void;
@@ -30,8 +31,6 @@ export function Inspector({
   const choices = widgetData ? actions.filter((a) => a.sideEffect === "none") : actions;
   const action = choices.find((a) => a.id === current?.action);
   const unlisted = current?.action && !action;
-  const hasSelection = !!current;
-  const canEditConnection = useMemo(() => !hasSelection || canReplaceVisualLayout(draft), [draft, hasSelection]);
   // Options from an old block, draft, or unloaded Inspector cannot change the current one.
   const choiceContext = { draft, current };
   const activeChoice = useRef<typeof choiceContext | null>(null);
@@ -47,7 +46,7 @@ export function Inspector({
     }
   }, [current?.id, current?.action]);
   let actionHint: string | undefined;
-  if (!canEditConnection) actionHint = "This draft has hand-edited files. Change connections in Code to keep your edits.";
+  if (!editable) actionHint = "Connections are read-only here. Change them in Code to keep your source.";
   else if (unlisted) actionHint = "This block keeps its saved connection even though the action isn’t listed here.";
   else if (!actions.length) actionHint = "You can still edit and preview this layout.";
   else if (!choices.length) actionHint = "Widget data needs a read-only action. None are listed here.";
@@ -68,6 +67,7 @@ export function Inspector({
             key={key}
             label={title}
             value={visual[key]}
+            disabled={!editable}
             onInput={(v) => change({ [key]: v })}
           />
         ))}
@@ -77,19 +77,21 @@ export function Inspector({
           <TextArea
             label="Content"
             value={current.text}
+            disabled={!editable}
             onInput={(v) => update({ text: v })}
           />
           <h4>Appearance</h4>
           <div class="insp-field">
-            <ColorField label="Accent color" value={current.color} onInput={(color) => update({ color })} />
+            <ColorField label="Accent color" value={current.color} disabled={!editable} onInput={(color) => update({ color })} />
           </div>
           <h4>Layout</h4>
           <div class="insp-field">
-            <Range label="Spacing" value={current.padding} min={0} max={80} format={(v) => `${v}px`} onInput={(padding) => update({ padding })} />
+            <Range label="Spacing" value={current.padding} min={0} max={80} format={(v) => `${v}px`} disabled={!editable} onInput={(padding) => update({ padding })} />
           </div>
           <Select
             label="Alignment"
             value={current.align}
+            disabled={!editable}
             options={(["left", "center", "right"] as const).map((a) => ({ value: a, label: a }))}
             onChange={(align) => update({ align })}
           />
@@ -99,24 +101,24 @@ export function Inspector({
               key={current.id}
               label="When this block runs"
               value={action?.id ?? ""}
-              disabled={!canEditConnection || !choices.length}
+              disabled={!editable || !choices.length}
               hint={actionHint}
               placeholder={unlisted ? "Saved action not listed" : choices.length ? "Choose an action" : "No actions listed"}
               options={choices.map((a) => ({ value: a.id, label: `${a.appName} · ${a.title}` }))}
               onChange={(id) => {
-                if (activeChoice.current !== choiceContext || !canEditConnection || !id || id === current.action || !choices.some((a) => a.id === id)) return;
+                if (activeChoice.current !== choiceContext || !editable || !id || id === current.action || !choices.some((a) => a.id === id)) return;
                 update({ action: id, input: {} });
               }}
             />
             {current.action && (
-              <Button size="sm" kind="ghost" disabled={!canEditConnection} onClick={(e) => {
-                if (!canEditConnection) return;
+              <Button size="sm" kind="ghost" disabled={!editable} onClick={(e) => {
+                if (!editable) return;
                 if (e.currentTarget === document.activeElement) restoreAfterDisconnect.current = current.id;
                 update({ action: undefined, input: undefined });
               }}>Disconnect action</Button>
             )}
           </div>
-          {canEditConnection && (
+          {editable && (
             <ActionInputs
               schema={action?.input}
               formAnswerOwnsText={current.kind === "Form" && visual.intent === "app" && draft.surfaces.includes("main")}
@@ -124,7 +126,7 @@ export function Inspector({
               onChange={(input) => update({ input })}
             />
           )}
-          <Button onClick={onRemove}>Remove block</Button>
+          <Button disabled={!editable} onClick={onRemove}>Remove block</Button>
         </>
       ) : (
         <p class="muted">

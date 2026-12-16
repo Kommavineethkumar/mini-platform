@@ -160,7 +160,9 @@ it.each([false, true])("does not replace hand-edited files (already visual: %s)"
     });
     expect(root.querySelector('[aria-label="Review suggested layout"]')).toBeNull();
     expect(root.querySelector('[role="alert"]')?.textContent).toContain("No files were changed");
+    expect(root.querySelector<HTMLButtonElement>("form.studio-helper button[type=submit]")?.disabled).toBe(true);
     for (const template of ["Team dashboard", "Personal tracker", "Welcome screen"]) {
+      expect([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === template)?.disabled).toBe(true);
       await click(template);
       expect(root.querySelector('[aria-label="Review suggested layout"]')).toBeNull();
       expect(root.querySelector('[role="alert"]')?.textContent).toContain("No files were changed");
@@ -378,7 +380,7 @@ it.each(["disconnect", "change"] as const)("does not overwrite handwritten sourc
     expect(button("Disconnect action").disabled).toBe(true);
     expect(picker.disabled).toBe(true);
     expect(document.querySelector('[role="listbox"][aria-label="When this block runs"]')).toBeNull();
-    expect(document.getElementById(picker.getAttribute("aria-describedby")!)?.textContent).toMatch(/hand-edited.*Code/i);
+    expect(document.getElementById(picker.getAttribute("aria-describedby")!)?.textContent).toMatch(/read-only.*Code/i);
     expect(root.textContent).not.toContain("Owned");
     await act(async () => button("Code").click());
     await vi.waitFor(() => expect(root.querySelector<HTMLTextAreaElement>(".editor textarea")?.value).toBe(handwritten));
@@ -751,4 +753,101 @@ it("keeps an existing connection and its values until a different action is expl
     await act(async () => finish({ ...draftOf("focus"), name: "Another project", projectId: "project:other" }));
     expect(picker()).toBeNull();
   } finally { act(() => render(null, root)); root.remove(); vi.useRealTimers(); }
+});
+
+
+it.each(["view", "worker", "skill", "bot"] as const)("keeps %s exact when the visual layout cannot safely own the source", async (key) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const base = draftOf("focus");
+  const initial = applyVisual(base, { ...visualOf(base), blocks: [block("Hero"), block("Card")] });
+  const manual = { ...initial, files: { ...initial.files, [key]: initial.files[key] + "\n" } };
+  const store = new Store(null), save = vi.spyOn(store, "save").mockResolvedValue(undefined);
+  const host: Host = { store, fs: null, fsState: Promise.resolve("standalone"),
+    theme: () => "light", onTheme: () => {}, setTitle: () => {} };
+  const button = (text: string, within: ParentNode = root) =>
+    [...within.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  const click = (text: string, within?: ParentNode) => act(async () => button(text, within).click());
+  const studio = () => root.querySelector<HTMLElement>(".visual-studio")!;
+  const first = () => studio().querySelector<HTMLElement>(".canvas-block.kind-hero")!;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await act(async () => render(<App initial={manual} host={host} />, root));
+    await click("Visual");
+    expect(studio().textContent).toContain("Visual can’t safely update these files.");
+    expect(button("Hero", studio()).disabled).toBe(true);
+    expect(studio().querySelector<HTMLButtonElement>(".intent-start button")?.disabled).toBe(true);
+    expect(studio().querySelector('[aria-label="Edit Hero text"]')).toBeNull();
+    expect(first().getAttribute("draggable")).not.toBe("true");
+    await act(async () => first().click()); // Selection and inspection still work.
+    const inspector = studio().querySelector(".studio-inspector")!;
+    expect(inspector.querySelector("textarea")?.disabled).toBe(true);
+    expect(inspector.querySelector<HTMLInputElement>('input[type="range"]')?.disabled).toBe(true);
+    expect(button("Remove block", inspector).disabled).toBe(true);
+    await act(async () => {
+      const content = inspector.querySelector("textarea")!;
+      content.value = "Not an edit";
+      content.dispatchEvent(new Event("input", { bubbles: true }));
+      first().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, altKey: true }));
+      button("Hero", studio()).dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await vi.advanceTimersByTimeAsync(650);
+    });
+    expect(studio().querySelectorAll(".canvas-block")).toHaveLength(2);
+    expect(first().getAttribute("aria-label")).toBe("Hero: Make something useful");
+    expect(button("Undo").disabled).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+    await click("Edit in Code", studio());
+    expect(root.querySelector('section[aria-label="Code"]')).not.toBeNull();
+    // Project name/Code remain ordinary independent edits; there is no added save or migration.
+    await act(async () => { await vi.advanceTimersByTimeAsync(650); });
+    expect(save).not.toHaveBeenCalled();
+  } finally {
+    act(() => render(null, root));
+    vi.useRealTimers();
+    root.remove();
+  }
+});
+
+it.each([false, true])("edits a new sample or already generated text and keeps pre-edit state in one Undo (%s)", async (materialized) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const base = draftOf("focus");
+  const start = materialized ? applyVisual(base, visualOf(base)) : base;
+  const initial = { ...start, files: { ...start.files, styles: "/* independent styling */" } };
+  const store = new Store(null), save = vi.spyOn(store, "save").mockResolvedValue(undefined);
+  const host: Host = { store, fs: null, fsState: Promise.resolve("standalone"),
+    theme: () => "light", onTheme: () => {}, setTitle: () => {} };
+  const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  const hero = () => root.querySelector<HTMLElement>('[aria-label="Edit Hero text"]')!;
+  const click = (text: string) => act(async () => button(text).click());
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await act(async () => render(<App initial={initial} host={host} />, root));
+    await click("Visual");
+    expect(hero().getAttribute("contenteditable")).toBe("true");
+    await act(async () => { hero().focus(); hero().blur(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(650); });
+    expect(save).not.toHaveBeenCalled();
+    await act(async () => {
+      hero().focus();
+      hero().textContent = "Authored in Visual";
+      hero().blur();
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(650); });
+    expect(save).toHaveBeenCalledTimes(1);
+    const edited = save.mock.calls[0]![0];
+    expect(edited.visual?.blocks[0]?.text).toBe("Authored in Visual");
+    expect(edited.files.styles).toBe(initial.files.styles);
+    expect(canReplaceVisualLayout(edited)).toBe(true);
+    await click("Undo");
+    await act(async () => { await vi.advanceTimersByTimeAsync(650); });
+    expect(button("Undo").disabled).toBe(true);
+    expect(root.querySelector('[aria-label="Hero: Make something useful"]')).not.toBeNull();
+    expect(save.mock.calls.at(-1)?.[0]).toEqual(initial);
+    await click("Code");
+    await click("Visual");
+    expect(hero().textContent).toBe("Make something useful");
+  } finally {
+    act(() => render(null, root));
+    vi.useRealTimers();
+    root.remove();
+  }
 });

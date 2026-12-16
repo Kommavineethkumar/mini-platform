@@ -44,6 +44,7 @@ export function VisualStudio({
   onEditCode?(): void;
 }) {
   const visual = useMemo(() => visualOf(draft), [draft]);
+  const ownsLayoutFiles = useMemo(() => canReplaceVisualLayout(draft), [draft]);
   const [selected, select] = useState<string | null>(null);
   const [zoom, setZoom] = useState(100);
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
@@ -58,6 +59,7 @@ export function VisualStudio({
     description.focus();
   }, [description?.focus]);
   const [switching, setSwitching] = useState(false);
+  const editable = !switching && ownsLayoutFiles;
   const [wideEditor, setWideEditor] = useState(() =>
     typeof matchMedia === "function" && matchMedia(EDITOR_PREVIEW_WIDTH).matches);
   const [editingPreviewKey, setEditingPreviewKey] = useState<string>();
@@ -89,13 +91,14 @@ export function VisualStudio({
   }, [wideEditor]);
   const previewKey = draft.projectId ? `project:${draft.projectId}` : `blueprint:${draft.blueprint}`;
   const canPreviewWhileEditing = useMemo(() => wideEditor && draft.visual?.intent === "app" &&
-    draft.surfaces.includes("main") && canReplaceVisualLayout(draft), [wideEditor, draft]);
+    draft.surfaces.includes("main") && ownsLayoutFiles, [wideEditor, draft, ownsLayoutFiles]);
   const offerEditingPreview = !!renderEditingPreview && !switching && canPreviewWhileEditing;
   const editingPreview = offerEditingPreview && editingPreviewKey === previewKey;
   useLayoutEffect(() => {
     if (editingPreviewKey && !editingPreview) setEditingPreviewKey(undefined);
   }, [editingPreviewKey, editingPreview]);
   const projectPending = useRef(false);
+  const canCommit = () => ownsLayoutFiles && !projectPending.current;
   const layoutSequence = useRef(0);
   const [layout, setLayout] = useState<{ source: Draft; blocks: VisualBlock[]; snapshot: Draft; sequence: number } | null>(null);
   const [previewSequence, setPreviewSequence] = useState<number | null>(null);
@@ -139,8 +142,8 @@ export function VisualStudio({
   }, [draft.projectId, draft.name]);
   const reviewLayout = (makeBlocks: () => VisualBlock[]) => {
     if (projectPending.current) return;
-    if (!canReplaceVisualLayout(draft)) {
-      setError("This draft’s files differ from Builder’s generated version. No files were changed. Use New project to try a suggested layout.");
+    if (!ownsLayoutFiles) {
+      setError("Visual can’t safely update these files. No files were changed.");
       return;
     }
     setError("");
@@ -150,11 +153,15 @@ export function VisualStudio({
       setLayout({ source: draft, blocks, snapshot, sequence: ++layoutSequence.current });
     }
   };
-  const change = (patch: Partial<VisualProject>) =>
-    set(applyVisual(draft, { ...visual, ...patch }));
+  // Generated files can only be replaced on the exact draft the control is editing.
+  const commitVisual = (base: Draft, next: VisualProject) => {
+    if (!canCommit()) return false;
+    set(applyVisual(base, next), draft);
+    return true;
+  };
+  const change = (patch: Partial<VisualProject>) => commitVisual(draft, { ...visual, ...patch });
   const current = visual.blocks.find((b) => b.id === selected);
   const update = (patch: Partial<VisualBlock>) => {
-    if (projectPending.current) return;
     change({
       blocks: visual.blocks.map((b) =>
         b.id === selected ? { ...b, ...patch } : b,
@@ -162,9 +169,9 @@ export function VisualStudio({
     });
   };
   const add = (kind: (typeof BLOCKS)[number]) => {
+    if (!canCommit()) return;
     const next = block(kind);
-    change({ blocks: [...visual.blocks, next] });
-    select(next.id);
+    if (change({ blocks: [...visual.blocks, next] })) select(next.id);
   };
   // Moving a keyed DOM node can drop focus to the body. Restore only the control that requested the move.
   const moveFocus = useRef<HTMLElement | null>(null);
@@ -175,7 +182,7 @@ export function VisualStudio({
   }, [visual.blocks]);
   const move = (id: string, to: number, control?: HTMLElement) => {
     const from = visual.blocks.findIndex((b) => b.id === id);
-    if (from < 0 || to < 0 || to >= visual.blocks.length || from === to) return;
+    if (!canCommit() || from < 0 || to < 0 || to >= visual.blocks.length || from === to) return;
     if (control && control === document.activeElement) moveFocus.current = control;
     const next = [...visual.blocks];
     const [item] = next.splice(from, 1);
@@ -183,6 +190,7 @@ export function VisualStudio({
     change({ blocks: next });
   };
   const start = (intent: VisualProject["intent"]) => {
+    if (!canCommit()) return;
     const next =
       intent === "app"
         ? draft
@@ -196,8 +204,7 @@ export function VisualStudio({
       intent === "bot"
         ? [block("Trigger"), block("AI Step"), block("Handoff")]
         : visual.blocks;
-    set(applyVisual(next, { ...visual, intent, blocks }));
-    select(null);
+    if (commitVisual(next, { ...visual, intent, blocks })) select(null);
   };
   const switchProject = async (load: () => Promise<Draft>) => {
     if (projectPending.current) return;
@@ -241,7 +248,9 @@ export function VisualStudio({
           ariaLabel="Project name"
           width={260}
           value={draft.name}
+          disabled={switching}
           onInput={(name) => {
+            if (projectPending.current) return;
             const renamed = {
               ...draft,
               name,
@@ -250,12 +259,16 @@ export function VisualStudio({
                 : {}),
             };
             // Keep generated names in sync without rebuilding any hand-edited files.
-            set(draft.visual && canReplaceVisualLayout(draft)
+            set(draft.visual && ownsLayoutFiles
               ? { ...renamed, files: applyVisual(renamed, draft.visual).files }
-              : renamed);
+              : renamed, draft);
           }}
         />
       </div>
+      {!switching && !ownsLayoutFiles && <div class="strip">
+        <span>Visual can’t safely update these files. Preview shows the canvas, not your saved code.</span>{" "}
+        {onEditCode && <Button kind="ghost" size="sm" onClick={onEditCode}>Edit in Code</Button>}
+      </div>}
       <div class="intent-start" aria-label="What do you want to make?">
         {(
           [
@@ -267,6 +280,7 @@ export function VisualStudio({
           <button type="button"
             key={intent}
             aria-pressed={visual.intent === intent}
+            disabled={!editable}
             onClick={() => start(intent)}
           >
             <b>{title}</b>
@@ -285,7 +299,7 @@ export function VisualStudio({
             return;
           }
           const title = prompt.trim().slice(0, 40);
-          if (!title) return;
+          if (!canCommit() || !title) return;
           const next = {
             ...draft,
             name: title,
@@ -294,15 +308,11 @@ export function VisualStudio({
               : suggestId({ name: title, publisherId: draft.publisherId }),
             description: prompt.slice(0, 300),
           };
-          set(
-            applyVisual(next, {
-              ...visual,
-              instructions: prompt,
-              blocks: visual.blocks.map((b, i) =>
-                i === 0 ? { ...b, text: title } : b,
-              ),
-            }),
-          );
+          commitVisual(next, {
+            ...visual,
+            instructions: prompt,
+            blocks: visual.blocks.map((b, i) => i === 0 ? { ...b, text: title } : b),
+          });
         }}
       >
         <div>
@@ -314,7 +324,7 @@ export function VisualStudio({
             hint={description?.kept ? "Kept your Visual description. The other text is still in Compose." : undefined}
             placeholder="A weekly team dashboard with goals and a check-in button"
           />
-          <button class="btn" type="submit" disabled={switching || !prompt.trim()}>
+          <button class="btn" type="submit" disabled={!editable || !prompt.trim()}>
             {visual.intent === "app" ? "Suggest layout" : "Use this idea"}
           </button>
         </div>
@@ -333,7 +343,7 @@ export function VisualStudio({
             </button>
           )}
           <Button kind="danger" onClick={() => {
-            if (projectPending.current || pending.sequence !== layoutSequence.current) return;
+            if (!canCommit() || pending.sequence !== layoutSequence.current) return;
             closeLayout();
             set(pending.snapshot, pending.source);
             select(null);
@@ -365,7 +375,7 @@ export function VisualStudio({
             (title, i) => (
               <button type="button"
                 class="studio-layer"
-                disabled={switching}
+                disabled={!editable}
                 onClick={() => reviewLayout(() => {
                   const blocks = [
                     block("Hero"),
@@ -385,8 +395,10 @@ export function VisualStudio({
           <div class="block-grid">
             {BLOCKS.map((kind) => (
               <button type="button"
-                draggable
+                draggable={editable}
+                disabled={!editable}
                 onDragStart={(e) => {
+                  if (!canCommit()) return;
                   e.dataTransfer?.setData("text/mini-block", kind);
                   drag.current = null;
                 }}
@@ -401,10 +413,10 @@ export function VisualStudio({
             {visual.blocks.map((b, i) => (
               <li key={b.id}>
                 <button type="button"
-                  draggable
+                  draggable={editable}
                   aria-pressed={selected === b.id}
                   onDragStart={() => {
-                    drag.current = b.id;
+                    if (canCommit()) drag.current = b.id;
                   }}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={(e) => {
@@ -543,6 +555,7 @@ export function VisualStudio({
                       aria-label={title}
                       placeholder={hint}
                       value={visual[key]}
+                      readOnly={!editable}
                       onInput={(e) => change({ [key]: e.currentTarget.value })}
                     />
                   </label>
@@ -587,9 +600,9 @@ export function VisualStudio({
                       textAlign: b.align,
                       borderColor: selected === b.id ? b.color : undefined,
                     }}
-                    draggable={!pan}
+                    draggable={!pan && editable}
                     onDragStart={() => {
-                      drag.current = b.id;
+                      if (canCommit()) drag.current = b.id;
                     }}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={(e) => {
@@ -602,7 +615,7 @@ export function VisualStudio({
                     onKeyDown={(e) => {
                       if (e.target !== e.currentTarget || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
                       if (e.key === "Enter") select(b.id);
-                      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+                      if (editable && e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
                         e.preventDefault();
                         move(b.id, i + (e.key === "ArrowUp" ? -1 : 1), e.currentTarget);
                       }
@@ -610,17 +623,15 @@ export function VisualStudio({
                   >
                     {visual.intent === "bot" && <small>{b.kind}</small>}
                     <span
-                      contentEditable
-                      role="textbox"
-                      aria-label={`Edit ${b.kind} text`}
+                      contentEditable={editable}
+                      role={editable ? "textbox" : undefined}
+                      aria-label={editable ? `Edit ${b.kind} text` : undefined}
                       onBlur={(e) => {
                         const text = e.currentTarget.textContent ?? "";
-                        if (text === b.text) return;
-                        change({
-                          blocks: visual.blocks.map((item) =>
-                            item.id === b.id ? { ...item, text } : item,
-                          ),
-                        });
+                        if (!editable || text === b.text) return;
+                        if (!change({
+                          blocks: visual.blocks.map((item) => item.id === b.id ? { ...item, text } : item),
+                        })) e.currentTarget.textContent = b.text;
                       }}
                     >
                       {b.text}
@@ -632,7 +643,7 @@ export function VisualStudio({
                         ))}
                       </div>
                     )}
-                    {selected === b.id && (
+                    {editable && selected === b.id && (
                       <div class="selection-tools">
                         <button type="button"
                           aria-label="Move block up"
@@ -666,7 +677,8 @@ export function VisualStudio({
               index={codeFile}
               onIndex={setCodeFile}
               onEdit={onEditCode && (() => {
-                if (!draft.visual) set(applyVisual(draft, visual));
+                if (projectPending.current) return;
+                if (!draft.visual) commitVisual(draft, visual);
                 onEditCode();
               })}
             />
@@ -677,11 +689,11 @@ export function VisualStudio({
           visual={visual}
           current={switching ? undefined : current}
           actions={actions}
+          editable={editable}
           update={update}
           change={change}
           onRemove={() => {
-            change({ blocks: visual.blocks.filter((b) => b.id !== selected) });
-            select(null);
+            if (change({ blocks: visual.blocks.filter((b) => b.id !== selected) })) select(null);
           }}
         />
       </div>
@@ -732,8 +744,7 @@ function GeneratedCode({
         value={file.text}
       />
       <p class="muted small">
-        Generated from the canvas: it changes as you arrange it. A change on the canvas writes these files again, so edits made in
-        Code last until the next one.
+        These files show what Builder generates from the canvas. When your saved source differs, Visual won’t overwrite it.
       </p>
     </section>
   );
