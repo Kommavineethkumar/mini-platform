@@ -9,19 +9,21 @@
 import { useId, useState } from "preact/hooks";
 import { Button, Checkbox, Field, Radio } from "@mini/kit";
 import { HISTORY_RANGES, type HistoryRange } from "../core/history";
-import { DATA_KINDS, KIND_LABELS, clearArgs, clearDone, clearProblem, siteOrigins, type DataKind } from "../core/clearData";
+import { DATA_KINDS, KIND_LABELS, clearArgs, clearStart, clearDone, clearProblem, siteOrigins, type DataKind } from "../core/clearData";
 import { identityOf, storeOf } from "../core/identity";
 import { hostOf } from "../core/url";
 import { forgetSiteAnswers } from "../live";
+import { currentEngine } from "../engines/registry";
 import { wv } from "../webview";
 
 type Outcome = { ok: boolean; text: string };
 
 export function ClearDataPanel({ onClose }: { onClose(): void }) {
-  const [range, setRange] = useState<HistoryRange>("hour");
+  const [start] = useState(() => clearStart(currentEngine.value));
+  const [range, setRange] = useState<HistoryRange>(start.range);
   const [scope, setScope] = useState<"all" | "site">("all");
   const [site, setSite] = useState("");
-  const [kinds, setKinds] = useState<DataKind[]>([...DATA_KINDS]);
+  const [kinds, setKinds] = useState<DataKind[]>(start.kinds);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
   const name = useId();

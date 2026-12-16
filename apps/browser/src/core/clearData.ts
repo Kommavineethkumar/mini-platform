@@ -36,6 +36,16 @@ export function siteOrigins(input: string): string[] | null {
   return [url.origin, other];
 }
 
+/**
+ * Where the panel starts for the engine Mini browses with. The built-in engines ("system", "cef") start at the last hour with
+ * everything ticked. An engine pack clears over CDP, which takes no time and no site-wide site data, so it starts at
+ * Everything with Site data unticked: the first press then does what was shown instead of being refused.
+ */
+export function clearStart(engine?: string): { range: HistoryRange; kinds: DataKind[] } {
+  const pack = !!engine && engine !== "system" && engine !== "cef";
+  return pack ? { range: "all", kinds: ["cookies", "cache"] } : { range: "hour", kinds: [...DATA_KINDS] };
+}
+
 /** The host's arguments for a choice: every site when `origins` is absent, all time for `"all"`. */
 export function clearArgs(choice: { store: string; kinds: readonly DataKind[]; range: HistoryRange; origins?: string[]; engine?: string }, now = Date.now()): ClearArgs {
   const kinds = DATA_KINDS.filter((k) => choice.kinds.includes(k));

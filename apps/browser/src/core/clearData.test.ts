@@ -1,6 +1,6 @@
 // Clear browsing data (PAR10): a choice turns into the host's `data.clear` arguments, and every refusal into plain words.
 import { describe, expect, it } from "vitest";
-import { clearArgs, clearDone, clearProblem, siteOrigins } from "./clearData";
+import { clearArgs, clearDone, clearStart, clearProblem, siteOrigins } from "./clearData";
 
 describe("siteOrigins", () => {
   it("gives both the https and http origin of a site, the address's own scheme first", () => {
@@ -58,5 +58,16 @@ describe("words", () => {
     expect(clearProblem({ code: "forbidden" })).toContain("Only you");
     expect(clearProblem(new Error("socket closed"))).toBe("Couldn’t clear browsing data. Try again in a moment.");
     expect(clearProblem(undefined)).toBe("Couldn’t clear browsing data. Try again in a moment.");
+  });
+});
+
+describe("clearStart", () => {
+  it("starts a built-in engine at the last hour with everything ticked", () => {
+    expect(clearStart("system")).toEqual({ range: "hour", kinds: ["cookies", "cache", "storage"] });
+    expect(clearStart("cef")).toEqual({ range: "hour", kinds: ["cookies", "cache", "storage"] });
+    expect(clearStart(undefined)).toEqual({ range: "hour", kinds: ["cookies", "cache", "storage"] });
+  });
+  it("starts an engine pack at Everything without site data, which it can clear for all sites", () => {
+    expect(clearStart("dev.mini.engine.chromium")).toEqual({ range: "all", kinds: ["cookies", "cache"] });
   });
 });
