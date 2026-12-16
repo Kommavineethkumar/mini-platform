@@ -10,6 +10,9 @@ export function fakeCtx(initial: Record<string, string> = {}, afterKvSet?: (key:
   const files = new Map<string, FileRec>(Object.entries(initial).map(([path, content]) => [path, { content, kind: "file", mtime: 100 }]));
   /** Paths whose text read fails, like a PNG or other file that is not valid UTF-8 (stat and write still work). */
   const unreadable = new Set<string>();
+  /** Folders made with mkdir (a folder with files in it exists without being listed here). */
+  const dirs = new Set<string>();
+  const b64 = { encode: (text: string) => Buffer.from(text, "utf8").toString("base64"), decode: (data: string) => Buffer.from(data, "base64").toString("utf8") };
   const flags = { caseInsensitive: false };
   const calls: { capability: string; op: string; args: any }[] = [];
   const rel = (path: string) => path === ROOT ? "" : path.startsWith(`${ROOT}/`) ? path.slice(ROOT.length + 1) : path;
@@ -44,16 +47,16 @@ export function fakeCtx(initial: Record<string, string> = {}, afterKvSet?: (key:
       }
       if (capability !== "host.fs") throw new Error(`undeclared capability ${capability}`);
       const path = rel(args.path ?? args.from ?? "");
-      const descendants = [...files.keys()].filter((k) => k.startsWith(path ? `${path}/` : ""));
+      const descendants = [...files.keys(), ...dirs].filter((k) => k.startsWith(path ? `${path}/` : ""));
       switch (op) {
         case "stat": {
           const file = files.get(path);
           if (file) return reply({ exists: true, kind: file.kind, size: new TextEncoder().encode(file.content).length, mtime: file.mtime });
-          if (descendants.length) return reply({ exists: true, kind: "dir", size: 0, mtime: 100 });
+          if (descendants.length || dirs.has(path)) return reply({ exists: true, kind: "dir", size: 0, mtime: 100 });
           return reply({ exists: false });
         }
         case "list": {
-          if (path && !descendants.length) throw new Error("folder not found");
+          if (path && !descendants.length && !dirs.has(path)) throw new Error("folder not found");
           const names = new Set(descendants.map((k) => k.slice(path ? path.length + 1 : 0).split("/")[0]!));
           const entries = [...names].map((name) => {
             const full = path ? `${path}/${name}` : name;
@@ -62,26 +65,54 @@ export function fakeCtx(initial: Record<string, string> = {}, afterKvSet?: (key:
           });
           return reply({ entries });
         }
-        case "read": { const file = files.get(path); if (!file) throw new Error("not found"); if (unreadable.has(path)) throw new Error("file is not valid UTF-8 text; read it with encoding \"base64\""); return reply({ content: file.content, size: new TextEncoder().encode(file.content).length }); }
+        case "read": {
+          const file = files.get(path);
+          if (!file) throw new Error("not found");
+          const size = new TextEncoder().encode(file.content).length;
+          if (args.encoding === "base64") return reply({ content: b64.encode(file.content), encoding: "base64", size });
+          if (unreadable.has(path)) throw new Error("file is not valid UTF-8 text; read it with encoding \"base64\"");
+          return reply({ content: file.content, size });
+        }
         case "write": files.set(path, { content: args.content, kind: "file", mtime: Date.now() }); return reply({ ok: true });
         case "create": {
-          if (files.has(path) || descendants.length) throw new Error("something already exists at that path");
-          files.set(path, { content: args.content ?? "", kind: "file", mtime: Date.now() });
+          if (files.has(path) || descendants.length || dirs.has(path)) throw new Error("something already exists at that path");
+          files.set(path, { content: args.encoding === "base64" ? b64.decode(args.content ?? "") : args.content ?? "", kind: "file", mtime: Date.now() });
+          return reply({ ok: true });
+        }
+        case "mkdir": {
+          if (files.has(path)) throw Object.assign(new Error("a file with that name already exists"), { code: "conflict" });
+          if (descendants.length || dirs.has(path)) return reply({ ok: true, created: false });
+          dirs.add(path);
+          return reply({ ok: true, created: true });
+        }
+        case "remove": {
+          if (!path) throw new Error("a granted folder itself cannot be removed");
+          if (files.delete(path)) return reply({ ok: true });
+          if (!descendants.length && !dirs.has(path)) throw new Error("nothing to remove at that path");
+          if (descendants.length && !args.recursive) throw new Error("the folder is not empty (pass recursive to remove it with its contents)");
+          for (const key of descendants) { files.delete(key); dirs.delete(key); }
+          dirs.delete(path);
           return reply({ ok: true });
         }
         case "rename": {
           const to = rel(args.to);
           const same = (k: string) => flags.caseInsensitive ? k.toLowerCase() === to.toLowerCase() || k.toLowerCase().startsWith(`${to.toLowerCase()}/`) : k === to || k.startsWith(`${to}/`);
-          const taken = [...files.keys()].some(same);
-          if (taken) throw new Error("something already exists at the destination");
-          const moving = files.has(path) ? [path] : descendants;
+          const taken = [...files.keys(), ...dirs].some(same);
+          if (taken) throw Object.assign(new Error("something already exists at the destination"), { code: "conflict" });
+          const toParent = to.split("/").slice(0, -1).join("/");
+          if (toParent && !dirs.has(toParent) && ![...files.keys(), ...dirs].some((k) => k.startsWith(`${toParent}/`))) throw new Error("the destination folder does not exist");
+          const moving = files.has(path) ? [path] : [...descendants, ...(dirs.has(path) ? [path] : [])];
           if (!moving.length) throw new Error("nothing to rename at that path");
-          for (const key of moving) { const moved = files.get(key); if (moved) files.set(to + key.slice(path.length), moved); files.delete(key); }
+          for (const key of moving) {
+            const moved = files.get(key);
+            if (moved) { files.set(to + key.slice(path.length), moved); files.delete(key); }
+            else if (dirs.delete(key)) dirs.add(to + key.slice(path.length));
+          }
           return reply({ ok: true });
         }
       }
       throw new Error(`unknown host.fs operation ${op}`);
     },
   };
-  return { ctx, store, files, calls, unreadable, flags };
+  return { ctx, store, files, calls, unreadable, flags, dirs };
 }

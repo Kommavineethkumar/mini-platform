@@ -10,6 +10,13 @@ export const api = {
   write: (path: string, content: string, expectedRevision: string) => files.call("files.write.v1", { path, content, expectedRevision }),
   create: (path: string, content = "") => files.call("files.create.v1", { path, content }),
   rename: (path: string, name: string) => files.call("files.rename.v1", { path, name }),
+  trashItem: (path: string) => files.call("files.trash.v1", { path }),
+  trash: () => files.call("files.trash.list.v1", undefined),
+  restoreTrash: (id: string) => files.call("files.trash.restore.v1", { id }),
+  emptyTrash: () => files.call("files.trash.empty.v1", undefined),
+  /** Leave `to` out to duplicate beside the original. */
+  copy: (path: string, to?: string) => files.call("files.copy.v1", to === undefined ? { path } : { path, to }),
+  move: (path: string, to: string) => files.call("files.move.v1", { path, to }),
   createCheckpoint: (path: string, label?: string) => files.call("files.checkpoint.create.v1", { path, label }),
   checkpoints: (path?: string) => files.call("files.checkpoint.list.v1", path ? { path } : {}),
   diff: (id: string) => files.call("files.checkpoint.diff.v1", { id }),

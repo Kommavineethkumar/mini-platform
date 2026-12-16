@@ -10,6 +10,18 @@ export const SNAPSHOT_PREFIX = "files:snapshot:";
 export const RECENT_KEY = "files:recent";
 export const BOOKMARK_KEY = "files:bookmarks";
 
+/** Trash is a folder inside the workspace (the only place Files may write) plus one stored row per item (worker.ts). */
+export const TRASH_DIR = ".mini-trash";
+export const TRASH_PREFIX = "files:trash:";
+export const SORT_KEY = "files:sort";
+/** The host reads and writes at most 10 MB per file, so that is the most one copied file can hold. */
+export const MAX_COPY_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_COPY_TOTAL_BYTES = 100 * 1024 * 1024;
+export const MAX_COPY_ITEMS = 2000;
+
+/** One item in Trash: where it came from, so it can go back there. */
+export type TrashItem = { id: string; name: string; from: string; kind: string; size: number; trashedAt: number };
+
 export type FileEntry = { path: string; name: string; kind: string; size: number; mtime: number | null; hidden: boolean; blocked: boolean; blockReason?: string };
 export type Checkpoint = { id: string; path: string; hash: string; contentKey: string; size: number; createdAt: number; label: string };
 export type Preview = { kind: "text" | "markdown" | "code" | "json" | "csv" | "html" | "image" | "pdf" | "binary" | "oversize"; /** For an agent reading the preview: where the content can be read. */ hint?: string; content?: string; outline?: string[]; rows?: string[][]; tree?: unknown; summary?: string; size: number; language?: string; /** The file's raw text when `content` is a rendering of it (JSON is pretty-printed, HTML is stripped). The editor works on this. */ source?: string };
@@ -131,4 +143,38 @@ export async function handOffPdf(send: (req: { intent: string; data: Record<stri
     const first = handledIntent(await send({ intent: "open.file", data: { path: hostPath, mime: "application/pdf" } }));
     return first === "unavailable" ? handledIntent(await send({ intent: "open.pdf", data: { path: hostPath } })) : first;
   } catch { return "unconfirmed"; }
+}
+
+/**
+ * A name nothing in `taken` uses: the name itself when it is free, otherwise "name 2", "name 3" and so on, before a
+ * file's extension. Names that differ only by case count as taken (the default macOS and Windows disks treat them as one).
+ */
+export function nextFreeName(name: string, taken: Iterable<string>, kind = "file"): string {
+  const used = new Set([...taken].map((n) => n.toLowerCase()));
+  if (!used.has(name.toLowerCase())) return name;
+  const dot = kind === "dir" ? -1 : name.lastIndexOf(".");
+  const stem = dot > 0 ? name.slice(0, dot) : name, extension = dot > 0 ? name.slice(dot) : "";
+  const base = stem.replace(/ \d{1,6}$/, "") || stem;
+  for (let n = 2; ; n++) {
+    const suffix = ` ${n}${extension}`;
+    const next = `${[...base].slice(0, Math.max(1, 255 - suffix.length)).join("")}${suffix}`;
+    if (!used.has(next.toLowerCase())) return next;
+  }
+}
+
+export type SortBy = "name" | "date" | "size";
+export const SORT_CHOICES: readonly SortBy[] = ["name", "date", "size"];
+export const isSortBy = (value: unknown): value is SortBy => SORT_CHOICES.includes(value as SortBy);
+
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+/** Folders first, always. Then A to Z, newest first, or largest first (folders have no size, so they go by name); ties go by name. Returns a new list. */
+export function sortEntries<T extends Pick<FileEntry, "name" | "kind" | "size" | "mtime">>(entries: readonly T[], by: SortBy): T[] {
+  const name = (a: T, b: T) => byName.compare(a.name, b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  return [...entries].sort((a, b) => {
+    const folders = Number(b.kind === "dir") - Number(a.kind === "dir");
+    if (folders) return folders;
+    if (by === "date") return (b.mtime ?? -Infinity) - (a.mtime ?? -Infinity) || name(a, b);
+    if (by === "size" && a.kind !== "dir") return b.size - a.size || name(a, b);
+    return name(a, b);
+  });
 }
