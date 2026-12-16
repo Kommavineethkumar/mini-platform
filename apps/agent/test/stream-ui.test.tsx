@@ -140,6 +140,51 @@ describe("stream view", () => {
     expect(root.querySelector("nav[aria-label='Lists'] button[aria-label^='#ideas']")?.getAttribute("aria-label")).toBe("#ideas, 3 entries");
   });
 
+  it.each(["Another thought", "First thought"])("keeps a newer draft (%s) when the first post finishes", async (next) => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const { mini, calls } = stub({ labsStream: true }, async (action) => {
+      if (action !== "notes.create.v1") return list();
+      await pending;
+      return { status: "ok", output: {}, invocation: "i" };
+    });
+    await act(() => { render(<StreamView mini={mini} now={now} />, root); });
+    await settle();
+    const box = need(root.querySelector<HTMLTextAreaElement>("textarea"));
+    const type = (value: string) => act(() => { box.value = value; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await type("First thought");
+    const post = need(root.querySelector<HTMLButtonElement>(".st-composer button[type='submit']"));
+    await act(() => { post.click(); });
+    expect(post.disabled).toBe(true);
+    await type("");
+    await type(next);
+    await act(() => finish());
+    await settle();
+    expect(calls.filter((c) => c.action === "notes.create.v1").map((c) => c.input.text)).toEqual(["First thought"]);
+    expect(box.value).toBe(next);
+    expect(post.disabled).toBe(false);
+    await act(() => { post.click(); });
+    await settle();
+    expect(calls.filter((c) => c.action === "notes.create.v1").map((c) => c.input.text)).toEqual(["First thought", next]);
+    expect(box.value).toBe("");
+  });
+
+  it("does not post on IME confirmation or held shortcut repeats", async () => {
+    const { mini, calls } = stub({ labsStream: true }, list);
+    await act(() => { render(<StreamView mini={mini} now={now} />, root); });
+    await settle();
+    const box = need(root.querySelector<HTMLTextAreaElement>("textarea"));
+    await act(() => { box.value = "Draft"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    for (const flags of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
+      const key = new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, metaKey: true, bubbles: true, cancelable: true });
+      Object.defineProperties(key, Object.getOwnPropertyDescriptors(flags));
+      await act(() => { box.dispatchEvent(key); });
+      expect(calls.some((c) => c.action === "notes.create.v1")).toBe(false);
+      expect(key.defaultPrevented).toBe("repeat" in flags);
+    }
+    expect(box.value).toBe("Draft");
+  });
+
   it("keeps the text and says so when a post is refused", async () => {
     const { mini } = stub({ labsStream: true }, (action) => action === "notes.create.v1" ? { status: "denied", error: { code: "denied_by_rule", message: "no" }, invocation: "i" } : list());
     await act(() => { render(<StreamView mini={mini} now={now} />, root); });

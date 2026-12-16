@@ -364,30 +364,33 @@ function Composer({ mini, disabled, onPosted }: { mini: StreamMini; disabled: bo
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  // The box stays editable while Notes responds. Even retyping identical words starts a new draft.
+  const revision = useRef(0);
   const text = postText(draft);
   const send = async () => {
     if (!text || sending || disabled) return;
+    const sentRevision = revision.current;
     setSending(true);
     setNote(null);
     const r = await postEntry(mini, text, { onWaiting: () => setNote(postWords("waiting")) });
     setSending(false);
     if (r.kind === "ok") {
-      setDraft("");
+      if (revision.current === sentRevision) setDraft("");
       setNote(null);
       onPosted(r.value);
     } else setNote(postWords(r.kind));
   };
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Enter" && modPressed(e)) {
+    if (e.key === "Enter" && modPressed(e) && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
-      void send();
+      if (!e.repeat) void send();
     }
   };
   return (
     <form class="st-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
       <label class="visually-hidden" for={id}>What are you thinking?</label>
       <textarea id={id} class="inp st-input" rows={2} value={draft} placeholder="What are you thinking?" disabled={disabled}
-        aria-describedby={`${id}-hint`} onInput={(e) => setDraft((e.target as HTMLTextAreaElement).value)} onKeyDown={onKeyDown} />
+        aria-describedby={`${id}-hint`} onInput={(e) => { revision.current++; setDraft(e.currentTarget.value); }} onKeyDown={onKeyDown} />
       <div class="st-composer-row">
         <span id={`${id}-hint`} class="st-hint" aria-live="polite">{note ?? `Saved to Notes. ${modKey()} Enter posts.`}</span>
         <Button type="submit" kind="primary" size="sm" icon="send" disabled={!text || sending || disabled}>{sending ? "Posting" : "Post"}</Button>

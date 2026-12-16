@@ -44,14 +44,17 @@ type LaneOption = { value: string; label: string };
 interface CardProps { view: CardView; laneOptions: LaneOption[]; lane: Lane; readonly: boolean; onScreen: boolean; canShow: boolean; act: CardActions }
 
 const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act }: CardProps) {
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ base: Card; text: string } | null>(null);
   // Kept here, not in the session, so opening one card's menu re-renders only that card.
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const { card } = view;
   const short = oneLine(card.text, 40);
+  // A room refresh must not turn a peer's newer text into the base of our older draft.
+  const changed = draft !== null && draft.base.text !== card.text;
   const save = () => {
-    const text = (draft ?? "").trim();
-    if (text !== "" && text !== card.text) act.rewrite(view, text);
+    if (!draft || changed || readonly) return;
+    const text = draft.text.trim();
+    if (text !== "" && text !== card.text) act.rewrite({ ...view, card: draft.base }, text);
     setDraft(null);
   };
   const votes = view.votes === 1 ? "1 vote" : `${view.votes} votes`;
@@ -64,8 +67,9 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         <p class="card-text">{card.text}</p>
       ) : (
         <form class="card-edit" onSubmit={(e) => { e.preventDefault(); save(); }}>
-          <Field ariaLabel="Card text" value={draft} onInput={(v) => setDraft(v.slice(0, LIMITS.text))} />
-          <Button size="sm" kind="primary" type="submit" disabled={draft.trim() === ""}>Save</Button>
+          <Field ariaLabel="Card text" value={draft.text} onInput={(v) => setDraft({ ...draft, text: v.slice(0, LIMITS.text) })} />
+          {changed && <p class="card-text" role="alert">This card changed. Copy your draft before cancelling to review the new text: {card.text}</p>}
+          <Button size="sm" kind="primary" type="submit" disabled={readonly || changed || draft.text.trim() === ""}>Save</Button>
           <Button size="sm" onClick={() => setDraft(null)}>Cancel</Button>
         </form>
       )}
@@ -92,7 +96,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {canShow && (
             <MenuItem icon={onScreen ? "eyeoff" : "eye"} onClick={pick(() => act.show(onScreen ? null : view.id))}>{onScreen ? "Take off screen" : "Show to everyone"}</MenuItem>
           )}
-          <MenuItem icon="edit" onClick={pick(() => setDraft(card.text))}>Edit</MenuItem>
+          <MenuItem icon="edit" onClick={pick(() => setDraft({ base: card, text: card.text }))}>Edit</MenuItem>
           {laneOptions.filter((o) => o.value !== lane.id).map((o) => (
             <MenuItem key={o.value} icon="move" onClick={pick(() => act.move(view, o.value))}>{`Move to ${o.label}`}</MenuItem>
           ))}

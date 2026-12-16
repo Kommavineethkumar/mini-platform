@@ -224,3 +224,33 @@ it("has nothing to sort or copy on an empty board", async () => {
   await click(named(header(), "More"));
   expect(items().map((i) => i.textContent?.trim())).toEqual(["Show people"]);
 });
+
+it("keeps a draft but cannot silently undo another person's card edit", async () => {
+  const entries = twoCards();
+  const room = await open(entries);
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  await click(item("Edit"));
+  const input = root.querySelector<HTMLInputElement>('input[aria-label="Card text"]');
+  if (!input?.form) throw new Error("Missing edit form");
+  const form = input.form;
+  await act(() => { input.value = "Local draft"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  const incoming = twoCards();
+  incoming[0].value.text = "Peer revision";
+  entries[0] = incoming[0];
+  await act(() => room.change());
+  await act(() => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  expect(room.patch).not.toHaveBeenCalled();
+  expect(named(root, "Save")?.hasAttribute("disabled")).toBe(true);
+  expect(root.querySelector(".card-edit [role=alert]")?.textContent).toContain("Peer revision");
+  expect(root.querySelector<HTMLInputElement>(".card-edit input")?.value).toBe("Local draft");
+  await click(named(root, "Cancel"));
+  await click(named(cardOf("Peer revision"), "More for Peer revision"));
+  await click(item("Edit"));
+  const next = root.querySelector<HTMLInputElement>(".card-edit input");
+  if (!next) throw new Error("Missing reopened editor");
+  expect(next.value).toBe("Peer revision");
+  await act(() => { next.value = "Agreed revision"; next.dispatchEvent(new Event("input", { bubbles: true })); });
+  await click(named(root, "Save"));
+  expect(room.patch).toHaveBeenCalledTimes(1);
+  expect(room.patch).toHaveBeenCalledWith("c2", { text: "Agreed revision" }, incoming[0].value);
+});

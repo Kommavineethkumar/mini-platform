@@ -136,6 +136,46 @@ it("Replace swaps the column in place and keeps the split", () => {
   expect(cols()).toEqual(["a", "c"]);
 });
 
+it.each([null, "swap:0"])("does not replace a pane when the highlighted slot changes to %s before release", (next) => {
+  mount({ mode: 2, items: [item("a"), item("b")] } as ShellLayout);
+  const before = layout.value, focus = focusedId.value;
+  lift("c", "swap:1");
+  expect(externalPaneHover.value).toBe("swap:1");
+  // The workspace changes under a stationary pointer. There is no final pointermove.
+  under = next ? zone(next) : root.querySelector(".main");
+  expect(under).not.toBeNull();
+  release();
+  expect(layout.value).toBe(before);
+  expect(focusedId.value).toBe(focus);
+  expect(opened).toHaveLength(0);
+  expect(lastAttached.value).toBeNull();
+  expect(externalPaneDrag.value).toBeNull();
+  expect(externalPaneHover.value).toBeNull();
+  expect(zones()).toEqual([]);
+  // A fresh drag onto the same slot still places exactly once.
+  lift("c", "swap:1");
+  release();
+  const placed = layout.value;
+  release();
+  expect(layout.value).toBe(placed);
+  expect(cols()).toEqual(["a", "c"]);
+});
+
+it("tears out only when the pointer still releases at the window edge", () => {
+  mount({ mode: 1, items: [item("a")] } as ShellLayout);
+  const before = layout.value;
+  lift("b", null);
+  ptr(window, "pointermove", window.innerWidth);
+  expect(externalPaneHover.value).toBe("tear");
+  release();
+  expect(opened).toHaveLength(0);
+  lift("b", null);
+  ptr(window, "pointermove", window.innerWidth);
+  ptr(window, "pointerup", window.innerWidth);
+  expect(opened).toHaveLength(1);
+  expect(layout.value).toBe(before);
+});
+
 it("the dock slot opens the app in the bottom dock", () => {
   mount({ mode: 1, items: [item("a")] } as ShellLayout);
   lift("b", "dock");
