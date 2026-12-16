@@ -4,6 +4,7 @@
 // repair goes through `applyVisual`, so the files and the manifest follow the blocks exactly as they do in the visual studio.
 // Every repair leaves a page its own rule no longer finds anything on. A repair that adds a block adds it at the top of the page
 // and the one that shortens the page takes from its end, so pressing every repair in turn always ends.
+import { canReplaceVisualLayout } from "./draftCreate";
 import type { Draft } from "./types";
 import { applyVisual, block, type BlockKind, type VisualBlock } from "./visual";
 
@@ -123,10 +124,10 @@ export function improvements(d: Draft): Improvement[] {
   return RULES.flatMap((r) => { const found = r.find(blocks, d); return found ? [{ id: r.id, ...found }] : []; });
 }
 
-/** The draft with one finding repaired. A rule that finds nothing gives the draft back as it is. */
+/** Repair only exact generated files; findings can still describe a read-only visual layout. */
 export function applyImprovement(d: Draft, id: ImprovementId): Draft {
   const blocks = pageOf(d);
   const rule = RULES.find((r) => r.id === id);
-  if (!blocks || !d.visual || !rule?.find(blocks, d)) return d;
+  if (!blocks || !d.visual || !rule?.find(blocks, d) || !canReplaceVisualLayout(d)) return d;
   return applyVisual(d, { ...d.visual, blocks: rule.fix(blocks, d) });
 }

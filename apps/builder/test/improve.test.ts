@@ -115,3 +115,14 @@ describe("interface improvements", () => {
     expect(ids(d)).not.toContain("form-no-action");
   });
 });
+
+it.each(["view", "worker", "skill", "bot"] as const)("keeps unverified %s bytes out of an automatic repair", key => {
+  const generated = page(...CASES["form-no-action"]);
+  const manual = { ...generated, files: { ...generated.files, [key]: generated.files[key] + " " } };
+  expect(improvements(manual).some(f => f.id === "form-no-action")).toBe(true);
+  expect(applyImprovement(manual, "form-no-action")).toBe(manual);
+  const styled = { ...generated, files: { ...generated.files, styles: "/* separate style */" } };
+  const repaired = applyImprovement(styled, "form-no-action");
+  expect(repaired).not.toBe(styled);
+  expect(repaired.files.styles).toBe(styled.files.styles);
+});

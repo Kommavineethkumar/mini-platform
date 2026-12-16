@@ -322,6 +322,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const issues = useMemo(() => validateDraft(settled), [settled]);
   const ready = useMemo(() => (showReadiness ? readiness(settled) : null), [settled, showReadiness]);
   const better = useMemo(() => (showReadiness ? improvements(settled) : null), [settled, showReadiness]);
+  const repairsReadOnly = useMemo(() => !!(showReadiness && draft.visual && !canReplaceVisualLayout(draft)), [showReadiness, draft]);
   const offered = useMemo(() => (showWidget || showBot ? previewTabs(settled) : []), [settled, showWidget, showBot]);
   const manifestText = useMemo(() => (showCode && lens === "manifest" ? manifestJson(settled) : ""), [settled, showCode, lens]);
   const onFix = useCallback((f: Fix) => {
@@ -333,7 +334,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     const next = applyImprovement(draft, id);
     if (next === draft) return;
     fixed.current = next;
-    update(next);
+    update(next, draft);
   }, [draft, update]);
   const onFixAll = useCallback((fs: Fix[]) => {
     const next = fs.reduce(applyFix, draft);
@@ -597,7 +598,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
 
           {pane === "problems" && <div class="panel"><Problems issues={issues} onFix={onFix} onFixAll={onFixAll} /></div>}
 
-          {showReadiness && <div class="panel">{ready && <ReadinessCard result={ready} onFix={onFix} />}{better && <ImprovementsCard found={better} page={pageOf(settled) !== null} onFix={onImprove} />}</div>}
+          {showReadiness && <div class="panel">{ready && <ReadinessCard result={ready} onFix={onFix} />}{better && <ImprovementsCard found={better} page={pageOf(settled) !== null} readOnly={repairsReadOnly} onFix={onImprove} />}</div>}
 
           {showShip && (
             <div class="panel">

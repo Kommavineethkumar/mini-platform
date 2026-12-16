@@ -3,15 +3,16 @@ import type { Improvement, ImprovementId } from "../core/improve";
 
 /**
  * Interface improvements, drawn the way the readiness checks beside it are: one row per finding with its reason, the blocks it is
- * about, and the repair as one button. `page` is false for a draft whose page is code, which these rules do not read.
+ * about, and a repair where the layout owns its source. `page` is false for a draft whose page is code.
  */
-export function ImprovementsCard({ found, page, onFix }: { found: Improvement[]; page: boolean; onFix: (id: ImprovementId) => void }) {
+export function ImprovementsCard({ found, page, readOnly, onFix }: { found: Improvement[]; page: boolean; readOnly: boolean; onFix: (id: ImprovementId) => void }) {
   return (
     <section class="rd-ready" aria-label="Interface improvements">
       <div class="pb-h">
         <h3 class="cap-t">Interface improvements</h3>
         <span class={`rd-score ${found.length ? "mid" : "good"}`} role="status" aria-live="polite">{found.length ? `${found.length} to look at` : "Nothing to improve"}</span>
       </div>
+      {readOnly && found.length > 0 && <p class="muted small">These findings describe the Visual layout. Builder can’t safely apply these fixes to the saved files. Edit in Code to keep your changes.</p>}
       <ul class="rd-list">
         {found.length === 0 && (
           <li class="rd pass" data-improve="none">
@@ -30,7 +31,7 @@ export function ImprovementsCard({ found, page, onFix }: { found: Improvement[];
               <span class="muted">{f.reason}</span>
               {f.items.length > 0 && <ul class="rd-items">{f.items.map((t, k) => <li key={k}>{t}</li>)}</ul>}
             </span>
-            <button type="button" class="btn sm" onClick={() => onFix(f.id)} aria-label={`Fix: ${f.fix}`}>{f.fix}</button>
+            <button type="button" class="btn sm" disabled={readOnly} onClick={() => { if (!readOnly) onFix(f.id); }} aria-label={`Fix: ${f.fix}`}>{f.fix}</button>
           </li>
         ))}
       </ul>

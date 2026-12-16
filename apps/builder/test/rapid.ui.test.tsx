@@ -145,14 +145,14 @@ describe("Interface improvements in Builder", () => {
   const paged = () => { const d = draftOf("focus"); return applyVisual(d, { ...visualOf(d), blocks: [{ ...block("Card"), id: "c1", text: "A timer" }, { ...block("Metric"), id: "m1", text: "42" }] }); };
 
   it("says there are no page blocks to check for a page that is code", () => {
-    render(h(ImprovementsCard, { found: [], page: false, onFix: () => {} }), root);
+    render(h(ImprovementsCard, { found: [], page: false, readOnly: false, onFix: () => {} }), root);
     expect(root.textContent).toContain("No page blocks to check");
   });
 
   it("lists each finding with its reason and one button", () => {
     const found = improvements(paged());
     const onFix = vi.fn();
-    render(h(ImprovementsCard, { found, page: true, onFix }), root);
+    render(h(ImprovementsCard, { found, page: true, readOnly: false, onFix }), root);
     const rows = [...root.querySelectorAll<HTMLElement>("[data-improve]")];
     expect(rows.map((r) => r.dataset.improve)).toEqual(found.map((f) => f.id));
     for (const [i, r] of rows.entries()) {
@@ -174,5 +174,25 @@ describe("Interface improvements in Builder", () => {
     expect(before).toContain("no-heading");
     await press("Fix: Add a heading", card());
     await vi.waitFor(() => expect([...card().querySelectorAll<HTMLElement>("[data-improve]")].map((r) => r.dataset.improve)).not.toContain("no-heading"));
+  });
+
+  it("keeps Readiness advisory when the saved source differs and still opens Code unchanged", async () => {
+    const generated = paged();
+    const written = "// Keep this exact Code edit\n" + generated.files.view;
+    const manual = { ...generated, files: { ...generated.files, view: written } };
+    const store = new Store(null);
+    const save = vi.spyOn(store, "save").mockResolvedValue(undefined);
+    await open(manual, { store });
+    await press("Readiness");
+    const card = root.querySelector('[aria-label="Interface improvements"]')!;
+    expect(card.textContent).toContain("Builder can’t safely apply these fixes");
+    const fix = button("Fix: Add a heading", card)!;
+    expect(fix.disabled).toBe(true);
+    await act(async () => { fix.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    await settle();
+    expect(button("Undo")?.disabled).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+    await press("Code");
+    await vi.waitFor(() => expect(root.querySelector<HTMLTextAreaElement>(".editor textarea")?.value).toBe(written));
   });
 });
