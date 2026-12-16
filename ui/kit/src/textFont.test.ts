@@ -144,6 +144,9 @@ describe("Chinese, Japanese and Korean text", () => {
     expect(documentLangOf("ja")).toBe("ja");
     expect(documentLangOf("zh-hant-tw")).toBe("zh-Hant-TW");
     expect(documentLangOf("not a language")).toBeNull();
+    // Mini's words are English: another language would only mislabel them for a screen reader and the spell checker.
+    expect(documentLangOf("de-DE")).toBeNull();
+    expect(documentLangOf("en-US")).toBeNull();
     expect(documentLangOf("")).toBeNull();
     expect(documentLangOf(undefined)).toBeNull();
   });
@@ -162,6 +165,9 @@ describe("Chinese, Japanese and Korean text", () => {
     const chosen = document.implementation.createHTMLDocument("");
     chosen.documentElement.setAttribute("lang", "fr");
     expect(syncDocumentLang(chosen, "ja-JP")).toBe("fr");
+    const german = document.implementation.createHTMLDocument("");
+    german.documentElement.setAttribute("lang", "en");
+    expect(syncDocumentLang(german, "de-DE")).toBe("en");
   });
 
   it("keeps lang as it is when the browser gives no usable language or there is no document", () => {

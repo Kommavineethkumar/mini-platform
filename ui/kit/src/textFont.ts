@@ -145,15 +145,23 @@ function init(): void {
   } catch { /* no usable DOM: the font is applied when the shell calls setTextFont */ }
 }
 
-/** The language to set on <html>: the browser's own, when it is a well-formed tag, else null. */
+/** The languages whose text needs its own Han variants or Kana and Hangul faces. */
+const CJK_LANGUAGES: ReadonlySet<string> = new Set(["zh", "ja", "ko"]);
+
+/** The language to set on <html>: the browser's own, when it is a well-formed tag for Chinese, Japanese or Korean, else null.
+ *  Only those change what a person sees (the Han variants); Mini's words are English, so any other language would only make
+ *  a screen reader, the spell checker and hyphenation treat English text as German, French and so on. */
 export function documentLangOf(language: string | null | undefined): string | null {
   const tag = (language ?? "").trim();
   if (!tag) return null;
-  try { return Intl.getCanonicalLocales(tag)[0] ?? null; } catch { return null; }
+  try {
+    const canonical = Intl.getCanonicalLocales(tag)[0];
+    return canonical && CJK_LANGUAGES.has(new Intl.Locale(canonical).language) ? canonical : null;
+  } catch { return null; }
 }
 
-/** Set `<html lang>` from the person's language so the page picks the right Han variants (and the right --cjk order in
- *  tokens.css). The hard-coded "en" of the HTML files is only a default: it gives way to the browser's language, while any
+/** Set `<html lang>` from the person's language, when it is Chinese, Japanese or Korean, so the page picks the right Han
+ *  variants (and the right --cjk order in tokens.css). The hard-coded "en" of the HTML files is only a default: it gives way to the browser's language, while any
  *  other `lang` a page chose for itself is left alone. Returns the language the document ends up with, or null with no DOM. */
 export function syncDocumentLang(doc: Document | null = typeof document === "undefined" ? null : document, language: string | null = typeof navigator === "undefined" ? null : navigator.language): string | null {
   const el = doc?.documentElement;
