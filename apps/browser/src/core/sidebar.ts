@@ -1072,7 +1072,7 @@ export function planCommand(s: TabsState, name: string, args: unknown, env: Plan
         else {
           act.groupId = str(a.groupId, "groupId", 120);
           if (t.private) throw new CommandError("conflict", "Private tabs stay out of groups.");
-          if (!s.groups.some((g) => g.id === act.groupId)) act.name = suggestGroupName(t, s.groups.map((g) => g.name));
+          if (!s.groups.some((g) => g.id === act.groupId)) { act.name = suggestGroupName(t, s.groups.map((g) => g.name)); act.autoNamed = true; }
         }
       }
       if (a.order !== undefined) {
@@ -1220,7 +1220,7 @@ function renamePlan(t: Tab, raw: unknown): Plan {
 
 /**
  * A new name for the tab's group (`sidebar.action renameGroup`): cleaned as `tabName` does, then cut at `MAX_GROUP_NAME`. A group
- * always has a name, so an empty one is refused; an unchanged one plans nothing.
+ * always has a name, so an empty one is refused; an unchanged one plans nothing (unless the group follows its tabs: see below).
  */
 function renameGroupPlan(s: TabsState, t: Tab, raw: unknown): Plan {
   if (t.private) throw new CommandError("conflict", "Private tabs stay out of groups.");
@@ -1229,7 +1229,8 @@ function renameGroupPlan(s: TabsState, t: Tab, raw: unknown): Plan {
   if (typeof raw !== "string" || raw.length > 200) throw new CommandError("invalid_input", `Give the group a name of up to ${MAX_GROUP_NAME} characters.`);
   const name = Array.from(tabName(raw)).slice(0, MAX_GROUP_NAME).join("").trim();
   if (!name) throw new CommandError("invalid_input", "Give the group a name.");
-  if (name === g.name) return { actions: [], effects: [] };
+  // The same text on a group that follows its tabs still plans: confirming a name makes it the person's own.
+  if (name === g.name && !g.autoNamed) return { actions: [], effects: [] };
   return { actions: [{ type: "renameGroup", id: g.id, name }], effects: [] };
 }
 
@@ -1252,7 +1253,7 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
   if (action.startsWith("group:")) {
     if (t.private) throw new CommandError("conflict", "Private tabs stay out of groups.");
     const g = action.slice(6);
-    if (g === "new") { const id = env.uid("g"); return one({ type: "createGroup", id, name: suggestGroupName(t, s.groups.map((g) => g.name)), tabId: t.id }); }
+    if (g === "new") { const id = env.uid("g"); return one({ type: "createGroup", id, name: suggestGroupName(t, s.groups.map((g) => g.name)), tabId: t.id, autoNamed: true }); }
     if (g === "none") return one({ type: "moveTo", id: t.id, groupId: null });
     if (!s.groups.some((x) => x.id === g)) throw new CommandError("not_found", "That group no longer exists.");
     return one({ type: "setGroup", id: t.id, group: g });

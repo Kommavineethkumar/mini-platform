@@ -450,7 +450,7 @@ async function reopenFromHistory(select: (list: ClosedTab[]) => ReturnType<typeo
       // Use the saved id, not a display name. The reducer reuses a current group even on a storage retry.
       if (!restoringGroups.has(group)) {
         restoringGroups.add(group);
-        acts.push({ type: "createGroup", id: group, name: eg.name, color: eg.color, ifMissing: true });
+        acts.push({ type: "createGroup", id: group, name: eg.name, color: eg.color, ifMissing: true, ...(eg.autoNamed ? { autoNamed: true as const } : {}) });
       }
     }
     const kept = entry.tabId && isTabId(entry.tabId) && !used.has(entry.tabId) && !tabs.value.tabs.some((t) => t.id === entry.tabId) ? entry.tabId : null;

@@ -76,7 +76,11 @@ export interface Tab {
   given?: GivenPlace;
 }
 
-export interface Group { id: string; name: string; color: string; collapsed: boolean }
+/**
+ * A tab group. `autoNamed` is set only on a group the Browser named from its tabs (not renamed since): the name then follows the
+ * tabs as they come and go. Absent on every other group, so groups saved before it keep the names they have.
+ */
+export interface Group { id: string; name: string; color: string; collapsed: boolean; autoNamed?: true }
 
 export interface TabsState {
   tabs: Tab[];

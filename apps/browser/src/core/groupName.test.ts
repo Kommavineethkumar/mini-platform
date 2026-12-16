@@ -67,3 +67,79 @@ describe("suggestGroupName", () => {
     expect(second).not.toBe(first);
   });
 });
+
+import { suggestGroupNameFor } from "./groupName";
+
+const pg = (url: string, title = "", extra: Record<string, boolean> = {}) => ({ url, title, private: false, agent: false, ...extra });
+
+describe("suggestGroupNameFor", () => {
+  it("one site on at least two thirds of the tabs names the group", () => {
+    const tabs = [pg("https://github.com/a"), pg("https://docs.github.com/b"), pg("https://example.org/c")];
+    expect(suggestGroupNameFor(tabs, [], "")).toBe("Github");
+  });
+
+  it("half the tabs on one site is not enough", () => {
+    const tabs = [pg("https://github.com/a", "Rust async book"), pg("https://example.org/c", "Rust async notes")];
+    expect(suggestGroupNameFor(tabs, [], "")).toBe("Rust async");
+  });
+
+  it("words several tabs share name the group, in the order they first appear, at most two", () => {
+    const tabs = [
+      pg("https://a.test/1", "Tokio runtime guide"),
+      pg("https://b.test/2", "Tokio runtime internals"),
+      pg("https://c.test/3", "Guide to tokio runtime"),
+    ];
+    expect(suggestGroupNameFor(tabs, [], "")).toBe("Tokio runtime");
+  });
+
+  it("filler words, numbers and short words never name a group", () => {
+    const tabs = [pg("https://a.test/1", "The 2024 guide to it"), pg("https://b.test/2", "The 2024 page for it")];
+    expect(suggestGroupNameFor(tabs, [], "")).toBe("Group 1");
+  });
+
+  it("a word on only one tab is not shared", () => {
+    const tabs = [pg("https://a.test/1", "Kayaks"), pg("https://b.test/2", "Bicycles"), pg("https://c.test/3", "Tents")];
+    expect(suggestGroupNameFor(tabs, ["Group 1"], "")).toBe("Group 2");
+  });
+
+  it("private and agent tabs do not count", () => {
+    const tabs = [pg("https://secret.test/", "x", { private: true }), pg("https://bot.test/", "x", { agent: true }), pg("https://github.com/a")];
+    expect(suggestGroupNameFor(tabs, [], "")).toBe("Github");
+  });
+
+  it("a name that is still right is kept, numbered or not", () => {
+    const tabs = [pg("https://github.com/a")];
+    expect(suggestGroupNameFor(tabs, ["Github"], "Github 3")).toBe("Github 3");
+    expect(suggestGroupNameFor(tabs, [], "Github")).toBe("Github");
+  });
+
+  it("another group's name makes a number", () => {
+    expect(suggestGroupNameFor([pg("https://github.com/a")], ["Github"], "")).toBe("Github 2");
+  });
+
+  it("a group with no counting tab keeps its name", () => {
+    expect(suggestGroupNameFor([pg("https://x.test/", "", { agent: true })], [], "Mine")).toBe("Mine");
+  });
+
+  it("a name stays within the limit", () => {
+    const long = "a".repeat(60);
+    expect(suggestGroupNameFor([pg(`https://${long}.com/`)], [], "").length).toBeLessThanOrEqual(40);
+  });
+
+  it("a group of addresses with no site falls back to Group N and keeps it", () => {
+    const tabs = [pg("http://192.168.0.1/"), pg("http://localhost:3000/")];
+    expect(suggestGroupNameFor(tabs, ["Github"], "")).toBe("Group 2");
+    expect(suggestGroupNameFor(tabs, ["Github"], "Group 7")).toBe("Group 7");
+  });
+  it("a name cut at the limit never splits a letter outside the basic plane", () => {
+    const word = "a" + "\u{1d4d0}".repeat(30);
+    const lone = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+    const t = (url: string) => ({ url, title: `${word} notes`, private: false, agent: false });
+    const name = suggestGroupNameFor([t("http://localhost/a"), t("http://localhost/b")], [], "");
+    expect(name.length).toBeLessThanOrEqual(40);
+    expect(lone.test(name)).toBe(false);
+    const second = suggestGroupNameFor([t("http://localhost/a"), t("http://localhost/b")], [name], "");
+    expect(lone.test(second)).toBe(false);
+    expect(second.length).toBeLessThanOrEqual(40);
+  });
+});
