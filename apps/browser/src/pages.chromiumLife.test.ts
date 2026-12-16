@@ -197,6 +197,23 @@ describe("remount", () => {
   });
 });
 
+describe("a page hidden behind a cover when its window goes off screen", () => {
+  it("is told to the host as occluded, once, so the governor keeps it awake", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalled());
+    const id = P.pages.value.a!.wvId!;
+    P.cover.value = true;
+    await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith(id));
+    wv.hide.mockClear();
+    P.visible.value = false;
+    await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith(id, { reason: "occluded" }));
+    P.scheduleSync();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(wv.hide).toHaveBeenCalledTimes(1);
+    expect(wv.create).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("a lease left by a view that is gone", () => {
   const leave = async (wvId: string) => {
     await open("a", "https://a.example/");
@@ -217,6 +234,20 @@ describe("a lease left by a view that is gone", () => {
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBeTruthy());
     expect(P.pages.value.a?.elsewhere).toBeFalsy();
     expect(wv.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes a built-in Chromium page left by a view that is gone before making its own", async () => {
+    await leave("cef_left");
+    // The old lease ran out; the host still has the page, which cannot be moved to this view.
+    const key = [...store.keys()].find((k) => (store.get(k) as any)?.a?.wvId === "cef_left")!;
+    store.set(key, { a: { ...(store.get(key) as any).a, at: Date.now() - 60_000 } });
+    wv.list.mockImplementation(async () => ({ webviews: [{ id: "cef_left", nativeCef: true }] }));
+    wv.adopt.mockImplementation(async () => { throw new Error("This page's engine does not support adopt yet."); });
+    wv.close.mockClear();
+    await P.ensurePage(tab("a"));
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBeTruthy());
+    expect(wv.close).toHaveBeenCalledWith("cef_left");
+    expect(P.pages.value.a?.wvId).not.toBe("cef_left");
   });
 
   it("still holds the tab while the host has its page: another view really shows it", async () => {

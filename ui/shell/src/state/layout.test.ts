@@ -190,6 +190,18 @@ describe("persistence", () => {
     expect(back.mode).toBe(2);
     expect(back.items.map((i) => `${i.slot}:${i.appId}`)).toEqual(["pane:a", "pane:b", "dock:t", "sidebar-panel:n"]);
   });
+
+  it("keeps every view's id across a save and a load, the dock's and the side panel's too", () => {
+    let l = emptyLayout(1);
+    l = open(l, "a").layout;
+    l = open(l, "t", { slot: "dock" }).layout;
+    l = open(l, "n", { slot: "sidebar-panel" }).layout;
+    const back = fromLayout(JSON.parse(JSON.stringify(toLayout(l))));
+    expect(back.items.map((i) => i.id)).toEqual(l.items.map((i) => i.id));
+    // A layout saved before ids were kept (or with a repeated one) still gets distinct ids.
+    const old = fromLayout({ mode: "1", panes: [{ id: "x", appId: "a", viewId: "m", slot: "pane" }], dock: { id: "x", appId: "t", viewId: "m" } as any, sidebarPanel: { appId: "n", viewId: "m" } });
+    expect(new Set(old.items.map((i) => i.id)).size).toBe(3);
+  });
   it("tolerates garbage", () => {
     expect(fromLayout(null)).toEqual(emptyLayout());
     expect(fromLayout({ mode: "9" as any, panes: [{ nope: 1 } as any, { id: "x", appId: "a", viewId: "m", slot: "pane" }] }).items).toHaveLength(1);
