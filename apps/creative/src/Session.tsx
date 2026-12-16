@@ -12,7 +12,7 @@ import {
   useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
 } from "@mini/kit";
 import {
-  boardOf, cardIdsOf, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, STARTERS, tallyOf, topOf, validItem, voteId,
+  boardOf, cardIdsOf, endsView, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, STARTERS, tallyOf, topOf, validItem, voteId,
   cardCount, voteCount, type Board, type Card, type CardView, type Item, type Kind, type Lane, type LaneView, type Opening, type Recap,
 } from "./model";
 import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
@@ -355,12 +355,53 @@ function useLiveBoardState(live: LiveSession | null): LiveBoardState {
   return state;
 }
 
-function LiveHeader({ live, onPeople, onStart }: { live: LiveSession; onPeople: () => void; onStart: () => void }) {
+/** The time now, moved on each time the words of `endsView` change: each whole minute before `ends`, then once at it. */
+function useEndsNow(ends: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const step = () => {
+      const at = Date.now();
+      setNow(at);
+      const wait = nextEndsTick(ends, at);
+      if (wait !== null) t = setTimeout(step, wait);
+    };
+    step();
+    return () => clearTimeout(t);
+  }, [ends]);
+  return now;
+}
+
+/**
+ * How much of a scheduled session's time is left, under the live bar: "12 min left" in words, with a slim line that
+ * shrinks as the time goes. Under two minutes it says "Almost out of time"; at the end, one calm "Time is up" line.
+ * Only a session with an end time (one from the Schedule) has it. A screen reader hears the two changes, not each minute.
+ */
+function SessionTime({ starts, ends }: { starts: number; ends: number }) {
+  const now = useEndsNow(ends);
+  const v = endsView(starts, ends, now);
+  const at = new Date(ends).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return (
+    <div class="session-time" data-tone={v.tone} title={`Planned to end at ${at}`}>
+      <span class="session-time-text">{v.tone !== "ok" && <Icon name="clock" size={12} />}{v.text}</span>
+      {v.tone !== "up" && (
+        <span class="session-time-line" aria-hidden="true"><span style={{ transform: `scaleX(${v.share})` }} /></span>
+      )}
+      <span class="sr-only" role="status">{v.tone === "low" ? "Almost out of time" : v.tone === "up" ? "Time is up" : ""}</span>
+    </div>
+  );
+}
+
+function LiveHeader({ live, opening, onPeople, onStart }: { live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => void }) {
   const snap = useLiveSession(live);
   if (!snap) return null;
+  const running = snap.phase === "live" && snap.state !== null;
   return (
     <>
       <LiveBar session={live} kindLabels={KIND_LABEL} showEnded onPeople={onPeople} />
+      {running && opening.starts !== undefined && opening.ends !== undefined && (
+        <SessionTime starts={opening.starts} ends={opening.ends} />
+      )}
       {/* After the end, someone who cannot start again already reads that in the bar's ended row. */}
       {snap.phase !== "live" && (snap.phase === "idle" || snap.canStart) && (
         <section class="start" aria-label="Start the session">
@@ -788,7 +829,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
 
       {live && (
         <>
-          <LiveHeader live={live} onPeople={() => setPeople(true)} onStart={start} />
+          <LiveHeader live={live} opening={opening} onPeople={() => setPeople(true)} onStart={start} />
           {/* Keyed by the card, so another card put on screen settles in afresh. */}
           {stageView && <Stage key={stageView.id} view={stageView} pending={shownPending} canShow={canShow} onTakeOff={() => act.show(null)} />}
           {!stageView && stageLeaving && (

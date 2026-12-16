@@ -68,6 +68,16 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .start { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px dashed var(--hair); border-radius: var(--r-md); }
 .creative-app .start > div { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .creative-app .start .muted { font-size: var(--fs-sm); }
+/* A scheduled session's time left, under the live bar: the words lead, a slim line echoes them and shrinks with the
+   time. Under two minutes both take the warning ink and the words say so; at the end only "Time is up" stays, still. */
+.creative-app .session-time { flex: none; display: flex; flex-direction: column; gap: var(--sp-05); margin: var(--sp-1) var(--sp-3) 0; font-size: var(--fs-sm); color: var(--muted); }
+.creative-app .session-time-text { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.creative-app .session-time[data-tone="low"], .creative-app .session-time[data-tone="up"] { color: var(--warn-ink); font-weight: var(--fw-semibold); }
+.creative-app .session-time-line { display: block; height: 3px; border-radius: var(--r-pill); background: var(--hair); overflow: hidden; }
+.creative-app .session-time-line > span { display: block; height: 100%; background: var(--k); transform-origin: left center; transition: transform 240ms var(--ease, ease-out); }
+.creative-app .session-time[data-tone="low"] .session-time-line > span { background: var(--warn-ink); }
+.creative-app:dir(rtl) .session-time-line > span, :dir(rtl) .creative-app .session-time-line > span { transform-origin: right center; }
+@media (forced-colors: active) { .creative-app .session-time-line { background: Canvas; outline: 1px solid CanvasText; } .creative-app .session-time-line > span { background: CanvasText; } }
 
 /* The card the host put on screen: the one thing everyone is asked to look at. Its words are the largest on the page,
    it carries the session's colour down its side, and a plain label says what it is. */
@@ -204,10 +214,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The one slow loop: a live session's dot breathes out a soft ring, every two and a half seconds. */
 @keyframes creative-live { 0% { opacity: .5; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(2.6); } }
 .creative-app .live-dot::after { animation: creative-live 2500ms var(--ease, ease-out) infinite; }
-@media (prefers-reduced-motion: reduce) { .creative-app .card-more, .creative-app .row-tools, .creative-app .session-row, .creative-app .card, .creative-app .vote, .creative-app .lane-well, .creative-app .starter, .creative-app .key-hint, .creative-app .recap-toggle, .creative-app .recap-toggle svg { transition: none; } .creative-app .session-row, .creative-app .session-row.arrive, .creative-app .session-search, .creative-app .no-match, .creative-app .card, .creative-app .stage, .creative-app .vote svg, .creative-app .kind-guide, .creative-app .starter, .creative-app .vote-n > span, .creative-app .landed-mark, .creative-app .new-mark, .creative-app .keys-line, .creative-app .recap-body, .creative-app .recap-said, .creative-app .live-dot::after { animation: none; } .creative-app .stage.leaving { display: none; } .creative-app .session-row:hover, .creative-app .card:hover { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .creative-app .card-more, .creative-app .row-tools, .creative-app .session-row, .creative-app .card, .creative-app .vote, .creative-app .lane-well, .creative-app .starter, .creative-app .key-hint, .creative-app .recap-toggle, .creative-app .recap-toggle svg, .creative-app .session-time-line > span { transition: none; } .creative-app .session-row, .creative-app .session-row.arrive, .creative-app .session-search, .creative-app .no-match, .creative-app .card, .creative-app .stage, .creative-app .vote svg, .creative-app .kind-guide, .creative-app .starter, .creative-app .vote-n > span, .creative-app .landed-mark, .creative-app .new-mark, .creative-app .keys-line, .creative-app .recap-body, .creative-app .recap-said, .creative-app .live-dot::after { animation: none; } .creative-app .stage.leaving { display: none; } .creative-app .session-row:hover, .creative-app .card:hover { transform: none; } }
 /* Mini's own Reduce Motion setting (Settings > Appearance) as well as the system's: the new moments are instant. */
 :root[data-motion="reduced"] .creative-app .session-row.arrive, :root[data-motion="reduced"] .creative-app .session-search, :root[data-motion="reduced"] .creative-app .no-match, :root[data-motion="reduced"] .creative-app .stage, :root[data-motion="reduced"] .creative-app .vote-n > span, :root[data-motion="reduced"] .creative-app .landed-mark, :root[data-motion="reduced"] .creative-app .new-mark, :root[data-motion="reduced"] .creative-app .keys-line, :root[data-motion="reduced"] .creative-app .recap-body, :root[data-motion="reduced"] .creative-app .recap-said, :root[data-motion="reduced"] .creative-app .live-dot::after { animation: none; }
-:root[data-motion="reduced"] .creative-app .recap-toggle svg { transition: none; }
+:root[data-motion="reduced"] .creative-app .recap-toggle svg, :root[data-motion="reduced"] .creative-app .session-time-line > span { transition: none; }
 :root[data-motion="reduced"] .creative-app .stage.leaving { display: none; }
 
 /* Under a look the one-token fallback var(--row, var(--sel)) read the row height as a colour, so these hovers drew no fill; they take the selection tint they were written to take. */

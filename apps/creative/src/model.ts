@@ -410,6 +410,29 @@ export function timeLeft(ends: number, now: number): string {
   return m === 0 ? `${h} hr left` : `${h} hr ${m} min left`;
 }
 
+/** Under this much time left, a running session says "Almost out of time" in words and takes the warning tone. */
+export const ALMOST_OUT_MS = 2 * 60_000;
+
+/**
+ * The scheduled time left in a running session, for the slim line under its live bar: the words to show, how much of
+ * the planned time is left (0 to 1, for the line's width) and its tone. Words come first; the line only echoes them.
+ */
+export interface EndsView { text: string; share: number; tone: "ok" | "low" | "up" }
+export function endsView(starts: number, ends: number, now: number): EndsView {
+  const ms = ends - now;
+  if (!(ms > 0)) return { text: "Time is up", share: 0, tone: "up" };
+  const share = Math.min(1, Math.max(0, ms / (ends - starts)));
+  if (ms < ALMOST_OUT_MS) return { text: `Almost out of time · ${timeLeft(ends, now)}`, share, tone: "low" };
+  return { text: timeLeft(ends, now), share, tone: "ok" };
+}
+
+/** How long until the words of endsView change: the next whole minute before the end, so the line ticks on time. */
+export function nextEndsTick(ends: number, now: number): number | null {
+  const ms = ends - now;
+  if (!(ms > 0)) return null;
+  return ms % 60_000 || 60_000;
+}
+
 /** The cards on a board that were not there before and that someone else wrote: what just arrived from the room. */
 export function newCards(before: ReadonlySet<string>, board: Board, me: string): string[] {
   const out: string[] = [];
