@@ -50,6 +50,11 @@ export interface Platform {
   notify(text: string): void;
   /** Open where the person grants Voice the microphone (the Library). */
   allowMic?(): void;
+  /**
+   * Keep one final transcript for the widget (`voice.recent`, core/recent.ts): what was said, when, and the bot it went to ("" for the
+   * main agent). Called only while "Keep my last 5 transcripts" is on, never for partial words. Best effort: it must never throw.
+   */
+  remember?(entry: { text: string; at: number; botId: string }): void;
   tts: Tts | null;
 }
 
@@ -447,18 +452,19 @@ export class VoiceController {
     const marks = this.takeMarks();
     if (marks.length) {
       const m = talkPointMessage(text, marks, this.samples);
-      return this.handOffToPanel(agentLaunch(m.prompt, m.attachments, to), mine, SAY.marked);
+      return this.handOffToPanel(agentLaunch(m.prompt, m.attachments, to), mine, SAY.marked, text);
     }
     if (this.p.ask && this.p.bots && this.p.getRun && this.p.target) return this.deliverAnswer(text, mine);
-    return this.handOffToPanel(agentLaunch(text), mine, SAY.sent);
+    return this.handOffToPanel(agentLaunch(text), mine, SAY.sent, text);
   }
 
   /** Open the Agent panel with the message, wait a moment for its run to start, and say so. */
-  private async handOffToPanel(launch: AgentLaunch, mine: number, sent: string) {
+  private async handOffToPanel(launch: AgentLaunch, mine: number, sent: string, heard: string) {
     let before: Set<string> | null = null;
     try { before = new Set((await this.p.listRuns()).map((r) => r.id)); } catch { before = null; }
     if (mine !== this.session) return;
     try { this.p.handOff(launch); } catch (e) { return this.fail(explainSend(e)); }
+    this.remember(heard, "");
     // "Thinking" lasts until the Agent has started a run (or a moment, when the Agent's runs cannot be listed).
     const [run] = await Promise.all([before ? this.waitForRun(before, mine) : Promise.resolve(undefined), this.p.sleep(SENDING_MIN_MS)]);
     if (mine !== this.session) return;
@@ -550,6 +556,7 @@ export class VoiceController {
       const match = matchBotTarget(text, bots);
       const bot = match?.bot ?? bots.find((b) => b.id === pinned);
       conversationId = bot?.id ?? `conv_${crypto.randomUUID()}`;
+      this.remember(text, bot?.id ?? "");
       before = new Set(previous.map((r) => r.id));
       const finished = Symbol("finished");
       let wake!: () => void;
@@ -603,6 +610,12 @@ export class VoiceController {
       }
     } catch (e) { if (mine === this.session) this.fail(explainSend(e)); }
     finally { cancelDeadline(); cancelPoll?.(); if (this.cancelWait === cancel) this.cancelWait = null; }
+  }
+
+  /** Keep what was said for the widget, when the person keeps transcripts (WG-VOICE1). Only words that went to the Agent get here. */
+  private remember(text: string, botId: string) {
+    if (!this.p.remember || !this.p.settings().keepRecent) return;
+    try { this.p.remember({ text, at: this.p.now(), botId }); } catch { /* keeping never breaks voice */ }
   }
 
   private async waitForRun(before: Set<string>, mine: number): Promise<RunInfo | undefined> {

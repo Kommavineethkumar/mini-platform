@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-// Voice settings: four rows a person meets first, the rest one click away under "More voice options", opened by itself when
-// something in there was changed, and no speaking rows while Mini does not speak.
+// Voice settings: five rows a person meets first, the rest one click away under "More voice options", opened by itself when
+// something in there was changed, and no speaking rows while Mini does not speak. "Keep my last 5 transcripts" is one of the five:
+// it decides whether Voice keeps what was said, so it is never folded away, and turning it off deletes what was kept (WG-VOICE1).
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +15,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
   on: () => () => {}, activities: { onOpen: () => () => {} },
   app: async () => null, cap: async () => [], invoke: async () => ({ status: "denied" }),
   kv: { get: async () => undefined, set: async () => undefined },
+  updateSettings: async (patch: Record<string, unknown>) => patch,
   ui: { setTitle: () => {}, toastError: () => {}, openView: async () => undefined },
   activeInterval: () => () => {},
 } }));
@@ -36,7 +38,9 @@ const host: Host = {
   packs: async () => { throw new Error("no packs"); },
   pack: async () => { throw new Error("no packs"); },
   browserVoice: true,
+  forgetRecent: async () => { forgot++; },
 };
+let forgot = 0;
 
 let root: HTMLElement | null = null;
 async function openSettings(raw: Record<string, unknown> = {}) {
@@ -62,9 +66,9 @@ afterEach(async () => {
 });
 
 describe("Voice settings", () => {
-  it("shows four rows at rest and keeps the rest folded", async () => {
+  it("shows five rows at rest and keeps the rest folded", async () => {
     const el = await openSettings();
-    expect(rows(el, true)).toEqual(["Talk shortcut", "Speech recognition", "Language", "Speak replies"]);
+    expect(rows(el, true)).toEqual(["Talk shortcut", "Speech recognition", "Language", "Speak replies", "Keep my last 5 transcripts"]);
     expect(fold(el).getAttribute("aria-expanded")).toBe("false");
   });
 
@@ -91,5 +95,26 @@ describe("Voice settings", () => {
     expect(rows(el, false)).not.toContain("Speak with");
     expect(el.textContent).not.toContain("Speak with");
     expect(rows(el, true)).toContain("Speak replies");
+  });
+
+  it("keeps transcripts by default, says what is kept, and deletes them at once when turned off", async () => {
+    forgot = 0;
+    const el = await openSettings();
+    const toggle = must(el.querySelector<HTMLButtonElement>('[aria-label="Keep my last 5 transcripts"]'));
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(el.textContent).toContain("no recording is kept");
+    expect(el.textContent).toContain("Turning this off deletes them");
+    await act(() => toggle.click());
+    await flush();
+    expect(forgot).toBe(1);
+    expect(must(el.querySelector('[aria-label="Keep my last 5 transcripts"]')).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("turning it on deletes nothing", async () => {
+    forgot = 0;
+    const el = await openSettings({ keepRecent: false });
+    await act(() => must(el.querySelector<HTMLButtonElement>('[aria-label="Keep my last 5 transcripts"]')).click());
+    await flush();
+    expect(forgot).toBe(0);
   });
 });

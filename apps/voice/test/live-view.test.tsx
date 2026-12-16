@@ -33,6 +33,7 @@ function fakeHost(agent: boolean | null = true): Host {
     packs: async () => { throw new Error("no packs"); },
     pack: async () => { throw new Error("no packs"); },
     browserVoice: false,
+    forgetRecent: async () => {},
   };
 }
 
