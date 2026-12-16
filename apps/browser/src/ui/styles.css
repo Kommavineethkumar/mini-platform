@@ -842,6 +842,11 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .login-offer-error { color: var(--danger-ink); }
 .login-offer-acts { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-1); border-top: 1px solid var(--hair); font-size: var(--fs-micro); }
 .login-offer-acts .muted { flex: 1; }
+/* Offer to save a login (ui/LoginSave.tsx): the question, its three answers, and the way back in Site information. */
+.login-save-q { padding: var(--sp-2) var(--sp-2) var(--sp-1); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.login-save-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2) var(--sp-1); border-top: 1px solid var(--hair); }
+.login-save-never { display: flex; align-items: center; gap: var(--sp-2); border-top: 1px solid var(--hair); padding: var(--sp-15) var(--sp-2); font-size: var(--fs-sm); }
+.login-save-never .muted { flex: 1; }
 /* Flow BRW-22: lasso a region of the page (ui/RegionLasso.tsx). */
 .region-layer { position: fixed; z-index: var(--z-sheet-scrim); cursor: crosshair; overflow: hidden; outline: none; user-select: none; touch-action: none; }
 .region-layer[data-phase="picked"] { cursor: default; }

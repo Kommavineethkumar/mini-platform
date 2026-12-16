@@ -80,3 +80,12 @@ it("opens Downloads and the profile panel from More, anchored under More now tha
   await act(async () => { row("Profile…").click(); await new Promise((r) => setTimeout(r, 30)); });
   expect(document.querySelector('[role="listbox"][aria-label="Profile for new tabs"]')).not.toBeNull();
 });
+
+// Everyday basics: Save page as PDF sits behind More…, and only where the page's engine says it can (printPage.ts `canSavePdf`).
+// This run has the built-in engine, whose row carries no print flag, so the row is hidden, not greyed out.
+it("does not offer Save page as PDF where the page's engine cannot print", async () => {
+  await openMore();
+  expect(names()).not.toContain("Save page as PDF");
+  await unfold();
+  expect(names()).not.toContain("Save page as PDF");
+});
