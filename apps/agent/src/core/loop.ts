@@ -49,7 +49,7 @@ import { paneAppsCallStop, reachedPaneFileNote, wallPaneAppsOutput } from "./cus
 import { UNKNOWN_STORES_ROOM, isStoreAction, readStoresRooms, recordStoreWrite, storesCallStop, storesCustomsNote, storesWords, wallStoresOutput } from "./customs-stores";
 import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWall } from "./customs-botmem";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
-import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
+import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline } from "./prompt";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
@@ -3365,7 +3365,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       }
       step.status = "ok";
       lastChange = !simulated && action.sideEffect !== "none" ? callKey : undefined;
-      step.summary = summarize(res.output);
+      step.summary = tabByline(action.id, res.output) ?? summarize(res.output);
       // The host's id for a call that changed something: its activity row names the Trust line that let it run (ui/trustMark.ts).
       if (!simulated && action.sideEffect !== "none" && typeof res.invocation === "string" && res.invocation) step.invocation = res.invocation;
       if (action.id === "agent.memory.remember.v1" && run.memory && res.output && typeof res.output === "object") {

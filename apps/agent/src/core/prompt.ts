@@ -302,6 +302,37 @@ export function summarize(output: unknown): string {
   return keys.length ? keys.slice(0, 4).join(", ") : "Done";
 }
 
+const tabCount = (n: number) => (n === 0 ? "no tabs" : `${n} tab${n === 1 ? "" : "s"}`);
+const wholeCount = (v: unknown): number | undefined => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : undefined);
+
+/**
+ * The line under a Browser tab action's step: counts only ("Closed 2 tabs, kept 1", "Opened a tab", "Looked at 12 tabs",
+ * "Read a page"). It reads integers, booleans and list lengths, never a title, address or id, so nothing a page said
+ * reaches it. Undefined for any other action, or output it cannot read, so the caller falls back to `summarize`.
+ */
+export function tabByline(action: string, output: unknown): string | undefined {
+  if (!output || typeof output !== "object" || Array.isArray(output)) return undefined;
+  const o = output as Record<string, unknown>;
+  // A dry run's stand-in output says what would have happened, not what did: it keeps the generic line.
+  if (o.dryRun === true || o.simulated === true) return undefined;
+  switch (action) {
+    case "browser.tabs.close.v1": {
+      const closed = o.closed === undefined && Array.isArray(o.closedIds) ? o.closedIds.length : wholeCount(o.closed);
+      if (closed === undefined) return undefined;
+      const kept = Array.isArray(o.skipped) ? o.skipped.length : 0;
+      return `Closed ${tabCount(closed)}${kept ? `, kept ${kept}` : ""}`;
+    }
+    case "browser.open.v1":
+      return typeof o.opened === "boolean" ? (o.opened ? "Opened a tab" : "Did not open a tab") : undefined;
+    case "browser.tabs.list.v1":
+      return Array.isArray(o.tabs) ? `Looked at ${tabCount(o.tabs.length)}` : undefined;
+    case "browser.read.v1":
+      return typeof o.text === "string" ? "Read a page" : undefined;
+    default:
+      return undefined;
+  }
+}
+
 function oneLine(s: string, max = 120): string {
   const t = s.replace(/\s+/g, " ").trim();
   return t.length > max ? t.slice(0, max - 1) + "…" : t;
