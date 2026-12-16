@@ -27,7 +27,8 @@ function toCode(k: string): string | null {
   if (/^\d$/.test(k)) return `Digit${k}`;
   if (/^f\d{1,2}$/i.test(k)) { const c = k.toUpperCase(); return FKEY.test(c) ? c : null; }
   const alias: Record<string, string> = { space: "Space", enter: "Enter", return: "Enter", esc: "Escape", escape: "Escape", tab: "Tab", up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight" };
-  return alias[k.toLowerCase()] ?? null;
+  const name = k.toLowerCase();
+  return Object.hasOwn(alias, name) ? alias[name]! : null; // own names only: "constructor" is not a key
 }
 
 /** Parse an accelerator; null when it is not one. `mac` decides what `Mod` means. */
@@ -38,7 +39,8 @@ export function parseAccelerator(s: unknown, mac = detectPlatform() === "mac"): 
   const key = parts[parts.length - 1]!;
   const out: Parsed = { ctrl: false, alt: false, shift: false, meta: false, code: "" };
   for (const m of parts.slice(0, -1)) {
-    const k = MODS[m.toLowerCase()];
+    const name = m.toLowerCase();
+    const k = Object.hasOwn(MODS, name) ? MODS[name] : undefined;
     if (!k) return null;
     if (k === "mod") { if (mac) out.meta = true; else out.ctrl = true; } else out[k] = true;
   }
