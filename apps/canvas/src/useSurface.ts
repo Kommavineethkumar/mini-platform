@@ -66,6 +66,15 @@ export function useSurface(host: SurfaceHost): SurfaceApi {
     return surfaceRefusal({ team: !!r && r.scope.kind !== "personal", copy: isCopy(r), readOnly: !r || r.readOnly, status: r?.status ?? "loading", full: capacity(store.current.doc.size).state === "full" });
   };
   const showShape = (id: ShapeId): boolean => {
+    // A linked-open delivery must not move the visible text editor off the board.
+    if (editing) {
+      wantShape.current = null;
+      if (editing !== id) {
+        const words = "Finish editing this text, then open the linked sticky again.";
+        setToast(words); say(words);
+      }
+      return false;
+    }
     const b = store.current.bounds(id), st = stageRef.current;
     if (!b) { wantShape.current = id; return false; }
     wantShape.current = null;

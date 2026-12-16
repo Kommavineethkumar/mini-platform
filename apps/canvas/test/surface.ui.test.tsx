@@ -9,13 +9,20 @@ import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 import type { SurfaceState } from "@mini/types/oneSurface";
 
-const mocks = vi.hoisted(() => ({ collab: undefined as unknown, params: {} as Record<string, unknown> }));
+const mocks = vi.hoisted(() => ({ collab: undefined as unknown, sender: false, params: {} as Record<string, unknown> }));
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
+const boardHandlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 const commands = vi.hoisted(() => new Set<(command: unknown) => void>());
 const posted = vi.hoisted(() => [] as { type: string; payload: Record<string, unknown> }[]);
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
   const handle = (name: string, fn: (input: unknown) => unknown) => { handlers.set(name, fn); return () => { if (handlers.get(name) === fn) handlers.delete(name); }; };
+  const send = (type: string, payload: Record<string, unknown>) => { posted.push({ type, payload }); };
+  const canvas = real.makeSurface(send, handle);
+  const board = real.makeSurface(send, (name, fn) => {
+    boardHandlers.set(name, fn);
+    return () => { if (boardHandlers.get(name) === fn) boardHandlers.delete(name); };
+  });
   return {
     ...real,
     mini: {
@@ -25,7 +32,7 @@ vi.mock("@mini/sdk", async (actual) => {
         if (event === "command") commands.add(fn);
         return () => { commands.delete(fn); };
       },
-      surface: real.makeSurface((type, payload) => { posted.push({ type, payload }); }, handle),
+      get surface() { return mocks.sender ? board : canvas; },
       ui: { setTitle: vi.fn(), toast: vi.fn() },
       activeInterval: () => () => {},
     },
@@ -35,6 +42,10 @@ import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCol
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { validShape, type Shape } from "../src/model";
+import { useBoardSurface } from "../../teamboard/src/BoardSurface";
+import { personalKey } from "../../teamboard/src/personal";
+import { emptyBook, placeToOpen, putOn, taken, viewsFor } from "../../../ui/shell/src/state/oneSurface";
+import { viewParamsCommand } from "../../../ui/shell/src/state/viewParams";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -89,9 +100,10 @@ beforeEach(async () => {
   const collab: MiniCollab = { scope: () => scope, onScope: host.onScope, room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => createCollabRoom(host, name, opts)) as MiniCollab["room"], setMode: vi.fn() };
   mocks.collab = collab;
   mocks.params = {};
+  mocks.sender = false;
   posted.length = 0;
 });
-afterEach(() => { render(null, el); handlers.clear(); });
+afterEach(() => { render(null, el); handlers.clear(); boardHandlers.clear(); });
 
 /** The note taken onto the board, and the state that says it lives in Notes too. */
 async function takeNote(): Promise<{ id: string; key: string; state: (text: string, rev: number, seen: number) => SurfaceState }> {
@@ -247,6 +259,95 @@ describe("One surface in Canvas", () => {
     await call("surface.state", { on: true, objects: [{ id: "obj_abcd1", text: "Plan", rev: 1, here: [{ scope: out.place.scope, item: out.place.item, rev: 1 }], elsewhere: [], pending: { app: "dev.mini.notes", appName: "Notes" } }] });
     expect(el.querySelector(".surface-strip")?.textContent).toContain("On its way to Notes…");
     expect(button("Put in Notes")).toBeNull();
+  });
+
+  it("keeps the current inline text in view when an existing Team Board card returns to its linked sticky", async () => {
+    const linked = "links:1", draftId = "draft:1";
+    const board = await createCollabRoom<Shape, never>(host, "canvas", { validate: validShape, scope: "personal" });
+    await board.batch([
+      { op: "set", id: draftId, value: {
+        kind: "text", parent: { id: "root", pos: "V" }, x: 80, y: 80, w: 210, h: 95,
+        rot: 0, fill: "progress", stroke: "progress", text: "Draft at the top left",
+      } },
+      { op: "set", id: linked, value: {
+        kind: "text", parent: { id: "root", pos: "W" }, x: 1600, y: 840, w: 220, h: 140,
+        rot: 0, fill: "progress", stroke: "progress", text: "Already linked card",
+      } },
+    ]);
+    board.close();
+    await mount();
+    const boardApp = "dev.mini.teamboard", canvasApp = "dev.mini.canvas";
+    const taskId = "task_fixture", boardScope = personalKey(scope.workspaceId);
+    const put = putOn(emptyBook(), boardApp, { scope: boardScope, item: taskId, where: "Personal board", params: { taskId } },
+      "Already linked card", canvasApp, 1, "Canvas", () => "obj_boardcard");
+    if (!put.ok) throw new Error(put.reason);
+    const book = taken(put.book, put.id, canvasApp, { scope: scope.key, item: linked, where: "Launch canvas", params: { surfaceShape: linked } });
+    const names = (app: string) => app === boardApp ? "Team board" : "Canvas";
+    await call("surface.state", { on: true, objects: viewsFor(book, canvasApp, names) });
+    const sender = document.createElement("div");
+    document.body.append(sender);
+    const inBoard = async (fn: () => void) => {
+      mocks.sender = true;
+      try { await act(fn); } finally { mocks.sender = false; }
+    };
+    function BoardLinkedCard() {
+      const surface = useBoardSurface({ scope: boardScope, personal: true, data: null, setData: () => {}, linkApi: null, openId: taskId, say: () => {} });
+      return <>{surface.strip(taskId)}</>;
+    }
+    try {
+      await inBoard(() => render(<BoardLinkedCard />, sender));
+      await inBoard(() => { need(boardHandlers.get("surface.state"), "Board surface state")({ on: true, objects: viewsFor(book, boardApp, names) }); });
+      await act(() => {
+        need(el.querySelector("canvas"), "canvas").dispatchEvent(new MouseEvent("dblclick", {
+          clientX: 125, clientY: 125, bubbles: true,
+        }));
+      });
+      const field = need(el.querySelector<HTMLTextAreaElement>(".text-edit"), "local inline draft");
+      await act(() => {
+        field.value = "Unsaved exact draft, keep typing";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        field.setSelectionRange(2, 7, "backward");
+      });
+      const control = () => ({
+        field: el.querySelector(".text-edit"), focus: document.activeElement, text: field.value,
+        selection: [field.selectionStart, field.selectionEnd, field.selectionDirection],
+        left: field.style.left, top: field.style.top,
+        linkedTools: !!button("Open on Personal board"),
+      });
+      const original = control();
+      expect(original).toMatchObject({ field, focus: field, linkedTools: false, selection: [2, 7, "backward"] });
+      expect(parseFloat(original.left)).toBeGreaterThanOrEqual(0);
+      expect(parseFloat(original.top)).toBeGreaterThanOrEqual(0);
+      const before = await stickies();
+      const openLinked = async () => {
+        const btn = need([...sender.querySelectorAll("button")].find(b => b.textContent?.trim() === "Open on Launch canvas"), "Board card's linked open");
+        await inBoard(() => btn.click());
+        const message = need(sent("surface.open").at(-1), "existing SDK open message");
+        expect(message).toEqual({ id: put.id, app: canvasApp });
+        const target = need(placeToOpen(book, boardApp, put.id, canvasApp), "existing Shell exact link");
+        await act(() => { for (const fn of commands) fn(viewParamsCommand(target.params)); });
+        await tick();
+      };
+      // Delivery of the card's explicit open reaches this already-open exact Canvas after text editing begins.
+      await openLinked();
+      expect(control()).toEqual(original);
+      expect(el.textContent).toContain("Finish editing this text, then open the linked sticky again.");
+      expect(await stickies()).toEqual(before);
+      expect(sent("surface.edit")).toEqual([]);
+      // A fresh explicit click when the editor has been deliberately finished still selects that exact sticky.
+      await act(() => { field.dispatchEvent(new FocusEvent("blur")); });
+      await tick(80);
+      expect(button("Open on Personal board")).toBeNull();
+      await openLinked();
+      expect(button("Open on Personal board")).not.toBeNull();
+      expect(sent("surface.open")).toHaveLength(2);
+      expect(await stickies()).toContainEqual({ id: draftId, text: original.text });
+      expect(await stickies()).toContainEqual({ id: linked, text: "Already linked card" });
+      expect(sent("surface.edit")).toEqual([]);
+    } finally {
+      await inBoard(() => render(null, sender));
+      sender.remove();
+    }
   });
 
   it("a sticky linked only to a card can be put in Notes too; one already in Notes is not offered it", async () => {
