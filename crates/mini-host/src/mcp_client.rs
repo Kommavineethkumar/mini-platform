@@ -358,6 +358,8 @@ struct StdioConn {
     next: AtomicU64,
     alive: Arc<AtomicBool>,
     stderr: Arc<Mutex<VecDeque<String>>>,
+    /// Woken when the server says its tool list changed, and once more when the process ends.
+    changed: Arc<tokio::sync::Notify>,
 }
 
 struct HttpConn {
@@ -411,7 +413,7 @@ async fn write_line(w: &tokio::sync::Mutex<tokio::process::ChildStdin>, v: &Valu
 }
 
 /// Read newline-delimited messages from the server's stdout; resolve pending calls; refuse server requests.
-async fn read_loop(name: String, out: tokio::process::ChildStdout, pending: Pending, stdin: Arc<tokio::sync::Mutex<tokio::process::ChildStdin>>, alive: Arc<AtomicBool>) {
+async fn read_loop(name: String, out: tokio::process::ChildStdout, pending: Pending, stdin: Arc<tokio::sync::Mutex<tokio::process::ChildStdin>>, alive: Arc<AtomicBool>, changed: Arc<tokio::sync::Notify>) {
     let mut r = tokio::io::BufReader::new(out);
     let mut buf: Vec<u8> = Vec::new();
     loop {
@@ -449,6 +451,9 @@ async fn read_loop(name: String, out: tokio::process::ChildStdout, pending: Pend
         let Ok(msg) = serde_json::from_slice::<Value>(&buf) else { continue };
         let id = msg.get("id").and_then(|i| i.as_u64());
         if msg.get("method").is_some() {
+            if msg.get("id").is_none() && msg["method"].as_str() == Some("notifications/tools/list_changed") {
+                changed.notify_one();
+            }
             // A request from the server (sampling, roots, ...): Mini offers none of that.
             if let Some(rid) = msg.get("id") {
                 let reply = json!({ "jsonrpc": "2.0", "id": rid, "error": { "code": -32601, "message": "Method not found" } });
@@ -550,6 +555,26 @@ impl Conn {
                 }
             }
         }
+    }
+
+    /// `tools/call`. When an HTTP server answers 404 it has forgotten our session (it restarted or the session
+    /// expired): start a new session so the next call works, and replay this one only if it changes nothing.
+    async fn call_tool(&self, params: Value, replay_safe: bool) -> MiniResult<Value> {
+        let r = self.request("tools/call", params.clone()).await;
+        let expired = r.as_ref().is_err_and(|e| e.detail.as_ref().and_then(|d| d["status"].as_u64()) == Some(404));
+        if expired && self.reset_http_session().await.is_ok() && replay_safe {
+            return self.request("tools/call", params).await;
+        }
+        r
+    }
+
+    /// Drop the HTTP session id and start a new session. A no-op for stdio servers.
+    async fn reset_http_session(&self) -> MiniResult<()> {
+        if let Transport::Http(h) = &self.t {
+            *h.session.lock().unwrap() = None;
+            self.handshake().await?;
+        }
+        Ok(())
     }
 
     /// `initialize` + `notifications/initialized`.
@@ -1108,6 +1133,7 @@ impl McpHub {
                 }
                 state.log(&Actor::System, Some(APP_ID), "mcp.started", None, format!("Started MCP server {}", cfg.name), "ok", json!({ "server": cfg.name, "transport": cfg.transport(), "tools": tools.len() }), None, None);
                 state.emit(Event::new("mcp.changed", json!({ "server": cfg.name })));
+                Self::watch_tool_list(state, cfg, &conn);
                 Ok(conn)
             }
             Err(e) => {
@@ -1117,6 +1143,37 @@ impl McpHub {
                 Err(e)
             }
         }
+    }
+
+    /// A stdio server that says `notifications/tools/list_changed` gets its tools listed again, so the cache and the
+    /// Tools list follow it without a restart. The watcher ends with the process or when the connection is replaced.
+    fn watch_tool_list(state: &S, cfg: &ServerCfg, conn: &Arc<Conn>) {
+        let Transport::Stdio(s) = &conn.t else { return };
+        let (changed, weak, state, cfg) = (s.changed.clone(), Arc::downgrade(conn), state.clone(), cfg.clone());
+        tokio::spawn(async move {
+            loop {
+                changed.notified().await;
+                let Some(conn) = weak.upgrade() else { return };
+                if !conn.alive() || !state.mcp.is_current(&cfg.name, &conn) {
+                    return;
+                }
+                if state.mcp.refresh_tools(&state, &cfg, &conn).await {
+                    state.emit(Event::new("mcp.changed", json!({ "server": cfg.name })));
+                }
+            }
+        });
+    }
+
+    fn is_current(&self, name: &str, conn: &Arc<Conn>) -> bool {
+        self.inner.lock().unwrap().conns.get(name).is_some_and(|c| Arc::ptr_eq(c, conn))
+    }
+
+    /// List the server's tools again and keep them as the cached list. False when the server would not say.
+    async fn refresh_tools(&self, state: &S, cfg: &ServerCfg, conn: &Conn) -> bool {
+        let Ok(tools) = conn.list_tools().await else { return false };
+        let tools: Vec<Value> = tools.iter().map(|t| redact_value(t, &conn.secrets)).collect();
+        let _ = state.store.kv_set(NS, &format!("tools/{}", cfg.name), &json!({ "hash": cfg.hash(), "at": now_ms(), "tools": tools }));
+        true
     }
 
     async fn connect(&self, state: &S, cfg: &ServerCfg, actor: &Actor, ctx: Option<&Context>) -> MiniResult<(Conn, Vec<Value>)> {
@@ -1202,8 +1259,9 @@ impl McpHub {
                 let mut stderr = child.stderr.take().ok_or_else(|| MiniError::internal("no stderr"))?;
                 let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
                 let alive = Arc::new(AtomicBool::new(true));
+                let changed = Arc::new(tokio::sync::Notify::new());
                 let tail: Arc<Mutex<VecDeque<String>>> = Arc::new(Mutex::new(VecDeque::new()));
-                tokio::spawn(read_loop(cfg.name.clone(), stdout, pending.clone(), stdin.clone(), alive.clone()));
+                tokio::spawn(read_loop(cfg.name.clone(), stdout, pending.clone(), stdin.clone(), alive.clone(), changed.clone()));
                 {
                     let tail = tail.clone();
                     tokio::spawn(async move {
@@ -1233,14 +1291,16 @@ impl McpHub {
                     // Owns the child so it is reaped; flags the end.
                     let alive = alive.clone();
                     let pending = pending.clone();
+                    let changed = changed.clone();
                     let name = cfg.name.clone();
                     tokio::spawn(async move {
                         let _ = child.wait().await;
                         alive.store(false, Ordering::SeqCst);
                         fail_all(&pending, &name, "the server stopped.");
+                        changed.notify_one(); // lets the tool-list watcher see the end and stop
                     });
                 }
-                Transport::Stdio(StdioConn { pid, stdin, pending, next: AtomicU64::new(1), alive, stderr: tail })
+                Transport::Stdio(StdioConn { pid, stdin, pending, next: AtomicU64::new(1), alive, stderr: tail, changed })
             }
             Kind::Http { url } => Transport::Http(HttpConn { url: url.clone(), headers, session: Mutex::new(None), next: AtomicU64::new(1) }),
         };
@@ -1610,7 +1670,8 @@ impl McpHub {
         let conn = self.ensure_conn_as(state, &cfg, actor, ctx).await?;
         let args = if input.is_object() { input } else { json!({}) };
         let name = tool["name"].as_str().unwrap_or_default().to_string();
-        let r = conn.request("tools/call", json!({ "name": name, "arguments": args })).await;
+        let replay_safe = Self::tool_def(&cfg, &tool).is_some_and(|d| d.side_effect == SideEffect::None);
+        let r = conn.call_tool(json!({ "name": name, "arguments": args }), replay_safe).await;
         match r {
             Ok(v) => Ok(wrap_result(&cfg.name, &name, &v, &conn.secrets)),
             Err(e) => Err(MiniError::new(e.code, redact(&e.message, &conn.secrets)).with_detail(e.detail.clone().unwrap_or(Value::Null))),
@@ -1847,6 +1908,70 @@ mod tests {
         let err = crate::wag::exchange(&format!("http://{addr}/refuse"), &grant, "https://mcp.example/mcp", None, Duration::from_secs(5), "s").await.unwrap_err();
         assert!(err.message.contains("invalid_grant"));
         assert!(!err.message.contains(&grant.jwt), "the grant never shows in an error");
+        server.abort();
+    }
+
+    /// A streamable-HTTP stub that hands out a new session on `initialize` and answers 404 to any other session.
+    async fn session_stub(live: Arc<Mutex<String>>, initializes: Arc<AtomicU64>) -> (String, tokio::task::JoinHandle<()>) {
+        use axum::{extract::State, http::{HeaderMap, StatusCode}, response::IntoResponse, routing::post, Router};
+        type Shared = (Arc<Mutex<String>>, Arc<AtomicU64>);
+        async fn handle(State((live, inits)): State<Shared>, h: HeaderMap, axum::Json(m): axum::Json<Value>) -> axum::response::Response {
+            let id = m["id"].clone();
+            match m["method"].as_str().unwrap_or("") {
+                "initialize" => {
+                    let n = inits.fetch_add(1, Ordering::SeqCst) + 1;
+                    *live.lock().unwrap() = format!("s{n}");
+                    ([("mcp-session-id", format!("s{n}"))], axum::Json(json!({"jsonrpc":"2.0","id":id,"result":{}}))).into_response()
+                }
+                "notifications/initialized" => StatusCode::ACCEPTED.into_response(),
+                _ => {
+                    let sent = h.get("mcp-session-id").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+                    if sent != *live.lock().unwrap() {
+                        return StatusCode::NOT_FOUND.into_response();
+                    }
+                    axum::Json(json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":"ok"}]}})).into_response()
+                }
+            }
+        }
+        let app = Router::new().route("/mcp", post(handle)).with_state((live, initializes));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{addr}/mcp"), server)
+    }
+
+    fn http_conn(url: String) -> Conn {
+        let t = Transport::Http(HttpConn { url, headers: Vec::new(), session: Mutex::new(None), next: AtomicU64::new(1) });
+        Conn { name: "s".into(), hash: String::new(), secrets: Vec::new(), t, timeout: Duration::from_secs(5), started_at: 0, token_expires: None }
+    }
+
+    #[tokio::test]
+    async fn expired_http_session_is_renewed_and_a_read_only_call_is_replayed() {
+        let live = Arc::new(Mutex::new(String::new()));
+        let inits = Arc::new(AtomicU64::new(0));
+        let (url, server) = session_stub(live.clone(), inits.clone()).await;
+        let conn = http_conn(url);
+        conn.handshake().await.unwrap();
+        *live.lock().unwrap() = "restarted".into(); // the server forgot us
+        let r = conn.call_tool(json!({ "name": "t", "arguments": {} }), true).await.unwrap();
+        assert_eq!(r["content"][0]["text"], "ok");
+        assert_eq!(inits.load(Ordering::SeqCst), 2);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn expired_http_session_does_not_replay_a_call_that_changes_something() {
+        let live = Arc::new(Mutex::new(String::new()));
+        let inits = Arc::new(AtomicU64::new(0));
+        let (url, server) = session_stub(live.clone(), inits.clone()).await;
+        let conn = http_conn(url);
+        conn.handshake().await.unwrap();
+        *live.lock().unwrap() = "restarted".into();
+        let err = conn.call_tool(json!({ "name": "t", "arguments": {} }), false).await.unwrap_err();
+        assert_eq!(err.detail.as_ref().and_then(|d| d["status"].as_u64()), Some(404));
+        // The session was renewed, so the person's next try works without a restart.
+        let r = conn.call_tool(json!({ "name": "t", "arguments": {} }), false).await.unwrap();
+        assert_eq!(r["content"][0]["text"], "ok");
         server.abort();
     }
 

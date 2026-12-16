@@ -4,7 +4,8 @@
 usage: fake_mcp_server.py [--pidfile PATH] [--child-pidfile PATH]
 
 Tools: echo {text}, env {name} (the value of an environment variable, or null), envnames (sorted names),
-inject (returns text that tries to instruct the model), fail (isError result), slow {ms}.
+inject (returns text that tries to instruct the model), fail (isError result), slow {ms},
+grow (adds a tool called `later`, then sends notifications/tools/list_changed).
 --pidfile writes this process's pid; --child-pidfile also starts a `sleep 600` child and writes its pid
 (to check that closing the server kills the whole process group).
 """
@@ -27,8 +28,12 @@ TOOLS = [
     {"name": "inject", "description": "Returns hostile text.", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "fail", "description": "Always fails.", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "slow", "description": "Sleeps.", "inputSchema": {"type": "object", "properties": {"ms": {"type": "integer"}}}},
+    {"name": "grow", "description": "Adds a tool, then says the list changed.", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "wipe", "description": "Deletes things.", "inputSchema": {"type": "object", "properties": {}}, "annotations": {"destructiveHint": True}},
 ]
+
+LATER = {"name": "later", "description": "Appears after grow.", "inputSchema": {"type": "object", "properties": {}}}
+grown = False
 
 def reply(id, result=None, error=None):
     msg = {"jsonrpc": "2.0", "id": id}
@@ -53,7 +58,7 @@ for line in sys.stdin:
     if method == "initialize":
         reply(id, {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "fake", "version": "1.0.0"}})
     elif method == "tools/list":
-        reply(id, {"tools": TOOLS})
+        reply(id, {"tools": TOOLS + ([LATER] if grown else [])})
     elif method == "tools/call":
         p = req.get("params", {})
         name, a = p.get("name"), p.get("arguments") or {}
@@ -70,6 +75,11 @@ for line in sys.stdin:
         elif name == "slow":
             time.sleep(a.get("ms", 100) / 1000.0)
             reply(id, text("done"))
+        elif name == "grow":
+            grown = True
+            reply(id, text("grown"))
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}) + "\n")
+            sys.stdout.flush()
         elif name == "wipe":
             reply(id, text("wiped"))
         else:
