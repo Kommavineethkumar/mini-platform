@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.19.6",
-    "sha256": "5e235f7f88e21bbb59b15c3b13b4cdce85b30b7626bbac69d2a8d16a2314720f",
-    "size": 1474672,
+    "version": "1.19.7",
+    "sha256": "c2f418dcaa541e21ca785aceb7880549c799a9b790fc0531e5ccdbbeecfe5da1",
+    "size": 1926363,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.19.6",
+      "version": "1.19.7",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5165,14 +5165,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.9.5",
-    "sha256": "ca4021d8319868650eeea9e357318e0a066e7f2f001cc9ec5c26b4eac0dbe070",
-    "size": 667176,
+    "version": "1.9.6",
+    "sha256": "33d9e20626af0752cf94658a8d6d21037b005615e4098f1158fec60b0576b43c",
+    "size": 920964,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.9.5",
+      "version": "1.9.6",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -6968,7 +6968,7 @@
         {
           "id": "browser.tabs.list.v1",
           "title": "List tabs",
-          "description": "Lists open tabs, each with the name of its tab group. Private tabs are never included.",
+          "description": "Lists open tabs, each with the name of its tab group and, for a tab in a project profile, the project's name. Private tabs are never included.",
           "input": {
             "type": "object",
             "properties": {}
@@ -7010,6 +7010,10 @@
                     },
                     "snoozedUntil": {
                       "description": "When a snoozed tab wakes, in epoch milliseconds; null when it is not snoozed"
+                    },
+                    "profile": {
+                      "type": "string",
+                      "description": "The project's name, only for a tab that belongs to a project; left out for personal tabs"
                     }
                   }
                 }
@@ -7022,7 +7026,7 @@
         {
           "id": "browser.tabs.export.v1",
           "title": "Export tabs and bookmarks as Markdown",
-          "description": "Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. Private tabs, snoozed tabs and the agent's tabs are left out. If the list is too long it is cut, and `cut` and `message` say how much.",
+          "description": "Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. Tabs that belong to a project are listed under the project's name. Private tabs, snoozed tabs and the agent's tabs are left out. If the list is too long it is cut, and `cut` and `message` say how much.",
           "input": {
             "type": "object",
             "properties": {}
@@ -7053,7 +7057,7 @@
         {
           "id": "browser.tabs.group.v1",
           "title": "Tidy tabs into groups",
-          "description": "Lists the person's open tabs by id, title and host only, with duplicateOf naming a tab that already shows the same page (call it with no input), or files tabs into named groups and takes tabs out of groups. Pinned and snoozed tabs stay where they are; private tabs are never included.",
+          "description": "Lists the person's open tabs by id, title and host only, with duplicateOf naming a tab that already shows the same page (call it with no input), or files tabs into named groups and takes tabs out of groups. `edit` renames and recolours groups by their current name (colours: blue, green, pink, purple, orange, sky, or #rrggbb). `dissolve` removes groups by name; their tabs stay open. A group is never folded or closed. Pinned and snoozed tabs stay where they are; private tabs are never included.",
           "input": {
             "type": "object",
             "properties": {
@@ -7095,6 +7099,41 @@
                   "type": "string"
                 },
                 "description": "Tab ids to take out of their group."
+              },
+              "edit": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "Groups to rename or recolour, found by their current name. Give a new name, a colour, or both.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "group": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The group's current name."
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 40,
+                      "description": "The new name."
+                    },
+                    "color": {
+                      "type": "string",
+                      "description": "One of blue, green, pink, purple, orange, sky, or #rrggbb."
+                    }
+                  },
+                  "required": [
+                    "group"
+                  ]
+                }
+              },
+              "dissolve": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string"
+                },
+                "description": "Names of groups to remove. Their tabs stay open and become ungrouped."
               }
             }
           },
@@ -7145,7 +7184,8 @@
                 }
               },
               "applied": {
-                "type": "object"
+                "type": "object",
+                "description": "What changed: grouped, ungrouped and skipped tabs. After edit or dissolve it also has edited (renamed, recoloured, dissolved) and skippedGroups, which gives a reason for each group it could not change."
               }
             }
           },
@@ -7653,6 +7693,52 @@
           "preview": {
             "kind": "text",
             "template": "Goes to the tab you had open just before this one"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.tabs.bookmarkAll.v1",
+          "title": "Bookmark all tabs",
+          "description": "Saves every open web page into one new bookmarks folder. Pages that are already bookmarked stay where they are, and private tabs are left out. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Saves your open pages into a new bookmarks folder"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.tabs.bookmarkGroup.v1",
+          "title": "Bookmark this group",
+          "description": "Saves the pages of the group the tab in front is in into one new bookmarks folder named after the group. Pages that are already bookmarked stay where they are. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Saves this group's pages into a new bookmarks folder"
           },
           "sideEffect": "local",
           "handler": "ui"

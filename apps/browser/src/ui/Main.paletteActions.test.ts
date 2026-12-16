@@ -141,7 +141,7 @@ describe("the manifest and the registration", () => {
     expect(entry(IDS.savePdf)?.sideEffect).toBe("local");
     expect(entry(IDS.recent)?.sideEffect).toBe("local");
     expect(entry(IDS.tidy)?.description).toContain("Count tabs as inactive after (days)");
-    expect((manifest as { version: string }).version).toBe("1.9.5");
+    expect((manifest as { version: string }).version).toBe("1.9.6");
     // Export is already a command bar action.
     expect(entry("browser.tabs.export.v1")?.handler).toBe("worker");
   });
