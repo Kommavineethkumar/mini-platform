@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.20.0",
-    "sha256": "7f64eb0a6b30c067d1ee962cdc9b4c664c31924c3dd2908a8e6747dfdcf1aca3",
-    "size": 1466334,
+    "sha256": "d0e37d72683e20bd2578fd81489bde90ebbcd98d822626f033287950c6779d42",
+    "size": 1466927,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -5138,8 +5138,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.10.0",
-    "sha256": "d1c4960deff802bb3074ac98956050a58bab0738775dd6260d0515ba24302bb0",
-    "size": 658848,
+    "sha256": "8a2ba6ec58437f01744514f16f4f2ce4c29f7802d4d04d031628e9bd8d7f0521",
+    "size": 659020,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -11686,8 +11686,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.1.0",
-    "sha256": "bbe7b17f779f022f81415b15f8b9090441f1176ec6a8a0c3a1411e63c4373b35",
-    "size": 189192,
+    "sha256": "9867ae51789ff2aa3bfd3c96c2275c1a49470aa5d28e6231dbc49a5b09f3488a",
+    "size": 189226,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -13572,8 +13572,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.6.0",
-    "sha256": "e569d4a044e8c45499cc27d121f08b71036cfe41fb518fddb1e2cc115c2857b9",
-    "size": 327397,
+    "sha256": "3a6a0eb82a762fa1643cee697a719fcfd342cab4d251c4809af766bb4e5f47ad",
+    "size": 327773,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -17389,8 +17389,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.2.0",
-    "sha256": "309b81bd10933e137e5174ca333aa58c083e4a8fb21071c96767c97e425aa671",
-    "size": 195932,
+    "sha256": "33d9fb05949cbbb8fd71e4fb39fbf76f420b400b35fb11d1c97c34c551f89c5b",
+    "size": 195974,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -19733,8 +19733,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.2.0",
-    "sha256": "4032653e3a013ca708259f39e382a1addac84540b2579e62eed1a24692921c78",
-    "size": 153848,
+    "sha256": "343a93abc65a01510a24e863b91bf2a0d7cca7a22a5aa6babfe3e79a9f9ecf5f",
+    "size": 153952,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
