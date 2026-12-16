@@ -154,6 +154,24 @@ describe("context review panel (Prompt 35)", () => {
     expect(c.launchReview).not.toHaveBeenCalled();
   });
 
+  it("keeps a long captured source complete and wrappable in its native disclosure", async () => {
+    const source = "docs.fixture.test/document/d/" + "agendaIdentifier".repeat(9) + "/edit";
+    const attachments: ContextAttachment[] = [{
+      kind: "page", label: "Agenda", url: `https://${source}?query-marker#private-fragment`,
+      text: "Review Tuesday’s agenda.", excerpt: "Review Tuesday’s agenda.",
+    }];
+    const items = await contextItems({ scope: ALPHA, attachments });
+    const shown = review({ attachments, preview: { ...review().preview, items } });
+    const c = controller();
+    await act(() => render(<ContextReviewPanel c={c as never} s={{ contextReview: shown } as never} />, root));
+    await vi.waitFor(() => expect(root.querySelector("details > summary")).toBeTruthy());
+    const summary = need(root.querySelector<HTMLElement>("details > summary"), "captured source");
+    expect(summary.textContent?.trim()).toBe(`Captured page: ${source}`);
+    expect(summary.style.overflowWrap).toBe("anywhere");
+    expect(root.querySelector("details")?.open).toBe(false);
+    expect(c.launchReview).not.toHaveBeenCalled();
+  });
+
   it("lets a reviewer identify captures with the same title and URL without leaking them to consumption history", async () => {
     const c = controller();
     const prefix = "A shared introductory paragraph that is longer than the attachment chip preview. ";

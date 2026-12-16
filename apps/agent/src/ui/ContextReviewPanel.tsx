@@ -136,7 +136,7 @@ function ItemRow({ toggle, item, removed, state, capture, disabled }: {
           {item.reason}{typeof item.tokens === "number" ? <> · <span title={TOKEN_NOTE}>{tokenText(item.tokens)}</span></> : ""}{item.bytes > 0 ? ` · ${sizeText(item.bytes)}` : ""} · revision <code>{item.revision.slice(0, 8)}</code> · {where(item.scope)}
         </div>
         {!bad && capture?.revision === item.revision && <details style={{ marginBlockStart: "var(--sp-1)" }}>
-          <summary>
+          <summary style={{ overflowWrap: "anywhere" }}>
             Captured page{capture.source ? `: ${capture.source}` : ""}
             {capture.note && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{capture.note}</span>}
           </summary>
