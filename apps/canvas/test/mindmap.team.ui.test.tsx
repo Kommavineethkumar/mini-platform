@@ -4,6 +4,7 @@
 // that arrives is not answered with a layout of its own (mindOps.ts: the layout runs only on the edit of the person who
 // made it, or two clients would tidy the same map over each other for ever). What two edits at once leave untidy is
 // put right by the next edit anyone makes there.
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -48,7 +49,24 @@ function person(scope: CollabScope) {
   const el = document.createElement("div");
   document.body.append(el);
   let room: CanvasRoom | undefined;
-  const c = fakeCollab(scope, net);
+  let loseNextCanvasReply = false;
+  const c = fakeCollab(scope, {
+    ...net,
+    driver(ctx) {
+      const driver = net.driver(ctx);
+      if (ctx.room !== "canvas") return driver;
+      return {
+        ...driver,
+        async send(ops) {
+          const loseReply = loseNextCanvasReply;
+          loseNextCanvasReply = false;
+          const receipt = await driver.send(ops);
+          if (loseReply) throw new Error("Lost reply in the synthetic relay");
+          return receipt;
+        },
+      };
+    },
+  });
   const canvas = () => { const c = el.querySelector("canvas"); if (!c) throw new Error("no canvas"); return c; };
   /** The view starts at world (-40, -40), zoom 1, and the canvas sits at the page origin: client = world + 40. */
   const pointer = async (type: string, wx: number, wy: number) => {
@@ -69,6 +87,7 @@ function person(scope: CollabScope) {
     /** Change this member's capabilities in the same authenticated scope. */
     setScope: c.setScope,
     board: () => room,
+    loseCanvasReply() { loseNextCanvasReply = true; },
     /** The board as this person's Canvas has it. */
     doc: () => { if (!room) throw new Error("no room is open"); return new Map(room.entries().map((e) => [e.id as ShapeId, e.value])); },
     async press(wx: number, wy: number) { await pointer("pointerdown", wx, wy); await pointer("pointerup", wx, wy); await tick(); },
@@ -228,7 +247,7 @@ describe("two people editing one mind map at the same moment", () => {
     }
   });
 
-  it.each(["accepted", "refused", "partial", "older receipt", "closed view", "write access restored", "read access restored"] as const)
+  it.each(["accepted", "refused", "partial", "lost reply", "older receipt", "closed view", "write access restored", "read access restored"] as const)
   ("shows shared success only for the current fully accepted Creative paste (%s)", async result => {
     const author = { id: "usr_asha", name: "Asha" };
     const receiver = fakeCollab(teamScope("member", author), net).collab;
@@ -243,6 +262,7 @@ describe("two people editing one mind map at the same moment", () => {
     const readText = vi.fn(async () => copied);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText, readText } });
     const decision = "Use two reviewers for launch";
+    const pasteStatus = (person: HTMLElement) => person.querySelector('[data-mini-region="mind-paste-status"]')?.textContent ?? "";
     const openPaste = async () => {
       await asha.click("Command menu");
       const field = asha.el.querySelector<HTMLInputElement>('input[role="combobox"]');
@@ -259,6 +279,7 @@ describe("two people editing one mind map at the same moment", () => {
       await asha.type("Keep this separate", "Enter");
       await vi.waitFor(() => expect(labels(agreed())).toContain("Keep this separate"));
       const previous = whole(agreed());
+      expect(pasteStatus(asha.el)).toBe("");
 
       // This ordinary long brainstorm yields more than one normal SDK request on paste.
       // Use identical source text for full, refused, and partial confirmation.
@@ -286,6 +307,11 @@ describe("two people editing one mind map at the same moment", () => {
       expect(copied).toContain("## Decided");
       expect(copied).toContain("- Use two reviewers for launch");
       const exactText = copied;
+      expect(exactText).toMatch(/^# Release brainstorm\n\nBrainstorm · /);
+      expect(exactText).toContain("## Shortlist\n\nNo cards.");
+      const copiedLabels = exactText.trim().split("\n").filter(Boolean).map(line => line.replace(/^(?:#{1,6}|-) /, ""));
+      const expectedOps = copiedLabels.length * 2 - 1;
+      expect(expectedOps).toBeGreaterThan(50); // more than one ordinary SDK request
       expect(net.room(roomOf(opening.session)).log).toHaveLength(sourceWrites);
 
       const notices = vi.mocked(mini.ui.toast);
@@ -293,28 +319,34 @@ describe("two people editing one mind map at the same moment", () => {
       const added = () => notices.mock.calls.filter(([text]) => typeof text === "string" && text.startsWith("Added a mind map")).length;
       const sent = net.log.length;
       net.pause();
+      if (result === "lost reply") asha.loseCanvasReply();
       await openPaste();
       await vi.waitFor(() => expect(net.waiting).toBe(1));
       expect(readText).toHaveBeenCalledTimes(1);
       expect(whole(mine.doc())).toBe(previous);
       expect(net.log).toHaveLength(sent);
-      expect(asha.el.querySelector("canvas")?.getAttribute("aria-label")).toMatch(/, 67 selected$/);
+      expect(asha.el.querySelector("canvas")?.getAttribute("aria-label")).toMatch(new RegExp(`, ${expectedOps} selected$`));
       const announcedBeforeAck = added() > 0;
+      const waiting = pasteStatus(asha.el);
+      expect(pasteStatus(mine.el)).toBe("");
 
-      if (result === "refused") {
+      let retiredBeforeReply: boolean | undefined;
+      if (result === "refused" || result === "lost reply") {
         // Undo requested during an unconfirmed edit must not fall through to the previous unrelated edit.
         await asha.click("Undo");
-        net.refuseAfter(0);
+        if (result === "refused") net.refuseAfter(0);
       } else if (result === "partial") net.refuseAfter(1);
       else if (result === "older receipt") {
         readText.mockReturnValueOnce(new Promise<string>(resolve => { releaseNewer = resolve; }));
         await openPaste();
         expect(readText).toHaveBeenCalledTimes(2);
         expect(net.waiting).toBe(1);
+        retiredBeforeReply = pasteStatus(asha.el) === "";
       } else if (result === "closed view") {
         await act(() => asha.close());
         asha = person(teamScope("member", author));
         await asha.open();
+        retiredBeforeReply = pasteStatus(asha.el) === "";
       } else if (accessRestored) {
         const board = asha.board();
         if (!board) throw new Error("Missing the original Canvas room");
@@ -324,10 +356,12 @@ describe("two people editing one mind map at the same moment", () => {
         expect(asha.board()).toBe(board);
         expect(board.readOnly).toBe(true);
         expect(board.status).toBe(canRead ? "live" : "access-removed");
+        const retiredOnLoss = pasteStatus(asha.el) === "";
         await act(() => asha.setScope(authorized));
         await vi.waitFor(() => expect(board.status).toBe("live"));
         expect(asha.board()).toBe(board);
         expect(board.readOnly).toBe(false);
+        retiredBeforeReply = retiredOnLoss && pasteStatus(asha.el) === "";
         expect(net.waiting).toBe(1);
         expect(whole(mine.doc())).toBe(previous);
         expect(net.log).toHaveLength(sent);
@@ -356,13 +390,19 @@ describe("two people editing one mind map at the same moment", () => {
         expect(acceptedOps).toBe(0);
         expect(whole(agreed())).toBe(previous);
       }
-      if (result === "partial") expect(acceptedOps).toBe(50);
-      if (result === "accepted" || result === "older receipt" || accessRestored) expect(acceptedOps).toBe(67);
-      const confirmed = whole(agreed());
+      if (result === "partial" || result === "lost reply") expect(acceptedOps).toBe(50);
+      if (result === "accepted" || result === "older receipt" || accessRestored) expect(acceptedOps).toBe(expectedOps);
+      if (result === "lost reply") expect(whole(asha.doc())).toBe(previous);
+      const confirmed = result === "lost reply" ? whole(mine.doc()) : whole(agreed());
+      const settledStatus = pasteStatus(asha.el);
+      expect(pasteStatus(mine.el)).toBe("");
       const fresh = await fakeCollab(teamScope("member"), net).collab.room<Shape, never>("canvas");
       try {
         const reopened = new Map(fresh.entries().map(entry => [entry.id as ShapeId, entry.value]));
         expect(whole(reopened)).toBe(confirmed);
+        if (result === "accepted" || result === "older receipt" || accessRestored) {
+          expect(labels(reopened)).toEqual([...copiedLabels, "Keep this separate", "B", "B1", "Plan"].sort());
+        }
         expect(fresh.entries().every(entry => entry.seq > 0 && !entry.pending)).toBe(true);
         expect(net.log.length - sent).toBe(acceptedOps);
       } finally { fresh.close(); }
@@ -376,7 +416,7 @@ describe("two people editing one mind map at the same moment", () => {
       let newNoticeCount = 0, freshPasteOps = 0;
       if (accessRestored) {
         await openPaste();
-        await vi.waitFor(() => expect(net.log.length - sent).toBe(acceptedOps + 67));
+        await vi.waitFor(() => expect(net.log.length - sent).toBe(acceptedOps + expectedOps));
         await vi.waitFor(() => expect(added()).toBe(oldNoticeCount + 1));
         expect(readText).toHaveBeenCalledTimes(2);
         expect(labels(agreed()).filter(text => text.startsWith(decision))).toHaveLength(2);
@@ -386,9 +426,33 @@ describe("two people editing one mind map at the same moment", () => {
       expect(net.room(roomOf(opening.session)).log).toHaveLength(sourceWrites);
       expect(copied).toBe(exactText);
       expect(sourceRoot.textContent).toContain(decision);
+      expect(readText).toHaveBeenCalledTimes(result === "older receipt" || accessRestored ? 2 : 1);
+      // Client IDs are generated per fixture. Number exact synthetic IDs by first operation so two runs'
+      // shared ledgers can be compared without ignoring shapes, endpoints, coordinates or sequences.
+      const ids = new Map<string, string>();
+      for (const op of net.log) if (op.op !== "arr" && !ids.has(op.id)) ids.set(op.id, `shape-${ids.size + 1}`);
+      const wireHash = createHash("sha256").update(JSON.stringify(net.log.slice(sent),
+        (_key, value: unknown) => typeof value === "string" ? ids.get(value) ?? value : value)).digest("hex");
       console.info("creative-canvas-verdict", JSON.stringify({
         result, earlyAdded: announcedBeforeAck, oldNoticeCount, acceptedOps, undoOps, newNoticeCount, freshPasteOps,
+        waiting, settledStatus, retiredBeforeReply, wireHash, recapLines: copiedLabels.length,
       }));
+      expect(waiting).toBe("Waiting for the shared canvas to confirm this paste.");
+      if (retiredBeforeReply !== undefined) expect(retiredBeforeReply).toBe(true);
+      if (result === "partial") expect(settledStatus).toContain(`Confirmed 50 of ${expectedOps} changes from this paste.`);
+      else if (result === "refused" || result === "lost reply") expect(settledStatus).toContain("This mind map paste couldn’t be confirmed.");
+      else expect(settledStatus).toBe("");
+      if (result === "partial" || result === "refused" || result === "lost reply") {
+        expect(settledStatus).toContain("Check the board before pasting again.");
+        expect(settledStatus).not.toContain(decision);
+        const dismiss = asha.el.querySelector<HTMLButtonElement>('button[aria-label="Dismiss paste status"]');
+        if (!dismiss) throw new Error("Missing local paste dismiss button");
+        dismiss.focus();
+        await asha.click("Dismiss paste status");
+        expect(pasteStatus(asha.el)).toBe("");
+        expect(document.activeElement).toBe(asha.el.querySelector("canvas"));
+        expect(net.log.length - sent).toBe(acceptedOps + undoOps);
+      }
       expect(announcedBeforeAck, "the initiating selection is not a shared confirmation").toBe(false);
       expect(oldNoticeCount, "a retired receipt must not announce success after access returns").toBe(result === "accepted" ? 1 : 0);
     } finally {

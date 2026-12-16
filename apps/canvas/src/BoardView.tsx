@@ -520,7 +520,23 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             closeRequest={workshopCloseRequest} onClose={() => setWorkshopOpen(false)} />
         )}
       </div>
-      {toast && <div class="toast-wrap"><Toast icon="warn" text={toast} onDismiss={() => setToast(null)} /></div>}
+      {(toast || mind.pasteStatus) && <div class={mind.pasteStatus ? "toast-wrap with-paste-status" : "toast-wrap"}>
+        {mind.pasteStatus && <div role="status" class="mini-toast mind-paste-status" data-mini-region="mind-paste-status" data-mini-region-label="Mind map paste">
+          <span class="tt">
+            {mind.pasteStatus === "pending" ? "Waiting for the shared canvas to confirm this paste."
+              : mind.pasteStatus === "unconfirmed" ? "This mind map paste couldn’t be confirmed."
+                : `Confirmed ${mind.pasteStatus.confirmed} of ${mind.pasteStatus.total} changes from this paste.`}
+            {mind.pasteStatus !== "pending" && <span class="ts"> Check the board before pasting again.</span>}
+          </span>
+          {mind.pasteStatus !== "pending" && <IconButton icon="x" label="Dismiss paste status" onClick={(e) => {
+            const canvas = canvasRef.current;
+            const focused = canvas && canvas.ownerDocument.activeElement === e.currentTarget;
+            mind.dismissPasteStatus();
+            if (focused) canvas.focus({ preventScroll: true });
+          }} />}
+        </div>}
+        {toast && <Toast icon="warn" text={toast} onDismiss={() => setToast(null)} />}
+      </div>}
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
       {nav.overlay}
       {mermaid.overlay}

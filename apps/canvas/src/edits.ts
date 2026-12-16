@@ -7,6 +7,8 @@ export type EditConfirmation = "not-started" | "confirmed" | "unconfirmed";
 /** An exact single-shape edit, not a merge against a newer revision. */
 export interface EditRevision { id: ShapeId; seq: number; current(): boolean }
 export interface IncompleteEdit { confirmed: number; missing: ShapeId[] }
+/** Same edit's numbered receipts only, never its contents or later replica state. */
+export interface EditReceipt { confirmed: number; total: number }
 interface Board {
   doc(): Doc;
   roomFor(before: Doc, after: Doc): boolean;
@@ -91,7 +93,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     changed();
   }
 
-  function start(ops: DocOp[], extend: boolean, dir?: Direction, revision?: EditRevision): Promise<boolean> | undefined {
+  function start(ops: DocOp[], extend: boolean, dir?: Direction, revision?: EditRevision, receipt?: { current?: EditReceipt }): Promise<boolean> | undefined {
     const before = board.doc(), t = transact(before, ops);
     if (!t.applied.length || !board.roomFor(before, t.doc)) return;
     let writes: CanvasWrite[];
@@ -158,6 +160,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
       pending--;
       if (parts.length > 1) staged = false;
       const complete = confirmed.size === writes.length;
+      if (receipt) receipt.current = { confirmed: confirmed.size, total: writes.length };
       if (confirmed.size) remember(t.inverse.filter((op) => confirmed.has(op.id)), t.doc, dir, extend && extendable && complete, confirmed);
       extendable = complete && !dir;
       if (!complete) {
@@ -199,15 +202,16 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     if (!start(step, false, dir)) requested.length = 0;
   }
 
-  function begin(ops: DocOp[], extend: boolean, revision?: EditRevision) {
+  function begin(ops: DocOp[], extend: boolean, revision?: EditRevision, receipt?: { current?: EditReceipt }) {
     if (!writable() || !ops.length) return;
     if (staged) { board.failed(new Error("The frame is still saving. Try again in a moment.")); return; }
     requested.length = 0;
-    return start(ops, extend, undefined, revision);
+    return start(ops, extend, undefined, revision, receipt);
   }
-  function commit(ops: DocOp[], extend = false, onSettled?: (confirmed: boolean) => void) {
-    const saving = begin(ops, extend);
-    if (saving && onSettled) void saving.then(onSettled, () => onSettled(false));
+  function commit(ops: DocOp[], extend = false, onSettled?: (receipt: EditReceipt | null) => void) {
+    const receipt: { current?: EditReceipt } | undefined = onSettled ? {} : undefined;
+    const saving = begin(ops, extend, undefined, receipt);
+    if (saving && onSettled) void saving.then(() => onSettled(receipt?.current ?? null), () => onSettled(null));
     return !!saving;
   }
   async function commitConfirmed(ops: DocOp[], extend = false): Promise<EditConfirmation> {
