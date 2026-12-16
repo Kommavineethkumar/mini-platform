@@ -236,6 +236,11 @@ export class AgentReplies {
       if (this.closed) return;
       // A read that failed (the Agent busy or reloading) is tried again; only the run's own end stops the pin.
       if (raw === undefined) { await this.deps.sleep(FOLLOW_EVERY_MS); continue; }
+      // Completion is known, but this read cannot say whether or why there is no displayable answer.
+      if (isRecord(raw) && raw.status === "done" && (typeof raw.text !== "string" || !raw.text.trim())) {
+        this.patch(id, { state: "unknown", why: "Finished. No answer is available here." });
+        return;
+      }
       const r = readRun(raw);
       if (r.kind === "answer") { this.patch(id, { state: "answered", answer: clip(r.text.trim(), MAX_ANSWER) }); return; }
       if (r.kind === "failed") { this.patch(id, { state: "stopped", why: r.why }); return; }

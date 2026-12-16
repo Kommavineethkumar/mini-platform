@@ -89,6 +89,26 @@ function harness(agent?: (action: string, input: unknown) => unknown) {
 }
 
 describe("following a send", () => {
+
+  it.each([
+    { status: "done" },
+    { status: "done", text: null },
+    { status: "done", text: " \n\t " },
+  ])("describes a completed run without displayable text without claiming it never answered (%j)", async reply => {
+    const h = harness(() => reply);
+    h.engine.load([sent({ state: "working", runId: "run_1" })]);
+    await h.flush();
+    const finished = h.engine.list[0]!;
+    expect(sentLine(finished)).toBe("Finished. No answer is available here.");
+    expect(finished.answer).toBeUndefined();
+    expect(h.calls).toEqual([{ action: RUN_GET, input: { task: "run_1" } }]);
+    expect(h.saved).toHaveLength(1);
+    const reopened = harness(() => { throw new Error("A finished pin does not follow the run again"); });
+    reopened.engine.load(readSent(JSON.parse(JSON.stringify(storedSent(h.saved[0]!))), reopened.at()));
+    await reopened.flush();
+    expect(reopened.calls).toEqual([]);
+    expect(sentLine(reopened.engine.list[0]!)).toBe("Finished. No answer is available here.");
+  });
   it("finds the run, says it waits for my OK, then keeps the answer", async () => {
     let reads = 0;
     const h = harness((action) => {
