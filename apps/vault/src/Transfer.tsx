@@ -56,7 +56,13 @@ export function ImportCard({ items, hideSignal, create, onAdded, onClose }: {
     if (problem) { setStage({ step: "choose", error: problem }); return; }
     let read: ReturnType<typeof readLoginCsv>;
     try {
-      read = readLoginCsv(await file.text(), items);
+      const bytes = await file.arrayBuffer();
+      let text: string | null = null;
+      // Strict: a file in another encoding is refused, not imported with letters of its passwords replaced.
+      try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { /* refused below */ }
+      read = text === null
+        ? { ok: false, error: "This file is not UTF-8 text, so its passwords could be read wrongly. Save it as UTF-8 and choose it again." }
+        : readLoginCsv(text, items);
     } catch {
       read = { ok: false, error: "This file could not be read. Check that it is still there and try again." };
     }

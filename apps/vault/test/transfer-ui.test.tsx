@@ -40,9 +40,9 @@ const menuRow = (name: string) => [...document.querySelectorAll<HTMLButtonElemen
 const openMenu = () => act(async () => found("More", document.querySelector<HTMLElement>('[aria-label="More"]')).click());
 const closeMenu = () => act(async () => { document.querySelector('[role="menu"]')?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
 const choose = async (name: string) => { await openMenu(); const row = menuRow(name); if (!row) throw new Error(`no "${name}" menu row`); await act(async () => row.click()); await flush(); };
-async function pick(text: string, name = "passwords.csv", size?: number) {
+async function pick(text: string | ArrayBuffer, name = "passwords.csv", size?: number) {
   const file = new File([text], name, { type: "text/csv" });
-  const read = vi.spyOn(file, "text");
+  const read = vi.spyOn(file, "arrayBuffer");
   if (size !== undefined) Object.defineProperty(file, "size", { value: size });
   const input = found("file control", host.querySelector<HTMLInputElement>('input[type="file"]'));
   Object.defineProperty(input, "files", { value: [file], configurable: true });
@@ -252,4 +252,19 @@ it("offers import and export only when they apply", async () => {
   expect(menuRow("Import logins…")).toBeUndefined();
   expect(menuRow("Export list…")).toBeUndefined();
   await closeMenu();
+});
+
+it("refuses a file that is not UTF-8 text instead of saving passwords with replaced letters", async () => {
+  await start();
+  await choose("Import logins…");
+  // Windows-1252: the é in the password is the single byte 0xE9, which is not valid UTF-8.
+  const head = new TextEncoder().encode("name,url,username,password\nMail,https://mail.example,ava,caf");
+  await pick(new Uint8Array([...head, 0xe9, 0x0a]).buffer);
+  expect(alertText()).toBe("This file is not UTF-8 text, so its passwords could be read wrongly. Save it as UTF-8 and choose it again.");
+  expect(cardText()).not.toContain("to add");
+  expect(button("Import 1 login")).toBeUndefined();
+  expect(mock.create).not.toHaveBeenCalled();
+  // A UTF-8 file with the same letter is still read.
+  await pick("name,url,username,password\nMail,https://mail.example,ava,café\n");
+  expect(cardText()).toContain("1 login to add");
 });
