@@ -9,7 +9,7 @@ import { liveDrag, type CanvasRoom } from "./collab";
 import { connectorPath, type ConnectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
 import { tellGlide } from "./glideSignal";
-import { hoverOf } from "./handleHover";
+import { fingerOf, hoverOf } from "./handleHover";
 import { GLIDE_MS, HANDLE_HOVER_SCALE, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, readoutFade, selectionBoxEase, selectionFade, sizeText } from "./motion";
 import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Rect, type Shape, type ShapeId } from "./model";
 import { readPalette } from "./palette";
@@ -399,17 +399,22 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     return { box, easing: k !== null };
   };
   // The size shown while drawing: the last one, and when the drag let go of it, so it fades instead of vanishing.
-  const lastReadout = useRef<{ text: string; at: Pt; since: number | null } | null>(null);
-  const readoutNow = (t: number, live: { text: string; at: Pt } | null, m: Mode): { text: string; at: Pt; alpha?: number } | null => {
+  // Drawn by a finger, it sits above the finger instead of under it.
+  const lastReadout = useRef<{ text: string; at: Pt; finger?: boolean; since: number | null } | null>(null);
+  const readoutNow = (t: number, live: { text: string; at: Pt } | null, m: Mode): { text: string; at: Pt; finger?: boolean; alpha?: number } | null => {
     // Not in print, and not with reduced motion once let go: it goes at once.
     const printing = typeof matchMedia === "function" && matchMedia("print").matches;
-    if (live && !printing) { lastReadout.current = { ...live, since: null }; return live; }
+    if (live && !printing) {
+      const shown = fingerOf(mode) ? { ...live, finger: true } : live;
+      lastReadout.current = { ...shown, since: null };
+      return shown;
+    }
     const last = lastReadout.current;
     if (!last || printing || reducedMotion() || (m.kind !== "idle" && m.kind !== "editingText")) { lastReadout.current = null; return null; }
     if (last.since === null) last.since = t;
     const alpha = readoutFade(t - last.since);
     if (alpha === null) { lastReadout.current = null; return null; }
-    return { text: last.text, at: last.at, alpha };
+    return { text: last.text, at: last.at, ...(last.finger ? { finger: true } : {}), alpha };
   };
   const paint = () => {
     frameReq.current = 0;

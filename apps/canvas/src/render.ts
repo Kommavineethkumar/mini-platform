@@ -58,9 +58,10 @@ export interface Scene {
   growing?: ReadonlyMap<ShapeId, number>;
   /**
    * The size of the shape being drawn ("240 × 120"), in a small pill beside the pointer at `at` (canvas coordinates);
-   * `alpha` below 1 while it fades once the drag lets go. Live board only: pictures, exports and print never show it.
+   * `alpha` below 1 while it fades once the drag lets go; `finger` puts it above the point, where a finger does not
+   * cover it. Live board only: pictures, exports and print never show it.
    */
-  readout?: { text: string; at: { x: number; y: number }; alpha?: number } | null;
+  readout?: { text: string; at: { x: number; y: number }; finger?: boolean; alpha?: number } | null;
   /**
    * How the resize handles look: `grow` draws a handle larger (the one under the pointer, easing in and out; motion.ts
    * `handleGrow`), and while `active` is dragged it is drawn at full size and the others faded. Live board only.
@@ -85,7 +86,20 @@ export function selectionBounds(layout: Layout, moved: ReadonlyMap<ShapeId, Plac
 
 /** How far the size pill sits from the pointer, and how far it keeps from the edge of the board, in screen pixels. */
 export const READOUT_GAP = 14;
+/** For a finger the pill sits this far above the point it presses (a fingertip, the 44 px touch target), or below it at the top edge. */
+export const READOUT_FINGER_GAP = 44;
 const READOUT_EDGE = 4;
+
+/** Where the size pill (`w` by `h`) goes for a pointer at screen point (px, py) on a board `size` large: its top-left corner. */
+export function readoutBox(px: number, py: number, w: number, h: number, size: { w: number; h: number }, finger = false): { x: number; y: number } {
+  let sx = px + READOUT_GAP, sy = py + READOUT_GAP;
+  if (finger) {
+    sx = px - w / 2;
+    sy = py - READOUT_FINGER_GAP - h;
+    if (sy < READOUT_EDGE) sy = py + READOUT_FINGER_GAP;
+  }
+  return { x: Math.max(READOUT_EDGE, Math.min(sx, size.w - w - READOUT_EDGE)), y: Math.max(READOUT_EDGE, Math.min(sy, size.h - h - READOUT_EDGE)) };
+}
 
 /** The size pill beside the pointer, in screen pixels: the same size at every zoom, and kept inside the board. */
 function drawReadout(g: CanvasRenderingContext2D, r: NonNullable<Scene["readout"]>, vp: Viewport, size: { w: number; h: number; dpr: number }, pal: Palette) {
@@ -94,8 +108,7 @@ function drawReadout(g: CanvasRenderingContext2D, r: NonNullable<Scene["readout"
   if (r.alpha !== undefined) g.globalAlpha = r.alpha;
   g.font = `600 11px ${pal.font}`;
   const w = g.measureText(r.text).width + 12, h = 20;
-  const sx = (r.at.x - vp.x) * vp.zoom + READOUT_GAP, sy = (r.at.y - vp.y) * vp.zoom + READOUT_GAP;
-  const x = Math.max(READOUT_EDGE, Math.min(sx, size.w - w - READOUT_EDGE)), y = Math.max(READOUT_EDGE, Math.min(sy, size.h - h - READOUT_EDGE));
+  const { x, y } = readoutBox((r.at.x - vp.x) * vp.zoom, (r.at.y - vp.y) * vp.zoom, w, h, size, r.finger);
   g.fillStyle = pal.ink;
   g.beginPath();
   if (typeof g.roundRect === "function") g.roundRect(x, y, w, h, h / 2); else g.rect(x, y, w, h);

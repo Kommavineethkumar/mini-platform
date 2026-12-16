@@ -106,6 +106,19 @@ describe("Layers and Comments on a phone-sized pane", () => {
   });
 });
 
+describe("touch: sheets and the text being typed", () => {
+  it("gives the buttons in the Comments and Chat sheets and the Layers rows a 44 px target under a finger", () => {
+    const coarse = block("(pointer: coarse)", ".colour-chip");
+    expect(decls(coarse, /\.chat \.btn/)).toMatch(/min-height: var\(--hit\)/);
+    expect(decls(coarse, /\.layers button/)).toMatch(/min-height: var\(--hit\)/);
+  });
+
+  it("moves the overview aside while a shape's text is edited on a narrow board or under a finger", () => {
+    const body = block("(max-width: 760px), (pointer: coarse)", ".text-edit");
+    expect(decls(body, /:has\(\.text-edit\) \.canvas-overview\[data-shown\]/)).toMatch(/opacity: 0; pointer-events: none/);
+  });
+});
+
 describe("less motion", () => {
   const media = block("(prefers-reduced-motion: reduce)", ".colour-chip");
   const reduced = [...css.matchAll(/(:root\[data-motion="reduced"\][^{]*)\{([^}]*)\}/g)];

@@ -205,6 +205,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (max-width: 760px) {
   .canvas-app:has(> .toast-wrap:not([data-leaving])) .canvas-overview[data-shown] { opacity: 0; pointer-events: none; }
 }
+/* On a narrow board or under a finger, the words being typed into a shape can sit under the overview (the on-screen
+   keyboard moves them to the bottom of what shows), so it steps aside the same way while a shape's text is edited. */
+@media (max-width: 760px), (pointer: coarse) {
+  .canvas-app:has(.text-edit) .canvas-overview[data-shown] { opacity: 0; pointer-events: none; }
+}
 /* A composer grows with what is typed (up to six rows) instead of cutting the third line in half. */
 .canvas-app .chat-input textarea, .canvas-app .wk-field textarea { field-sizing: content; max-height: calc(6 * var(--row)); overflow-y: auto; }
 /* Tag a bot on the board (Labs, `labsTagBots`) */
@@ -368,6 +373,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   :root:not([data-pointer="fine"]) .canvas-app :is(.canvas-present-bar, .toast-wrap) :is(.btn, .ib) { min-width: var(--hit); min-height: var(--hit); }
   /* So is Chat's "New messages" button. */
   :root:not([data-pointer="fine"]) .canvas-app .chat-new { min-height: var(--hit); }
+  /* And the buttons in the Comments and Chat sheets (Reply, Resolve, Comment), and the rows of Layers. */
+  :root:not([data-pointer="fine"]) .canvas-app .chat .btn, :root:not([data-pointer="fine"]) .canvas-app .layers button { min-height: var(--hit); }
   /* A comment marker stays small on the board, but a finger gets a 44 px target around it (an invisible edge). */
   :root:not([data-pointer="fine"]) .canvas-app .fb-pin::before { content: ""; position: absolute; inset: min(0px, calc((100% - var(--hit)) / 2)); }
   :root:not([data-pointer="fine"]) .canvas-app .colour-bar { height: calc(var(--hit) + 8px); }
