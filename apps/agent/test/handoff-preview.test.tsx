@@ -1011,3 +1011,149 @@ describe("checking the selected handoff result", () => {
     } finally { finish(replacement); }
   });
 });
+
+describe("recovering a private draft after a lost Prepare reply", () => {
+  const mine = "  My local wording.\nKeep this line too.  ";
+  const started = { ...preparation, state: "unconfirmed", startedAt: 2 };
+  const finished = { ...started, state: "completed", finishedAt: 3, output: "Other view result." };
+  const denial = Object.assign(new Error("No access"), { status: 403 });
+  const button = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+  const press = (label: string) => act(async () => { const b = button(label); b.click(); b.click(); });
+  const local = () => root.querySelector<HTMLTextAreaElement>('[aria-label="Your instruction (different from the saved step)"]');
+  const wait = (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
+  async function lost() {
+    const request = vi.fn().mockResolvedValueOnce(receipt).mockRejectedValueOnce(new Error("Prepare reply lost"));
+    const catalog = vi.fn(), complete = vi.fn();
+    let changed: (() => void) | undefined;
+    const mini = { context: { ...context }, on: (_: string, fn: () => void) => { changed = fn; return () => {}; },
+      ...previewTransport(request), portal: { request }, model: { catalog, complete } };
+    await act(() => render(<HandoffPreview mini={mini as never} params={id} />, root));
+    const field = await vi.waitFor(() => need(root.querySelector("textarea"), "instruction"));
+    await act(() => { field.value = mine; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press("Prepare next step");
+    await wait("Portal did not confirm");
+    return { request, leave: (key: keyof typeof context) => act(() => { mini.context[key] = "different"; changed?.(); }),
+      check: (reads: number, writes: string[] = []) => {
+        const methodList = request.mock.calls.map(([, method]) => method);
+        expect(methodList.filter(method => method === "GET")).toHaveLength(1 + reads);
+        expect(methodList.filter(method => method !== "GET")).toEqual(["POST", ...writes]);
+        expect(catalog).not.toHaveBeenCalled();
+        expect(complete).not.toHaveBeenCalled();
+      } };
+  }
+
+  it.each([started, finished])("keeps distinct local wording copyable beside the other view's $state step", async step => {
+    const { request, check } = await lost();
+    request.mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce({ ...receipt, preparation: step });
+    await press("Check Portal");
+    await wait("Offline");
+    expect(root.querySelector("textarea")?.value).toBe(mine);
+    await press("Check again");
+    await wait(step.state === "completed" ? finished.output : "Portal has one start receipt");
+    expect(root.textContent).toContain(step.instruction);
+    expect(local()?.value).toBe(mine);
+    expect(local()?.readOnly).toBe(true);
+    expect(root.querySelector("textarea:not([readonly]), select")).toBeNull();
+    check(2);
+  });
+
+  it.each([started, finished])("does not duplicate equivalent wording for a $state step", async step => {
+    const { request, check } = await lost();
+    request.mockResolvedValueOnce({ ...receipt, preparation: { ...step, instruction: mine.trim() } });
+    await press("Check Portal");
+    await wait(mine.trim());
+    expect(root.querySelector("textarea")).toBeNull();
+    check(1);
+  });
+
+  it.each(["account", "org", "project", "workspace"] as const)("hides both during a held check after a change of %s", async key => {
+    const { request, leave, check } = await lost();
+    let finish!: (value: unknown) => void;
+    const held = new Promise(resolve => { finish = resolve; });
+    request.mockReturnValueOnce(held);
+    await press("Check Portal");
+    await leave(key);
+    await act(async () => { finish({ ...receipt, preparation: finished }); await held; });
+    await wait("active project changed");
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(root.textContent).not.toContain(finished.output);
+    check(1);
+  });
+
+  it.each(["denied", "wrong handoff", "wrong version", "denied on result check"] as const)(
+    "hides both until a fresh same-scope read succeeds (%s)", async kind => {
+      const { request, check } = await lost();
+      const later = kind === "denied on result check";
+      if (later) request.mockResolvedValueOnce({ ...receipt, preparation: started });
+      if (kind === "wrong handoff" || kind === "wrong version") request.mockResolvedValueOnce({
+        preview: { ...receipt.preview, ...(kind === "wrong handoff" ? { handoffId: "other" } : { version: 3 }) },
+        preparation: finished,
+      });
+      else request.mockRejectedValueOnce(denial);
+      request.mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce({ ...receipt, preparation: finished });
+      await press("Check Portal");
+      if (later) {
+        await wait("Portal has one start receipt");
+        expect(local()?.value).toBe(mine);
+        await press("Check for saved result");
+      }
+      await wait("Handoff preview unavailable");
+      const retry = later ? "Check Portal" : "Check again";
+      for (let i = 0; i < 2; i++) {
+        await vi.waitFor(() => expect(button(retry).disabled).toBe(false));
+        expect(root.querySelector("textarea")).toBeNull();
+        expect(root.textContent).not.toContain(receipt.preview.answer);
+        expect(root.textContent).not.toContain(finished.instruction);
+        await press(retry);
+      }
+      await wait(finished.output);
+      expect(local()?.value).toBe(mine);
+      check(later ? 4 : 3);
+    });
+
+  it.each(["exact fallback", "offline fallback"] as const)(
+    "withholds an ambiguous close receipt until continuation rechecks access (%s)", async kind => {
+      const { request, check } = await lost();
+      const reopened = { ...receipt, preparation: started, supportsCloseUnconfirmed: true };
+      const denied = kind === "offline fallback";
+      const missing = Object.assign(new Error(denied ? "This handoff is not available to continue." :
+        "Portal has no closed attempt with this identity."), { status: 404, code: "not_found" });
+      let deliver!: (reply: typeof reopened) => void;
+      let fail!: (err: Error) => void;
+      const held = new Promise<typeof reopened>((resolve, reject) => { deliver = resolve; fail = reject; });
+      const settled = held.catch(() => null);
+      request.mockResolvedValueOnce(reopened).mockRejectedValueOnce(new Error("Close reply lost"))
+        .mockRejectedValueOnce(missing).mockReturnValueOnce(held)
+        .mockRejectedValueOnce(missing).mockResolvedValueOnce(reopened);
+      await press("Check Portal");
+      await wait("Portal has one start receipt");
+      expect(local()?.value).toBe(mine);
+      await press("Review closing this attempt");
+      await press("Close attempt without a result");
+      await wait("Portal did not confirm closure");
+      await press("Check Portal");
+      const base = "/orgs/org/handoffs/accepted/continuation";
+      const routes = () => request.mock.calls.slice(3).map(([, method, path]) => [method, path]);
+      const firstRead = [["POST", base + "/close"], ["GET", base + "/closed/successor"], ["GET", base]];
+      try {
+        await vi.waitFor(() => expect(routes()).toEqual(firstRead));
+        expect(root.querySelector("textarea")).toBeNull();
+        expect(root.textContent).not.toContain(receipt.preview.answer);
+        expect(root.textContent).not.toContain(started.instruction);
+        if (kind === "exact fallback") await act(async () => { deliver(reopened); await settled; });
+        else {
+          await act(async () => { fail(new Error("Network unavailable")); await settled; });
+          await wait("Mini couldn't check the attempt");
+          expect(root.querySelector("textarea")).toBeNull();
+          expect(root.textContent).not.toContain(receipt.preview.answer);
+          await press("Check Portal");
+        }
+        await wait("Portal has one start receipt");
+        expect(root.textContent).not.toContain("Handoff preview unavailable");
+        expect(local()?.value).toBe(mine);
+        expect(routes()).toEqual(kind === "exact fallback" ? firstRead : [...firstRead, ...firstRead.slice(1)]);
+        expect(button("Check for saved result").disabled).toBe(false);
+        check(kind === "exact fallback" ? 3 : 5, ["POST"]);
+      } finally { await act(async () => { deliver(reopened); await settled; }); }
+    });
+});

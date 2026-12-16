@@ -29,11 +29,19 @@ interface Received {
   preview: Preview; preparation: Preparation | null; supportsCloseUnconfirmed?: boolean; closedAttempt?: ClosedAttempt | null;
 }
 
+class UnverifiedHandoff extends Error {}
+
+function mustHidePreview(error: unknown): boolean {
+  const e = error as { status?: number; code?: string } | null;
+  return error instanceof UnverifiedHandoff || [401, 403, 404, 410].includes(e?.status ?? 0)
+    || e?.code === "unauthenticated" || e?.code === "forbidden" || e?.code === "not_found";
+}
+
 function scopedRef(mini: Pick<Mini, "context">, params: unknown): PreviewRef {
   const ref = readRef(params);
   const scope = activeHandoffScope(mini.context);
   if (!ref || scope?.account !== ref.account || scope.org !== ref.org || scope.project !== ref.project) {
-    throw new Error("Open this handoff from Portal in its original project.");
+    throw new UnverifiedHandoff("Open this handoff from Portal in its original project.");
   }
   return ref;
 }
@@ -49,7 +57,7 @@ function prepared(value: Preparation | null | undefined): Preparation | null {
   if (value == null) return null;
   if (!validId(value.successorId) || !["prepared", "unconfirmed", "completed"].includes(value.state) || typeof value.instruction !== "string"
     || (value.state === "completed" && (typeof value.output !== "string" || !value.output))
-    || !Number.isFinite(value.preparedAt)) throw new Error("Portal did not confirm the prepared step.");
+    || !Number.isFinite(value.preparedAt)) throw new UnverifiedHandoff("Portal did not confirm the prepared step.");
   return value;
 }
 
@@ -57,12 +65,12 @@ function closed(value: ClosedAttempt | null | undefined, expected?: string): Clo
   if (value == null && expected === undefined) return null;
   if (!value || !validId(value.successorId) || (expected !== undefined && value.successorId !== expected)
     || value.state !== "closed_unconfirmed" || !Number.isFinite(value.startedAt) || !Number.isFinite(value.closedAt)) {
-    throw new Error("Portal did not confirm the closed attempt.");
+    throw new UnverifiedHandoff("Portal did not confirm the closed attempt.");
   }
   return { successorId: value.successorId, state: value.state, startedAt: value.startedAt, closedAt: value.closedAt };
 }
 
-export async function loadHandoffPreview(mini: Pick<Mini, "context" | "request">, params: unknown): Promise<Received> {
+export async function loadHandoffPreview(mini: Pick<Mini, "context" | "request">, params: unknown, expectedVersion?: number): Promise<Received> {
   const ref = scopedRef(mini, params);
   // Reopening must ask Portal to recheck the recipient's current access, even through the local Host proxy.
   const r = await mini.request<{ preview: Preview; preparation?: Preparation; supportsCloseUnconfirmed?: boolean; closedAttempt?: ClosedAttempt }>(
@@ -70,10 +78,11 @@ export async function loadHandoffPreview(mini: Pick<Mini, "context" | "request">
   scopedRef(mini, params);
   const v = r?.preview;
   if (v?.handoffId !== ref.handoffId || v.orgId !== ref.org || v.projectId !== ref.project || typeof v.task !== "string"
-    || !Number.isSafeInteger(v.version) || !Array.isArray(v.completedSteps)) throw new Error("Portal did not confirm the selected handoff.");
+    || !Number.isSafeInteger(v.version) || (expectedVersion !== undefined && v.version !== expectedVersion)
+    || !Array.isArray(v.completedSteps)) throw new UnverifiedHandoff("Portal did not confirm the selected handoff.");
   const preparation = prepared(r.preparation);
   const closedAttempt = r.supportsCloseUnconfirmed === true ? closed(r.closedAttempt) : null;
-  if (closedAttempt && preparation?.successorId === closedAttempt.successorId) throw new Error("Portal returned an inconsistent attempt.");
+  if (closedAttempt && preparation?.successorId === closedAttempt.successorId) throw new UnverifiedHandoff("Portal returned an inconsistent attempt.");
   return { preview: v, preparation, supportsCloseUnconfirmed: r.supportsCloseUnconfirmed === true, closedAttempt };
 }
 
@@ -212,10 +221,15 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
   const actionable = () => stateNow.current === state && state.resultCheck === undefined;
   const [instruction, showInstruction] = useState("");
   const instructionRef = useRef("");
+  const draftVersion = useRef<number>();
+  // An explicit refusal or wrong receipt hides the view through offline retries. Keep the draft local
+  // until an exact, authorized read succeeds or the existing context lifecycle retires it.
+  const [withheld, setWithheld] = useState(false);
   const composing = useRef(false);
   const [isComposing, showComposing] = useState(false);
   const setComposing = (value: boolean) => { composing.current = value; showComposing(value); };
   const setInstruction = (value: string) => {
+    draftVersion.current = value ? stateNow.current.data?.preview.version : undefined;
     instructionRef.current = value;
     showInstruction(value);
   };
@@ -264,8 +278,15 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
     setModels(null); setChoice(""); setModelError("");
     setComposing(false);
     setState({}); setMutationError(null); setCloseReview(null); setUncertainClose(null); setStartPhase(undefined);
-    void loadHandoffPreview(mini, params).then((data) => { if (current()) setState({ data }); },
-      (e) => { if (current()) setState({ error: e instanceof Error ? e.message : "Could not open the accepted handoff." }); });
+    void loadHandoffPreview(mini, params, draftVersion.current).then(data => {
+      if (!current()) return;
+      setWithheld(false);
+      setState({ data });
+    }, e => {
+      if (!current()) return;
+      if (mustHidePreview(e)) setWithheld(true);
+      setState({ error: e instanceof Error ? e.message : "Could not open the accepted handoff." });
+    });
     return () => { live = false; off(); };
   }, [mini, params, attempt]);
 
@@ -293,13 +314,16 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
       setModels(null); setChoice(""); setModelError("");
       setState({ data: { ...data, preparation: next } });
       if (action === "prepare") setInstruction("");
-    } catch {
+    } catch (e) {
       // Only refresh the read. A lost acknowledgment never sends another write.
-      if (current()) setMutationError("Portal did not confirm the change. Check the saved preparation before trying again.");
+      if (!current()) return;
+      if (mustHidePreview(e)) setWithheld(true);
+      setMutationError("Portal did not confirm the change. Check the saved preparation before trying again.");
     } finally { operating.current = false; setWorking(false); }
   }
 
   const showConfirmedView = (data: Received) => {
+    setWithheld(false);
     setState({ data }); setMutationError(null); setUncertainClose(null); setStartPhase(undefined);
     setModels(null); setChoice(""); setModelError("");
   };
@@ -325,10 +349,12 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
         } catch (e) {
           // A close may have lost to completion, or not happened. Read authoritative state, never repeat the write.
           if ((e as { status?: number } | null)?.status !== 404) throw e;
+          // Not found can mean either no matching closure or no recipient access. The exact continuation decides.
+          if (current()) setWithheld(true);
         }
       }
       if (!current()) return;
-      const refreshed = await loadHandoffPreview(mini, params);
+      const refreshed = await loadHandoffPreview(mini, params, draftVersion.current);
       if (!current()) return;
       if (action === "check" && !uncertainClose && step?.state === "unconfirmed") {
         const checked = checkedResult(data, refreshed);
@@ -338,8 +364,9 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
         }
       }
       showConfirmedView(refreshed);
-    } catch {
+    } catch (e) {
       if (!current()) return;
+      if (mustHidePreview(e)) setWithheld(true);
       if (action === "close" && step) setUncertainClose(step.successorId);
       setMutationError(action === "close" ? "Portal did not confirm closure. Check Portal before taking another action."
         : "Mini couldn't check the attempt with Portal. Nothing was started or closed by this check.");
@@ -378,8 +405,9 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
     try {
       const preparation = await runHandoffText(mini, params, data, model, current);
       if (current()) { setState({ data: { ...data, preparation } }); setStartPhase(undefined); }
-    } catch {
+    } catch (e) {
       if (current()) {
+        if (mustHidePreview(e)) setWithheld(true);
         setStartPhase("unconfirmed");
         setMutationError("The start or result wasn't confirmed. Check Portal. Mini won't run this step again automatically.");
       }
@@ -395,7 +423,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
     if (!resultCheck || !data || !step || stateNow.current !== state || operating.current || !current()) return;
     operating.current = true; setWorking(true);
     try {
-      const refreshed = await loadHandoffPreview(mini, params);
+      const refreshed = await loadHandoffPreview(mini, params, draftVersion.current);
       if (!current()) return;
       const checked = checkedResult(data, refreshed), next = refreshed.preparation;
       const replacement = next && next.successorId !== step.successorId && stepEvents(next);
@@ -406,9 +434,17 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
       } else {
         setState({ data, resultCheck, reloadUnavailable: true });
       }
-    } catch {
-      if (current()) setState({ data, resultCheck, reloadUnavailable: true });
+    } catch (e) {
+      if (!current()) return;
+      if (mustHidePreview(e)) setWithheld(true);
+      setState({ data, resultCheck, reloadUnavailable: true });
     } finally { operating.current = false; setWorking(false); }
+  };
+  const checkPortal = () => {
+    if (!viewIsCurrent.current() || stateNow.current !== state || operating.current) return;
+    if (resultCheck) return void reloadHandoff();
+    if (uncertainClose || preparation?.state === "unconfirmed") return void resolveAttempt("check");
+    setAttempt(n => n + 1);
   };
   const stepStatus = checkingAttempt ? "Checking Portal for the selected attempt’s saved result…"
     : resultCheck === "closed" ? "Portal confirmed the selected attempt closed without a saved result. Mini cannot tell whether its model ran."
@@ -418,14 +454,17 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
     : closedAttempt ? "Nothing starts automatically." : "Nothing is running.";
   return (
     <main ref={page} tabIndex={-1} aria-label="Accepted handoff" style={{ padding: "var(--sp-5)", display: "flex", flexDirection: "column", gap: "var(--sp-35)", overflowY: "auto" }}>
-      {!p && instruction && viewIsCurrent.current() && (
+      {!p && !withheld && instruction && viewIsCurrent.current() && (
         <div>
           <p>Portal has not confirmed the preparation. You can copy your instruction while checking again.</p>
           <textarea class="inp" rows={3} aria-label="Your instruction (preparation unconfirmed)" readOnly value={instruction} />
         </div>
       )}
       {state.error ? <><Empty icon="agent" title="Handoff preview unavailable" sub={state.error} /><Button onClick={e => retryPreview(e.currentTarget)}>Check again</Button></>
-        : !p ? <p class="muted" role="status"><Spinner size={18} /> Checking the accepted handoff…</p> : (
+        : withheld && p ? <>
+          <Empty icon="agent" title="Handoff preview unavailable" sub={working ? "Checking Portal…" : mutationError ?? "Check Portal to confirm this handoff before continuing."} />
+          <Button disabled={working} onClick={checkPortal}>{resultCheck ? "Reload handoff" : "Check Portal"}</Button>
+        </> : !p ? <p class="muted" role="status"><Spinner size={18} /> Checking the accepted handoff…</p> : (
           <Section title={p.task} sub="Accepted handoff · Nothing runs automatically" gap={10}>
             <p><span role="status">{stepStatus}</span> This view does not copy the original chat, approvals or local work.</p>
             {!resultCheck && closedAttempt && <p role="status">Previous attempt closed without a saved result. Mini cannot tell whether its model ran.</p>}
@@ -449,7 +488,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
               <div>
                 <b>Prepared next step</b>
                 <p style={{ whiteSpace: "pre-wrap" }}>{preparation.instruction}</p>
-                {preparation.state === "prepared" && instruction.trim() && instruction.trim() !== preparation.instruction.trim() && viewIsCurrent.current() && (
+                {instruction.trim() && instruction.trim() !== preparation.instruction.trim() && viewIsCurrent.current() && (
                   <div>
                     <p>Your wording is different from the saved step above. You can copy it without changing that step.</p>
                     <textarea class="inp" rows={3} aria-label="Your instruction (different from the saved step)" readOnly value={instruction} />
@@ -499,8 +538,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
                 <Button kind="primary" disabled={working || mutationError !== null || isComposing || !instruction.trim()} onClick={() => void change("prepare")}>{closedAttempt ? "Prepare separate step" : "Prepare next step"}</Button>
               </>
             )}
-            {!resultCheck && mutationError && <div role="alert">{mutationError} <Button disabled={working} onClick={() => uncertainClose || preparation?.state === "unconfirmed"
-              ? void resolveAttempt("check") : setAttempt((n) => n + 1)}>Check Portal</Button></div>}
+            {!resultCheck && mutationError && <div role="alert">{mutationError} <Button disabled={working} onClick={checkPortal}>Check Portal</Button></div>}
           </Section>
         )}
     </main>
