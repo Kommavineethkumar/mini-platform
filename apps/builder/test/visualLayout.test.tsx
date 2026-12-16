@@ -616,3 +616,58 @@ it.each([false, true])("keeps generated names in sync unless source was hand-edi
     }
   } finally { render(null, root); root.remove(); }
 });
+
+it("lets a generated Form supply the top-level text while keeping other action inputs editable", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const action = {
+    id: "demo.capture.v1", appName: "Demo", title: "Capture answer", sideEffect: "local",
+    input: {
+      type: "object",
+      required: ["text"],
+      properties: {
+        text: { type: "string" },
+        sourceTitle: { type: "string" },
+        detail: { type: "object", properties: { text: { type: "string", title: "Nested text" } } },
+      },
+    },
+  };
+  const storedInput = { text: "An earlier static value", sourceTitle: "Before", detail: { text: "Kept nested note" } };
+  const start = draftOf("focus");
+  const form = { ...block("Form"), text: "Feedback", action: action.id, input: storedInput };
+  const button = { ...block("Button"), text: "Capture now", action: action.id, input: { text: "Button text" } };
+  const initial = applyVisual(start, { ...visualOf(start), blocks: [form, button] });
+  const store = new Store(null);
+  const save = vi.spyOn(store, "save").mockResolvedValue(undefined);
+  const host: Host = { store, actions: [action], fs: null, fsState: Promise.resolve("standalone"), theme: () => "light",
+    onTheme: () => {}, setTitle: () => {} };
+  const click = (label: string) => act(async () => {
+    [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === label)!.click();
+  });
+  const inspector = () => root.querySelector(".studio-inspector")!;
+  const field = (label: string) => {
+    const id = [...inspector().querySelectorAll("label")].find(el => el.textContent === label)?.htmlFor;
+    return id ? document.getElementById(id) as HTMLInputElement | null : null;
+  };
+  try {
+    await act(async () => render(<App initial={initial} host={host} />, root));
+    await click("Visual");
+    await click("1. Form · Feedback");
+    expect(inspector().textContent).toContain("Filled by the form answer. Builder’s preview doesn’t submit forms.");
+    expect(field("text *")).toBeNull();
+    expect(field("Nested text")?.value).toBe("Kept nested note");
+    expect(field("sourceTitle")?.value).toBe("Before");
+    expect(save).not.toHaveBeenCalled();
+    const title = field("sourceTitle")!;
+    await act(async () => {
+      title.value = "After";
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0]![0].visual?.blocks[0]?.input).toEqual({ ...storedInput, sourceTitle: "After" });
+    expect(save.mock.calls[0]![0].visual?.blocks[1]).toEqual(button);
+    await click("2. Button · Capture now");
+    expect(inspector().textContent).not.toContain("Filled by the form answer.");
+    expect(field("text *")?.value).toBe("Button text");
+    expect(field("text *")?.disabled).toBe(false);
+  } finally { render(null, root); root.remove(); }
+});

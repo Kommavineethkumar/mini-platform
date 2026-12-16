@@ -6,11 +6,13 @@ export function ActionInputs({
   schema,
   value,
   onChange,
+  formAnswerOwnsText = false,
   depth = 0,
 }: {
   schema: unknown;
   value: Record<string, unknown>;
   onChange(next: Record<string, unknown>): void;
+  formAnswerOwnsText?: boolean;
   depth?: number;
 }) {
   if (depth > 6 || !record(schema) || !record(schema.properties)) return null;
@@ -25,6 +27,14 @@ export function ActionInputs({
           return null;
         const title =
           String(property.title ?? key) + (required.includes(key) ? " *" : "");
+        // The generated Form spreads its submitted text over the static inputs.
+        if (formAnswerOwnsText && depth === 0 && key === "text")
+          return (
+            <div key={key}>
+              <span class="lbl">{title}</span>
+              <p class="hint">Filled by the form answer. Builder’s preview doesn’t submit forms.</p>
+            </div>
+          );
         const set = (next: unknown) => {
           const input = { ...value };
           if (next === undefined) delete input[key];

@@ -115,6 +115,7 @@ export function Inspector({
           {canEditConnection && (
             <ActionInputs
               schema={action?.input}
+              formAnswerOwnsText={current.kind === "Form" && visual.intent === "app" && draft.surfaces.includes("main")}
               value={current.input ?? {}}
               onChange={(input) => update({ input })}
             />
