@@ -123,7 +123,7 @@ export function MicTest({ deviceId, lang, deps = realMicTestDeps }: { deviceId: 
     <>
       <Setting id="voice-test" title="Test the microphone" sub={on ? "Say something. The bar moves with your voice." : "Check the input device before you talk to Mini."}
         help={MIC_TEST_KEPT}
-        control={<Button size="sm" icon={on ? "stop" : "mic"} onClick={() => (on ? stop() : void start())}>{on ? "Stop test" : "Test"}</Button>} />
+        control={<Button icon={on ? "stop" : "mic"} onClick={() => (on ? stop() : void start())}>{on ? "Stop test" : "Test"}</Button>} />
       {(on || error || heard) && (
         <div data-mic-test="" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", padding: "0 0 var(--sp-3)" }}>
           {on && <ProgressLine value={level / 100} label="Microphone level" />}

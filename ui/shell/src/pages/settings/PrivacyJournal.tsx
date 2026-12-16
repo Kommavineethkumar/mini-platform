@@ -20,7 +20,7 @@ export function JournalSection() {
       <Setting id="journal-keep-for" title="Kept entries last" sub={`${kept} ${kept === 1 ? "entry is" : "entries are"} kept now.`}
         control={<Select<string> label="Kept entries last" value={String(prefs.keepFor)} width={130} options={KEEP_LADDER.map((d) => ({ value: String(d), label: daysWord(d) }))} onChange={(v) => setKeptFor(Number(v) as KeepDays)} />} />
       <Setting id="journal-forget" title="Forget the journal" sub="Removes every draft, kept line and Not this rule in this workspace."
-        control={<Button size="sm" kind="ghost" disabled={!s.entries.length && !s.quiet.length} onClick={() => { forgetJournal(); }}>Forget</Button>} />
+        control={<Button kind="ghost" disabled={!s.entries.length && !s.quiet.length} onClick={() => { forgetJournal(); }}>Forget</Button>} />
     </SettingGroup>
   );
 }
