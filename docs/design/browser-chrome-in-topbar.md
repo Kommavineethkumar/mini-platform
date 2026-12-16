@@ -193,18 +193,22 @@ Open `http://127.0.0.1:8765/native-address-focus.html` in that test instance.
 
 1. With the test Mini window already active, identify the address field being
    tested (hosted top bar or Browser pane). Open it and type a draft; do not submit.
-2. Click **Page input** once outside the address panel and type `k` once, without
-   activating a different app between the click and the key.
+2. Physically click **Page input** once outside the address panel with a mouse or
+   trackpad. Type `k` once on the physical keyboard, without activating a
+   different app between the click and the key.
 3. The address panel loses focus, the page reports **Page received one click,
    then k.**, the field contains `k`, and the URL stays on the fixture.
    The page only reports success after trusted text input, not on keydown alone.
    An extra click or key invalidates the check. Record the build, macOS
-   version, page engine, address field, and result. Reload before testing
-   the other bar.
+   version, the engine actually rendering the fixture page, the address field,
+   and the result. Reload before testing the other bar.
 
 An inactive-window click is a separate case. A hidden desktop window, scripted
 DOM event, or external browser run is not evidence for this native journey.
-
+Do not inject input or force focus, including through
+[Mini's native input helper](../../crates/mini-desktop/src/auto_mac_ui.rs).
+The helper can focus the target before delivering input, so even a trusted
+input event does not prove that the physical click routed the next key.
 
 To check the fixture itself, not Mini, run
 `CHROME=/path/to/chrome node tools/e2e/native-address-focus-fixture.e2e.mjs`.
