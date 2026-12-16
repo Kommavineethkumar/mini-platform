@@ -21,7 +21,9 @@ const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 
 /** A file name from a note's title: its own words in any language, minus what a disk refuses (`\ / : * ? " < > |`). */
 export function exportFileName(title: string, ext: "md" | "html"): string {
-  let base = title.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").replace(/^[\s.]+|[\s.]+$/g, "");
+  // Control characters go too (a tab is a space first): no disk takes them in a name.
+  const printable = [...title.replace(/\s+/g, " ")].filter((ch) => { const c = ch.charCodeAt(0); return c >= 32 && c !== 127; }).join("");
+  let base = printable.replace(/[\\/:*?"<>|]/g, "").replace(/\s+/g, " ").replace(/^[\s.]+|[\s.]+$/g, "");
   if ([...base].length > 80) base = [...base].slice(0, 80).join("").trim();
   if (RESERVED.test(base)) base = `${base} note`;
   return `${base || "Untitled"}.${ext}`;
@@ -281,7 +283,8 @@ export const IMPORT_MAX_FILES = 50;
 export const SKIP_REASON: Record<Exclude<SkipCode, "duplicate">, string> = {
   not_markdown: "Not a Markdown file (.md)",
   empty: "The file is empty",
-  too_long: `Too long: a note holds up to ${MAX_TEXT.toLocaleString("en-US")} characters`,
+  // Grouped by hand: the worker's runtime has no locale data, and would write 200000.
+  too_long: `Too long: a note holds up to ${String(MAX_TEXT).replace(/\B(?=(\d{3})+(?!\d))/g, ",")} characters`,
   not_text: "Not a text file",
   unreadable: "Could not be read",
   not_saved: "Could not be saved",

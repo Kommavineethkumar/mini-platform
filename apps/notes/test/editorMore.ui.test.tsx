@@ -44,14 +44,16 @@ describe("the note editor's More menu", () => {
     expect(host.querySelector(".collaboration")).toBeNull();
   });
 
-  it("lists Change kind…, Copy as Markdown and, after a separator, Delete note", async () => {
+  it("lists Change kind…, Copy as Markdown, the note as a file and, after a separator, Delete note", async () => {
     await mount();
     await open();
     expect(more().getAttribute("aria-expanded")).toBe("true");
-    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Change kind…", "Copy as Markdown", "Delete note"]);
+    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Change kind…", "Copy as Markdown", "Export as Markdown", "Export as web page", "Import Markdown files…", "Delete note"]);
     const menu = must(document.querySelector('[role="menu"][aria-label="More"]'));
     const kids = [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')].map((e) => e.getAttribute("role"));
-    expect(kids).toEqual(["menuitem", "menuitem", "separator", "menuitem"]);
+    expect(kids).toEqual(["menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "separator", "menuitem"]);
+    // Simple first: a menu stays within about ten rows.
+    expect(rows().length).toBeLessThanOrEqual(10);
   });
 
   it("closes on Escape and gives the keyboard back to More", async () => {

@@ -87,13 +87,14 @@ describe("notes.import.v1", () => {
     const first = await worker["notes.import.v1"]({ files: [file] }, ctx);
     const again = await worker["notes.import.v1"]({ files: [file, { name: "new.md", text: "# New" }] }, ctx);
     expect(again.imported.map((n) => n.file)).toEqual(["new.md"]);
-    expect(again.skipped).toEqual([{ file: "plan.md", code: "duplicate", reason: "Already in Notes as “Plan”", existing: { id: first.imported[0]!.id, title: "Plan" } }]);
+    expect(again.skipped).toEqual([{ file: "plan.md", code: "duplicate", reason: "Already in Notes as “Plan”", existing: { id: first.imported[0]?.id, title: "Plan" } }]);
     expect(stored(store)).toHaveLength(2);
 
     // The person may still want the copy: asked for, it is made, and nothing is written over.
     const kept = await worker["notes.import.v1"]({ files: [file], duplicates: "keep" }, ctx);
     expect(kept.skipped).toEqual([]);
-    expect(kept.imported[0]!.id).not.toBe(first.imported[0]!.id);
+    expect(kept.imported[0]?.id).toMatch(/^n_/);
+    expect(kept.imported[0]?.id).not.toBe(first.imported[0]?.id);
     expect(stored(store).filter((n) => n.text === "# Plan\n\nOne.")).toHaveLength(2);
   });
 
@@ -101,7 +102,7 @@ describe("notes.import.v1", () => {
     const { ctx, store } = fakeCtx();
     const out = await worker["notes.import.v1"]({ files: [{ name: "a.md", text: "# Same\nbody" }, { name: "copy of a.md", text: "# Same\r\nbody\r\n\r\n" }] }, ctx);
     expect(out.imported.map((n) => n.file)).toEqual(["a.md"]);
-    expect(out.skipped).toEqual([{ file: "copy of a.md", code: "duplicate", reason: "Same text as a.md in this import", existing: { id: out.imported[0]!.id, title: "Same" } }]);
+    expect(out.skipped).toEqual([{ file: "copy of a.md", code: "duplicate", reason: "Same text as a.md in this import", existing: { id: out.imported[0]?.id, title: "Same" } }]);
     expect(stored(store)).toHaveLength(1);
   });
 

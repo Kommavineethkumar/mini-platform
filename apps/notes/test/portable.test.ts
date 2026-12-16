@@ -89,6 +89,7 @@ describe("exporting a note", () => {
     expect(exportFileName("Заметка 日本語", "html")).toBe("Заметка 日本語.html");
     expect(exportFileName("x".repeat(200), "md")).toBe(`${"x".repeat(80)}.md`);
     expect(exportFileName("CON", "md")).toBe("CON note.md");
+    expect(exportFileName("a\tb\u0000c\u007fd\ne", "md")).toBe("a bcd e.md");
   });
 
   it("takes markdown or html as the format and says so otherwise", () => {
