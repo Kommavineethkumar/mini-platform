@@ -1,11 +1,11 @@
 // The "Restored 3 panes: Browser, Editor, Agent · 12 tabs" strip under the top bar, and the one-time hand-off after a restore
 // (announce once, focus the active pane: finding F-9). The strip never takes focus and never hides on a timer (WCAG 2.2.1):
-// it goes when the person dismisses it (button, or Escape while it has focus) or first acts in a pane.
+// it goes when the person dismisses it, first acts in a pane, or leaves the restored context.
 import { computed, signal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
 import { IconButton } from "@mini/kit";
 import { announce } from "../state/announce";
-import { restoreEvent } from "../state/restoreFocus";
+import { launchRestoreRetired, restoreEvent } from "../state/restoreFocus";
 import { countsAsInteraction, restoredTabCount, resumeSummary, resumeVisible } from "../state/resumeModel";
 import { entries as sidebarRows } from "../state/sidebar";
 import { resumeInfo, resumeStripEnabled } from "../state/store";
@@ -13,7 +13,7 @@ import { focusFrontView, focusOrigin } from "./focusReturn";
 import { openWhatsNew, whatsNew } from "../state/whatsNew";
 
 export const resumeDismissed = signal(false);
-export const resumeShown = computed(() => resumeVisible({ enabled: resumeStripEnabled.value, dismissed: resumeDismissed.value, info: resumeInfo.value }));
+export const resumeShown = computed(() => !launchRestoreRetired.value && resumeVisible({ enabled: resumeStripEnabled.value, dismissed: resumeDismissed.value, info: resumeInfo.value }));
 
 let handledSeq = 0;
 /** Focus the shell puts on the active pane itself lands before this; blurs inside it are not the person acting. */
@@ -39,6 +39,7 @@ export function ResumeStrip() {
     };
     if (movingFocus) for (const type of interactions) document.addEventListener(type, leaveFocus, true);
     const t = setTimeout(() => {
+      if (restoreEvent.peek()?.seq !== ev.seq) return;
       announce(ev.announcement);
       focusFrontView(2500, () => movingFocus && restoreEvent.peek()?.seq === ev.seq && !focusOrigin());
     }, 250);

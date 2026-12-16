@@ -54,7 +54,7 @@ import { resolveContext, sameContext } from "./contextSwitch";
 import { frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
 import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
 import { firstRunAgent, firstRunChoices, firstRunForced, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
-import { noteRestore } from "./restoreFocus";
+import { noteRestore, retireLaunchRestore } from "./restoreFocus";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
@@ -1825,9 +1825,11 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
   ++appsSeq;
   flushSave();
   const prevActive = activeContext.peek();
-  if (prevActive && !sameContext(prevActive, tree.active)) rememberWorkspaceSnapshot(prevActive);
+  const leavingContext = !!prevActive && !sameContext(prevActive, tree.active);
+  if (leavingContext) rememberWorkspaceSnapshot(prevActive);
   const cachedTarget = workspaceCache.get(contextCacheKey(tree.active));
   batch(() => {
+    if (leavingContext) retireLaunchRestore();
     contexts.value = tree;
     sessions.value = sess;
     applyApps(appList);
@@ -1937,6 +1939,7 @@ export function switchContext(target: Context | ((tree: ContextsTree) => Context
         ++loadSeq;
         ++appsSeq;
         batch(() => {
+          if (!sameContext(prevActive, nextTree.active)) retireLaunchRestore();
           contexts.value = nextTree;
           applyApps(cached.apps);
           hiddenFrames.value = [];
