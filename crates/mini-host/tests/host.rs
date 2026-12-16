@@ -2885,8 +2885,10 @@ async fn uninstall_teardown_is_scope_aware() {
 }
 
 /// `POST /api/v1/apps/{id}/token` hands a local shell its frame's grant path (`entryUrl`), so the frame loads the
-/// entry with no `307` hop: the path names exactly the installed `version~sha256`, serves the page, and a grant for
-/// one package opens nothing of another selector.
+/// entry with no `307` hop: the path names exactly the installed `version~sha256`, serves the page, a later token for
+/// the same immutable package names the same live grant (so a reopened frame hits the browser's HTTP and bytecode
+/// caches, `ui/shell/src/frame/appFramePerfGuard.ui.test.ts`), and a grant for one package opens nothing of another
+/// selector.
 #[tokio::test]
 async fn an_app_token_carries_a_grant_entry_url_that_opens_without_a_redirect() {
     let t = start(false).await;
@@ -2904,9 +2906,11 @@ async fn an_app_token_carries_a_grant_entry_url_that_opens_without_a_redirect() 
     let own = entry.strip_suffix("ui/index.html").unwrap();
     assert!(policy.unwrap().contains(own));
 
-    // Each token mints its own grant, and the grant covers only its package.
-    let (_, again) = t.post("/api/v1/apps/dev.test.notes/token", &t.shell, json!({ "instance": "i2" })).await;
-    assert_ne!(again["entryUrl"], r["entryUrl"]);
+    // A later token for the same `version~sha256` package reuses the live grant, and the grant covers only its package.
+    let (st, again) = t.post("/api/v1/apps/dev.test.notes/token", &t.shell, json!({ "instance": "i2" })).await;
+    assert_eq!(st, 200, "{again}");
+    assert_ne!(again["token"], r["token"]);
+    assert_eq!(again["entryUrl"], r["entryUrl"]);
     let elsewhere = entry.replace(&format!("1.0.0~{sha}"), "1.0.0");
     assert_eq!(ask_local_once(&t, &elsewhere, &[]).await.0, 403);
     t.host.stop().await.unwrap();
