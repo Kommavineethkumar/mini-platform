@@ -34,6 +34,7 @@ const sdk = vi.hoisted(() => {
 });
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.mini }));
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 const WS = "local:ws_cal";
 const today = dayString(new Date());
 const host = document.createElement("div");
@@ -42,11 +43,11 @@ document.body.append(host);
 /** The seeded board plus one task due today that repeats every week. */
 function seed(): Task {
   const s = seedState(WS, Date.now() - 1000);
-  const t: Task = { ...s.tasks[0]!, id: "tsk_water", title: "Water the plants", notes: "", due: today, order: 9, labels: [], repeat: { every: "weekly", anchor: today } };
+  const t: Task = { ...must(s.tasks[0]), id: "tsk_water", title: "Water the plants", notes: "", due: today, order: 9, labels: [], repeat: { every: "weekly", anchor: today } };
   sdk.kv.set(personalKey(WS), { ...s, seq: s.seq + 1, tasks: [...s.tasks, t] } satisfies PersonalState);
   return t;
 }
-const tab = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="View"] [role="tab"]')].find((b) => b.textContent?.trim() === name)!;
+const tab = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="View"] [role="tab"]')].find((b) => b.textContent?.trim() === name) as HTMLButtonElement;
 const stored = () => (sdk.kv.get(personalKey(WS)) as PersonalState).tasks.filter((t) => t.title === "Water the plants");
 
 describe("Board: Calendar view and repeating tasks", () => {
@@ -66,8 +67,7 @@ describe("Board: Calendar view and repeating tasks", () => {
     await act(async () => { tab("Calendar").click(); });
     const pill = await vi.waitFor(() => {
       const b = host.querySelector<HTMLButtonElement>(`.cv [data-day="${today}"] [data-task="tsk_water"]`);
-      expect(b).not.toBeNull();
-      return b!;
+      return must(b);
     });
     expect(host.querySelector(".col")).toBeNull();
     await act(async () => { pill.click(); });
@@ -78,17 +78,17 @@ describe("Board: Calendar view and repeating tasks", () => {
     seed();
     const { Board } = await import("../src/Board");
     await act(async () => { render(h(Board, { ctx: { workspace: WS } }), host); });
-    const card = await vi.waitFor(() => { const c = host.querySelector<HTMLButtonElement>('.col [data-task="tsk_water"]'); expect(c).not.toBeNull(); return c!; });
+    const card = await vi.waitFor(() => { const c = host.querySelector<HTMLButtonElement>('.col [data-task="tsk_water"]'); return must(c); });
     await act(async () => { card.click(); });
-    const repeat = await vi.waitFor(() => { const s = document.querySelector<HTMLSelectElement>("#ts-repeat"); expect(s).not.toBeNull(); return s!; });
+    const repeat = await vi.waitFor(() => { const s = document.querySelector<HTMLSelectElement>("#ts-repeat"); return must(s); });
     expect(repeat.value).toBe("weekly");
     expect([...repeat.options].map((o) => o.textContent)).toEqual(["Does not repeat", "Every day", "Every week", "Every month", "Every year"]);
     const next = addDays(today, 7);
     expect(repeat.parentElement?.querySelector(".hint")?.textContent).toContain(`When you finish it, the next one is added, due ${shortDay(next)}`);
 
-    const status = document.querySelector<HTMLSelectElement>("#ts-col")!;
+    const status = must(document.querySelector<HTMLSelectElement>("#ts-col"));
     await act(async () => { status.value = "done"; status.dispatchEvent(new Event("change", { bubbles: true })); });
-    const save = [...document.querySelectorAll<HTMLButtonElement>(".mini-sheet button")].find((b) => b.textContent?.trim() === "Save")!;
+    const save = must([...document.querySelectorAll<HTMLButtonElement>(".mini-sheet button")].find((b) => b.textContent?.trim() === "Save"));
     await act(async () => { save.click(); });
     await vi.waitFor(() => expect(stored().map((t) => [t.column, t.due, t.repeat?.every])).toEqual([["done", today, undefined], ["todo", next, "weekly"]]));
     // the next one is on the board without a reload, and the person is told

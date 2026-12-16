@@ -459,7 +459,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       if (p.repeat === null) delete next.repeat;
       else if (p.repeat !== undefined) next.repeat = repeatOk(p.repeat, next.due);
       else if (rule && !next.due) delete next.repeat;
-      else if (rule && next.due !== cur.due) next.repeat = { every: rule.every, anchor: next.due! };
+      else if (rule && next.due && next.due !== cur.due) next.repeat = { every: rule.every, anchor: next.due };
       // a new assignee starts over: one of my bots' tasks is queued again, anything earlier is dropped
       if (next.assignee !== cur.assignee) {
         const w = workFor(next);

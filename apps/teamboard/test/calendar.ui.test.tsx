@@ -20,7 +20,8 @@ const tasks = [
 const show = (p: Partial<Parameters<typeof CalendarView>[0]> = {}) => act(async () => {
   render(h(CalendarView, { tasks, today, doneColumn: "done", selected: null, filtered: false, total: tasks.length, narrow: false, onOpen: () => {}, ...p }), host);
 });
-const cell = (day: string) => host.querySelector(`[data-day="${day}"]`)!;
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
+const cell = (day: string) => must(host.querySelector(`[data-day="${day}"]`));
 const press = (label: string) => act(async () => { (host.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement).click(); });
 
 describe("Board calendar", () => {
@@ -45,14 +46,14 @@ describe("Board calendar", () => {
     await show({ onOpen });
     await act(async () => { (cell("2026-12-16").querySelector('[data-task="a"]') as HTMLButtonElement).click(); });
     expect(onOpen).toHaveBeenCalledTimes(1);
-    expect(onOpen.mock.calls[0]![0].id).toBe("a");
+    expect(onOpen.mock.calls[0]?.[0].id).toBe("a");
   });
 
   it("steps to the next month and back to today's", async () => {
     await show();
     await press("Next month");
     expect(host.querySelector(".cv-title")?.textContent).toBe("January 2027");
-    const jan = cell("2027-01-20").querySelector('[data-task="d"]')!;
+    const jan = must(cell("2027-01-20").querySelector('[data-task="d"]'));
     expect(jan.textContent?.trim()).toBe("January review");
     expect(jan.getAttribute("aria-label")).toBe("January review, repeats every month");
     await press("Previous month");
@@ -72,12 +73,12 @@ describe("Board calendar", () => {
     expect(more.textContent?.trim()).toBe("+9,997 more");
     expect(host.querySelectorAll("button").length).toBeLessThan(40);
     await act(async () => { more.click(); });
-    const list = host.querySelector(".cv-daylist")!;
+    const list = must(host.querySelector(".cv-daylist"));
     expect(list.querySelector("h3")?.textContent).toBe("Wednesday, December 16 · 10,000 tasks");
     expect(list.querySelectorAll("[data-day-task]").length).toBe(50);
     expect(list.querySelector(".cv-rest")?.textContent).toBe("And 9,950 more. Use Table, sorted by Due, to see them all.");
     await act(async () => { (list.querySelector('[data-day-task="t49"]') as HTMLButtonElement).click(); });
-    expect(onOpen.mock.calls[0]![0].id).toBe("t49");
+    expect(onOpen.mock.calls[0]?.[0].id).toBe("t49");
   });
 
   it("on a narrow pane a day shows how many are due, and picking it lists them", async () => {

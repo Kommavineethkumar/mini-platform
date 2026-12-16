@@ -594,8 +594,8 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .cv-day:first-child { border-left: 0; }
 .cv.narrow .cv-day { height: calc(var(--sp-8) * 2); text-align: center; }
 .cv-day.out { background: var(--fill2); }
-.cv-day.out .cv-num { color: var(--muted); }
 .cv-num { display: inline-flex; align-items: center; justify-content: center; min-width: 1.7em; height: 1.7em; padding: 0 var(--sp-1); margin-bottom: var(--sp-05); border-radius: var(--r-sm); font-size: var(--fs-sm); }
+.cv-day.out .cv-num { color: var(--muted); }
 .cv-day.today .cv-num { background: var(--ink-fill); color: var(--on-ink); font-weight: var(--fw-semibold); }
 .cv-task { display: flex; align-items: center; gap: var(--sp-1); width: 100%; min-width: 0; margin-top: var(--sp-05); padding: var(--sp-05) var(--sp-15); box-sizing: border-box; border: 0; border-radius: var(--r-sm); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; box-shadow: 0 0 0 1px var(--hair); }
 .cv-task:hover { box-shadow: 0 0 0 1px var(--hair2); }

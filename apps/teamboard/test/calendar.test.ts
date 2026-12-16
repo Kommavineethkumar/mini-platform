@@ -14,16 +14,16 @@ describe("the month calendar", () => {
     const m = buildMonth({ tasks: [], month: "2026-12", today: "2026-12-16" });
     expect(m.label).toBe("December 2026");
     expect(m.weeks.every((w) => w.length === 7)).toBe(true);
-    expect(m.weeks[0]![0]).toMatchObject({ day: "2026-11-30", inMonth: false });
-    expect(m.weeks[0]![1]).toMatchObject({ day: "2026-12-01", inMonth: true });
-    expect(m.weeks.at(-1)!.at(-1)).toMatchObject({ day: "2027-01-03", inMonth: false });
+    expect(m.weeks.flat()[0]).toMatchObject({ day: "2026-11-30", inMonth: false });
+    expect(m.weeks.flat()[1]).toMatchObject({ day: "2026-12-01", inMonth: true });
+    expect(m.weeks.flat().at(-1)).toMatchObject({ day: "2027-01-03", inMonth: false });
     expect(m.weeks.flat().filter((d) => d.today).map((d) => d.day)).toEqual(["2026-12-16"]);
   });
 
   it("a February that starts on a Monday in a common year is four weeks; a leap February has its 29th", () => {
     expect(buildMonth({ tasks: [], month: "2027-02", today: "2026-12-16" }).weeks.length).toBe(4);
     const leap = buildMonth({ tasks: [], month: "2028-02", today: "2026-12-16" });
-    expect(leap.weeks.flat().filter((d) => d.inMonth).at(-1)!.day).toBe("2028-02-29");
+    expect(leap.weeks.flat().filter((d) => d.inMonth).at(-1)?.day).toBe("2028-02-29");
   });
 
   it("puts each task on its due date, open ones before finished ones, and counts those with no date", () => {
@@ -32,7 +32,7 @@ describe("the month calendar", () => {
       mk("next", "January", { due: "2027-01-02" }), mk("far", "Later", { due: "2027-03-01" }), mk("loose", "Loose"), mk("bad", "Bad date", { due: "soon" }),
     ];
     const m = buildMonth({ tasks, month: "2026-12", today: "2026-12-16", doneColumn: "done" });
-    const day = (d: string) => m.weeks.flat().find((x) => x.day === d)!;
+    const day = (d: string) => m.weeks.flat().find((x) => x.day === d) ?? { tasks: [], total: -1 };
     expect(day("2026-12-10").tasks.map((t) => t.id)).toEqual(["a", "done"]);
     expect(day("2026-12-10").total).toBe(2);
     expect(day("2026-12-31").tasks.map((t) => t.id)).toEqual(["b"]);
@@ -47,9 +47,9 @@ describe("the month calendar", () => {
     const t0 = Date.now();
     const m = buildMonth({ tasks, month: "2026-12", today: "2026-12-16" });
     expect(Date.now() - t0).toBeLessThan(500);
-    const crowded = m.weeks.flat().find((d) => d.day === "2026-12-16")!;
-    expect(crowded.total).toBeGreaterThanOrEqual(5000);
-    expect(crowded.tasks.length).toBe(DAY_LIST_MAX);
+    const crowded = m.weeks.flat().find((d) => d.day === "2026-12-16");
+    expect(crowded?.total).toBeGreaterThanOrEqual(5000);
+    expect(crowded?.tasks.length).toBe(DAY_LIST_MAX);
     expect(m.weeks.flat().every((d) => d.tasks.length <= DAY_LIST_MAX)).toBe(true);
     expect(m.inMonth).toBe(10_000);
   });

@@ -19,7 +19,7 @@ export function repeatOf(t: { repeat?: unknown } | null | undefined): TaskRepeat
   return r && typeof r === "object" && isRepeatEvery(r.every) && typeof r.anchor === "string" && isDay(r.anchor) ? { every: r.every, anchor: r.anchor } : null;
 }
 
-const parts = (day: string): [number, number, number] => { const [y, m, d] = day.split("-").map(Number); return [y!, m!, d!]; };
+const parts = (day: string): [number, number, number] => { const [y = 0, m = 1, d = 1] = day.split("-").map(Number); return [y, m, d]; };
 const pad = (n: number, w = 2) => String(n).padStart(w, "0");
 /** Days in month `m` (1 to 12) of year `y`. */
 export const daysInMonth = (y: number, m: number): number => new Date(Date.UTC(y, m, 0)).getUTCDate();

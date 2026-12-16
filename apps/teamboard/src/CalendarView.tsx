@@ -4,6 +4,7 @@ import type { ComponentChildren } from "preact";
 import type { Task } from "./core";
 import { CELL_MAX, WEEKDAYS, addMonths, buildMonth, longDay, monthOf } from "./calendar";
 import type { CalendarDay } from "./calendar";
+import { isDay } from "./plan";
 import { repeatSaid } from "./repeat";
 import { useNarrow } from "./TimelineView";
 
@@ -34,7 +35,7 @@ export function CalendarView(p: {
   const go = (to: string) => { setMonth(to); setPicked(null); };
   const pickedDay = picked ? cal.weeks.flat().find((d) => d.day === picked) : undefined;
 
-  const state = (t: Task) => (p.doneColumn !== undefined && t.column === p.doneColumn ? "done" : t.due! < p.today ? "overdue" : "");
+  const state = (t: Task) => (p.doneColumn !== undefined && t.column === p.doneColumn ? "done" : isDay(t.due) && t.due < p.today ? "overdue" : "");
   const said = (t: Task) => {
     const s = state(t), repeats = repeatSaid(t), line = also(t.id);
     return `${t.title}${s ? `, ${s}` : ""}${repeats ? `, repeats ${repeats.toLowerCase()}` : ""}${line ? `. ${line}` : ""}`;
@@ -80,7 +81,7 @@ export function CalendarView(p: {
         : <>
             <table class={`cv${narrow ? " narrow" : ""}`} aria-label={`Tasks due in ${cal.label}`}>
               <thead><tr>{WEEKDAYS.map((w) => <th key={w.long} scope="col" abbr={w.long}>{w.short}</th>)}</tr></thead>
-              <tbody>{cal.weeks.map((w) => <tr key={w[0]!.day}>{w.map(dayCell)}</tr>)}</tbody>
+              <tbody>{cal.weeks.map((w) => <tr key={w[0]?.day}>{w.map(dayCell)}</tr>)}</tbody>
             </table>
             {pickedDay && pickedDay.total > 0 && (
               <section class="cv-daylist" aria-label={`Tasks due ${longDay(pickedDay.day)}`}>

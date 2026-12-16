@@ -18,11 +18,11 @@ const MONTH_RE = /^\d{4}-\d{2}$/;
 export const monthOf = (day: string): string => day.slice(0, 7);
 /** The month `n` months after `month` (`YYYY-MM`). */
 export function addMonths(month: string, n: number): string {
-  const [y, m] = month.split("-").map(Number);
-  const at = y! * 12 + (m! - 1) + n;
+  const [y = 0, m = 1] = month.split("-").map(Number);
+  const at = y * 12 + (m - 1) + n;
   return `${String(Math.floor(at / 12)).padStart(4, "0")}-${String((at % 12 + 12) % 12 + 1).padStart(2, "0")}`;
 }
-const utc = (day: string): Date => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y!, m! - 1, d!)); };
+const utc = (day: string): Date => { const [y = 0, m = 1, d = 1] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)); };
 /** "December 2026". */
 export const monthLabel = (month: string): string => utc(`${month}-01`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 /** "Wednesday, December 16". */
@@ -35,8 +35,8 @@ export const WEEKDAYS: { short: string; long: string }[] = ["Monday", "Tuesday",
  */
 export function buildMonth(o: { tasks: Task[]; month: string; today: string; doneColumn?: string }): CalendarMonth {
   const month = MONTH_RE.test(o.month) ? o.month : monthOf(o.today);
-  const [y, m] = month.split("-").map(Number);
-  const first = `${month}-01`, last = `${month}-${String(daysInMonth(y!, m!)).padStart(2, "0")}`;
+  const [y = 0, m = 1] = month.split("-").map(Number);
+  const first = `${month}-01`, last = `${month}-${String(daysInMonth(y, m)).padStart(2, "0")}`;
   const start = weekStart(first), end = addDays(weekStart(last), 6);
   const open = new Map<string, Task[]>(), done = new Map<string, Task[]>(), count = new Map<string, number>();
   let undated = 0, inMonth = 0;

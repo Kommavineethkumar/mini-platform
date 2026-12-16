@@ -12,9 +12,10 @@ function memStore(): KvStore & { map: Map<string, unknown> } {
     set: async (key: string, value: unknown) => { map.set(key, JSON.parse(JSON.stringify(value))); },
   };
 }
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 const WS = "local:ws_1";
 /** Noon on a local day, so "today" is that day whatever zone the tests run in. */
-const noon = (day: string) => { const [y, m, d] = day.split("-").map(Number); return new Date(y!, m! - 1, d!, 12).getTime(); };
+const noon = (day: string) => { const [y, m, d] = day.split("-").map(Number); return new Date(y ?? 0, (m ?? 1) - 1, d ?? 1, 12).getTime(); };
 function board(today = "2026-12-16", writer?: string) {
   const store = memStore();
   const clock = { day: today };
@@ -49,7 +50,7 @@ describe("a repeating task on the personal board", () => {
     const done = await api.moveTask(t.id, "done");
     expect(done.column).toBe("done");
     expect(done.repeat).toBeUndefined();
-    const next = done.repeatNext!;
+    const next = must(done.repeatNext);
     expect(next).toMatchObject({ title: "Pay rent", notes: "From the joint account", column: "todo", due: "2027-01-16", labels: ["Home"], fields: { priority: "high" }, risk: "low", commentCount: 0 });
     expect(next.repeat).toEqual({ every: "monthly", anchor: "2026-12-16" });
     expect(next.id).not.toBe(t.id);
@@ -71,9 +72,9 @@ describe("a repeating task on the personal board", () => {
     let t = await api.createTask({ title: "Close the books", due: "2027-01-31", repeat: "monthly" });
     const dues: string[] = [];
     for (let i = 0; i < 4; i++) {
-      clock.day = t.due!;
-      t = (await api.moveTask(t.id, "done")).repeatNext!;
-      dues.push(t.due!);
+      clock.day = must(t.due);
+      t = must((await api.moveTask(t.id, "done")).repeatNext);
+      dues.push(must(t.due));
     }
     expect(dues).toEqual(["2027-02-28", "2027-03-31", "2027-04-30", "2027-05-31"]);
   });
@@ -127,7 +128,7 @@ describe("a repeating task on the personal board", () => {
     const { api } = board();
     const m = await api.createMilestone({ title: "Launch" });
     const t = await api.createTask({ title: "Weekly check", due: "2026-12-16", repeat: "weekly", milestoneId: m.id });
-    const next = (await api.moveTask(t.id, "done")).repeatNext!;
+    const next = must((await api.moveTask(t.id, "done")).repeatNext);
     expect(next.milestoneId).toBeUndefined();
     expect((await api.milestones())[0]).toMatchObject({ totalTasks: 1, doneTasks: 1 });
   });
@@ -135,10 +136,10 @@ describe("a repeating task on the personal board", () => {
   it("a bot's repeating task: the next one is the owner's own only when the owner finished it", async () => {
     const { api, other } = board();
     const mine = await api.createTask({ title: "Summarise the news", due: "2026-12-16", repeat: "daily", assignee: "bot:me/scout", assigneeLabel: "Scout" });
-    const next = (await api.moveTask(mine.id, "done")).repeatNext!;
+    const next = must((await api.moveTask(mine.id, "done")).repeatNext);
     expect(next).toMatchObject({ assignee: "bot:me/scout", assigneeLabel: "Scout", writtenBy: ["me"], assignedVia: "me", work: { state: "queued" } });
     // an agent's action finishes the next one: the one after it was handed to the bot by that agent, so it waits for the owner
-    const after = (await other("agent").moveTask(next.id, "done")).repeatNext!;
+    const after = must((await other("agent").moveTask(next.id, "done")).repeatNext);
     expect(after).toMatchObject({ writtenBy: ["me"], assignedVia: "agent", work: { state: "queued" } });
   });
 
@@ -146,7 +147,7 @@ describe("a repeating task on the personal board", () => {
     const { api, store, state } = board();
     const t = await api.createTask({ title: "Big board task", due: "2026-12-16", repeat: "daily" });
     const s = state();
-    const filler = Array.from({ length: 10_000 }, (_, i): Task => ({ ...s.tasks[0]!, id: `tsk_fill${i}`, title: `Filler ${i}`, order: 100 + i }));
+    const filler = Array.from({ length: 10_000 }, (_, i): Task => ({ ...must(s.tasks[0]), id: `tsk_fill${i}`, title: `Filler ${i}`, order: 100 + i }));
     store.map.set(personalKey(WS), { ...s, tasks: [...s.tasks, ...filler] });
     const t0 = Date.now();
     const done = await api.moveTask(t.id, "done");
