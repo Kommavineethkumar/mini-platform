@@ -135,7 +135,9 @@ it("keeps the new pieces still under reduced motion and lets a card's own transf
   const reduced = css.split("\n").filter((l) => l.startsWith("@media (prefers-reduced-motion: reduce)")).join("\n");
   expect(reduced).toContain(".creative-app .card-text-toggle { transition: none; animation: none; }");
   expect(css).toContain(':root[data-motion="reduced"] .creative-app .card-text-toggle { transition: none; animation: none; }');
-  expect(css).toContain(".creative-app .card { animation: creative-in var(--dur-enter) var(--ease, ease-out) backwards; }");
+  // The entrance grows the card from a little smaller (0.96) as it fades in: opacity and transform only.
+  expect(css).toContain(".creative-app .card { animation: creative-card-in var(--dur-enter) var(--ease, ease-out) backwards; }");
+  expect(css).toContain("@keyframes creative-card-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }");
 });
 
 it("plays a card's entrance once, so a card that votes move does not fade in again", async () => {
@@ -148,9 +150,9 @@ it("plays a card's entrance once, so a card that votes move does not fade in aga
     target.dispatchEvent(e);
   };
   // An animation inside the card, or another one on it, is not its entrance.
-  await act(() => { ended("creative-in", card.querySelector(".card-text")!); ended("creative-fade"); });
+  await act(() => { ended("creative-card-in", card.querySelector(".card-text")!); ended("creative-fade"); });
   expect(card.hasAttribute("data-in")).toBe(false);
-  await act(() => { ended("creative-in"); });
+  await act(() => { ended("creative-card-in"); });
   expect(card.hasAttribute("data-in")).toBe(true);
   const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8");
   expect(css).toContain(".creative-app .card[data-in]:not(.back) { animation: none; }");

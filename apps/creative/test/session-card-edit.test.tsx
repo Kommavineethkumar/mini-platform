@@ -157,5 +157,37 @@ it.each(["add", "edit"])("leaves IME Escape to the keyboard in the %s field", as
   expect(document.activeElement).toBe(input);
   expect(input.value).toBe("Half a thought");
   expect(esc.defaultPrevented).toBe(false);
+  await key(input, "?");
+  expect(document.querySelector('[role="dialog"][aria-label="Keyboard shortcuts"]')).toBeNull();
+  expect(document.activeElement).toBe(input);
+  await key(input, "Escape");
+  if (mode === "edit") {
+    expect(field()).toBeNull();
+    expect(document.activeElement).toBe(card("c1"));
+  } else {
+    expect(input.value).toBe("");
+    expect(document.activeElement).toBe(input);
+    await key(input, "Escape");
+    expect(document.activeElement).not.toBe(input);
+  }
+  expect(room.update).not.toHaveBeenCalled();
   expect(room.patch).not.toHaveBeenCalled();
+});
+
+it("opens shortcuts on a card only after IME input finishes, then returns focus there", async () => {
+  await open();
+  const opener = card("c1");
+  opener.focus();
+  const sheet = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Keyboard shortcuts"]');
+  const composing = new KeyboardEvent("keydown", { key: "?", keyCode: 229, bubbles: true, cancelable: true });
+  await act(() => { opener.dispatchEvent(composing); });
+  expect(sheet()).toBeNull();
+  expect(composing.defaultPrevented).toBe(false);
+  expect(document.activeElement).toBe(opener);
+  await key(opener, "?");
+  const dialog = sheet();
+  if (!dialog) throw new Error("Missing shortcuts dialog");
+  await key(dialog, "Escape");
+  expect(sheet()).toBeNull();
+  expect(document.activeElement).toBe(opener);
 });

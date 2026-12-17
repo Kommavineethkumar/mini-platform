@@ -251,6 +251,50 @@ export class Store {
     if (!raw) throw new Error("This project could not be found.");
     return revive(raw, DEFAULT_BLUEPRINT);
   }
+  /** Give a kept project a new name, in its payload and in the list. Which project Builder opens on does not change. */
+  rename(id: string, name: string): Promise<void> {
+    return this.enqueue(async () => {
+      const key = `project:${id}`;
+      const raw = await this.readRaw(key);
+      if (!raw || typeof raw !== "object") throw new Error("This app could not be found.");
+      const next: Record<string, unknown> = { ...(raw as Record<string, unknown>), name };
+      await this.writeKey(key, next);
+      const known = (await this.readProjects()).find((p) => p.id === id);
+      const blueprint = known?.blueprint ?? (typeof next.blueprint === "string" ? next.blueprint : DEFAULT_BLUEPRINT);
+      this.rememberProject({ id, name, blueprint, updatedAt: known?.updatedAt ?? Date.now() });
+      await this.commitProjects();
+      this.notify();
+    });
+  }
+
+  /**
+   * Delete a kept project: its payload (and an old blueprint draft it came from) and its row in the list. When Builder would open
+   * on it next time, it opens on the first blueprint instead.
+   */
+  remove(id: string): Promise<void> {
+    return this.enqueue(async () => {
+      const key = `project:${id}`;
+      this.pendingProjects.delete(id);
+      await this.writeKey(key, null);
+      if (id.startsWith("legacy:")) await this.writeKey(draftKey(id.slice("legacy:".length)), null);
+      const stored = parseProjects(this.memory.get(PROJECTS));
+      if (this.kv) {
+        try {
+          const next = parseProjects(await this.kv.get(PROJECTS)).filter((p) => p.id !== id);
+          await this.kv.set(PROJECTS, next);
+          this.memory.set(PROJECTS, next);
+        } catch (e) {
+          this.lastError = errorMessage(e);
+          this.memory.set(PROJECTS, stored.filter((p) => p.id !== id));
+        }
+      } else {
+        this.memory.set(PROJECTS, stored.filter((p) => p.id !== id));
+      }
+      if ((await this.readRaw(CURRENT)) === key) await this.writeKey(CURRENT, DEFAULT_BLUEPRINT);
+      this.notify();
+    });
+  }
+
   discard(bp: string): Promise<Draft> {
     return this.enqueue(() => this.discardDraft(bp));
   }

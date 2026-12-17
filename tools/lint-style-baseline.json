@@ -132,7 +132,6 @@
     },
     "apps/builder/src/styles.css": {
       "fontSize": 1,
-      "spacing": 1,
       "shadow": 2
     },
     "apps/builder/src/ui/VisualStudio.tsx": {
