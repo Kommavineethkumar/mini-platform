@@ -182,6 +182,18 @@ describe("Pin to top", () => {
   });
 });
 
+describe("Copy name", () => {
+  it("copies the app's name from its More menu", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS, onDeleteApp: vi.fn() }), root); });
+    await act(async () => { root.querySelector<HTMLButtonElement>('[aria-label="More for Recipe box"]')!.click(); });
+    const copy = [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((b) => b.textContent?.trim() === "Copy name");
+    await act(async () => { copy!.click(); });
+    expect(writeText).toHaveBeenCalledWith("Recipe box");
+  });
+});
+
 describe("Start shortcuts", () => {
   it("? outside a field, or the link at the foot, lists Start's keys", async () => {
     await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn() }), root); });
