@@ -1,0 +1,2 @@
+.start-closed-chip .start-closed-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.start-closed-chip .start-closed-host { margin-left: var(--sp-1); font-size: var(--fs-micro); color: var(--muted); white-space: nowrap; }

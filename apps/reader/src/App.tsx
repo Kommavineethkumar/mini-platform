@@ -1179,6 +1179,19 @@ export function App() {
     }
   };
 
+  // "Copy file path": the workspace path of the open PDF, for pasting elsewhere.
+  const copyPath = async () => {
+    const path = s.path;
+    if (!path || !currentMenuPage()) return;
+    setPopover("");
+    try {
+      await navigator.clipboard.writeText(path);
+      mini.ui.toast("File path copied");
+    } catch {
+      setNotice(path);
+    }
+  };
+
   // ---- keyboard ----------------------------------------------------------------------------------------------
   // A key acts on the state the previous key left, whether or not a render came between them, so nothing here reads this
   // render's values: the page and status are the session's, the view and prefs `prefsRef`'s, what is open `layers`'.
@@ -1465,6 +1478,7 @@ export function App() {
               {s.path && <hr />}
               {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(documentCapture({ title: s.title, path: s.path, page: s.page }))}><Icon name="bookmark" size={14} />Save PDF to Notes</button>}
               {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(keptAboutView({ title: s.title, path: s.path, page: s.page }))}><Icon name="note" size={14} />Notes about this PDF</button>}
+              {s.path && <button type="button" role="menuitem" onClick={() => void copyPath()}><Icon name="copy" size={14} />Copy file path</button>}
               <hr />
               <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
               <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("shortcuts")} onClick={openShortcuts}><Icon name="keyboard" size={14} />Keyboard shortcuts</button>

@@ -313,7 +313,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
         )
       )}
 
-      <HistoryList s={s} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} onCopy={copyWords} />
+      <HistoryList s={s} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} onCopy={copyWords} empty={!setup && agentOk !== false} />
     </div>
   );
 }

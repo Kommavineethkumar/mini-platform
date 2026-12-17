@@ -64,7 +64,7 @@ it("keeps the path bar to the everyday controls, with Find in files and Pin behi
   const more = root.querySelectorAll(".phead > button");
   expect(more[more.length - 1]?.getAttribute("aria-label")).toBe("More"); // More is the last control
   await openMore();
-  expect(rows().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Find in files", "Go to line", "New file", "Copy path", "Pin this file"]);
+  expect(rows().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Find in files", "Go to line", "New file", "Copy path", "Copy file name", "Pin this file"]);
 });
 
 it("opens Find in files, Go to line and New file from the More menu", async () => {
@@ -90,6 +90,10 @@ it("copies the file's path from the More menu", async () => {
   await openMore();
   await pressRow("Copy path");
   expect(writeText).toHaveBeenCalledWith("util.ts");
+  expect(rows()).toHaveLength(0);
+  await openMore();
+  await pressRow("Copy file name");
+  expect(writeText).toHaveBeenLastCalledWith("util.ts");
   expect(rows()).toHaveLength(0);
 });
 

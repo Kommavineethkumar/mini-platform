@@ -7,8 +7,11 @@ import { hostOf } from "../core/url";
 import { closedList, reopenClosed } from "../tabActions";
 import { mini } from "../mini";
 import { SiteBadge } from "./common";
+import "./StartClosed.css";
 
 export const START_CLOSED_MAX = 5;
+/** A title longer than this gets a tiny host label beside it, so two long titles from different sites still tell apart. */
+export const START_CLOSED_LONG = 28;
 
 /** "Just now", "5 min ago", "2 hr ago": how long ago a page was closed, in plain words. */
 export function closedAgo(closedAt: number, now: number): string {
@@ -46,11 +49,14 @@ export function StartClosed({ privateTab }: { privateTab: boolean }) {
         {rows.map(({ id, tab }) => {
           const host = hostOf(tab.url) || tab.url;
           const name = tab.title || host;
+          const ago = closedAgo(tab.closedAt, now).toLowerCase();
+          const showHost = !!tab.title && !!hostOf(tab.url) && name.length > START_CLOSED_LONG;
           return (
             <Chip key={id} class="start-closed-chip" lead={<SiteBadge url={tab.url} title={tab.title} />}
-              label={`Reopen ${name}, closed ${closedAgo(tab.closedAt, now).toLowerCase()}`}
-              title={`${name}\n${host} · ${closedAgo(tab.closedAt, now)}`} onClick={() => { void reopen([id]); }}>
-              {name}
+              label={`Reopen ${name}, closed ${ago}`}
+              title={`${name}\n${host} · closed ${ago}`} onClick={() => { void reopen([id]); }}>
+              <span class="start-closed-name">{name}</span>
+              {showHost && <span class="start-closed-host" aria-hidden="true">{host}</span>}
             </Chip>
           );
         })}
