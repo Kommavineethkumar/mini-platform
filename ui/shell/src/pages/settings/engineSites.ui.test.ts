@@ -11,6 +11,7 @@ import { Engine, SwitchDialog } from "./engine";
 import type { SiteRulesIo } from "./engineSites";
 import { labEngineSites } from "../../state/labSignals";
 import { recentUpdates, updateFailures, updateOffers, updatingApps } from "../../state/updates";
+import { parseOffers } from "../../state/updatesModel";
 
 const MB = 1024 * 1024;
 const system = (o: Partial<EngineInfo> = {}): EngineInfo => ({ id: "system", family: "webkit", label: "System", builtIn: true, installed: true, downloaded: true, available: true, features: { devtools: true }, ...o });
@@ -372,5 +373,26 @@ describe("updating an engine pack from its row (engine-pack-updates)", () => {
     recentUpdates.value = { [PACK]: { from: "157.0.8103.38", to: "158.0.1.0", at: Date.now() } };
     await open([system(), chromium({ downloaded: false, version: "158.0.1.0" })]);
     expect(rowOf().textContent).toContain("Updated. Download the new version to use it.");
+  });
+
+  it("drops an old \"no newer version\" answer once an offer arrives", async () => {
+    await open([system(), stale()]);
+    vi.spyOn(api, "updates").mockResolvedValue({ updates: [] } as never);
+    await click(buttonIn(rowOf(), "Check for updates"));
+    await settle();
+    expect(rowOf().textContent).toContain("No newer version is out yet.");
+    updateOffers.value = parseOffers({ updates: [wire()] } as never);
+    await settle();
+    expect(rowOf().textContent).not.toContain("No newer version is out yet.");
+    expect(buttonIn(rowOf(), "Update engine")).toBeDefined();
+  });
+
+  it("announces the answer of a check to a screen reader", async () => {
+    await open([system(), stale()]);
+    vi.spyOn(api, "updates").mockResolvedValue({ updates: [] } as never);
+    await click(buttonIn(rowOf(), "Check for updates"));
+    await settle();
+    const note = one(rowOf(), '[data-testid="engine-update-note"]');
+    expect(note.getAttribute("role")).toBe("status");
   });
 });

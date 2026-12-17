@@ -107,7 +107,8 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
     const offer = engineOffer(e, updateOffers.value);
     const working = updating === e.id || updatingApps.value.has(e.id);
     const recent = recentUpdates.value[e.id];
-    const note = notes[e.id] ?? (!e.downloaded && recent && Date.now() - recent.at < UPDATED_FOR_MS ? "Updated. Download the new version to use it." : undefined);
+    // A check's answer ("nothing yet", "offline") is about the moment it was made: an offer that has arrived since replaces it.
+    const note = (offer ? undefined : notes[e.id]) ?? (!e.downloaded && recent && Date.now() - recent.at < UPDATED_FOR_MS ? "Updated. Download the new version to use it." : undefined);
     return {
       state: engineUpdateState(offer, working), checking: checking === e.id, fallback: working && e.id === current,
       ...(offer ? { onUpdate: () => void updateEngine(e, offer) } : {}), onCheck: () => void checkUpdates(e),
@@ -425,13 +426,13 @@ function UpdateButton({ u, busy }: { u: EngineUpdateView; busy: boolean }) {
 
 /** The words around the button: that a newer version is out, why the last try failed, what a check found, what the organisation decided. */
 function UpdateNotes({ u }: { u: EngineUpdateView }) {
-  const line = (text: string, testid: string) => <div class="muted" data-testid={testid} style={{ fontSize: "var(--fs-sm)" }}>{text}</div>;
+  const line = (text: string, testid: string, live = false) => <div class="muted" data-testid={testid} {...(live ? { role: "status" } : {})} style={{ fontSize: "var(--fs-sm)" }}>{text}</div>;
   return (
     <>
       {(u.state === "available" || u.state === "working") && line("A newer version is available.", "engine-update-available")}
       {u.state === "working" && u.fallback && line("Mini uses Built-in until the new version has downloaded.", "engine-update-fallback")}
       {u.state === "locked" && line("Your organisation has turned off updates for this engine.", "engine-update-locked")}
-      {u.note && line(u.note, "engine-update-note")}
+      {u.note && line(u.note, "engine-update-note", true)}
       {u.failure && <ErrorNote error={u.failure} />}
     </>
   );
