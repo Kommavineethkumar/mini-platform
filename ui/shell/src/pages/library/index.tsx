@@ -357,7 +357,10 @@ export function LibraryPage(props: PageProps) {
   const installedApps = installedAll.filter(({ app: a }) => !query.trim() || [a.manifest.name, a.manifest.description, a.id].some((x) => x?.toLowerCase().includes(query.trim().toLowerCase())));
   const notices = installedAll.flatMap(({ app: a }) => noticesOf(a).map((n) => ({ a, n })));
 
-  const installedEmpty = inventory ? null : <Empty icon="grid" title={query ? "No installed apps match" : "No apps installed yet"} sub="Get an app from the Apps tab, or install one from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />;
+  // With a search typed, the one next step is clearing it; with none, getting a first app.
+  const installedEmpty = inventory ? null : query.trim()
+    ? <Empty icon="search" title={`No installed apps match “${query.trim().length > 40 ? `${query.trim().slice(0, 39)}…` : query.trim()}”`} sub="Check the spelling, or look in the Apps tab." action={<Button onClick={() => { setQuery(""); searchBox.current?.querySelector("input")?.focus(); }}>Clear search</Button>} />
+    : <Empty icon="grid" title="No apps installed yet" sub="Get an app from the Apps tab, or install one from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />;
   const body = () => {
     if (tab === "installed") {
       if (apps.loading && !apps.data) return <Loading />;
