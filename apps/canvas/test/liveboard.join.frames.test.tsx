@@ -36,7 +36,7 @@ import type { Run } from "../../agent/src/core/types";
 import { createWorkerPlatform } from "../../agent/src/platform/worker";
 import worker from "../../agent/src/worker";
 import { ON, call, fakeCtx, say, type CapArgs, type Responder } from "../../agent/test/liveboardHost";
-import { EDITS_ACTION, READ_ACTION, focusKey, writtenIds, type ReadOutput, type TaskEntry } from "../src/liveboard";
+import { EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, focusKey, writtenIds, type ReadOutput, type TaskEntry } from "../src/liveboard";
 import type { BoxShape, Connector, ShapeId } from "../src/model";
 import { QUIET_MS } from "../src/useLiveboard";
 import { ASHA, BEN, joinHarness, tick, until, type Delivery, type JoinPerson } from "./liveboardJoin";
@@ -156,6 +156,63 @@ const readOutline = async (task: string) => {
 // ---------------------------------------------------------------- 7. finish and continue
 
 describe("a task finishes and a follow-up continues from its board", () => {
+  it.each(["accepted", "refused"] as const)("does not show a shared Agent cursor before its position is confirmed (%s)", { timeout: 30_000 }, async outcome => {
+    const teammate = await join.person(ASHA);
+    const relay = join.net.room(LIVEBOARD_ROOM);
+    let held = false, inModel = false;
+    const unlisten = teammate.books.subscribe("change", ({ entries }) => {
+      if (!held && entries.some(row => row.value.kind === "task" && row.value.status === "active" && !!row.value.steps.b?.[0] && !row.pending)) {
+        held = true;
+        relay.pause(); // the confirmed task is on both boards; only its next cursor write waits
+      }
+    });
+    let finish = () => {};
+    const more = new Promise<void>(done => { finish = done; });
+    const { done } = start("Sketch the review plan", async (_args, n) => {
+      if (n === 0) return call("draw", "board_draw", { title: "Review plan", steps: STEPS, focus: "b" });
+      inModel = true;
+      await more;
+      return say("Done.");
+    });
+    let before: number | undefined, after: number | undefined;
+    try {
+      await until("the Agent's first cursor write is held", () => held && relay.waiting === 1);
+      await tick(75);
+      const run = runIds()[0];
+      if (!run) throw new Error("missing synthetic run");
+      const rowId = focusKey(run), task = entryOf(teammate, run);
+      const stepId = task.steps.b?.[0];
+      expect(task.status).toBe("active");
+      if (!stepId) throw new Error("missing shared step");
+      expect(teammate.board.get(stepId)?.pending).toBeUndefined();
+      expect(teammate.books.get(rowId)).toBeUndefined();
+      before = agentCursors().length;
+      expect(relay.log.filter(row => row.op === "set" && row.id === rowId)).toHaveLength(0);
+
+      if (outcome === "refused") relay.refuseAfter(0);
+      relay.resume();
+      await until("the Agent has passed the cursor write", () => inModel);
+      await tick(75);
+      const confirmed = teammate.books.get(rowId);
+      if (outcome === "accepted") {
+        expect(confirmed).toMatchObject({ id: rowId, value: { kind: "focus", step: "b" } });
+        expect(confirmed?.pending).toBeUndefined();
+        expect(confirmed?.seq).toBeGreaterThan(0);
+      } else {
+        expect(confirmed).toBeUndefined();
+      }
+      after = agentCursors().length;
+      expect(relay.log.filter(row => row.op === "set" && row.id === rowId)).toHaveLength(outcome === "accepted" ? 1 : 0);
+      expect(join.refused).toEqual([]);
+    } finally {
+      unlisten(); relay.refuseAfter(Infinity); relay.resume(); finish(); await done;
+      teammate.board.close(); teammate.books.close();
+    }
+    console.info("agent-canvas-cursor-confirmation", JSON.stringify({ outcome, renderedHeld: before, renderedSettled: after }));
+    expect(before).toBe(0);
+    expect(after).toBe(outcome === "accepted" ? 1 : 0);
+  });
+
   it("the finished frame is marked complete on the board, the cursor leaves and the Agent's notes stay", { timeout: 60_000 }, async () => {
     const asha = await join.person(ASHA);
     const ben = await join.person(BEN);

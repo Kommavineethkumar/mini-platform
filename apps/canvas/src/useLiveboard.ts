@@ -69,10 +69,11 @@ export interface LiveboardHost {
 /** Where the Agent's cursor sits: on this shape, for this task. */
 export interface AgentCursor { task: string; shape: ShapeId; title: string }
 
-/** The cursors to draw: one per running task whose step is on the board and whose last move is recent. */
-export function agentCursors(entries: Iterable<{ id: string; value: LiveEntry }>, board: Doc, now: number): AgentCursor[] {
+/** The cursors to draw: confirmed task and focus rows only, with the step on the board and a recent move. */
+export function agentCursors(entries: Iterable<{ id: string; value: LiveEntry; pending?: boolean }>, board: Doc, now: number): AgentCursor[] {
   const tasks = new Map<string, TaskEntry>(), focus = new Map<string, FocusEntry>();
   for (const e of entries) {
+    if (e.pending) continue;
     if (isTaskEntry(e.value)) { const t = taskOfKey(e.id); if (t !== null) tasks.set(t, e.value); }
     else if (isFocusEntry(e.value) && e.id.startsWith("c:")) focus.set(e.id.slice(2), e.value);
   }
