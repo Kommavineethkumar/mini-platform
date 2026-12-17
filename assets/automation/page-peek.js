@@ -36,6 +36,7 @@
     if (k === ',') return 'Mod+,';
     if (k === '/') return 'Mod+/';
     if (k === '\\') return 'Mod+\\';
+    if (k === ';' || k === ':') return e.shiftKey ? 'Mod+Shift+;' : 'Mod+;';
     if (e.metaKey || !e.shiftKey) return null;
     if (e.code === 'KeyG') return 'Mod+Shift+G';
     if (e.code === 'KeyH') return 'Mod+Shift+H';

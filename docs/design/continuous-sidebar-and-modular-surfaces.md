@@ -531,8 +531,8 @@ Added after this plan. The side panel is a column on the right of the window for
 - **Where it is drawn.** On the right, as its own full-height column, when the window is at least 900 px wide, the layout is the ordinary shell, and the window is not a phone or a runtime window. Otherwise it is drawn inside the sidebar, as before. While one view fills the window it is hidden and comes back with the shell.
 - **Left or right.** Settings › Appearance › Sidebar › "Side panel" chooses "Right of the window" (the default) or "Inside the sidebar". The commands "Move side panel to the left" and "Move side panel to the right" do the same.
 - **Width.** 240 to 520 px (300 by default). Drag its edge, or focus the edge and press the arrow keys. The stage always keeps at least 360 px. The width, the side and whether it is open are remembered per device.
-- **Show and hide.** "Show side panel" / "Hide side panel" (`Mod+Alt+B`) opens and closes the right column.
-- **Full view.** "Hide side panels" (`Mod+Alt+.`) hides the sidebar and the side panel together so the stage has the whole width; the same shortcut shows them again exactly as they were (if only one was showing, only that one returns).
+- **Show and hide.** "Show side panel" / "Hide side panel" (`Mod+;`) opens and closes the right column.
+- **Full view.** "Hide side panels" (`Mod+Shift+;`) hides the sidebar and the side panel together so the stage has the whole width; the same shortcut shows them again exactly as they were (if only one was showing, only that one returns).
 - **What does not change.** The layout model and the app contract are the same: an app still asks for the `sidebar-panel` slot, and drag, the pane menu, `openView({slot: "sidebar-panel"})` and saved layouts all work as before. Only where the shell draws that one view is new.
 
 State and the pure placement rules live in `ui/shell/src/state/toolsPanel.ts` (`toolsPlacement`, `clampToolsWidth`, `hideSidePanels`, `showSidePanels`), with unit tests beside it.

@@ -6,8 +6,8 @@ import { sidePanelOf } from "../state/layout";
 import { hideSidePanels, setToolsOpen, setToolsSide, showSidePanels, sidesHidden, sidesMemo, toolsOpen, toolsPlace, toolsSide } from "../state/toolsPanel";
 import { focusModeAvailable } from "./focusMode";
 
-export const TOOLS_PANEL_SHORTCUT = "Mod+Alt+B";
-export const SIDE_PANELS_SHORTCUT = "Mod+Alt+.";
+export const TOOLS_PANEL_SHORTCUT = "Mod+;";
+export const SIDE_PANELS_SHORTCUT = "Mod+Shift+;";
 
 /** A view is in the side panel. */
 export const hasSidePanel = (): boolean => !!sidePanelOf(layout.value);

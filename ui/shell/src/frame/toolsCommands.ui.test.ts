@@ -5,6 +5,7 @@ import { layout, sidebarHidden, sidebarSheet, toasts } from "../state/store";
 import { layoutMode } from "../state/layoutModeModel";
 import { registerToolsEnv, setToolsOpen, setToolsSide, sidesMemo, toolsOpen, toolsPlace, toolsSide } from "../state/toolsPanel";
 import { DEFAULT_KEYS } from "../state/shortcutsModel";
+import { isShellKey } from "@mini/types/shellKeys";
 import { COMMANDS, PALETTE_COMMANDS } from "./commands";
 import { SIDE_PANELS_SHORTCUT, TOOLS_PANEL_SHORTCUT, moveToolsPanel, toggleSidePanels, toggleToolsPanel } from "./toolsCommands";
 
@@ -24,6 +25,9 @@ describe("side panel commands", () => {
     for (const name of ["toggleToolsPanel", "toggleSidePanels", "moveToolsPanel"]) expect(COMMANDS[name], name).toBeTypeOf("function");
     expect(DEFAULT_KEYS.toggleToolsPanel).toBe(TOOLS_PANEL_SHORTCUT);
     expect(DEFAULT_KEYS.toggleSidePanels).toBe(SIDE_PANELS_SHORTCUT);
+    // Both are reserved shell keys, so a press inside an app frame or a native page reaches the shell (@mini/types/shellKeys).
+    expect(isShellKey(TOOLS_PANEL_SHORTCUT)).toBe(true);
+    expect(isShellKey(SIDE_PANELS_SHORTCUT)).toBe(true);
   });
 
   it("shows and hides the side panel", () => {

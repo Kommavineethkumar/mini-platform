@@ -36,6 +36,13 @@ describe("shellKeyOf", () => {
     expect(shellKeyOf({ key: ",", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, true)).toBe("Mod+,");
     expect(shellKeyOf({ key: "k", metaKey: true, ctrlKey: false, altKey: true, shiftKey: false }, true)).toBeNull();
     expect(shellKeyOf({ key: "w", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, true)).toBeNull();
+    // The side panel (Mod+;) and hiding both side panels (Mod+Shift+;, which types ":" on many layouts).
+    expect(shellKeyOf({ key: ";", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, true)).toBe("Mod+;");
+    expect(shellKeyOf({ key: ";", metaKey: false, ctrlKey: true, altKey: false, shiftKey: false }, false)).toBe("Mod+;");
+    expect(shellKeyOf({ key: ":", metaKey: true, ctrlKey: false, altKey: false, shiftKey: true }, true)).toBe("Mod+Shift+;");
+    expect(shellKeyOf({ key: ";", metaKey: false, ctrlKey: true, altKey: false, shiftKey: true }, false)).toBe("Mod+Shift+;");
+    expect(shellKeyOf({ key: ";", metaKey: true, ctrlKey: false, altKey: true, shiftKey: false }, true)).toBeNull();
+    expect(shellKeyOf({ key: ";", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false }, true)).toBeNull();
   });
   it("accepts only the table's names", () => {
     for (const k of SHELL_KEYS) expect(isShellKey(k)).toBe(true);
