@@ -163,9 +163,9 @@ export function Dock(p: DockProps) {
                   {pl.progress !== undefined && <span class="row-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pl.progress * 100)} aria-label="Progress"><i style={{ width: `${Math.round(pl.progress * 100)}%` }} /></span>}
                   {actions.map((x, j) => <button key={x.id} type="button" class={j === 0 ? "act" : "act act-more"} disabled={x.disabled} onClick={() => act("action", a, x.id)}>{x.label}</button>)}
                   {hasDetail && i > 0 && (
-                    <button type="button" class="row-more" aria-expanded={detail} aria-label={`${detail ? "Hide" : "Show"} details for ${a.title}`} onClick={() => toggleDetail(a.key)}><Icon name="down" size={12} /></button>
+                    <button type="button" class="row-more" aria-expanded={detail} aria-label={`${detail ? "Hide" : "Show"} details for ${a.title}`} title={detail ? "Hide details" : "Show details"} onClick={() => toggleDetail(a.key)}><Icon name="down" size={12} /></button>
                   )}
-                  <button type="button" class="x" data-quiet={actions.length > 0 ? "1" : undefined} aria-label={`Dismiss ${a.title}`} onClick={() => act("dismiss", a)}><Icon name="x" size={12} /></button>
+                  <button type="button" class="x" data-quiet={actions.length > 0 ? "1" : undefined} aria-label={`Dismiss ${a.title}`} title="Dismiss" onClick={() => act("dismiss", a)}><Icon name="x" size={12} /></button>
                   {detail && a.expanded?.body && <div class="row-body">{a.expanded.body}</div>}
                   {detail && a.expanded?.rows?.map((r) => <div class="row-kv" key={r.label}><span>{r.label}</span><span>{r.value}</span></div>)}
                 </div>
