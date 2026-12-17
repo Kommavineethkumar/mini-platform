@@ -2,7 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { readFraction } from "./readingProgress";
+import { readFraction, readPercent, timeLeft, wordsLeftByPage } from "./readingProgress";
 import { Button, Dialog, Icon, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
@@ -231,6 +231,8 @@ export function App() {
   const model = s.model;
   /** The reading view may show a preview while a long book is still being read; search and the agent wait for the full model. */
   const reflowModel = model ?? s.preview;
+  // Words still to read from each page on, once the whole text is in (a preview would undercount).
+  const wordsLeft = useMemo(() => (model && !model.partial && model.pages.length === s.pages ? wordsLeftByPage(model.pages, s.pages) : null), [model, s.pages]);
   const pageLabels = useMemo(() => reflowModel?.pages.map((page) => page.label) ?? null, [reflowModel]);
   const ready = s.status === "ready";
   const presenting = ready && presented?.generation === s.generation && view === "page";
@@ -1565,6 +1567,11 @@ export function App() {
         {ready && view === "page" && !s.textless && <button type="button" class="sr skip" onClick={() => change({ view: "reflow" })}>Switch to the reading view, which works with screen readers</button>}
         {stageBody()}
       </main>
+      {ready && !presenting && s.pages > 1 && (
+        <p class="readleft" data-mini-region="reading-progress" data-mini-region-label="Reading progress">
+          {readPercent(s.page, s.pages)} read{wordsLeft && timeLeft(wordsLeft[s.page - 1] ?? 0) ? ` · ${timeLeft(wordsLeft[s.page - 1] ?? 0)}` : ""}
+        </p>
+      )}
       {/* After the stage, so it paints over the pages without a layer of its own. */}
       {ready && !presenting && s.pages > 1 && (
         <div class="readbar" aria-hidden="true"><i style={{ transform: `scaleX(${readFraction(s.page, s.pages)})` }} /></div>
