@@ -28904,3 +28904,33 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Task:** Make the host’s existing capability availability response report those two known built-ins in roles where the current host actually supports them. Keep the existing response shape, legacy provider list, dispatch, permissions, and approvals. A supported capability is not an app grant or a configured service. Leave missing rows on older hosts as unknown for any new advisory. Do not gate today’s Recipes, Platform Tools, or Builder flows or add preflight requests. Keep Portal capability and Agent Mail runner selection unchanged.
 
 **Acceptance:** Extend the isolated real Host status test across supported roles; prove only the two intended status rows change. With a newer and older synthetic host, verify one existing status read, no automatic capability calls, and unchanged ordinary reads and denied/error states. Record the actual Rust host test separately from the synthetic SDK tests. No real accounts, grant expansion, or deployment.
+
+## Prompt 3438: Keep Builder’s What changed review tied to the app you opened
+
+**Status:** Proposed; not implemented. Builder output compatibility is required before shipping.
+
+**Why:** In an offline mounted Builder on `5fbf2d7b`, an open What changed sheet silently switched from saved app A to another saved app B with the same title. When B had fewer turns, returning to A reopened the old sheet without a new review action. Explicit reopen within the same project behaved normally.
+
+**Task:** Bind the existing What changed review, selected turn, and any Restore or Try another way control to the exact saved project and current review visit. Retire a stale review on a committed switch to a different project. Do not let it bind to another project or reappear when the user returns. Keep an intentional same-project reopen and existing explicit review, save, and restore behavior. Do not add writes, model calls, or new capabilities.
+
+**Acceptance:** With two distinct saved apps using the same name, test A→B, A→a shorter B→A, stale footer controls, explicit fresh review of B, and same-project navigation. Verify exact project/turn content, ordinary keyboard close/return, and no automatic action, altered saved source, or transcript writes. Complete the saved, installed, and preview output compatibility checks required for changes to the Builder runtime before merging. Report mounted synthetic proof separately from native or installed acceptance.
+
+## Prompt 3439: Give no-code Builder authors an honest action catalogue status
+
+**Status:** Proposed; not implemented. Keep normal saved, installed, and preview compatibility checks for Builder changes.
+
+**Why:** On `4de44ccd`, the real Visual Inspector displayed “Open Builder inside Mini” when running in Mini while its catalogue read was pending, returned no rows, or failed. A valid read-only action did appear after the same existing GET. Offline fixtures covered those states plus existing action controls (36 tests); nothing was saved or run.
+
+**Task:** Separate standalone mode, a current in-Mini lookup, confirmed empty, failed or malformed, and ready. Use only the already-authorized read-only catalogue and existing request ownership. If the host response cannot be tied reliably to the active view, show a neutral unconfirmed state; do not invent a context override or retain stale rows from another project. Let authors choose an action only once it is verified for their current view. Keep explicit action invocation, permissions, saved drafts and generated app behavior unchanged. This is separate from P3434’s static action hint and P3437’s host-support reporting.
+
+**Acceptance:** In the actual Visual Inspector, exercise standalone, held lookup, exact empty response, malformed response, typed refusal, and a valid first-party row. Verify a late result does not replace newer selection or claim a positive result for the wrong project. Use at most the existing catalogue GET per deliberate check; no automatic action, model call, draft save, or real account. Verify any touched serialized or exported output across the normal Builder compatibility checks.
+
+## Prompt 3440: Keep separately reviewed Agent follow-ups separate after Stop
+
+**Status:** Proposed; not implemented. Offline renderer evidence only; keep normal workflow and cross-pane acceptance checks.
+
+**Why:** On `cd14de02`, a mounted Stop control called the actual Agent session and controller while an earlier admission was held. Two distinct human-reviewed waiting follow-ups, with different excluded attachments, were merged into an ordinary composer draft without their review; the plain draft received both sets of chips. The test made no subsequent Send and observed no new admissions. P2341 covers close or restart; this is explicit Stop in the same view.
+
+**Task:** Preserve each exact, still-waiting reviewed follow-up as a separate private item in its owning chat and pane. Retain its text, reviewed attachment identities and revisions, exclusions, and destination. Offer a fresh explicit Review again, then deliberate Launch, only for items the existing session can establish were never admitted. An admitted or uncertain item must not be presented as unsent. Keep those reviewed items out of the normal composer, its Send action, and queue drain; never reintroduce excluded chips, auto-send, or move them across scope. Preserve ordinary unreviewed returns and an existing unrelated composer draft. Do not change grants, public events, durable storage, transport, bot queues, or cross-pane recovery.
+
+**Acceptance:** In a synthetic Agent chat, hold the current turn, queue two differently reviewed follow-ups with complementary exclusions and one ordinary follow-up, and press Stop. Verify two distinct private reviews, the ordinary path unchanged, and a separate exact existing-draft control. Reopen each item and verify its own content and allowed or excluded chips only; changed attachments or destination require fresh review. Stop, Resume, reopening, and ordinary Send never admit either held reviewed item. One explicit new Launch may admit only its newly reviewed mocked item. Include a racing admission, uncertain outcome, and a same-named other chat or project. Keep provider and tool counters at zero and describe installed or multi-client proof separately.
