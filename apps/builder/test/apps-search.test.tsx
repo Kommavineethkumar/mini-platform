@@ -26,6 +26,7 @@ describe("Your apps search", () => {
     await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
     const field = search();
     expect(field).toBeTruthy();
+    expect(field!.placeholder).toBe("Search 4 apps");
     // "/" from the describe box is a character, not the shortcut.
     (document.activeElement as HTMLElement | null)?.blur();
     await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })); });
