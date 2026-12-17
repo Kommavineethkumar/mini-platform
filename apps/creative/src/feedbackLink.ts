@@ -13,6 +13,9 @@
 //
 // Keeping the session in step (1.2, `update`; sessionInStep.ts): Builder's Update tells the newest session from that app what
 // changed, in one card written by no person. That card is Creative's own words, so it never goes back to Builder as a note.
+//
+// Ask the session (1.3, `ask`; askLink.ts): Builder puts one question to the newest session from that app, as a card written by
+// no person. The cards people put right under it, or stack on it, come back as notes with `answers` (the question's opaque id).
 import { useEffect, useRef } from "preact/hooks";
 import type { TrailEntry } from "@mini/kit";
 import {
@@ -20,6 +23,7 @@ import {
   type MiniLink, type WorkFeedback,
 } from "@mini/sdk";
 import { MAX_CHANGED_APP, roomOf, SESSION_ID, validItem, type Card, type Item, type SessionInfo } from "./model";
+import { answersOf, askSession, questionId } from "./askLink";
 import { updateSession } from "./sessionInStep";
 import { checkBack, openRoomEntries, openRoomOf, readBook, roomSettled, TRAIL_BOOK_KEY } from "./trail";
 
@@ -39,13 +43,19 @@ export function sessionsFrom(book: readonly TrailEntry[], project: string): stri
  * never read, so whether they are hidden or shown changes nothing here.
  */
 export function sessionNotes(session: string, entries: Iterable<{ id: string; value: unknown }>): FeedbackNote[] {
+  const list = [...entries];
+  // Ask the session (askLink.ts): a card right under a question from Builder, or stacked on it, says which question it answers.
+  const answers = answersOf(list);
   const notes: FeedbackNote[] = [];
-  for (const e of entries) {
+  for (const e of list) {
     if (validItem(e.id, e.value) !== null || (e.value as Item).t !== "card") continue;
     const c = e.value as Card;
-    // What Creative itself wrote about the app ("What changed in …") is not what people said about it.
+    // What Creative itself wrote about the app ("What changed in …", a question from Builder) is not what people said about it.
     if (c.fromApp) continue;
-    notes.push({ id: feedbackNoteId("creative", session, e.id), text: c.text, at: c.at, ...(c.changed ? { answered: true } : {}) });
+    const q = answers.get(e.id);
+    notes.push({
+      id: feedbackNoteId("creative", session, e.id), text: c.text, at: c.at, ...(c.changed ? { answered: true } : {}), ...(q ? { answers: questionId(session, q) } : {}),
+    });
   }
   return notes;
 }
@@ -184,6 +194,8 @@ export function useServeSessionFeedback(on: boolean, pane: () => Omit<SessionFee
         answered: (a) => markSessionNote(a, { ...now.current(), openRoom: openRoomOf }),
         // Keeping the session in step (sessionInStep.ts): the newest session from that app hears what changed.
         update: (u, until) => updateSession(u, until, { ...now.current(), openRoom: openRoomOf }),
+        // Ask the session (askLink.ts): one question from Builder, as a card no person wrote, in the newest session from that app.
+        ask: (q, until) => askSession(q, until, { ...now.current(), openRoom: openRoomOf }),
       });
     } catch { return; }
     return () => served?.close();

@@ -153,3 +153,22 @@ it("the person here is offered the step back with Undo, for this session's room 
   expect(undo).toHaveBeenCalledTimes(1);
   expect(root.querySelector(".creative-undo")).toBeNull();
 });
+
+it("ask the session: Builder's question says it is a question from Builder, fades in once, and offers its Undo as \"Builder asked: …\"", async () => {
+  for (const reduced of [false, true]) {
+    if (reduced) document.documentElement.setAttribute("data-motion", "reduced");
+    await act(() => render(null, root));
+    const rows = [cardRow("a", "Hack week")];
+    const room = await open(rows);
+    rows.push({ id: "q", value: { t: "card", text: "Should sign-up come before the tour?", lane: "ideas", at: 5, fromApp: { app: "builder", at: 5, ask: true } } });
+    await act(() => room.change());
+    const q = card("Should sign-up come before the tour?");
+    expect(q?.querySelector(".by")?.textContent).toBe("Question from Builder");
+    expect(q?.querySelector(".by.from-app svg")).toBeTruthy();
+    expect(q?.classList.contains("told")).toBe(!reduced);
+    expect(q?.textContent).not.toContain("Rico");
+    if (reduced) continue;
+    await act(() => { sayTold({ session: "x1", room, said: "Builder asked: Should sign-up come before the tour?", undo: async () => true }); });
+    expect(root.querySelector(".creative-undo")?.textContent).toContain("Builder asked: Should sign-up come before the tour?");
+  }
+});

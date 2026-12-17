@@ -220,6 +220,12 @@ button.bd-feedback-from { cursor: default; }
 button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 .bd-feedback-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 @media (forced-colors: active) { .bd-feedback-from, .bd-feedback-item { border: 1px solid CanvasText; } }
+/* Ask the session (ui/AskSession.tsx): one small field at the top of the list, and the answers gathered under their question. */
+.bd-ask { display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-1) 0 0; }
+.bd-ask > .inp { flex: 1 1 auto; min-width: 0; }
+.bd-ask-group { display: grid; gap: var(--sp-1); }
+.bd-ask-heading { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.bd-ask-answers { display: grid; gap: var(--sp-1); margin: 0; padding: 0; padding-inline-start: var(--sp-3); list-style: none; }
 .bd-start-origin .bd-trail { min-width: 0; overflow: hidden; }
 .bd-work { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--bd-thread-w) auto minmax(0, 1fr); }
 .bd-work > .bd-thread { min-height: 0; }

@@ -48,6 +48,7 @@ import { Thread, type ThreadRun } from "./Thread";
 import { useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
 import { useBoardInStep } from "./BoardInStep";
 import { AroundThisApp } from "./AroundThisApp";
+import { useAskSession } from "./AskSession";
 import { outlineNow } from "../core/inStep";
 import { changeRequest, type HomeNote } from "../core/feedback";
 import { canGoForwardTo, canGoTo, canRedo, canUndo, commit, goForwardTo, goTo, redo, undo, withApp } from "../core/app/history";
@@ -1173,6 +1174,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const shownHere = useTrailHere(shownTrail, hereSource, { onActive: host.trailHere?.onActive });
   // Feedback comes home (Labs, Trail): notes left on this app's board frames or in its review session, on its working screen.
   const feedbackHome = useFeedbackHome(working && !atStart ? draft.projectId : null, trailLab, host.feedback);
+  // Ask the session (Labs, Trail; ui/AskSession.tsx): one question to the app's review session, from the top of the notes list.
+  const askSession = useAskSession(working && !atStart ? draft.projectId : null, feedbackHome.source, feedbackHome.hasSession, host.feedback?.asks);
   const [fillAsk, setFillAsk] = useState<{ ask: string; key: number }>();
 
   if (atStart) {
@@ -1232,7 +1235,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           after={feedbackHome.after} onUndo={feedbackHome.undo} onHold={feedbackHome.hold}
           onChange={(n) => setFillAsk((f) => ({ ask: changeRequest(n), key: (f?.key ?? 0) + 1 }))}
           {...(view ? { onOpen: (n: HomeNote) => { const b = n.place.back; if (b) void openBack(b, setSendNote); } } : {})}
-          inStep={{ behind: boardInStep.behind, to: boardInStep.to, said: boardInStep.said, busy: boardInStep.busy, onUpdate: () => { void boardInStep.update(); } }} />}
+          inStep={{ behind: boardInStep.behind, to: boardInStep.to, said: boardInStep.said, busy: boardInStep.busy, onUpdate: () => { void boardInStep.update(); } }}
+          ask={askSession.canAsk ? { busy: askSession.busy, onAsk: askSession.send } : null} questions={askSession.questions} asked={askSession.said} />}
         {/* One banner at a time: model access first, then an ask that came to nothing. */}
         {access === "none" ? (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."

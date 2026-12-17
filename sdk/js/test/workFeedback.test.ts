@@ -7,7 +7,8 @@ import {
   feedbackNoteId, fitFeedback, parseWorkFeedback, parseWorkFeedbackAnswer, parseWorkFeedbackAnswered, parseWorkFeedbackAsk, serveWorkFeedback,
   WORK_FEEDBACK_ANSWER_CALL, WORK_FEEDBACK_ANSWER_FEATURE, WORK_FEEDBACK_CALL, WORK_FEEDBACK_LIMITS, WORK_FEEDBACK_LINKS, WORK_FEEDBACK_RANGE,
   WORK_FEEDBACK_UPDATE_CALL, WORK_FEEDBACK_UPDATE_FEATURE, WORK_FEEDBACK_VERSION, WORK_OUTLINE_LIMITS, fitWorkOutline, parseWorkFeedbackUpdate,
-  parseWorkFeedbackUpdated, parseWorkOutline, sameWorkOutline, workFeedbackSource,
+  parseWorkFeedbackUpdated, parseWorkOutline, sameWorkOutline, workFeedbackSource, WORK_FEEDBACK_ASK_CALL, WORK_FEEDBACK_ASK_FEATURE, WORK_QUESTION_MAX,
+  parseWorkFeedbackAsked, parseWorkFeedbackQuestion, parseWorkQuestion,
 } from "../src/workFeedback";
 
 const PLACE = { title: "Launch tracker", back: { go: "a:1,a:2" } };
@@ -237,7 +238,7 @@ const OUTLINE = { title: "Launch tracker", groups: [{ title: "Headings", items: 
 
 describe("1.2, keeping the board in step: the `update` call", () => {
   it("is a minor version a 1.0 consumer still takes", () => {
-    expect(WORK_FEEDBACK_VERSION).toBe("1.2.0");
+    expect(satisfies(WORK_FEEDBACK_VERSION, "^1.0.0")).toBe(true);
     expect(satisfies(WORK_FEEDBACK_VERSION, WORK_FEEDBACK_RANGE)).toBe(true);
   });
   it("a provider reads exactly a project and an outline, words on one line and cut", () => {
@@ -354,5 +355,95 @@ describe("1.2, keeping the board in step: the `update` call", () => {
     expect(served[0]?.opts.features).toEqual(["answered", "update"]);
     expect(await served[0]?.opts.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: OUTLINE }, { appId: "a" })).toEqual({ ok: true, added: 1, gone: 0 });
     expect(await served[0]?.opts.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: OUTLINE, by: "Asha" }, { appId: "a" })).toEqual({ ok: false, added: 0, gone: 0 });
+  });
+});
+
+const Q = "Should sign-up come before the tour?";
+const ASKS = { appId: "dev.mini.creative", version: "1.3.0", features: ["answered", "update", "ask"] };
+
+describe("1.3, ask the session: the `ask` call", () => {
+  it("is 1.3, a minor version a 1.0 consumer still takes", () => {
+    expect(WORK_FEEDBACK_VERSION).toBe("1.3.0");
+    expect(satisfies(WORK_FEEDBACK_VERSION, WORK_FEEDBACK_RANGE)).toBe(true);
+  });
+  it("a question is one line, not empty, at most 140 characters, with the spaces at its ends dropped", () => {
+    expect(parseWorkQuestion(`  ${Q} `)).toBe(Q);
+    expect(parseWorkQuestion("x".repeat(WORK_QUESTION_MAX))).toHaveLength(140);
+    for (const bad of [null, 3, "", "   ", "x".repeat(141), "Two\nlines", "a\tb", "a\u2028b", "bell\u0007", ["Q"], { q: Q }]) expect(parseWorkQuestion(bad)).toBeNull();
+  });
+  it("a provider reads exactly a project and a question; anything else is nothing, and nothing throws", () => {
+    expect(parseWorkFeedbackQuestion({ project: "p1", question: ` ${Q}` })).toEqual({ project: "p1", question: Q });
+    const bad: unknown[] = [
+      null, "x", [], {}, { project: "p1" }, { question: Q }, { project: "../p1", question: Q }, { project: "p1", question: "" },
+      { project: "p1", question: "a\nb" }, { project: "p1", question: "x".repeat(141) }, { project: "p1", question: Q, by: "Asha" }, { project: 1, question: Q },
+    ];
+    for (const b of bad) expect(parseWorkFeedbackQuestion(b)).toBeNull();
+    const hostile = { get project() { throw new Error("x"); }, get question() { throw new Error("y"); } };
+    expect(() => parseWorkFeedbackQuestion(hostile)).not.toThrow();
+    expect(parseWorkFeedbackQuestion(hostile)).toBeNull();
+  });
+  it("a consumer reads asked with a well-formed id, refused, or nothing", () => {
+    expect(parseWorkFeedbackAsked({ ok: true, id: "n0123abcd" })).toEqual({ state: "asked", id: "n0123abcd" });
+    expect(parseWorkFeedbackAsked({ ok: false })).toEqual({ state: "refused" });
+    for (const b of [null, undefined, { ok: true }, { ok: true, id: "bad id" }, { ok: "true", id: "n1" }, [], "ok"]) expect(parseWorkFeedbackAsked(b)).toEqual({ state: "absent" });
+  });
+  it("a note that answers a question says which, by an id of the same shape; anything else is left off", () => {
+    const out = parseWorkFeedback({ notes: [note(1, { answers: "n00ff" }), note(2, { answers: "not an id" }), note(3, { answers: 4 })], place: PLACE });
+    expect(out?.notes).toEqual([note(3), note(2), note(1, { answers: "n00ff" })]);
+  });
+  it("a provider with an ask handler says it has the feature, and answers { ok, id } only", async () => {
+    const { link, served } = fakeProvide();
+    const put = vi.fn((q: { project: string; question: string }) => (q.project === "p1" ? "nq1" : null));
+    serveWorkFeedback(link, "creative", { notes: () => null, answered: () => true, update: () => ({ added: 0, gone: 0 }), ask: put });
+    expect(served[0]?.opts.features).toEqual(["answered", "update", WORK_FEEDBACK_ASK_FEATURE]);
+    const call = (args: unknown) => served[0]?.opts.onCall?.(WORK_FEEDBACK_ASK_CALL, args, { appId: "a" });
+    expect(await call({ project: "p1", question: Q })).toEqual({ ok: true, id: "nq1" });
+    expect(put).toHaveBeenCalledWith({ project: "p1", question: Q }, expect.any(Number));
+    expect(await call({ project: "p2", question: Q })).toEqual({ ok: false });
+    expect(await call({ project: "p1", question: "a\nb" })).toEqual({ ok: false });
+    expect(await call({ project: "p1", question: Q, by: "Asha" })).toEqual({ ok: false });
+    expect(put).toHaveBeenCalledTimes(2);
+    // A handler that answers something that is not an id, throws, or is too slow: not asked.
+    const bad = fakeProvide();
+    serveWorkFeedback(bad.link, "creative", { notes: () => null, ask: () => "bad id" });
+    expect(await bad.served[0]?.opts.onCall?.(WORK_FEEDBACK_ASK_CALL, { project: "p1", question: Q }, { appId: "a" })).toEqual({ ok: false });
+    const slow = fakeProvide();
+    serveWorkFeedback(slow.link, "creative", { notes: () => null, ask: () => new Promise<string>((r) => setTimeout(() => r("nq1"), 50)) }, { deadlineMs: 5 });
+    expect(await slow.served[0]?.opts.onCall?.(WORK_FEEDBACK_ASK_CALL, { project: "p1", question: Q }, { appId: "a" })).toEqual({ ok: false });
+  });
+  it("without an ask handler claims no such feature and answers the call with nothing, as 1.2 did", async () => {
+    const { link, served } = fakeProvide();
+    serveWorkFeedback(link, "canvas", { notes: () => null, answered: () => true, update: () => ({ added: 0, gone: 0 }) });
+    expect(served[0]?.opts.features).toEqual(["answered", "update"]);
+    expect(await served[0]?.opts.onCall?.(WORK_FEEDBACK_ASK_CALL, { project: "p1", question: Q }, { appId: "a" })).toBeNull();
+  });
+  it("the consumer asks only a Creative that says it takes questions, with the question read strictly", async () => {
+    const f = fakeConsume({ peer: ASKS, answer: (id) => (id === WORK_FEEDBACK_LINKS.creative ? { ok: true, id: "nq1" } : null) });
+    const s = workFeedbackSource(f.link);
+    expect(await s.asks()).toBe(true);
+    expect(await s.question("p1", ` ${Q} `)).toEqual({ state: "asked", id: "nq1" });
+    expect(f.calls).toEqual([[`${WORK_FEEDBACK_LINKS.creative} ask`, { project: "p1", question: Q }]]);
+    expect(f.opened).toEqual([`${WORK_FEEDBACK_LINKS.creative} ${WORK_FEEDBACK_RANGE}`]);
+    expect(await workFeedbackSource(fakeConsume({ peer: ASKS, answer: () => ({ ok: false }) }).link).question("p1", Q)).toEqual({ state: "refused" });
+  });
+  it("an older Creative, no provider, an error, a timeout, a bad project or question: no field and no answer, quietly", async () => {
+    const absent = { state: "absent" };
+    const old = fakeConsume({ peer: { ...ASKS, version: "1.2.0", features: ["answered", "update"] }, answer: () => ({ ok: true, id: "nq1" }) });
+    expect(await workFeedbackSource(old.link).asks()).toBe(false);
+    expect(await workFeedbackSource(old.link).question("p1", Q)).toEqual(absent);
+    expect(old.calls).toEqual([]);
+    expect(await workFeedbackSource(fakeConsume({ status: "down" }).link).asks()).toBe(false);
+    expect(await workFeedbackSource(fakeConsume({ silent: true }).link, { timeoutMs: 5 }).asks()).toBe(false);
+    expect(await workFeedbackSource(null).asks()).toBe(false);
+    expect(await workFeedbackSource(null).question("p1", Q)).toEqual(absent);
+    expect(await workFeedbackSource(fakeConsume({ peer: ASKS, answer: () => { throw new Error("gone"); } }).link).question("p1", Q)).toEqual(absent);
+    expect(await workFeedbackSource(fakeConsume({ peer: ASKS, answer: () => null }).link).question("p1", Q)).toEqual(absent);
+    const f = fakeConsume({ peer: ASKS, answer: () => ({ ok: true, id: "nq1" }) });
+    const s = workFeedbackSource(f.link);
+    expect(await s.question("../p", Q)).toEqual(absent);
+    expect(await s.question("p1", "Two\nlines")).toEqual(absent);
+    expect(await s.question("p1", "x".repeat(141))).toEqual(absent);
+    expect(await s.question("p1", "  ")).toEqual(absent);
+    expect(f.calls).toEqual([]);
   });
 });

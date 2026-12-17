@@ -120,7 +120,11 @@ export interface Card {
 export const CARD_APPS = ["builder"] as const;
 export type CardApp = (typeof CARD_APPS)[number];
 export const CARD_APP_NAME: Record<CardApp, string> = { builder: "Builder" };
-export interface FromApp { app: CardApp; at: number }
+/**
+ * Which app wrote a card and when. `ask: true` (Ask the session, Trail, Labs; askLink.ts) marks a question the app put to the
+ * session, "Question from Builder"; absent on any other app card. Nothing else, and never a person.
+ */
+export interface FromApp { app: CardApp; at: number; ask?: true }
 /** Who a card says wrote it, in words: a person's name, or the app's ("Builder"). */
 export const writerOf = (c: Pick<Card, "by" | "fromApp">): string => c.by?.name ?? (c.fromApp ? CARD_APP_NAME[c.fromApp.app] : "");
 /**
@@ -241,7 +245,10 @@ export function itemProblem(x: unknown): string | null {
 
 /** Which app wrote a card and when, nothing else: no person can ride along in it. */
 export function isFromApp(f: unknown): f is FromApp {
-  return isRecord(f) && Object.keys(f).length === 2 && (CARD_APPS as readonly unknown[]).includes(f.app) && isTime(f.at);
+  if (!isRecord(f) || !(CARD_APPS as readonly unknown[]).includes(f.app) || !isTime(f.at)) return false;
+  const keys = Object.keys(f);
+  // `ask` is only ever true: a question from the app. No other key may ride along.
+  return keys.length === 2 || (keys.length === 3 && f.ask === true);
 }
 
 const isOutlineWords = (o: unknown): o is OutlineWords => {

@@ -19,6 +19,12 @@
 // as "not open". Canvas serves it for the board; Creative ("What changed, in the session") for the newest review session started
 // from that app, which gets one card written by no person, "What changed in <app>", with the same args and the same answer.
 //
+// 1.3 ("Ask the session") adds `ask` with exactly `{ project, question }`: one line of at most 140 characters that the person
+// building the app puts to its review session. Creative only (feature `ask`): it adds the question as a card written by no
+// person in the newest review session started from that app and answers `{ ok, id }`, `id` an opaque hash of that card. The
+// cards people put right under it (or stack on it) come back from `notes` with `answers: <that id>`; the question card itself
+// is not a note. A provider without the feature is never asked, so an older Creative simply has no field in Builder.
+//
 //   // a provider (Canvas), only while its own Trail lab is on
 //   const served = serveWorkFeedback(mini.link, "canvas", (project) => notesFor(project));
 //
@@ -34,7 +40,7 @@
 import type { LinkConsumer, LinkProvider, LinkStatus, MiniLink } from "./link";
 import { LINK_LIMITS } from "./link";
 
-export const WORK_FEEDBACK_VERSION = "1.2.0";
+export const WORK_FEEDBACK_VERSION = "1.3.0";
 export const WORK_FEEDBACK_RANGE = "^1.0.0";
 /** The link each providing app serves. */
 export const WORK_FEEDBACK_LINKS = { canvas: "work.feedback.canvas", creative: "work.feedback.creative" } as const;
@@ -50,6 +56,12 @@ export const WORK_FEEDBACK_ANSWER_FEATURE = "answered";
 export const WORK_FEEDBACK_UPDATE_CALL = "update";
 /** The feature a 1.2 provider that serves `update` says it has. */
 export const WORK_FEEDBACK_UPDATE_FEATURE = "update";
+/** 1.3: the call that puts one question to the review session (Creative only). */
+export const WORK_FEEDBACK_ASK_CALL = "ask";
+/** The feature a 1.3 provider that takes questions says it has. */
+export const WORK_FEEDBACK_ASK_FEATURE = "ask";
+/** The longest question, in characters: one line, a sentence. */
+export const WORK_QUESTION_MAX = 140;
 /** How often a consumer asks while the app's working screen is on screen and focused. */
 export const WORK_FEEDBACK_POLL_MS = 60_000;
 /** How long one ask may take (the shell answers a provider's command within the same time). */
@@ -76,6 +88,8 @@ export interface FeedbackNote {
   resolved?: boolean;
   /** 1.1: marked "Changed in Builder" where it was written, from this or another device. */
   answered?: boolean;
+  /** 1.3: the note answers the question with this id (as `ask` gave it). */
+  answers?: string;
 }
 export interface FeedbackPlace { title: string; back: Record<string, unknown> }
 export interface WorkFeedback { notes: FeedbackNote[]; place: FeedbackPlace }
@@ -120,6 +134,7 @@ export function readFeedbackNote(v: unknown): FeedbackNote | null {
   return {
     id: o.id, text, ...(part ? { part } : {}), at: Math.round(o.at),
     ...(o.resolved === true ? { resolved: true } : {}), ...(o.answered === true ? { answered: true } : {}),
+    ...(typeof o.answers === "string" && NOTE_ID.test(o.answers) ? { answers: o.answers } : {}),
   };
 }
 
@@ -267,6 +282,49 @@ export function parseWorkFeedbackUpdated(v: unknown): WorkBoardUpdate {
   return added === null || gone === null ? { state: "absent" } : { state: "updated", added, gone };
 }
 
+// ------------------------------------------------------------------ 1.3: ask the session
+
+/** What `ask` carries: a Builder project and one question. */
+export interface WorkQuestion { project: string; question: string }
+
+/**
+ * A question as it may travel: one line (no line break, tab or other control character), spaces at either end dropped, not
+ * empty, at most WORK_QUESTION_MAX characters. Null otherwise; never throws. Strict on purpose: nothing is cut or joined, so the
+ * question people read is the one that was written.
+ */
+export function parseWorkQuestion(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
+  if (/[\u0000-\u001f\u007f\u2028\u2029]/.test(v)) return null;
+  const q = v.trim();
+  return q && q.length <= WORK_QUESTION_MAX ? q : null;
+}
+
+/** The `ask` call's args, as a provider reads them: exactly `{ project, question }`. Null otherwise; never throws. */
+export function parseWorkFeedbackQuestion(args: unknown): WorkQuestion | null {
+  try {
+    const o = rec(args);
+    if (!o || !exactly(o, ["project", "question"])) return null;
+    const { project } = o;
+    if (typeof project !== "string" || !PROJECT.test(project)) return null;
+    const question = parseWorkQuestion(o.question);
+    return question ? { project, question } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What came of an `ask`: put to the session (with the question's opaque id), refused by Creative, or no answer. */
+export type WorkAsked = { state: "asked"; id: string } | { state: "refused" } | { state: "absent" };
+
+/** A provider's reply to `ask`, as the consumer reads it: `{ ok: true, id }` with a well-formed id, `{ ok: false }`, else nothing. */
+export function parseWorkFeedbackAsked(v: unknown): WorkAsked {
+  const o = rec(v);
+  if (!o || typeof o.ok !== "boolean") return { state: "absent" };
+  if (!o.ok) return { state: "refused" };
+  return typeof o.id === "string" && NOTE_ID.test(o.id) ? { state: "asked", id: o.id } : { state: "absent" };
+}
+
 export interface ServeOptions {
   /** How long a call waits for a fresh answer before it answers with the last one (or nothing). Below the shell's 2.5 s. */
   deadlineMs?: number;
@@ -286,6 +344,11 @@ export interface WorkFeedbackHandlers {
    * It must not change anything once `until` (ms, by `now`) has passed: the call has already been answered "not done" by then.
    */
   update?: (u: WorkOutlineUpdate, until: number) => WorkUpdateCounts | null | Promise<WorkUpdateCounts | null>;
+  /**
+   * 1.3: put `q.question` to the newest review session from `q.project`. The question card's opaque id when it did, null when it
+   * would not (no such session, view only, ended, too many open questions). Nothing may change once `until` has passed.
+   */
+  ask?: (q: WorkQuestion, until: number) => string | null | Promise<string | null>;
 }
 
 /**
@@ -302,6 +365,7 @@ export function serveWorkFeedback(
   const answer = typeof handlers === "function" ? handlers : handlers.notes;
   const mark = typeof handlers === "function" ? undefined : handlers.answered;
   const bring = typeof handlers === "function" ? undefined : handlers.update;
+  const put = typeof handlers === "function" ? undefined : handlers.ask;
   const deadlineMs = o.deadlineMs ?? 2000, freshMs = o.freshMs ?? 5000, now = o.now ?? Date.now;
   const kept = new Map<string, { at: number; value: WorkFeedback | null }>();
   const reading = new Map<string, Promise<WorkFeedback | null>>();
@@ -342,13 +406,28 @@ export function serveWorkFeedback(
     kept.delete(u.project);
     return { ok: true, added, gone };
   };
-  const features = [...(mark ? [WORK_FEEDBACK_ANSWER_FEATURE] : []), ...(bring ? [WORK_FEEDBACK_UPDATE_FEATURE] : [])];
+  const asked = async (args: unknown): Promise<{ ok: true; id: string } | { ok: false }> => {
+    const q = parseWorkFeedbackQuestion(args);
+    if (!q || !put) return { ok: false };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), deadlineMs); });
+    const id = await Promise.race([Promise.resolve().then(() => put(q, now() + deadlineMs)).catch(() => null), late]);
+    clearTimeout(timer);
+    if (typeof id !== "string" || !NOTE_ID.test(id)) return { ok: false };
+    // What was kept for this project no longer says the truth about the session.
+    kept.delete(q.project);
+    return { ok: true, id };
+  };
+  const features = [
+    ...(mark ? [WORK_FEEDBACK_ANSWER_FEATURE] : []), ...(bring ? [WORK_FEEDBACK_UPDATE_FEATURE] : []), ...(put ? [WORK_FEEDBACK_ASK_FEATURE] : []),
+  ];
   return link.provide(WORK_FEEDBACK_LINKS[app], {
     version: WORK_FEEDBACK_VERSION,
     ...(features.length ? { features } : {}),
     onCall: async (name, args) => {
       if (name === WORK_FEEDBACK_ANSWER_CALL) return marked(args);
       if (name === WORK_FEEDBACK_UPDATE_CALL) return bring ? updated(args) : null;
+      if (name === WORK_FEEDBACK_ASK_CALL) return put ? asked(args) : null;
       if (name !== WORK_FEEDBACK_CALL) return null;
       const project = parseWorkFeedbackAsk(args);
       if (!project) return null;
@@ -380,6 +459,16 @@ export interface WorkFeedbackSource {
    * `update` feature, an error or a timeout; "refused" when the app would not; never throws.
    */
   update(project: string, outline: WorkOutline, app?: WorkFeedbackApp): Promise<WorkBoardUpdate>;
+  /**
+   * 1.3: whether Creative is there and says it takes questions (the feature `ask`). False for no provider, an older Creative, an
+   * error or a timeout; never throws. Builder shows its question field only when this is true.
+   */
+  asks(): Promise<boolean>;
+  /**
+   * 1.3: put one question (parsed by `parseWorkQuestion`) to the review session from this project. "absent" for no provider, a
+   * Creative without `ask`, a bad question or project, an error or a timeout; "refused" when Creative would not; never throws.
+   */
+  question(project: string, question: string): Promise<WorkAsked>;
   /** Close the links, until the next ask opens them again. */
   rest(): void;
 }
@@ -444,6 +533,33 @@ export function workFeedbackSource(link: Pick<MiniLink, "consume"> | null | unde
         // A provider that says what it has and does not have `update` is older: nothing to ask.
         if (st.state !== "up" || (st.peer && !st.peer.features.includes(WORK_FEEDBACK_UPDATE_FEATURE))) return absent;
         return parseWorkFeedbackUpdated(await held.c.call(WORK_FEEDBACK_UPDATE_CALL, { project, outline: fitWorkOutline(outline) }, timeoutMs));
+      } catch {
+        return absent;
+      }
+    },
+    async asks() {
+      try {
+        const held = consumer("creative");
+        if (!held) return false;
+        await held.known;
+        const st = held.c.status;
+        return st.state === "up" && !!st.peer?.features.includes(WORK_FEEDBACK_ASK_FEATURE);
+      } catch {
+        return false;
+      }
+    },
+    async question(project, question) {
+      const absent: WorkAsked = { state: "absent" };
+      const q = parseWorkQuestion(question);
+      if (!PROJECT.test(project) || !q) return absent;
+      try {
+        const held = consumer("creative");
+        if (!held) return absent;
+        await held.known;
+        const st = held.c.status;
+        // Only a Creative that says it takes questions is asked: an older one would answer the unknown call with nothing.
+        if (st.state !== "up" || !st.peer?.features.includes(WORK_FEEDBACK_ASK_FEATURE)) return absent;
+        return parseWorkFeedbackAsked(await held.c.call(WORK_FEEDBACK_ASK_CALL, { project, question: q }, timeoutMs));
       } catch {
         return absent;
       }

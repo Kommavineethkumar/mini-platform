@@ -165,7 +165,7 @@ export function telling(
 
 /** What a room must offer to be told: read, write in one batch, and say whether this person may write. */
 export type TellRoom = Pick<CollabRoom<Item, unknown>, "get" | "entries" | "batch" | "readOnly" | "status" | "arrangement">;
-const isTellRoom = (r: unknown): r is TellRoom =>
+export const isTellRoom = (r: unknown): r is TellRoom =>
   typeof r === "object" && r !== null && ["get", "entries", "batch", "arrangement"].every((k) => typeof (r as Record<string, unknown>)[k] === "function");
 
 /** Whether the session's live session has ended: an ended session is not changed. */

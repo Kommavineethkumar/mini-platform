@@ -11,7 +11,7 @@
 // This file asks and keeps; what a person sees (the count, Read, the list, the line Done leaves) is drawn by the one strip under
 // the app's name, ui/AroundThisApp.tsx.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { WORK_FEEDBACK_POLL_MS, type WorkBoardUpdate, type WorkFeedbackApp, type WorkFeedbackBack, type WorkOutline } from "@mini/sdk";
+import { WORK_FEEDBACK_POLL_MS, type WorkAsked, type WorkBoardUpdate, type WorkFeedbackApp, type WorkFeedbackBack, type WorkOutline } from "@mini/sdk";
 import {
   DONE_UNDO_MS, doneFor, homeNotes, markDone, noteOf, readDoneBook, storedDone, unmarkDone, type DoneBook, type FeedbackFrom,
 } from "../core/feedback";
@@ -24,6 +24,9 @@ export interface FeedbackHost {
     answer?(project: string, app: WorkFeedbackApp, id: string, done: boolean): Promise<boolean>;
     /** Keeping the board and session in step (ui/BoardInStep.tsx): bring the board (Canvas) or review session (Creative) up to date. */
     update?(project: string, outline: WorkOutline, app?: WorkFeedbackApp): Promise<WorkBoardUpdate>;
+    /** Ask the session (ui/AskSession.tsx): whether Creative takes questions, and put one to the review session. */
+    asks?(): Promise<boolean>;
+    question?(project: string, question: string): Promise<WorkAsked>;
     rest(): void;
   } | null;
   onActive?: (cb: (active: boolean) => void) => () => void;
@@ -32,6 +35,8 @@ export interface FeedbackHost {
   boards?: { get(): Promise<unknown>; set(value: unknown): Promise<void> };
   /** Keeping the session in step: what a review session was last sent or told, per app, kept on this device. */
   sessions?: { get(): Promise<unknown>; set(value: unknown): Promise<void> };
+  /** Ask the session: the questions asked, per app, kept on this device. */
+  asks?: { get(): Promise<unknown>; set(value: unknown): Promise<void> };
 }
 
 /** The line Done leaves: which note, the app it came from, and whether that app said it marked it. */
@@ -101,6 +106,9 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
   }, [after?.key, after?.marked, held]);
   return {
     notes,
+    // Ask the session (ui/AskSession.tsx): the link, and whether a review session from this app answered.
+    source,
+    hasSession: live && !!back.creative,
     after: live ? after : null,
     done: (key: string) => {
       const n = noteOf(key);

@@ -3,8 +3,8 @@
 // `parseWorkFeedback`. Provider absent, switched off, undeclared, or with nothing from that project: Builder reads nothing.
 import { describe, expect, it } from "vitest";
 import {
-  parseWorkFeedback, parseWorkFeedbackAnswered, parseWorkFeedbackUpdated, serveWorkFeedback, WORK_FEEDBACK_LINKS, WORK_FEEDBACK_VERSION, type FeedbackAnswer, type WorkFeedback,
-  type WorkOutlineUpdate, type WorkUpdateCounts,
+  parseWorkFeedback, parseWorkFeedbackAnswered, parseWorkFeedbackAsked, parseWorkFeedbackUpdated, serveWorkFeedback, WORK_FEEDBACK_LINKS, WORK_FEEDBACK_VERSION, type FeedbackAnswer,
+  type WorkFeedback, type WorkOutlineUpdate, type WorkQuestion, type WorkUpdateCounts,
 } from "@mini/sdk";
 import type { ProvideOptions } from "@mini/sdk/link";
 import { LinkBroker, type BrokerApp, type BrokerFrame } from "./islandLink";
@@ -15,9 +15,9 @@ const app = (id: string, provides?: string): BrokerApp => ({ id, version: "1.0.0
 
 /** A provider frame: the real SDK helper registers its options, and the broker's commands reach them as an app frame would. */
 function providerFrame(frameId: string, appId: string, which: "canvas" | "creative", answer: (project: string) => WorkFeedback | null, answered?: (a: FeedbackAnswer) => boolean,
-  update?: (u: WorkOutlineUpdate) => WorkUpdateCounts | null) {
+  update?: (u: WorkOutlineUpdate) => WorkUpdateCounts | null, ask?: (q: WorkQuestion) => string | null) {
   let opts: ProvideOptions | undefined;
-  const handlers = answered || update ? { notes: answer, ...(answered ? { answered } : {}), ...(update ? { update } : {}) } : answer;
+  const handlers = answered || update || ask ? { notes: answer, ...(answered ? { answered } : {}), ...(update ? { update } : {}), ...(ask ? { ask } : {}) } : answer;
   serveWorkFeedback({ provide: (_id, o) => { opts = o; return { publish() {}, signal() {}, close() {} }; } }, which, handlers, { freshMs: 0 });
   const frame: BrokerFrame & { posted: Record<string, unknown>[] } = {
     frameId, appId, posted: [], post(m) { this.posted.push(m); },
@@ -188,5 +188,47 @@ describe("work.feedback through the shell", () => {
     expect(await update(WORK_FEEDBACK_LINKS.creative, { project: "p2", outline })).toEqual({ state: "refused" });
     expect(await update(WORK_FEEDBACK_LINKS.creative, { project: "p1", outline, people: ["Asha"] })).toEqual({ state: "refused" });
     expect(asked).toHaveLength(3);
+  });
+
+  it("ask the session: Builder puts one question to Creative, only one that says it takes questions, and the answers come back tied to it", async () => {
+    const asked: WorkQuestion[] = [];
+    const answered = { ...SESSION, notes: [...SESSION.notes, { id: "n3", text: "Sign-up first", at: 7, answers: "nq1" }] };
+    const w = world([app("dev.mini.builder"), app("dev.mini.creative", WORK_FEEDBACK_LINKS.creative)]);
+    const creative = w.add(providerFrame("f-cr", "dev.mini.creative", "creative", () => answered, () => true, () => ({ added: 0, gone: 0 }),
+      (q) => { asked.push(q); return q.project === "p1" ? "nq1" : null; }));
+    w.b.hello(creative, { type: "link.hello", link: WORK_FEEDBACK_LINKS.creative, role: "provider", version: "1.3.0", features: ["answered", "update", "ask"] });
+    const builder = w.consumer("f-bd", "dev.mini.builder");
+    w.b.hello(builder, { type: "link.hello", link: WORK_FEEDBACK_LINKS.creative, role: "consumer", range: "^1.0.0", features: [] });
+    await tick();
+    expect(lastStatus(builder, WORK_FEEDBACK_LINKS.creative)).toMatchObject({ state: "up", peer: { appId: "dev.mini.creative", version: WORK_FEEDBACK_VERSION, features: ["answered", "update", "ask"] } });
+    const put = async (args: unknown) => {
+      await w.b.call(builder.frameId, { type: "link.call", id: `q${builder.posted.length}`, link: WORK_FEEDBACK_LINKS.creative, name: "ask", args });
+      for (let i = 0; i < 5; i++) await tick();
+      const r = result(builder) as { ok?: boolean; output?: unknown } | undefined;
+      return r?.ok ? parseWorkFeedbackAsked(r.output) : { state: "absent" };
+    };
+    const q = "Should sign-up come before the tour?";
+    expect(await put({ project: "p1", question: q })).toEqual({ state: "asked", id: "nq1" });
+    expect(asked).toEqual([{ project: "p1", question: q }]);
+    // No session from that app, two lines, too long, or more than the question: not asked.
+    expect(await put({ project: "p2", question: q })).toEqual({ state: "refused" });
+    expect(await put({ project: "p1", question: "Two\nlines" })).toEqual({ state: "refused" });
+    expect(await put({ project: "p1", question: "x".repeat(141) })).toEqual({ state: "refused" });
+    expect(await put({ project: "p1", question: q, by: "Asha" })).toEqual({ state: "refused" });
+    expect(asked).toHaveLength(2);
+    const back = await ask(w, builder, WORK_FEEDBACK_LINKS.creative, "p1");
+    expect(back?.notes.find((n) => n.text === "Sign-up first")?.answers).toBe("nq1");
+    // An older Creative (1.2, no `ask`) says so, and answers the unknown call with nothing.
+    const w2 = world([app("dev.mini.builder"), app("dev.mini.creative", WORK_FEEDBACK_LINKS.creative)]);
+    const old = w2.add(providerFrame("f-cr", "dev.mini.creative", "creative", () => SESSION, () => true, () => ({ added: 0, gone: 0 })));
+    w2.b.hello(old, { type: "link.hello", link: WORK_FEEDBACK_LINKS.creative, role: "provider", version: "1.2.0", features: ["answered", "update"] });
+    const b2 = w2.consumer("f-bd", "dev.mini.builder");
+    w2.b.hello(b2, { type: "link.hello", link: WORK_FEEDBACK_LINKS.creative, role: "consumer", range: "^1.0.0", features: [] });
+    await tick();
+    expect(lastStatus(b2, WORK_FEEDBACK_LINKS.creative)).toMatchObject({ state: "up", peer: { features: ["answered", "update"] } });
+    await w2.b.call(b2.frameId, { type: "link.call", id: "q0", link: WORK_FEEDBACK_LINKS.creative, name: "ask", args: { project: "p1", question: q } });
+    for (let i = 0; i < 5; i++) await tick();
+    const r = result(b2) as { ok?: boolean; output?: unknown } | undefined;
+    expect(r?.ok ? r.output : null).toBeNull();
   });
 });

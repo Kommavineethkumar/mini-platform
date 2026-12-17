@@ -18,7 +18,9 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Button, frameHidden, Icon, linkButtonClass, motionLevel, TRAIL_APP_ICON, TRAIL_APP_NAME } from "@mini/kit";
+import { listRows, questionHeading, rowNotes, type AskedQuestion } from "../core/ask";
 import { doneLine, feedbackLine, noteCount, READ_WORDS, type HomeNote } from "../core/feedback";
+import { AskField } from "./AskSession";
 import { behindShort, behindWords, UPDATE_WORDS, updateLabel, type InStepTo } from "../core/inStep";
 import type { Said } from "./BoardInStep";
 import type { DoneAfter } from "./FeedbackHome";
@@ -47,6 +49,13 @@ export interface AroundThisAppProps {
   inStep: { behind: boolean; to: readonly InStepTo[]; said: Said | null; busy: boolean; onUpdate: () => void };
   /** The working screen is in its one-column form: the strip takes two lines, the path first. */
   narrow?: boolean;
+  /**
+   * Ask the session (ui/AskSession.tsx): the field at the top of the list, given only when the app has a review session that
+   * takes questions; the questions asked here, to head their answers; and what the last question did, said in the live region.
+   */
+  ask?: { busy: boolean; onAsk: (question: string) => Promise<boolean> } | null;
+  questions?: readonly AskedQuestion[];
+  asked?: Said | null;
 }
 
 const LIST_ID = "bd-feedback-list";
@@ -80,7 +89,10 @@ export function AroundThisApp(p: AroundThisAppProps) {
   // behind), and the line Done left with its Undo.
   const updated = inStep.said?.ok && !inStep.behind ? inStep.said : null;
   const problem = inStep.said && !inStep.said.ok && inStep.behind ? inStep.said : null;
-  const message = updated ?? problem;
+  const message = updated ?? problem ?? p.asked ?? null;
+  // Answers to a question asked here stand under it; the rest stay as they come (core/ask.ts).
+  const rows = useMemo(() => listRows(notes, p.questions ?? []), [notes, p.questions]);
+  const order = useMemo(() => rowNotes(rows), [rows]);
 
   const close = () => { setOpen(false); toggle()?.focus(); };
   // After a note leaves the list, the next one (else the count, else Undo) keeps the focus, so the keyboard is never dropped.
@@ -124,6 +136,28 @@ export function AroundThisApp(p: AroundThisAppProps) {
       aria-label={updateLabel(inStep.to)} onClick={inStep.onUpdate}>{UPDATE_WORDS}</button> });
   }
 
+  // One note in the list, alone or under its question; `i` is its place in the list as shown, for the focus after it leaves.
+  const noteRow = (n: HomeNote) => {
+    const i = order.indexOf(n);
+    const where = `${TRAIL_APP_NAME[n.from]} · ${n.place.title}`;
+    return (
+      <li key={n.key} class="bd-feedback-item" data-note={n.key} {...step(n.key)}>
+        <p class="bd-feedback-text">{n.text}</p>
+        <p class="bd-feedback-meta">
+          {n.place.back && p.onOpen
+            ? <button type="button" class="bd-feedback-from" title={`Open in ${TRAIL_APP_NAME[n.from]}: ${n.place.title}`} onClick={() => p.onOpen?.(n)}><Icon name={TRAIL_APP_ICON[n.from]} size={12} /><span class="ell">{where}</span></button>
+            : <span class="bd-feedback-from"><Icon name={TRAIL_APP_ICON[n.from]} size={12} /><span class="ell">{where}</span></span>}
+          {n.part && <span class="bd-feedback-part">On {n.part}</span>}
+        </p>
+        <div class="bd-feedback-acts">
+          <Button kind="primary" size="sm" class="bd-feedback-change" onClick={() => { setOpen(false); p.onChange(n); }}>Change this</Button>
+          <Button kind="ghost" size="sm" onClick={() => leave(i, n.key, p.onDone)}>Done</Button>
+          <Button kind="ghost" size="sm" onClick={() => leave(i, n.key, p.onLater)}>Not now</Button>
+        </div>
+      </li>
+    );
+  };
+
   const showing = Boolean(p.path) || items.length > 0 || !!message || !!after;
   return (
     <section ref={strip} class={`bd-around${p.narrow ? " bd-around-narrow" : ""}`} aria-label="Around this app"
@@ -150,28 +184,16 @@ export function AroundThisApp(p: AroundThisAppProps) {
           {items.map((x) => <span key={x.key} class="bd-around-item">{x.node}</span>)}
         </div>
       </div>
+      {open && notes.length > 0 && p.ask && <AskField busy={p.ask.busy} onAsk={p.ask.onAsk} onClose={close} />}
       {open && notes.length > 0 && (
         <ul id={LIST_ID} ref={list} class="bd-feedback-list" aria-label="Notes that came back"
           onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } }}>
-          {notes.map((n, i) => {
-            const where = `${TRAIL_APP_NAME[n.from]} · ${n.place.title}`;
-            return (
-              <li key={n.key} class="bd-feedback-item" data-note={n.key} {...step(n.key)}>
-                <p class="bd-feedback-text">{n.text}</p>
-                <p class="bd-feedback-meta">
-                  {n.place.back && p.onOpen
-                    ? <button type="button" class="bd-feedback-from" title={`Open in ${TRAIL_APP_NAME[n.from]}: ${n.place.title}`} onClick={() => p.onOpen?.(n)}><Icon name={TRAIL_APP_ICON[n.from]} size={12} /><span class="ell">{where}</span></button>
-                    : <span class="bd-feedback-from"><Icon name={TRAIL_APP_ICON[n.from]} size={12} /><span class="ell">{where}</span></span>}
-                  {n.part && <span class="bd-feedback-part">On {n.part}</span>}
-                </p>
-                <div class="bd-feedback-acts">
-                  <Button kind="primary" size="sm" class="bd-feedback-change" onClick={() => { setOpen(false); p.onChange(n); }}>Change this</Button>
-                  <Button kind="ghost" size="sm" onClick={() => leave(i, n.key, p.onDone)}>Done</Button>
-                  <Button kind="ghost" size="sm" onClick={() => leave(i, n.key, p.onLater)}>Not now</Button>
-                </div>
-              </li>
-            );
-          })}
+          {rows.map((r) => (r.kind === "note" ? noteRow(r.note) : (
+            <li key={`q-${r.id}`} class="bd-ask-group" data-question={r.id}>
+              <p class="bd-ask-heading">{questionHeading(r)}</p>
+              <ul class="bd-ask-answers" aria-label={`Answers to ${r.text}`}>{r.answers.map(noteRow)}</ul>
+            </li>
+          )))}
         </ul>
       )}
     </section>
