@@ -67,7 +67,7 @@ function Folder({ c, path, depth, current, fold }: { c: Lister; path: string; de
         const full = path ? `${path}/${e.name}` : e.name;
         return e.dir ? (
           <div key={full} data-ag-tree-folder="">
-            <button type="button" class="ag-tree-row" style={pad} aria-expanded={!!open[e.name]} onClick={() => { if (current()) setOpen((o) => ({ ...o, [e.name]: !o[e.name] })); }}>
+            <button type="button" class="ag-tree-row" style={pad} title={`${open[e.name] ? "Close" : "Open"} folder ${full}`} aria-expanded={!!open[e.name]} onClick={() => { if (current()) setOpen((o) => ({ ...o, [e.name]: !o[e.name] })); }}>
               <Icon name={open[e.name] ? "down" : "right"} size={12} /><span class="ag-tree-name">{e.name}</span>
             </button>
             {open[e.name] && <Folder c={c} path={full} depth={depth + 1} current={current} fold={fold} />}
