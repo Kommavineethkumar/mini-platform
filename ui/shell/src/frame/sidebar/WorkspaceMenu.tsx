@@ -2,6 +2,7 @@
 // sidebar's workspace button opens it, and so does the theme frames' menu (frames/FrameMenu.tsx), which cannot import
 // Sidebar.tsx: it reaches Panes, which imports the frame registry. The environments and joining an organisation live in the
 // account menu (AccountMenu.tsx). A long list shows the open workspace and the next few, and the rest wait behind More….
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { contextFor, contexts, newWorkspaceOpen, switchContext } from "../../state/store";
 import { WorkspaceMenuItem } from "./WorkspaceMosaic";
@@ -9,7 +10,6 @@ import { keyFor, shortcutOs } from "../../state/shortcuts";
 import { formatChord } from "../../state/shortcutsModel";
 import { orderedWorkspaces, stepWorkspace } from "../../state/workspaceStep";
 import { MORE_LABEL, useMoreFold } from "../menuFold";
-import { useRevealFocus } from "./revealFocus";
 
 /** How many workspaces besides the open one show before More…. Mini keeps no record of when a workspace was last used, so
  *  these are the ones that follow it in the menu's own order. */
@@ -17,6 +17,7 @@ export const WORKSPACE_ROWS = 5;
 
 /** A command's key as the shortcuts sheet writes it, or nothing when the person removed it. */
 const keyOf = (cmd: string): string | undefined => { const k = keyFor(cmd); return k ? formatChord(k, shortcutOs) : undefined; };
+const workspaceItems = (menu: Element) => [...menu.querySelectorAll<HTMLButtonElement>('button.ws-mi[role="menuitem"]:not(:disabled):not([aria-disabled="true"])')];
 
 /** `up`: (x, y) is the menu's bottom-left corner, for a button low in the window. */
 export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?: boolean; onClose: () => void }) {
@@ -24,7 +25,24 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
   const act = t?.active;
   const go = (c: Parameters<typeof contextFor>[0]) => () => { onClose(); if (c.workspace !== act?.workspace || c.project !== act?.project) void switchContext(contextFor(c)); };
   const [all, showAll] = useMoreFold();
-  const keepPlace = useRevealFocus();
+  const moreLabel = useRef<HTMLSpanElement>(null);
+  const revealFocus = useRef<{ menu: Element; visible: Set<HTMLButtonElement> }>();
+  const reveal = () => {
+    const trigger = moreLabel.current?.closest('button[role="menuitem"]');
+    const menu = trigger?.closest('[role="menu"]');
+    if (menu && trigger === menu.ownerDocument.activeElement) {
+      revealFocus.current = { menu, visible: new Set(workspaceItems(menu)) };
+    }
+    showAll();
+  };
+  useLayoutEffect(() => {
+    const saved = revealFocus.current;
+    revealFocus.current = undefined;
+    // The visible window can wrap, so the newly revealed rows may precede More's old position.
+    // Do not take focus back if a newer interaction has already placed it elsewhere.
+    if (!saved?.menu.isConnected || saved.menu.ownerDocument.activeElement !== saved.menu.ownerDocument.body) return;
+    workspaceItems(saved.menu).find((row) => !saved.visible.has(row))?.focus();
+  }, [all]);
   const order = orderedWorkspaces(t).map((w) => w.context.workspace);
   // A More… row in place of one workspace saves nothing (menuFold.ts): it only folds when two or more would wait.
   const fold = !all && order.length - (WORKSPACE_ROWS + 1) > 1;
@@ -53,7 +71,7 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
           ))}
         </div>
       ))}
-      {fold && <MenuItem icon="more" sub={`${order.length - near.size} more workspaces`} onClick={() => { keepPlace(); showAll(); }}>{MORE_LABEL}</MenuItem>}
+      {fold && <MenuItem icon="more" sub={`${order.length - near.size} more workspaces`} onClick={reveal}><span ref={moreLabel}>{MORE_LABEL}</span></MenuItem>}
       <MenuSep />
       {/* Flow ACC-10: step through the workspaces from here too; the toast after it names where you landed. */}
       {order.length > 1 && <>

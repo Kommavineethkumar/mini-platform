@@ -130,6 +130,42 @@ describe("the toast after a step", () => {
 });
 
 describe("the switcher menu", () => {
+  it.each([
+    { active: "e", mixed: false, first: "C", next: "D", target: { workspace: "ws-d" } },
+    { active: "a", mixed: false, first: "G", next: "H", target: { workspace: "ws-h" } },
+    { active: "e", mixed: true, first: "C", next: "D", target: { account: "acct-a", org: "org-a", workspace: "ws-d", project: undefined } },
+  ])("focuses the first newly revealed workspace and switches only on selection ($active, mixed: $mixed)", async ({ active, mixed, first, next, target }) => {
+    const workspaces = [..."ABCDEFGH"].map((letter) => ({ id: "ws-" + letter.toLowerCase(), name: "Workspace " + letter, projects: [] }));
+    const account = (id: string, org: string, list: typeof workspaces) => ({
+      id, user: { id: "user-" + id, email: id + "@fixture.test" },
+      orgs: [{ id: org, name: org, role: "member", workspaces: list }],
+    });
+    contexts.value = {
+      local: mixed ? workspaces.slice(0, 2) : workspaces,
+      accounts: mixed ? [account("acct-a", "org-a", workspaces.slice(2, 5)), account("acct-b", "org-b", workspaces.slice(5))] : [],
+      active: { workspace: "ws-" + active, ...(mixed ? { account: "acct-a", org: "org-a" } : {}) },
+    } as never;
+    const close = vi.fn();
+    await act(async () => { render(h(WorkspaceMenu, { x: 12, y: 24, onClose: close }), root); });
+    await flush();
+    const menu = document.querySelector('[role="menu"][aria-label="Switch workspace"]')!;
+    const key = (k: string) => act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+    const focused = () => document.activeElement?.querySelector(".t")?.firstChild?.textContent;
+    for (let i = 0; i < 10 && focused() !== "More…"; i++) key("ArrowDown");
+    expect(focused()).toBe("More…");
+    expect(menu.textContent).not.toContain("Workspace " + first);
+    // happy-dom does not synthesize a button click from Enter; use the focused button's activation.
+    await act(async () => { (document.activeElement as HTMLButtonElement).click(); });
+    expect(close).not.toHaveBeenCalled();
+    expect(api.setActive).not.toHaveBeenCalled();
+    expect(focused()).toBe("Workspace " + first);
+    key("ArrowDown");
+    expect(focused()).toBe("Workspace " + next);
+    await act(async () => { (document.activeElement as HTMLButtonElement).click(); });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(api.setActive).toHaveBeenCalledExactlyOnceWith(target);
+  });
+
   it("offers Next and Previous workspace with their keys, and a press switches and toasts", async () => {
     const close = vi.fn();
     act(() => render(h(WorkspaceMenu, { x: 0, y: 0, onClose: close }), root));
