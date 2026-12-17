@@ -88,7 +88,10 @@ export function App() {
   // While an engine runs, every 5 s on screen only; coming back already re-reads (above), so no catch-up run.
   useEffect(() => (ready && hasRunning ? mini.activeInterval(() => { void refresh(); }, 5000, { resume: "never" }) : undefined), [ready, hasRunning]);
   const defaultSuffix = engine?.selected ? " · Used for new tabs" : "";
-  const titleString = engine ? `${statusLine(engine)}${defaultSuffix}`.slice(0, 200) : null;
+  // A download leads the window title with its percent, so it can be followed from the tab strip.
+  const dl = engine?.download;
+  const percent = dl && downloadActive(dl) && dl.total ? `${Math.round(Math.max(0, Math.min(1, dl.received / dl.total)) * 100)}% · ` : "";
+  const titleString = engine ? `${percent}${statusLine(engine)}${defaultSuffix}`.slice(0, 200) : null;
   useEffect(() => { if (titleString !== null) mini.ui.setTitle("Chromium", titleString); }, [titleString]);
   useEffect(() => { if (!shown.current.rows) setMenu(null); if (shown.current.notes < 2) setAllNotes(false); });
   // Escape answers the remove question with Keep, as a dialog would.
