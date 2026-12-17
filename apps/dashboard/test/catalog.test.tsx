@@ -14,6 +14,7 @@ import { GridCtl, cellAtPoint } from "../src/ui/gridctl";
 import { DOC_KEY } from "../src/core/doc";
 import { insertIndexForCell } from "../src/core/grid";
 import { SETUP_DISMISSED_KEY } from "../src/core/setup";
+import { NEW_WIDGETS_KEY } from "../src/core/newWidgets";
 import type { HostApi } from "../src/client";
 import type { Doc, WidgetDecl } from "../src/core/types";
 
@@ -384,5 +385,18 @@ describe("the catalog search shortcut", () => {
     expect(ev.defaultPrevented).toBe(false);
     expect(document.activeElement).toBe(other);
     other.remove();
+  });
+});
+
+describe("New badges", () => {
+  afterEach(() => localStorage.removeItem(NEW_WIDGETS_KEY));
+  it("shows New on a widget the catalog had not shown before, and not on the others", async () => {
+    const all = catalogEntries({ decls: { value: DECLS }, library: { value: LIB } } as never).filter((e) => e.kind !== "library");
+    localStorage.setItem(NEW_WIDGETS_KEY, JSON.stringify(Object.fromEntries(all.filter((e) => e.key !== "a:dev.mini.agent:runs").map((e) => [e.key, 0]))));
+    await mount();
+    const card = root.querySelector('[data-entry="a:dev.mini.agent:runs"]');
+    expect(card?.querySelector(".cat-new")?.textContent).toBe("New");
+    expect(card?.getAttribute("aria-label")).toContain(", new");
+    expect(root.querySelectorAll(".cat-new").length).toBe(1);
   });
 });

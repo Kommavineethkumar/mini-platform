@@ -6,10 +6,11 @@
 // "Not available on the Dashboard" and the grid refuses it.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, Select, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
+import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, Pill, Select, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import { BUILTINS } from "../core/builtins";
 import { cellsFor } from "../core/grid";
+import { newKeys, noteSeen, readSeen, writeSeen } from "../core/newWidgets";
 import { SIZES, type Size, type WidgetData, type WidgetDecl } from "../core/types";
 import type { Store } from "../store";
 import { catalogDrag, gridRef, modal, useStore } from "./ctx";
@@ -77,6 +78,14 @@ export function Catalog() {
     return [...m];
   }, [all]);
   const shown = filterCatalog(all, q, app);
+  // Widgets that showed up in the catalog this past week carry a small New badge (the Library's, not installed yet, never do).
+  const seen = useMemo(() => {
+    const prev = readSeen();
+    const next = noteSeen(prev, all.filter((e) => e.kind !== "library").map((e) => e.key), Date.now());
+    return { next, changed: next !== prev };
+  }, [all]);
+  useEffect(() => { if (seen.changed) writeSeen(seen.next); }, [seen]);
+  const fresh = useMemo(() => newKeys(seen.next, Date.now()), [seen]);
   const zone = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLDivElement>(null);
   // "/" jumps to the search field from anywhere on the Dashboard while the catalog is open.
@@ -121,7 +130,7 @@ export function Catalog() {
       )}
       <div class="cat-list" role="list" aria-label="Widgets">
         {shown.length === 0 && <div class="cat-none"><p class="muted">No widgets match “{q}”.</p><Button size="sm" onClick={() => { setQ(""); setApp("*"); }}>Clear search</Button></div>}
-        {shown.map((e) => <CatalogCard key={e.key} e={e} zone={() => zone.current} />)}
+        {shown.map((e) => <CatalogCard key={e.key} e={e} isNew={fresh.has(e.key)} zone={() => zone.current} />)}
       </div>
       <div class="cat-foot">
         <Button size="sm" kind="ghost" icon="wand" onClick={() => (modal.value = { t: "builder" })}>Build your own</Button>
@@ -153,7 +162,7 @@ export function CatalogPreview({ e, size, width }: { e: CatEntry; size: Size; wi
   );
 }
 
-function CatalogCard({ e, zone }: { e: CatEntry; zone: () => HTMLElement | null }) {
+function CatalogCard({ e, isNew, zone }: { e: CatEntry; isNew?: boolean; zone: () => HTMLElement | null }) {
   const store = useStore();
   // The card opens at the widget's default size, but no wider than large: an extra large preview would be too small to read here.
   const [size, setSize] = useState<Size>(() => { const d = e.sizes.includes(e.defaultSize) ? e.defaultSize : e.sizes[0] ?? "m"; return d === "xl" ? (e.sizes.find((s) => s === "l" || s === "m") ?? d) : d; });
@@ -178,7 +187,7 @@ function CatalogCard({ e, zone }: { e: CatEntry; zone: () => HTMLElement | null 
     });
   };
   return (
-    <article class="cat-card" role="listitem" tabIndex={0} aria-label={`${e.title}, ${e.appName}${ok ? "" : e.kind === "library" ? ", not installed" : ", not available on the Dashboard"}. Press Enter to add it.`}
+    <article class="cat-card" role="listitem" tabIndex={0} aria-label={`${e.title}, ${e.appName}${isNew ? ", new" : ""}${ok ? "" : e.kind === "library" ? ", not installed" : ", not available on the Dashboard"}. Press Enter to add it.`}
       data-entry={e.key} data-ok={ok ? "1" : "no"}
       onKeyDown={(ev) => { if (ev.key === "Enter" && ev.target === ev.currentTarget) { ev.preventDefault(); add(); } }}>
       <div class="cat-grab" onPointerDown={start} title={ok ? "Drag onto your dashboard" : undefined}>
@@ -188,6 +197,7 @@ function CatalogCard({ e, zone }: { e: CatEntry; zone: () => HTMLElement | null 
       <div class="cat-meta">
         <span class="cat-ic">{iconOf(store, e, 14)}</span>
         <span class="cat-tx"><span class="cat-name">{e.title}</span><span class="cat-app">{e.appName}</span></span>
+        {isNew && <span class="cat-new" title="Added to the catalog this week"><Pill kind="ink">New</Pill></span>}
       </div>
       {e.description && <p class="cat-d">{e.description}</p>}
       <div class="cat-row">
