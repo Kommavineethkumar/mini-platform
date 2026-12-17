@@ -19,6 +19,7 @@ import { StainKept } from "./StainKeptList";
 import { StainSent } from "./StainSent";
 import { StainWritten } from "./StainWritten";
 import { matchNotebook, Notebook } from "./Notebook";
+import { useSlashFind } from "./slashFind";
 import { Confirm } from "./bots/Confirm";
 
 type Tab = "notebook" | "items" | "suggested" | "tasks" | "faded" | "files" | "history";
@@ -326,6 +327,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const [scope, setScope] = useState<ScopeKind>("workspace");
   const [kind, setKind] = useState<Kind>("all");
   const [find, setFind] = useState("");
+  useSlashFind("Find a remembered item");
   const [file, setFile] = useState<string | undefined>();
   const [commit, setCommit] = useState<string | undefined>();
   const [tidyChoice, setTidyChoice] = useState<DreamMode | undefined>();
@@ -497,7 +499,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
           )}
           {live.length > 3 && (
             <Field value={find} onInput={setFind} icon="search" placeholder="Find an item" ariaLabel="Find a remembered item"
-              trailing={find ? <IconButton icon="x" size={12} label="Clear" onClick={() => setFind("")} /> : undefined} />
+              trailing={find ? <IconButton icon="x" size={12} label="Clear" onClick={() => setFind("")} /> : <kbd class="ag-find-kbd" title="Press / to find">/</kbd>} />
           )}
           {live.length > 0 && shown.length === 0 && find.trim()
             ? <div class="muted">Nothing here matches “{find.trim()}”. <button type="button" class="ag-look-reset" onClick={() => setFind("")}>Clear the search</button></div>
