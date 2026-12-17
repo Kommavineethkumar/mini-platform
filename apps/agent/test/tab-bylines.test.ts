@@ -51,6 +51,12 @@ describe("tabByline: opening, looking, reading", () => {
     expect(tabByline("browser.read.v1", "text")).toBeUndefined();
     expect(tabByline("browser.read.v1", { note: "no text" })).toBeUndefined();
   });
+  it("says the web was searched, never what for or what came back", () => {
+    expect(tabByline("browser.search.v1", { ok: true, query: "secret plans", results: [{ title: "Secret", url: "https://x.test/", snippet: "s" }], count: 1 })).toBe("Searched the web");
+    expect(tabByline("browser.search.v1", { ok: false, reason: "blocked", hint: "h", query: "secret plans" })).toBe("Searched the web, no usable results");
+    expect(tabByline("browser.search.v1", { reason: "no_results" })).toBeUndefined();
+    expect(tabByline("browser.search.v1", "text")).toBeUndefined();
+  });
   it("does not claim a dry run's stand-in output happened", () => {
     const sim = { dryRun: true, simulated: true, simulatedAction: "browser.read.v1", description: "Dry run" };
     expect(tabByline("browser.read.v1", sim)).toBeUndefined();

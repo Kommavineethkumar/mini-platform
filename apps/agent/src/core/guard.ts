@@ -46,7 +46,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
  * publishes a tab it opens as `found` by that chat; Notes publishes a note it creates as `made` by it, and the Editor a file
  * `editor.write.v1` creates; the Terminal publishes a session `terminal.start.v1` starts as `opened` from it.
  */
-export const KIN_FROM_ACTIONS: ReadonlySet<string> = new Set(["browser.navigate.v1", "notes.create.v1", "editor.write.v1", "terminal.start.v1"]);
+export const KIN_FROM_ACTIONS: ReadonlySet<string> = new Set(["browser.navigate.v1", "browser.search.v1", "notes.create.v1", "editor.write.v1", "terminal.start.v1"]);
 
 /** Actions whose results are the web (or a search of it), even when they carry no envelope. */
 export const WEB_ACTION = /^(browser|web|search|net|research)\./;
@@ -431,7 +431,7 @@ export class RunGuard {
   /**
    * The input with the keys that keep parallel runs apart: `runId` where the action takes one, and, for the Browser,
    * this run's own tab (a new one for its first page). Only keys the action's schema declares are added. Kin: `kinFrom` on
-   * `browser.navigate.v1`, `notes.create.v1`, `editor.write.v1` and `terminal.start.v1` (`KIN_FROM_ACTIONS`) is always the
+   * `browser.navigate.v1`, `browser.search.v1`, `notes.create.v1`, `editor.write.v1` and `terminal.start.v1` (`KIN_FROM_ACTIONS`) is always the
    * chat this run may name (`chatKinOfRun`), never what the model wrote, and none for an Incognito page, so a tab the Agent
    * opens says which chat it came from, a note or file it creates says which chat made it, and a shell it starts says which
    * chat opened it.

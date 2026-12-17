@@ -39,6 +39,7 @@ export async function openAction(input: { url?: unknown }, ctx?: UiHandlerCtx) {
 export const AGENT_ACTION_NAMES = [
   "browser.navigate.v1",
   "browser.read.v1",
+  "browser.search.v1",
   "browser.page.compare.v1",
   "browser.click.v1",
   "browser.type.v1",
@@ -80,7 +81,7 @@ export function registerAgentActions() {
       const fn = (await loadAgentActions()).WRAPPED[name];
       if (!fn) throw new MiniApiError("internal", `${name} has no implementation.`);
       // Kin: a navigate's `kinFrom` counts only from an Agent run, as the host stamped the caller (core/kinFound.ts).
-      return fn(name === "browser.navigate.v1" ? withFoundBy(input, ctx?.actor) : input);
+      return fn(name === "browser.navigate.v1" || name === "browser.search.v1" ? withFoundBy(input, ctx?.actor) : input);
     });
   }
 }

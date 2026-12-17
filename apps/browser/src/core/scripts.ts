@@ -280,3 +280,42 @@ for(i=1;i<can.length;i++){var c=can[i],cw=c.currentTime>0,ca=area(c);if((cw&&!bw
 var p=best.play();if(p&&typeof p.catch==='function')p.catch(function(){});
 return {found:found,changed:1,playing:false};
 }catch(e){return {found:0,changed:0,playing:false};}})()`;
+
+/**
+ * The results a search page shows, for browser.search.v1: every visible link that holds a heading (or sits in one) and does not
+ * lead back to the page's own site, in page order, with the text near it as the snippet. The three built-in engines' own
+ * layouts only help to find the block and the snippet; a custom engine works from the heading rule alone. It reads the top
+ * document, never runs the page's code and never clicks. It returns at once: the caller polls while a page fills late.
+ * `reg` is `registrableHost` in core/searchResults.ts (a test keeps them equal); the engines' own redirect addresses
+ * (Google /url, DuckDuckGo /l/, Bing /ck/a) stand for another site, so they pass.
+ */
+export const searchScript = (limit = 8) => {
+  const n = Number.isFinite(limit) ? Math.min(10, Math.max(1, Math.floor(limit))) : 8;
+  return `(function(){
+var MAX=${Math.min(40, n * 3)},HEAD='h1,h2,h3,h4,[role=heading]',INSIDE='h1 a,h2 a,h3 a,h4 a,[role=heading] a,a h1,a h2,a h3,a h4,a [role=heading]';
+function reg(h){var p=String(h||'').toLowerCase().split('.').filter(Boolean);if(p.length<=2)return p.join('.');
+var l=p[p.length-1],s=p[p.length-2];return p.slice(l.length===2&&s.length<=3?-3:-2).join('.');}
+var host=location.hostname,mine=reg(host);
+function hidden(n){for(var g=0;n&&g<300;g++){if(n.nodeType===1){try{var c=getComputedStyle(n);if(c.display==='none'||c.visibility==='hidden')return true;}catch(e){}}n=n.parentNode||n.host||null;}return false;}
+function txt(n){return String((n.innerText!==undefined?n.innerText:n.textContent)||'').replace(/\\s+/g,' ').trim();}
+function leaves(a){var u;try{u=new URL(a.href);}catch(e){return false;}
+if(!/^https?:$/.test(u.protocol))return false;
+if(reg(u.hostname)!==mine)return true;
+return u.pathname==='/url'||/^\\/l\\/?$/.test(u.pathname)||u.pathname==='/ck/a';}
+function snippet(a,head,title){var from=a.contains(head)?a:head;
+var box=a.closest('article[data-testid=result],li.b_algo');
+for(var k=0;!box&&k<4;k++){from=from.parentElement;if(!from)break;
+if(from.querySelectorAll(INSIDE).length>1)break;
+if(txt(from).length>title.length+10)box=from;}
+if(!box)return '';
+var hint=box.querySelector('[data-result=snippet],.b_caption p,[data-sncf]');
+var t=hint&&txt(hint)?txt(hint):txt(box).replace(title,' ').replace(/\\s+/g,' ').trim();
+return t.slice(0,400);}
+var as=document.querySelectorAll('a[href]'),out=[];
+for(var i=0;i<as.length&&i<2000&&out.length<MAX;i++){var a=as[i];
+var head=a.querySelector(HEAD)||a.closest(HEAD);if(!head||!leaves(a)||hidden(a))continue;
+var title=txt(head)||txt(a);if(!title)continue;
+out.push({title:title.slice(0,300),href:a.href,snippet:snippet(a,head,title)});}
+return {host:host,candidates:out,text:txt(document.body||document.documentElement).slice(0,600)};
+})()`;
+};
