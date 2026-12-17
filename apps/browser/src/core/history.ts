@@ -130,16 +130,23 @@ export function removeHistory(list: HistoryEntry[], pred: (h: HistoryEntry) => b
 }
 
 /** Group newest-first entries by local calendar day label. */
-export function groupByDay(entries: HistoryEntry[], now = Date.now()): { label: string; entries: HistoryEntry[] }[] {
-  const start = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
-  const today = start(now);
-  const groups: { label: string; entries: HistoryEntry[] }[] = [];
+export function groupByDay(entries: HistoryEntry[], now = Date.now()): { day: number; label: string; entries: HistoryEntry[] }[] {
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  yesterday.setHours(0, 0, 0, 0);
+  const todayDay = today.getTime(), yesterdayDay = yesterday.getTime(), year = today.getFullYear();
+  const groups: { day: number; label: string; entries: HistoryEntry[] }[] = [];
   for (const h of entries) {
-    const day = start(h.visitedAt);
-    const diff = Math.round((today - day) / 86_400_000);
-    const label = diff <= 0 ? "Today" : diff === 1 ? "Yesterday" : new Date(day).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+    const date = new Date(h.visitedAt);
+    date.setHours(0, 0, 0, 0);
+    const day = date.getTime();
     const g = groups[groups.length - 1];
-    if (g && g.label === label) g.entries.push(h); else groups.push({ label, entries: [h] });
+    if (g && g.day === day) { g.entries.push(h); continue; }
+    const label = day === todayDay ? "Today" : day === yesterdayDay ? "Yesterday" :
+      date.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", year: date.getFullYear() === year ? undefined : "numeric" });
+    groups.push({ day, label, entries: [h] });
   }
   return groups;
 }

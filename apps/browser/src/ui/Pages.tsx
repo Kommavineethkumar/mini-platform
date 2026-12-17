@@ -839,7 +839,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer }
       {!rows.length && !status && <Empty icon="history" title={q || by !== "all" ? "No matching pages" : "No history yet"} sub={q ? "Try fewer words." : "Pages you visit are listed here. Private tabs never appear."} />}
       <div ref={list}>
       {groups.map((g) => (
-        <section key={g.label} aria-label={g.label}>
+        <section key={g.day} aria-label={g.label}>
           <div class="start-sec" style={{ margin: "var(--sp-15) 0" }}>{g.label}</div>
           {g.entries.map((h) => { const ch = lookOn ? historyChangeFor(h, viewer) : undefined; return (
             <Fragment key={historyRenderKey(h)}>

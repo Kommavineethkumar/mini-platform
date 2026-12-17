@@ -98,6 +98,31 @@ describe("search and titles", () => {
     ], now);
     expect(g.map((x) => x.label)).toEqual(["Today", "Yesterday"]);
   });
+
+  it("keeps actual local dates separate and includes the year on older groups", () => {
+    const currentDay = new Date(2026, 3, 1);
+    const olderDay = new Date(2020, 3, 1);
+    const latest = { url: "https://a.example/", title: "Recent", visitedAt: new Date(2026, 3, 1, 10).getTime(), by: "you" } as const;
+    const sameDay = { ...latest, title: "Same day", visitedAt: new Date(2026, 3, 1, 8).getTime() };
+    const older = { ...latest, title: "Older", visitedAt: new Date(2020, 3, 1, 10).getTime() };
+    const labels = { weekday: "long", month: "short", day: "numeric" } as const;
+    const groups = groupByDay([latest, sameDay, older], new Date(2026, 8, 30, 12).getTime());
+    expect(groups).toEqual([
+      { day: currentDay.getTime(), label: currentDay.toLocaleDateString(undefined, labels), entries: [latest, sameDay] },
+      { day: olderDay.getTime(), label: olderDay.toLocaleDateString(undefined, { ...labels, year: "numeric" }), entries: [older] },
+    ]);
+  });
+
+  it("relates Today and Yesterday to the local calendar, without treating future visits as Today", () => {
+    const future = new Date(2026, 2, 10);
+    const dates = [future, new Date(2026, 2, 9), new Date(2026, 2, 8)];
+    const visits = dates.map((date): HistoryEntry => ({ url: "https://clock.example/", title: "", visitedAt: date.getTime(), by: "you" }));
+    const groups = groupByDay(visits, new Date(2026, 2, 9, 12).getTime());
+    expect(groups.map(g => g.day)).toEqual(dates.map(date => date.getTime()));
+    expect(groups.map(g => g.label)).toEqual([
+      future.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }), "Today", "Yesterday",
+    ]);
+  });
 });
 
 describe("agent visits carry their run", () => {
