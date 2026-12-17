@@ -612,3 +612,15 @@ select.inp { padding-right: var(--sp-2); }
 .kind { width: 100%; display: flex; align-items: center; gap: var(--sp-25); text-align: left; padding: var(--pad-in); border: 0; border-radius: var(--c-row-r, var(--r-in)); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); min-height: 52px; }
 .kind:hover { background: var(--c-row-hov-c, var(--hover)); }
 .kind .bp-text .muted { font-size: var(--fs-sm); }
+/* Quick style (Labs `labsLook`): the Style panel's accent swatches and typefaces. Colours shown are the app's choices, not Mini's. */
+.bd-look { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); }
+.bd-look-set { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; border: 0; min-width: 0; }
+.bd-look-head { margin: 0; padding: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); }
+.bd-look-swatches { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.bd-look-swatch { position: relative; width: var(--sp-6); height: var(--sp-6); padding: 0; border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--swatch); cursor: pointer; }
+.bd-look-swatch[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: var(--sp-05); }
+.bd-look-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: var(--sp-05); }
+.bd-look-any { background: conic-gradient(from 0deg, var(--swatch), var(--fill), var(--swatch)); overflow: hidden; }
+.bd-look-any input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.bd-look-any:focus-within { outline: 2px solid var(--accent); outline-offset: var(--sp-05); }
+.bd-look-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-1); }
