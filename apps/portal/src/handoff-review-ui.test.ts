@@ -402,6 +402,43 @@ it("shows the sender’s withdraw action rather than allowing them to accept the
   expect(posts()).toEqual([["receipt-fixture", "POST", "/orgs/org/handoffs/handoff/withdraw", { version: 1 }]]);
 });
 
+it.each(["project", "evidence"] as const)("explains why the Agent preview is missing for an accepted handoff (%s)", async missing => {
+  offer = { ...offer, status: "accepted", version: 2 };
+  const originalWorkspaces = fx.workspaces;
+  const originalEvidence = offer.evidence;
+  if (missing === "project") fx.workspaces = [];
+  else offer = { ...offer, evidence: originalEvidence.map(item => ({ ...item, accessible: false })) };
+  const why = missing === "project"
+    ? "Agent preview needs this project in your current workspace list."
+    : "Agent preview needs access to all shared evidence. Refresh handoffs after access changes.";
+  await open();
+  await choose("Release notes");
+  expect(root.textContent).toContain("No Agent run was started");
+  expect(root.textContent).toContain(why);
+  expect(button("Preview in Agent")).toBeUndefined();
+  expect(fx.fresh).toHaveBeenCalledExactlyOnceWith("GET", "/api/v1/portal/receipt-fixture/orgs/org/handoffs", undefined, { cache: "no-store" });
+  const initiallyRead = [["receipt-fixture", "GET", "/orgs/org/handoffs", undefined]];
+  expect(fx.request.mock.calls).toEqual(initiallyRead);
+
+  if (missing === "project") {
+    fx.workspaces = originalWorkspaces;
+    await open();
+    expect(fx.fresh).toHaveBeenCalledTimes(1);
+  } else {
+    let finish!: (value: { received: RunHandoff[]; sent: RunHandoff[] }) => void;
+    fx.fresh.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    await click("Refresh handoffs");
+    expect(root.textContent).not.toContain(why);
+    expect(button("Preview in Agent")).toBeUndefined();
+    await act(async () => finish({ received: [{ ...offer, evidence: originalEvidence }], sent: [] }));
+    expect(fx.fresh).toHaveBeenCalledTimes(2);
+  }
+  await vi.waitFor(() => expect(button("Preview in Agent")?.disabled).toBe(false));
+  expect(root.textContent).not.toContain(why);
+  expect(fx.openView).not.toHaveBeenCalled();
+  expect(fx.request.mock.calls).toEqual(initiallyRead);
+});
+
 it("records a free-text answer and opens a read-only Agent preview by scoped ID only", async () => {
   offer = { ...offer, decision: { question: "How should this read?", options: [] } };
   await open(); await choose("Release notes");

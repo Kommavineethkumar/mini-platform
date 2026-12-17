@@ -329,11 +329,13 @@ function Review({ account, offer, place, now, refreshing, refresh, currentReview
       {status === "offered" && sender && <Button disabled={disabled} onClick={() => void decide("withdraw")}>Withdraw offer</Button>}
       {status === "accepted" && <Note icon="check">Portal recorded the handoff. No Agent run was started by this decision.</Note>}
       {status === "accepted" && offer.choice && <div><b>Recorded decision:</b> {offer.choice}</div>}
-      {status === "accepted" && recipient && recipientWorkspace && !missingEvidence && (
+      {status === "accepted" && recipient && (recipientWorkspace && !missingEvidence ? (
         <Button disabled={refreshing || openingPreview} onClick={() => void openAgentPreview()}>
           {openingPreview ? "Opening Agent preview…" : "Preview in Agent"}
         </Button>
-      )}
+      ) : !refreshing && <p class="muted" role="status">{!recipientWorkspace
+        ? "Agent preview needs this project in your current workspace list."
+        : "Agent preview needs access to all shared evidence. Refresh handoffs after access changes."}</p>)}
       {evidence && !refreshing && <Sheet title="Shared evidence" onClose={closeEvidence}
         footer={<Button onClick={closeEvidence}>Back to handoff</Button>}>
         {evidence.state === "loading" ? <p role="status">Checking shared evidence…</p>
