@@ -635,3 +635,6 @@ select.inp { padding-right: var(--sp-2); }
 .bd-look-any input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .bd-look-any:focus-within { outline: 2px solid var(--accent); outline-offset: var(--sp-05); }
 .bd-look-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-1); }
+/* Try another way (Labs): the question before a copy. */
+.bd-another-from { margin: 0 0 var(--sp-3); }
+.bd-another-ways { margin: 0 0 var(--sp-3); }
