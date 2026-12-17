@@ -108,6 +108,9 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
   };
   for (const k of ["views", "actions", "widgets", "skills", "background", "topbar"]) if (m[k] !== undefined) out[k] = m[k];
   out.capabilities = (d.app ? appCapabilities(d.app) : d.capabilities).map(toManifestCapability);
+  // An html app's sites come from generated code, so the host holds each to public addresses (`publicOnly`, mini-caps net.rs):
+  // a listed name can never reach this computer or the local network, whatever it resolves to.
+  if (d.app) for (const c of out.capabilities as Record<string, unknown>[]) if (c.id === "net.fetch") c.publicOnly = true;
   // Cross-app data: the exact actions of other apps the page reads from, as the code names them (core/app/crossApp.ts).
   if (d.app) (out.capabilities as unknown[]).push(...invokeCapability(d.app.html));
   out.roles = ["desktop", "server"];

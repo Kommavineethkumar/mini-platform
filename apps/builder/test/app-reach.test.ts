@@ -585,7 +585,7 @@ describe("the installable package", () => {
     ]);
     const manifest = draftToManifest(d) as { capabilities: Array<Record<string, unknown>> };
     expect(manifest.capabilities).toEqual([
-      { id: "net.fetch", hosts: ["api.open-meteo.com"], reason: "Get and send information with api.open-meteo.com." },
+      { id: "net.fetch", hosts: ["api.open-meteo.com"], publicOnly: true, reason: "Get and send information with api.open-meteo.com." },
       { id: "model", reason: "Answer your questions with your AI model." },
     ]);
     expect(JSON.stringify(manifest.capabilities)).not.toContain("*");
@@ -751,5 +751,16 @@ describe("runTurn asks before the internet or the AI model is kept", () => {
     expect(seen[1]).toContain("html.fetch-url");
     expect(seen[1]).toContain("mini.fetch needs the full address written inside the call");
     expect(made.status).toBe("done");
+  });
+});
+
+describe("the manifest of an app that reaches the internet", () => {
+  it("holds its sites to public addresses", async () => {
+    const { draftToManifest } = await import("../src/core/generate");
+    const { draftOf } = await import("../src/core/blueprints");
+    const html = `<!doctype html><html><head></head><body><script>mini.fetch("https://api.open-meteo.com/v1/forecast").then(function () {});</script></body></html>`;
+    const draft = { ...draftOf("focus"), app: { header: { name: "Sky", description: "Weather.", icon: "star", permissions: ["net.fetch"] }, html, turns: [], head: 0 } };
+    const caps = draftToManifest(draft as never).capabilities as Record<string, unknown>[];
+    expect(caps.find((c) => c.id === "net.fetch")).toMatchObject({ hosts: ["api.open-meteo.com"], publicOnly: true });
   });
 });
