@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Segmented } from "@mini/kit";
 import { OVERLAY_APP } from "./overlays";
-import { KIND_ICON, KIND_LABEL, atMinute, clock, dayFromKey, layoutDay, rangeLabel, startOfDay, statusOf, type Occurrence } from "./model";
+import { KIND_ICON, KIND_LABEL, atMinute, clock, dayFromKey, layoutDay, minuteOfDay, rangeLabel, startOfDay, statusOf, type Occurrence } from "./model";
 import {
   NARROW_PX, aheadOf, buoyLabel, buoysOf, flagLabel, flagReach, flagsOf, freeLabel, isBuoy, islandsWords, layoutFor, narrowLabel, nextIslands, nowOnDay, planSpan,
   reachesOf, riverWindow, stonesOf,
@@ -139,10 +139,14 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
   const point = (minute: number) => (across ? { left: `${y(minute)}px` } : { top: `${y(minute)}px` });
   const height = (win.to - win.from) * px;
   const hours = useMemo(() => {
-    const out: number[] = [];
-    for (let m = win.from; m <= win.to; m += 60) out.push(m);
+    const out: { minute: number; time: number }[] = [];
+    for (let minute = win.from; minute <= win.to; minute += 60) {
+      const time = atMinute(day, minute);
+      // On a spring-forward day a missing hour normalizes forward to another clock time.
+      if (minuteOfDay(time) === minute % 1440) out.push({ minute, time });
+    }
     return out;
-  }, [win]);
+  }, [day, win]);
   const ahead = open.filter((s) => freeLabel(s, nowMinute) !== null);
   const pickedTask = tasks.find((t) => t.id === picked) ?? null;
   const canPlan = cannotPlan === null;
@@ -286,7 +290,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
         <div class="river-scroll" ref={scroller}>
           <div class="river-body" style={across ? { width: `${height}px` } : { height: `${height}px` }}>
             <div class="river-gutter" aria-hidden="true">
-              {hours.map((m) => <span key={m} class="hour" style={point(m)}>{clock(atMinute(day, m), hour12)}</span>)}
+              {hours.map(({ minute, time }) => <span key={minute} class="hour" style={point(minute)}>{clock(time, hour12)}</span>)}
             </div>
             <div class={`river-channel${dragging ? " dragging" : ""}`}>
               <div class="river-water" aria-hidden="true" />

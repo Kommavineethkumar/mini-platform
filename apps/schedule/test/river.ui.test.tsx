@@ -621,6 +621,84 @@ describe("the River in Schedule", () => {
     },
   );
 
+  it("keeps a far date when changing River direction and steps across the month boundary from that date", async () => {
+    mock.shared = [
+      { id: "last-april", seq: 1, value: ev({ title: "April's last event", start: new Date(2024, 3, 30, 23, 15).getTime(), end: new Date(2024, 3, 30, 23, 45).getTime() }) },
+      { id: "first-may", seq: 1, value: ev({ title: "May's first event", start: new Date(2024, 4, 1, 8).getTime(), end: new Date(2024, 4, 1, 8, 30).getTime() }) },
+    ];
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(button("Month")).toBeTruthy());
+    await act(() => need(button("Month"), "Month tab").click());
+    const press = async (label: string) => {
+      const control = need(root.querySelector<HTMLButtonElement>(`header button[aria-label="${label}"]`), label);
+      await act(() => control.click());
+    };
+    await press("Next month");
+    await press("Next month");
+    await act(() => need(root.querySelector<HTMLButtonElement>('.month-day[data-day="2024-04-30"] .month-open'), "April 30").click());
+    await act(() => need(button("River"), "River tab").click());
+    const river = () => need(root.querySelector(".river-view"), "River");
+    const range = (d: Date) => d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+    const heading = () => root.querySelector(".range")?.textContent;
+    const april = new Date(2024, 3, 30);
+    const may = new Date(2024, 4, 1);
+    expect(heading()).toBe(range(april));
+    expect(river().textContent).toContain("April's last event");
+    const changeDirection = async (from: string, to: string, arrow: string) => {
+      const control = need(button(from), from);
+      control.focus();
+      await act(() => { control.dispatchEvent(new KeyboardEvent("keydown", { key: arrow, bubbles: true, cancelable: true })); });
+      await vi.waitFor(() => expect(document.activeElement).toBe(button(to)));
+      expect(button(to)?.getAttribute("aria-selected")).toBe("true");
+    };
+    await changeDirection("Down", "Across", "ArrowRight");
+    expect(river().classList.contains("across")).toBe(true);
+    expect(heading()).toBe(range(april));
+    await press("Next day");
+    expect(heading()).toBe(range(may));
+    expect(river().textContent).toContain("May's first event");
+    expect(river().textContent).not.toContain("April's last event");
+    expect(river().querySelector(".river-now")).toBeNull();
+    await changeDirection("Across", "Down", "ArrowLeft");
+    expect(heading()).toBe(range(may));
+    await press("Previous day");
+    expect(heading()).toBe(range(april));
+    expect(river().textContent).toContain("April's last event");
+    expect(river().textContent).not.toContain("May's first event");
+  });
+
+  it("shows each real hour once on a spring-forward day and keeps normal-day hour markers", async () => {
+    const prior = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      vi.setSystemTime(new Date(2024, 2, 9, 9, 30));
+      expect(new Date(2024, 2, 10, 2).getHours()).toBe(3);
+      mock.shared = [9, 10, 11].map(d => ({
+        id: `early-${d}`,
+        seq: 1,
+        value: ev({ title: "Early slot", start: new Date(2024, 2, d, 1).getTime(), end: new Date(2024, 2, d, 1, 30).getTime() }),
+      }));
+      await act(async () => render(<App />, root));
+      await vi.waitFor(() => expect(button("River")).toBeTruthy());
+      await act(() => need(button("River"), "River tab").click());
+      const hours = () => [...root.querySelectorAll(".river-gutter .hour")].slice(0, 3).map(el => el.textContent);
+      const one = need(hours()[0], "1 a.m. tick");
+      const two = need(hours()[1], "2 a.m. tick");
+      const three = need(hours()[2], "3 a.m. tick");
+      expect(new Set([one, two, three]).size).toBe(3);
+      const next = need(root.querySelector<HTMLButtonElement>('header button[aria-label="Next day"]'), "Next day");
+      await act(() => next.click());
+      expect(hours().slice(0, 2)).toEqual([one, three]);
+      expect(hours()).not.toContain(two);
+      expect(hours().filter(label => label === three)).toHaveLength(1);
+      await act(() => next.click());
+      expect(hours()).toEqual([one, two, three]);
+    } finally {
+      if (prior === undefined) delete process.env.TZ;
+      else process.env.TZ = prior;
+    }
+  });
+
   it("takes River event search to Agenda without hiding busy time", async () => {
     await act(async () => render(<App />, root));
     await vi.waitFor(() => expect(button("River")).toBeTruthy());

@@ -381,6 +381,52 @@ describe("tab onto tab", () => {
     expect(sidebarCommand).not.toHaveBeenCalledWith(expect.anything(), "move", expect.anything());
   });
 
+  it.each(["closed", "moved", "redacted"])("does not split with a dragged tab that became %s", (change) => {
+    labPair.value = true;
+    const a = tabRow("A", 0), b = tabRow("B", 1);
+    mountRows({ mode: 1, items: [item(BROWSER, "br1")] } as ShellLayout, [a, b]);
+    drag("dragstart", rowEl("A"));
+    act(() => {
+      const rows = change === "closed" ? [] : [{ ...a, ...(change === "moved" ? { ownerInstance: "br2" } : { redacted: true }) }];
+      sidebarEntries.value = [...rows, b];
+    });
+    if (change === "closed") expect(rowEl("A")).toBeNull();
+    drag("drop", rowEl("B"), 15);
+    expect(layout.value.mode).toBe(1);
+    expect(pair.value).toBeNull();
+    expect(sidebarCommand).not.toHaveBeenCalled();
+  });
+
+  it("uses a renamed target without changing the Pair attachment", () => {
+    labPair.value = true;
+    const a = tabRow("A", 0), b = tabRow("B", 1);
+    mountRows({ mode: 1, items: [item(BROWSER, "br1")] } as ShellLayout, [a, b]);
+    drag("dragstart", rowEl("A"));
+    act(() => { sidebarEntries.value = [a, { ...b, title: "B renamed" }]; });
+    drag("drop", rowEl("B"), 15);
+    expect(layout.value.mode).toBe(2);
+    expect(columns(layout.value)[0]?.params).toEqual({ tabId: "A", adoptFrom: "br1", moveTab: true });
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "B", title: "B renamed" }), "activate");
+  });
+
+  it("clears hover without splitting when the hovered target changes owner before drop", () => {
+    labPair.value = true;
+    const a = tabRow("A", 0), b = tabRow("B", 1);
+    const setup = { mode: 3, items: [item(BROWSER, "br1"), item("c"), item(BROWSER, "br2")] } as ShellLayout;
+    mountRows(setup, [a, b]);
+    drag("dragstart", rowEl("A"));
+    expect(drag("dragover", rowEl("B"), 15).defaultPrevented).toBe(true);
+    expect(rowEl("B").dataset.drop).toBe("into");
+    act(() => { sidebarEntries.value = [a, { ...b, ownerInstance: "br2" }]; });
+    drag("drop", rowEl("B"), 15);
+    expect(rowEl("B").dataset.drop).toBeUndefined();
+    expect(dragging.value).toBeNull();
+    expect(tabDrag.value).toBeNull();
+    expect(sidebarCommand).not.toHaveBeenCalled();
+    expect(layout.value).toBe(setup);
+    expect(pair.value).toBeNull();
+  });
+
   it("tabs already in two Browser panes keep their panes", () => {
     labPair.value = true;
     mountRows({ mode: 3, items: [item(BROWSER, "br1"), item("c"), item(BROWSER, "br2")] } as ShellLayout, [tabRow("A", 0, "br2"), tabRow("B", 1, "br1")]);
