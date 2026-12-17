@@ -2307,6 +2307,26 @@
       "handler": "ui"
     },
     {
+      "id": "browser.media.control.v1",
+      "title": "Pause or resume playing tabs",
+      "description": "Pauses the tabs that are playing sound, or resumes the ones Mini paused. Tabs that are private, asleep or the assistant's are left alone. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Pauses tabs that are playing sound, or resumes the ones Mini paused" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.tabs.reopenAll.v1",
       "title": "Reopen closed tabs",
       "description": "Reopens the tabs you closed today. Needs Closed tabs in the sidebar turned on in Labs. A private tab in front is refused. Only a person can run this, from the command bar.",

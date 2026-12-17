@@ -1,11 +1,12 @@
 // Command bar actions for the Browser's tab menus: Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site, Copy page
-// link as Markdown, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group. They are
+// link as Markdown, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group, Pause or resume playing tabs. They are
 // manifest actions answered by the Browser view (ui/Main.tsx) and run what the menu rows run, so the Undo and Bring back toasts, the
 // planner's refusals for private and agent tabs, and the double-press guards are the same. Nothing here reads or names a page.
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
 import { BOOKMARK_TABS_GROUP, BOOKMARK_TABS_WINDOW, REOPEN_ALL_ACTION, TIDY_ACTION } from "./core/sidebar";
 import { closedTabsOn } from "./closedTabsLab";
 import { canCloseUnpinned, closeUnpinnedWithUndo } from "./closeUndo";
+import { toggleAllMedia } from "./media";
 import { handleSidebarCommand } from "./sidebar";
 import { siteMutedFor, siteMutes } from "./siteMute";
 import { recentTabs } from "./core/recentTabs";
@@ -16,7 +17,7 @@ import { activate, newTab, switchableTabs } from "./tabActions";
 export const PALETTE_ACTION_IDS = [
   "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.copyMarkdownLink.v1", "browser.tabs.reopenAll.v1",
   "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1",
-  "browser.tabs.backToPin.v1", "browser.tabs.newInGroup.v1",
+  "browser.tabs.backToPin.v1", "browser.tabs.newInGroup.v1", "browser.media.control.v1",
 ] as const;
 type PaletteActionId = (typeof PALETTE_ACTION_IDS)[number];
 
@@ -55,6 +56,9 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
       if (!tab.pinned || !tab.home || tab.private || tab.agent) throw refuse("Pin this tab first.");
       if (!isAway(tab)) throw refuse("This tab is already on its pinned page.");
       await handleSidebarCommand("sidebar.action", { id: tab.id, action: "home" });
+      return { ok: true };
+    case "browser.media.control.v1":
+      await toggleAllMedia();
       return { ok: true };
     case "browser.tabs.newInGroup.v1":
       await newTab({ inGroup: true });
