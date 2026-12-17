@@ -112,7 +112,7 @@ function ItemRow({ toggle, item, removed, state, capture, disabled }: {
           {item.reason}{typeof item.tokens === "number" ? <> · <span title={TOKEN_NOTE}>{tokenText(item.tokens)}</span></> : ""}{item.bytes > 0 ? ` · ${sizeText(item.bytes)}` : ""} · revision <code>{item.revision.slice(0, 8)}</code> · {where(item.scope)}
         </div>
         {!bad && capture?.revision === item.revision && <details style={{ marginBlockStart: "var(--sp-1)" }}>
-          <summary>Captured page{capture.source ? `: ${capture.source}` : ""}</summary>
+          <summary>{capture.excerpt ? "Captured excerpt preview" : "Captured page address"}{capture.source ? `: ${capture.source}` : ""}</summary>
           {capture.excerpt ? <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 180, overflow: "auto" }}>
             {capture.excerpt}
           </pre> : <p>No excerpt was attached.</p>}

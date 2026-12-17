@@ -163,6 +163,34 @@ describe("context review panel (Prompt 35)", () => {
     expect(root.textContent).not.toContain("CHARLIE");
   });
 
+  it("identifies address-only and excerpt captures before opening either preview", async () => {
+    const c = controller();
+    const url = "https://fixture.test/guide?review-marker=private";
+    const header = `Title: Guide\nURL: ${url}\n\n`;
+    const excerpt = "A saved passage from Reader.";
+    const attachments: ContextAttachment[] = [
+      { kind: "page", label: "Guide", url, text: header },
+      { kind: "page", label: "Guide", url, text: header + excerpt, excerpt },
+    ];
+    const items = await contextItems({ scope: ALPHA, attachments });
+    const initial = review({ attachments, preview: { ...review().preview, items } });
+    await act(() => { render(<ContextReviewPanel c={c as never} s={{ contextReview: initial } as never} />, root); });
+    await vi.waitFor(() => expect(root.querySelectorAll("details")).toHaveLength(2));
+
+    const previews = [...root.querySelectorAll("details")];
+    expect(previews.map(d => d.querySelector("summary")?.textContent)).toEqual([
+      "Captured page address: fixture.test/guide", "Captured excerpt preview: fixture.test/guide",
+    ]);
+    expect(previews.every(d => !d.open)).toBe(true);
+    expect(previews[0].querySelector("pre")).toBeNull();
+    expect(previews[0].textContent).toContain("No excerpt was attached.");
+    expect(previews[1].querySelector("pre")?.textContent).toBe(excerpt);
+    expect(root.textContent).not.toContain("review-marker");
+    expect(c.launchReview).not.toHaveBeenCalled();
+    expect(c.refreshReview).not.toHaveBeenCalled();
+    expect(c.toggleReviewItem).not.toHaveBeenCalled();
+  });
+
   it("keeps an independently verified capture visible if another fingerprint read fails", async () => {
     const captures: ContextAttachment[] = [
       { kind: "page", label: "First capture", url: "https://fixture.test/first", text: "Unreadable material", excerpt: "Unreadable material" },
