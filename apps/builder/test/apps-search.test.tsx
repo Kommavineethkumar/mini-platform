@@ -120,3 +120,13 @@ describe("Surprise me and Clear", () => {
     expect(btn("Surprise me")).toBeTruthy();
   });
 });
+
+describe("Your apps count", () => {
+  it("counts the apps, and how many match a search", async () => {
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
+    expect(root.querySelector(".bd-apps-count")?.textContent).toBe("4");
+    const field = search()!;
+    await act(async () => { field.value = "habit"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.querySelector(".bd-apps-count")?.textContent).toBe("2 of 4");
+  });
+});

@@ -264,7 +264,14 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDuplicateApp, onDele
   return (
     <section class="bd-apps" aria-labelledby="bd-apps-h">
       <div class="bd-apps-head">
-        <h2 id="bd-apps-h" class="bd-apps-h">Your apps</h2>
+        <h2 id="bd-apps-h" class="bd-apps-h">
+          Your apps
+          {all && all.length > 0 && (
+            <span class="bd-apps-count num" aria-label={query.trim() && list ? `${list.length} of ${all.length} apps` : `${all.length} apps`}>
+              {query.trim() && list ? `${list.length} of ${all.length}` : all.length}
+            </span>
+          )}
+        </h2>
         {searchable && (
           <>
             <Segmented label="Sort apps" value={order} onChange={setOrder}
