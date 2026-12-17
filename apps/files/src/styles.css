@@ -56,6 +56,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   background: var(--hover);
   color: var(--ink);
 }
+.toolbar.unified nav button:focus-visible, .location nav button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  color: var(--ink);
+}
 .location {
   display: flex;
   align-items: center;
