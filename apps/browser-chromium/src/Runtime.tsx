@@ -84,6 +84,13 @@ export function App() {
   const titleString = engine ? `${statusLine(engine)}${defaultSuffix}`.slice(0, 200) : null;
   useEffect(() => { if (titleString !== null) mini.ui.setTitle("Chromium", titleString); }, [titleString]);
   useEffect(() => { if (!shown.current.rows) setMenu(null); if (shown.current.notes < 2) setAllNotes(false); });
+  // Escape answers the remove question with Keep, as a dialog would.
+  useEffect(() => {
+    if (!confirmRemove) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) { e.preventDefault(); setConfirmRemove(false); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirmRemove, busy]);
 
   const run = async (action: EngineActionRequest["action"]) => {
     const version = ++actionRevision.current;
