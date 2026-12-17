@@ -7,6 +7,8 @@ import { rollupProjects } from "./projects";
 import type { MeWorkspace, Milestone, Project } from "./types";
 
 import { Roadmap } from "./sections/Roadmap";
+import { ProjectSheet } from "./sections/ProjectSheet";
+import { SessionProvider, type Session } from "./session";
 
 const must = <T>(value: T | null | undefined, what: string): T => {
   if (value == null) throw new Error(`missing ${what}`);
@@ -173,7 +175,7 @@ it.each([false, true])("still loads later visible milestones after first-batch f
     const mark = root.querySelector<HTMLButtonElement>('[aria-label*="SERVED LATER"]');
     expect(mark).not.toBeNull();
     await act(() => mark?.click());
-    expect(onOpen.mock.calls).toEqual([["p_6", "milestones"]]);
+    expect(onOpen.mock.calls).toEqual([["p_6", "milestones", "served later"]]);
   } finally {
     await act(() => render(null, root));
     root.remove();
@@ -217,7 +219,7 @@ it("keeps a confirmed undated project visible while a same-name project’s mile
       return button!;
     });
     await act(() => restored.click());
-    expect(open.mock.calls).toEqual([["p_confirmed"], ["p_unknown", "milestones"]]);
+    expect(open.mock.calls).toEqual([["p_confirmed"], ["p_unknown", "milestones", "restored target"]]);
     expect(named("Launch")).toHaveLength(1);
     expect(root.textContent).not.toContain("Could not load every project’s milestones");
     expect(loadMilestones.mock.calls).toEqual([["p_confirmed"], ["p_unknown"], ["p_confirmed"], ["p_unknown"]]);
@@ -315,7 +317,7 @@ it("opens a known project target before its milestone read finishes", async () =
     expect(mark(/target date/i)).toBeDefined();
     expect(root.textContent).not.toContain("while milestones load");
     await act(() => milestone.click());
-    expect(open.mock.calls).toEqual([["p_a", "overview"], ["p_a", "milestones"]]);
+    expect(open.mock.calls).toEqual([["p_a", "overview"], ["p_a", "milestones", "release review"]]);
     expect(loadMilestones.mock.calls).toEqual([["p_a"]]);
   } finally {
     finish([]); await act(() => render(null, root)); root.remove(); loadMilestones.mockReset();
@@ -340,5 +342,54 @@ it("does not present a previously empty roadmap as still empty during a fresh mi
     expect(loadMilestones.mock.calls).toEqual([["p_c"], ["p_c"]]);
   } finally {
     finish([]); await act(() => render(null, root)); root.remove(); loadMilestones.mockReset();
+  }
+});
+
+it("shows the exact linked milestone before same-title siblings, and preserves keyboard focus when restoring the usual order", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const row = must(rows.find(r => r.key === "p_a"), "project");
+  const session = { account: "acct", me: { user: { id: "u" } }, org: { id: "org", workspaces: tree }, role: "member" } as Session;
+  const early = { ...ms("earlier", "2027-01-01"), title: "Launch", description: "Early review" };
+  const later = { ...ms("later", "2027-01-20", "closed"), title: "Launch", description: "Final review" };
+  const mount = (id?: string) => act(() => render(h(SessionProvider, { session }, h(ProjectSheet, { key: id ?? "ordinary", row,
+    initialTab: "milestones", initialMilestone: id, today: TODAY, tasks: [], onClose() {}, onChanged: async () => {} })), root));
+  const list = () => [...root.querySelectorAll('ul[aria-label="Milestones for Alpha"] > li')];
+  const selected = () => list().filter(li => li.textContent?.includes("From roadmap"));
+  loadMilestones.mockReset().mockResolvedValue([early, later]);
+  try {
+    await mount("later");
+    await vi.waitFor(() => expect(list()).toHaveLength(2));
+    expect(selected()).toEqual([list()[0]]);
+    expect(list()[0]?.textContent).toContain("Final review");
+    expect(list()[0]?.textContent).toContain("Closed");
+    expect(list()[1]?.textContent).toContain("Early review");
+    const toggle = () => [...root.querySelectorAll("button")].find(b => b.textContent === "Selected milestone first");
+    const order = must(toggle(), "ordering control");
+    expect(order.getAttribute("aria-pressed")).toBe("true");
+    order.focus();
+    await act(() => order.click());
+    expect(document.activeElement).toBe(order);
+    expect(order.getAttribute("aria-pressed")).toBe("false");
+    expect(selected()).toEqual([list()[1]]);
+    expect(list()[0]?.textContent).toContain("Early review");
+    await act(() => order.click());
+    expect(selected()).toEqual([list()[0]]);
+
+    let finish!: (value: typeof early[]) => void;
+    loadMilestones.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await mount("no-longer-listed");
+    expect(root.textContent).not.toContain("isn't in this list");
+    expect(toggle()).toBeUndefined();
+    await act(() => finish([early, later]));
+    await vi.waitFor(() => expect(root.textContent).toContain("isn't in this list"));
+    expect(selected()).toEqual([]);
+    expect(list()).toHaveLength(2);
+    await mount();
+    await vi.waitFor(() => expect(list()).toHaveLength(2));
+    expect(selected()).toEqual([]);
+    expect(root.textContent).not.toContain("isn't in this list");
+    expect(toggle()).toBeUndefined();
+  } finally {
+    await act(() => render(null, root)); root.remove(); loadMilestones.mockReset();
   }
 });

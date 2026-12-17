@@ -76,7 +76,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const [ws, setWs] = useState(s.nav.params.workspace ?? "");
   const [sort, setSort] = useState<RowSort>("attention");
   const [view, setView] = useState<View>(s.nav.params.view === "roadmap" ? "roadmap" : "cards");
-  const [openKey, setOpenKey] = useState<{ key: string; tab?: string } | null>(s.nav.params.project ? { key: s.nav.params.project } : null);
+  const [openKey, setOpenKey] = useState<{ key: string; tab?: string; milestone?: string } | null>(s.nav.params.project ? { key: s.nav.params.project } : null);
 
   const all = useMemo(() => rollupProjects({ workspaces: s.org.workspaces, tasks: tasks.data ?? [], meId: s.me.user.id, today, orgAdmin: s.isAdmin, orgRole: s.role, extra: extra.data?.rows, summaries: summaries.data }),
     [s.org.workspaces, tasks.data, extra.data, summaries.data, s.me.user.id, today, s.isAdmin, s.role]);
@@ -139,7 +139,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
       ) : rows.length === 0 ? (
         <EmptyState icon="filter" title="No projects match" sub="Clear the search or show all projects." action={<Button onClick={() => { setQ(""); setScope("all"); setWs(""); }}>Show all projects</Button>} />
       ) : view === "roadmap" ? (
-        <Roadmap rows={rows} today={today} onOpen={(key, tab) => setOpenKey({ key, tab })} />
+        <Roadmap rows={rows} today={today} onOpen={(key, tab, milestone) => setOpenKey({ key, tab, milestone })} />
       ) : (
         <>
           {(live.length > 0 || lost.length > 0 || archived.length === 0) && <ul class="portal-cards portal-list" aria-label="Projects">
@@ -153,7 +153,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
       )}
 
       {importing && <ImportProjectDialog org={org} workspaces={s.org.workspaces.map((w) => ({ id: bare(w.id), name: w.name }))} onClose={() => setImporting(false)} onImported={reloadAll} />}
-      {open && <ProjectSheet row={open} tasks={tasks.data === undefined ? undefined : tasksOf(open, tasks.data)} today={today} initialTab={openKey?.tab} onClose={() => setOpenKey(null)} onChanged={reloadAll} />}
+      {open && <ProjectSheet row={open} tasks={tasks.data === undefined ? undefined : tasksOf(open, tasks.data)} today={today} initialTab={openKey?.tab} initialMilestone={openKey?.milestone} onClose={() => setOpenKey(null)} onChanged={reloadAll} />}
     </Page>
   );
 }

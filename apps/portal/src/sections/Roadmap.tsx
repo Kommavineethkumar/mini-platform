@@ -28,7 +28,11 @@ async function loadMilestones(rows: ProjectRow[]) {
   return { milestones: out, incomplete };
 }
 
-export function Roadmap({ rows, today, onOpen }: { rows: ProjectRow[]; today: string; onOpen: (key: string, tab?: "overview" | "milestones") => void }) {
+type OpenRoadmapProject = (key: string, tab?: "overview" | "milestones", milestone?: string) => void;
+const openMark = (open: OpenRoadmapProject, m: RoadmapMark) =>
+  m.kind === "milestone" ? open(m.key, "milestones", m.id) : open(m.key, "overview");
+
+export function Roadmap({ rows, today, onOpen }: { rows: ProjectRow[]; today: string; onOpen: OpenRoadmapProject }) {
   const idsKey = rows.filter((r) => r.kind === "project").map((r) => r.key).join("|");
   const res = useResource(() => loadMilestones(rows), [idsKey], false, ["tasks", "tree"]);
   const retryScope = useRef<{ idsKey: string; pending: boolean }>();
@@ -83,7 +87,7 @@ function Legend() {
   );
 }
 
-function Timeline({ map, today, onOpen }: { map: ReturnType<typeof buildRoadmap>; today: string; onOpen: (key: string, tab?: "overview" | "milestones") => void }) {
+function Timeline({ map, today, onOpen }: { map: ReturnType<typeof buildRoadmap>; today: string; onOpen: OpenRoadmapProject }) {
   const [focus, setFocus] = useState<{ project: string; kind: RoadmapMark["kind"]; id: string }>();
   const lane = map.lanes.findIndex(row => row.row.key === focus?.project);
   const mark = map.lanes[lane]?.marks.findIndex(m => m.kind === focus?.kind && m.id === focus.id) ?? -1;
@@ -131,7 +135,7 @@ function Timeline({ map, today, onOpen }: { map: ReturnType<typeof buildRoadmap>
                 {lane.marks.map((m, mi) => (
                   <MarkButton key={m.id} m={m} at={pctAt(map, dayNum(m.day))} today={today} focusable={tabStop.lane === li && tabStop.mark === mi} dataAt={`${li}:${mi}`}
                     onFocus={() => setFocus({ project: lane.row.key, kind: m.kind, id: m.id })}
-                    onKeyDown={e => onKey(e, { lane: li, mark: mi })} onClick={() => onOpen(m.key, m.kind === "milestone" ? "milestones" : "overview")} />
+                    onKeyDown={e => onKey(e, { lane: li, mark: mi })} onClick={() => openMark(onOpen, m)} />
                 ))}
               </div>
             </li>
@@ -153,7 +157,7 @@ function MarkButton({ m, at, today, focusable, dataAt, onFocus, onKeyDown, onCli
   );
 }
 
-function Agenda({ map, today, onOpen }: { map: ReturnType<typeof buildRoadmap>; today: string; onOpen: (key: string, tab?: "overview" | "milestones") => void }) {
+function Agenda({ map, today, onOpen }: { map: ReturnType<typeof buildRoadmap>; today: string; onOpen: OpenRoadmapProject }) {
   const months = useMemo(() => agenda(map), [map]);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
@@ -163,7 +167,7 @@ function Agenda({ map, today, onOpen }: { map: ReturnType<typeof buildRoadmap>; 
           <ul class="portal-list">
             {g.marks.map((m) => (
               <li key={m.id} class="portal-row">
-                <button type="button" class="portal-rowbtn" onClick={() => onOpen(m.key, m.kind === "milestone" ? "milestones" : "overview")} aria-label={markWords(m, today)}>
+                <button type="button" class="portal-rowbtn" onClick={() => openMark(onOpen, m)} aria-label={markWords(m, today)}>
                   <span class="num" style={{ width: 28, textAlign: "right", fontWeight: "var(--fw-semibold)", flex: "none" }} aria-hidden="true">{Number(m.day.slice(8))}</span>
                   <span class="portal-roadmap-dot" style={{ background: TONE_FILL[m.tone] }} aria-hidden="true" />
                   <span style={{ flex: 1, minWidth: 0 }} aria-hidden="true">

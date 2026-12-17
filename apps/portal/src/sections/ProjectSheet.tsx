@@ -33,13 +33,13 @@ function assigneeName(t: OrgTask): string {
   return isBotTask(t) ? `${t.assigneeLabel ?? "A bot"} (bot)` : t.assigneeLabel || "Someone";
 }
 
-type ProjectSheetProps = { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; initialTab?: string; onClose: () => void; onChanged: () => Promise<void> };
+type ProjectSheetProps = { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; initialTab?: string; initialMilestone?: string; onClose: () => void; onChanged: () => Promise<void> };
 export function ProjectSheet(props: ProjectSheetProps) {
   const s = useSession();
   return <ProjectView key={JSON.stringify([s.account, s.org.id, props.row.workspaceId, props.row.projectId])} {...props} />;
 }
 
-function ProjectView({ row, tasks, today, initialTab, onClose, onChanged }: ProjectSheetProps) {
+function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose, onChanged }: ProjectSheetProps) {
   const s = useSession();
   const isProject = row.kind === "project" && !!row.projectId;
   const [tab, setTab] = useState<Tab>(isProject ? tabFrom(initialTab) ?? "home" : "overview");
@@ -74,7 +74,7 @@ function ProjectView({ row, tasks, today, initialTab, onClose, onChanged }: Proj
         : visibleTab === "reviews" && row.projectId ? <ExternalReviews projectId={row.projectId} projectName={row.name} manages={row.manages} />
         : visibleTab === "updates" ? <CheckIns row={row} onChanged={onChanged} />
         : visibleTab === "access" && row.projectId ? <ProjectAccess projectId={row.projectId} onChanged={onChanged} />
-        : <Milestones row={row} today={today} onChanged={onChanged} />}
+        : <Milestones row={row} today={today} fromRoadmap={initialMilestone} onChanged={onChanged} />}
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
       {exporting && row.projectId && <ExportProjectDialog projectId={row.projectId} onClose={() => setExporting(false)} />}
     </Sheet>
@@ -439,8 +439,12 @@ function MilestoneBar({ m }: { m: Milestone }) {
   );
 }
 
-function Milestones({ row, today, onChanged }: { row: ProjectRow; today: string; onChanged: () => Promise<void> }) {
+function Milestones({ row, today, fromRoadmap, onChanged }: { row: ProjectRow; today: string; fromRoadmap?: string; onChanged: () => Promise<void> }) {
   const res = useResource(() => api.milestones(row.projectId!), [row.projectId], false, ["tasks", "tree"]);
+  const [unpinnedId, setUnpinnedId] = useState<string>();
+  const linked = fromRoadmap ? res.data?.find(m => m.id === fromRoadmap) : undefined;
+  const first = !!linked && linked.id !== unpinnedId;
+  const latestListMissing = fromRoadmap && !res.loading && !res.error && res.data !== undefined && !linked;
   const [editing, setEditing] = useState<{ m?: Milestone } | null>(null);
   const [busy, wrap] = useBusy();
   const may = row.manages;
@@ -469,17 +473,21 @@ function Milestones({ row, today, onChanged }: { row: ProjectRow; today: string;
         <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>Checkpoints with a due date. Tasks are linked to a milestone on the board.</span>
         {may && <Button kind="primary" icon="plus" size="sm" onClick={() => setEditing({})}>New milestone</Button>}
       </div>
+      {latestListMissing && <Note icon="info">The milestone you opened from the roadmap isn't in this list.</Note>}
+      {linked && <div><Button size="sm" kind="ghost" pressed={first}
+        onClick={() => setUnpinnedId(first ? linked.id : undefined)}>Selected milestone first</Button></div>}
       <Async res={res} rows={3} isEmpty={(d) => d.length === 0}
         empty={<EmptyState icon="flag" title="No milestones yet" sub={may ? "Add the checkpoints this project is working towards." : "A project manager adds milestones."} action={may ? <Button kind="primary" onClick={() => setEditing({})}>Add a milestone</Button> : undefined} />}>
         {(list) => (
           <ul class="portal-list" aria-label={`Milestones for ${row.name}`}>
-            {sortMilestones(list).map((m) => {
+            {(first && linked ? [linked, ...sortMilestones(list.filter(m => m !== linked))] : sortMilestones(list)).map((m) => {
               const late = milestoneOverdue(m, today);
               return (
                 <li key={m.id} class="portal-row" style={{ alignItems: "flex-start", padding: "var(--sp-25) 0" }}>
                   <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0, flexWrap: "wrap" }}>
                       <b class="ell" style={{ fontWeight: "var(--fw-semibold)", textDecoration: m.status === "closed" ? "line-through" : undefined }}>{m.title}</b>
+                      {m === linked && <Pill kind="progress">From roadmap</Pill>}
                       {m.status === "closed" ? <Pill kind="ok" icon="check">Closed</Pill> : late ? <Pill kind="danger">Overdue</Pill> : null}
                       {m.dueDate && <span class="num muted" style={{ fontSize: "var(--fs-meta)", color: late ? "var(--danger-ink)" : undefined }}>{m.status === "closed" ? `Due ${day(m.dueDate)}` : dueText(m.dueDate, today)}</span>}
                     </div>
