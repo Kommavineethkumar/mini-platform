@@ -55,8 +55,11 @@ export function pageImageScript(p: { x: number; y: number; src: string; maxSide:
   return `(() => {
   const X = ${lit(num(p.x, 0))}, Y = ${lit(num(p.y, 0))}, SRC = ${lit(String(p.src))}, SIDE = ${lit(Math.max(1, Math.floor(num(p.maxSide, 1568))))}, CAP = ${lit(Math.max(0, Math.floor(num(p.cap, 0))))};
   const isImg = (el) => !!el && el.tagName === "IMG";
-  let img = document.elementFromPoint(X, Y);
-  if (!isImg(img)) img = Array.prototype.find.call(document.images, (i) => i.currentSrc === SRC || i.src === SRC) || null;
+  const same = (i) => i.currentSrc === SRC || i.src === SRC;
+  const hit = document.elementFromPoint(X, Y);
+  // The picture the person pressed on: the one at the point when it has that address; else the first with it (the page moved on since
+  // the press); else the one at the point (an engine that names the address differently).
+  let img = isImg(hit) && same(hit) ? hit : Array.prototype.find.call(document.images, same) || (isImg(hit) ? hit : null);
   if (!img) return JSON.stringify({ ok: false, reason: "missing" });
   const r = img.getBoundingClientRect();
   const W = document.documentElement.clientWidth || innerWidth, H = document.documentElement.clientHeight || innerHeight;

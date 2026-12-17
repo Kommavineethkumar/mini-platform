@@ -195,6 +195,13 @@ describe("add to chat", () => {
     expect(deps.fail).not.toHaveBeenCalled();
   });
 
+  it("add_to_chat_draws_a_data_picture_so_the_page_scales_it_to_the_agent_side", async () => {
+    await addPageImageToChat("t1", { srcUrl: `data:image/gif;base64,${PNG}` }, point, deps);
+    expect(deps.read).toHaveBeenCalledTimes(1);
+    expect(deps.read.mock.calls[0]?.[1]).toContain("1568");
+    expect(deps.ask.mock.calls[0]?.[0]?.attachments[0]).toMatchObject({ kind: "image", mediaType: "image/png" });
+  });
+
   it("add_to_chat_refuses_private_and_agent_tabs_and_sends_nothing", async () => {
     for (const extra of [{ private: true }, { agent: true }]) {
       change(extra);

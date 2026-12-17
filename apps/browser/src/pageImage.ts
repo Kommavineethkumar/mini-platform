@@ -71,7 +71,9 @@ interface Read { read: PageImageRead; asShown: boolean }
 export async function readPageImage(
   was: Moment, hit: ImageHit, point: ImagePoint, o: { maxSide: number; cap: number; maxB64: number }, d: PageImageDeps = live,
 ): Promise<Read> {
-  const kept = dataImageSource(hit.srcUrl, o.cap > 0 ? o.cap : o.maxB64);
+  // A data address keeps its own bytes only when nothing has to be scaled: a small file can still be thousands of pixels wide, and the
+  // Agent takes at most `maxSide` (cap > 0 means the picture is for the Agent), so that one is drawn and scaled by the page.
+  const kept = o.cap > 0 ? null : dataImageSource(hit.srcUrl, o.maxB64);
   if (kept?.ok) return { read: kept, asShown: false };
   const script = pageImageScript({ x: point.x, y: point.y, src: hit.srcUrl, maxSide: o.maxSide, cap: o.cap });
   const raw = await d.read(was.tabId, script).catch(() => undefined);

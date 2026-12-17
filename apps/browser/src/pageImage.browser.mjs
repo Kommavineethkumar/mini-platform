@@ -66,6 +66,15 @@ try {
   r = await run({ x: 50, y: 50, src: png, maxSide: 8192, cap: 0 });
   assert.equal(r.ok, true, "found through the transparent layer");
 
+  // The page moved on since the press: another picture now sits at the point. The one with the pressed address is read.
+  await place(`<img src="${png}" style="position:absolute;left:400px;top:400px;width:50px;height:50px"><img src="http://cdn.example.test/door.png" style="position:absolute;left:10px;top:10px;width:100px;height:100px">`);
+  await loaded();
+  r = await run({ x: 50, y: 50, src: png, maxSide: 8192, cap: 0 });
+  assert.equal(r.ok, true, "reads the picture with the pressed address, not the one now under the point");
+  // An address the page does not use by that name: the picture at the point.
+  r = await run({ x: 420, y: 420, src: "http://cdn.example.test/other-name.png", maxSide: 8192, cap: 0 });
+  assert.equal(r.ok, true, "falls back to the picture at the point");
+
   // Cross-origin: unreadable, with its box and whether the whole picture shows.
   await place(`<img src="http://cdn.example.test/door.png" style="position:absolute;left:100px;top:100px;width:200px;height:200px">`);
   await loaded();
