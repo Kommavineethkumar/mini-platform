@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import {
+  assign, bindingOf, bindings, buildCatalog, canonical, conflicts, defaultKeyOf, dispatchFor, EXTRA_COMMANDS, groupOf, platformKeys,
+  reservedChords, resetTo, WORKSPACE_JUMPS, workspaceGoCommand, type Os,
+} from "./shortcutsModel";
+
+const OSES: Os[] = ["mac", "windows", "linux"];
+const palette = [{ name: "makeStack", title: "Make a stack from the picked tabs…", keywords: ["stack"] }];
+
+describe("platform defaults: make a stack and the workspace jumps", () => {
+  it("are the Mac's Control keys and the others' Alt keys", () => {
+    expect(platformKeys("mac").makeStack).toBe("Ctrl+Mod+N");
+    expect(platformKeys("mac")[workspaceGoCommand(3)]).toBe("Ctrl+3");
+    for (const os of ["windows", "linux"] as const) {
+      expect(platformKeys(os).makeStack).toBe("Mod+Shift+S");
+      expect(platformKeys(os)[workspaceGoCommand(9)]).toBe("Alt+9");
+    }
+    expect(Object.keys(platformKeys("mac"))).toHaveLength(WORKSPACE_JUMPS + 1);
+  });
+
+  it.each(OSES)("collide with no default key, no Hyper key and none of the system's on %s", (os) => {
+    expect(conflicts(bindings({}, { os, hyper: true }))).toEqual([]);
+    const reserved = new Set(reservedChords(os).map((r) => r.chord));
+    for (const [cmd, k] of Object.entries(platformKeys(os))) expect(reserved.has(canonical(k, os) ?? ""), `${cmd} ${k}`).toBe(false);
+  });
+
+  it.each(OSES)("dispatch as run while default keys stay with the shell's handler on %s", (os) => {
+    const list = bindings({}, { os, hyper: false });
+    const stack = bindingOf({}, "makeStack", "key", { os, hyper: false });
+    expect(dispatchFor(stack, list, os)).toEqual({ kind: "run", cmd: "makeStack" });
+    const jump = bindingOf({}, workspaceGoCommand(2), "key", { os, hyper: false });
+    expect(dispatchFor(jump, list, os)).toEqual({ kind: "run", cmd: workspaceGoCommand(2) });
+    expect(dispatchFor(canonical("Mod+K", os), list, os)).toEqual({ kind: "default" });
+    expect(list.find((b) => b.cmd === "makeStack")?.builtin).toBe(false);
+  });
+
+  it("go back to the default when set to it, and come back with a reset", () => {
+    const o = { os: "windows", hyper: false } as const;
+    const moved = assign({}, "makeStack", "key", "Mod+Shift+K", o);
+    expect(bindingOf(moved, "makeStack", "key", o)).toBe(canonical("Mod+Shift+K", "windows"));
+    expect(assign(moved, "makeStack", "key", defaultKeyOf("makeStack", "key", "windows") ?? "", o)).toEqual({});
+    expect(bindingOf(resetTo(moved, "makeStack"), "makeStack", "key", o)).toBe(canonical("Mod+Shift+S", "windows"));
+    expect(bindingOf(assign({}, "makeStack", "key", null, o), "makeStack", "key", o)).toBeNull();
+  });
+
+  it("are listed in the catalog: the jumps under Workspaces, the stack under More", () => {
+    const cat = buildCatalog(palette, () => true, []);
+    for (let n = 1; n <= WORKSPACE_JUMPS; n++) {
+      const e = cat.find((c) => c.cmd === workspaceGoCommand(n));
+      expect(e?.title).toBe(`Workspace ${n}`);
+      expect(e?.group).toBe("Workspaces");
+    }
+    expect(cat.find((c) => c.cmd === "makeStack")?.group).toBe("More");
+    expect(EXTRA_COMMANDS.some((c) => c.name === "makeStack")).toBe(false);
+    expect(groupOf("workspaceGo.1")).toBe("Workspaces");
+  });
+});

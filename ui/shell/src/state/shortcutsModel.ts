@@ -182,6 +182,20 @@ export const DEFAULT_KEYS: Readonly<Record<string, string>> = {
   "cuesheet.go": "Mod+Shift+G",
 };
 
+/**
+ * Keys that differ by platform, and run through the shared dispatch (a "run", not a hand-written handler): "Make a stack" and
+ * the jump to workspace N. Ctrl+N is the Mac's (Cmd+N is "new"); Windows and Linux have no free Ctrl+digit, so Alt+N.
+ */
+export const WORKSPACE_JUMPS = 9;
+export const workspaceGoCommand = (n: number): string => `workspaceGo.${n}`;
+export function platformKeys(os: Os): Readonly<Record<string, string>> {
+  const mac = os === "mac";
+  return {
+    makeStack: mac ? "Ctrl+Mod+N" : "Mod+Shift+S",
+    ...Object.fromEntries(Array.from({ length: WORKSPACE_JUMPS }, (_, i) => [workspaceGoCommand(i + 1), `${mac ? "Ctrl" : "Alt"}+${i + 1}`])),
+  };
+}
+
 /** How many panes a Hyper digit can reach. */
 export const PANE_KEYS = 6;
 export const paneFocusCommand = (n: number): string => `pane.focus.${n}`;
@@ -238,11 +252,15 @@ export const serializePrefs = (p: ShortcutPrefs): Record<string, unknown> => ({ 
 
 export interface BindOpts { os: Os; hyper: boolean }
 
+/** The chord a slot has before the person changes it: the shared default, else the platform's. */
+export const defaultKeyOf = (cmd: string, slot: Slot, os: Os): string | undefined =>
+  slot === "key" ? DEFAULT_KEYS[cmd] ?? platformKeys(os)[cmd] : HYPER_DEFAULTS[cmd];
+
 /** The chord a command's slot has now on `os`, or null for none. The Hyper slot is empty while the Hyper lab is off. */
 export function bindingOf(overrides: Overrides, cmd: string, slot: Slot, o: BindOpts): string | null {
   if (slot === "hyper" && !o.hyper) return null;
   const own = overrides[cmd]?.[slot];
-  const raw = own !== undefined ? own : slot === "key" ? DEFAULT_KEYS[cmd] : HYPER_DEFAULTS[cmd];
+  const raw = own !== undefined ? own : defaultKeyOf(cmd, slot, o.os);
   return raw ? canonical(raw, o.os) : null;
 }
 
@@ -263,14 +281,14 @@ export function chordHints(list: readonly Binding[]): ReadonlyMap<string, string
 
 /** Every chord in use: the defaults left as they are, the Hyper layer when on, and the person's own. */
 export function bindings(overrides: Overrides, o: BindOpts): Binding[] {
-  const cmds = new Set([...Object.keys(DEFAULT_KEYS), ...(o.hyper ? Object.keys(HYPER_DEFAULTS) : []), ...Object.keys(overrides)]);
+  const cmds = new Set([...Object.keys(DEFAULT_KEYS), ...Object.keys(platformKeys(o.os)), ...(o.hyper ? Object.keys(HYPER_DEFAULTS) : []), ...Object.keys(overrides)]);
   const out: Binding[] = [];
   for (const cmd of cmds) {
     for (const slot of ["key", "hyper"] as const) {
       const chord = bindingOf(overrides, cmd, slot, o);
       if (!chord) continue;
       const user = overrides[cmd]?.[slot] !== undefined;
-      out.push({ cmd, slot, chord, user, builtin: slot === "key" && !user });
+      out.push({ cmd, slot, chord, user, builtin: slot === "key" && !user && cmd in DEFAULT_KEYS });
     }
   }
   return out;
@@ -307,7 +325,7 @@ export function conflicts(list: readonly Binding[]): { chord: string; winner: Bi
 export function assign(overrides: Overrides, cmd: string, slot: Slot, chord: string | null, o: BindOpts, moveFrom?: { cmd: string; slot: Slot }): Overrides {
   const next: Overrides = Object.fromEntries(Object.entries(overrides).map(([k, v]) => [k, { ...v }]));
   const set = (c: string, s: Slot, v: string | null) => {
-    const def = s === "key" ? DEFAULT_KEYS[c] : HYPER_DEFAULTS[c];
+    const def = defaultKeyOf(c, s, o.os);
     const same = v === null ? !def : !!def && canonical(def, o.os) === canonical(v, o.os);
     const cur = { ...(next[c] ?? {}) };
     if (same) delete cur[s];
@@ -440,6 +458,7 @@ export const EXTRA_COMMANDS: CommandLike[] = [
   { name: "layoutEdit.toggle", title: "Edit layout", keywords: ["layout", "edit"] },
   { name: "toggleSkin", title: "Fill window (Full skin)", keywords: ["full", "skin", "fill"] },
   { name: "commons.toggle", title: "Stand in the Commons, or go back to the panes", sub: "Standing in the Commons (Labs)", keywords: ["commons", "stand", "around me", "turn", "labs"] },
+  ...Array.from({ length: WORKSPACE_JUMPS }, (_, i) => ({ name: workspaceGoCommand(i + 1), title: `Workspace ${i + 1}`, sub: `Switch to workspace ${i + 1} in the switcher`, keywords: ["workspace", "switch", "jump", "number", String(i + 1)] })),
   ...Array.from({ length: PANE_KEYS }, (_, i) => ({ name: paneFocusCommand(i + 1), title: `Focus pane ${i + 1}`, sub: `Move the keyboard to pane ${i + 1}`, keywords: ["pane", "focus", "go to", String(i + 1)] })),
 ];
 
