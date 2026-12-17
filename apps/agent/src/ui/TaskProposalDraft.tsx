@@ -104,6 +104,20 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
   };
   const [alternative, paintAlternative] = useState<Draft>();
   const currentAlternative = useRef<Draft>();
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const choiceFocus = useRef<{ from: HTMLButtonElement; token: number; draft?: Draft }>();
+  useLayoutEffect(() => {
+    const request = choiceFocus.current;
+    choiceFocus.current = undefined;
+    if (!request || request.token !== issue.current || alternative || request.draft !== draft) return;
+    const { from } = request;
+    const doc = from.ownerDocument;
+    const heading = reviewHeading.current;
+    if (doc.hasFocus() && heading?.isConnected && heading.ownerDocument === doc &&
+        (doc.activeElement === from || (!from.isConnected && doc.activeElement === doc.body))) {
+      heading.focus({ preventScroll: true });
+    }
+  }, [alternative, draft]);
   const setAlternative = (next?: Draft) => {
     currentAlternative.current = next;
     paintAlternative(next);
@@ -199,8 +213,12 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
     if (currentDraft.current) setAlternative(suggestion);
     else setDraft(suggestion);
   });
-  function decideAlternative(shown: Draft, useNew: boolean) {
+  function decideAlternative(shown: Draft, useNew: boolean, event: MouseEvent) {
     if (token !== issue.current || lock.current === token || currentAlternative.current !== shown) return;
+    const from = event.currentTarget;
+    if (event.detail === 0 && from instanceof HTMLButtonElement && from.ownerDocument.hasFocus() && from.ownerDocument.activeElement === from) {
+      choiceFocus.current = { from, token, draft: useNew ? shown : currentDraft.current };
+    }
     setAlternative(undefined);
     if (useNew) setDraft(shown);
   }
@@ -247,11 +265,11 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
             <p role="status">Your current draft is unchanged. Choose whether to replace it.</p>
             <p><strong>Title:</strong> {alternative.title ?? "Omitted"}</p>
             <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><strong>Notes:</strong> {alternative.notes === "" ? "Clear notes" : alternative.notes ?? "Omitted"}</p>
-            <Button size="sm" disabled={busy} onClick={() => decideAlternative(alternative, false)}>Keep current draft</Button>
-            <Button size="sm" disabled={busy} onClick={() => decideAlternative(alternative, true)}>Use new draft</Button>
+            <Button size="sm" disabled={busy} onClick={event => decideAlternative(alternative, false, event)}>Keep current draft</Button>
+            <Button size="sm" disabled={busy} onClick={event => decideAlternative(alternative, true, event)}>Use new draft</Button>
           </section>}
           {draft && <div>
-            <h3>Review before sharing</h3>
+            <h3 ref={reviewHeading} tabIndex={-1}>Review before sharing</h3>
             {draft.title !== undefined && <>
               <div onCompositionStart={e => beginComposition("title", e)} onCompositionEnd={e => finishComposition("title", e)}>
                 <Field label="Proposed title" value={draft.title} disabled={reviewing} onInput={title => setDraft(d => ({ ...d, title }))} />
