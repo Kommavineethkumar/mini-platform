@@ -39,6 +39,7 @@ export async function openAction(input: { url?: unknown }, ctx?: UiHandlerCtx) {
 export const AGENT_ACTION_NAMES = [
   "browser.navigate.v1",
   "browser.read.v1",
+  "browser.page.transcript.v1",
   "browser.search.v1",
   "browser.page.compare.v1",
   "browser.click.v1",

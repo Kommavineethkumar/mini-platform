@@ -48,6 +48,9 @@ describe("tabByline: opening, looking, reading", () => {
   });
   it("says a page was read, without its name", () => {
     expect(tabByline("browser.read.v1", { url: "https://x.test/", title: "Secret", text: "hi" })).toBe("Read a page");
+    expect(tabByline("browser.page.transcript.v1", { available: true, title: "Secret", text: "hi" })).toBe("Read a video's captions");
+    expect(tabByline("browser.page.transcript.v1", { available: false, reason: "no_captions" })).toBe("Looked for captions, found none");
+    expect(tabByline("browser.page.transcript.v1", { note: "x" })).toBeUndefined();
     expect(tabByline("browser.read.v1", "text")).toBeUndefined();
     expect(tabByline("browser.read.v1", { note: "no text" })).toBeUndefined();
   });

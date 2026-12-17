@@ -181,6 +181,89 @@ return typeof data==='string'&&data.length<=8192?data:null;
 })()`;
 
 /**
+ * What captions a video page offers, read synchronously (the page's own data, no network). On YouTube the player's own record is
+ * used, and only when it belongs to the video in the address bar (the page's first record goes stale after an in-page navigation);
+ * on any other page the `<video>` element's own `<track>` list. Gives `{state, videoId, title, durationSeconds, spoken, tracks}` with
+ * `state` one of ok, loading (the player has not caught up with the address), not_video and none (no captions). Addresses of
+ * captions are only given when the page itself can fetch them: on YouTube the same site, elsewhere the same origin.
+ */
+export const captionTracksScript = String.raw`(function(){
+var MAX=40,host=location.hostname.toLowerCase(),yt=/(^|\.)youtube\.com$/.test(host);
+function out(state,extra){var r={state:state,videoId:null,title:'',durationSeconds:null,spoken:null,tracks:[]};for(var k in extra)r[k]=extra[k];return r;}
+function text(v){if(!v)return '';if(typeof v.simpleText==='string')return v.simpleText;if(Array.isArray(v.runs))return v.runs.map(function(x){return x&&x.text||'';}).join('');return '';}
+if(yt){
+  var u=new URL(location.href),p=u.pathname,id=null,m;
+  if(p==='/watch')id=u.searchParams.get('v');else{m=/^\/(?:shorts|live|embed)\/([^\/]+)/.exec(p);id=m&&m[1];}
+  if(!id||!/^[A-Za-z0-9_-]{11}$/.test(id))return out('not_video');
+  var cands=[];
+  try{var pl=document.querySelector('#movie_player');if(pl&&typeof pl.getPlayerResponse==='function')cands.push(pl.getPlayerResponse());}catch(e){}
+  try{if(window.ytInitialPlayerResponse)cands.push(window.ytInitialPlayerResponse);}catch(e){}
+  var rec=null;
+  for(var i=0;i<cands.length;i++){var c=cands[i];if(c&&c.videoDetails&&c.videoDetails.videoId===id){rec=c;break;}}
+  if(!rec)return out('loading',{videoId:id});
+  var d=rec.videoDetails,list=rec.captions&&rec.captions.playerCaptionsTracklistRenderer&&rec.captions.playerCaptionsTracklistRenderer.captionTracks;
+  var dur=Number(d.lengthSeconds),title=typeof d.title==='string'?d.title:'';
+  var base={videoId:id,title:title,durationSeconds:isFinite(dur)&&dur>0?dur:null};
+  if(!Array.isArray(list)||!list.length)return out('none',base);
+  var tracks=[],spoken=null;
+  for(var j=0;j<list.length&&tracks.length<MAX;j++){
+    var t=list[j];if(!t||typeof t.baseUrl!=='string'||typeof t.languageCode!=='string')continue;
+    var a;try{a=new URL(t.baseUrl,location.href);}catch(e){continue;}
+    if(!/(^|\.)youtube\.com$/.test(a.hostname.toLowerCase()))continue;
+    a.protocol=location.protocol;a.host=location.host;a.searchParams.set('fmt','json3');
+    var auto=t.kind==='asr';if(auto&&!spoken)spoken=t.languageCode;
+    tracks.push({lang:t.languageCode,name:text(t.name)||t.languageCode,auto:auto,src:a.href});
+  }
+  if(!tracks.length)return out('none',base);
+  return out('ok',{videoId:id,title:title,durationSeconds:base.durationSeconds,spoken:spoken||tracks[0].lang,tracks:tracks});
+}
+var v=document.querySelector('video');
+if(!v)return out('not_video');
+var found=[],els=v.querySelectorAll('track[kind="captions"],track[kind="subtitles"]');
+for(var k=0;k<els.length&&found.length<MAX;k++){
+  var e=els[k],s=e.src;if(!s)continue;
+  var b;try{b=new URL(s,location.href);}catch(x){continue;}
+  if(b.origin!==location.origin)continue;
+  found.push({lang:e.srclang||'',name:e.label||e.srclang||'',auto:false,src:b.href});
+}
+var dd=v.duration;
+var info={title:document.title||'',durationSeconds:isFinite(dd)&&dd>0?dd:null};
+if(!found.length)return out('none',info);
+var dflt=null;for(var n=0;n<els.length;n++){if(els[n].default&&els[n].srclang){dflt=els[n].srclang;break;}}
+return out('ok',{title:info.title,durationSeconds:info.durationSeconds,spoken:dflt,tracks:found});
+})()`;
+
+/**
+ * Starts fetching one caption file in the page (the same origin only, 6 s, 2 MB) and returns at once: the native eval serializes
+ * immediately, so the body is left on `window[key]` for `takeTranscriptScript`. Gives false when the address is not the page's own.
+ */
+export const transcriptScript = (key: string, src: string) => `(function(){
+var key=${lit(key)},u;
+try{u=new URL(${lit(src)},location.href);}catch(e){return false;}
+if(u.origin!==location.origin)return false;
+var limit=2*1024*1024,c=new AbortController();
+window[key]='pending';
+var timer=setTimeout(function(){c.abort();},6000);
+setTimeout(function(){try{delete window[key];}catch(e){}},12000);
+function done(v){clearTimeout(timer);if(window[key]==='pending')window[key]=v;}
+fetch(u.href,{signal:c.signal,credentials:'same-origin',referrerPolicy:'no-referrer'}).then(async function(r){
+  if(!r.ok||!r.body||new URL(r.url).origin!==location.origin)return done({ok:false});
+  var reader=r.body.getReader(),parts=[],bytes=0;
+  for(;;){var x=await reader.read();if(x.done)break;bytes+=x.value.byteLength;if(bytes>limit){c.abort();return done({ok:false});}parts.push(x.value);}
+  var all=new Uint8Array(bytes),at=0;for(var i=0;i<parts.length;i++){all.set(parts[i],at);at+=parts[i].byteLength;}
+  done({ok:true,body:new TextDecoder().decode(all)});
+}).catch(function(){done({ok:false});});
+return true;
+})()`;
+
+export const takeTranscriptScript = (key: string) => `(function(){
+var key=${lit(key)},data=window[key];
+if(data==='pending')return data;
+delete window[key];
+return data&&typeof data==='object'&&typeof data.ok==='boolean'?data:null;
+})()`;
+
+/**
  * The page's own colour for the card's strip (design brief D3): a `meta[name=theme-color]` whose `media` matches, else the colour of
  * a sticky or fixed header drawn at the top centre of the view (the first opaque background from the element there up to it; this
  * runs before the `body` check, which gives up on a background image, so a page whose `body` carries an image can still give its

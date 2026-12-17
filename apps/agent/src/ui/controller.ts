@@ -45,7 +45,7 @@ import { playbookRunOptions } from "../core/playbook-run";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview } from "../core/resilience";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
-import { bookmarkPicksFrom, fileMatchesFrom, historyPicksFrom, linkChipText, pageMatches, fileNameOf, fileSearchQuery, fileSearchSource, currentPage, openTabsFrom, openPdfError, openPdfName, pdfAttachText, pdfSource, tabReadError, tabReadErrors, tabReadRetryable, tabText, PAGE_SUMMARY_PROMPT, type FileMatch, type OpenTab, type TabFailure, type PagePick } from "./composerAdd";
+import { bookmarkPicksFrom, fileMatchesFrom, historyPicksFrom, linkChipText, pageMatches, fileNameOf, fileSearchQuery, fileSearchSource, currentPage, openTabsFrom, openPdfError, openPdfName, pdfAttachText, pdfSource, tabReadError, tabReadErrors, tabReadRetryable, tabText, videoChipText, videoReadError, PAGE_SUMMARY_PROMPT, VIDEO_SUMMARY_PROMPT, type FileMatch, type OpenTab, type TabFailure, type PagePick } from "./composerAdd";
 import { answerIcons, iconSourceOf } from "./answerIcons";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
 import { claimCrossing } from "../core/customs-arrival";
@@ -1879,9 +1879,9 @@ export class Controller {
    * row's) and carrying no address, so a page that moved on is still the one picked. A page that is not the tab asked for is
    * never taken in its place.
    */
-  private tabChip(output: unknown, tab: { id: string; title: string }): ContextAttachment {
+  private tabChip(output: unknown, tab: { id: string; title: string }, words?: string): ContextAttachment {
     const out = output as Record<string, unknown> | string;
-    const text = typeof out === "string" ? out : String(out?.text ?? out?.content ?? out?.output ?? JSON.stringify(out, null, 1));
+    const text = words ?? (typeof out === "string" ? out : String(out?.text ?? out?.content ?? out?.output ?? JSON.stringify(out, null, 1)));
     if (typeof out === "object" && typeof out?.tabId === "string" && out.tabId !== tab.id) throw new Error("the page came from another tab");
     const label = tabText(typeof out === "object" ? out?.title : undefined, 40) || tabText(tab.title, 40) || "Tab";
     const chip: ContextAttachment = { kind: "page", label, text: text.slice(0, ATTACH_MAX_CHARS), refId: tab.id };
@@ -1891,30 +1891,57 @@ export class Controller {
 
   /**
    * Sends `opts.text` (by default "Summarize this page") with one open tab's page as this message's own attachment: the box, its words and its chips
-   * are left as they are. The page is read as the "@" pick reads it. When it cannot be read nothing is sent, and the line
+   * are left as they are. The page is read as the "@" pick reads it. With `read: "captions"` (a video) the tab's captions are read
+   * instead, when the Browser can; a Browser that cannot, or a tab that holds no video, is read as a page and asked the page request. When it cannot be read nothing is sent, and the line
    * under the box names the tab and says why (no "Try again": the starter that sent it is the way to try again).
    */
-  async sendPage(tab: { id: string; title: string }, opts: { how?: FollowUp; text?: string } = {}): Promise<boolean | undefined> {
+  async sendPage(tab: { id: string; title: string }, opts: { how?: FollowUp; text?: string; read?: "captions" } = {}): Promise<boolean | undefined> {
     const src = this.attachSources().find((x) => x.kind === "page");
     if (!src) {
       this.set({ error: tabReadError("failed", undefined, tab.title) });
       return;
     }
+    // A video starter reads the captions when the Browser can give them; an older Browser has no such action, and then the page is read.
+    const captions = opts.read === "captions" ? this.state.actions.find((a) => /^browser\.page\.transcript\.v\d+$/.test(a.id) && a.sideEffect === "none") : undefined;
     const read = this.startAttachmentRead("page");
     let chip: ContextAttachment | undefined;
     let error: string | undefined;
+    let ofCaptions = false;
     try {
-      const res = await this.mini.invoke(src.action, { tabId: tab.id });
+      let res = await this.mini.invoke(captions?.id ?? src.action, { tabId: tab.id });
       if (!read.current()) return;
-      if (res.status !== "ok") error = tabReadError(res.status, res.status === "denied" ? res.error.code : undefined, tab.title);
-      else chip = this.tabChip(res.output, tab);
+      if (res.status === "ok" && captions) {
+        const out = res.output as { available?: unknown; reason?: unknown; tabId?: unknown } | null;
+        if (out?.available === true) {
+          if (typeof out.tabId === "string" && out.tabId !== tab.id) throw new Error("the captions came from another tab");
+          ofCaptions = true;
+          const fitted = videoChipText(res.output as Record<string, unknown>, ATTACH_MAX_CHARS);
+          chip = this.tabChip(res.output, tab, fitted);
+          const whole = videoChipText(res.output as Record<string, unknown>).length;
+          if (whole > fitted.length) this.cutAttachments.set(chip, whole);
+        } else if (out?.available === false && out.reason === "not_a_video") {
+          // The tab holds no video after all (the page changed since the list was read): it is read as a page.
+          res = await this.mini.invoke(src.action, { tabId: tab.id });
+          if (!read.current()) return;
+        } else if (out?.available === false) {
+          error = videoReadError(typeof out.reason === "string" ? out.reason : undefined, tab.title);
+        } else {
+          error = tabReadError("failed", undefined, tab.title);
+        }
+      }
+      if (!chip && !error) {
+        if (res.status !== "ok") error = tabReadError(res.status, res.status === "denied" ? res.error.code : undefined, tab.title);
+        else chip = this.tabChip(res.output, tab);
+      }
     } catch {
       error = tabReadError("failed", undefined, tab.title);
     } finally {
       read.finish(error);
     }
     if (!chip || !read.current()) return;
-    return this.send(opts.text ?? PAGE_SUMMARY_PROMPT, { ...(opts.how ? { how: opts.how } : {}), attachments: [chip] });
+    const asked = (opts.text ?? (ofCaptions ? VIDEO_SUMMARY_PROMPT : PAGE_SUMMARY_PROMPT));
+    const text = ofCaptions ? asked : asked.replace(VIDEO_SUMMARY_PROMPT, PAGE_SUMMARY_PROMPT);
+    return this.send(text, { ...(opts.how ? { how: opts.how } : {}), attachments: [chip] });
   }
 
   /**

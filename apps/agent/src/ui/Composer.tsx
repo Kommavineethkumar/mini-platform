@@ -18,7 +18,7 @@ import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, typ
 import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
 import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
-import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, suggestPages, type FileMatch, type OpenTab, type PagePick, type SlashFilter } from "./composerAdd";
+import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS, VIDEO_SUMMARY_PROMPT, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, suggestPages, type FileMatch, type OpenTab, type PagePick, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
 import { besideRows, type BesideRow } from "./besideChips";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
@@ -937,6 +937,8 @@ export interface HeroStarter {
   slug: string; prompt: string; label?: string;
   /** A starter for one open tab: pressing it reads that page and sends it as the message's attachment (`Controller.sendPage`). */
   tab?: { id: string; title: string };
+  /** With `tab`: read the tab's captions rather than its page (a video). */
+  read?: "captions";
 }
 /** What the hero card of a new chat says about the agent, and the prompts offered under it. */
 /** What the screen with no chat open adds to the composer: its line, its starters, and anything it offers under them. */
@@ -1262,13 +1264,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   };
   const submit = (flip = false) => sendText(text, { flip, fromBox: true });
   /** A starter for an open tab: the page is read and sent with the message; the box and its chips are not touched. */
-  const sendPage = (tab: { id: string; title: string }) => {
+  const sendPage = (tab: { id: string; title: string }, read?: "captions") => {
     if (s.failedSend || noModels || tabRead || s.attaching) return;
     const pending = running ? sendWhileRunning(followUp, false) : undefined;
     const how = running ? (pending === "ask" ? "queue" : pending) : undefined;
     const ensemble = !!s.ensemble && how !== "steer";
     setTabRead(true);
-    void c.sendPage(tab, { ...(how ? { how } : {}), text: ensembleText(PAGE_SUMMARY_PROMPT, ensemble) })
+    void c.sendPage(tab, { ...(how ? { how } : {}), ...(read ? { read } : {}), text: ensembleText(read ? VIDEO_SUMMARY_PROMPT : PAGE_SUMMARY_PROMPT, ensemble) })
       .then((sent) => { if (sent && ensemble) c.setEnsemble?.(false); })
       .finally(() => setTabRead(false));
   };
@@ -1710,7 +1712,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     // The skills Mini ships wait behind the plain starters, so a growing set never pushes the starters off the screen.
     // They stay one "/" away, and fill any chip the starters leave free.
     for (const sk of skills) if (!isStarterSkill(sk)) addSkill(sk);
-    for (const st of hero.starters) add(st.slug, starterLabel(st), st.prompt.trim(), false, () => (st.tab ? sendPage(st.tab) : st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
+    for (const st of hero.starters) add(st.slug, starterLabel(st), st.prompt.trim(), false, () => (st.tab ? sendPage(st.tab, st.read) : st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
     for (const sk of skills) if (isStarterSkill(sk)) addSkill(sk);
   }
   return (
