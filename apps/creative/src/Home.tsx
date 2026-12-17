@@ -1,6 +1,6 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, motionLevel, rovingNext, Spinner, useFieldId, type CollabRoomState } from "@mini/kit";
+import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, motionLevel, rovingNext, Spinner, useFieldId, type CollabRoomState } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type SessionList, type Opening, type SessionInfo } from "./model";
 import { useFlipSettled } from "./flipSettled";
@@ -201,7 +201,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<Kind>(rememberedKind);
   const chooseKind = (k: Kind) => { setKind(k); rememberKind(k); };
-  const pending = useRef<{ room: Room<SessionInfo> }>();
+  const pending = useRef<{ room: Room<SessionInfo>; releaseFocus(): void }>();
   const [startingRoom, setStartingRoom] = useState<Room<SessionInfo>>();
   const busy = !!room && room === startingRoom;
   /** The last start from this screen failed: said beside the form until the person tries again or edits the title. */
@@ -211,7 +211,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
   useLayoutEffect(() => {
     setStartingRoom(undefined);
     setFailed(false);
-    return () => { pending.current = undefined; };
+    return () => { pending.current?.releaseFocus(); pending.current = undefined; };
   }, [room]);
   const [notice, setNotice] = useState<string | null>(null);
   /** Sections whose rows past the cap are shown. */
@@ -320,9 +320,16 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
   });
 
   // The form and the start cards share this one path: one start at a time, the same notice when it fails, the same open.
-  const start = async (named: string, of: Kind, fromForm: boolean) => {
+  const start = async (named: string, of: Kind, fromForm: boolean, trigger: HTMLButtonElement | null) => {
     if (!room || room.status === "closed" || rs.readOnly || pending.current || named === "") return;
-    const request = { room };
+    const field = titleInput();
+    const doc = field?.ownerDocument;
+    const before = doc?.activeElement;
+    let ownsFocus = !!before && !!doc?.hasFocus() && !frameHidden(doc) && (before === field || before === trigger);
+    // A disabled trigger can leave the keyboard on the document. Only recover it if no newer control took it.
+    const moved = (e: FocusEvent) => { if (e.target !== before && e.target !== doc?.body) ownsFocus = false; };
+    if (ownsFocus) doc?.addEventListener("focusin", moved, true);
+    const request = { room, releaseFocus: () => doc?.removeEventListener("focusin", moved, true) };
     pending.current = request;
     setStartingRoom(room);
     setNotice(null);
@@ -341,13 +348,16 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       const opening = { session, title: named, kind: of };
       if (fromForm) onOpen(opening, "form"); else onOpen(opening);
     } catch (e) {
-      // Said in a few words beside the form; what was typed stays, and the keyboard goes back to it for another try.
+      // Say it beside the form and keep the title. Only the same foreground start can return the keyboard there.
       if (pending.current === request) {
         setFailedWhy(startFailedWhy(e));
         setFailed(true);
-        titleInput()?.focus();
+        const at = doc?.activeElement;
+        if (ownsFocus && doc?.hasFocus() && !frameHidden(doc) && field?.isConnected && field === titleInput() &&
+          (at === before || (before === trigger && (at === doc.body || at === doc.documentElement)))) field.focus();
       }
     } finally {
+      request.releaseFocus();
       if (pending.current === request) {
         pending.current = undefined;
         setStartingRoom(undefined);
@@ -460,7 +470,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       {room && (rs.readOnly ? (
         <p class="hint">You can join the sessions here. Your role cannot start one.</p>
       ) : (
-        <form ref={form} class="new" onSubmit={(e) => { e.preventDefault(); void start(title.trim() || defaultTitle(kind, Date.now()), kind, true); }}>
+        <form ref={form} class="new" onSubmit={(e) => { e.preventDefault(); void start(title.trim() || defaultTitle(kind, Date.now()), kind, true, e.currentTarget.querySelector<HTMLButtonElement>(".start-go")); }}>
           {/* The placeholder suggests a title for the chosen kind; Open session with the field empty uses it, as a start
               card does. */}
           <Field label="New session" value={title} onInput={(v) => { setTitle(v.slice(0, LIMITS.title)); setFailed(false); }} placeholder={defaultTitle(kind, now)}
@@ -526,7 +536,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
               {KINDS.map((k) => (
                 <li key={k} class={`kind-guide ${k}`}>
                   <button type="button" class="kind-start" data-kind={k} disabled={busy} aria-label={`Open ${KIND_LABEL[k]}`}
-                    aria-describedby={`kind-start-hint-${k}`} onClick={() => { const typed = title.trim(); void start(typed || defaultTitle(k, Date.now()), k, typed !== ""); }}>
+                    aria-describedby={`kind-start-hint-${k}`} onClick={(e) => { const typed = title.trim(); void start(typed || defaultTitle(k, Date.now()), k, typed !== "", e.currentTarget); }}>
                     <span class="kind-chip"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span>
                     <span id={`kind-start-hint-${k}`} class="kind-hint">{KIND_HINT[k]}</span>
                     <span class="kind-start-go" aria-hidden="true">Open<Icon name="right" size={12} /></span>
