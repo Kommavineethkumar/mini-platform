@@ -420,16 +420,21 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   // Card reactions (Labs): the row of reactions to pick from, under the card's React button.
   const [reactAt, setReactAt] = useState<MenuAt | null>(null);
   const reactPick = (k: ReactionKind) => () => { setReactAt(null); act.react(view, k); };
-  // The menu's label choices open in place of its rows ("Label"), and "Back" returns; the keyboard goes to the first row.
+  // Replace rows in place; Back returns to the opener in this card's menu.
   const [menuView, setMenuView] = useState<"main" | "label" | "stack">("main");
-  const openMenu = (at: MenuAt | null) => { setMenuView("main"); setMenu(at); };
-  const switched = useRef(false);
+  const labelRow = useRef<HTMLSpanElement>(null), stackRow = useRef<HTMLSpanElement>(null), backRow = useRef<HTMLSpanElement>(null);
+  const switched = useRef<typeof menuView | null>(null);
+  const openMenu = (at: MenuAt | null) => { switched.current = null; setMenuView("main"); setMenu(at); };
   useLayoutEffect(() => {
-    if (!switched.current || !menu) return;
-    switched.current = false;
-    document.querySelector<HTMLElement>('[role="menu"][aria-label="Card options"] button[role="menuitem"]:not(:disabled)')?.focus();
+    const from = switched.current;
+    if (!from || !menu) return;
+    switched.current = null;
+    const enabled = 'button[role="menuitem"]:not(:disabled)';
+    const row = menuView !== "main" ? backRow.current : from === "label" ? labelRow.current : stackRow.current;
+    // A peer can remove the last stack target while those choices are open.
+    (row?.closest<HTMLElement>(enabled) ?? labelRow.current?.closest('[role="menu"]')?.querySelector<HTMLElement>(enabled))?.focus();
   }, [menuView, menu]);
-  const showMenu = (v: "main" | "label" | "stack") => () => { switched.current = true; setMenuView(v); };
+  const showMenu = (v: typeof menuView) => () => { switched.current = menuView; setMenuView(v); };
   // Card stacks (Labs): the cards this one could go into a stack with, read only while its menu is open.
   const choices = menu && choicesFor && !tucked ? choicesFor(view.id) : NO_CHOICES;
   // A card dragged over the middle of this one goes into a stack with it; over its top or bottom edge, the lane takes it.
@@ -670,7 +675,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       )}
       {menu && menuView === "label" && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Card options" onClose={() => setMenu(null)}>
-          <MenuItem icon="left" onClick={showMenu("main")}>Back</MenuItem>
+          <MenuItem icon="left" onClick={showMenu("main")}><span ref={backRow}>Back</span></MenuItem>
           <MenuSep />
           {LABELS.map((l) => (
             <MenuItem key={l} icon={LABEL_ICON[l]} check={label === l} onClick={pick(() => act.label(view, l))}>{LABEL_TEXT[l]}</MenuItem>
@@ -681,7 +686,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       )}
       {menu && menuView === "stack" && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Card options" onClose={() => setMenu(null)}>
-          <MenuItem icon="left" onClick={showMenu("main")}>Back</MenuItem>
+          <MenuItem icon="left" onClick={showMenu("main")}><span ref={backRow}>Back</span></MenuItem>
           <MenuSep />
           {choices.map((c) => (
             <MenuItem key={c.id} icon="layers" onClick={pick(() => act.stack(view, c))}>{oneLine(c.card.text, 36)}</MenuItem>
@@ -699,11 +704,11 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
             <MenuItem icon={onScreen ? "eyeoff" : "eye"} onClick={pick(() => act.show(onScreen ? null : view.id))}>{onScreen ? "Take off screen" : "Put on screen"}</MenuItem>
           )}
           <MenuItem icon="edit" onClick={pick(startEdit)}>Edit</MenuItem>
-          <MenuItem icon="tag" sub={label ? LABEL_TEXT[label] : undefined} onClick={showMenu("label")}>Label</MenuItem>
+          <MenuItem icon="tag" sub={label ? LABEL_TEXT[label] : undefined} onClick={showMenu("label")}><span ref={labelRow}>Label</span></MenuItem>
           {laneOptions.filter((o) => o.value !== lane.id).map((o) => (
             <MenuItem key={o.value} icon="move" onClick={pick(() => act.move(view, o.value))}>{`Move to ${o.label}`}</MenuItem>
           ))}
-          {choices.length > 0 && <MenuItem icon="layers" onClick={showMenu("stack")}>Stack onto</MenuItem>}
+          {choices.length > 0 && <MenuItem icon="layers" onClick={showMenu("stack")}><span ref={stackRow}>Stack onto</span></MenuItem>}
           {tucked && <MenuItem icon="layers" onClick={pick(() => act.unstack(view))}>Take out of the stack</MenuItem>}
           {stackMore > 0 && <MenuItem icon="edit" onClick={pick(() => setNaming(stackName ?? ""))}>{stackName ? "Rename the stack" : "Name the stack"}</MenuItem>}
           {stackMore > 0 && <MenuItem icon="layers" onClick={pick(() => act.spread(view))}>Spread out the stack</MenuItem>}

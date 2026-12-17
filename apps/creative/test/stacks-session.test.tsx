@@ -290,3 +290,48 @@ describe("naming a stack", () => {
     expect(root.querySelector(".recap-theme")).toBeNull();
   });
 });
+
+it.each(["Label", "Stack onto"])("returns card submenu %s to its exact row without acting", async section => {
+  const room = await open({ labsStacks: true });
+  const trigger = named("More for Book club");
+  expect(trigger).toBeTruthy();
+  await act(() => trigger?.focus());
+  await click(trigger);
+  const opening = row(section);
+  await act(() => opening?.focus());
+  await click(opening);
+  expect(document.activeElement).toBe(row("Back"));
+  await click(row("Back"));
+  const returned = row(section);
+  expect(returned).toBeTruthy();
+  expect(document.activeElement).toBe(returned);
+  await click(returned);
+  expect(document.activeElement).toBe(row("Back"));
+  await act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  expect(rows()).toHaveLength(0);
+  expect(document.activeElement).toBe(trigger);
+  expect(room.update).not.toHaveBeenCalled();
+  expect(room.patch).not.toHaveBeenCalled();
+  expect(room.batch).not.toHaveBeenCalled();
+});
+
+it("keeps Back in the same card menu when peers remove all potential stack targets", async () => {
+  const list = entries();
+  const room = await open({ labsStacks: true }, [], list);
+  const trigger = named("More for Book club");
+  expect(trigger).toBeTruthy();
+  await act(() => trigger?.focus());
+  await click(trigger);
+  await click(row("Stack onto"));
+  expect(document.activeElement).toBe(row("Back"));
+  list.splice(0, list.length, ...list.filter(({ id }) => id !== "c1" && id !== "c2"));
+  await act(() => room.change());
+  await click(row("Back"));
+  expect(row("Stack onto")).toBeUndefined();
+  const menu = document.querySelector('[role="menu"][aria-label="Card options"]');
+  expect(menu?.contains(document.activeElement)).toBe(true);
+  expect(document.activeElement).toBe(menu?.querySelector('button[role="menuitem"]:not(:disabled)'));
+  expect(room.update).not.toHaveBeenCalled();
+  expect(room.patch).not.toHaveBeenCalled();
+  expect(room.batch).not.toHaveBeenCalled();
+});
