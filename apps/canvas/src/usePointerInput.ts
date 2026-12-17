@@ -13,6 +13,7 @@ import { sproutAt, sproutFor } from "./sprout";
 import { TURN_REACH, TURN_REACH_WIDE, turnCornerAt, type Corner } from "./turn";
 import { lender } from "./borrow";
 import { sameView as sameLiveView, type LiveView } from "./follow";
+import type { LiveSpot } from "./spotlight";
 import { LASER_FADE_MS, boxOf, closesLoop, ringed, sendOf, strokeAdd, type LiveLaser, type Stroke } from "./laser";
 import type { Dir } from "./connectorOps";
 import { boxAtPoint, endAt, handleAt, hitTest, ownBox, within, type Layout } from "./spatial";
@@ -148,6 +149,8 @@ export interface PointerApi {
   say(words: { text: string; done: boolean } | null): void;
   /** Follow along (Labs): the middle of my view and my zoom for whoever rides along; null takes it down. */
   shareView(v: LiveView | null): void;
+  /** Spotlight (Labs): asks everyone to follow me while set; null ends it. */
+  spotlight(spot: LiveSpot | null): void;
   onPointerDown(e: PointerEvent): void;
   onPointerMove(e: PointerEvent): void;
   onPointerUp(e: PointerEvent): void;
@@ -181,7 +184,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     room: null, last: 0, timer: null, pending: null,
   });
   // Presence replaces `live` whole, so a drag in flight and a running presentation are always sent together.
-  const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null; say: { text: string; done: boolean } | null; laser: LiveLaser | null; view: LiveView | null }>({ drag: null, present: null, say: null, laser: null, view: null });
+  const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null; say: { text: string; done: boolean } | null; laser: LiveLaser | null; view: LiveView | null; spot: LiveSpot | null }>({ drag: null, present: null, say: null, laser: null, view: null, spot: null });
   const liveThrottle = useRef<{ room: CanvasRoom | null; last: number; timer: ReturnType<typeof setTimeout> | null }>({
     room: null, last: 0, timer: null,
   });
@@ -195,7 +198,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       cancelLive();
       live.room = room;
       live.last = 0;
-      liveParts.current = { drag: null, present: null, say: null, laser: null, view: null };
+      liveParts.current = { drag: null, present: null, say: null, laser: null, view: null, spot: null };
     }
     return room;
   };
@@ -264,6 +267,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (sameLiveView(liveParts.current.view, v)) return;
     liveParts.current.view = v;
     if (v) sendLiveThrottled(room); else sendLiveNow(room);
+  };
+  /** Spotlight (Labs): asks everyone to follow me while set; null ends it. Sent at once either way. */
+  const spotlight = (spot: LiveSpot | null) => {
+    const room = bindLive();
+    liveParts.current.spot = spot;
+    sendLiveNow(room);
   };
   const present = (state: PresentState | null) => {
     const room = bindLive();
@@ -756,5 +765,5 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (hit && isKnown(s) && s.kind !== "frame") { aimCaret(hit, at); dispatch({ type: "edit", id: hit }); }
   };
 
-  return { dispatch, finishText, keepRemovedText, local, sendCursor, present, say, shareView, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
+  return { dispatch, finishText, keepRemovedText, local, sendCursor, present, say, shareView, spotlight, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
 }
