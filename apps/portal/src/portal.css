@@ -819,3 +819,6 @@
 .pt-cmd { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--fill); }
 .pt-cmd > code { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
 .pt-cmd > .btn { flex: none; }
+
+/* Find a page: the part of a found row's name that matched the words typed. */
+.portal-find-hit { background: transparent; color: inherit; font-weight: var(--fw-semibold); text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 2px; }
