@@ -1,17 +1,19 @@
 // Settings › General › Tabs: how tabs open, sleep and tidy up. The values are the Browser's own settings (dev.mini.browser), so the
-// card and the Browser (and the Library page for it) show one stored value. Nothing new is stored here.
+// card and the Browser (and the Library page for it) show one stored value. The one row that is the shell's own, the Tidy line in the
+// sidebar, is a core setting (state/tidyOffer.ts) and sits under More options.
 // Toggles and the choice save when changed; a number saves when you leave the field or press Enter, never per keystroke.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, NumberField, Select, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { appById, eventTaps } from "../../state/store";
+import { setTidyOfferMin, tidyOfferMin } from "../../state/tidyOffer";
 import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { ErrorState, Loading } from "../common/ui";
 import { BROWSER_APP } from "./engineLogic";
 import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
-import { STRIP_CHOICES, TAB_LIMITS, checkWhole, tabValues, type TabKey, type TabNumberKey, type TabStrip } from "./tabsModel";
+import { OFFER_CHOICES, STRIP_CHOICES, TAB_LIMITS, checkWhole, tabValues, type TabKey, type TabNumberKey, type TabStrip } from "./tabsModel";
 
 type Saved = Record<string, unknown>;
 
@@ -119,6 +121,8 @@ export function TabsSettings(props: PageProps) {
         <MoreOptions summary="More options" name="tabs-more">
           <Setting id="tab-memory" title="Tabs kept awake" sub="Idle tabs beyond this many sleep. 0 means no limit."
             control={count("maxLiveTabs", "Tabs kept awake", "tabs")} />
+          <Setting id="tab-tidy-offer" title="Offer to tidy untouched tabs" sub="A quiet line above your loose tabs. It only offers; nothing moves until you press Group all."
+            control={<Select<string> ariaLabel="Offer to tidy untouched tabs" value={String(tidyOfferMin.value)} options={[...OFFER_CHOICES]} onChange={(x) => setTidyOfferMin(Number(x))} />} />
         </MoreOptions>
       </SettingGroup>
       {failure && <ErrorNote error={`${failure} Your change was not saved.`} />}

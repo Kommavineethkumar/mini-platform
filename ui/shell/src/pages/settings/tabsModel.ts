@@ -37,6 +37,14 @@ export const STRIP_CHOICES: readonly { value: TabStrip; label: string }[] = [
   { value: "never", label: "Sidebar" },
 ];
 
+/** The counts the sidebar's Tidy line may wait for (state/tidyOffer.ts); Off keeps it away. */
+export const OFFER_CHOICES: readonly { value: string; label: string }[] = [
+  { value: "0", label: "Off" },
+  { value: "10", label: "10 tabs" },
+  { value: "20", label: "20 tabs" },
+  { value: "30", label: "30 tabs" },
+];
+
 const isStrip = (v: unknown): v is TabStrip => v === "auto" || v === "always" || v === "never";
 const isCount = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
 

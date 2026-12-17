@@ -216,3 +216,9 @@ handoffs.e2e.mjs
 # question for searching history, adds a chip without opening or reading the page, and sends only its title, address and notice.
 # 5 of 5 checks, three runs in a row against a debug binary built from the same tree. About half a minute.
 mention-history.e2e.mjs
+
+# Added 2026-12-17: Settings > General > Tabs in Mini's real shell (the rows and More options fold, a change kept over a reload,
+# the same values in the Browser's Library settings and in the host's stored settings, the Tidy line's choice, and Settings search
+# lighting a row, one inside the closed fold). 8 of 8 checks, twice in a row against a debug binary built from the same tree.
+# About 40 seconds.
+settings-tabs.e2e.mjs

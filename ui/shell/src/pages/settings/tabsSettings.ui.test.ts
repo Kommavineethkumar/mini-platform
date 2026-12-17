@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import type { ShellApp } from "../../api/client";
 import { api } from "../../api/client";
 import { apps, eventTaps } from "../../state/store";
+import { TIDY_OFFER_MIN, tidyOfferMin } from "../../state/tidyOffer";
 import { BROWSER_APP } from "./engineLogic";
 import { TabsSettings } from "./Tabs";
 
@@ -16,7 +17,7 @@ beforeEach(() => {
   document.body.appendChild(root);
   apps.value = [browserApp()];
 });
-afterEach(() => { render(null, root); root.remove(); apps.value = []; vi.restoreAllMocks(); });
+afterEach(() => { render(null, root); root.remove(); apps.value = []; tidyOfferMin.value = TIDY_OFFER_MIN; localStorage.clear(); vi.restoreAllMocks(); });
 
 const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const page = (o: Record<string, unknown> = {}) => ({ toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {}, ...o });
@@ -50,6 +51,39 @@ describe("Settings › Tabs", () => {
     const more = root.querySelector("details.set-disc") as HTMLElement;
     expect(more.textContent).toContain("Tabs kept awake");
     expect(root.querySelectorAll("[data-setting^='tab-']").length - more.querySelectorAll("[data-setting^='tab-']").length).toBe(6);
+  });
+
+  it("offers the tidy line in More options: Off, 10, 20 or 30 tabs, 10 until chosen", async () => {
+    await mount();
+    const more = root.querySelector("details.set-disc") as HTMLElement;
+    const r = more.querySelector('[data-setting="tab-tidy-offer"]') as HTMLElement;
+    expect(r).not.toBeNull();
+    expect(r.textContent).toContain("Offer to tidy untouched tabs");
+    expect(r.textContent).toContain("A quiet line above your loose tabs. It only offers; nothing moves until you press Group all.");
+    const sel = r.querySelector("select") as HTMLSelectElement;
+    expect([...sel.options].map((o) => o.textContent)).toEqual(["Off", "10 tabs", "20 tabs", "30 tabs"]);
+    expect(sel.value).toBe("10");
+    expect(sel.getAttribute("aria-label")).toBe("Offer to tidy untouched tabs");
+  });
+
+  it("shows the count already chosen, including Off", async () => {
+    tidyOfferMin.value = 0;
+    await mount();
+    expect((row("tab-tidy-offer").querySelector("select") as HTMLSelectElement).value).toBe("0");
+    tidyOfferMin.value = 30;
+    await settle();
+    expect((row("tab-tidy-offer").querySelector("select") as HTMLSelectElement).value).toBe("30");
+  });
+
+  it("saves the choice in the core settings, not in the Browser's settings", async () => {
+    await mount();
+    const core = vi.spyOn(api, "saveCoreSettings").mockResolvedValue(undefined as never);
+    const browser = vi.spyOn(api, "saveSettings").mockResolvedValue(undefined as never);
+    const sel = row("tab-tidy-offer").querySelector("select") as HTMLSelectElement;
+    await act(() => { sel.value = "20"; sel.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(core).toHaveBeenCalledWith({ "sidebar.tidyOfferMin": 20 });
+    expect(browser).not.toHaveBeenCalled();
+    expect(tidyOfferMin.value).toBe(20);
   });
 
   it("saves a toggle at once, sending only that key", async () => {

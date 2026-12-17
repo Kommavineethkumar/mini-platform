@@ -1106,7 +1106,7 @@ describe("StartPage", () => {
         reviewed.click();
       });
       expect(bg).not.toHaveBeenCalled();
-      expect(q("[role=alert]")?.textContent).toContain("This folder changed");
+      expect(q("[role=alert]")?.textContent).toBe("This folder changed. Review Open all again before opening tabs.");
       await act(async () => { must(openAllBtn()).click(); });
       expect(document.body.textContent).toContain("Open 20 of 24 bookmarks?");
       await act(async () => { must([...document.body.querySelectorAll("button")].find(x => x.textContent === "Open 20") as HTMLElement).click(); });
@@ -1227,7 +1227,7 @@ describe("StartPage", () => {
           must([...document.body.querySelectorAll("button")].find(x => x.textContent === "Open 20") as HTMLElement).click();
         });
         expect(og).not.toHaveBeenCalled();
-        expect(q("[role=alert]")?.textContent).toContain("This folder changed");
+        expect(q("[role=alert]")?.textContent).toBe("This folder changed. Review Open as a group again before opening tabs.");
       });
 
       it("says so and lets the person try again when opening fails", async () => {

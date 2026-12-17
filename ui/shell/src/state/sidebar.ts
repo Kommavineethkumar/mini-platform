@@ -17,6 +17,7 @@ import { defaultLens, isLens, type Lens } from "./threadModel";
 import { PREVIEW } from "./packPreview";
 import { startAskPulse } from "./askPulse";
 import { closedAtOf, isClosedRow } from "./sidebarHistory";
+import { hydrateTidyOfferMin } from "./tidyOffer";
 
 const store = {
   get<T>(s: Storage | undefined, k: string, d: T): T { try { const v = s?.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } },
@@ -99,6 +100,7 @@ export function hydrateSidebarPrefs(core?: Record<string, unknown> | null) {
     const next = parseRowShow(stored);
     if (!sameRowShow(next, rowShow.value)) { rowShow.value = next; store.set(local, ROW_SHOW_KEY, next); }
   }
+  hydrateTidyOfferMin(core);
 }
 /** Is the sidebar open in this detached window. Closed at first: a detached window looks like a standalone app. */
 export const runtimeSidebarOpen = signal(false);
@@ -489,7 +491,7 @@ export function wireSidebar() {
       }
     } else if (ev.type === "settings.changed") {
       const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
-      if (!keys.length || keys.includes("sidebar.layout") || keys.includes("sidebar.detachedScope") || keys.includes("sidebar.rowShow")) void readDefault();
+      if (!keys.length || keys.includes("sidebar.layout") || keys.includes("sidebar.detachedScope") || keys.includes("sidebar.rowShow") || keys.includes("sidebar.tidyOfferMin")) void readDefault();
     } else if (ev.type === "events.lagged") soon();
   });
   // Refetch when the workspace or the set of apps changes (and once the shell is ready).

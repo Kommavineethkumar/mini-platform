@@ -1111,7 +1111,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     if (reviewed?.name !== openAllAsk.name || urls.length !== openAllAsk.urls.length ||
         urls.slice(0, OPEN_ALL_CAP).some((url, index) => url !== openAllAsk.urls[index])) {
       setOpenAllAsk(null);
-      setOpenProblem("This folder changed. Review Open all again before opening tabs.");
+      setOpenProblem(`This folder changed. Review ${openAllAsk.asGroup ? "Open as a group" : "Open all"} again before opening tabs.`);
       return;
     }
     void (openAllAsk.asGroup ? openGroup(reviewed.name, urls) : openAll(urls));

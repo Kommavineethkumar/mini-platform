@@ -11,7 +11,7 @@ import { __resetRoomsForTests } from "../../state/roomsStore";
 import { folded, lensByApp, now, setSidebarLayout, sidebarEntries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { apps, focusedId, layout, toasts, winW } from "../../state/store";
-import { TIDY_OFFER_KEY, TIDY_OFFER_SNOOZE_MS, tidyOfferUntil } from "../../state/tidyOffer";
+import { TIDY_OFFER_KEY, TIDY_OFFER_MIN, TIDY_OFFER_SNOOZE_MS, tidyOfferMin, tidyOfferUntil } from "../../state/tidyOffer";
 import { looseNotNow } from "./kinLoose";
 import { StacksList } from "./Stacks";
 import { ThreadList } from "./Thread";
@@ -45,6 +45,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   tidyOfferUntil.value = 0;
+  tidyOfferMin.value = TIDY_OFFER_MIN;
   winW.value = 1400;
   apps.value = [app(B, "Browser"), app("editor", "Editor")];
   sidebarEntries.value = rows(12);
@@ -60,7 +61,7 @@ beforeEach(() => {
   __resetRoomsForTests("");
   vi.mocked(api.invoke).mockReset();
 });
-afterEach(() => { closeTidy(); act(() => render(null, root)); root.remove(); tidyOfferUntil.value = 0; resetLabsForTest(); __resetRoomsForTests(""); });
+afterEach(() => { closeTidy(); act(() => render(null, root)); root.remove(); tidyOfferUntil.value = 0; tidyOfferMin.value = TIDY_OFFER_MIN; resetLabsForTest(); __resetRoomsForTests(""); });
 
 const thread = () => h(ThreadList, { onMenu: vi.fn() });
 const stacks = () => h(StacksList, { onMenu: vi.fn() });
@@ -95,6 +96,31 @@ describe.each([["the Day thread's tray", thread], ["the Stacks layout", stacks]]
     draw(view());
     expect(offer()).toBeNull();
     expect(root.querySelector(".sb-loose")).not.toBeNull();
+  });
+
+  it("stays away when the person turned it off in Settings, however many tabs are untouched", () => {
+    tidyOfferMin.value = 0;
+    sidebarEntries.value = rows(40);
+    draw(view());
+    expect(offer()).toBeNull();
+    expect(root.querySelector(".sb-loose .sb-tidy")).not.toBeNull();
+  });
+
+  it("waits for 20 tabs when the person asked for 20, and shows the true count then", () => {
+    tidyOfferMin.value = 20;
+    sidebarEntries.value = rows(19);
+    draw(view());
+    expect(offer()).toBeNull();
+    act(() => { sidebarEntries.value = rows(21); });
+    expect(must(offer()).querySelector(".words")?.textContent).toBe("21 tabs untouched for 3 days");
+  });
+
+  it("comes back at once when the person turns it on again", () => {
+    tidyOfferMin.value = 0;
+    draw(view());
+    expect(offer()).toBeNull();
+    act(() => { tidyOfferMin.value = 10; });
+    expect(offer()).not.toBeNull();
   });
 
   it("is not there when the tabs were used a day ago", () => {
