@@ -520,7 +520,7 @@ export function LibraryPage(props: PageProps) {
             <h3 id="lib-recent-h" class="lib-recent-h muted">Recently viewed</h3>
             <ul class="lib-recent-row">
               {recentEntries.map((e) => (
-                <li key={catalogKey(e)}><button type="button" class="lib-recent-chip" aria-haspopup="dialog" onClick={() => setSelected(catalogKey(e))}>
+                <li key={catalogKey(e)}><button type="button" class="lib-recent-chip" title={`Open details for ${e.name}`} aria-haspopup="dialog" onClick={() => setSelected(catalogKey(e))}>
                   <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={18} /><span>{e.name}</span>
                 </button></li>
               ))}

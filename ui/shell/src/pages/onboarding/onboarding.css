@@ -344,3 +344,6 @@
 .onb-stage .onb-head > :first-child:not(.t-head) { display: flex; width: fit-content; margin-bottom: var(--sp-3); }
 .onb-stage .onb-head { max-width: 30em; }
 .onb-aurora > i { opacity: .07; }
+/* The full stop that ends the title before the muted half of the sentence. Outside the heading, so its text is unchanged. */
+.onb-stop { display: none; }
+.onb-stage .onb-head .onb-stop { display: inline; font-size: calc(22px * var(--text-scale)); line-height: 1.3; font-weight: var(--fw-bold); } /* style-ok: matches the one-sentence heading */

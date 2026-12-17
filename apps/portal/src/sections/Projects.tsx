@@ -128,6 +128,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
           {view === "cards" && <Select<RowSort> label="" width={190} value={sort} options={SORTS} onChange={setSort} />}
         </div>
       </Fold>
+      {typed.trim() !== "" && all.length > 0 && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.filter((r) => r.kind === "project").length}</span> of {plural(all.filter((r) => r.kind === "project").length, "project")}</p>}
 
       {!inCards && lost.length > 0 && (
         <ul class="portal-list" aria-label="Projects you lost access to"><NoticeItems list={lost} onChanged={notices.reload} /></ul>

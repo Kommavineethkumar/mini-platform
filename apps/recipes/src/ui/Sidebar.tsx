@@ -71,7 +71,7 @@ export function Sidebar() {
         {recipeRows === null ? <div style={{ padding: "var(--sp-2)" }}><Skeleton height={10} /></div> : recipeRows.length === 0 ? !d.error && <Empty icon="wand" title="No recipes" /> : recipeRows.map((r) => (
           <div class="item" key={r.id}>
             <Icon name={r.icon || appInfo(r.apps[0] ?? "").icon} size={12} color="var(--muted)" />
-            <button type="button" class="t" onClick={() => openMain({ recipeId: r.id })} title={r.description}>{r.title}</button>
+            <button type="button" class="t" onClick={() => openMain({ recipeId: r.id })} title={r.description ? `${r.title}: ${r.description}` : r.title}>{r.title}</button>
             <IconButton icon="play" label={`Run ${r.title}`} onClick={() => void run(r)} disabled={busy.has(r.id)} size={13} />
           </div>
         ))}

@@ -3,7 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { describe, expect, it } from "vitest";
-import { FindInChat, findHits, hitLine, openFindInChat, typingIn } from "../src/ui/FindInChat";
+import { FindInChat, findHits, findPlaceholder, hitLine, openFindInChat, typingIn } from "../src/ui/FindInChat";
 
 function thread() {
   const box = document.createElement("div");
@@ -18,6 +18,12 @@ describe("find in this chat", () => {
     expect(findHits(box, "DEPLOY").map((el) => el.dataset.item)).toEqual(["a", "b"]);
     expect(findHits(box, "  ")).toEqual([]);
     box.remove();
+  });
+
+  it("hints how many messages it looks through", () => {
+    expect(findPlaceholder(12)).toBe("Find in 12 messages");
+    expect(findPlaceholder(1)).toBe("Find in 1 message");
+    expect(findPlaceholder(0)).toBe("Find in this chat");
   });
 
   it("says where you are among the matches", () => {

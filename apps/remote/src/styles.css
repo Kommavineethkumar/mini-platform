@@ -461,3 +461,6 @@ textarea { resize: vertical; min-height: 64px; }
 
 /* Needs you: All / Approvals / Questions chips, shown only when both kinds wait. */
 .req-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+
+/* Progress percent beside a live activity card's title. */
+.actv-pct { flex: none; font-size: 12px; color: var(--text-muted, inherit); font-variant-numeric: tabular-nums; }
