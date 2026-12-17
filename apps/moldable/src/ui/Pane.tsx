@@ -109,11 +109,11 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
         <div class="mo-tabs" role="tablist" aria-label="Views" onKeyDown={onTabKey}>
           {tabs.map((v) => (
             <button type="button" role="tab" id={tabId(v)} aria-selected={v.id === shown?.id} aria-controls={`mo-${pane.id}-panel`}
-              tabIndex={v.id === shown?.id ? 0 : -1} onClick={() => select(v)}>{v.title}</button>
+              tabIndex={v.id === shown?.id ? 0 : -1} title={v.title} onClick={() => select(v)}>{v.title}</button>
           ))}
         </div>
         {folded.length > 0 && (
-          <MenuButton iconOnly icon="more" label="More views">
+          <MenuButton iconOnly icon="more" label={`${folded.length} more ${folded.length === 1 ? "view" : "views"}`}>
             {(close) => folded.map((v) => <MenuItem key={v.id} onClick={() => { close(); select(v); }}>{v.title}</MenuItem>)}
           </MenuButton>
         )}

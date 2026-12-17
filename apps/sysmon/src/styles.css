@@ -18,14 +18,14 @@ body:not(.compact-view) { background: var(--ground); }
 .sm .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
 .sm .btn.primary:hover:not(:disabled) { filter: none; opacity: .9; box-shadow: none; }
 .page-h { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; padding-bottom: var(--sp-05); }
-.page-h p { margin-top: 3px; max-width: 58ch; font-size: var(--fs-sm); }
+.page-h p { margin-top: 3px; max-width: 58ch; font-size: var(--fs-sm); text-wrap: pretty; }
 html[data-in-shell="true"] .page-h { align-items: center; }
 html[data-in-shell="true"] .page-h p { margin-top: 0; }
 .row-gap { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 
 .card { background: var(--c-card-c, var(--raised)); border: 0; border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); padding: var(--sp-35) var(--sp-4) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .card-h { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
-.card-h p { margin-top: var(--sp-05); font-size: var(--fs-sm); }
+.card-h p { margin-top: var(--sp-05); font-size: var(--fs-sm); text-wrap: pretty; }
 .note { font-size: var(--fs-sm); }
 /* Technical details: Processes and Health folded into one card, closed at rest. The cards inside drop their own frame. */
 .sm .sm-disc { background: var(--c-card-c, var(--raised)); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); min-width: 0; }

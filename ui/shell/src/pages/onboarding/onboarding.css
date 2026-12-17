@@ -246,7 +246,7 @@
 
 /* Cards lean a little to the pointer and light where it is. */
 .onb-stage :is(.onb-mode-card, .onb-app) { transition: transform 260ms var(--onb-swap-ease), box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); } /* style-ok: stage motion */
-.onb-stage :is(.onb-mode-card, .onb-app:not([aria-disabled="true"])):hover { transform: perspective(900px) rotateX(calc(var(--ty, 0) * -2.5deg)) rotateY(calc(var(--tx, 0) * 2.5deg)) translateY(-2px); background-image: radial-gradient(220px circle at var(--px, 50%) var(--py, 50%), color-mix(in srgb, var(--sys-accent) 7%, transparent), transparent 70%); } /* style-ok: the card leans to the pointer */
+.onb-stage .onb-app:not([aria-disabled="true"]):hover { transform: perspective(900px) rotateX(calc(var(--ty, 0) * -2.5deg)) rotateY(calc(var(--tx, 0) * 2.5deg)) translateY(-2px); background-image: radial-gradient(220px circle at var(--px, 50%) var(--py, 50%), color-mix(in srgb, var(--sys-accent) 7%, transparent), transparent 70%); } /* style-ok: the card leans to the pointer */
 /* A picked app answers with a quick pulse. */
 .onb-stage .onb-app.on .ck { animation: onb-pick-pop 320ms var(--ease-pop, var(--onb-swap-ease)) backwards; } /* style-ok: stage motion */
 @keyframes onb-pick-pop { from { transform: scale(.3); } 60% { transform: scale(1.25); } to { transform: none; } }
@@ -347,3 +347,12 @@
 /* The full stop that ends the title before the muted half of the sentence. Outside the heading, so its text is unchanged. */
 .onb-stop { display: none; }
 .onb-stage .onb-head .onb-stop { display: inline; font-size: calc(22px * var(--text-scale)); line-height: 1.3; font-weight: var(--fw-bold); } /* style-ok: matches the one-sentence heading */
+/* As in the reference: no list of steps beside the form (the line across the top and "Step 1 of 5" say where you are;
+   the list stays for screen readers), and the buttons sit under the form at its left edge, the count at the right. */
+@media (min-width: 721px) {
+  .onb-stage > .onb-card.has-rail { width: min(100%, 640px); }
+  .onb-stage > .onb-card.has-rail > .onb-rail { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); } /* style-ok: kept for screen readers only */
+}
+.onb-stage .onb-foot > span:nth-child(2) { display: none; }
+.onb-stage .onb-foot > .num { order: 3; margin-left: auto; }
+:root[dir="rtl"] .onb-stage .onb-foot > .num { margin-left: 0; margin-right: auto; }
