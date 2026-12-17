@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 
-const closedList = signal<{ url: string; title: string; closedAt: number }[]>([]);
+const closedList = signal<{ url: string; title: string; name?: string; closedAt: number }[]>([]);
 const reopenClosed = vi.fn(async (_ids: string[]) => [{ id: "t1" }]);
 const toastError = vi.fn();
 vi.mock("../tabActions", () => ({ closedList, reopenClosed: (ids: string[]) => reopenClosed(ids) }));
@@ -44,6 +44,20 @@ describe("StartClosed", () => {
     closedList.value = [page(1, 1)];
     mount(true);
     expect(root.innerHTML).toBe("");
+  });
+
+  it("uses the person's tab names to distinguish recently closed pages with the same title", async () => {
+    const time = Date.now();
+    closedList.value = [
+      { url: "https://docs.example/a", title: "Document", name: "Release checklist", closedAt: time },
+      { url: "https://docs.example/b", title: "Document", name: "Team notes", closedAt: time },
+    ];
+    mount();
+    expect(chips().map(b => b.textContent?.trim())).toEqual(["Release checklist", "Team notes"]);
+    const notes = chips().find(b => b.getAttribute("aria-label") === "Reopen Team notes, closed just now");
+    expect(notes?.title).toContain("Team notes");
+    await act(async () => notes?.click());
+    expect(reopenClosed).toHaveBeenCalledExactlyOnceWith([closedIds(closedList.value)[1]]);
   });
 
   it("reopens the pressed page by its ring id", async () => {

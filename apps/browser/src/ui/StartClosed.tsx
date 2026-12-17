@@ -3,7 +3,7 @@
 // agent's tab, and only what this view's ring of closed tabs already holds (nothing new is stored or read).
 import { Chip, ChipGroup, Icon } from "@mini/kit";
 import { closedToday } from "../core/closed";
-import { hostOf } from "../core/url";
+import { hostOf, pageTitle } from "../core/url";
 import { closedList, reopenClosed } from "../tabActions";
 import { mini } from "../mini";
 import { SiteBadge } from "./common";
@@ -48,9 +48,9 @@ export function StartClosed({ privateTab }: { privateTab: boolean }) {
       <ChipGroup labelledBy="start-closed-title" class="start-closed-row">
         {rows.map(({ id, tab }) => {
           const host = hostOf(tab.url) || tab.url;
-          const name = tab.title || host;
+          const name = pageTitle(tab);
           const ago = closedAgo(tab.closedAt, now).toLowerCase();
-          const showHost = !!tab.title && !!hostOf(tab.url) && name.length > START_CLOSED_LONG;
+          const showHost = !!(tab.name || tab.title) && !!hostOf(tab.url) && name.length > START_CLOSED_LONG;
           return (
             <Chip key={id} class="start-closed-chip" lead={<SiteBadge url={tab.url} title={tab.title} />}
               label={`Reopen ${name}, closed ${ago}`}
