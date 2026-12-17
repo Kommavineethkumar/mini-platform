@@ -9,8 +9,12 @@ describe("what the main view says about Voice", () => {
   it("is good news when Voice is connected", () => {
     expect(noteFor({ link: VOICE_SESSION_LINK, state: "up" } as LinkStatus)).toEqual({ tone: "ok", icon: "check", text: "Voice is connected. A voice session takes over the bar." });
   });
-  it("reads calmly when Voice is not installed, turned off or still starting", () => {
-    expect(noteFor(down("no_provider"))).toEqual({ tone: "quiet", icon: "info", text: "Voice is not installed, so the island shows activities only." });
+  it("distinguishes checking and getting no answer from a confirmed absence", () => {
+    expect(noteFor("checking")).toEqual({ tone: "quiet", icon: "info", text: "Checking whether Voice is available…" });
+    expect(noteFor("unconfirmed")).toEqual({ tone: "quiet", icon: "info", text: "Mini couldn’t check Voice availability." });
+  });
+  it("reads calmly when no installed app offers Voice here, it is turned off or it is still starting", () => {
+    expect(noteFor(down("no_provider"))).toEqual({ tone: "quiet", icon: "info", text: "No installed app offers Voice here, so the island shows activities only." });
     expect(noteFor(down("disabled"))).toMatchObject({ tone: "quiet", icon: "info", text: "Voice is turned off, so the island shows activities only." });
     expect(noteFor(down("no_handler"))).toMatchObject({ tone: "quiet", icon: "info", text: "Voice is still starting." });
   });
@@ -18,9 +22,10 @@ describe("what the main view says about Voice", () => {
     for (const reason of ["incompatible", "timeout", "crashed", "stopped", "refused", "missing_features"]) {
       expect(noteFor(down(reason))).toMatchObject({ tone: "warn", icon: "warn" });
     }
-    expect(noteFor(down("incompatible")).text).toBe("The installed Voice is too old for this Island. Update Voice.");
+    expect(noteFor(down("incompatible")).text).toBe("This version of Voice is not compatible with the Island.");
   });
-  it("falls back for a reason it does not know", () => {
+  it("falls back for an unknown or absent reason without assuming no provider", () => {
+    expect(noteFor({ link: VOICE_SESSION_LINK, state: "down" }).text).toBe("Voice is not available.");
     expect(noteFor(down("something_new"))).toEqual({ tone: "warn", icon: "warn", text: "Voice is not available." });
   });
 });

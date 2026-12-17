@@ -22,12 +22,22 @@ try {
         if (!m || m.mini !== 1) return;
         window.messages.push(m);
         if (m.type === 'hello') e.source.postMessage({ mini: 1, type: 'init', hostUrl: location.origin, token: 'tok_0123456789abcdef', app: { id: 'dev.mini.island', version: '1.0.0' }, view: { id: view, instance: 'test', slot: view === 'bar' ? 'topbar-island' : 'pane' }, context: { workspace: 'local:test' }, theme: 'light', settings: {} }, '*');
-        if (m.type === 'link.hello' && m.role === 'consumer') e.source.postMessage({ mini: 1, type: 'link.status', link: 'voice.session', state: 'up' }, '*');
+        if (view === 'bar' && m.type === 'link.hello' && m.role === 'consumer') e.source.postMessage({ mini: 1, type: 'link.status', link: 'voice.session', state: 'up' }, '*');
       });
       document.body.innerHTML = '<iframe src="/" style="width:560px;height:440px;border:0"></iframe>';
     }, view);
     const frame = page.frameLocator('iframe');
     if (view === 'main') {
+      const status = frame.getByRole('status');
+      await status.waitFor();
+      assert.equal(await status.textContent(), 'Checking whether Voice is available…', 'an unanswered link is not a missing app');
+      assert.equal(await frame.getByRole('button', { name: 'Start voice' }).count(), 0);
+      const reply = (value) => page.evaluate((value) => document.querySelector('iframe').contentWindow.postMessage({ mini: 1, type: 'link.status', link: 'voice.session', ...value }, location.origin), value);
+      await reply({ state: 'down', reason: 'no_provider' });
+      await status.getByText('No installed app offers Voice here, so the island shows activities only.', { exact: true }).waitFor();
+      await reply({ state: 'down', reason: 'incompatible' });
+      await status.getByText('This version of Voice is not compatible with the Island.', { exact: true }).waitFor();
+      await reply({ state: 'up' });
       await frame.getByRole('button', { name: 'Start voice' }).click();
       await page.waitForFunction(() => window.messages.some((m) => m.type === 'link.call' && m.name === 'start'));
       assert.equal(await page.evaluate(() => window.messages.filter((m) => m.type === 'link.hello' && m.role === 'consumer').length), 1);
