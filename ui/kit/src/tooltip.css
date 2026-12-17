@@ -1,7 +1,7 @@
 /* The kit tooltip (tooltip.tsx). Its z-index is beside .mini-menu in tokens.css. Opaque on every platform: no material, no blur.
    Liquid Glass makes --raised a tint (6% white in dark), so it is laid over the solid ground, which Classic sets to --ground. */
 .mini-tooltip { position: fixed; left: 0; top: 0; box-sizing: border-box; width: max-content; max-width: min(280px, calc(100vw - 16px)); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2);
-  border-radius: var(--r-sm); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); color: var(--ink); font-size: var(--fs-sm); line-height: 1.35; text-wrap: pretty; overflow-wrap: anywhere; box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow);
+  border-radius: var(--r-sm); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); color: var(--ink); font-size: var(--fs-sm); line-height: 1.35; text-wrap: pretty; overflow-wrap: anywhere; hyphens: auto; box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow);
   pointer-events: none; -webkit-app-region: no-drag; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .mini-tooltip[data-shown="1"] { opacity: 1; }
 /* Mounted but not shown yet (tooltip.tsx): out of the accessibility tree and of hit-testing, still measurable. */
