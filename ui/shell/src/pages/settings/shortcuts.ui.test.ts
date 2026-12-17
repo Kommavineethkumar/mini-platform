@@ -165,4 +165,8 @@ describe("the Hyper key", () => {
     press("KeyJ", "j");
     expect(shortcutPrefs.value.overrides).toEqual({ openInbox: { hyper: "Hyper+J" } });
   });
+
+  it("says where the workspace, stack and full screen keys work", () => {
+    expect(root.textContent).toContain("not yet inside an app or a page");
+  });
 });

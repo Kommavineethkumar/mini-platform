@@ -212,7 +212,7 @@ export function Shortcuts(props: PageProps) {
         )}
       </SettingGroup>
 
-      <SettingGroup id="shortcuts-list" title="Actions" sub="Grouped by app. Apps add their own actions here as they bring them.">
+      <SettingGroup id="shortcuts-list" title="Actions" sub="Grouped by app. Apps add their own actions here as they bring them. Keys for jumping to a workspace, making a stack and full screen work while the sidebar or Mini's own window has the keyboard, not yet inside an app or a page.">
         <div class="sc-find" data-setting="find-action">
           <Field ariaLabel="Find an action" placeholder="Find an action" icon="search" value={q} onInput={setQ} />
         </div>
