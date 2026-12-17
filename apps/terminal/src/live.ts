@@ -69,6 +69,8 @@ export interface LiveHooks {
   onCwd?(cwd: string, id: string): void;
   onTitle?(title: string, id: string): void;
   onCommandDone?(exitCode: number | null, id: string): void;
+  /** Shell integration: a command started running (OSC 133 C). */
+  onCommandStart?(id: string): void;
   onBell?(id: string): void;
   /** A `path:line` link was activated (Cmd/Ctrl-click); `cwd` is the folder the shell was in. */
   onFileLink?(link: FileLink, cwd: string, id: string): void;
@@ -413,6 +415,7 @@ export class LiveSession {
         if (this.prompts.length > 1000) this.prompts.shift()?.dispose();
       }
       const done = this.marks.feed(m, line);
+      if (m.kind === "commandExecuted") h.onCommandStart?.(this.id);
       if (done) {
         h.onCommandDone?.(done.exitCode, this.id);
         if (this.settings.commandMarks && done.exitCode !== null && done.exitCode !== 0) this.flagFailure();

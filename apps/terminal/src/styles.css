@@ -385,3 +385,6 @@ body { overflow: hidden; }
 .term .askpill.start { transform: none; } /* no room on the left: the left edge sits at the selection's end */
 .term .askpill:hover { background: var(--fill2); }
 .term .askpill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* The focused session's command status pill (running clock, or how the last command ended). */
+.cmdpill { display: inline-flex; align-items: center; margin-inline-end: var(--sp-1); font-variant-numeric: tabular-nums; }

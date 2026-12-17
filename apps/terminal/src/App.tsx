@@ -1,7 +1,8 @@
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
-import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, textPx } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Spinner, textPx } from "@mini/kit";
+import { cmdPill, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
 import { CommandHistory, HISTORY_KEY, HistoryFeed } from "./history";
@@ -137,6 +138,9 @@ export function App() {
     renderRename(draft);
   };
   const [bells, setBells] = useState<Set<string>>(new Set());
+  // The focused session's command: running now (with a clock) or how the last one ended. Per session, from OSC 133 C and D.
+  const [cmdRuns, setCmdRuns] = useState<Record<string, CmdRun>>({});
+  const [clock, setClock] = useState(() => Date.now());
   const [{ listed: agent, checked: agentCatalogueChecked }, setAgentCatalogue] =
     useState<{ listed: boolean | null; checked: boolean | null }>({ listed: null, checked: null });
   const agentRef = useRef(agent);
@@ -333,7 +337,11 @@ export function App() {
     onActivity: () => activityRefresh(),
     onCwd: () => metaRefresh(),
     onTitle: () => metaRefresh(),
-    onCommandDone: () => metaRefresh(),
+    onCommandStart: (id) => setCmdRuns((r) => ({ ...r, [id]: { since: Date.now() } })),
+    onCommandDone: (exitCode, id) => {
+      setCmdRuns((r) => { const run = r[id]; return run && run.took === undefined ? { ...r, [id]: { ...run, took: Date.now() - run.since, exit: exitCode } } : r; });
+      metaRefresh();
+    },
     onBell: (id) => { if (id !== activeRef.current || !lookingRef.current) setBells((b) => new Set(b).add(id)); },
     onFileLink: (l, cwd, id) => openFileLink(l, cwd || sessionsRef.current.find((s) => s.id === id)?.cwd || ""),
     onDropped: (d, id) => { void dropInto(d, id); },
@@ -1253,6 +1261,15 @@ export function App() {
     return () => offs.forEach((f) => { f(); });
   }, [select, close]);
 
+  // The running clock ticks once a second, and only while the focused session runs a command.
+  const ticking = !!activeId && cmdRuns[activeId]?.took === undefined && !!cmdRuns[activeId];
+  useEffect(() => {
+    if (!ticking) return;
+    setClock(Date.now());
+    const t = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [ticking, activeId]);
+
   const active = sessions?.find((s) => s.id === activeId);
   const tab = tabs.find((t) => t.key === activeTab);
   // The bar knows the pane: a dry run of one of Terminal's actions, drawn while the person arrows onto it in the command bar.
@@ -1318,8 +1335,11 @@ export function App() {
   // One banner at a time: while the shells are taken it says so, and the host's refusals behind it are not shown.
   const takenBanner = ptyTakenBanner(taken, (sessions ?? []).filter((s) => !s.ended).length, held);
   const noStart = busy || !!takenBanner;
+  const run = activeId ? cmdRuns[activeId] : undefined;
+  const pill = run ? cmdPill(run, Math.max(clock, run.since)) : null;
   const actions = (
     <>
+      {pill && <span class="cmdpill" role="status" title={pill.tip} aria-label={pill.tip}><Pill kind={pill.kind} dot={pill.kind === "progress"}>{pill.text}</Pill></span>}
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       {copyCall && selCall && <IconButton icon="term" label="Open in Mini's bar" title="Nothing runs until you confirm there" onClick={openSelectedCall} />}
       {activeId && <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} />}
