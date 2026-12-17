@@ -1,0 +1,39 @@
+// A pill-shaped search for a list on one of the Browser's own pages (Extensions, gathered highlights): the "/" key focuses it
+// from anywhere on the page unless the person is already typing somewhere, Escape clears it, and a quiet count says how many
+// rows the list shows. Nothing here is kept; the caller owns the text.
+import { useEffect, useRef } from "preact/hooks";
+import { Icon } from "@mini/kit";
+import "./ListFilterField.css";
+
+/** True when a key press lands where the person types (a field, a text area, an editor), so "/" is theirs, not ours. */
+export function typingIn(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el || typeof el.closest !== "function") return false;
+  return !!el.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']");
+}
+
+export function ListFilterField({ value, onInput, label, placeholder, count }: { value: string; onInput(v: string): void; label: string; placeholder: string; count?: string }) {
+  const box = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typingIn(e.target)) return;
+      if (!box.current?.isConnected) return;
+      e.preventDefault();
+      box.current.focus();
+      box.current.select();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+  return (
+    <div class="lff">
+      <span class="lff-icon" aria-hidden="true"><Icon name="search" size={14} /></span>
+      <input ref={box} class="lff-input" type="search" aria-label={label} placeholder={placeholder} value={value} spellcheck={false}
+        aria-keyshortcuts="/"
+        onInput={(e) => onInput((e.target as HTMLInputElement).value)}
+        onKeyDown={(e) => { if (e.key === "Escape" && value) { e.preventDefault(); e.stopPropagation(); onInput(""); } }} />
+      {count && <span class="lff-count" aria-live="polite">{count}</span>}
+      {!value && <span class="lff-key" aria-hidden="true">/</span>}
+    </div>
+  );
+}
