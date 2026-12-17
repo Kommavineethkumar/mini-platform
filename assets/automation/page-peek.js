@@ -48,4 +48,50 @@
     if (!combo) return;
     try { send({ k: 'shellKey', combo }); } catch { /* The page is closing. */ }
   }, { passive: true });
+
+  // Ctrl+Tab is the Browser's recent-tabs list on every platform, and the macOS menu has no key for it, so a press here says
+  // what it did by name: a Tab (`next`, or `back` with Shift), Control coming up (`release`), Escape or leaving the window
+  // (`cancel`). The same names as `RECENT_ACTS` in sdk/types/shellKeys.ts. Only the steps of a list this page started are sent.
+  let recentsOpen = false;
+  const recents = (act) => { try { send({ k: 'recentTabs', act }); } catch { /* The page is closing. */ } };
+  window.addEventListener('keydown', (e) => {
+    if (!e.isTrusted || e.isComposing) return;
+    if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.defaultPrevented || e.repeat) return;
+      recentsOpen = true;
+      recents(e.shiftKey ? 'back' : 'next');
+    } else if (recentsOpen && e.key === 'Escape') {
+      recentsOpen = false;
+      recents('cancel');
+    }
+  }, { passive: true });
+  window.addEventListener('keyup', (e) => {
+    if (!recentsOpen || !e.isTrusted || e.key !== 'Control') return;
+    recentsOpen = false;
+    recents('release');
+  }, { passive: true });
+  window.addEventListener('blur', () => {
+    if (!recentsOpen) return;
+    recentsOpen = false;
+    recents('cancel');
+  });
+
+  // The shell's run keys (a workspace jump, Make a stack, full screen) mean nothing to a page, and the macOS menu has no key for
+  // them, so a press names itself by its modifiers and its physical key: the names are `RUN_KEYS` in sdk/types/shellKeys.ts. The
+  // desktop accepts only this platform's own and drops the rest. A page that takes the key keeps it; AltGr (Ctrl and Alt together) never matches.
+  const runKeyOf = (e) => {
+    const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
+    if (e.altKey && e.getModifierState && e.getModifierState('AltGraph')) return null;
+    if (digit && !e.shiftKey && !e.metaKey && e.ctrlKey !== e.altKey) return e.ctrlKey ? `Ctrl+${digit}` : `Alt+${digit}`;
+    if (e.code === 'KeyN' && e.ctrlKey && e.metaKey && !e.altKey && !e.shiftKey) return 'Ctrl+Mod+N';
+    if (e.code === 'KeyS' && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey) return 'Mod+Shift+S';
+    if (e.code === 'F11' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) return 'F11';
+    return null;
+  };
+  window.addEventListener('keydown', (e) => {
+    if (!e.isTrusted || e.defaultPrevented || e.repeat || e.isComposing) return;
+    const key = runKeyOf(e);
+    if (!key) return;
+    try { send({ k: 'shellRun', key }); } catch { /* The page is closing. */ }
+  }, { passive: true });
 })();

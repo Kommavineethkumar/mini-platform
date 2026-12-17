@@ -342,6 +342,18 @@ pub fn shell_key_script(combo: &str) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.shellKey && window.__MINI_SHELL__.shellKey({})", js_string(combo))
 }
 
+/// The person pressed Ctrl+Tab (or let go of Control, or pressed Escape) while a native page had the keyboard:
+/// `window.__MINI_SHELL__.recentTabs(act)`, which passes the step to the Browser's recent-tabs list.
+pub fn recent_tabs_script(act: &str) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.recentTabs && window.__MINI_SHELL__.recentTabs({})", js_string(act))
+}
+
+/// The person pressed one of the shell's run keys (a workspace jump, Make a stack, F11) while a native page had the keyboard:
+/// `window.__MINI_SHELL__.shellRun(key)`, which runs it as a key pressed in an app frame would.
+pub fn shell_run_script(key: &str) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.shellRun && window.__MINI_SHELL__.shellRun({})", js_string(key))
+}
+
 /// Update the shell's selected view on every press. Only menu dismissal is debounced.
 pub fn native_page_press_script(instance: &str, dismiss: bool) -> String {
     let mut script = format!("window.__MINI_SHELL__?.nativePageFocus?.({})", js_string(instance));
@@ -1033,6 +1045,16 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
             shell_command_script("toggleSidebar"),
             "window.__MINI_SHELL__ && window.__MINI_SHELL__.command && window.__MINI_SHELL__.command(\"toggleSidebar\")"
         );
+    }
+
+    #[test]
+    fn a_recent_tabs_step_and_a_run_key_from_a_native_page_are_guarded_calls_with_a_plain_string() {
+        assert_eq!(
+            recent_tabs_script("next"),
+            r#"window.__MINI_SHELL__ && window.__MINI_SHELL__.recentTabs && window.__MINI_SHELL__.recentTabs("next")"#
+        );
+        assert!(shell_run_script("Alt+3").ends_with(r#".shellRun("Alt+3")"#));
+        assert!(shell_run_script("Mod+Shift+S").starts_with("window.__MINI_SHELL__ && "));
     }
 
     #[test]
