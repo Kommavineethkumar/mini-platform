@@ -362,3 +362,27 @@ describe("custom widget preview", () => {
     } finally { s.dispose(); }
   });
 });
+
+describe("the catalog search shortcut", () => {
+  it("focuses the search field when you press / outside a text field, and shows the / key", async () => {
+    await mount();
+    const inp = root.querySelector<HTMLInputElement>('input[aria-label="Search widgets"]')!;
+    expect(inp.getAttribute("aria-keyshortcuts")).toBe("/");
+    expect(root.querySelector(".cat-search .kbd")?.textContent).toBe("/");
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(inp);
+  });
+
+  it("leaves / alone while you type in a field", async () => {
+    await mount();
+    const other = document.createElement("textarea");
+    document.body.append(other);
+    other.focus();
+    const ev = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+    other.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(other);
+    other.remove();
+  });
+});

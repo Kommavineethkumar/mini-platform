@@ -4,9 +4,9 @@
 // Esc cancels), or press Add (Enter on a focused card) to put it in the first free spot. A card dragged to the panel's top edge, or its
 // "Add to sidebar", goes to Mini's sidebar when the widget lists the sidebar. A widget that lists no Dashboard placement shows
 // "Not available on the Dashboard" and the grid refuses it.
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Select, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
+import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, Select, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import { BUILTINS } from "../core/builtins";
 import { cellsFor } from "../core/grid";
@@ -56,6 +56,13 @@ export function addEntry(store: Store, e: CatEntry, size: Size, at?: { cell: { c
   return store.place({ app: e.appId, widget: e.decl!.id, size, ...(at ?? {}) }).ok;
 }
 
+/** True when "/" should jump to the catalog search: a bare "/" typed outside any text field. */
+export function isSearchSlash(e: KeyboardEvent): boolean {
+  if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.isComposing) return false;
+  const t = e.target as HTMLElement | null;
+  return !t?.closest?.("input,textarea,select,[contenteditable],[contenteditable=''],[role=textbox]");
+}
+
 /** The most apps the catalog filter shows as chips; more than this and it is one menu. */
 const CHIP_APPS = 5;
 
@@ -71,6 +78,21 @@ export function Catalog() {
   }, [all]);
   const shown = filterCatalog(all, q, app);
   const zone = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLDivElement>(null);
+  // "/" jumps to the search field from anywhere on the Dashboard while the catalog is open.
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (!isSearchSlash(e)) return;
+      const inp = search.current?.querySelector("input");
+      if (!inp) return;
+      e.preventDefault();
+      inp.focus();
+      inp.select();
+    };
+    search.current?.querySelector("input")?.setAttribute("aria-keyshortcuts", "/");
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
   const drag = catalogDrag.value;
   return (
     <aside class="cat" aria-label="Widget catalog" data-mini-region="catalog" data-mini-region-label="Widget catalog">
@@ -78,7 +100,10 @@ export function Catalog() {
         <h2 class="cat-t">Widgets</h2>
         <span class="muted cat-sub">Drag one onto your dashboard, or press Add.</span>
       </div>
-      <Field value={q} onInput={setQ} placeholder="Search widgets" icon="search" ariaLabel="Search widgets" />
+      <div ref={search} class="cat-search" title="Search widgets (/)">
+        <Field value={q} onInput={setQ} placeholder="Search widgets" icon="search" ariaLabel="Search widgets"
+          trailing={q ? undefined : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
+      </div>
       {/* One app needs no filter; a few fit as chips; past CHIP_APPS the filter is one menu. */}
       {apps.length > CHIP_APPS
         ? <Select ariaLabel="Show widgets from" value={app} onChange={setApp}
