@@ -134,17 +134,20 @@ it("typing updates the note and the preview of what the Agent will get", async (
   await show(draftOf(part(1)));
   await type(notes()[0] as HTMLTextAreaElement, "Make it green.");
   expect(designDraft.value?.parts[0]?.note).toBe("Make it green.");
-  const pre = body().querySelector("details pre");
+  const pre = body().querySelector('details [aria-label="Page details"] pre');
   expect(body().querySelector("details summary")?.textContent).toBe("What the Agent will get");
   expect(pre?.textContent).toBe(designMarkdown({ url: "https://example.com/pricing", title: "Pricing" }, designDraft.value?.parts ?? []));
   expect(pre?.textContent).toContain("Make it green.");
+  const expected = designAsk({ url: "https://example.com/pricing", title: "Pricing" }, designDraft.value?.parts ?? []);
+  expect(body().querySelector('details [aria-label="Draft message"] pre')?.textContent).toBe(expected.prompt);
+  expect(flow.sendDesignDraft).not.toHaveBeenCalled();
 });
 
 it("shows page text in the preview as text, never as markup", async () => {
   const hostile = part(1);
   hostile.context = { ...hostile.context, html: "<img src=x onerror=1>", text: "<b>bold</b>" };
   await show(draftOf(hostile));
-  const pre = body().querySelector("details pre") as HTMLElement;
+  const pre = body().querySelector('details [aria-label="Page details"] pre') as HTMLElement;
   expect(pre.querySelector("img")).toBeNull();
   expect(pre.querySelector("b")).toBeNull();
   expect(pre.textContent).toContain("<img src=x onerror=1>");
@@ -175,7 +178,7 @@ it("keeps a composing design note local until the text is committed and Ask is p
   if (!note) throw new Error("Missing note");
   await act(() => { note.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
   await type(note, "中");
-  await click("Ask the Agent");
+  await click("Open Agent draft");
   expect(flow.sendDesignDraft).not.toHaveBeenCalled();
   expect(toasts.quiet).not.toHaveBeenCalled();
 
@@ -185,7 +188,7 @@ it("keeps a composing design note local until the text is committed and Ask is p
     expect(designDraft.peek()?.parts[0]?.note).toBe("中央に配置");
     return "sent";
   });
-  await click("Ask the Agent");
+  await click("Open Agent draft");
   expect(flow.sendDesignDraft).toHaveBeenCalledOnce();
   expect(toasts.quiet).toHaveBeenCalledWith("Sent to the Agent as a draft.");
 });
@@ -223,23 +226,23 @@ it.each(["same turn", "after repaint"] as const)("keeps the note editor open whe
   expect(notes()[0]?.value).toBe("中央に配置");
 });
 
-it("Ask the Agent sends once while a send is in flight, and says it was sent", async () => {
+it("opens the draft only once while the handoff is in flight", async () => {
   let done: (v: string) => void = () => {};
   flow.sendDesignDraft.mockImplementationOnce(() => new Promise<string>((r) => { done = r; }));
   await show(draftOf(part(1, "Bigger.")));
-  await click("Ask the Agent");
-  expect(button("Sending…")?.disabled).toBe(true);
+  await click("Open Agent draft");
+  expect(button("Opening draft…")?.disabled).toBe(true);
   expect(button("Cancel")?.disabled).toBe(true);
   await key(notes()[0] as HTMLTextAreaElement, { key: "Enter", metaKey: true });
   expect(flow.sendDesignDraft).toHaveBeenCalledTimes(1);
   await act(async () => { done("sent"); });
   expect(toasts.quiet).toHaveBeenCalledWith("Sent to the Agent as a draft.");
-  expect(button("Ask the Agent")?.disabled).toBe(false);
+  expect(button("Open Agent draft")?.disabled).toBe(false);
 });
 
 it("does not send a different page's replacement draft using the previous preview's button", async () => {
   await show(draftOf(part(1, "Reviewed note")));
-  const send = button("Ask the Agent");
+  const send = button("Open Agent draft");
   if (!send) throw new Error("Missing design-send button");
   const replacement = { ...draftOf(part(1, "Unreviewed note")), tabId: "t2", url: "https://fixture.example/new" };
   await act(async () => {
@@ -248,19 +251,19 @@ it("does not send a different page's replacement draft using the previous previe
   });
   expect(flow.sendDesignDraft).not.toHaveBeenCalled();
   expect(designDraft.value).toBe(replacement);
-  await click("Ask the Agent");
+  await click("Open Agent draft");
   expect(flow.sendDesignDraft).toHaveBeenCalledTimes(1);
 });
 
 it("says the page changed when the draft no longer matches it, and stays quiet for the other outcomes", async () => {
   await show(draftOf(part(1)));
   flow.sendDesignDraft.mockResolvedValueOnce("changed");
-  await click("Ask the Agent");
+  await click("Open Agent draft");
   expect(toasts.quiet).toHaveBeenCalledWith("The page changed. Point at the part again.");
   toasts.quiet.mockReset();
   for (const outcome of ["cancelled", "failed", "busy", "empty"]) {
     flow.sendDesignDraft.mockResolvedValueOnce(outcome);
-    await click("Ask the Agent");
+    await click("Open Agent draft");
   }
   expect(toasts.quiet).not.toHaveBeenCalled();
 });
@@ -268,10 +271,10 @@ it("says the page changed when the draft no longer matches it, and stays quiet f
 it("keeps the draft and says so when sending throws", async () => {
   flow.sendDesignDraft.mockRejectedValueOnce(new Error("gone"));
   await show(draftOf(part(1)));
-  await click("Ask the Agent");
+  await click("Open Agent draft");
   expect(toasts.error).toHaveBeenCalledWith("The Agent did not get this. Your notes are still here.");
   expect(designDraft.value?.parts).toHaveLength(1);
-  expect(button("Ask the Agent")?.disabled).toBe(false);
+  expect(button("Open Agent draft")?.disabled).toBe(false);
 });
 
 it("Cancel discards a draft with no notes at once", async () => {
@@ -466,7 +469,7 @@ it("says which parts go without their picture when the pictures are too large to
   const said = [...body().querySelectorAll("[role=status]")].map((p) => p.textContent);
   expect(said).toEqual(["No picture for part 2 (too large to send)"]);
   expect(body().querySelector('[data-part="2"] [role=status]')).not.toBeNull();
-  const pre = body().querySelector("details pre")?.textContent ?? "";
+  const pre = body().querySelector('details [aria-label="Page details"] pre')?.textContent ?? "";
   expect(pre).toBe(designAsk(page, parts).attachments[0]?.kind === "text" ? (designAsk(page, parts).attachments[0] as { text: string }).text : "never");
   expect(pre).toContain('Picture: attached as "Part 1');
   expect(pre).not.toContain('Picture: attached as "Part 2');

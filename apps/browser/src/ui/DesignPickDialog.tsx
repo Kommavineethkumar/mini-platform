@@ -12,6 +12,7 @@ import { DesignPickSummary } from "./DesignPickSummary";
 
 /** How close to the limit a note gets before its count is shown. */
 const COUNT_FROM = DESIGN_LIMITS.note - 200;
+const REVIEW_TEXT = { whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 240, overflow: "auto", margin: "var(--sp-2) 0 0" } as const;
 
 /** What to say after pointing at a part did not add one; nothing for a part that was added or a pick the person cancelled. */
 export function tellPointOutcome(outcome: PointOutcome): void {
@@ -129,9 +130,9 @@ function DraftDialog(props: { tabId: string }) {
         <Button onClick={confirming ? () => { discardReviewed.value = null; } : close} disabled={busy || (!confirming && composing)}>{confirming ? "Keep editing" : "Cancel"}</Button>
         {confirming && <Button kind="danger" onClick={discard} disabled={busy || composing}>Discard notes</Button>}
         <Button onClick={another} disabled={busy || composing || count >= DESIGN_LIMITS.parts}>Add another part</Button>
-        <Button kind="primary" onClick={send} disabled={busy || composing}>{busy ? "Sending…" : "Ask the Agent"}</Button>
+        <Button kind="primary" onClick={send} disabled={busy || composing}>{busy ? "Opening draft…" : "Open Agent draft"}</Button>
       </>}>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: catches ⌘/Ctrl+Enter from the notes inside; the Ask the Agent button does the same */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: catches ⌘/Ctrl+Enter from the notes inside; the Open Agent draft button does the same */}
       <div ref={body} onKeyDown={onKey} style={{ display: "grid", gap: "var(--sp-3)" }}>
         <DesignPickSummary count={count} noted={parts.filter((p) => p.note.trim() !== "").length} limit={DESIGN_LIMITS.parts} />
         <ul style={{ margin: 0, padding: 0, display: "grid", gap: "var(--sp-3)" }}>
@@ -143,7 +144,14 @@ function DraftDialog(props: { tabId: string }) {
         {confirming && <p role="status" style={{ margin: 0 }}>Your notes will be discarded. Choose Discard notes to close, or keep editing.</p>}
         <details>
           <summary>What the Agent will get</summary>
-          <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 240, overflow: "auto", margin: "var(--sp-2) 0 0" }}>{block}</pre>
+          <section aria-label="Draft message" style={{ marginTop: "var(--sp-2)" }}>
+            <strong>Draft message</strong>
+            <pre style={REVIEW_TEXT}>{ask.prompt}</pre>
+          </section>
+          <section aria-label="Page details" style={{ marginTop: "var(--sp-2)" }}>
+            <strong>Page details</strong>
+            <pre style={REVIEW_TEXT}>{block}</pre>
+          </section>
         </details>
       </div>
     </Dialog>
