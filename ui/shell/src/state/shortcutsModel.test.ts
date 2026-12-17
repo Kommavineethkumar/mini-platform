@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assign, bindingOf, bindings, buildCatalog, canonical, checkChord, chordFromEvent, chordKeys, conflicts, DEFAULT_KEYS, dispatchFor, findActions,
-  formatChord, groupCatalog, HYPER_DEFAULTS, mapLabels, parseChord, parsePrefs, resetTo, reservedChords, serializePrefs, spokenChord, type Overrides,
+  formatChord, groupCatalog, HYPER_DEFAULTS, mapLabels, parseChord, parsePrefs, resetTo, reservedChords, runChordOf, serializePrefs, spokenChord, type Overrides,
 } from "./shortcutsModel";
 
 const ev = (code: string, key: string, m: Partial<Record<"ctrlKey" | "altKey" | "shiftKey" | "metaKey", boolean>> = {}) =>
@@ -239,5 +239,24 @@ describe("catalog and map", () => {
     const own = mapLabels(bindings(assign({}, "openInbox", "key", "Hyper+J", mac), macH), cat, 1);
     expect(own.find((l) => l.chord === "Hyper+J")?.title).toBe("Open inbox");
     expect(mapLabels(bindings({}, mac), cat, 3)).toEqual([]);
+  });
+});
+
+describe("runChordOf: a moved chord as what its press looks like", () => {
+  it("reads the physical key and the four modifiers for the platform", () => {
+    expect(runChordOf("Mod+Shift+Y", "windows")).toEqual({ key: "Mod+Shift+Y", code: "KeyY", ctrl: true, alt: false, shift: true, meta: false });
+    expect(runChordOf("Mod+Shift+Y", "mac")).toEqual({ key: "Mod+Shift+Y", code: "KeyY", ctrl: false, alt: false, shift: true, meta: true });
+    expect(runChordOf("Mod+Ctrl+7", "mac")).toEqual({ key: "Mod+Ctrl+7", code: "Digit7", ctrl: true, alt: false, shift: false, meta: true });
+    expect(runChordOf("Alt+4", "linux")).toEqual({ key: "Alt+4", code: "Digit4", ctrl: false, alt: true, shift: false, meta: false });
+    expect(runChordOf("Mod+Super+,", "linux")).toEqual({ key: "Mod+Super+,", code: "Comma", ctrl: true, alt: false, shift: false, meta: true });
+    expect(runChordOf("Mod+ArrowRight", "mac")?.code).toBe("ArrowRight");
+    expect(runChordOf("Mod+F5", "mac")?.code).toBe("F5");
+    expect(runChordOf("Mod+/", "mac")?.code).toBe("Slash");
+  });
+  it("is null for a chord a frame must not take: no command key, Hyper (its own path), a bare or shifted key, Alt on a Mac", () => {
+    for (const c of ["G", "Shift+G", "F5", "Hyper+G", "Alt+G", "Alt+Shift+G", "Mod+", "nonsense"]) expect(runChordOf(c, "mac"), c).toBeNull();
+    for (const c of ["G", "Shift+G", "F5", "Hyper+G", "Shift+Alt+" , "nonsense"]) expect(runChordOf(c, "windows"), c).toBeNull();
+    expect(runChordOf("Alt+4", "windows")).not.toBeNull();
+    expect(runChordOf("Mod+Alt+G", "mac")).not.toBeNull();
   });
 });
