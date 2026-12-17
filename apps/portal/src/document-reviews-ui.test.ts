@@ -322,6 +322,50 @@ it("opens the latest listed revision without being blocked by cached older detai
 });
 
 
+it.each(["success", "repeat failure", "focus moved"] as const)(
+  "continues keyboard focus after exact page-text Retry (%s)", async (outcome) => {
+    world.reader = false;
+    world.failFallback = true;
+    document.body.append(root);
+    let release = () => {};
+    try {
+      const initial = await open();
+      await act(() => initial.click());
+      const getRetry = () => [...root.querySelectorAll("button")].find(button => button.textContent === "Retry page text");
+      await vi.waitFor(() => expect(getRetry()).toBeDefined());
+      const retry = must(getRetry(), "exact page Retry");
+      retry.focus();
+      expect(document.activeElement).toBe(retry);
+      world.failFallback = outcome === "repeat failure";
+      world.fallbackHold = new Promise(resolve => { release = resolve; });
+      await act(() => { retry.click(); retry.click(); });
+      expect(document.activeElement).toBe(retry);
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      expect(root.querySelector('[role="status"]')?.textContent).toBe("Reading page text…");
+      const row = must(root.querySelector<HTMLButtonElement>("button.portal-rowbtn"), "other focused control");
+      if (outcome === "focus moved") row.focus();
+      await act(() => release());
+      if (outcome === "repeat failure") {
+        await vi.waitFor(() => expect(root.textContent).toContain("Page text temporarily unavailable"));
+        expect(getRetry()).toBe(retry);
+        expect(retry.getAttribute("aria-disabled")).toBeNull();
+        expect(document.activeElement).toBe(retry);
+      } else {
+        const page = () => root.querySelector('section[aria-label="Text of revision 2, page 1"]');
+        await vi.waitFor(() => expect(page()?.textContent).toContain("Launch plan. Budget revised."));
+        expect(getRetry()).toBeUndefined();
+        expect(document.activeElement).toBe(outcome === "focus moved" ? row : page());
+      }
+      expect(world.fallbackReads).toBe(2);
+      expect(world.sent).toHaveLength(1);
+    } finally {
+      release();
+      await act(() => render(null, root));
+      root.remove();
+    }
+  },
+);
+
 it("retries an unavailable page-text fallback without reopening Reader", async () => {
   world.reader = false;
   world.failFallback = true;

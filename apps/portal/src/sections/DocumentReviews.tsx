@@ -72,7 +72,17 @@ function ReviewNotes({ open, projectId, listedRevision, isOpen }: { open: OpenRe
   const flight = useRef<object>();
   const [failedPage, showFailedPage] = useState<{ ref: ReviewRef; revision: number }>();
   const currentFailedPage = useRef<typeof failedPage>();
+  const retryFrom = useRef<HTMLButtonElement>();
+  const pageText = useRef<HTMLElement>(null);
   const setFailedPage = (page?: typeof failedPage) => { currentFailedPage.current = page; showFailedPage(page); };
+  useLayoutEffect(() => {
+    if (!fallback || !failedPage) return;
+    const source = retryFrom.current;
+    retryFrom.current = undefined;
+    if (isOpen() && source?.isConnected && source.ownerDocument.hasFocus()
+      && source.ownerDocument.activeElement === source) pageText.current?.focus();
+    setFailedPage();
+  }, [fallback, failedPage]);
   useLayoutEffect(() => () => { flight.current = undefined; }, []);
   const openRef = async (ref: ReviewRef, revision: number, retry?: NonNullable<typeof failedPage>) => {
     if (!isOpen() || flight.current || ref.reviewId !== id || ref.revision !== revision ||
@@ -84,7 +94,7 @@ function ReviewNotes({ open, projectId, listedRevision, isOpen }: { open: OpenRe
     setError("");
     setNotice("");
     setFallback(null);
-    setFailedPage();
+    if (!retry) setFailedPage();
     let readingPage = !!retry;
     try {
       if (!retry) {
@@ -101,11 +111,13 @@ function ReviewNotes({ open, projectId, listedRevision, isOpen }: { open: OpenRe
       if (page.review?.id !== id || page.review.projectId !== projectId) throw new Error("Portal returned a different document review.");
       if (page.revision.revision !== revision) throw new Error("Portal returned a different review revision.");
       if (!page.pages.some(p => p.page === ref.page)) throw new Error(`Portal did not include page ${ref.page} of this revision.`);
+      if (retry) currentFailedPage.current = undefined;
       setFallback({ revision, view: fallbackFor(page, ref) });
     } catch (e) {
       if (current()) {
+        retryFrom.current = undefined;
         setError(e instanceof Error ? e.message : String(e));
-        if (readingPage) setFailedPage({ ref, revision });
+        if (readingPage) setFailedPage(retry ?? { ref, revision });
       }
     } finally {
       if (flight.current === request) { flight.current = undefined; setOpening(undefined); }
@@ -143,9 +155,17 @@ function ReviewNotes({ open, projectId, listedRevision, isOpen }: { open: OpenRe
             {opening === "reader" ? "Checking Reader…" : opening === "page" ? "Reading page text…" : notice}
           </p>}
           {error && <div role="alert" class="muted">{error}</div>}
-          {failedPage && <Button size="sm" disabled={!!opening} onClick={() => void openRef(failedPage.ref, failedPage.revision, failedPage)}>Retry page text</Button>}
+          {failedPage && <button key="retry-page" type="button" class="btn sm" aria-disabled={opening ? "true" : undefined}
+            aria-busy={opening ? "true" : undefined} onClick={event => {
+              // Keep the retry focusable while reading, but never allow a second exact request.
+              if (!isOpen() || flight.current || currentFailedPage.current !== failedPage) return;
+              const source = event.currentTarget;
+              retryFrom.current = event.detail === 0 && source.ownerDocument.hasFocus()
+                && source.ownerDocument.activeElement === source ? source : undefined;
+              void openRef(failedPage.ref, failedPage.revision, failedPage);
+            }}>Retry page text</button>}
           {fallback && (
-            <section aria-label={`Text of revision ${fallback.revision}, page ${fallback.view.page}`} style={{ padding: "var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--fill2)" }}>
+            <section key="fallback-text" ref={pageText} tabIndex={-1} aria-label={`Text of revision ${fallback.revision}, page ${fallback.view.page}`} style={{ padding: "var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--fill2)" }}>
               <div class="muted">Reader is not installed, so here is the text of revision {fallback.revision}, page {fallback.view.page}.</div>
               {fallback.view.hasText
                 ? <p style={{ whiteSpace: "pre-wrap" }}>{fallback.view.before}{fallback.view.quote && <mark>{fallback.view.quote}</mark>}{fallback.view.after}</p>
