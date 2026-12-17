@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.21.0",
-    "sha256": "01020bfec8fcfbc9a9da2437787e94f2811aa90b9ad527afeb478067d0067398",
-    "size": 2024179,
+    "version": "1.22.0",
+    "sha256": "ce44f753fcb6aacfeeaae2755a4e17ae03b888d3eaeeb3c4faa0d58792d8cdd5",
+    "size": 2028752,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.21.0",
+      "version": "1.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5226,14 +5226,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.11.0",
-    "sha256": "4e3b54fcf30599913e7612842e901fe84d2cd358491cadb1a916fc42305f644b",
-    "size": 1012022,
+    "version": "1.12.0",
+    "sha256": "901437b3847744f12e78709d7adf8d308e59a3572b6d36bb27af6ab21746a5e8",
+    "size": 1014777,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -7354,6 +7354,40 @@
           "handler": "worker"
         },
         {
+          "id": "browser.icons.v1",
+          "title": "Site icons",
+          "description": "Gives the small icons of sites the person has already opened in normal tabs, for the addresses you list. Never fetches from the internet; private tabs, previews and agent tabs never add to it. Mostly for Mini's own screens.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "urls": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "description": "The web addresses to look up.",
+                "items": {
+                  "type": "string",
+                  "maxLength": 2048
+                }
+              }
+            },
+            "required": [
+              "urls"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "icons": {
+                "type": "object",
+                "description": "The icon of each address that has one, keyed by the address as given."
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "browser.bookmarks.list.v1",
           "title": "List bookmarks",
           "description": "Lists bookmarks and their folders. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
@@ -7709,6 +7743,29 @@
           "preview": {
             "kind": "text",
             "template": "Opens a new tab in this group"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.media.control.v1",
+          "title": "Pause or resume playing tabs",
+          "description": "Pauses the tabs that are playing sound, or resumes the ones Mini paused. Tabs that are private, asleep or the assistant's are left alone. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Pauses tabs that are playing sound, or resumes the ones Mini paused"
           },
           "sideEffect": "local",
           "handler": "ui"
