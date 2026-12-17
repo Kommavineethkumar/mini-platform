@@ -49,3 +49,39 @@ describe("NowCard", () => {
     expect(host.innerHTML).toBe("");
   });
 });
+
+describe("topIntentions", () => {
+  it("ranks by use, then by most recent, and keeps the latest category", async () => {
+    const { topIntentions } = await import("../src/todayGlance");
+    const rows: Row[] = [
+      hour("1", "09:00", { intention: "Email", category: "Admin" }),
+      hour("2", "10:00", { intention: "email ", category: "Deep work" }),
+      hour("3", "11:00", { intention: "Draft" }),
+      hour("4", "12:00", { intention: "Review" }),
+      hour("5", "13:00", { intention: "Plan" }),
+      hour("6", "14:00", { intention: "Read" }),
+      hour("7", "15:00", { intention: "  " }),
+    ];
+    expect(topIntentions(rows)).toEqual([
+      { intention: "email", category: "Deep work" },
+      { intention: "Read", category: "Deep work" },
+      { intention: "Plan", category: "Deep work" },
+      { intention: "Review", category: "Deep work" },
+    ]);
+    expect(topIntentions([])).toEqual([]);
+  });
+});
+
+describe("IntentionChips", () => {
+  it("fills the intention and its category on a tap, and marks the chip in use", async () => {
+    const { IntentionChips } = await import("../src/TodayGlance");
+    const onPick = vi.fn();
+    await act(() => render(<IntentionChips hours={[hour("a", "09:00", { intention: "Write", category: "Admin" })]} intention="Write" onPick={onPick} />, host));
+    const chip = host.querySelector<HTMLButtonElement>("button.intent-chip");
+    expect(host.querySelector("fieldset")?.getAttribute("aria-label")).toBe("Recent intentions");
+    expect(chip?.getAttribute("type")).toBe("button");
+    expect(chip?.getAttribute("aria-pressed")).toBe("true");
+    await act(() => chip?.click());
+    expect(onPick).toHaveBeenCalledWith({ intention: "Write", category: "Admin" });
+  });
+});

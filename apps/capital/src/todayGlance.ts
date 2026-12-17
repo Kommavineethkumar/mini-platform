@@ -27,3 +27,27 @@ export function currentHour(hours: Row[], now: number): LiveHour | null {
   const elapsed = Math.min(60, Math.floor((now - best.start) / 60000));
   return { hour: best.hour, elapsed, remaining: 60 - elapsed };
 }
+
+export interface QuickIntention { intention: string; category: string }
+
+/** The person's most-used intentions, ties going to the most recent, each with the category it last had. */
+export function topIntentions(hours: Row[], limit = 4): QuickIntention[] {
+  const seen = new Map<string, QuickIntention & { count: number; last: string }>();
+  for (const h of hours) {
+    const intention = typeof h.intention === "string" ? h.intention.trim().replace(/\s+/g, " ") : "";
+    if (!intention) continue;
+    const key = intention.toLowerCase();
+    const when = `${String(h.date ?? "")}T${String(h.startTime ?? "")}`;
+    const category = typeof h.category === "string" ? h.category : "";
+    const was = seen.get(key);
+    if (!was) seen.set(key, { intention, category, count: 1, last: when });
+    else {
+      was.count++;
+      if (when > was.last) Object.assign(was, { intention, category, last: when });
+    }
+  }
+  return [...seen.values()]
+    .sort((a, b) => b.count - a.count || (a.last < b.last ? 1 : a.last > b.last ? -1 : 0))
+    .slice(0, limit)
+    .map(({ intention, category }) => ({ intention, category }));
+}

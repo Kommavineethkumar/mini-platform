@@ -1,7 +1,7 @@
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import type { Row } from "./core";
-import { currentHour } from "./todayGlance";
+import { currentHour, type QuickIntention, topIntentions } from "./todayGlance";
 import "./today-glance.css";
 
 const minutes = (n: number) => `${n} ${n === 1 ? "minute" : "minutes"}`;
@@ -24,4 +24,13 @@ export function NowCard({ hours }: { hours: Row[] }) {
     <progress max={60} value={live.elapsed} aria-label="Time used this hour" aria-valuetext={`${minutes(live.elapsed)} in, ${left}`} />
     <p class="now-meta quiet"><span>{minutes(live.elapsed)} in</span><span>{left}</span></p>
   </section>;
+}
+
+/** Up to four of the person's most-used intentions; a tap fills the intention and its category. */
+export function IntentionChips({ hours, intention, onPick }: { hours: Row[]; intention: string; onPick: (pick: QuickIntention) => void }) {
+  const picks = topIntentions(hours);
+  if (picks.length === 0) return null;
+  return <fieldset class="intent-chips" aria-label="Recent intentions">
+    {picks.map(p => <button key={p.intention} type="button" class="intent-chip" aria-pressed={intention.trim() === p.intention} onClick={() => onPick(p)}>{p.intention}</button>)}
+  </fieldset>;
 }
