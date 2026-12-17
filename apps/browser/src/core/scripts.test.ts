@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { clickScript, findCountScript, mediaScript, pageColorScript, readScript, typeScript } from "./scripts";
+import { clickScript, findCountScript, mediaScript, pageColorScript, readScript, searchScript, typeScript } from "./scripts";
 
 const run = <T = any>(script: string): T => (0, eval)(script) as T;
 
@@ -336,5 +336,50 @@ describe("mediaScript", () => {
   it("looks at the first 50 elements only", () => {
     for (let i = 0; i < 60; i++) make("audio", { paused: true });
     expect(run(mediaScript("state")).found).toBe(50);
+  });
+});
+
+describe("searchScript", () => {
+  const found = () => run<{ host: string; candidates: { title: string; href: string; snippet: string }[]; text: string }>(searchScript(8));
+
+  it("finds heading links on a duckduckgo-style page and a bing-style page", () => {
+    document.body.innerHTML = `
+      <nav><a href="http://localhost:3000/settings"><h3>Settings</h3></a></nav>
+      <article data-testid="result"><div><h2><a href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example%2F"><span>Alpha</span></a></h2></div>
+        <div data-result="snippet">Alpha is   the first
+        thing.</div></article>
+      <ol><li class="b_algo"><h2><a href="https://b.example/page">Beta</a></h2><div class="b_caption"><p>Beta is second.</p></div></li></ol>
+      <div><div><a href="https://c.example/"><h3>Gamma</h3></a><div>Gamma snippet text here.</div></div></div>
+      <p>Not a result <a href="https://d.example/">plain link</a></p>`;
+    const r = found();
+    expect(r.host).toBe("localhost");
+    expect(r.candidates).toEqual([
+      { title: "Alpha", href: "https://duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example%2F", snippet: "Alpha is the first thing." },
+      { title: "Beta", href: "https://b.example/page", snippet: "Beta is second." },
+      { title: "Gamma", href: "https://c.example/", snippet: "Gamma snippet text here." },
+    ]);
+    expect(r.text).toContain("Alpha");
+  });
+
+  it("skips hidden nodes and links back to the page's own site", () => {
+    document.body.innerHTML = `
+      <div style="display:none"><h2><a href="https://hidden.example/">Hidden</a></h2></div>
+      <h2><a href="http://localhost:3000/own">Own page</a></h2>
+      <h2><a href="javascript:void(0)">Script</a></h2>
+      <h2><a href="https://shown.example/">Shown</a></h2>`;
+    expect(found().candidates.map((c) => c.title)).toEqual(["Shown"]);
+  });
+
+  it("caps the candidates and returns an empty list for a page without results", () => {
+    document.body.innerHTML = Array.from({ length: 60 }, (_, i) => `<h2><a href="https://r${i}.example/">R${i}</a></h2>`).join("");
+    expect(run<{ candidates: unknown[] }>(searchScript(2)).candidates).toHaveLength(6);
+    expect(found().candidates).toHaveLength(24);
+    document.body.innerHTML = "<p>No results found.</p>";
+    expect(found()).toMatchObject({ candidates: [], text: "No results found." });
+  });
+
+  it("cuts the page text it keeps for classifying a failure", () => {
+    document.body.innerHTML = `<p>${"word ".repeat(400)}</p>`;
+    expect(found().text.length).toBe(600);
   });
 });
