@@ -86,6 +86,7 @@ describe("Focus chrome", () => {
     expect(stats).toContain("2 blocks completed today");
     expect(stats).toContain("1 h 35 min focused");
     expect(stats).toContain("3 days in a row");
+    expect(stats).toContain("2 h in the last 7 days");
   });
 
   it("offers a short break after a block, counted down on the dial and in the title", async () => {
