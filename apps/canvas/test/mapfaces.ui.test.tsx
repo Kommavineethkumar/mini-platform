@@ -133,6 +133,47 @@ describe("People on the overview: painting", () => {
     expect(api().on).toBe(true);
   });
 
+  it.each(["direct leave", "same name replacement", "leave then return", "leave before repaint"] as const)("retires the exact pressed teammate on %s", change => {
+    const layout = new Layout(docOf([["a1:1", shape()], ["a1:2", shape({ x: 3000 })]]));
+    const initial: Face = { key: "first-session", name: "Ben", hue: 1, at: { x: 3050, y: 50 }, view: null };
+    const faces = { current: [initial] };
+    const { api, box, host, canvas } = mount(layout, { current: { x: 0, y: 0, zoom: 1 } }, faces);
+    const dot = arcs.at(-1);
+    if (!dot) throw new Error("no dot painted");
+    act(() => { canvas().dispatchEvent(pointer("pointermove", dot.x, dot.y)); });
+    expect(canvas().title).toBe("Go to Ben");
+    act(() => { canvas().dispatchEvent(pointer("pointerdown", dot.x, dot.y)); });
+    faces.current = change === "same name replacement" ? [{ ...initial, key: "different-session", hue: 2 }] : [];
+    if (change !== "leave before repaint") act(() => api().paint());
+    expect(box()?.hasAttribute("data-shown")).toBe(true); // The board itself is still too large to fit.
+    if (change === "leave then return") {
+      faces.current = [initial];
+      act(() => api().paint());
+    }
+    act(() => { canvas().dispatchEvent(pointer("pointerup", dot.x, dot.y)); });
+    const glides = vi.mocked(host.easeTo).mock.calls;
+    expect({ hover: canvas().title, glides }).toEqual({ hover: "", glides: [] });
+    expect(host.setViewport).not.toHaveBeenCalled();
+  });
+
+  it("still recentres on a plain map press, and drags without trying to follow a person", () => {
+    const layout = new Layout(docOf([["a1:1", shape()], ["a1:2", shape({ x: 3000 })]]));
+    const faces = { current: [] as Face[] };
+    const { host, canvas } = mount(layout, { current: { x: 0, y: 0, zoom: 1 } }, faces);
+    act(() => {
+      canvas().dispatchEvent(pointer("pointerdown", 140, 56));
+      canvas().dispatchEvent(pointer("pointerup", 140, 56));
+    });
+    expect(host.easeTo).toHaveBeenCalledTimes(1);
+    act(() => {
+      canvas().dispatchEvent(pointer("pointerdown", 140, 56));
+      canvas().dispatchEvent(pointer("pointermove", 135, 52));
+      canvas().dispatchEvent(pointer("pointerup", 135, 52));
+    });
+    expect(host.setViewport).toHaveBeenCalledTimes(2);
+    expect(host.easeTo).toHaveBeenCalledTimes(1);
+  });
+
   it("paints nobody once the switch is off or no one is left", () => {
     const layout = new Layout(docOf([["a1:1", shape()], ["a1:2", shape({ x: 3000 })]]));
     const faces = { current: [{ key: "b", name: "Ben", hue: 1, at: { x: 100, y: 50 }, view: null }] as Face[] };

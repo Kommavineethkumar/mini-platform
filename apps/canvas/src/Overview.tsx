@@ -137,7 +137,7 @@ export interface OverviewApi {
 }
 
 interface Painted { layout: Layout; doc: Doc; v: Viewport; w: number; h: number; dpr: number; pal: Palette; forced: boolean; canvas: HTMLCanvasElement | null; size: OverviewSize; faces: string }
-interface Drag { id: number; map: OverviewMap; from: Pt; grab: Pt; inside: boolean; moved: boolean; face: Face | null }
+interface Drag { id: number; map: OverviewMap; from: Pt; grab: Pt; inside: boolean; moved: boolean; face: Face | null; faceRetired?: boolean }
 /** What the overview says when pointed at; pointing at a person's dot says where a click goes instead. */
 export const OVERVIEW_TITLE = "Overview: click or drag to move around the board";
 /** What the overview's shapes were drawn from: the same key, the same pixels. */
@@ -180,7 +180,15 @@ export function useOverview(host: OverviewHost): OverviewApi {
     const layout = h.layout(), v = h.shown(), w = stage.clientWidth, sh = stage.clientHeight;
     const dpr = (typeof window !== "undefined" && window.devicePixelRatio) || 1;
     const forced = forcedColours(), ow = sizeRef.current;
-    const people = h.faces?.() ?? [], fk = people.length ? facesKey(people, map.current, hover.current) : "";
+    const people = h.faces?.() ?? [];
+    const pointed = hover.current;
+    if (pointed && !people.some(f => f.key === pointed)) {
+      hover.current = null;
+      c?.removeAttribute("title");
+    }
+    const pressed = drag.current, peer = pressed?.face?.key;
+    if (pressed && peer && !people.some(f => f.key === peer)) pressed.faceRetired = true;
+    const fk = people.length ? facesKey(people, map.current, hover.current) : "";
     const was = last.current;
     if (was && was.layout === layout && was.doc === layout.doc && was.v.x === v.x && was.v.y === v.y && was.v.zoom === v.zoom
       && was.w === w && was.h === sh && was.dpr === dpr && was.pal === pal && was.forced === forced && was.canvas === c && was.size === ow
@@ -287,7 +295,11 @@ export function useOverview(host: OverviewHost): OverviewApi {
       drag.current = null;
       const h = live.current, { w, h: sh } = stageSize();
       if (d.moved) h.setViewport(h.viewport(), true);
-      else if (d.face) h.easeTo(centredOn(d.face.at, h.viewport(), w, sh));
+      else if (d.face) {
+        const { key, at } = d.face;
+        // A departed peer is not a plain map click and an identically named peer is not that press's target.
+        if (!d.faceRetired && h.faces?.().some(f => f.key === key)) h.easeTo(centredOn(at, h.viewport(), w, sh));
+      }
       else if (!d.inside) h.easeTo(centredOn(toWorld(d.map, local(e)), h.viewport(), w, sh));
       repaint();
     },
