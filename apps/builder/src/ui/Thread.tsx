@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Icon, IconButton, TextArea } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
@@ -55,6 +56,8 @@ export interface ThreadProps {
    * again; nothing is sent until they send it.
    */
   fill?: { ask: string; key: number };
+  /** Shown above the chat (Versions in pictures, Labs). */
+  top?: ComponentChildren;
 }
 
 /** App notes (Labs) as the chat shows them. */
@@ -120,7 +123,7 @@ function TurnView({ turn, last, current, undone, problem, running, onUndo, onSho
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, top }: ThreadProps) {
   const [text, setText] = useState("");
   const send = () => {
     const ask = text.trim();
@@ -183,6 +186,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   }, [fillKey, boxRef]);
   return (
     <section class="bd-thread" aria-label="Chat">
+      {top}
       <div class="bd-thread-log" role="log" aria-live="polite" ref={logRef}>
         {turns.map((turn, i) => (
           <TurnView key={turn.id} turn={turn} last={i === lastIndex} current={i === head} undone={i > head} problem={problem}

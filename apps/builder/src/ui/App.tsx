@@ -33,6 +33,8 @@ import { AnotherDialog } from "./AnotherDialog";
 import { MAX_NOTES, cleanNotes, hasNote, notesLine, notesOn, standingNote } from "../core/appnotes";
 import { NotesDialog } from "./NotesDialog";
 import { waysOn } from "../core/ways";
+import { versionsOf, versionsOn } from "../core/versions";
+import { Versions } from "./Versions";
 import { type AppPicture, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
@@ -41,7 +43,7 @@ import { StartScreen, hasRecentWork } from "./StartScreen";
 import { Thread, type ThreadRun } from "./Thread";
 import { FeedbackHome, useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
 import { changeRequest, type HomeNote } from "../core/feedback";
-import { canGoTo, canRedo, canUndo, commit, goTo, redo, undo, withApp } from "../core/app/history";
+import { canGoForwardTo, canGoTo, canRedo, canUndo, commit, goForwardTo, goTo, redo, undo, withApp } from "../core/app/history";
 import { BuildStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
 import { ChangesSheet, KeysDialog } from "./WorkingSheets";
 import { Header, type MoreTarget } from "./Header";
@@ -309,6 +311,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [notesSkipped, setNotesSkipped] = useState<string | null>(null);
   // Labs: Other ways kept together. Off unless the Builder setting `labsOtherWays` is on.
   const [waysLab, setWaysLab] = useState(() => { try { return waysOn(host.settings?.()); } catch { return false; } });
+  // Labs: Versions in pictures. Off unless the Builder setting `labsVersions` is on.
+  const [versionsLab, setVersionsLab] = useState(() => { try { return versionsOn(host.settings?.()); } catch { return false; } });
   const [pins, setPins] = useState<Pointed[]>([]);
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
@@ -344,6 +348,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const another = anotherOn(s); setAnotherLab(another); if (!another) setAnotherAt(null);
     setPicturesLab(picturesOn(s));
     setWaysLab(waysOn(s));
+    setVersionsLab(versionsOn(s));
     const appNotes = notesOn(s); setNotesLab(appNotes); if (!appNotes) setNotesOpen(false);
   }); }, []);
   // Lines that waited while the switch was off open as soon as it is turned on.
@@ -742,6 +747,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setProblem(undefined);
     setChangesAt(null);
   };
+  /** Versions in pictures (Labs): back to an earlier version, or forward to an undone one. */
+  const versionTo = (i: number) => {
+    const d = currentDraft.current;
+    if (!d?.app || running) return;
+    if (canGoForwardTo(d.app, i)) { update(withApp(d, goForwardTo(d.app, i))); setProblem(undefined); setChangesAt(null); return; }
+    goToTurn(i);
+  };
   /**
    * Try another way (Labs): copy the open app from turn `at` into a new project and open it, then send `ask` there when one was
    * given. What was open is saved first and not changed. The copy keeps the turns up to `at`, so its own Undo still works.
@@ -1053,7 +1065,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               line: notesLine(draft.notes), count: draft.notes?.length ?? 0, onOpen: () => setNotesOpen(true),
               ...(offeredNote && lastTurn ? { offer: { note: offeredNote, onKeep: () => keepNotes([...(draft.notes ?? []), offeredNote]), onSkip: () => setNotesSkipped(lastTurn.id) } } : {}),
             } } : {})}
-            {...(fillAsk ? { fill: fillAsk } : {})} />
+            {...(fillAsk ? { fill: fillAsk } : {})}
+            {...(versionsLab && draft.app ? { top: <Versions row={versionsOf(draft.app)} onGoTo={versionTo} busy={running !== undefined} /> } : {})} />
           {!narrow && (
             // biome-ignore lint/a11y/useSemanticElements: a focusable, valued separator is the ARIA window-splitter pattern; <hr> cannot be one
             <div class="bd-work-split" role="separator" aria-orientation="vertical" aria-label="Chat width" tabIndex={0}

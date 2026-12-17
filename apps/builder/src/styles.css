@@ -690,3 +690,20 @@ select.inp { padding-right: var(--sp-2); }
 .bd-app-ways > ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--sp-15); margin: 0; padding: 0 0 0 var(--sp-4); border-left: 2px solid var(--hair); list-style: none; }
 .bd-app-pic { position: relative; flex: 1 0 100%; height: 120px; overflow: hidden; border-radius: var(--r-in); border-top: 3px solid var(--app-accent, var(--hair)); background: var(--field); } /* style-ok: a fixed picture height keeps the cards in even rows */
 .bd-app-pic > iframe { position: absolute; top: 0; left: 0; width: 400%; height: 400%; border: 0; transform: scale(0.25); transform-origin: 0 0; pointer-events: none; }
+
+/* Versions in pictures (Labs): a row of small pictures of each version, above the chat. */
+.bd-versions { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15) var(--sp-3) var(--sp-1); border-bottom: 1px solid var(--hair); }
+.bd-versions > ol { display: flex; gap: var(--sp-1); margin: 0; padding: var(--sp-05); list-style: none; overflow-x: auto; scrollbar-width: thin; }
+.bd-versions li { flex: 0 0 auto; }
+.bd-versions button { position: relative; display: block; width: 64px; height: 44px; padding: 0; overflow: hidden; border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--field); cursor: pointer; transition: opacity 120ms ease; } /* style-ok: a fixed picture size keeps the row even */
+.bd-versions button:hover { border-color: var(--muted); }
+.bd-versions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bd-versions button[aria-disabled="true"] { cursor: default; }
+.bd-versions .is-current button { border: 2px solid var(--accent); }
+.bd-versions .is-undone button { opacity: 0.45; }
+.bd-versions .is-undone button:hover, .bd-versions .is-undone button:focus-visible { opacity: 0.85; }
+.bd-versions iframe { position: absolute; top: 0; left: 0; width: 800%; height: 800%; border: 0; transform: scale(0.125); transform-origin: 0 0; pointer-events: none; }
+.bd-versions-gone { display: grid; place-items: center; height: 100%; color: var(--muted); font-size: var(--fs-meta); }
+.bd-versions-n { position: absolute; right: 2px; bottom: 2px; min-width: 14px; padding: 0 var(--sp-05); border-radius: var(--r-pill); background: var(--hover); color: var(--ink); font-size: var(--fs-meta); line-height: 14px; text-align: center; } /* style-ok: a tiny number badge */
+.bd-versions-name { margin: 0; min-height: 1.4em; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .bd-versions button { transition: none; } }
