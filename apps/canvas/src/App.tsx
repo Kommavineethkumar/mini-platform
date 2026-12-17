@@ -1538,7 +1538,7 @@ export function App() {
         const answer = () => { if (inv) setAnswered((was) => new Set(was).add(spotKey(inv.key, inv.spot))); };
         return {
           mine: mySpot ? { riding: riders(rs.peers, viewOf(vp, st?.clientWidth ?? 0, st?.clientHeight ?? 0)) } : null,
-          invite: inv && { name: inv.name, hue: inv.hue },
+          invite: inv && { id: spotKey(inv.key, inv.spot), name: inv.name, hue: inv.hue },
           follow: () => { if (!inv) return; answer(); spotRide.current = spotKey(inv.key, inv.spot); setFollowOffer(null); setFollowing({ key: inv.key, name: inv.name, hue: inv.hue }); },
           dismiss: answer,
           stop: () => setMySpot(null),

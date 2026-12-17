@@ -75,7 +75,7 @@ describe("the Spotlight note", () => {
 
   it("asks before anyone's view moves: Follow or Not now", () => {
     const follow = vi.fn(), dismiss = vi.fn();
-    act(() => { render(<SpotlightNote mine={null} invite={{ name: "Ben", hue: 10 }} {...none} follow={follow} dismiss={dismiss} />, host); });
+    act(() => { render(<SpotlightNote mine={null} invite={{ id: "ben@100", name: "Ben", hue: 10 }} {...none} follow={follow} dismiss={dismiss} />, host); });
     const note = host.querySelector(".spotlight-pill");
     expect(note?.getAttribute("role")).toBe("status");
     expect(note?.getAttribute("data-peer-hue")).toBe("2");
@@ -85,6 +85,37 @@ describe("the Spotlight note", () => {
     act(() => { buttons.find((b) => b.textContent === "Not now")?.click(); });
     expect(follow).toHaveBeenCalledTimes(1);
     expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+
+
+  it.each(["focused Follow", "outside focus"] as const)("retires a replaced invitation without following it: %s", (owner) => {
+    const oldFollow = vi.fn(), nextFollow = vi.fn();
+    const outside = document.createElement("input");
+    host.before(outside);
+    try {
+      const original = { id: "first@100", name: "Presenter", hue: 1 };
+      const next = { ...original, id: "second@200", hue: 2 };
+      const note = () => host.querySelector<HTMLElement>(".spotlight-pill");
+      const button = () => [...host.querySelectorAll("button")].find(b => b.textContent === "Follow");
+      act(() => render(<SpotlightNote mine={null} invite={original} {...none} follow={oldFollow} />, host));
+      const first = button();
+      if (!first) throw new Error("Missing original Spotlight invitation");
+      (owner === "focused Follow" ? first : outside).focus();
+      act(() => render(<SpotlightNote mine={null} invite={{ ...original }} {...none} follow={oldFollow} />, host));
+      expect(button()).toBe(first);
+      expect(document.activeElement).toBe(owner === "focused Follow" ? first : outside);
+
+      act(() => render(<SpotlightNote mine={null} invite={next} {...none} follow={nextFollow} />, host));
+      expect(first.isConnected).toBe(false);
+      expect(document.activeElement).toBe(owner === "focused Follow" ? note() : outside);
+      expect(oldFollow).not.toHaveBeenCalled();
+      expect(nextFollow).not.toHaveBeenCalled();
+      act(() => button()?.click());
+      expect(nextFollow).toHaveBeenCalledOnce();
+      expect(oldFollow).not.toHaveBeenCalled();
+    } finally {
+      outside.remove();
+    }
   });
 
   it("shows nothing with no spotlight", () => {
