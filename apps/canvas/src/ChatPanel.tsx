@@ -256,16 +256,19 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
     return () => document.removeEventListener("visibilitychange", markReadAtEnd);
   }, [chat.items, chat.status, readingVisible]);
   useLayoutEffect(() => { followingLatest.current = true; setNewBelow(false); }, [chat.identity, chat.status]);
-  const lastRow = useRef<{ view: string; key: string | undefined } | null>(null);
+  const lastRow = useRef<{ view: string; key: string | undefined; peerSeq: number } | null>(null);
   useLayoutEffect(() => {
     const el = list.current, last = chat.items.at(-1);
-    const before = lastRow.current;
-    lastRow.current = { view: JSON.stringify([chat.identity, chat.status, readingVisible]), key: last && rowKey(last) };
+    const view = JSON.stringify([chat.identity, chat.status, readingVisible]);
+    const before = lastRow.current?.view === view ? lastRow.current : null;
+    // Pending sends stay at the end of the log. Only a new confirmed teammate sequence means new messages below.
+    const peerSeq = chat.items.reduce((max, message) => !message.pending && !message.notice && message.from && message.from !== chat.me
+      ? Math.max(max, message.seq) : max, 0);
+    lastRow.current = { view, key: last && rowKey(last), peerSeq: Math.max(before?.peerSeq ?? 0, peerSeq) };
     if (!el || !readingVisible) return;
-    // Only a row added at the end of the same open view is new; anything else is a fresh look at the chat.
-    const arrived = !!last && before?.view === lastRow.current.view && before.key !== lastRow.current.key;
+    const arrived = !!last && !!before && before.key !== lastRow.current.key;
     if (followingLatest.current) toLatest(el, arrived);
-    else if (arrived && !last.pending && !last.notice && !!last.from && last.from !== chat.me) setNewBelow(true);
+    else if (before && peerSeq > before.peerSeq) setNewBelow(true);
   }, [chat.identity, chat.status, chat.items, readingVisible]);
   // The log is the "ready" branch only, so the status is part of the key: the box is attached when the branch appears.
   useScrollEdges(list, `${chat.status}:${chat.items.length}`);

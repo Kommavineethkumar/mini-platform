@@ -3,7 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { ChatPanel, type CanvasChat } from "../src/ChatPanel";
-import { encodeMentions } from "../src/chat";
+import { encodeMentions, upsert } from "../src/chat";
 import type { ChatMessage } from "@mini/types";
 
 const root = document.createElement("div");
@@ -53,6 +53,61 @@ it("keeps earlier Canvas chat reading position and does not mark an unseen teamm
   expect(list.textContent).toContain("Teammate message 7");
   expect(list.scrollTop).toBe(max());
   expect(markRead.mock.calls).toEqual([[5], [6], [7]]);
+  expect(chat.send).not.toHaveBeenCalled();
+});
+
+it.each(["peer behind pending tail", "pending tail removed"] as const)("shows only confirmed new teammate activity while reading earlier (%s)", async change => {
+  const peerMessage = (seq: number): ChatMessage => ({
+    id: `peer-${seq}`, seq, conversation: "fixture", from: "user:usr_reviewer",
+    body: `Teammate message ${seq}`, mentions: [], hops: 0, at: seq,
+  });
+  const older = [1, 2, 3, 4, 5].map(peerMessage);
+  const pending: ChatMessage = { pending: true, clientId: "mine-pending", conversation: "fixture", from: "user:usr_me", body: "My pending note", at: 10 };
+  const withPending = upsert(older, pending);
+  const markRead = vi.fn<(seq: number) => void>();
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => false, names: {}, me: "user:usr_me", unread: 0,
+    send: vi.fn(async () => undefined), async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const paint = (items: ChatMessage[]) => render(<ChatPanel chat={{ ...chat, items, markRead: () => {
+    markRead(items.reduce((max, m) => m.pending ? max : Math.max(max, m.seq), 0));
+  } }} peers={[]} onClose={() => {}} />, root);
+  document.body.append(root);
+  await act(() => paint(withPending));
+  expect(markRead.mock.calls).toEqual([[5]]);
+  const list = root.querySelector<HTMLOListElement>('[role="log"] ol');
+  if (!list) throw new Error("Missing rendered conversation");
+  let top = 110;
+  Object.defineProperties(list, {
+    clientHeight: { get: () => 200 },
+    scrollHeight: { get: () => list.children.length * 100 },
+    scrollTop: { get: () => top, set: value => { top = Math.min(list.scrollHeight - 200, Math.max(0, value)); } },
+    scrollTo: { value: (o: ScrollToOptions) => { if (o.top !== undefined) list.scrollTop = o.top; } },
+  });
+  list.dispatchEvent(new Event("scroll"));
+  const cue = () => root.querySelector<HTMLButtonElement>(".chat-new");
+  expect(cue()).toBeNull();
+
+  const next = change === "peer behind pending tail" ? upsert(withPending, peerMessage(6)) : older;
+  await act(() => paint(next));
+  expect(list.scrollTop).toBe(110);
+  expect(markRead.mock.calls).toEqual([[5]]);
+  expect(chat.send).not.toHaveBeenCalled();
+  if (change === "pending tail removed") {
+    expect(cue(), "revealing an old known row is not a new message").toBeNull();
+    await act(() => paint(upsert(older, peerMessage(6))));
+  } else {
+    expect(list.lastElementChild?.textContent).toContain("My pending note");
+    expect(list.textContent).toContain("Teammate message 6");
+  }
+  const newest = cue();
+  expect(newest?.textContent?.trim()).toBe("New messages");
+  expect(list.scrollTop).toBe(110);
+  expect(markRead.mock.calls).toEqual([[5]]);
+  await act(() => newest?.click());
+  expect(markRead.mock.calls).toEqual([[5], [6]]);
+  expect(cue()).toBeNull();
   expect(chat.send).not.toHaveBeenCalled();
 });
 
