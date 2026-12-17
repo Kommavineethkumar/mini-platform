@@ -60,6 +60,10 @@ export function App() {
       setRefused(false);
     });
     const handedIn = new Set<string>();
+    // A local receipt read can finish after a newer offer or explicit session reached this view.
+    let delivery = 0;
+    let accepted = 0;
+    let mounted = true;
     const offParams = mini.onViewParams(async (params) => {
       const arrival = readSessionArrival(params, Date.now());
       if (arrival) {
@@ -68,9 +72,11 @@ export function App() {
         const h = arrival.value;
         if (handedIn.has(h.id)) return;
         handedIn.add(h.id);
+        const order = ++delivery;
         let seen: string[] = [];
         try { seen = readSeen(await mini.kv.get(HANDOFF_SEEN_KEY)); } catch { /* this view still remembers it */ }
-        if (seen.includes(h.id)) return;
+        if (!mounted || order < accepted || seen.includes(h.id)) return;
+        accepted = order;
         void Promise.resolve().then(() => mini.kv.set(HANDOFF_SEEN_KEY, addSeen(seen, h.id))).catch(() => undefined);
         const trail = trailOnNow.current ? sessionTrail(params) : null;
         // Keeping the session in step (Labs, sessionInStep.ts): what the Builder app was when it was sent.
@@ -80,11 +86,12 @@ export function App() {
       }
       const opening = parseParams(params);
       if (opening && collab) {
+        accepted = ++delivery;
         const next = { opening, scope: collab.scope().key };
         setOpen(next); setSent(next); setRefused(false);
       } else if (typeof params === "object" && params !== null && "session" in params) setRefused(true);
     });
-    return () => { offScope?.(); offParams(); };
+    return () => { mounted = false; offScope?.(); offParams(); };
   }, []);
 
   // A session offered by another app is offered over the list (Home), never over whichever session happens to be open: the
