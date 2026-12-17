@@ -36,6 +36,12 @@ function cleanQuery(q: unknown): string {
 }
 
 const cleanLimit = (l: unknown): number => (typeof l === "number" && Number.isFinite(l) ? Math.min(10, Math.max(1, Math.floor(l))) : LIMIT_DEFAULT);
+/** An address read as words: escapes decoded (when they can be) and the usual separators turned into spaces, so the scan can see a phrase in a path. */
+function wordsOfUrl(url: string): string {
+  let text = url;
+  try { text = decodeURIComponent(url); } catch { /* a stray % stays as it is */ }
+  return text.replace(/[-_+/.?&=]+/g, " ");
+}
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Read the page until it shows at least one candidate or the time is up. A page that cannot be read at all gives null. */
@@ -48,6 +54,8 @@ async function readResults(tabId: string, limit: number): Promise<RawSearchPage 
     if (!page || !Array.isArray(page.candidates)) return null;
     if (page.candidates.length > 0 || Date.now() >= until) return page;
     await wait(POLL_MS);
+    // The person may press Stop while the page fills: end at once instead of reading on for the rest of the wait.
+    await assertNotStopped();
   }
 }
 
@@ -74,6 +82,7 @@ export async function searchAction(input: SearchInput, navigate: Navigate) {
     const injection = scanAll([typeof raw?.text === "string" ? raw.text : ""]);
     return { ok: false, reason, hint: HINTS[reason], query, engine, tabId: tab.id, url: now.url, injection, untrusted: untrustedEnvelope(source, ["results"], injection), ...tail };
   }
-  const injection = scanAll(results.flatMap((r) => [r.title, r.snippet]));
+  // Addresses are a third party's text too (a path can carry words aimed at an AI), so they are scanned with the titles and snippets.
+  const injection = scanAll(results.flatMap((r) => [r.title, r.snippet, wordsOfUrl(r.url)]));
   return { ok: true, query, engine, results, count: results.length, tabId: tab.id, url: now.url, title: now.title, injection, untrusted: untrustedEnvelope(source, ["results"], injection), ...tail };
 }
