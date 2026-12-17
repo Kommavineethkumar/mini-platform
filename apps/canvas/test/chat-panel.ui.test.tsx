@@ -545,6 +545,47 @@ it.each(["Tab", "Enter"])("leaves Shift+%s to the browser while Canvas mentions 
   expect(send).toHaveBeenCalledExactlyOnceWith("Second ask @{user:usr_tester}", undefined);
 });
 
+it("leaves modified vertical arrows to the Canvas Chat text field without choosing a teammate", async () => {
+  const send = vi.fn(async () => undefined);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: { "user:usr_rhea": "Rhea", "user:usr_rita": "Rita" }, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}} />, root));
+  const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  if (!field) throw new Error("Missing chat composer");
+  const draft = "Earlier line.\nReady for @R";
+  field.focus();
+  await act(() => {
+    field.value = draft;
+    field.setSelectionRange(draft.length, draft.length);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const selected = () => root.querySelector('[role="option"][aria-selected="true"]')?.textContent;
+  expect(selected()).toBe("Rhea");
+  const press = async (key: string, modifiers: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers });
+    await act(() => { field.dispatchEvent(event); });
+    return event;
+  };
+  for (const modifiers of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+    for (const arrow of ["ArrowUp", "ArrowDown"]) {
+      expect((await press(arrow, modifiers)).defaultPrevented).toBe(false);
+      expect(selected()).toBe("Rhea");
+    }
+  }
+  expect(field.value).toBe(draft);
+  expect(document.activeElement).toBe(field);
+  expect((await press("ArrowDown")).defaultPrevented).toBe(true);
+  expect(selected()).toBe("Rita");
+  expect((await press("Enter")).defaultPrevented).toBe(true);
+  expect(field.value).toBe("Earlier line.\nReady for @Rita ");
+  expect(send).not.toHaveBeenCalled();
+});
+
 it("keeps Canvas room chat open when Escape repeats after dismissing mentions", async () => {
   const send = vi.fn(async () => undefined);
   const close = vi.fn();
@@ -701,3 +742,53 @@ it.each(["reordered", "removed with remaining suggestions", "removed with no sug
     expect(send).not.toHaveBeenCalled();
   }
 );
+
+it.each(["retry control", "outside control"] as const)("keeps Canvas draft retry focus owned by the %s without sending", async owner => {
+  const send = vi.fn(async () => undefined);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => false, names: {}, me: "user:usr_me",
+    unread: 0, send, async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const saved = { v: 1 as const, id: "retry-fixture", text: "Private draft still unsent", picked: [] };
+  let release!: (value: typeof saved) => void;
+  const pending = new Promise<typeof saved>(resolve => { release = resolve; });
+  const read = vi.fn()
+    .mockRejectedValueOnce(new Error("Draft unavailable"))
+    .mockResolvedValueOnce(undefined)
+    .mockReturnValueOnce(pending);
+  const set = vi.fn(async () => undefined), remove = vi.fn(async () => undefined);
+  const exchange = vi.fn(async () => true);
+  const kv: import("@mini/sdk").Kv = { get: read, set, delete: remove, compareExchange: exchange, list: async () => [] };
+  document.body.append(root);
+  await act(() => render(<>
+    <input aria-label="Outside control" />
+    <ChatPanel chat={chat} peers={[]} onClose={() => {}}
+      draftStorage={{ kv, key: "draft", workspace: "fixture-workspace" }} />
+  </>, root));
+  const retry = await vi.waitFor(() => {
+    const button = [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Retry reading draft");
+    if (!button) throw new Error("Missing Canvas draft retry button");
+    return button;
+  });
+  const outside = root.querySelector<HTMLInputElement>('[aria-label="Outside control"]');
+  const title = root.querySelector<HTMLElement>('[role="heading"][aria-level="2"]');
+  const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  if (!outside || !title || !field) throw new Error("Missing Canvas chat recovery controls");
+  (owner === "retry control" ? retry : outside).focus();
+  await act(() => retry.click());
+  expect(retry.isConnected).toBe(false);
+  expect(field.disabled).toBe(true);
+  expect(document.activeElement).toBe(owner === "retry control" ? title : outside);
+
+  outside.focus();
+  await act(() => release(saved));
+  await vi.waitFor(() => expect(field.value).toBe(saved.text));
+  expect(document.activeElement).toBe(outside);
+  expect(field.disabled).toBe(false);
+  expect(read.mock.calls).toEqual([["draft:sending", "fixture-workspace"], ["draft:sending", "fixture-workspace"], ["draft", "fixture-workspace"]]);
+  expect(send).not.toHaveBeenCalled();
+  expect(set).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
+  expect(exchange).not.toHaveBeenCalled();
+});

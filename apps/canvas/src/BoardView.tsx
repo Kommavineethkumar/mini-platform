@@ -5,6 +5,7 @@ import { LaserLayer, type LaserHandle } from "./LaserLayer";
 import { EdgeMarks } from "./EdgeTabs";
 import type { FollowWho } from "./follow";
 import { FollowNote } from "./FollowNote";
+import { SpotlightNote } from "./SpotlightNote";
 import { Component, Fragment, type ComponentChildren, type JSX, type RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MutableRef, type StateUpdater } from "preact/hooks";
 import type { SurfaceState, SurfaceView } from "@mini/types/oneSurface";
@@ -98,6 +99,8 @@ export interface BoardViewProps {
   edges?: { go(at: { x: number; y: number }, who: FollowWho, shift: boolean): void } | null;
   /** Follow along (Labs): whom a tab just took me to (offered to follow), whom I ride along with, and the ways in and out. */
   follow?: { offer: FollowWho | null; following: FollowWho | null; start(who: FollowWho): void; stop(): void } | null;
+  /** Spotlight (Labs): my spotlight while it is on, or a teammate's I have not answered, with the ways to answer. */
+  spotlight?: import("preact").ComponentProps<typeof SpotlightNote> | null;
   setIncomplete(value: null): void;
   annotPinsRef: RefObject<HTMLDivElement>;
   annotateKey: string | undefined;
@@ -286,7 +289,7 @@ export function editorStyle(kind: string, text: string, box: Rect, h: number, vp
 }
 
 export function BoardView(p: BoardViewProps): JSX.Element {
-  const { incomplete, setIncomplete, textConflicts, pour, cursorSay, peerSays, laser, edges, follow } = p;
+  const { incomplete, setIncomplete, textConflicts, pour, cursorSay, peerSays, laser, edges, follow, spotlight } = p;
   const {
     annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
   } = p;
@@ -744,6 +747,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             <EdgeMarks peers={rs.peers} vp={vp} w={stageRef.current?.clientWidth ?? 0} h={stageRef.current?.clientHeight ?? 0} go={edges.go} />
           )}
           {follow && <FollowNote {...follow} />}
+          {spotlight && !nav.presenting && <SpotlightNote {...spotlight} />}
           {laser?.on && (
             <div class="laser-pill" role="status">
               <span>Laser on. Drag to point; draw a loop to ring shapes.</span>

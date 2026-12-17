@@ -39,6 +39,14 @@ export interface ThreadQuestion {
   onSkip: () => void;
 }
 
+/** Show where it changed (Labs): the line for the change that left version `sha`. */
+export interface ThreadWhere {
+  sha: string;
+  /** "2 new parts and 1 changed in your app." */
+  words: string;
+  onShow: () => void;
+}
+
 export interface ThreadProps {
   turns: readonly Turn[];
   /** Index in `turns` of the turn the app is at (`AppDraft.head`); -1 with no turns. */
@@ -79,6 +87,11 @@ export interface ThreadProps {
   top?: ComponentChildren;
   /** Ask without changing (Labs): questions about the app answered in the chat, with no change to it. Absent: the lab is off. */
   ask?: ThreadAsk;
+  /**
+   * Show where it changed (Labs): a quiet line under the current change saying how many places changed, with Show me to walk
+   * through them again. Given only for the change whose version is `sha`. Absent: the lab is off or there is nothing to say.
+   */
+  where?: ThreadWhere;
   /** Line up changes (Labs): changes typed while one runs wait under it and start in turn. Absent: the lab is off. */
   lineUp?: ThreadLineUp;
   /** Plan first: a question Builder asked in place of making the app. Shown as the newest thing in the chat until it is answered. */
@@ -228,9 +241,10 @@ function LineView({ line, running }: { line: ThreadLineUp; running: boolean }) {
   );
 }
 
-function TurnView({ turn, last, current, undone, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother, onReuse }: {
+function TurnView({ turn, last, current, undone, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother, onReuse, where }: {
   turn: Turn; last: boolean; current: boolean; undone: boolean; problem?: string; running: boolean; onReuse?: () => void;
   onUndo?: () => void; onShowChanges?: (turn: Turn) => void; onGoTo?: () => void; onFix?: () => void; onAnother?: () => void;
+  where?: ThreadWhere;
 }) {
   const reply = turn.say || (turn.status === "stopped" ? "Stopped." : "Updated your app.");
   const failed = last && current && turn.status === "failed";
@@ -244,6 +258,12 @@ function TurnView({ turn, last, current, undone, problem, running, onUndo, onSho
       </div>
       <PointedLine names={asked.pointed} />
       <p class="bd-turn-say bd-turn-line"><span class="bd-turn-mark agent" aria-hidden="true"><Icon name="agent" size={14} /></span><span>{reply}</span></p>
+      {where && (
+        <p class="bd-turn-where muted small">
+          <span>{where.words}</span>
+          <Button kind="ghost" size="sm" onClick={where.onShow} disabled={running} title="Builder's pointer shows each place in your app again">Show me</Button>
+        </p>
+      )}
       <PlanView plan={turn.plan} />
       {turn.at > 0 && (
         <time class="bd-turn-when muted" dateTime={new Date(turn.at).toISOString()} title={new Date(turn.at).toLocaleString()}>{ago(turn.at)}</time>
@@ -290,7 +310,7 @@ export function lastAsk(turns: readonly Pick<Turn, "ask">[]): string | undefined
   return undefined;
 }
 
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, top, ask, lineUp, question: planQuestion }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, top, ask, lineUp, question: planQuestion, where }: ThreadProps) {
   const [text, setText] = useState("");
   const lineFull = (lineUp?.waiting.length ?? 0) >= MAX_LINED_UP;
   const send = () => {
@@ -388,7 +408,8 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             running={running !== undefined} onUndo={onUndo} onShowChanges={onShowChanges} onFix={onFix}
             onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined}
             onReuse={() => fill({ id: "follow-up", ask: splitPointed(turn.ask).said, why: "" })}
-            {...(onAnother && i === head && turn.status !== "failed" ? { onAnother } : {})} />,
+            {...(onAnother && i === head && turn.status !== "failed" ? { onAnother } : {})}
+            {...(where && i === head && turn.sha === where.sha ? { where } : {})} />,
           ...(ask?.asked ?? []).map((a, k) => (a.after === i + 1 || (i === lastIndex && a.after > turns.length)
             ? <AskedView key={`asked-${k}`} asked={a} busy={running !== undefined} onUse={(c) => fill({ id: "follow-up", ask: c, why: "" })} />
             : null)),

@@ -800,3 +800,6 @@ select.inp { padding-right: var(--sp-2); }
 .bd-turn-lifted, .bd-line-item { animation: mini-fade var(--dur-settle) var(--ease-settle) backwards; }
 :root[data-motion="reduced"] .bd-turn-lifted, :root[data-motion="reduced"] .bd-line-item { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-turn-lifted, :root:not([data-motion="full"]) .bd-line-item { animation: none; } }
+
+/* Show where it changed (Labs, docs/design/builder-where.md): a quiet line under the current change, with Show me. */
+.bd-turn-where { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin: 0; }

@@ -384,6 +384,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
       const address = currentActive.current;
       const index = address === null ? 0 : choices.findIndex(p => p.address === address);
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        // Modified arrows belong to the text field's native selection and caret commands.
+        if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
         e.preventDefault();
         const next = index < 0 ? (e.key === "ArrowDown" ? 0 : choices.length - 1)
           : (index + (e.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length;
@@ -434,8 +436,12 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
       {problem && <p role="alert" class="chat-note">{problem}</p>}
       {readFailure && <div class="chat-note">
         <p role="alert">This device could not read the saved draft.</p>
-        <Button type="button" size="sm" onClick={() => {
+        <Button type="button" size="sm" onClick={event => {
           if (closed.current || activeReadFailure.current !== readFailure) return;
+          const source = event.currentTarget, title = heading.current;
+          // The retry control disappears while the local draft is read again.
+          if (readingNow.current && source instanceof HTMLButtonElement && source.isConnected && title?.isConnected && title.ownerDocument.hasFocus() &&
+              title.ownerDocument.activeElement === source) title.focus({ preventScroll: true });
           setReadFailure();
           setReadAttempt(n => n + 1);
         }}>Retry reading draft</Button>

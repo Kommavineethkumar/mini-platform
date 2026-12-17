@@ -10,6 +10,8 @@ import { ConfirmHost } from "./kitx";
 import { clearPortalGetCache, setAccount } from "./portal";
 import { comparePacketEntries } from "./packetComparison";
 import { packetOf } from "./collab";
+import { NOT_REACHED } from "./host";
+import { setPremended } from "./premended";
 
 const fx = vi.hoisted(() => ({ navParams: {} as Record<string, string>, orgRole: "member", role: "member", request: vi.fn(), fresh: vi.fn(), openView: vi.fn(), user: "reader", orgId: "org", account: "reader-account", active: new Set<(shown: boolean) => void>(), store: new Map<string, unknown>() }));
 vi.mock("./session", () => ({ useSession: () => ({
@@ -424,6 +426,52 @@ it("compares two explicitly chosen revisions from different pages and clears a r
   expect(comparison()?.textContent).not.toContain("Exact excerpt number 2");
   expect(fx.request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
 });
+
+it.each(["keyboard", "opener without focus", "focus moved", "revision unavailable", "pointer close"] as const)(
+  "handles comparison Close focus after %s without adding reads", async (scenario) => {
+    latestReadable = true;
+    const request = fixtureRequest();
+    let hideOpener = false;
+    fx.request.mockImplementation(async (...args) => args[2] === history && hideOpener
+      ? { packetId: packet, revisions: [item(2, true), item(1, false)], nextBefore: null } : request(...args));
+    const onOpen = vi.fn();
+    document.body.append(root);
+    try {
+      await act(() => render(h("div", {}, h("button", { type: "button" }, "Outside history"),
+        h(PacketHistory, { account: "reader-account", project: "project", lineage: { packetId: packet, revision: 2 }, opened: "snap_2", onOpen })), root));
+      await waitText("Compare with revision 1");
+      const opener = need(button("Compare with revision 1"), "exact comparison opener");
+      const outside = need(button("Outside history"), "outside focus target");
+      if (scenario === "opener without focus") outside.focus();
+      else opener.focus();
+      await act(() => { opener.click(); });
+      await waitText("Excerpt changed");
+      if (scenario === "revision unavailable") {
+        hideOpener = true;
+        await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["snapshots"] } })); });
+        await waitText("Unavailable");
+        await waitText("Excerpt changed");
+        expect(opener.isConnected).toBe(false);
+      }
+      const close = need(button("Close comparison"), "comparison Close");
+      close.focus();
+      if (scenario === "focus moved") outside.focus();
+      const readsBeforeClose = fx.request.mock.calls.length;
+      await act(() => {
+        if (scenario === "pointer close") close.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+        else close.click();
+      });
+      expect(root.querySelector('[aria-label="Packet revision comparison"]')).toBeNull();
+      expect(document.activeElement).toBe(scenario === "keyboard" ? opener : scenario === "focus moved" ? outside : document.body);
+      expect(fx.request.mock.calls.length).toBe(readsBeforeClose);
+      expect(onOpen).not.toHaveBeenCalled();
+      expect(fx.openView).not.toHaveBeenCalled();
+    } finally {
+      await act(() => render(null, root));
+      root.remove();
+    }
+  },
+);
 
 it("describes relative packet order changes even when a matched position stays the same", async () => {
   latestReadable = true;
@@ -1485,4 +1533,140 @@ it("keeps an unsent team skill draft on incidental dismissal", async () => {
   await act(() => editor()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click());
   expect(editor()).toBeNull();
   expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+});
+
+it.each(["success", "another error", "outside before", "outside during", "closed while held", "background"] as const)(
+  "keeps the exact Shared reader keyboard location on a deliberate retry (%s)", async outcome => {
+  const snapshot = { id: "resume-report", title: "Authorized report fixture", kind: "report", projectId: "fixture", orgId: "org",
+    createdBy: { id: "author", name: "Author" } };
+  const body = "Existing saved report, no writes.";
+  const path = "/snapshots/resume-report";
+  const outside = document.createElement("button");
+  outside.textContent = "Independent focus target";
+  document.body.append(root, outside);
+  const activeDocument = vi.spyOn(document, "hasFocus").mockReturnValue(outcome !== "background");
+  let reply!: (value: unknown) => void;
+  const held = new Promise<unknown>(resolve => { reply = resolve; });
+  let reads = 0;
+  const issue = "The report could not be loaded just now.";
+  const later = "The report is still temporarily unavailable.";
+  const ok = { snapshot, content: body, readOnly: true };
+  fx.request.mockImplementation(async (account, method, route) => {
+    expect([account, method, route]).toEqual(["reader-account", "GET", path]);
+    if (++reads === 1) throw { status: 503, code: "unavailable", message: issue };
+    await held;
+    if (outcome === "another error") throw { status: 503, code: "unavailable", message: later };
+    return ok;
+  });
+  try {
+    await act(() => render(h(SnapshotSheet, { id: snapshot.id, onOpen: vi.fn(), onClose: () => render(null, root), onDelete: async () => false }), root));
+    await waitText(issue);
+    const sheet = need(root.querySelector<HTMLElement>('[role="dialog"]'), "exact live Shared reader");
+    const retry = need(button("Try again"), "exact error retry");
+    const began = outcome === "outside before" ? outside : retry;
+    began.focus();
+    expect(document.activeElement).toBe(began);
+    await act(() => retry.click());
+    const focusWhileHeld = document.activeElement;
+    expect(retry.isConnected).toBe(false);
+    expect(sheet.tabIndex).toBe(-1);
+    expect(root.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+    expect(root.textContent).not.toContain(body);
+    expect(reads).toBe(2);
+    if (outcome === "closed while held") {
+      const close = need(sheet.querySelector<HTMLButtonElement>('button[aria-label="Close"]'), "existing close");
+      await act(() => close.click());
+      expect(sheet.isConnected).toBe(false);
+    }
+    if (outcome === "outside during" || outcome === "closed while held") outside.focus();
+    await act(async () => { reply(ok); await held; });
+    if (outcome === "closed while held") {
+      expect(root.querySelector('[role="dialog"]')).toBeNull();
+      expect(root.textContent).not.toContain(body);
+    } else if (outcome === "another error") {
+      await waitText(later);
+      expect(root.textContent).not.toContain(body);
+      expect(button("Try again")).toBeTruthy();
+    } else {
+      await waitText(body);
+    }
+    expect(fx.request.mock.calls).toEqual([
+      ["reader-account", "GET", path, undefined], ["reader-account", "GET", path, undefined],
+    ]);
+    expect(fx.fresh.mock.calls).toEqual([
+      ["GET", `/api/v1/portal/reader-account${path}`, undefined, { cache: "no-store" }],
+      ["GET", `/api/v1/portal/reader-account${path}`, undefined, { cache: "no-store" }],
+    ]);
+    const inSheet = outcome !== "outside before" && outcome !== "background";
+    const expected = outcome === "background" ? document.body : outside;
+    expect(focusWhileHeld).toBe(inSheet ? sheet : expected);
+    expect(document.activeElement).toBe(outcome === "outside during" || outcome === "closed while held" ? outside
+      : inSheet ? sheet : expected);
+  } finally {
+    reply(ok);
+    await act(() => render(null, root));
+    root.remove();
+    outside.remove();
+    activeDocument.mockRestore();
+  }
+});
+
+it.each(["online auto-retry", "explicit button", "explicit pointer"] as const)(
+  "only an activated button carries focus in the Pre-mended Shared reader (%s)", async trigger => {
+  const snapshot = { id: "resume-lab-report", title: "Synthetic saved report fixture", kind: "report", projectId: "fixture", orgId: "org",
+    createdBy: { id: "author", name: "Author" } };
+  const path = "/snapshots/resume-lab-report";
+  const body = "Fictional confirmed report.";
+  const activeDocument = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  let ready!: () => void;
+  const held = new Promise<void>(resolve => { ready = resolve; });
+  let reads = 0;
+  fx.request.mockImplementation(async (account, method, route) => {
+    expect([account, method, route]).toEqual(["reader-account", "GET", path]);
+    if (++reads === 1) throw { code: "upstream_error", message: NOT_REACHED };
+    await held;
+    return { snapshot, content: body, readOnly: true };
+  });
+  setPremended(true);
+  document.body.append(root);
+  try {
+    await act(() => render(h(Viewer, { initial: snapshot.id }), root));
+    const sheet = need(root.querySelector<HTMLElement>('[role="dialog"]'), "exact Shared reader");
+    await vi.waitFor(() => expect(root.querySelector('[data-portal-failure="unreachable"]')).not.toBeNull());
+    const retry = need(button("Try again"), "Pre-mended Retry");
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
+    await act(() => {
+      if (trigger === "online auto-retry") {
+        window.dispatchEvent(new Event("online"));
+        window.dispatchEvent(new Event("online"));
+      } else if (trigger === "explicit pointer") {
+        retry.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+      } else {
+        retry.click();
+      }
+    });
+    expect(retry.isConnected).toBe(false);
+    expect(root.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+    expect(reads).toBe(2);
+    const expectedFocus = trigger === "online auto-retry" ? document.body : sheet;
+    const heldFocus = document.activeElement;
+    await act(async () => { ready(); await held; });
+    await waitText(body);
+    expect(fx.request.mock.calls).toEqual([
+      ["reader-account", "GET", path, undefined], ["reader-account", "GET", path, undefined],
+    ]);
+    expect(fx.fresh.mock.calls).toEqual([
+      ["GET", `/api/v1/portal/reader-account${path}`, undefined, { cache: "no-store" }],
+      ["GET", `/api/v1/portal/reader-account${path}`, undefined, { cache: "no-store" }],
+    ]);
+    expect(heldFocus).toBe(expectedFocus);
+    expect(document.activeElement).toBe(expectedFocus);
+  } finally {
+    ready();
+    await act(() => render(null, root));
+    root.remove();
+    setPremended(false);
+    activeDocument.mockRestore();
+  }
 });

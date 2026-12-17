@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Section } from "@mini/kit";
 import { ErrorState, LoadingRows, useResource } from "../kitx";
 import * as api from "../portal";
@@ -20,6 +20,24 @@ export function PacketHistory({ account, project, lineage, opened, onOpen, onRev
   const page = res.data?.before === before ? res.data?.page : undefined;
   const next = page?.nextBefore;
   const heading = useRef<HTMLSpanElement>(null);
+  const compareOpener = useRef<{ revision: PacketRevision; button: HTMLButtonElement }>();
+  useLayoutEffect(() => { compareOpener.current = undefined; }, [account, project, lineage.packetId, lineage.revision, opened, before]);
+  const openComparison = (revision: PacketRevision, event: MouseEvent) => {
+    const button = event.currentTarget;
+    compareOpener.current = button instanceof HTMLButtonElement && button.ownerDocument.hasFocus()
+      && button.ownerDocument.activeElement === button ? { revision, button } : undefined;
+    setCompare(revision);
+  };
+  const closeComparison = (event: MouseEvent, confirmed: boolean) => {
+    const opener = compareOpener.current;
+    compareOpener.current = undefined;
+    // Move focus before the exact Close control is removed, never after a later user action.
+    if (opener && compare === opener.revision && confirmed && event.detail === 0 && !res.loading && !res.error
+      && page?.revisions.some((row) => row.snapshotId === compare.snapshotId && row.revision === compare.revision && row.readable)
+      && opener.button.isConnected && opener.button.ownerDocument.hasFocus()
+      && opener.button.ownerDocument.activeElement === event.currentTarget) opener.button.focus();
+    setCompare(undefined);
+  };
   const focusHistory = (event: MouseEvent) => {
     if (event.detail === 0 && document.activeElement === event.currentTarget) heading.current?.focus();
   };
@@ -42,7 +60,7 @@ export function PacketHistory({ account, project, lineage, opened, onOpen, onRev
                     : <>
                       <Button size="sm" onClick={() => onOpen(revision.snapshotId)}>Open revision {revision.revision}</Button>
                       {revision.revision !== lineage.revision && <Button size="sm" kind="ghost"
-                        onClick={() => setCompare(revision)}>Compare with revision {revision.revision}</Button>}
+                        onClick={event => openComparison(revision, event)}>Compare with revision {revision.revision}</Button>}
                     </>}
                 </li>
               );
@@ -51,7 +69,7 @@ export function PacketHistory({ account, project, lineage, opened, onOpen, onRev
         ) : <p class="muted">No more revisions.</p>}
       {compare && <PacketComparison key={JSON.stringify([account, project, lineage.packetId, lineage.revision, opened, compare.snapshotId])}
         account={account} project={project} packetId={lineage.packetId}
-        first={{ snapshotId: opened, revision: lineage.revision }} second={compare} onClose={() => setCompare(undefined)} />}
+        first={{ snapshotId: opened, revision: lineage.revision }} second={compare} onClose={closeComparison} />}
       <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         {onRevise && before === undefined && !res.loading && !res.error
           && page?.revisions[0]?.snapshotId === opened && page.revisions[0].readable
@@ -80,7 +98,7 @@ async function loadExact(account: string, project: string, packetId: string, exa
 }
 
 function PacketComparison({ account, project, packetId, first, second, onClose }: {
-  account: string; project: string; packetId: string; first: Exact; second: Exact; onClose: () => void;
+  account: string; project: string; packetId: string; first: Exact; second: Exact; onClose: (event: MouseEvent, confirmed: boolean) => void;
 }) {
   const before = first.revision < second.revision ? first : second;
   const after = before === first ? second : first;
@@ -140,7 +158,7 @@ function PacketComparison({ account, project, packetId, first, second, onClose }
   const result = res.loading || res.error || expired !== undefined ? undefined : res.data;
   return <section aria-label="Packet revision comparison" style={{ padding: "var(--sp-2) 0" }}>
     <h3>Revision {before.revision} compared with revision {after.revision}</h3>
-    <Button size="sm" kind="ghost" onClick={onClose}>Close comparison</Button>
+    <Button size="sm" kind="ghost" onClick={event => onClose(event, result !== undefined)}>Close comparison</Button>
     <Button size="sm" kind="ghost" disabled={res.loading} onClick={() => void res.reload()}>Recheck access</Button>
     {res.error ? <ErrorState error={res.error} onRetry={res.reload} />
       : expired !== undefined ? <ErrorState error={`Revision ${expired} expired. No comparison is shown.`} />

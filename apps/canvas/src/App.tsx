@@ -64,6 +64,7 @@ import { SayComposer, type SayHandle } from "./SayBubble";
 import { laserLab } from "./laser";
 import { centredOn, edgeLab } from "./edgeMarks";
 import { FOLLOW_EASE_MS, FOLLOW_OFFER_MS, followLab, followTarget, sameView as sameLiveView, stopsFollowing, viewOf, type FollowWho } from "./follow";
+import { invite as spotInvite, liveSpot, riders, spotKey, spotlightLab, type LiveSpot } from "./spotlight";
 import type { LaserHandle } from "./LaserLayer";
 import { turnOf } from "./transform";
 import { portsLab } from "./ports";
@@ -294,6 +295,14 @@ export function App() {
   const [followOn, setFollowOn] = useState(() => { try { return followLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const [following, setFollowing] = useState<FollowWho | null>(null);
   const [followOffer, setFollowOffer] = useState<FollowWho | null>(null);
+  // Spotlight (Labs, spotlight.ts): whether the switch is on, my own spotlight while it is on, the spotlights I have
+  // answered (Follow or Not now), and which spotlight my ride came from, so it ends when that spotlight does.
+  const [spotOn, setSpotOn] = useState(() => { try { return spotlightLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const spotOnRef = useRef(spotOn);
+  spotOnRef.current = spotOn;
+  const [mySpot, setMySpot] = useState<LiveSpot | null>(null);
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
+  const spotRide = useRef<string | null>(null);
   const door = useDoorway(rs.peers, { returnSource: doorwayOn ? room : undefined });
   // The liquid selection bar (Labs): the Canvas's own `labsDroplet` setting, followed live; off, the colour bar as before.
   const [dropletOn, setDropletOn] = useState(() => { try { return dropletLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -462,6 +471,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => { const on = laserLab(s); setLaserLabOn(on); if (!on) setLaserOn(false); }), []);
   useEffect(() => mini.on("settings", (s) => setEdgeOn(edgeLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = followLab(s); setFollowOn(on); if (!on) { setFollowing(null); setFollowOffer(null); } }), []);
+  useEffect(() => mini.on("settings", (s) => { const on = spotlightLab(s); setSpotOn(on); if (!on) setMySpot(null); }), []);
   useEffect(() => mini.on("settings", (s) => { const on = borrowLab(s); if (on !== borrowRef.current) { borrowRef.current = on; borrowHot.current = null; if (!on) copiedLook.current = null; invalidate(); } }), []);
 
   const setSelection = (ids: ShapeId[]) => {
@@ -617,6 +627,16 @@ export function App() {
     setLaserOn(!laserRef.current);
     return true;
   };
+  const spotToggle = () => {
+    if (!spotOnRef.current || !roomRef.current) return;
+    setMySpot((was) => {
+      if (was) return null;
+      setFollowing(null);
+      return { s: Date.now() };
+    });
+  };
+  const spotAct = useRef(spotToggle);
+  spotAct.current = spotToggle;
   const laserAct = useRef(laserKey);
   laserAct.current = laserKey;
   const borrowAct = useRef(borrowKey);
@@ -628,6 +648,8 @@ export function App() {
       // Cursor chat (Labs): after the menu has closed and given the board its focus back, so the bubble keeps it.
       commands.register({ id: "say.open", label: "Say something to the board", keywords: ["cursor chat", "chat", "message", "bubble", "say"], enabled: (ctx) => sayOnRef.current && !ctx.presenting, run: () => { requestAnimationFrame(() => { sayHandle.current?.open(); }); } }),
       // Laser (Labs): one entry that turns it on and off.
+      // Spotlight (Labs): one entry that asks everyone to follow me, and ends it.
+      commands.register({ id: "spotlight.toggle", label: "Spotlight: ask everyone to follow me", keywords: ["spotlight", "follow me", "present", "lead", "everyone", "bring everyone"], enabled: () => spotOnRef.current && !!roomRef.current, run: () => spotAct.current() }),
       commands.register({ id: "laser.toggle", label: "Laser pointer", keywords: ["laser", "point", "pointer", "show", "highlight", "circle"], enabled: () => laserLabRef.current, run: () => void laserAct.current() }),
       commands.register({ id: "look.paste", label: "Paste look", keywords: ["style", "format", "painter", "borrow"], enabled: (ctx) => on(ctx) && needsEditable(ctx) && !!copiedLook.current, run: () => void borrowAct.current("paste") }),
     ];
@@ -744,7 +766,7 @@ export function App() {
     setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
       { room: original, epoch, id, text, reason }]);
   };
-  const { dispatch, finishText, keepRemovedText, local, sendCursor, present, say: sayAtPointer, shareView, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
+  const { dispatch, finishText, keepRemovedText, local, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind, portsRef,
     sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom,
@@ -779,11 +801,27 @@ export function App() {
     },
   });
   // Follow along (Labs): my view rides in presence while the switch is on, so whoever follows me sees what I see.
+  // Spotlight shares it too, so its riders see what I see.
   useEffect(() => {
-    if (!followOn || !room) { shareView(null); return; }
+    if (!(followOn || spotOn) || !room) { shareView(null); return; }
     const st = stageRef.current;
     shareView(viewOf(vp, st?.clientWidth ?? 0, st?.clientHeight ?? 0));
-  }, [followOn, room, vp]);
+  }, [followOn, spotOn, room, vp]);
+  // Spotlight (Labs): my spotlight goes out at once, and comes down when the room changes or the switch goes off.
+  useEffect(() => { sendSpot(room ? mySpot : null); }, [mySpot, room]);
+  useEffect(() => { setMySpot(null); }, [room]);
+  // A ride that came from a spotlight ends with it.
+  useEffect(() => {
+    const from = spotRide.current;
+    if (!from || !following) { if (!following) spotRide.current = null; return; }
+    const peer = rs.peers.find((p) => (p.session ?? p.id) === following.key);
+    const spot = peer ? liveSpot(peer) : null;
+    if (peer && (!spot || spotKey(following.key, spot) !== from)) {
+      spotRide.current = null;
+      setFollowing(null);
+      setToast(`${following.name} ended the spotlight.`);
+    }
+  }, [following, rs.peers]);
   // The offer to follow someone a tab took me to fades on its own.
   useEffect(() => {
     if (!followOffer) return;
@@ -1493,7 +1531,19 @@ export function App() {
         if (!followOn) return;
         if (shift) { setFollowing(who); setFollowOffer(null); } else setFollowOffer(who);
       } } : null}
-      follow={followOn ? { offer: followOffer, following, start: (who) => { setFollowing(who); setFollowOffer(null); }, stop: () => setFollowing(null) } : null}
+      follow={followOn || spotOn ? { offer: followOffer, following, start: (who) => { spotRide.current = null; setFollowing(who); setFollowOffer(null); }, stop: () => setFollowing(null) } : null}
+      spotlight={spotOn && room ? (() => {
+        const st = stageRef.current;
+        const inv = mySpot || following || followOffer ? null : spotInvite(rs.peers, answered, null);
+        const answer = () => { if (inv) setAnswered((was) => new Set(was).add(spotKey(inv.key, inv.spot))); };
+        return {
+          mine: mySpot ? { riding: riders(rs.peers, viewOf(vp, st?.clientWidth ?? 0, st?.clientHeight ?? 0)) } : null,
+          invite: inv && { name: inv.name, hue: inv.hue },
+          follow: () => { if (!inv) return; answer(); spotRide.current = spotKey(inv.key, inv.spot); setFollowOffer(null); setFollowing({ key: inv.key, name: inv.name, hue: inv.hue }); },
+          dismiss: answer,
+          stop: () => setMySpot(null),
+        };
+      })() : null}
       laser={laserLabOn ? { handle: laserHandle, selfHue: hueOfId(room?.scope.self?.id ?? "me"), on: laserOn, stop: () => setLaserOn(false) } : null}
       peerSays={sayOn} cursorSay={sayOn && room ? <SayComposer handle={sayHandle} canvasRef={canvasRef} hue={hueOfId(room.scope.self?.id ?? "me")} send={sayAtPointer} keep={keepSay} /> : null}
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}

@@ -8911,6 +8911,13 @@
           "title": "Labs: Line up changes",
           "description": "While a change is being made, press Enter to line up the next ones. They start by themselves, one step each; if one does not work, the rest wait until you say Go on.",
           "default": false
+        },
+        {
+          "key": "labsWhereChanged",
+          "type": "boolean",
+          "title": "Labs: Show where it changed",
+          "description": "When a change is made, Builder's pointer moves through your app to each new or changed part and rings it. Moving your pointer ends it; Show me under the change walks it again.",
+          "default": false
         }
       ],
       "roles": [
@@ -9516,6 +9523,13 @@
           "type": "boolean",
           "title": "Labs: Follow along",
           "description": "Ride along with a teammate on a shared board. After an Edge marks tab takes you to someone, a note offers Follow (Shift-press the tab to follow at once). Your view then moves with theirs, at their zoom, until you press, scroll or zoom the board or press a key; a thin ring in their colour runs round the board while you follow. While this is on, the middle of your view and your zoom go out with your presence so others can follow you. Nothing is kept. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsSpotlight",
+          "type": "boolean",
+          "title": "Labs: Spotlight",
+          "description": "Ask everyone on a shared board to follow you, for a walkthrough or a review. Run Spotlight from the command menu: each person on the board sees a note in your colour and chooses Follow or Not now; nobody's view moves until they press Follow. Your note says how many people are following, and Stop ends it for everyone. Followers stop on their own by moving the board, as with Follow along. Nothing is kept. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

@@ -66,6 +66,7 @@ import {
 } from "../core/handoff";
 import { promptTrail, readBook, trailOn } from "../core/trail";
 import { askOf, dropLined, type LineHold, type LinedUp, lineUp, lineUpOn, toFront, together } from "../core/lineUp";
+import { type Toured, whereOn, whereWords } from "../core/whereChanged";
 
 /** The Builder's tools, in the order of the side nav. */
 export const PANES = ["compose", "code", "widget", "visual", "problems", "readiness", "bot", "ship", "workshop"] as const;
@@ -336,6 +337,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [lineHold, setLineHold] = useState<LineHold | undefined>(undefined);
   const [lifted, setLifted] = useState(false);
   const lineSeq = useRef(0);
+  // Labs: Show where it changed. Off unless the Builder setting `labsWhereChanged` is on. After a kept change, Builder's pointer
+  // walks the new version through what changed; `tour` asks the stage for a walk (a new key asks again), `toured` is what it found.
+  const [whereLab, setWhereLab] = useState(() => { try { return whereOn(host.settings?.()); } catch { return false; } });
+  const [tour, setTour] = useState<{ key: number; before: string; sha: string } | undefined>(undefined);
+  const [toured, setToured] = useState<{ sha: string; t: Toured } | undefined>(undefined);
   // How the last turn ended, read once when it is over: a kept change lets the line move on, anything else holds it.
   const outcome = useRef<"ok" | LineHold | null>(null);
   const declined = useRef(false);
@@ -387,6 +393,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setAskLab(askOn(s));
     setSizesLab(sizesOn(s));
     const line = lineUpOn(s); setLineLab(line); if (!line) { setLined([]); setLineHold(undefined); }
+    const where = whereOn(s); setWhereLab(where); if (!where) { setTour(undefined); setToured(undefined); }
     const appNotes = notesOn(s); setNotesLab(appNotes); if (!appNotes) setNotesOpen(false);
   }); }, []);
   // Lines that waited while the switch was off open as soon as it is turned on.
@@ -708,11 +715,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // What was pointed at is done with: the pins come off and the places glow once the new version shows.
         const lit = pointedPaths(ask);
         if (lit.length > 0) {
-          setGlow((g) => ({ key: (g?.key ?? 0) + 1, paths: lit }));
+          // With Show where it changed on, Builder's own walk lights the places, so they are not lit twice.
+          if (!whereLab) setGlow((g) => ({ key: (g?.key ?? 0) + 1, paths: lit }));
           setPins((now) => now.filter((p) => !lit.includes(p.path)));
           setPointing(false);
         }
         const next = result.draft;
+        const kept = next.app?.turns[next.app.head];
+        const was = kept?.parent && kept.parent !== kept.sha ? next.app?.snapshots[kept.parent] : undefined;
+        if (whereLab && kept && typeof was === "string") setTour((t) => ({ key: (t?.key ?? 0) + 1, before: was, sha: kept.sha }));
         const named = next.app?.header.name;
         update(!next.name.trim() && named ? { ...next, name: named } : next);
         setProblem(result.status === "failed" ? result.problems[0]?.message : undefined);
@@ -1268,6 +1279,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               asked, ...(answering ? { answering } : {}), ...(askProblem ? { problem: askProblem } : {}),
               onAsk: (q: string) => { void askQuestion(q); }, onStop: stopAsking,
             } } : {})}
+            {...(whereLab && toured && whereWords(toured.t) ? { where: {
+              sha: toured.sha, words: whereWords(toured.t) ?? "",
+              onShow: () => setTour((t) => (t && t.sha === toured.sha ? { ...t, key: t.key + 1 } : t)),
+            } } : {})}
             {...(versionsLab && draft.app ? { top: <Versions row={versionsOf(draft.app)} onGoTo={versionTo} busy={running !== undefined} /> } : {})} />
           {!narrow && (
             // biome-ignore lint/a11y/useSemanticElements: a focusable, valued separator is the ARIA window-splitter pattern; <hr> cannot be one
@@ -1285,6 +1300,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     {...(sizesLab ? { sizes: { onFix: (ask: string) => setFillAsk((f) => ({ ask, key: (f?.key ?? 0) + 1 })) } } : {})}
                     {...(wordsLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}
                     {...(lookLab ? { look: { onKeep: (l: Look) => { void lookApp(l); }, busy: Boolean(running) } } : {})}
+                    {...(whereLab ? { where: {
+                      ...(tour ? { tour: { key: tour.key, before: tour.before } } : {}),
+                      onToured: (key: number, t: Toured) => { if (tour && tour.key === key) setToured({ sha: tour.sha, t }); },
+                    } } : {})}
                     {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => setPins((now) => pinNext(now, p, add)) } } : {})}
                     busy={running && !running.approval && !running.uses ? <StageBusy step={running.step} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)

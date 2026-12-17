@@ -230,6 +230,46 @@ describe("Looks", () => {
     expect(save).not.toHaveBeenCalledWith("appearance.contrast", expect.anything());
   });
 
+  it.each(["Escape", "Cancel", "newer focus"] as const)("returns to the Look controls after inline cancellation: %s", async action => {
+    await open();
+    act(() => byText(".qs-look-b", "Save current as Look").click());
+    await settle();
+    const input = inPanel<HTMLInputElement>('input[aria-label="Look name"]');
+    const theme = inPanel('.qs-theme [aria-checked="true"]');
+    input.focus();
+    act(() => {
+      if (action === "Cancel") {
+        const cancel = byText(".qs-save button", "Cancel");
+        cancel.focus();
+        cancel.click();
+      } else {
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        if (action === "newer focus") theme.focus();
+      }
+    });
+    expect(panel()).not.toBeNull();
+    expect(input.isConnected).toBe(false);
+    expect(document.activeElement).toBe(action === "newer focus" ? theme : byText(".qs-look-b", "Save current as Look"));
+    expect(userLooks.value).toEqual([]);
+    expect(save).not.toHaveBeenCalledWith("appearance.looks", expect.anything());
+    key("Escape", {}, document.activeElement!);
+    await settle();
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("keeps the name field through an Escape that belongs to IME", async () => {
+    await open();
+    act(() => byText(".qs-look-b", "Save current as Look").click());
+    await settle();
+    const input = inPanel<HTMLInputElement>('input[aria-label="Look name"]');
+    input.focus();
+    key("Escape", { isComposing: true }, input);
+    expect(panel()).not.toBeNull();
+    expect(input.isConnected).toBe(true);
+    expect(document.activeElement).toBe(input);
+  });
+
   it("saves the current look under a name and deletes it; built-ins cannot be deleted", async () => {
     await open();
     act(() => buttons('[aria-label="Accent colour"] [role="radio"]')[4]!.click()); // red
