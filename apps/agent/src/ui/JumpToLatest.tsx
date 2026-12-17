@@ -48,6 +48,20 @@ export function JumpToLatest({ target, watch, count }: { target: () => HTMLEleme
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [show]);
+  // Home (outside a text box) goes to the top of what the thread has loaded, the way End comes back down.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Home" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.defaultPrevented) return;
+      if (typingIn(document.activeElement) || document.querySelector("[aria-modal='true']")) return;
+      const el = target();
+      if (!el) return;
+      e.preventDefault();
+      if (typeof el.scrollTo === "function") el.scrollTo({ top: 0, behavior: "smooth" });
+      else el.scrollTop = 0;
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [target]);
   if (!show) return null;
   return (
     <button type="button" class="ag-jump-latest" onClick={jump} aria-label={fresh ? "Jump to latest message: new messages below" : "Jump to latest message"} title="Jump to latest (End)">
