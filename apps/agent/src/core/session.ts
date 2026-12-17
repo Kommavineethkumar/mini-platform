@@ -32,7 +32,7 @@ function loadResume(): Promise<ResumeModule> {
 }
 
 export function errMessage(e: unknown): string {
-  if (!e) return "Something went wrong.";
+  if (!e) return "Something went wrong. Try again.";
   if (typeof e === "string") return e;
   const o = e as { message?: string; error?: { message?: string } };
   return o.error?.message ?? o.message ?? String(e);
