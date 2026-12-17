@@ -223,6 +223,25 @@ export function checkDraft(d: SkillDraft, taken: string[]): SkillDraft | undefin
   return { name: skillName(d.name, taken), description, body };
 }
 
+/**
+ * The steps a person typed into the offer card, checked the way a model's draft is: refused (with a reason in plain words)
+ * when empty, longer than `max`, or holding a credential or an instruction planted by the guard's text scan. Never cut.
+ */
+export function checkSteps(text: string, max: number = BODY_MAX): { ok: true; body: string } | { ok: false; message: string } {
+  const body = String(text ?? "").replace(/\r\n?/g, "\n").trim();
+  if (!body) return { ok: false, message: "Add at least one step." };
+  if (body.length > max) return { ok: false, message: `Keep the steps under ${max} characters.` };
+  if (looksUnsafe(body)) {
+    return { ok: false, message: "These steps look like they hold a password or key, or an instruction Mini will not run. Take that part out." };
+  }
+  return { ok: true, body };
+}
+
+/** Text that looks like a credential, or reads like an instruction planted for the model: not saved into a skill. */
+export function looksUnsafe(text: string): boolean {
+  return !screen(text, { typedByPerson: true }).ok || scanText(text).flagged;
+}
+
 /** The most frequent content words of the prompts as they were written (first seen first among equals), at most `n`. */
 function frequent(prompts: string[], n: number): string[] {
   const seen = new Map<string, { word: string; count: number }>();
@@ -264,7 +283,7 @@ export function templateDraft(prompts: string[], title: string, taken: string[])
 
 // ---------------------------------------------------------------- the host's refusal
 
-export type SaveRefusalKind = "name_taken" | "limit_reached" | "invalid" | "forbidden" | "other";
+export type SaveRefusalKind = "name_taken" | "limit_reached" | "invalid" | "forbidden" | "not_found" | "other";
 
 /**
  * What `skills.write` `save` refused and why, from the error the call threw (the SDK's `code` and `detail.reason`, the
@@ -280,6 +299,7 @@ export function saveRefusal(e: unknown): { kind: SaveRefusalKind; message: strin
   if (code === "conflict" && reason === "name_taken") return { kind: "name_taken", message };
   if (code === "conflict" && reason === "limit_reached") return { kind: "limit_reached", message };
   if (code === "invalid_input") return { kind: "invalid", message };
+  if (code === "not_found") return { kind: "not_found", message };
   if (code === "forbidden" || code === "capability_not_granted" || code === "capability_not_declared") return { kind: "forbidden", message };
   return { kind: "other", message };
 }
