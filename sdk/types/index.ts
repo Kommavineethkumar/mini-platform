@@ -861,6 +861,11 @@ export type BridgeMessage =
   // desktop window can move the page in step with the shell's own layout; `clear` when no native page is shown. Sent on the desktop only.
   | { mini: 1; type: "webview.bounds"; pageId: string; fillWidth?: boolean; bounds: { x: number; y: number; w: number; h: number }; radius?: number }
   | { mini: 1; type: "webview.bounds.clear"; pageId?: string }
+  // What sits beside the Agent view: app → shell `beside.list` asks which pages and notes are on screen next to it; shell → app
+  // `beside.list.result` answers (ids, titles and a host, no text). A Notes view says its open note with `beside.note` (null when none). Optional.
+  | { mini: 1; type: "beside.list"; id: string }
+  | { mini: 1; type: "beside.list.result"; re: string; views: ({ kind: "page"; itemId: string; tabId: string; title: string; host: string } | { kind: "note"; itemId: string; noteId: string; title: string })[] }
+  | { mini: 1; type: "beside.note"; note: { id: string; title: string } | null }
   // `doc`: this document's token (the same in every repeat); `handoff: 1`: the app has a completion consumer, so pop-out
   // handoffs are completed explicitly (sent only then; a consumer that subscribes later is announced with `handoff.mode`).
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }

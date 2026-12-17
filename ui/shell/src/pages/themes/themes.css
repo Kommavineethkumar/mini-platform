@@ -79,7 +79,7 @@
 .th-seg button:not([aria-pressed="true"]):hover { background: var(--chip); color: var(--ink); }
 .th-seg button[aria-pressed="true"] { background: var(--btn); color: var(--on-btn); }
 /* Strength under Liquid Glass: shown, dimmed, with the reason beside it. */
-.th-seg:disabled { opacity: 0.5; }
+.th-seg:disabled { opacity: var(--op-disabled); }
 
 /* Pressed: one more wash over the hover fill. */
 :is(.th-txt, .th-tab, .th-seg button:not([aria-pressed="true"])):active { background-image: linear-gradient(var(--chip), var(--chip)); }
