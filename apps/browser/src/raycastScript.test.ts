@@ -64,6 +64,12 @@ describe.skipIf(process.platform !== "darwin")("the Raycast script that jumps to
     expect(r.out).toBe("Open Mini first (or approve the request in Mini)");
   });
 
+  it("a_query_of_only_spaces_is_asked_for_again_and_opens_nothing", () => {
+    const r = run("   ", [{ id: "t_a", title: "Mail" }]);
+    expect(r).toMatchObject({ status: 1, opened: null });
+    expect(r.out).toBe("Type part of a tab's name");
+  });
+
   it("an_id_with_a_shell_character_is_not_opened", () => {
     const r = run("mail", [{ id: "a;b", title: "Mail" }]);
     expect(r).toMatchObject({ status: 1, opened: null });

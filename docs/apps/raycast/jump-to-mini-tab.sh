@@ -8,7 +8,8 @@
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
 MINI="${MINI_BIN:-$(command -v mini)}"
 [ -x "$MINI" ] || { echo "The mini command is not installed"; exit 1; }
-[ -n "$1" ] || { echo "Type part of a tab's name"; exit 1; }
+QUERY="${1//[[:space:]]/}"
+[ -n "$QUERY" ] || { echo "Type part of a tab's name"; exit 1; }
 TABS="$("$MINI" call browser.tabs.list.v1 2>/dev/null)" || { echo "Open Mini first (or approve the request in Mini)"; exit 1; }
 PICK="$(printf '%s' "$TABS" | /usr/bin/osascript -l JavaScript -e '
 ObjC.import("Foundation");
