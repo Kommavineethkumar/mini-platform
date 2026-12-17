@@ -1,0 +1,51 @@
+// @vitest-environment happy-dom
+// Today at a glance: the live hour card and the helpers behind it.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@mini/sdk", () => ({
+  mini: { context: { workspace: "local:one" }, intents: { send: vi.fn() }, activeInterval: (fn: () => void) => { fn(); return () => {}; } },
+}));
+import type { Row } from "../src/core";
+import { currentHour, dayOf } from "../src/todayGlance";
+import { NowCard } from "../src/TodayGlance";
+
+const host = document.body.appendChild(document.createElement("div"));
+afterEach(() => { render(null, host); vi.useRealTimers(); });
+const at = (time: string) => new Date(`2026-12-17T${time}:00`).getTime();
+const hour = (id: string, startTime: string, extra: Partial<Row> = {}): Row =>
+  ({ id, date: "2026-12-17", startTime, intention: `Hour ${id}`, status: "planned", category: "Deep work", ...extra });
+
+describe("currentHour", () => {
+  it("finds the planned hour in progress with minutes gone and left", () => {
+    expect(currentHour([hour("a", "09:00")], at("09:20"))).toMatchObject({ hour: { id: "a" }, elapsed: 20, remaining: 40 });
+  });
+  it("ignores hours not started, already over, or closed", () => {
+    expect(currentHour([hour("a", "10:00")], at("09:59"))).toBeNull();
+    expect(currentHour([hour("a", "09:00")], at("10:00"))).toBeNull();
+    expect(currentHour([hour("a", "09:00", { status: "completed" })], at("09:30"))).toBeNull();
+    expect(currentHour([{ id: "x", status: "planned" }], at("09:30"))).toBeNull();
+  });
+  it("prefers the latest start when two overlap", () => {
+    expect(currentHour([hour("a", "09:00"), hour("b", "09:30")], at("09:45"))?.hour.id).toBe("b");
+  });
+  it("formats a local day", () => { expect(dayOf(new Date(2026, 0, 5))).toBe("2026-01-05"); });
+});
+
+describe("NowCard", () => {
+  it("shows a progress bar for the hour in progress", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(at("14:15")));
+    await act(() => render(<NowCard hours={[hour("a", "14:00", { intention: "Write the draft" })]} />, host));
+    const bar = host.querySelector("progress");
+    expect(host.textContent).toContain("Write the draft");
+    expect(bar?.getAttribute("value")).toBe("15");
+    expect(bar?.getAttribute("aria-label")).toBe("Time used this hour");
+    expect(bar?.getAttribute("aria-valuetext")).toBe("15 minutes in, 45 minutes left");
+  });
+  it("shows nothing when no hour is running", async () => {
+    await act(() => render(<NowCard hours={[]} />, host));
+    expect(host.innerHTML).toBe("");
+  });
+});
