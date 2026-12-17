@@ -2142,6 +2142,7 @@ export function App() {
           {showEditor && isText && canFormat(tab.lang) && <MenuItem shortcut={formatShortcut("Shift+Alt+F")} onClick={() => { setMoreMenu(null); formatDocument(); }}>Format document</MenuItem>}
           <MenuItem icon="plus" onClick={() => { setMoreMenu(null); openNewFile(); }}>New file</MenuItem>
           {tab && !tab.draft && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); const p = tab.path; void copyText(p).then((ok) => { if (ok) mini.ui.toast("Copied the file's path"); else mini.ui.toastError("Could not copy the path. Your browser did not allow it."); }); }}>Copy path</MenuItem>}
+          {tab && !tab.draft && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); const n = tab.name; void copyText(n).then((ok) => { if (ok) mini.ui.toast("Copied the file's name"); else mini.ui.toastError("Could not copy the name. Your browser did not allow it."); }); }}>Copy file name</MenuItem>}
           {isText && !tab.draft && mini.kv && !taken.includes(STORAGE_CAP) && <>
             <MenuSep />
             <MenuItem icon="pin" check={pinnedNow} onClick={() => { setMoreMenu(null); void togglePin(); }}>{pinnedNow ? "Unpin this file" : "Pin this file"}</MenuItem>
