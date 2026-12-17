@@ -136,6 +136,27 @@
       "default": false
     },
     {
+      "key": "labsTurn",
+      "type": "boolean",
+      "title": "Labs: Turn by a corner",
+      "description": "Just outside each corner of one selected shape, the pointer shows a small curved arrow: drag there to turn the shape about its centre. The angle shows beside the pointer, the shape settles on upright or a quarter turn when it comes within a few degrees, and holding Shift turns it in 15 degree steps. Escape puts it back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSprout",
+      "type": "boolean",
+      "title": "Labs: Sprout",
+      "description": "With one shape selected, a small round + sits just outside each of its sides. Point at one to see, faintly, the shape that would grow there; click it to add that shape, joined by an arrow, and selected so you can type into it or click again. It is the same as quick-add with Alt and an arrow key. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsGaps",
+      "type": "boolean",
+      "title": "Labs: Even gaps",
+      "description": "While you move a shape among others in a row or a column, it also snaps where the space beside it matches a space already there: halfway between two neighbours, or one more step along an evenly spaced row. The equal spaces are marked with their size while you hold it. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTallies",
       "type": "boolean",
       "title": "Labs: Frame tallies",
@@ -194,7 +215,7 @@
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0",
-  "provides": [{ "id": "work.here.canvas", "version": "1.0.0" }],
+  "provides": [{ "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.0.0" }],
   "consumes": [
     { "id": "work.here.canvas", "range": "^1.0.0", "optional": true },
     { "id": "work.here.creative", "range": "^1.0.0", "optional": true }

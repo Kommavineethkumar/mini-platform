@@ -152,6 +152,27 @@ button.bd-work-name:hover { background: var(--hover); }
 /* Trail (Labs, core/trail.ts): where this app's work has been, one quiet line under the header; the same in Start's note. */
 .bd-working > .bd-trail-line { flex: none; min-width: 0; padding: var(--sp-1) var(--sp-3) 0; }
 .bd-start-origin .bd-trail { min-width: 0; overflow: hidden; }
+/* Feedback comes home (Labs, Trail; ui/FeedbackHome.tsx): what came back from a board or a review session, one quiet line under
+   the trail that opens a short list. New notes step in a beat apart, like Doorway's arrivals; with reduced motion they appear. */
+.bd-working > .bd-feedback { flex: none; min-width: 0; padding: var(--sp-1) var(--sp-3) 0; }
+.bd-feedback-line { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; min-height: var(--hit-sm); box-sizing: border-box; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: default; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.bd-feedback-line:hover, .bd-feedback-line[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.bd-feedback-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.bd-feedback-marks { display: inline-flex; flex: none; gap: var(--sp-05); }
+.bd-feedback-mark { display: inline-flex; }
+.bd-feedback-list { display: grid; gap: var(--sp-1); max-height: 40vh; overflow: auto; margin: var(--sp-1) 0 0; padding: 0; list-style: none; }
+.bd-feedback-item { display: grid; gap: var(--sp-1); padding: var(--sp-2); border-radius: var(--r-in); background: var(--fill2); }
+.bd-feedback-text { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.bd-feedback-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.bd-feedback-from { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 18em; min-height: var(--hit-sm); box-sizing: border-box; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--hover); color: inherit; font: inherit; }
+button.bd-feedback-from { cursor: default; }
+button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
+.bd-feedback-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.bd-feedback-item[data-arriving], .bd-feedback-mark[data-arriving] { opacity: 1; transition: opacity var(--dur-slow) var(--ease) calc(var(--fb-i, 0) * var(--dur-base)); }
+@starting-style { .bd-feedback-item[data-arriving], .bd-feedback-mark[data-arriving] { opacity: 0; } }
+:root[data-motion="reduced"] .bd-feedback [data-arriving], :root[data-frame-hidden] .bd-feedback [data-arriving] { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-feedback [data-arriving] { transition: none; } }
+@media (forced-colors: active) { .bd-feedback-line, .bd-feedback-from, .bd-feedback-item { border: 1px solid CanvasText; } }
 .bd-work { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--bd-thread-w) auto minmax(0, 1fr); }
 .bd-work > .bd-thread { min-height: 0; }
 .bd-work-split { width: var(--sp-15); cursor: col-resize; background: var(--hair); background-clip: content-box; padding: 0 var(--sp-05); box-sizing: border-box; touch-action: none; }
@@ -659,5 +680,39 @@ select.inp { padding-right: var(--sp-2); }
 .bd-app.has-pic:has(.bd-app-open:focus-visible) { outline: 2px solid var(--accent); outline-offset: var(--sp-05); }
 /* Positioned and later in the card than Open, so More paints above Open's stretched cover without a z-index. */
 .bd-app.has-pic > .ib { position: relative; }
+/* Other ways kept together (Labs): a quiet count under an app with copies, and the copies in a row of their own under it. */
+.bd-app.has-pic > .bd-app-ways-btn { position: relative; }
+.bd-app:has(> .bd-app-ways-btn) { flex-wrap: wrap; }
+.bd-app-ways-btn { display: inline-flex; align-items: center; gap: var(--sp-1); flex-basis: 100%; width: fit-content; margin: 0 0 0 var(--sp-2); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-pill); background: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.bd-app-ways-btn:hover, .bd-app-ways-btn[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.bd-app-ways-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: var(--sp-05); }
+.bd-app-ways { grid-column: 1 / -1; list-style: none; }
+.bd-app-ways > ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--sp-15); margin: 0; padding: 0 0 0 var(--sp-4); border-left: 2px solid var(--hair); list-style: none; }
 .bd-app-pic { position: relative; flex: 1 0 100%; height: 120px; overflow: hidden; border-radius: var(--r-in); border-top: 3px solid var(--app-accent, var(--hair)); background: var(--field); } /* style-ok: a fixed picture height keeps the cards in even rows */
 .bd-app-pic > iframe { position: absolute; top: 0; left: 0; width: 400%; height: 400%; border: 0; transform: scale(0.25); transform-origin: 0 0; pointer-events: none; }
+
+/* Versions in pictures (Labs): a row of small pictures of each version, above the chat. */
+.bd-versions { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15) var(--sp-3) var(--sp-1); border-bottom: 1px solid var(--hair); }
+.bd-versions > ol { display: flex; gap: var(--sp-1); margin: 0; padding: var(--sp-05); list-style: none; overflow-x: auto; scrollbar-width: thin; }
+.bd-versions li { flex: 0 0 auto; }
+.bd-versions button { position: relative; display: block; width: 64px; height: 44px; padding: 0; overflow: hidden; border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--field); cursor: pointer; transition: opacity 120ms ease; } /* style-ok: a fixed picture size keeps the row even */
+.bd-versions button:hover { border-color: var(--muted); }
+.bd-versions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bd-versions button[aria-disabled="true"] { cursor: default; }
+.bd-versions .is-current button { border: 2px solid var(--accent); }
+.bd-versions .is-undone button { opacity: 0.45; }
+.bd-versions .is-undone button:hover, .bd-versions .is-undone button:focus-visible { opacity: 0.85; }
+.bd-versions iframe { position: absolute; top: 0; left: 0; width: 800%; height: 800%; border: 0; transform: scale(0.125); transform-origin: 0 0; pointer-events: none; }
+.bd-versions-gone { display: grid; place-items: center; height: 100%; color: var(--muted); font-size: var(--fs-meta); }
+.bd-versions-n { position: absolute; right: 2px; bottom: 2px; min-width: 14px; padding: 0 var(--sp-05); border-radius: var(--r-pill); background: var(--hover); color: var(--ink); font-size: var(--fs-meta); line-height: 14px; text-align: center; } /* style-ok: a tiny number badge */
+.bd-versions-name { margin: 0; min-height: 1.4em; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .bd-versions button { transition: none; } }
+
+/* Ask without changing (Labs): questions about the app, answered in the chat with no change to it. */
+.bd-asked { border-left: 2px solid var(--hair); padding-left: var(--sp-2); }
+.bd-asked-tag { display: inline-block; margin-right: var(--sp-1); padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--hover); color: var(--muted); font-size: var(--fs-meta); font-weight: normal; vertical-align: 1px; }
+.bd-asked-say { margin: 0; white-space: pre-wrap; }
+.bd-asked-change { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-in); background: var(--hover); }
+.bd-asked-change > p { flex: 1 1 200px; margin: 0; }
+.bd-asked-problem { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.bd-thread-send:has(> .bd-ask-btn) { display: flex; align-items: center; gap: var(--sp-05); }

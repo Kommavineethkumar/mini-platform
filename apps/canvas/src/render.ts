@@ -8,13 +8,15 @@ import { kindName } from "./kinds";
 import { LOOP_ALPHA, LOOP_MARK, LOOP_ROUND } from "./loops";
 import { PORT_DOT, PORT_DOT_ON, type PortMark } from "./ports";
 import { TALLY_BAR, TALLY_GAP, TALLY_SIZE, type ShownTally } from "./tallies";
+import { SPROUT_R, type SproutButton, type SproutGhost } from "./sprout";
+import type { Dir } from "./connectorOps";
 import { isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, wrapLines } from "./textLayout";
 import type { Handle, Viewport } from "./tools";
-import { isTranslation, multiply, type Mat, type Pt } from "./transform";
+import { boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
 
 export interface Palette {
   ground: string; ink: string; muted: string; accent: string; sel: string; font: string;
@@ -57,6 +59,10 @@ export interface Scene {
   loops?: ReadonlySet<ShapeId>;
   /** Frame tallies (Labs): what each frame holds, drawn after its name (tallies.ts). */
   tallies?: ReadonlyMap<ShapeId, ShownTally>;
+  /** Sprout (Labs): the "+" buttons round the one selected shape, the one under the pointer, and what it would add (sprout.ts). */
+  sprout?: { buttons: readonly SproutButton[]; hot: Dir | null; ghost: SproutGhost | null };
+  /** Turn (Labs, turn.ts): the corner whose turning zone the pointer is in, and the way out from the shape there. */
+  turnHint?: { at: { x: number; y: number }; out: { x: number; y: number } };
   /** The lit grid (Labs): lights that brighten the grid's dots around your pointer and each collaborator's selection. */
   lanterns?: readonly Lantern[];
   /** Side dots (Labs): the dots a line in hand can land on, `on` easing from 0 to 1 as a taken one grows in. */
@@ -460,6 +466,99 @@ function drawTally(g: CanvasRenderingContext2D, t: ShownTally, x: number, y: num
       from += part;
     }
     g.restore();
+  }
+  g.restore();
+}
+
+/** Even gaps (Labs): how long the ticks at each end of a marked space are, and the size of its label, in screen pixels. */
+const GAP_TICK = 4;
+const GAP_LABEL = 10;
+
+/**
+ * Even gaps (Labs): one of the equal spaces a move snapped to, marked end to end in the accent colour with a short
+ * tick at each end, and its size in a small pill at its middle, so two spaces read as the same at a glance.
+ */
+function drawGap(g: CanvasRenderingContext2D, l: Guide, pal: Palette, zoom: number, dpr: number) {
+  const k = 1 / zoom, dx = l.x2 - l.x1, dy = l.y2 - l.y1, len = Math.hypot(dx, dy);
+  if (len * zoom < 2) return;
+  const nx = (-dy / len) * GAP_TICK * k, ny = (dx / len) * GAP_TICK * k;
+  g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = pal.accent;
+  g.beginPath();
+  g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2);
+  g.moveTo(l.x1 - nx, l.y1 - ny); g.lineTo(l.x1 + nx, l.y1 + ny);
+  g.moveTo(l.x2 - nx, l.y2 - ny); g.lineTo(l.x2 + nx, l.y2 + ny);
+  g.stroke();
+  if (len * zoom < 24) return; // too short to label without hiding what it measures
+  const text = String(l.gap);
+  g.font = `${GAP_LABEL * k}px ${pal.font}`;
+  const w = cachedTextWidth(g, text) + 8 * k, h = (GAP_LABEL + 6) * k, cx = (l.x1 + l.x2) / 2, cy = (l.y1 + l.y2) / 2;
+  g.fillStyle = pal.accent;
+  g.beginPath();
+  if (typeof g.roundRect === "function") g.roundRect(cx - w / 2, cy - h / 2, w, h, h / 2); else g.rect(cx - w / 2, cy - h / 2, w, h);
+  g.fill();
+  g.fillStyle = pal.ground; g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText(text, cx, cy);
+  g.textAlign = "start";
+}
+
+/**
+ * Sprout (Labs): a small round "+" outside each side of the one selected shape, in the accent colour. The one under the
+ * pointer fills in, and the shape it would add is drawn faintly where it would go, dashed, with a dashed line to it.
+ */
+function drawSprout(g: CanvasRenderingContext2D, sp: NonNullable<Scene["sprout"]>, pal: Palette, zoom: number, dpr: number) {
+  const k = 1 / zoom, line = hairline(1, zoom, dpr);
+  g.save();
+  if (sp.ghost && sp.hot) {
+    const { shape, m } = sp.ghost, b = boxBounds(m, shape.w, shape.h), from = sp.buttons.find((x) => x.dir === sp.hot)?.at;
+    g.globalAlpha = 0.55;
+    g.setLineDash([4 * k, 4 * k]);
+    g.lineWidth = line; g.strokeStyle = pal.accent;
+    g.save();
+    g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    path(g, shape.kind, { x: 0, y: 0, w: shape.w, h: shape.h });
+    g.restore();
+    g.stroke();
+    if (from) {
+      const to = sp.hot === "up" ? { x: b.x + b.w / 2, y: b.y + b.h } : sp.hot === "down" ? { x: b.x + b.w / 2, y: b.y }
+        : sp.hot === "left" ? { x: b.x + b.w, y: b.y + b.h / 2 } : { x: b.x, y: b.y + b.h / 2 };
+      g.beginPath(); g.moveTo(from.x, from.y); g.lineTo(to.x, to.y); g.stroke();
+    }
+    g.setLineDash([]);
+    g.globalAlpha = 1;
+  }
+  for (const btn of sp.buttons) {
+    const hot = btn.dir === sp.hot, r = (hot ? SPROUT_R + 2 : SPROUT_R) * k, arm = r * 0.5;
+    g.beginPath(); g.arc(btn.at.x, btn.at.y, r, 0, Math.PI * 2);
+    g.fillStyle = hot ? pal.accent : pal.ground; g.fill();
+    g.lineWidth = line; g.strokeStyle = pal.accent; g.stroke();
+    g.beginPath();
+    g.moveTo(btn.at.x - arm, btn.at.y); g.lineTo(btn.at.x + arm, btn.at.y);
+    g.moveTo(btn.at.x, btn.at.y - arm); g.lineTo(btn.at.x, btn.at.y + arm);
+    g.lineWidth = 1.5 * line; g.strokeStyle = hot ? pal.ground : pal.accent; g.stroke();
+  }
+  g.restore();
+}
+
+/** In screen pixels: how far out from the corner the curved arrow sits, and its radius. */
+const TURN_HINT_OUT = 14;
+const TURN_HINT_R = 7;
+
+/** A small curved arrow just outside a corner, bending round it, with a head at each end: this corner turns the shape. */
+function drawTurnHint(g: CanvasRenderingContext2D, hint: NonNullable<Scene["turnHint"]>, pal: Palette, zoom: number, dpr: number) {
+  const k = 1 / zoom, r = TURN_HINT_R * k, c = { x: hint.at.x + hint.out.x * TURN_HINT_OUT * k, y: hint.at.y + hint.out.y * TURN_HINT_OUT * k };
+  // The arc faces the corner: it bends round the side away from the shape.
+  const face = Math.atan2(hint.out.y, hint.out.x), a0 = face - Math.PI / 2, a1 = face + Math.PI / 2;
+  g.save();
+  g.lineWidth = 1.5 * hairline(1, zoom, dpr); g.strokeStyle = pal.accent; g.lineCap = "round";
+  g.beginPath(); g.arc(c.x, c.y, r, a0, a1); g.stroke();
+  const head = 3 * k;
+  for (const [a, turn] of [[a0, -1], [a1, 1]] as const) {
+    const p = { x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r }, t = { x: -Math.sin(a) * turn, y: Math.cos(a) * turn };
+    const n = { x: Math.cos(a), y: Math.sin(a) };
+    g.beginPath();
+    g.moveTo(p.x - t.x * head + n.x * head, p.y - t.y * head + n.y * head); g.lineTo(p.x, p.y);
+    g.lineTo(p.x - t.x * head - n.x * head, p.y - t.y * head - n.y * head);
+    g.stroke();
   }
   g.restore();
 }
@@ -923,10 +1022,13 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     if (scene.guideAlpha !== undefined) g.globalAlpha = scene.guideAlpha;
     g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = pal.accent;
     g.beginPath();
-    for (const l of scene.guides) { g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2); }
+    for (const l of scene.guides) if (l.gap === undefined) { g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2); }
     g.stroke();
+    for (const l of scene.guides) if (l.gap !== undefined) drawGap(g, l, pal, zoom, dpr);
     g.restore();
   }
+  if (scene.sprout) drawSprout(g, scene.sprout, pal, zoom, dpr);
+  if (scene.turnHint) drawTurnHint(g, scene.turnHint, pal, zoom, dpr);
   if (scene.draft) {
     g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
     path(g, scene.draft.kind, scene.draft.rect);

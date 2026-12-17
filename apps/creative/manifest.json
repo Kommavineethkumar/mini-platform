@@ -102,6 +102,10 @@
     {
       "id": "work.here.creative",
       "version": "1.0.0"
+    },
+    {
+      "id": "work.feedback.creative",
+      "version": "1.0.0"
     }
   ],
   "consumes": [

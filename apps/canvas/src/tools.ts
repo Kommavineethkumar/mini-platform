@@ -3,6 +3,7 @@
 import { COLLAB_LIMITS } from "@mini/types";
 import { DEFAULT_SIZE } from "./kinds";
 import type { BoxKind, Rect, ShapeId, ShapeKind, Side } from "./model";
+import { centreOf, turnTo } from "./turn";
 
 /** `connector` drags a line between shapes; every other kind drags out a box. */
 export type Tool = "select" | ShapeKind;
@@ -39,6 +40,12 @@ export type Mode =
    */
   | { kind: "resizing"; id: ShapeId; handle: Handle; from: Pt; start: Rect; rot: number; rect: Rect; written: Rect; writtenAt: number; free?: Rect; keep?: boolean; at?: Pt }
   /**
+   * Turning one shape about its `centre` by a corner (Turn, Labs, turn.ts). `start`, `rot` and `written` are its angle on
+   * the canvas: before, now, and as last written. `step` (Shift held) turns it in 15 degree steps; `settled` says the angle
+   * was rounded. `at` is where the pointer is.
+   */
+  | { kind: "turning"; id: ShapeId; centre: Pt; from: Pt; start: number; rot: number; written: number; writtenAt: number; step?: boolean; settled?: boolean; at?: Pt }
+  /**
    * Pulling the board along. `tap` is a finger that went down on the empty board: until it moves it may still be a tap
    * (which clears the selection when let go) or, held still for `TOUCH_HOLD_MS` first, the start of a marquee.
    */
@@ -51,7 +58,7 @@ export type Input =
    * pointer aims at (ports.ts), if any; `end` is the end of the one selected connector that was pressed.
    */
   /** `finger`: the press is a touch, where one finger on the empty board pulls it along instead of drawing a marquee. */
-  | { type: "down"; at: Pt; screen: Pt; hit: ShapeId | null; handle: Handle | null; shift: boolean; pan: boolean; over?: ShapeId | null; side?: Side | null; end?: "from" | "to" | null; finger?: boolean }
+  | { type: "down"; at: Pt; screen: Pt; hit: ShapeId | null; handle: Handle | null; shift: boolean; pan: boolean; over?: ShapeId | null; side?: Side | null; end?: "from" | "to" | null; finger?: boolean; turn?: boolean }
   /** `shift` is whether Shift is held, when the move says; a press or let go of Shift alone comes as a move where the pointer is. */
   | { type: "move"; at: Pt; screen: Pt; over?: ShapeId | null; side?: Side | null; shift?: boolean }
   | { type: "up"; release?: { at: Pt; over: ShapeId | null; side?: Side | null } }
@@ -68,6 +75,8 @@ export type Effect =
   /** Move the shapes this much further than what was written before. `final` closes the gesture (drop into frames, one undo step). */
   | { type: "move"; ids: ShapeId[]; dx: number; dy: number; final: boolean }
   | { type: "resize"; id: ShapeId; rect: Rect; final: boolean }
+  /** Turn the shape to `rot`, its angle on the canvas. `final` closes the gesture (one undo step). */
+  | { type: "turn"; id: ShapeId; rot: number; final: boolean }
   | { type: "live"; live: Live | null }
   | { type: "pan"; viewport: Viewport };
 
@@ -210,6 +219,15 @@ function down(e: Extract<Input, { type: "down" }>, c: Ctx): { mode: Mode; effect
   if (c.tool !== "select" && c.tool !== "connector" && !c.readOnly) return none({ kind: "drawing", shape: c.tool, from: e.at, to: e.at, ...square });
   const only = c.selection.length === 1 ? c.selection[0] : undefined;
   if (e.end && only !== undefined && !c.readOnly) return none({ kind: "connecting", id: only, end: e.end, fixed: null, start: e.at, tip: { at: e.at } });
+  // A press in a corner's turning zone (Turn, Labs): the pointer layer only says so when the switch is on.
+  const one = c.selection.length === 1 ? c.selection[0] : undefined;
+  if (e.turn && !e.handle && one !== undefined && !c.readOnly) {
+    const id = one, box = c.rectOf(id);
+    if (box) {
+      const rot = box.rot ?? 0;
+      return none({ kind: "turning", id, centre: centreOf(box), from: e.at, start: rot, rot, written: rot, writtenAt: c.now });
+    }
+  }
   if (e.handle && c.selection.length === 1 && !c.readOnly) {
     const id = c.selection[0]!, box = c.rectOf(id);
     if (box) {
@@ -323,6 +341,20 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
         const back: Effect[] = mode.written.x || mode.written.y ? [{ type: "move", ids: mode.ids, dx: 0 - mode.written.x, dy: 0 - mode.written.y, final: true }] : [];
         return { mode: idle, effects: [...back, { type: "live", live: null }] };
       }
+      return none(mode);
+    }
+
+    case "turning": {
+      if (e.type === "move") {
+        const step = e.shift ?? !!mode.step, turned = turnTo(mode.centre, mode.from, e.at, mode.start, step);
+        const next: Mode = { ...mode, rot: turned.rot, settled: turned.settled, step, at: e.at };
+        if (c.now - mode.writtenAt >= WRITE_EVERY_MS && turned.rot !== mode.written) {
+          return { mode: { ...next, written: turned.rot, writtenAt: c.now }, effects: [{ type: "turn", id: mode.id, rot: turned.rot, final: false }] };
+        }
+        return none(next);
+      }
+      if (e.type === "up") return { mode: idle, effects: mode.rot === mode.start && mode.written === mode.start ? [] : [{ type: "turn", id: mode.id, rot: mode.rot, final: true }] };
+      if (e.type === "cancel") return { mode: idle, effects: mode.written === mode.start ? [] : [{ type: "turn", id: mode.id, rot: mode.start, final: true }] };
       return none(mode);
     }
 

@@ -1,9 +1,11 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Icon, IconButton, TextArea } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
 import { capabilityInfo } from "@mini/types";
 import { FOLLOW_UPS, freshFollowUps } from "../core/examples";
 import type { Idea } from "../core/ideas";
+import type { Asked } from "../core/askabout";
 import type { Turn } from "../core/types";
 import type { BuildStep } from "./BuildProgress";
 import { useEnterSend } from "./useEnterSend";
@@ -50,6 +52,27 @@ export interface ThreadProps {
   onAnother?: () => void;
   /** App notes (Labs): the quiet line above the box, and a note offered from the last ask. Absent: the lab is off. */
   notes?: ThreadNotes;
+  /**
+   * Words to put in the box, for the person to read, edit and send (Feedback comes home's Change this). A new `key` fills it
+   * again; nothing is sent until they send it.
+   */
+  fill?: { ask: string; key: number };
+  /** Shown above the chat (Versions in pictures, Labs). */
+  top?: ComponentChildren;
+  /** Ask without changing (Labs): questions about the app answered in the chat, with no change to it. Absent: the lab is off. */
+  ask?: ThreadAsk;
+}
+
+/** Ask without changing (Labs) as the chat shows it. */
+export interface ThreadAsk {
+  /** Questions answered so far, each after the number of turns there were when it was asked. */
+  asked: readonly (Asked & { after: number })[];
+  /** The question being answered now, and the answer so far. */
+  answering?: { q: string; soFar: string };
+  /** Why the last question got no answer. */
+  problem?: string;
+  onAsk: (question: string) => void;
+  onStop: () => void;
 }
 
 /** App notes (Labs) as the chat shows them. */
@@ -114,14 +137,38 @@ function TurnView({ turn, last, current, undone, problem, running, onUndo, onSho
   );
 }
 
+/** A question answered without changing the app (Ask without changing, Labs). */
+function AskedView({ asked, busy, onUse }: { asked: Asked; busy: boolean; onUse: (change: string) => void }) {
+  return (
+    <article class="bd-turn bd-asked">
+      <p class="bd-turn-ask"><span class="bd-asked-tag">Question</span>{asked.q}</p>
+      <p class="bd-asked-say">{asked.say}</p>
+      {asked.change && (
+        <div class="bd-asked-change">
+          <p><span class="muted">A change that would help:</span> {asked.change}</p>
+          <Button size="sm" onClick={() => onUse(asked.change ?? "")} disabled={busy}>Put in the box</Button>
+        </div>
+      )}
+      <p class="muted small">Nothing in your app changed.</p>
+    </article>
+  );
+}
+
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, top, ask }: ThreadProps) {
   const [text, setText] = useState("");
   const send = () => {
     const ask = text.trim();
     if (!ask || running) return;
     setText("");
     onSend(ask);
+  };
+  // Ask without changing (Labs): the words go as a question; nothing in the app changes.
+  const question = () => {
+    const q = text.trim();
+    if (!q || !ask || ask.answering || running) return;
+    setText("");
+    ask.onAsk(q);
   };
   // Stop hands the ask back, ahead of anything typed since, so nothing the person wrote is lost.
   const stop = () => {
@@ -164,15 +211,41 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     setFilled(idea);
     boxRef.current?.querySelector("textarea")?.focus();
   };
+  // Words handed in from outside the chat (a note that came back): they replace the box's words and wait for Send.
+  const fillKey = fillAsk?.key;
+  const fillRef = useRef(fillAsk);
+  fillRef.current = fillAsk;
+  useEffect(() => {
+    const fillAsk = fillRef.current;
+    if (fillKey === undefined || !fillAsk) return;
+    setText(fillAsk.ask);
+    setFilled(null);
+    boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true });
+    // Only a new key fills the box again; the words in it are the person's from then on.
+  }, [fillKey, boxRef]);
   return (
     <section class="bd-thread" aria-label="Chat">
+      {top}
       <div class="bd-thread-log" role="log" aria-live="polite" ref={logRef}>
-        {turns.map((turn, i) => (
+        {turns.map((turn, i) => [
           <TurnView key={turn.id} turn={turn} last={i === lastIndex} current={i === head} undone={i > head} problem={problem}
             running={running !== undefined} onUndo={onUndo} onShowChanges={onShowChanges} onFix={onFix}
             onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined}
-            {...(onAnother && i === head && turn.status !== "failed" ? { onAnother } : {})} />
-        ))}
+            {...(onAnother && i === head && turn.status !== "failed" ? { onAnother } : {})} />,
+          ...(ask?.asked ?? []).map((a, k) => (a.after === i + 1 || (i === lastIndex && a.after > turns.length)
+            ? <AskedView key={`asked-${k}`} asked={a} busy={running !== undefined} onUse={(c) => fill({ id: "follow-up", ask: c, why: "" })} />
+            : null)),
+        ])}
+        {ask?.answering && (
+          <article class="bd-turn bd-asked" aria-busy="true">
+            <p class="bd-turn-ask"><span class="bd-asked-tag">Question</span>{ask.answering.q}</p>
+            {ask.answering.soFar
+              ? <p class="bd-asked-say">{ask.answering.soFar}</p>
+              : <p class="bd-turn-progress mini-shimmer">Reading your app…</p>}
+            <div class="bd-turn-foot"><Button kind="ghost" size="sm" onClick={ask.onStop}>Stop</Button></div>
+          </article>
+        )}
+        {ask?.problem && !ask.answering && <p class="bd-asked-problem" role="status">{ask.problem}</p>}
         {offer.length > 0 && (
           <ChipGroup class="bd-turn-next" label={ideas ? "Ideas from your app" : "Ideas for a next change"}>
             {offer.map((idea) => (
@@ -238,6 +311,10 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         <TextArea ariaLabel="Ask for a change" placeholder={running ? "Type your next change while this one finishes" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : "Ask for a change"}
           rows={2} value={text} onInput={setText} />
         <div class="bd-thread-send">
+          {ask && !running && (
+            <Button kind="ghost" size="sm" class="bd-ask-btn" onClick={question} disabled={!text.trim() || Boolean(ask.answering)}
+              title="Ask about your app without changing it">Ask</Button>
+          )}
           {running
             ? <IconButton icon="stop" label="Stop" onClick={stop} />
             : <IconButton icon="send" label="Send" onClick={send} disabled={!text.trim()} />}

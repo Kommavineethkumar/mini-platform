@@ -14,6 +14,8 @@ export interface ProjectInfo {
   name: string;
   blueprint: string;
   updatedAt: number;
+  /** The project this one was copied from with Try another way (core/another.ts), when it is a copy. */
+  copyOf?: string;
 }
 const PROJECTS = "builder:projects:v2";
 const CURRENT = "builder:current";
@@ -205,8 +207,8 @@ export class Store {
     // typing in a file is one write per save instead of four. The cost: `updatedAt` (the list's order) is up to a minute coarse.
     const now = Date.now();
     const known = this.knownProject(id);
-    if (!known || known.name !== d.name || known.blueprint !== d.blueprint || now - known.updatedAt >= PROJECT_TOUCH_MS) {
-      this.rememberProject({ id, name: d.name, blueprint: d.blueprint, updatedAt: now });
+    if (!known || known.name !== d.name || known.blueprint !== d.blueprint || known.copyOf !== d.copyOf || now - known.updatedAt >= PROJECT_TOUCH_MS) {
+      this.rememberProject({ id, name: d.name, blueprint: d.blueprint, updatedAt: now, ...(d.copyOf ? { copyOf: d.copyOf } : {}) });
     }
 
     let payloadOk = true;
@@ -261,7 +263,8 @@ export class Store {
       await this.writeKey(key, next);
       const known = (await this.readProjects()).find((p) => p.id === id);
       const blueprint = known?.blueprint ?? (typeof next.blueprint === "string" ? next.blueprint : DEFAULT_BLUEPRINT);
-      this.rememberProject({ id, name, blueprint, updatedAt: known?.updatedAt ?? Date.now() });
+      const copyOf = known?.copyOf ?? (typeof next.copyOf === "string" && next.copyOf ? next.copyOf : undefined);
+      this.rememberProject({ id, name, blueprint, updatedAt: known?.updatedAt ?? Date.now(), ...(copyOf ? { copyOf } : {}) });
       await this.commitProjects();
       this.notify();
     });

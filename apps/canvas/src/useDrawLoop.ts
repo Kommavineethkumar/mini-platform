@@ -16,6 +16,9 @@ import { FLOW_RUN_MS, FLOW_STEP_MS, FLOW_TRAVEL_MS, followFlow, flowSummary, hus
 import { loopBacks } from "./loops";
 import { portMarks, type PortMark } from "./ports";
 import { talliesOf, tallyPulse, type ShownTally, type Tally } from "./tallies";
+import { sproutFor, sproutGhost } from "./sprout";
+import { cornerPoint, turnLabel, wrap, type Corner } from "./turn";
+import type { Dir } from "./connectorOps";
 import { LANTERN_CARRY, LANTERN_FADE_MS, LANTERN_IDLE_MS, LANTERN_MAX, LANTERN_PEER_MARGIN, LANTERN_PEER_MAX, LANTERN_PEER_STRENGTH, LANTERN_REACH, chase, fadeToward, type Lantern } from "./lantern";
 import { readPalette } from "./palette";
 import { draw, selectionBounds, type Departed, type FlowLook, type Ghost, type Palette, type Scene } from "./render";
@@ -23,7 +26,7 @@ import type { Guide, createSnapper } from "./snap";
 import { placedBounds, type Layout, type Placed } from "./spatial";
 import { onGrow, shownHeight, sizeEditor } from "./textFit";
 import { CLICK_SLOP, angleTo, drawnTo, keepAspect, rectFrom, squareTo, type Handle, type Mode, type Pt, type Tip, type Viewport } from "./tools";
-import { applyLinear, invert } from "./transform";
+import { applyLinear, invert, turnOf } from "./transform";
 
 /** A change that takes more shapes than this off the board at once is not animated. */
 const MAX_GHOSTS = 200;
@@ -72,6 +75,12 @@ export interface DrawLoopHost {
   portsRef?: { current: boolean };
   /** Frame tallies (Labs, `labsTallies`): each frame's name carries a count of what it holds (tallies.ts). */
   talliesRef?: { current: boolean };
+  /** Sprout (Labs, `labsSprout`): "+" buttons round the one selected shape, and the one under the pointer (sprout.ts). */
+  sproutRef?: { current: boolean };
+  sproutHot?: { current: Dir | null };
+  /** Turn (Labs, `labsTurn`): the corner of the selected shape whose turning zone the pointer is in (turn.ts). */
+  turnRef?: { current: boolean };
+  turnHot?: { current: { id: ShapeId; corner: Corner } | null };
   /** Told, once a selection settles, what its flow comes to in words (flow.ts `flowSummary`): for screen readers. */
   sayFlow?: (text: string) => void;
 }
@@ -136,6 +145,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const m = mode.current;
     if (m.kind === "dragging" && m.moved) shift(m.ids, m.dx - m.written.x, m.dy - m.written.y);
     if (m.kind === "resizing") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, ...localRect(m.id, resized ?? m.rect) }); }
+    // Turning by a corner (Turn, Labs): the shape at the angle in hand, which is on the canvas; its own is under its frame's.
+    if (m.kind === "turning") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, rot: wrap(m.rot - turnOf(layout.space(s.parent.id))) }); }
     // A connector's end being dragged somewhere else: the line as it would be if dropped here.
     if (m.kind === "connecting" && m.id) {
       const s = doc.get(m.id), [op] = reattachOps(layout, m.id, m.end, m.tip);
@@ -389,6 +400,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       return { draft: null, tip: null, easing, resized, readout: m.free && changed ? { text: sizeText(m.rect.w, m.rect.h), at: m.at ?? m.from } : null };
     }
     squared.current.gesture = null;
+    if (m.kind === "turning") return { draft: null, tip: null, easing: false, readout: m.rot !== m.start ? { text: turnLabel(m.rot), at: m.at ?? m.from } : null };
     return { draft: null, tip: null, easing: false, readout: null };
   };
   /**
@@ -633,6 +645,18 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const docking = flat ? { list: null, easing: false } : portsNow(t, m, layout, shown().zoom);
     const looping = flat ? null : loopsNow(layout);
     const counting = flat ? { list: null, easing: false } : talliesNow(t, layout);
+    // Turn (Labs): a small curved arrow at the corner whose turning zone the pointer is in.
+    const turnHint = ((): Scene["turnHint"] => {
+      const hot = host.turnHot?.current, sel = selRef.current;
+      if (flat || !host.turnRef?.current || !hot || m.kind !== "idle" || sel.length !== 1 || sel[0] !== hot.id) return undefined;
+      const s = layout.doc.get(hot.id), tm = layout.transform(hot.id);
+      if (!isBox(s) || !tm) return undefined;
+      const at = cornerPoint(s.w, s.h, tm, hot.corner), mid = cornerPoint(s.w, s.h, tm, "nw"), far = cornerPoint(s.w, s.h, tm, "se");
+      const c = { x: (mid.x + far.x) / 2, y: (mid.y + far.y) / 2 }, d = Math.hypot(at.x - c.x, at.y - c.y) || 1;
+      return { at, out: { x: (at.x - c.x) / d, y: (at.y - c.y) / d } };
+    })();
+    const sprouting = flat || !host.sproutRef?.current || m.kind !== "idle" || roomRef.current?.readOnly ? null : sproutFor(layout, selRef.current, shown().zoom);
+    const sproutHot = sprouting && host.sproutHot?.current && sprouting.buttons.some((b) => b.dir === host.sproutHot?.current) ? host.sproutHot.current : null;
     const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
     // Kept for `grow`, which comes as the gesture lets go, before the next paint; any other paint forgets it.
     lastDraft.current = drafted;
@@ -656,6 +680,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(docking.list?.length ? { ports: docking.list } : {}),
       ...(looping?.size ? { loops: looping } : {}),
       ...(counting.list?.size ? { tallies: counting.list } : {}),
+      ...(turnHint ? { turnHint } : {}),
+      ...(sprouting ? { sprout: { buttons: sprouting.buttons, hot: sproutHot, ghost: sproutHot ? sproutGhost(layout, sprouting.from, sproutHot) : null } } : {}),
       ...(held.lift?.size && !flat ? { lift: held.lift, ...(held.sway ? { sway: held.sway } : {}) } : {}),
       ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),
       ...(gone.length ? { leaving: gone } : {}),

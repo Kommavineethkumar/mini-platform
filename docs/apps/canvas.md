@@ -927,6 +927,41 @@ When it is on, every frame's name on the board is followed by a small count of t
 - When the count changes, by you or by someone else on the board, it gives one small pulse in the accent colour, so a change made far away is still noticed. With reduced motion it does not pulse.
 - It changes only how the frame's name is drawn. Nothing is written to the board, and it is never printed or exported.
 
+## Even gaps
+
+Even gaps is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Even gaps`; the Canvas also lists it under its own settings as `Labs: Even gaps`.
+
+When it is on, a shape you move among others in a row or a column also snaps to where the space beside it matches a space already there. You can lay out a row of cards evenly by hand, without opening Distribute.
+
+- It snaps halfway between two neighbours, or one more step along a row whose shapes are already evenly spaced, before or after them.
+- While you hold the shape, each equal space is marked end to end in the accent colour with its size, so two spaces read as the same at a glance.
+- Only shapes level with the one you move count: those that overlap it across the row or column.
+- A neighbour's edge or centre that is nearer still wins, and holding the keys that turn snapping off or to the grid turns this off too.
+- It works when the shapes you move are in one frame, or all on the board itself.
+
+## Sprout
+
+Sprout is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Sprout`; the Canvas also lists it under its own settings as `Labs: Sprout`.
+
+When it is on and one shape is selected, a small round `+` sits just outside the middle of each of its sides, beyond the resize handles. It is quick-add (`Alt+Arrow`, above) for the pointer, so a flow can be drawn one click at a time.
+
+- Point at a `+` and it fills with the accent colour, and a dashed outline shows where the new shape would land, with a dashed line to it.
+- Click it to add a copy of the shape there, joined by a connector, exactly as `Alt+Arrow` would. The new shape is selected, so you can type into it or click its next `+`.
+- The buttons show with the select tool only, not for a frame, a connector or two or more shapes, not on a board you can only read, and not when you are zoomed out below 30%.
+- A finger or a pen reaches a `+` from a little further away.
+
+## Turn by a corner
+
+Turn by a corner is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Turn by a corner`; the Canvas also lists it under its own settings as `Labs: Turn by a corner`.
+
+When it is on and one shape is selected, the space just outside each of its corners turns it. The resize handles on the corners themselves still resize.
+
+- Point just outside a corner and a small curved arrow shows there, and the pointer becomes a hand.
+- Drag to turn the shape about its centre. Its angle on the board shows beside the pointer, in whole degrees.
+- Within 3 degrees of upright or a quarter turn, it settles there. Hold `Shift` to turn it in 15 degree steps instead.
+- `Escape` while dragging puts the shape back as it was. One drag is one undo step, and others see the shape turn as you go.
+- It works for one shape at a time, with the select tool, and not on a board you can only read. A finger or a pen reaches the corner from a little further away.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.
@@ -1219,7 +1254,7 @@ The dialog opens with the cursor in the `Mermaid text` box. `Enter` in that box 
 These things are not built on this branch.
 
 - A mind map written as Mermaid mind map text keeps each node's text, shape and colour. A diamond or cylinder is written as a box, and a node's size, fold and side of the root are not written, because the format has nowhere to put them. This text is only used by `Describe a diagram`, which puts those back from the map on the board for every node it can match.
-- Rotating by a handle. A shape is still rotated only from the `Rotation` field in Inspect.
+- Rotating by a handle with Labs › Turn by a corner off. Without it, a shape is rotated only from the `Rotation` field in Inspect.
 - Moving a shape into or out of a frame from the keyboard. The arrow keys never change a shape's frame, so this needs a drag.
 - Linux and Windows handling of a `mini://` link clicked outside Mini is written but was not run; only macOS was tried in a built app.
 

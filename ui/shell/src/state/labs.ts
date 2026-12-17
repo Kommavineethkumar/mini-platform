@@ -8,7 +8,7 @@ import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, la
 import { api } from "../api/client";
 import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "lightup" | "catchup" | "reactions" | "stacks" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "tabcards";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "lightup" | "catchup" | "reactions" | "stacks" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "tabcards";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -401,6 +401,27 @@ export const LABS: readonly Lab[] = [
     sentence: "Each frame's name shows how many things it holds, with a thin bar of their colours, so a column of done and doing notes reads as progress at a glance.",
     where: "Canvas, frames",
     switch: { kind: "app", app: CANVAS_APP, key: "labsTallies" },
+  },
+  {
+    id: "gaps",
+    name: "Even gaps",
+    sentence: "While you move a shape in a row or a column, it snaps where the space beside it matches the spaces already there, and shows their size.",
+    where: "Canvas, moving shapes",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsGaps" },
+  },
+  {
+    id: "sprout",
+    name: "Sprout",
+    sentence: "One selected shape shows a + on each side; point at one to see the next shape, click to add it joined by an arrow.",
+    where: "Canvas, selected shape",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsSprout" },
+  },
+  {
+    id: "turn",
+    name: "Turn by a corner",
+    sentence: "Drag just outside a corner of a selected shape to turn it, with the angle shown as you go; Shift turns it in 15 degree steps.",
+    where: "Canvas, selected shape",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsTurn" },
   },
   // Not from the hub's ranking: a reference of an agent's background task shown as a card in chat.
   {
@@ -1305,6 +1326,33 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, keep a few notes with an app, like who it is for or colours to avoid, and every change keeps them in mind. When you ask for something from now on, Builder offers to keep it as a note.",
     where: "Builder: above the box you type changes in",
     switch: { kind: "app", app: BUILDER_APP, key: "labsAppNotes" },
+  },
+  // Other ways kept together (docs/design/builder-ways.md): in Your apps, copies made with Try another way sit under the app they
+  // came from behind one "2 other ways" button. Off: every copy is a card of its own (apps/builder/src/core/ways.ts).
+  {
+    id: "otherways",
+    name: "Other ways kept together",
+    sentence: "In Builder, the copies you make with Try another way sit under the app they came from in Your apps, so the list shows each idea once. Press \"2 other ways\" to see them.",
+    where: "Builder: Start, under Your apps",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsOtherWays" },
+  },
+  // Versions in pictures (docs/design/builder-versions.md): above Builder's chat, a row of small pictures of each version of the
+  // app; pressing one goes back (or forward) to it. Off: no row (apps/builder/src/core/versions.ts, src/ui/Versions.tsx).
+  {
+    id: "versions",
+    name: "Versions in pictures",
+    sentence: "In Builder, a row of small pictures above the chat shows every version of your app. Press one to go back to it; the later ones stay, faded, until you make a new change.",
+    where: "Builder: above the chat",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsVersions" },
+  },
+  // Ask without changing (docs/design/builder-askabout.md): beside Send in Builder's chat, Ask sends the words as a question about
+  // the app; the answer comes in plain words and nothing in the app changes. Off: no Ask button (apps/builder/src/core/askabout.ts).
+  {
+    id: "askabout",
+    name: "Ask without changing",
+    sentence: "In Builder, press Ask instead of Send to ask about your app, like \"why is the total wrong?\". You get a short answer and nothing in the app changes; a change that would help is one press from the box.",
+    where: "Builder: beside Send in the chat",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsAskAbout" },
   },
   // Live board (docs/superpowers/specs/2026-12-11-live-board-design.md): while the Agent works on a task it draws the
   // task's flow on a Canvas board, in a pane beside the chat, and takes edits made there as steering. Off: no board is

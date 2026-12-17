@@ -32,13 +32,19 @@ import { type Direction, anotherDraft, anotherOn, canBranch } from "../core/anot
 import { AnotherDialog } from "./AnotherDialog";
 import { MAX_NOTES, cleanNotes, hasNote, notesLine, notesOn, standingNote } from "../core/appnotes";
 import { NotesDialog } from "./NotesDialog";
+import { waysOn } from "../core/ways";
+import { versionsOf, versionsOn } from "../core/versions";
+import { type Asked, askAbout, askOn } from "../core/askabout";
+import { Versions } from "./Versions";
 import { type AppPicture, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { StartScreen, hasRecentWork } from "./StartScreen";
 import { Thread, type ThreadRun } from "./Thread";
-import { canGoTo, canRedo, canUndo, commit, goTo, redo, undo, withApp } from "../core/app/history";
+import { FeedbackHome, useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
+import { changeRequest, type HomeNote } from "../core/feedback";
+import { canGoForwardTo, canGoTo, canRedo, canUndo, commit, goForwardTo, goTo, redo, undo, withApp } from "../core/app/history";
 import { BuildStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
 import { ChangesSheet, KeysDialog } from "./WorkingSheets";
 import { Header, type MoreTarget } from "./Header";
@@ -196,6 +202,11 @@ export interface Host {
    * is there now"), and the frame's on-screen state, so it is asked only while the trail is on screen. Absent outside Mini.
    */
   trailHere?: { source: () => TrailHereSource | null; onActive?: (cb: (active: boolean) => void) => () => void };
+  /**
+   * Feedback comes home (Trail, Labs; core/feedback.ts): what people said about this app on a board or in a review session,
+   * asked of Canvas and Creative over `work.feedback` while the working screen is on screen. Absent outside Mini.
+   */
+  feedback?: FeedbackHost;
   /** Ask Mini (`mini.request`): which apps are installed, before a hand-off opens one. Absent outside Mini. */
   request?: (method: string, path: string) => Promise<unknown>;
 }
@@ -299,6 +310,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [notesLab, setNotesLab] = useState(() => { try { return notesOn(host.settings?.()); } catch { return false; } });
   const [notesOpen, setNotesOpen] = useState(false);
   const [notesSkipped, setNotesSkipped] = useState<string | null>(null);
+  // Labs: Ask without changing. Off unless the Builder setting `labsAskAbout` is on. Questions and answers live only while the app
+  // is open; nothing in the app changes.
+  const [askLab, setAskLab] = useState(() => { try { return askOn(host.settings?.()); } catch { return false; } });
+  const [asked, setAsked] = useState<(Asked & { after: number })[]>([]);
+  const [answering, setAnswering] = useState<{ q: string; soFar: string } | undefined>(undefined);
+  const [askProblem, setAskProblem] = useState<string | undefined>(undefined);
+  const askCtl = useRef<AbortController | null>(null);
+  // Labs: Other ways kept together. Off unless the Builder setting `labsOtherWays` is on.
+  const [waysLab, setWaysLab] = useState(() => { try { return waysOn(host.settings?.()); } catch { return false; } });
+  // Labs: Versions in pictures. Off unless the Builder setting `labsVersions` is on.
+  const [versionsLab, setVersionsLab] = useState(() => { try { return versionsOn(host.settings?.()); } catch { return false; } });
   const [pins, setPins] = useState<Pointed[]>([]);
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
@@ -333,6 +355,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setTrailLab(trailOn(s));
     const another = anotherOn(s); setAnotherLab(another); if (!another) setAnotherAt(null);
     setPicturesLab(picturesOn(s));
+    setWaysLab(waysOn(s));
+    setVersionsLab(versionsOn(s));
+    setAskLab(askOn(s));
     const appNotes = notesOn(s); setNotesLab(appNotes); if (!appNotes) setNotesOpen(false);
   }); }, []);
   // Lines that waited while the switch was off open as soon as it is turned on.
@@ -731,6 +756,47 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setProblem(undefined);
     setChangesAt(null);
   };
+  // Ask without changing (Labs): one question about the app as it is on show. A new app, or a new question, stops the last one.
+  const askedFor = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (askedFor.current === draft.projectId) return;
+    askedFor.current = draft.projectId;
+    askCtl.current?.abort();
+    setAsked([]); setAnswering(undefined); setAskProblem(undefined);
+  }, [draft.projectId]);
+  useEffect(() => () => askCtl.current?.abort(), []);
+  const askQuestion = async (q: string) => {
+    const d = currentDraft.current;
+    const model = host.model;
+    if (!d?.app || !model) return;
+    askCtl.current?.abort();
+    const ctl = new AbortController();
+    askCtl.current = ctl;
+    setAskProblem(undefined);
+    setAnswering({ q, soFar: "" });
+    try {
+      const a = await askAbout(model.complete, d.app.html, q, {
+        signal: ctl.signal, asked,
+        ...(notesLab && d.notes?.length ? { notes: d.notes } : {}),
+        onText: (soFar) => { if (askCtl.current === ctl) setAnswering({ q, soFar }); },
+      });
+      if (askCtl.current !== ctl) return;
+      setAsked((now) => [...now, { ...a, after: d.app?.turns.length ?? 0 }]);
+    } catch (e) {
+      if (askCtl.current !== ctl || ctl.signal.aborted) return;
+      setAskProblem(`That question got no answer: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      if (askCtl.current === ctl) { askCtl.current = null; setAnswering(undefined); }
+    }
+  };
+  const stopAsking = () => { askCtl.current?.abort(); askCtl.current = null; setAnswering(undefined); };
+  /** Versions in pictures (Labs): back to an earlier version, or forward to an undone one. */
+  const versionTo = (i: number) => {
+    const d = currentDraft.current;
+    if (!d?.app || running) return;
+    if (canGoForwardTo(d.app, i)) { update(withApp(d, goForwardTo(d.app, i))); setProblem(undefined); setChangesAt(null); return; }
+    goToTurn(i);
+  };
   /**
    * Try another way (Labs): copy the open app from turn `at` into a new project and open it, then send `ask` there when one was
    * given. What was open is saved first and not changed. The copy keeps the turns up to `at`, so its own Undo still works.
@@ -965,6 +1031,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const hereSource = useMemo(() => (trailLab ? host.trailHere?.source() ?? null : null), [trailLab, host.trailHere]);
   const shownTrail = atStart ? (arrival && !arrival.quiet ? arrivalTrail : null) : keptTrail.length ? keptTrail : null;
   const shownHere = useTrailHere(shownTrail, hereSource, { onActive: host.trailHere?.onActive });
+  // Feedback comes home (Labs, Trail): notes left on this app's board frames or in its review session, on its working screen.
+  const feedbackHome = useFeedbackHome(working && !atStart ? draft.projectId : null, trailLab, host.feedback);
+  const [fillAsk, setFillAsk] = useState<{ ask: string; key: number }>();
 
   if (atStart) {
     const view = host.openView;
@@ -983,7 +1052,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}
           onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
           onOpenPermissions={openLibrary}
-          apps={apps} notice={appsNotice} {...(picturesLab ? { pictures } : {})} onOpenApp={(id) => { void openApp(id); }}
+          apps={apps} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { void openApp(id); }}
           onRenameApp={(id, name) => { void renameApp(id, name); }} onDeleteApp={(id) => { void deleteApp(id); }}
           onTemplate={openTemplates} />
       </div>
@@ -1006,6 +1075,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* Trail (Labs, core/trail.ts): the path this app's work came by, one quiet line under the header. */}
         {keptTrail.length > 0 && <div class="bd-trail-line">{trailView(keptTrail, activeTitle, shownHere)}</div>}
+        {/* Feedback comes home (Labs, Trail): what came back from the board or the review session, one quiet line. */}
+        <FeedbackHome notes={feedbackHome.notes} onDone={feedbackHome.done} onLater={feedbackHome.later}
+          onChange={(n) => setFillAsk((f) => ({ ask: changeRequest(n), key: (f?.key ?? 0) + 1 }))}
+          {...(view ? { onOpen: (n: HomeNote) => { const b = n.place.back; if (b) void openBack(b, setSendNote); } } : {})} />
         {/* One banner at a time: model access first, then an ask that came to nothing. */}
         {access === "none" ? (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."
@@ -1034,7 +1107,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             {...(notesLab ? { notes: {
               line: notesLine(draft.notes), count: draft.notes?.length ?? 0, onOpen: () => setNotesOpen(true),
               ...(offeredNote && lastTurn ? { offer: { note: offeredNote, onKeep: () => keepNotes([...(draft.notes ?? []), offeredNote]), onSkip: () => setNotesSkipped(lastTurn.id) } } : {}),
-            } } : {})} />
+            } } : {})}
+            {...(fillAsk ? { fill: fillAsk } : {})}
+            {...(askLab && draft.app && host.model ? { ask: {
+              asked, ...(answering ? { answering } : {}), ...(askProblem ? { problem: askProblem } : {}),
+              onAsk: (q: string) => { void askQuestion(q); }, onStop: stopAsking,
+            } } : {})}
+            {...(versionsLab && draft.app ? { top: <Versions row={versionsOf(draft.app)} onGoTo={versionTo} busy={running !== undefined} /> } : {})} />
           {!narrow && (
             // biome-ignore lint/a11y/useSemanticElements: a focusable, valued separator is the ARIA window-splitter pattern; <hr> cannot be one
             <div class="bd-work-split" role="separator" aria-orientation="vertical" aria-label="Chat width" tabIndex={0}
