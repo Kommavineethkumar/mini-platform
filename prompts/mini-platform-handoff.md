@@ -28984,3 +28984,23 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Task:** Design a compatible, explicitly advertised way to send display text separately from deliberate mention intent, starting with Board messages. Validate selected addresses against existing authenticated organization and conversation rules and derive notification recipients only from validated, explicitly selected mentions for that mode. Preserve the visible literal text, including pasted address-looking tokens, and never substitute another same-name person when an exact choice is edited, removed or stale. Keep the legacy contract for older clients and other surfaces; on an unsupported server make the current limitations clear rather than promising exact targeting or silently widening it. Do not add an automatic send/retry, broaden membership, expose directory hints, or change real mail behavior.
 
 **Acceptance:** With a disposable Portal and two same-name synthetic teammates, pick B, type another plain @Cal and paste token-looking text. Only B may receive the mention notice; the recipient reads the exact body. Extend an existing selected name, remove the target or switch accounts, then test reconnect/replay with the same client ID. No other mention notices, cross-scope reads or new sends; preserve normal non-mention delivery and the legacy/mixed-version path. Verify actual server notification results as well as composer wire; do not claim exact delivery based on the serializer alone.
+
+## Prompt 3446: Check exact capability versions in Builder Workshop with inert examples
+
+**Status:** Proposed, not implemented. Keep the existing package-format and installed compatibility gates.
+
+**Why:** Builder can show a declared connection, simulate some app behavior, and package a version, but a reviewer cannot tell whether an example actually matched the capability contract or which draft/version the result describes. Connection disclosure and honest catalogue status are separate from a check.
+
+**Task:** Add an opt-in read-only Workshop check that runs two fixed synthetic examples against their exact declared capability contracts. Display verified sample, mismatch, and not checked separately. Tie a result to the current draft and capability/schema versions, and show its test method and fixture identity without exposing data. Changes to a draft, version, or scope retire the old result. Start locally; a deliberate static export may be considered separately. Do not invoke actual capabilities, run a model, install, grant, send, or equate passing a sample with runtime availability.
+
+**Acceptance:** Check successful and incompatible examples, duplicate display names with different capability IDs, unknown/missing declarations, and staleness after draft replacement or reopening. Verify keyboard at narrow and wide widths and exact zero capability calls, network, grants or installations. Label renderer and installed evidence separately; verify unchanged package/preview formats before any release.
+
+## Prompt 3447: Explain expected downloads before first-workspace setup
+
+**Status:** Proposed, not implemented. Start with already-authorized metadata; no install or workspace requirement changes.
+
+**Why:** Setup and Library can show some engine sizes, and Builder measures a frozen package. These are useful inputs, but they do not yet make a prospective download decision clear for a teammate choosing what to set up on a device with limited space. Download bytes also do not prove physical installed or peak staging space.
+
+**Task:** On first-workspace Review, distinguish exact artifact already present, known target-platform download size, and unknown size for an engine and a small set of optional packages. Sum only known downloads and say when others are unknown. Reuse existing supported deferral and keep required choices unchanged. Distinguish archive bytes, unpacked logical bytes, observed installed usage and unknown staging requirements. Do not auto-install, clean caches, probe new volumes, or say an install will fit based on estimates.
+
+**Acceptance:** Use same-name wrong-build or wrong-architecture packages, already verified matching artifact, duplicate dependency, and a known engine with an unknown app. Switch the active profile/selection while a read is held. Confirm true wording, one known subtotal, intact selection, ordinary required behavior, and zero installs/downloads/cleanup on inspect or defer. Test narrow/wide keyboard; a future true staging-space claim needs separate mounted-volume verification.
