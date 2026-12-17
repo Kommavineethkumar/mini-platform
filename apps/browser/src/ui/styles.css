@@ -886,3 +886,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .dl-chip-n { color: var(--muted); font-variant-numeric: tabular-nums; }
 /* Downloads: day headings once the list spans more than one day. */
 .dl-day { margin: var(--sp-2) 0 var(--sp-05); padding: 0 var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); }
+/* "/" to search (StartSlash.tsx): one quiet line at the foot of the start page; no keyboard, no line. */
+.start-hint { margin: var(--sp-4) 0 0; text-align: center; font-size: var(--fs-sm); color: var(--faint); }
+.start-hint .kbd { margin-right: var(--sp-1); }
+@media (pointer: coarse) { .start-hint { display: none; } }
