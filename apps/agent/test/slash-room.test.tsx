@@ -44,6 +44,16 @@ describe("the / and @ lists near the top of the pane", () => {
     await type("/");
     expect(root.querySelector<HTMLElement>(".slash")?.style.maxHeight).toBe("120px");
   });
+
+  it("measures again when the box moves while the list is open", async () => {
+    roomAbove(200);
+    await act(async () => { render(<Composer c={c as never} s={state as never} hero={{ tagline: "t", starters: [] }} />, root); });
+    await type("/");
+    expect(root.querySelector<HTMLElement>(".slash")?.style.maxHeight).toBe("186px");
+    roomAbove(150);
+    await type("/s");
+    expect(root.querySelector<HTMLElement>(".slash")?.style.maxHeight).toBe("136px");
+  });
 });
 
 describe("the / list's words", () => {

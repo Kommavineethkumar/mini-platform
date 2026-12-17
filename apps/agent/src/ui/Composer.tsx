@@ -466,13 +466,15 @@ const LIST_MARGIN = 14;
 const LIST_FLOOR = 120;
 function useRoomAbove(ref: { current: HTMLElement | null }, max: number): number {
   const [room, setRoom] = useState(max);
+  const measure = () => {
+    const top = ref.current?.parentElement?.getBoundingClientRect().top;
+    if (top === undefined || !Number.isFinite(top)) return;
+    setRoom(Math.max(LIST_FLOOR, Math.min(max, Math.floor(top - LIST_MARGIN))));
+  };
+  // Measured after every render (the box grows as the person types, which moves its top), and again when the window resizes.
+  // Setting the same number is a no-op, so this does not loop.
+  useLayoutEffect(measure);
   useLayoutEffect(() => {
-    const measure = () => {
-      const top = ref.current?.parentElement?.getBoundingClientRect().top;
-      if (top === undefined || !Number.isFinite(top)) return;
-      setRoom(Math.max(LIST_FLOOR, Math.min(max, Math.floor(top - LIST_MARGIN))));
-    };
-    measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, [ref, max]);
@@ -612,9 +614,11 @@ export function noMentionsNote(at: AtMention): string {
 export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; items: MentionItem[]; active: number; onPick: (it: MentionItem) => void; empty?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const room = useRoomAbove(ref, 260);
+  // A list with nothing to pick says why as a plain note: a listbox may only hold options.
+  const note = !items.length && !!empty;
   return (
-    <div ref={ref} class="slash ag-mention-menu" role="listbox" aria-label="Mentions" style={{ maxHeight: room, overflowY: "auto" }}>
-      {!items.length && empty && <div class="muted" role="status" style={{ padding: "var(--sp-2) var(--sp-25)" }}>{empty}</div>}
+    <div ref={ref} class="slash ag-mention-menu" role={note ? "status" : "listbox"} aria-label={note ? undefined : "Mentions"} style={{ maxHeight: room, overflowY: "auto" }}>
+      {note && <div class="muted" style={{ padding: "var(--sp-2) var(--sp-25)" }}>{empty}</div>}
       {items.map((it, i) => (
         <button type="button" role="option" aria-selected={i === active} class="mrow" title={it.sub ? `@${it.label}\n${it.sub}` : `@${it.label}`} onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
           <span class="l"><BotFaceOf s={s} id={it.kind === "bot" ? it.id : undefined} otherwise={<Icon name={it.icon} size={12} />} /><span class="t">@{it.label}</span></span>

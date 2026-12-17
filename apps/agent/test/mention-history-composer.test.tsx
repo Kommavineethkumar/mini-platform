@@ -116,7 +116,7 @@ describe("@history: the composer", () => {
 });
 
 describe("an @ list with nothing to offer says so", () => {
-  const note = () => root.querySelector(".ag-mention-menu [role=status]")?.textContent;
+  const note = () => root.querySelector(".ag-mention-menu[role=status]")?.textContent;
 
   it("explains an empty @history: in words, once the answer is in", async () => {
     const c = stub({ pages: async () => [] });
@@ -126,6 +126,8 @@ describe("an @ list with nothing to offer says so", () => {
     await pause();
     expect(note()).toBe("No visited or bookmarked pages yet. Pages you visit in Browser show up here.");
     expect(rows()).toEqual([]);
+    // A note is not a listbox: a listbox may only hold options.
+    expect(root.querySelector(".ag-mention-menu[role=listbox]")).toBeNull();
   });
 
   it("says no page matches when words follow @history:", async () => {
