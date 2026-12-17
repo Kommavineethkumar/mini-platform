@@ -317,8 +317,10 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
     setStopStatus(undefined);
     return () => { liveView.current = undefined; };
   }, [c, activityScope, liveControls]);
-  const [activity, setActivity] = useState<{ scope: string; controller: Controller; events: ActivityEvent[]; failed: boolean; retrying?: boolean }>();
-  const retryActivity = useRef<() => void>(() => {});
+  const [activity, setActivity] = useState<{ scope: string; controller: Controller; events: ActivityEvent[]; failed: boolean; retrying?: boolean; checked?: boolean }>();
+  const retryActivity = useRef<(from?: HTMLButtonElement) => void>(() => {});
+  const activityRegion = useRef<HTMLDivElement>(null);
+  const activityFocus = useRef<{ from: HTMLButtonElement; value: NonNullable<typeof activity> }>();
   const triggerOrigin = useRef({ scope: activityScope, controller: c });
   const [triggers, setTriggers] = useState<{
     of: string; source: string; scope: string; controller: Controller;
@@ -413,14 +415,17 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
     if (!runId || run?.id !== runId) return;
     let alive = true, reading = false, failed = false;
     const active = () => alive && runActivityScope(c, runId) === activityScope;
-    const load = async () => {
+    const load = async (from?: HTMLButtonElement) => {
       if (!active() || reading) return;
+      const ownedFocus = from?.ownerDocument.hasFocus() && from.ownerDocument.activeElement === from;
       reading = true;
       try {
         const events = await c.mini.activity.list({ actor: `agent:${runId}`, limit: 100 });
         if (!active()) return;
         failed = false;
-        setActivity({ scope: activityScope, controller: c, failed, events: events.filter(e => !e.task || e.task === runId) });
+        const value = { scope: activityScope, controller: c, failed, checked: !!from, events: events.filter(e => !e.task || e.task === runId) };
+        if (ownedFocus && from && from.ownerDocument.activeElement === from) activityFocus.current = { from, value };
+        setActivity(value);
       } catch (e) {
         if (!active()) return;
         failed = true;
@@ -432,12 +437,12 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         }));
       } finally { reading = false; }
     };
-    const retry = () => {
+    const retry = (from?: HTMLButtonElement) => {
       if (!active() || reading || !failed) return;
       setActivity((prev) => prev?.scope === activityScope && prev.controller === c && prev.failed
         ? { ...prev, retrying: true }
         : prev);
-      void load();
+      void load(from);
     };
     retryActivity.current = retry;
     void load();
@@ -448,6 +453,17 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   }, [c, runId, run?.id, run?.status, run?.steps.length, activityScope]);
   const shownActivity = activity?.scope === activityScope && activity.controller === c ? activity : undefined;
   const events = shownActivity?.events ?? [];
+  useLayoutEffect(() => {
+    const focus = activityFocus.current;
+    activityFocus.current = undefined;
+    const target = activityRegion.current;
+    if (!focus || !target?.isConnected || shownActivity !== focus.value || runActivityScope(c, runId) !== activityScope) return;
+    const { ownerDocument: doc } = focus.from;
+    if (doc.hasFocus() && target.ownerDocument === doc &&
+        (doc.activeElement === focus.from || (!focus.from.isConnected && doc.activeElement === doc.body))) {
+      target.focus({ preventScroll: true });
+    }
+  }, [shownActivity, c, runId, activityScope]);
 
   // Read the named trigger only within the run pane's original scope; reopening a run makes a fresh lookup.
   const triggerSource = !readFailed && run?.id === runId && run?.triggerSource?.startsWith("trigger:") ? run.triggerSource : undefined;
@@ -723,10 +739,11 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
             : events.length
               ? "Could not refresh this run’s activity. Showing the last confirmed activity."
               : "Could not load this run’s activity."}</p>
-          <Button size="sm" busy={shownActivity.retrying} onClick={() => retryActivity.current()}>Retry run activity</Button>
+          <Button size="sm" busy={shownActivity.retrying} onClick={event => retryActivity.current(event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : undefined)}>Retry run activity</Button>
         </div>}
-        {events.length > 0 && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+        {(events.length > 0 || shownActivity?.checked) && (
+          <div ref={activityRegion} role="region" aria-label="Run activity" tabIndex={-1} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+            {events.length === 0 && <p class="muted">No activity was returned for this run.</p>}
             {events.slice(0, 8).map((e) => (
               <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
                 <span class="muted num" style={{ flex: "none" }}>{fmtTime(e.at)}</span>
@@ -734,7 +751,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
                 <Pill kind={e.result === "ok" ? "ok" : e.result === "denied" || e.result === "error" ? "danger" : "agent"}>{e.result}</Pill>
               </div>
             ))}
-            <LinkButton style={{ alignSelf: "flex-start" }} onClick={() => openView(c, { app: "core", view: "activity", params: { task: run.id } })}>Open in Activity</LinkButton>
+            {events.length > 0 && <LinkButton style={{ alignSelf: "flex-start" }} onClick={() => openView(c, { app: "core", view: "activity", params: { task: run.id } })}>Open in Activity</LinkButton>}
           </div>
         )}
         <span style={{ flex: 1 }} />
