@@ -160,6 +160,8 @@ export function App() {
     saveChat(next);
     if (!on) requestAnimationFrame(() => live.current.get(id)?.focus());
   };
+  const setChatRef = useRef(setChat);
+  setChatRef.current = setChat;
   useEffect(() => {
     void kvGet<unknown>(CHAT_KEY).then((raw) => {
       const saved = readChat(raw);
@@ -1248,6 +1250,14 @@ export function App() {
       if (by) noteStarted(id, by);
       return { sessionId: id };
     });
+    // Terminal or Chat from Mini's bar: the same switch as the one in the toolbar, for the named session or the one in front.
+    const offView = mini.handle("terminal.view.v1", async (input: { view?: string; sessionId?: string } | undefined) => {
+      const id = input?.sessionId ?? activeRef.current;
+      if (!id || !live.current.has(id)) throw new Error(id ? `Session ${id} is not open in this view` : "No terminal session is open");
+      const on = input?.view === "chat" || (input?.view !== "terminal" && !chatPanesRef.current.has(id));
+      setChatRef.current(id, on);
+      return { sessionId: id, view: on ? "chat" : "terminal" };
+    });
     const offClear = mini.handle("terminal.clear.v1", async () => {
       const s = activeRef.current ? live.current.get(activeRef.current) : undefined;
       if (!s) throw new Error("No terminal session is open");
@@ -1283,7 +1293,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => {
-      dead = true; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offOut(); offType();
+      dead = true; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offView(); offOut(); offType();
       clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key);
       for (const session of new Set([...live.current.values(), ...opening.current])) session.dispose();
       live.current.clear();
