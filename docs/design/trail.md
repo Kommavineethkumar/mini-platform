@@ -672,6 +672,44 @@ second "Screen". Now the frame a person drew and the app made from it stay one t
 - **Lab off.** Builder with its `labsTrail` off tells nothing; Canvas with its lab off does not serve `made`, shows no mark and
   draws an arrival as before.
 
+## Where this app is
+
+Part of the same lab (Builder `labsTrail`), with no switch of its own. Builder knows, from its own books and the `work.feedback`
+answers, every place an app it made has gone: the board it was put on, the review session it was sent to, the sketch it was
+made from. The strip under the app's name says at most one thing about all of that. This gathers it in one quiet place, without
+adding to the strip:
+
+- **The app's own chip.** The last chip of the path ("… › Builder · Tally") becomes a button once Builder knows at least one
+  place, named "Where Tally is" (it says whether its panel is open). An app that came from no hand-off but was sent somewhere
+  shows that one chip on its own, since there is no other way in. With no place known, or the lab off, the chip stays plain
+  words and nothing opens. Left, Right, Home and End reach it like the other chips.
+- **The panel.** Pressed, it opens a small panel under the chip, the kit's Popover as a dialog named "Where Tally is": the focus
+  moves to its first action and goes back to the chip when it closes; Escape or a press outside closes it. One row per place,
+  always in this order: the board, the review session, the sketch. Each row is the app's mark (Canvas or Creative), the place's
+  name there ("Launch board", "Spring launch review", the sketch's name; "The board" or "The review session" until that place
+  has answered), its state in a short phrase, and exactly one action:
+  - the state: "Shows this version" or "Shows an older version" (only where this device sent the app, so there is something to
+    compare; else "Sent here"), then "3 notes" from there, else "1 question waiting" there; the sketch says "Sketched here" and
+    its own note ("· 1 note") while the app lacks parts it has;
+  - the action: **Update** where that place shows an older version, which does what the strip's Update does for that place only
+    (the strip's live region says what came of it, even while the other place is still behind); else **Open**, through the
+    re-checked way back, which closes the panel; else nothing, when Builder has no way back to it yet. The button stays the same
+    element when Update turns into Open, so the focus stays on the row; while an Update is on its way it is `aria-disabled`.
+  The notes count is plain words: the notes list has no filter by place, and a second control in the row would break the one
+  action.
+- **Motion.** The panel fades and scales in as every kit popover does; its rows arrive a beat apart, like the Trail chips. With
+  reduced motion (the Settings choice, else the system's), or in a hidden frame, nothing moves. Kit tokens only; the action is
+  the kit's link button in the accent, as the strip's own.
+- **Nothing new travels or is kept.** It reads only what Builder already has: the books of what was sent to the board and the
+  session (`mini.builder.boards.v1`, `mini.builder.sessions.v1`), the last `notes` answers (their names and ways back), the
+  questions asked here (`mini.builder.asks.v1`) and the sketch (`mini.builder.sketches.v1`). No new link call, no new key.
+- **Lab off.** No button and no panel; the working screen shows no strip at all.
+
+Code: `apps/builder/src/core/whereItIs.ts` (which places, their state and their one action), `ui/WhereItIs.tsx` and
+`WhereItIs.css` (the panel and `useWhereItIs`, which gives the kit Trail's `here.open`), `ui/kit/src/trail.tsx` (`TrailHereOpen`:
+the last chip as a button), with `sentTo` and `update(only)` in `ui/BoardInStep.tsx` and `answers` in `ui/FeedbackHome.tsx`.
+Tests: `apps/builder/test/whereItIs.test.ts`, `whereItIs.ui.test.tsx`, `ui/kit/src/trail.test.tsx`.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -696,7 +734,8 @@ come home); `sdk/js/src/workCards.ts`, `apps/creative/src/cardsLink.ts`, `apps/c
 `apps/builder/src/core/ask.ts` and `ui/AskSession.tsx` (Ask the board and the session); `apps/canvas/src/sketchToApp.ts`,
 `apps/builder/src/core/arrivedSketch.ts`, `ui/ArrivedSketch.tsx`, `ArrivedSketch.css` and `ui/sketchHome.ts` (Make an app from a
 sketch); `apps/canvas/src/sketchMade.ts`, `madeIn.ts`, `MadeMark.tsx` and `madeMark.css`, with `madeArgs` in `apps/builder/src/core/arrivedSketch.ts`
-and `useTellMade` in `ui/sketchHome.ts` (The sketch knows its app); the Labs
+and `useTellMade` in `ui/sketchHome.ts` (The sketch knows its app); `apps/builder/src/core/whereItIs.ts`, `ui/WhereItIs.tsx` and
+`WhereItIs.css` (Where this app is); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);
@@ -713,7 +752,7 @@ a part `apps/creative/test/aboutPart.test.tsx` and `apps/builder/test/feedback.t
 `apps/canvas/test/askLink.test.tsx` and `apps/builder/test/ask.test.tsx`; for Make an app from a sketch
 `apps/canvas/test/sketchToApp.test.tsx` and `apps/builder/test/arrivedSketch.test.tsx`; for The sketch knows its app
 `apps/canvas/test/sketchMade.test.tsx`, `apps/canvas/test/madeIn.test.ts`, `apps/builder/test/sketchMade.test.tsx`, `sdk/js/test/workFeedback.test.ts` and
-`ui/shell/src/state/workFeedbackMixed.test.ts`; for the one strip
-`apps/builder/test/aroundThisApp.test.tsx`.
+`ui/shell/src/state/workFeedbackMixed.test.ts`; for Where this app is `apps/builder/test/whereItIs.test.ts` and
+`whereItIs.ui.test.tsx`; for the one strip `apps/builder/test/aroundThisApp.test.tsx`.
 
 Not seen running in a live Mini yet: the tests drive each app with a faked host, and the link with fake frames.

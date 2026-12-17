@@ -1,0 +1,19 @@
+/* Where this app is (Trail, Labs; WhereItIs.tsx): the small panel under the app's own chip. One row per place: its app mark, its
+   name over its state in the strip's muted meta words, and one quiet action, the kit's link button in the accent. Kit tokens
+   only, so it reads in light, dark and any theme pack. The panel fades and scales in as every kit popover does; the rows arrive
+   a beat apart, like the Trail chips, with opacity and a small shift only. With reduced motion, or in a hidden frame, nothing
+   moves. */
+.bd-where { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; padding: var(--sp-1); outline: none; }
+.bd-where-head { margin: 0; padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.bd-where-list { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
+.bd-where-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: var(--hit); padding: var(--sp-1); border-radius: var(--r-sm); }
+.bd-where-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; color: var(--muted); }
+.bd-where-words { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.bd-where-name { color: var(--ink); font-size: var(--fs-sm); }
+.bd-where-state { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+/* The one action: the kit's link button in the accent, as the strip's own action. */
+.bd-where-act { flex: none; }
+.bd-where:not([data-still]) .bd-where-row { animation: bd-where-in var(--dur-slow) var(--ease) both; animation-delay: calc(var(--where-i, 0) * var(--dur-base)); }
+@keyframes bd-where-in { from { opacity: 0; transform: translateX(calc(-1 * var(--sp-1))) } to { opacity: 1; transform: none } }
+:root[data-motion="reduced"] .bd-where-row, :root[data-frame="hidden"] .bd-where-row { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-where-row { animation: none; } }

@@ -1,0 +1,153 @@
+// Where this app is (Trail, Labs: Builder `labsTrail`, no switch of its own; docs/design/trail.md "Where this app is"). Builder
+// already knows, from its own books and the `work.feedback` answers, where an app it made has gone: the board it was put on, the
+// review session it was sent to, the sketch it was made from. The strip under the app's name says at most one thing about all of
+// that; this gathers it in one quiet place instead, opened from the app's own chip at the end of the Trail path. One row per
+// place, always in the same order (the board, the review session, the sketch), each with its name, its state in a short phrase
+// and exactly one action: Update where that place shows an older version, else Open where Builder has a way back, else none.
+//
+// Pure: which places, the words of each row, and which action.
+import type { WorkFeedback, WorkFeedbackApp } from "@mini/sdk";
+import { askedTo, waitingQuestions, type AskedQuestion } from "./ask";
+import { isSketchNoteId, type SketchRecord } from "./arrivedSketch";
+import { noteCount, noteOf, type HomeNote } from "./feedback";
+import { readBack, type Back } from "./handoff";
+import { updateLabel, type InStepTo } from "./inStep";
+
+/** The places, in the order the sheet lists them. */
+export type WhereKind = "board" | "session" | "sketch";
+export const WHERE_ORDER: readonly WhereKind[] = ["board", "session", "sketch"];
+/** The app each place lives in (its icon and the name in "Open … in Canvas"). */
+export const WHERE_APP: Readonly<Record<WhereKind, WorkFeedbackApp>> = { board: "canvas", session: "creative", sketch: "canvas" };
+
+/** A row's one action: bring that place up to date, open it there, or nothing (Builder knows of it, but has no way back). */
+export type WhereAction = "update" | "open" | null;
+
+/** One row of the sheet. */
+export interface WherePlace {
+  kind: WhereKind;
+  app: WorkFeedbackApp;
+  /** The place's name there, in plain words ("Launch board"), else what it is ("The board"). */
+  name: string;
+  /** Its state in a short phrase: "Shows this version", "Shows an older version · 3 notes", "Sketched here". */
+  state: string;
+  action: WhereAction;
+  /** The re-checked way back, when Builder would open it. */
+  back?: Back;
+  /** The notes that came back from there, and the questions asked there that nothing has answered yet. */
+  notes: number;
+  waiting: number;
+}
+
+/** What Builder knows of one place an app was sent to (the board, the review session). */
+export interface WhereSent {
+  /** This device sent the app there (Keeping the board and session in step keeps what it sent). */
+  sent: boolean;
+  /** It shows an older version than the app now. */
+  behind: boolean;
+  /** What that place answered for `notes` (its name and way back), or null when it has not (not open, or never sent). */
+  answer: WorkFeedback | null | undefined;
+}
+
+export interface WhereInput {
+  board: WhereSent;
+  session: WhereSent;
+  /** The sketch the app was made from, kept on this device. */
+  sketch: SketchRecord | null;
+  /** The notes showing now (core/feedback.ts `homeNotes`, with the sketch's own note among them). */
+  notes: readonly HomeNote[];
+  /** The questions asked about this app here (core/ask.ts). */
+  questions: readonly AskedQuestion[];
+}
+
+export const BOARD_NAME = "The board";
+export const SESSION_NAME = "The review session";
+export const SHOWS_THIS = "Shows this version";
+export const SHOWS_OLDER = "Shows an older version";
+/** A place that answered but that this device did not send to (sent from another device): no version to compare. */
+export const SENT_HERE = "Sent here";
+export const SKETCHED_HERE = "Sketched here";
+export const OPEN_WORDS = "Open";
+/** The sheet's title on screen. */
+export const WHERE_TITLE = "Where this app is";
+
+/** "Where Tally is": the chip's name and the sheet's. */
+export const whereLabel = (name: string): string => {
+  const n = name.trim();
+  return n ? `Where ${n} is` : WHERE_TITLE;
+};
+
+/** "1 question waiting", "2 questions waiting". */
+export const waitingWords = (n: number): string => (n === 1 ? "1 question waiting" : `${n} questions waiting`);
+
+const isSketchNote = (n: HomeNote): boolean => { const k = noteOf(n.key); return !!k && isSketchNoteId(k.id); };
+
+/** The notes per place: the board's (not the sketch's own), the session's, and the sketch's. */
+export function notesPerPlace(notes: readonly HomeNote[]): Record<WhereKind, number> {
+  const out: Record<WhereKind, number> = { board: 0, session: 0, sketch: 0 };
+  for (const n of notes) {
+    if (n.from === "creative") out.session++;
+    else if (isSketchNote(n)) out.sketch++;
+    else out.board++;
+  }
+  return out;
+}
+
+/** The questions still waiting for a first answer, per place they went to. */
+export function waitingPerPlace(questions: readonly AskedQuestion[], notes: readonly HomeNote[]): Record<WhereKind, number> {
+  const out: Record<WhereKind, number> = { board: 0, session: 0, sketch: 0 };
+  for (const q of waitingQuestions(questions, notes)) out[askedTo(q) === "canvas" ? "board" : "session"]++;
+  return out;
+}
+
+/**
+ * A sent place's state: whether it shows this version (only when this device sent it, so there is something to compare), then the
+ * notes from there, else the questions waiting there. Two short items at most.
+ */
+export function sentState(s: Pick<WhereSent, "sent" | "behind">, notes: number, waiting: number): string {
+  const extra = notes > 0 ? noteCount(Array.from({ length: notes })) : waiting > 0 ? waitingWords(waiting) : null;
+  const version = s.behind ? SHOWS_OLDER : s.sent ? SHOWS_THIS : extra ? null : SENT_HERE;
+  return [version, extra].filter(Boolean).join(" · ");
+}
+
+/** The places Builder knows for this app, in their order; none when it knows of none. */
+export function wherePlaces(i: WhereInput): WherePlace[] {
+  const notes = notesPerPlace(i.notes);
+  const waiting = waitingPerPlace(i.questions, i.notes);
+  const out: WherePlace[] = [];
+  const sent = (kind: "board" | "session", s: WhereSent, fallback: string) => {
+    if (!s.sent && !s.behind && !s.answer) return;
+    const app = WHERE_APP[kind];
+    const back = s.answer ? readBack(app, s.answer.place.back) : undefined;
+    const name = s.answer?.place.title.trim() || fallback;
+    out.push({
+      kind, app, name, state: sentState(s, notes[kind], waiting[kind]),
+      action: s.behind ? "update" : back ? "open" : null, ...(back ? { back } : {}), notes: notes[kind], waiting: waiting[kind],
+    });
+  };
+  sent("board", i.board, BOARD_NAME);
+  sent("session", i.session, SESSION_NAME);
+  if (i.sketch) {
+    const back: Back | undefined = i.sketch.back ? { app: "canvas", params: i.sketch.back } : undefined;
+    const n = notes.sketch;
+    out.push({
+      kind: "sketch", app: "canvas", name: i.sketch.title, state: n > 0 ? `${SKETCHED_HERE} · ${noteCount(Array.from({ length: n }))}` : SKETCHED_HERE,
+      action: back ? "open" : null, ...(back ? { back } : {}), notes: n, waiting: 0,
+    });
+  }
+  return out;
+}
+
+/** The place in Keeping the board and session in step's words, for its Update. */
+export const inStepPlace = (kind: WhereKind): InStepTo | null => (kind === "board" ? "canvas" : kind === "session" ? "creative" : null);
+
+const APP_NAME: Readonly<Record<WorkFeedbackApp, string>> = { canvas: "Canvas", creative: "Creative" };
+
+/** The row's action, on screen ("Update", "Open") and read out ("Update the board", "Open Launch board in Canvas"). */
+export function actionWords(p: Pick<WherePlace, "kind" | "app" | "name" | "action">): { text: string; label: string } | null {
+  if (p.action === "update") {
+    const to = inStepPlace(p.kind);
+    return to ? { text: "Update", label: updateLabel([to]) } : null;
+  }
+  if (p.action === "open") return { text: OPEN_WORDS, label: `Open ${p.name} in ${APP_NAME[p.app]}` };
+  return null;
+}

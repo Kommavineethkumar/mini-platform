@@ -105,14 +105,17 @@ export function useBoardInStep(
   return {
     behind: behindIn.length > 0,
     to: behindIn,
+    // Where this app is (core/whereItIs.ts): the places this device sent the app to, behind or not.
+    sentTo: live && project ? IN_STEP_TO.filter((to) => !!store(to) && !!sentFor(books[to], project)) : [],
     said: live && project ? said : null,
     busy,
     sent: (p: string | null | undefined, outline: WorkOutline, to: InStepTo = "canvas", parts?: readonly WorkScreenPart[] | null) => {
       if (live && p && store(to)) keep(to, keepSent(booksRef.current[to], p, outline, parts));
     },
-    update: async () => {
-      if (!behindIn.length || busy || !project || !now || !host) return;
-      const asked = [...behindIn];
+    /** Bring every place that is behind up to date, or only `only` (Where this app is: one row's Update). */
+    update: async (only?: InStepTo) => {
+      const asked = only ? behindIn.filter((to) => to === only) : [...behindIn];
+      if (!asked.length || busy || !project || !now || !host) return;
       const source = host.source();
       const results: InStepResults = {};
       setBusy(true);
