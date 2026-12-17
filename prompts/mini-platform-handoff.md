@@ -29152,3 +29152,23 @@ These are additional checks for existing prompts, not new prompt IDs or implemen
 **Task:** Prototype an explicit widget source choice in the no-code editor. Offer only eligible read-only connections already in that draft and show their block and action names. Bind the chosen block and action by stable identity, not display name or position. A legacy draft should retain its existing first-connection behavior until its author chooses explicitly. If the explicit source disappears, show that the widget is unbound and require a replacement instead of falling back to another block. Use local synthetic samples for the pilot, with no new grants, automatic requests, or installed publication.
 
 **Acceptance:** Start with two connected, read-only synthetic providers and duplicate block labels. Select the second exact block/action; move the blocks with the existing reorder controls and verify the widget preview still uses only the chosen sample. Delete that source and verify the preview is unbound, no alternate source runs, and deliberate Undo restores the same binding. Verify legacy draft reopen still behaves as before. Before any product change, separately prove saved, previewed and installed compatibility under P3412, including legacy and explicitly chosen sources.
+
+## Prompt 3462: Preserve the unsent Creative idea when a Canvas offer is cancelled
+
+**Status:** Proposed; reproduced in actual Canvas and Creative renderers with synthetic teammates. Direct Cancel was independently reproduced on `319b4c87`. Not implemented.
+
+**Why:** A Canvas review offer opens in Creative and unmounts the currently open brainstorm. Cancel returns to the right brainstorm, but the user's unsent Add an idea text and selection are gone, even if they never open the source link.
+
+**Task:** Preserve the unsent new-card text and selection for the exact Creative session, lane, actor, workspace, and view that receives the offer. Restore only when Cancel returns to that same context. Keep the data transient and local: do not save it, submit a card, keep a hidden room open, or allow a late offer to restore it into a different session. Leave ordinary Back/reopen behavior, existing offer deduplication, permissions and deliberate Start unchanged.
+
+**Acceptance:** With two synthetic members, type an unsent idea in Creative, make a backward selection, then open an offer from the second of two same-title Canvas frames. Direct Cancel returns the original draft and selection without writing to either shared board. Repeat with an ordinary source-link round trip, empty draft, changed scope or actor, and a newer active session before Cancel. Never restore stale text or take focus from a newer control or pane. A teammate's separate unsent Canvas reply stays untouched. Explicit Start with one selected card still creates exactly one new synthetic session with only that card. No model, send, or real Portal account.
+
+## Prompt 3463: Make Canvas Dot vote usable from the keyboard
+
+**Status:** Proposed; two-member synthetic Chromium checks passed for pointer voting. Current keyboard Layers controls select the exact note but do not cast votes. Not implemented.
+
+**Why:** Keyboard users can start Dot vote and select a note in Layers. The current instructions only describe clicking, so the voter cannot otherwise give or take back a dot from the selected note.
+
+**Task:** Add a discoverable, deliberate keyboard action for an eligible exact note during an active unrevealed vote. Reuse the existing ballot toggle, voter cap and announcements. Keep ordinary selection, typing, navigation, and pointer behavior unchanged. Do not cast on multi-selection, another pane's selection, an ineligible item or a retired vote. No new durable write, permission, presence API or secrecy claim.
+
+**Acceptance:** In the same existing synthetic two-person Canvas fixture, start and navigate by keyboard, choose the exact note among same-title decoys, cast and retract once, test the three-dot cap, then reveal and end. Compare the on-screen votes and announcements to the pointer control. Verify no vote from normal Enter/Space for other controls or text inputs, ineligible items, and stale or ended votes. Only the existing scoped presence changes; there are no board writes. Keep installed and live evidence separate.
