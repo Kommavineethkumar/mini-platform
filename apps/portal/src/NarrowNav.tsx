@@ -117,7 +117,8 @@ export function typingIn(t: EventTarget | null): boolean {
   return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable === true;
 }
 
-/** "Find a page": type a page's name or a plain word ("invite", "budget"); Enter opens the first match, Esc clears.
+/** "Find a page": type a page's name or a plain word ("invite", "budget"); Enter opens the first match, Up and Down walk
+ *  the rows, Esc clears.
  *  "/" anywhere outside a text field or a dialog jumps to the field; the key hint shows while it is empty. */
 export function FindPage({ items, groupLabel, onOpen }: {
   items: readonly NavItem[]; groupLabel: (g: NavItem["group"]) => string; onOpen: (section: SectionId) => void;
@@ -143,7 +144,17 @@ export function FindPage({ items, groupLabel, onOpen }: {
   }, []);
   return (
     <search ref={box} class="portal-find" style={{ padding: "var(--sp-2) var(--sp-15)" }}
-      onKeyDown={(e) => { if (e.key === "Escape" && asked) { e.preventDefault(); e.stopPropagation(); setQ(""); } }}>
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && asked) { e.preventDefault(); e.stopPropagation(); setQ(""); box.current?.querySelector("input")?.focus(); return; }
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        // Up and Down walk from the field through the rows found, so a page opens without the mouse.
+        const stops = [...(box.current?.querySelectorAll<HTMLElement>("input, ul[aria-label='Pages found'] button") ?? [])];
+        if (stops.length < 2) return;
+        const at = stops.indexOf(document.activeElement as HTMLElement);
+        const next = e.key === "ArrowDown" ? Math.min(at + 1, stops.length - 1) : Math.max(at - 1, 0);
+        e.preventDefault();
+        stops[next].focus();
+      }}>
       <Field type="search" icon="search" ariaLabel="Find a page" placeholder="Find a page" value={q} onInput={setQ} onEnter={() => { if (hits[0]) open(hits[0]); }}
         trailing={q ? undefined : <span class="portal-find-key" aria-hidden="true" title="Press / to find a page"><Kbd>/</Kbd></span>} />
       {asked && (hits.length ? (

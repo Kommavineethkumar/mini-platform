@@ -263,3 +263,26 @@ it("/ jumps to Find a page, but not while typing in another field", async () => 
   expect(root.querySelector(".portal-find-key")).toBeNull();
   root.remove();
 });
+
+it("Down and Up walk the pages found from the field", async () => {
+  width.px = 900;
+  const go = vi.fn();
+  await mount(session(go, "home", quiet));
+  document.body.appendChild(root);
+  const field = need(root.querySelector<HTMLInputElement>("input[aria-label='Find a page']"), "find field");
+  field.focus();
+  act(() => { field.value = "a"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  const rows = [...root.querySelectorAll<HTMLButtonElement>("ul[aria-label='Pages found'] button")];
+  expect(rows.length).toBeGreaterThan(1);
+  const key = (k: string) => act(() => { (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+  key("ArrowDown");
+  expect(document.activeElement).toBe(rows[0]);
+  key("ArrowDown");
+  expect(document.activeElement).toBe(rows[1]);
+  key("ArrowUp"); key("ArrowUp");
+  expect(document.activeElement).toBe(field);
+  key("ArrowDown");
+  act(() => rows[0].click());
+  expect(go).toHaveBeenCalled();
+  root.remove();
+});
