@@ -105,11 +105,12 @@
     },
     {
       "id": "work.feedback.creative",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "features": [
         "answered",
         "update",
-        "ask"
+        "ask",
+        "screen"
       ]
     },
     {

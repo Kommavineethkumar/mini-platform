@@ -194,6 +194,8 @@ export function useServeSessionFeedback(on: boolean, pane: () => Omit<SessionFee
         answered: (a) => markSessionNote(a, { ...now.current(), openRoom: openRoomOf }),
         // Keeping the session in step (sessionInStep.ts): the newest session from that app hears what changed.
         update: (u, until) => updateSession(u, until, { ...now.current(), openRoom: openRoomOf }),
+        // The screen in the session (1.4): an update may carry the app's parts in page order, kept beside the outline.
+        screen: true,
         // Ask the session (askLink.ts): one question from Builder, as a card no person wrote, in the newest session from that app.
         ask: (q, until) => askSession(q, until, { ...now.current(), openRoom: openRoomOf }),
       });

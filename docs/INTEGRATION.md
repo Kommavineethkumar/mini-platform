@@ -190,13 +190,16 @@ in that thread comes back from `notes` as a note with `answers: <that id>`, its 
 `resolved: true` once the thread is resolved; the question itself never does. Builder offers each place only when its provider
 says `ask` (`asks(app)` and `question(project, question, app)` on the consumer source), so an older Canvas or Creative simply is
 not offered; the consumer still keeps `^1.0.0`.
-1.4 (feature `screen`, Canvas only) lets `update` carry `screen` beside the outline: exactly `{ project, outline, screen }`, the
+1.4 (feature `screen`, Canvas and Creative) lets `update` carry `screen` beside the outline: exactly `{ project, outline, screen }`, the
 screen being the app's parts in page order, at most 40, each exactly `{ k, t }` with `k` one of `heading`, `button`, `field` and
 `t` cut to 60 characters (`parseWorkScreenStrict`; any other key, kind or empty list refuses the call; `readWorkScreen` reads the
 same shape gently from a hand-off). Canvas keeps a board drawn as a sketch of the screen in step part by part ("A sketch of the
 screen" in [design/trail.md](design/trail.md)). `fitWorkUpdate` cuts the words of both to fit the link, and leaves the screen out
-rather than send half of one. Builder sends it only to a Canvas that says `screen`; a provider that does not serve it refuses
-an update that carries it.
+rather than send half of one. Builder sends it only to a place that says `screen`; a provider that does not serve it refuses
+an update that carries it. Creative serves 1.4 too (its manifest and the catalog say `1.4.0` with `answered`, `update`, `ask`,
+`screen`): it keeps the screen beside the outline in the review session's room (`o:builder`, read strictly, dropped by an update
+without one) and shows the session a small read-only sketch of the app ("The screen in the session" in
+[design/trail.md](design/trail.md)); a new screen alone writes no card and answers 0 new, 0 gone.
 `ui/shell/src/state/workFeedbackMixed.test.ts` runs the real broker with the real provider helper and parser.
 
 ## `work.cards`: a frame link for the cards a session has now

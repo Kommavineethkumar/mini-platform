@@ -15,14 +15,14 @@ vi.mock("@mini/sdk", async (actual) => {
 });
 import {
   createCollabRoom, liveSession, WORK_FEEDBACK_LINKS, WORK_FEEDBACK_UPDATE_CALL, type CollabHost, type CollabRoom, type CollabRoomOptions, type MiniCollab,
-  type WorkOutline,
+  type WorkOutline, type WorkScreen,
 } from "@mini/sdk";
 import { useServeSessionFeedback, sessionNotes } from "../src/feedbackLink";
 import {
   appOutlineId, boardOf, itemProblem, newCards, roomOf, validItem, writerOf, type AppOutline, type Card, type Item, type SessionInfo,
 } from "../src/model";
 import {
-  appCardTimes, arrivalOutline, keepArrivalOutline, newestSessionFrom, onSessionTold, outlineChanges, refreshedAppCards, TOLD_LIMITS, toldText,
+  appCardTimes, arrivalOutline, arrivalScreen, keepArrivalOutline, newestSessionFrom, onSessionTold, outlineChanges, refreshedAppCards, TOLD_LIMITS, toldText,
   updateSession, type Told,
 } from "../src/sessionInStep";
 import { keepOpenRoom, TRAIL_BOOK_KEY } from "../src/trail";
@@ -64,6 +64,8 @@ const LISTED: Record<string, SessionInfo> = { s1: { title: "Review: Tally", kind
 
 const OLD: WorkOutline = { title: "Tally", groups: [{ title: "Headings", items: ["Tally"] }, { title: "Buttons", items: ["Add one", "Reset"] }] };
 const NOW: WorkOutline = { title: "Tally", groups: [{ title: "Headings", items: ["Tally"] }, { title: "Buttons", items: ["Add one", "Sign up"] }] };
+/** The app's parts in page order, as Builder sends them with the outline (the screen in the session). */
+const SCREEN: WorkScreen = [{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }, { k: "button", t: "Sign up" }];
 const LATER: WorkOutline = { title: "Tally", groups: [{ title: "Headings", items: ["Tally"] }, { title: "Buttons", items: ["Add one", "Sign up", "Export"] }] };
 const PEOPLE: { id: string; value: Item }[] = [
   { id: "c1", value: { t: "card", text: "Make the list sort by date", lane: "change", by: ASHA, at: 10 } },
@@ -71,7 +73,7 @@ const PEOPLE: { id: string; value: Item }[] = [
   { id: "v:c1:u_ben", value: { t: "vote", card: "c1", by: BEN, at: 30 } },
 ];
 
-async function setup(o: { baseline?: WorkOutline | null; book?: TrailEntry[] } = {}) {
+async function setup(o: { baseline?: WorkOutline | null; book?: TrailEntry[]; screen?: WorkScreen } = {}) {
   const f = fakeCollab(SCOPE);
   const kv = fakeKv();
   await kv.set(TRAIL_BOOK_KEY, o.book ?? [started("s1")]);
@@ -79,7 +81,7 @@ async function setup(o: { baseline?: WorkOutline | null; book?: TrailEntry[] } =
   await seed.batch(PEOPLE.map((e) => ({ op: "set" as const, id: e.id, value: e.value, ifSeq: 0 })));
   seed.close();
   const baseline = o.baseline === undefined ? OLD : o.baseline;
-  if (baseline) await keepArrivalOutline(f.collab, "s1", baseline, 5);
+  if (baseline) await keepArrivalOutline(f.collab, "s1", baseline, 5, o.screen);
   // The session as a session screen here has it open: the provider writes through it.
   const room = await f.collab.room<Item, unknown>(roomOf("s1"), { validate: validItem, presenceMs: 0 });
   f.opened.length = 0; f.closed.length = 0;
@@ -115,6 +117,16 @@ describe("what the session keeps and refuses (model.ts)", () => {
     expect(validItem("o:builder", { ...told, outline: { title: "T", groups: [{ title: "B", items: ["x".repeat(121)] }] } })).not.toBeNull();
   });
 
+  it("keeps the app's screen beside the outline, read strictly: parts of a known kind with words only, at most 40 of 60", () => {
+    const told: AppOutline = { t: "outline", app: "builder", outline: OLD, at: 1 };
+    expect(validItem("o:builder", { ...told, screen: SCREEN })).toBeNull();
+    const bad: unknown[] = [
+      [], {}, "x", [{ k: "image", t: "Logo" }], [{ k: "button", t: "Go", by: "Asha" }], [{ k: "button", t: "  " }], [{ k: "button" }],
+      [{ k: "field", t: "x".repeat(61) }], [{ k: "heading", t: "Two\nlines" }], Array.from({ length: 41 }, () => ({ k: "button", t: "a" })),
+    ];
+    for (const screen of bad) expect(validItem("o:builder", { ...told, screen })).not.toBeNull();
+  });
+
   it("an app card arrives on the board as new for everyone, and never goes back to Builder as a note", () => {
     const entries = [...PEOPLE, { id: "a1", value: appCard }];
     const board = boardOf(entries, "review", "u_asha");
@@ -143,6 +155,18 @@ describe("the words of the card", () => {
     expect(arrivalOutline({ handoff: { from: "canvas", outline: OLD } })).toBeNull();
     expect(arrivalOutline({ handoff: { from: "builder", outline: { ...OLD, by: "Asha" } } })).toBeNull();
     expect(arrivalOutline({ handoff: { from: "builder" } })).toBeNull();
+  });
+
+  it("reads the screen a hand-off from Builder carried, strictly, only for a review session", () => {
+    const sent = (h: Record<string, unknown>) => ({ handoff: { from: "builder", kind: "review", outline: OLD, screen: SCREEN, ...h } });
+    expect(arrivalScreen(sent({}))).toEqual(SCREEN);
+    expect(arrivalScreen(sent({ from: "canvas" }))).toBeNull();
+    expect(arrivalScreen(sent({ kind: "brainstorm" }))).toBeNull();
+    expect(arrivalScreen(sent({ screen: undefined }))).toBeNull();
+    // A part it cannot read, and the whole screen is left out (never half a screen).
+    expect(arrivalScreen(sent({ screen: [...SCREEN, { k: "image", t: "Logo" }] }))).toBeNull();
+    expect(arrivalScreen(sent({ screen: [{ k: "button", t: "Go", by: "Asha" }] }))).toBeNull();
+    expect(arrivalScreen(sent({ screen: [] }))).toBeNull();
   });
 
   it("finds the newest session started from that app that is listed here", () => {
@@ -326,6 +350,65 @@ describe("updateSession: telling the session what changed", () => {
   });
 });
 
+describe("the screen in the session (1.4, feature `screen`)", () => {
+  const REORDERED: WorkScreen = [{ k: "button", t: "Add one" }, { k: "heading", t: "Tally" }, { k: "button", t: "Sign up" }];
+
+  it("a session started from the hand-off keeps the screen with the outline; one without a screen works as before", async () => {
+    const f = fakeCollab(SCOPE);
+    await keepArrivalOutline(f.collab, "s1", OLD, 5, SCREEN);
+    await keepArrivalOutline(f.collab, "s2", OLD, 5);
+    const room = await f.collab.room<Item, unknown>(roomOf("s1"), { validate: validItem, presenceMs: 0 });
+    expect(room.get(appOutlineId("builder"))?.value).toEqual({ t: "outline", app: "builder", outline: OLD, at: 5, screen: SCREEN });
+    room.close();
+    const plain = await f.collab.room<Item, unknown>(roomOf("s2"), { validate: validItem, presenceMs: 0 });
+    expect(plain.get(appOutlineId("builder"))?.value).toEqual({ t: "outline", app: "builder", outline: OLD, at: 5 });
+    plain.close();
+  });
+
+  it("an update with a screen keeps the new screen beside the card it writes; the card's words are as before", async () => {
+    const s = await setup();
+    expect(await updateSession({ project: "p1", outline: NOW, screen: SCREEN }, FAR, s.pane, () => 100)).toEqual({ added: 1, gone: 1 });
+    expect(s.appCards().map((c) => c.value.text)).toEqual(["What changed in Tally\nNew: Sign up\nNot in the app now: Reset"]);
+    expect(s.kept()).toMatchObject({ outline: NOW, base: OLD, screen: SCREEN });
+    for (const leak of ["Asha", "Ben", "u_"]) expect(JSON.stringify(s.kept())).not.toContain(leak);
+  });
+
+  it("a change of page order alone is kept quietly: the new screen, no card, 0 and 0; the same screen again writes nothing", async () => {
+    const s = await setup();
+    await updateSession({ project: "p1", outline: NOW, screen: SCREEN }, FAR, s.pane, () => 100);
+    const card = s.appCards()[0];
+    expect(await updateSession({ project: "p1", outline: NOW, screen: REORDERED }, FAR, s.pane, () => 200)).toEqual({ added: 0, gone: 0 });
+    expect(s.kept()).toMatchObject({ outline: NOW, base: OLD, card: card?.id, said: card?.value.text, screen: REORDERED, at: 200 });
+    expect(s.appCards()).toEqual(card ? [card] : []);
+    const before = copy(s.room.entries());
+    expect(await updateSession({ project: "p1", outline: NOW, screen: REORDERED }, FAR, s.pane, () => 300)).toEqual({ added: 0, gone: 0 });
+    expect(copy(s.room.entries())).toEqual(before);
+  });
+
+  it("an update without a screen drops the one kept, so the sketch never shows an older screen than the outline", async () => {
+    const s = await setup();
+    await updateSession({ project: "p1", outline: NOW, screen: SCREEN }, FAR, s.pane, () => 100);
+    expect(await updateSession({ project: "p1", outline: NOW }, FAR, s.pane, () => 200)).toEqual({ added: 0, gone: 0 });
+    expect(s.kept()?.screen).toBeUndefined();
+    expect(s.kept()).toMatchObject({ outline: NOW, base: OLD });
+  });
+
+  it("Undo of the update puts back the screen the session had", async () => {
+    const s = await setup({ screen: SCREEN });
+    const heard: Told[] = [];
+    const off = onSessionTold((t) => heard.push(t));
+    try {
+      expect(await updateSession({ project: "p1", outline: NOW, screen: REORDERED }, FAR, s.pane, () => 100)).toEqual({ added: 1, gone: 1 });
+      expect(s.kept()?.screen).toEqual(REORDERED);
+      expect(await heard[0]?.undo()).toBe(true);
+      expect(s.kept()).toEqual({ t: "outline", app: "builder", outline: OLD, at: 5, screen: SCREEN });
+    } finally {
+      off();
+      s.room.close();
+    }
+  });
+});
+
 describe("work.feedback.creative serves update (Labs, Trail)", () => {
   const root = document.createElement("div");
   document.body.append(root);
@@ -346,10 +429,16 @@ describe("work.feedback.creative serves update (Labs, Trail)", () => {
     expect(l.served.size).toBe(0);
     await act(async () => { render(h(Serve, { on: true, pane: () => s.pane }), root); });
     const served = l.served.get(WORK_FEEDBACK_LINKS.creative);
-    expect(served?.features).toEqual(["answered", "update", "ask"]);
+    expect(served?.features).toEqual(["answered", "update", "ask", "screen"]);
     const out = await served?.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: NOW }, { appId: "dev.mini.builder" });
     expect(out).toEqual({ ok: true, added: 1, gone: 1 });
     expect(s.appCards()).toHaveLength(1);
+    // 1.4: the update may carry the app's parts in page order, kept with the outline; a screen it cannot read refuses the call.
+    expect(await served?.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: NOW, screen: SCREEN }, { appId: "dev.mini.builder" })).toEqual({ ok: true, added: 0, gone: 0 });
+    expect(s.kept()?.screen).toEqual(SCREEN);
+    expect(await served?.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: NOW, screen: [{ k: "button", t: "Go", by: "Asha" }] }, { appId: "dev.mini.builder" }))
+      .toEqual({ ok: false, added: 0, gone: 0 });
+    expect(s.kept()?.screen).toEqual(SCREEN);
     expect(await served?.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p9", outline: NOW }, { appId: "dev.mini.builder" })).toEqual({ ok: false, added: 0, gone: 0 });
     await act(async () => { render(h(Serve, { on: false, pane: () => s.pane }), root); });
     expect(l.served.size).toBe(0);

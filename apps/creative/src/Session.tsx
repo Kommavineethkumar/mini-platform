@@ -44,6 +44,7 @@ import { SessionPour, usePourSwitch } from "./SessionPour";
 import { keepOpenRoom, trailLab, useStopsHere } from "./trail";
 import { cardIdOf } from "./cardsLink";
 import { ChangedMark } from "./ChangedMark";
+import { ScreenPeek } from "./ScreenPeek";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -2795,6 +2796,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 here={{ app: "Creative", icon: TRAIL_APP_ICON.creative, title: opening.title }} />
             </div>
           )}
+          {/* The screen in the session (Labs, ScreenPeek.tsx): a small sketch of the Builder app a review session is about. */}
+          <ScreenPeek session={opening.session} kind={kind} entries={rs.entries} />
         </div>
         <span class="grow" />
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} />)}

@@ -570,6 +570,28 @@ describe("1.4, a sketch of the screen: `screen` on `update`", () => {
     await workFeedbackSource(plain.link).update("p1", OUTLINE, "canvas", []);
     expect(plain.calls.map((c) => Object.keys(c[1] as object))).toEqual([["project", "outline"], ["project", "outline"]]);
   });
+  it("the screen in the session: the screen goes to a Creative that says `screen`, and not to an older one", async () => {
+    const SESSION = { appId: "dev.mini.creative", version: "1.4.0", features: ["answered", "update", "ask", "screen"] };
+    const f = fakeConsume({ peer: SESSION, answer: () => ({ ok: true, added: 0, gone: 0 }) });
+    const source = workFeedbackSource(f.link);
+    expect(await source.screens("creative")).toBe(true);
+    expect(await source.update("p1", OUTLINE, "creative", SCREEN)).toEqual({ state: "updated", added: 0, gone: 0 });
+    expect(f.calls).toEqual([[`${WORK_FEEDBACK_LINKS.creative} update`, { project: "p1", outline: OUTLINE, screen: SCREEN }]]);
+    const old = fakeConsume({ peer: { ...SESSION, version: "1.3.0", features: ["answered", "update", "ask"] }, answer: () => ({ ok: true, added: 0, gone: 0 }) });
+    expect(await workFeedbackSource(old.link).screens("creative")).toBe(false);
+    await workFeedbackSource(old.link).update("p1", OUTLINE, "creative", SCREEN);
+    expect(old.calls).toEqual([[`${WORK_FEEDBACK_LINKS.creative} update`, { project: "p1", outline: OUTLINE }]]);
+  });
+  it("Creative's manifest and the catalog announce 1.4.0 with answered, update, ask and screen", async () => {
+    const { readFileSync } = await import("node:fs");
+    const manifest = JSON.parse(readFileSync(new URL("../../../apps/creative/manifest.json", import.meta.url), "utf8"));
+    const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
+    const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
+    for (const m of [manifest, entry]) {
+      const p = m.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.creative);
+      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.creative, version: "1.4.0", features: ["answered", "update", "ask", "screen"] });
+    }
+  });
   it("says whether the board's Canvas takes the page order, without calling anything; an older, absent or silent one does not", async () => {
     const f = fakeConsume({ peer: BOARD });
     expect(await workFeedbackSource(f.link).screens()).toBe(true);

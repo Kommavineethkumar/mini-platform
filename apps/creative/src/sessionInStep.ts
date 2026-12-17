@@ -19,13 +19,20 @@
 // - A view-only session, or one whose live session has ended, is not changed: the answer is "not done".
 // - The person who has the session open here sees "Builder added what changed in Launch tracker" with Undo (one step, undo.tsx);
 //   everyone else just sees the card arrive (Session.tsx, the `told` fade).
+// - The screen in the session (1.4, feature `screen`): the hand-off and each update may also carry the app's parts in page order
+//   (`screen`). It is kept beside the outline in the same entry, so the session can show a small sketch of the app
+//   (ScreenPeek.tsx); an update without one drops it, so the sketch never shows an older screen than the outline. A change of
+//   page order alone is kept quietly, like a change of name: no card.
 //
 // Pure but for `updateSession` and `keepArrivalOutline`, which are handed the rooms.
-import { LIVE_KEY, livePhase, parseLiveState, parseWorkOutline, type CollabRoom, type Kv, type MiniCollab, type WorkOutline, type WorkUpdateCounts } from "@mini/sdk";
+import {
+  LIVE_KEY, livePhase, parseLiveState, parseWorkOutline, parseWorkScreenStrict, type CollabRoom, type Kv, type MiniCollab, type WorkOutline, type WorkScreen,
+  type WorkUpdateCounts,
+} from "@mini/sdk";
 import type { TrailEntry } from "@mini/kit";
 import {
-  appOutlineId, CARD_APP_NAME, isAppOutline, LANES, LIMITS, oneLine, roomOf, SESSION_ID, validItem, type AppOutline, type Card, type CardApp, type Item,
-  type OutlineWords, type SessionInfo,
+  appOutlineId, CARD_APP_NAME, isAppOutline, LANES, LIMITS, OUTLINE_LIMITS, oneLine, roomOf, SESSION_ID, validItem, type AppOutline, type Card, type CardApp,
+  type Item, type OutlineWords, type ScreenWords, type SessionInfo,
 } from "./model";
 import { HANDOFF_KEY } from "./handoff";
 import { readBook, roomSettled, TRAIL_BOOK_KEY } from "./trail";
@@ -59,6 +66,15 @@ export function outlineChanges(before: OutlineWords, now: OutlineWords): { added
 
 /** Whether two outlines say the same thing. */
 export const sameOutline = (a: OutlineWords, b: OutlineWords): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** Whether two screens (or no screen) show the same parts in the same order. */
+export const sameScreen = (a: ScreenWords | null | undefined, b: ScreenWords | null | undefined): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/** What is kept of the app: the entry, with the screen beside it when there is one and the whole entry still fits a room's. */
+function keptEntry(e: Omit<AppOutline, "screen">, screen: ScreenWords | null | undefined): AppOutline {
+  if (!screen?.length) return e;
+  const withScreen: AppOutline = { ...e, screen };
+  return JSON.stringify(withScreen).length <= OUTLINE_LIMITS.entryChars ? withScreen : e;
+}
 
 const listed = (items: readonly string[]): string => {
   const shown = items.slice(0, TOLD_LIMITS.items).map((i) => oneLine(i, TOLD_LIMITS.item));
@@ -108,11 +124,12 @@ export interface Telling {
 
 /**
  * What telling a session about `now` writes, from what the room holds: nothing when the session already knows (counts 0/0), else
- * the ops (one step) with the values they replace. Pure; `get` and `entries` read the room, `id` makes a new card id.
+ * the ops (one step) with the values they replace. Pure; `get` and `entries` read the room, `id` makes a new card id. `screen`,
+ * the app's parts in page order when the update carried them, is kept beside the outline; a new screen alone is written quietly.
  */
 export function telling(
   now: OutlineWords, kind: SessionInfo["kind"], room: { get(id: string): { value: unknown; seq: number } | undefined; entries(): Iterable<{ id: string; value: unknown }> },
-  at: number, id: () => string,
+  at: number, id: () => string, screen?: ScreenWords | null,
 ): Telling | null {
   const key = appOutlineId(IN_STEP_APP);
   const entry = room.get(key);
@@ -120,18 +137,20 @@ export function telling(
   const seqOf = (x: string) => room.get(x)?.seq ?? 0;
   const before = new Map<string, Item | undefined>();
   const zero = { added: 0, gone: 0 };
-  if (kept && sameOutline(kept.outline, now)) return null;
+  const shot = screen?.length ? screen : null;
+  const toldEntry = (rest: Pick<AppOutline, "base" | "card" | "said"> = {}): AppOutline => keptEntry({ t: "outline", app: IN_STEP_APP, outline: now, at, ...rest }, shot);
+  if (kept && sameOutline(kept.outline, now) && sameScreen(kept.screen, toldEntry().screen)) return null;
   if (!kept) {
     // Never told: this is where the session starts. Nothing to say yet.
     before.set(key, undefined);
-    return { ops: [{ op: "set", id: key, value: { t: "outline", app: IN_STEP_APP, outline: now, at }, ifSeq: seqOf(key) }], before, said: "", counts: zero };
+    return { ops: [{ op: "set", id: key, value: toldEntry(), ifSeq: seqOf(key) }], before, said: "", counts: zero };
   }
   const told = outlineChanges(kept.outline, now);
   const keepRest = { ...(kept.base ? { base: kept.base } : {}), ...(kept.card ? { card: kept.card } : {}), ...(kept.said ? { said: kept.said } : {}) };
   before.set(key, kept);
   if (!told.added.length && !told.gone.length) {
-    // The name or the order changed, not the parts: remember it, say nothing.
-    return { ops: [{ op: "set", id: key, value: { t: "outline", app: IN_STEP_APP, outline: now, at, ...keepRest }, ifSeq: seqOf(key) }], before, said: "", counts: zero };
+    // The name, the order or only the screen changed, not the parts: remember it, say nothing.
+    return { ops: [{ op: "set", id: key, value: toldEntry(keepRest), ifSeq: seqOf(key) }], before, said: "", counts: zero };
   }
   const lane = firstLane(kind);
   const mine = kept.card ? room.get(kept.card) : undefined;
@@ -144,7 +163,7 @@ export function telling(
     // Back as it was before Creative's card, which nobody took up: the card goes, and the session is as it was.
     before.set(kept.card, mine?.value as Item);
     return {
-      ops: [{ op: "del", id: kept.card, ifSeq: mine?.seq ?? 0 }, { op: "set", id: key, value: { t: "outline", app: IN_STEP_APP, outline: now, at }, ifSeq: seqOf(key) }],
+      ops: [{ op: "del", id: kept.card, ifSeq: mine?.seq ?? 0 }, { op: "set", id: key, value: toldEntry(), ifSeq: seqOf(key) }],
       before, said: `${name} took back what changed in ${app}.`, counts,
     };
   }
@@ -155,7 +174,7 @@ export function telling(
   return {
     ops: [
       { op: "set", id: cardId, value: card, ifSeq: untouched ? mine?.seq ?? 0 : 0 },
-      { op: "set", id: key, value: { t: "outline", app: IN_STEP_APP, outline: now, at, base, card: cardId, said: text }, ifSeq: seqOf(key) },
+      { op: "set", id: key, value: toldEntry({ base, card: cardId, said: text }), ifSeq: seqOf(key) },
     ],
     before, said: `${name} ${untouched ? "updated" : "added"} what changed in ${app}.`, counts,
   };
@@ -189,9 +208,11 @@ export function sayTold(t: Told): void {
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Write what `telling` said into `room`, refusing a view-only, closed or ended session, and never once `until` has passed. */
-export async function tellRoom(room: TellRoom, session: string, now: OutlineWords, kind: SessionInfo["kind"], until: number, clock: () => number, heard: boolean): Promise<WorkUpdateCounts | null> {
+export async function tellRoom(
+  room: TellRoom, session: string, now: OutlineWords, kind: SessionInfo["kind"], until: number, clock: () => number, heard: boolean, screen?: ScreenWords | null,
+): Promise<WorkUpdateCounts | null> {
   if (room.readOnly || room.status === "loading" || room.status === "closed" || room.status === "access-removed" || sessionEnded(room)) return null;
-  const t = telling(now, kind, room as never, clock(), () => crypto.randomUUID());
+  const t = telling(now, kind, room as never, clock(), () => crypto.randomUUID(), screen);
   if (!t) return { added: 0, gone: 0 };
   if (clock() > until) return null;
   const confirmed = new Map<string, number>();
@@ -238,20 +259,23 @@ export interface InStepPane {
  * Tell the newest session started from `project` what changed in the app (`work.feedback.creative`, call `update`). Counts when
  * it did, or when there was nothing to tell; null when there is no such session here, it is view only or ended, the write was
  * refused, or `until` passed. A session not open here is opened with presence off, so nobody is shown in it, and closed after.
+ * 1.4: `screen`, when the update carries it, is kept beside the outline (the screen in the session).
  */
-export async function updateSession(u: { project: string; outline: WorkOutline }, until: number, pane: InStepPane, clock: () => number = Date.now): Promise<WorkUpdateCounts | null> {
+export async function updateSession(
+  u: { project: string; outline: WorkOutline; screen?: WorkScreen }, until: number, pane: InStepPane, clock: () => number = Date.now,
+): Promise<WorkUpdateCounts | null> {
   const { collab, kv } = pane;
   if (!collab || !kv) return null;
   const session = newestSessionFrom(readBook(await kv.get(TRAIL_BOOK_KEY)), u.project, pane.listed);
   const info = session ? pane.listed(session) : undefined;
   if (!session || !info) return null;
   const open = pane.openRoom?.(session);
-  if (isTellRoom(open)) return tellRoom(open, session, u.outline, info.kind, until, clock, true);
+  if (isTellRoom(open)) return tellRoom(open, session, u.outline, info.kind, until, clock, true, u.screen);
   let room: Awaited<ReturnType<MiniCollab["room"]>> | null = null;
   try {
     room = await collab.room<Item, unknown>(roomOf(session), { validate: validItem, presenceMs: 0 });
     await roomSettled(room as never);
-    return await tellRoom(room as unknown as TellRoom, session, u.outline, info.kind, until, clock, false);
+    return await tellRoom(room as unknown as TellRoom, session, u.outline, info.kind, until, clock, false, u.screen);
   } catch {
     return null;
   } finally {
@@ -268,10 +292,23 @@ export function arrivalOutline(params: unknown): WorkOutline | null {
 }
 
 /**
- * A session just started from Builder's hand-off is told what the app was then, so a later update can say what changed. The
- * room is opened with presence off and closed; a session that cannot be written simply starts untold.
+ * The screen a "Get feedback in a session" from Builder carried (the screen in the session, Labs): the app's parts in page order,
+ * read strictly (`parseWorkScreenStrict`: a part with any other key, an unknown kind or no words, and the whole screen is left
+ * out), only from Builder and only for a review session. Null otherwise.
  */
-export async function keepArrivalOutline(collab: MiniCollab | undefined, session: string, outline: WorkOutline, at: number = Date.now()): Promise<void> {
+export function arrivalScreen(params: unknown): WorkScreen | null {
+  const h = rec(rec(params)?.[HANDOFF_KEY]);
+  return h && h.from === "builder" && h.kind === "review" && h.screen !== undefined ? parseWorkScreenStrict(h.screen) : null;
+}
+
+/**
+ * A session just started from Builder's hand-off is told what the app was then, so a later update can say what changed, and
+ * (with `screen`) what its screen looked like. The room is opened with presence off and closed; a session that cannot be written
+ * simply starts untold.
+ */
+export async function keepArrivalOutline(
+  collab: MiniCollab | undefined, session: string, outline: WorkOutline, at: number = Date.now(), screen?: ScreenWords | null,
+): Promise<void> {
   if (!collab || !SESSION_ID.test(session)) return;
   let room: Awaited<ReturnType<MiniCollab["room"]>> | null = null;
   try {
@@ -279,7 +316,7 @@ export async function keepArrivalOutline(collab: MiniCollab | undefined, session
     await roomSettled(room as never);
     const key = appOutlineId(IN_STEP_APP);
     if (room.readOnly || room.get(key) !== undefined) return;
-    await room.update(key, { t: "outline", app: IN_STEP_APP, outline, at });
+    await room.update(key, keptEntry({ t: "outline", app: IN_STEP_APP, outline, at }, screen));
   } catch {
     /* the session starts untold */
   } finally {

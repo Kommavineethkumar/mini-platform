@@ -29,7 +29,8 @@
 //
 // 1.4 ("A sketch of the screen") lets `update` carry one more optional key, `screen`: the app's parts in page order, each
 // exactly `{ k, t }` (`k` "heading", "button" or "field", `t` its words, at most 60 characters), at most 40. Canvas, which draws
-// a Builder app as a sketch of its screen, says so with the feature `screen` and keeps the sketch in page order with it. A
+// a Builder app as a sketch of its screen, says so with the feature `screen` and keeps the sketch in page order with it; so does
+// Creative, which keeps the screen with the review session for its small sketch of the app ("The screen in the session"). A
 // consumer sends `screen` only to a provider that says `screen`; a provider without it refuses a call that carries it.
 //
 //   // a provider (Canvas), only while its own Trail lab is on

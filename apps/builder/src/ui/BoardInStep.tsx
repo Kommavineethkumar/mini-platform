@@ -7,6 +7,8 @@
 //
 // A sketch of the screen: when only the page order changed (the outline is the same), the board is behind only if its Canvas
 // says it takes the page order; Builder asks that once when it matters, and again when the window gets focus while it said no.
+// The screen in the session: the review session is kept the same way, with the screen going to a Creative that says `screen`
+// (the source sends it only where the place says so), so a session's sketch of the app follows the app too.
 //
 // This file asks and keeps; the words and the one Update are drawn by the strip under the app's name, ui/AroundThisApp.tsx.
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -21,7 +23,7 @@ type Book = { get(): Promise<unknown>; set(value: unknown): Promise<void> };
 export interface BoardInStepHost {
   source: () => {
     update?(project: string, outline: WorkOutline, app?: WorkFeedbackApp, screen?: readonly WorkScreenPart[] | null): Promise<WorkBoardUpdate>;
-    /** Whether the board's Canvas takes the page order (`screen`). */
+    /** Whether that place's app (the board's Canvas, the session's Creative) takes the page order (`screen`). */
     screens?(app?: WorkFeedbackApp): Promise<boolean>;
     rest(): void;
   } | null;
@@ -34,6 +36,7 @@ export interface BoardInStepHost {
 export type Said = { text: string; ok: boolean; at: number };
 
 const NO_BOOKS: Record<InStepTo, BoardsBook> = { canvas: [], creative: [] };
+const NO_SCREENS: Record<InStepTo, boolean | null> = { canvas: null, creative: null };
 
 /**
  * The line for `project` while the lab is on: which places show an older version than `now`, what the last press said, and
@@ -46,8 +49,8 @@ export function useBoardInStep(
   const [books, setBooks] = useState<Record<InStepTo, BoardsBook>>(NO_BOOKS);
   const [said, setSaid] = useState<Said | null>(null);
   const [busy, setBusy] = useState(false);
-  // Whether the board's Canvas takes the page order: unknown until it matters.
-  const [screens, setScreens] = useState<boolean | null>(null);
+  // Whether each place's app takes the page order: unknown until it matters.
+  const [screens, setScreens] = useState<Record<InStepTo, boolean | null>>(NO_SCREENS);
   const booksRef = useRef(books);
   booksRef.current = books;
   const store = (to: InStepTo): Book | undefined => (to === "canvas" ? host?.boards : host?.sessions);
@@ -62,22 +65,28 @@ export function useBoardInStep(
     return () => { alive = false; };
   }, [live, host]);
   // Another app, another line.
-  useEffect(() => { setSaid(null); setBusy(false); setScreens(null); }, [project]);
-  // Only the page order changed on a board: whether its Canvas takes the page order decides whether it is behind.
-  const orderOnly = live && !!project && !!host?.boards && !boardBehind(sentFor(books.canvas, project), now)
-    && screenBehind(sentScreenFor(books.canvas, project), screen);
+  useEffect(() => { setSaid(null); setBusy(false); setScreens(NO_SCREENS); }, [project]);
+  // Only the page order changed in a place: whether its app takes the page order decides whether it is behind.
+  const orderOnly = (to: InStepTo) => live && !!project && !!store(to) && !boardBehind(sentFor(books[to], project), now)
+    && screenBehind(sentScreenFor(books[to], project), screen);
+  // The places to ask, as one stable key: those where only the order changed and whose app has not said yes.
+  const asking = IN_STEP_TO.filter((to) => orderOnly(to) && !screens[to]).join(",");
   useEffect(() => {
-    if (!orderOnly || screens) return;
+    if (!asking) return;
     let alive = true;
-    const ask = () => {
+    const places = asking.split(",") as InStepTo[];
+    const ask = (which: readonly InStepTo[]) => {
       const source = host?.source();
-      if (!source?.screens) return;
-      source.screens("canvas").then((yes) => { if (alive) setScreens(yes === true); }, () => {}).finally(() => source.rest());
+      const screensOf = source?.screens;
+      if (!source || !screensOf || !which.length) return;
+      Promise.all(which.map((to) => screensOf.call(source, to).then((yes) => { if (alive) setScreens((s) => ({ ...s, [to]: yes === true })); }, () => {})))
+        .finally(() => source.rest());
     };
-    if (screens === null) ask();
-    window.addEventListener("focus", ask);
-    return () => { alive = false; window.removeEventListener("focus", ask); };
-  }, [orderOnly, screens, host]);
+    ask(places.filter((to) => screens[to] === null));
+    const again = () => ask(places);
+    window.addEventListener("focus", again);
+    return () => { alive = false; window.removeEventListener("focus", again); };
+  }, [asking, screens.canvas, screens.creative, host]);
   // "Updated: …" leaves on its own after a few seconds.
   useEffect(() => {
     if (!said?.ok) return;
@@ -91,7 +100,7 @@ export function useBoardInStep(
     void store(to)?.set(storedBoards(next)).catch(() => {});
   };
   const behindIn: InStepTo[] = live && project
-    ? IN_STEP_TO.filter((to) => !!store(to) && (boardBehind(sentFor(books[to], project), now) || (to === "canvas" && orderOnly && screens === true)))
+    ? IN_STEP_TO.filter((to) => !!store(to) && (boardBehind(sentFor(books[to], project), now) || (orderOnly(to) && screens[to] === true)))
     : [];
   return {
     behind: behindIn.length > 0,
@@ -99,7 +108,7 @@ export function useBoardInStep(
     said: live && project ? said : null,
     busy,
     sent: (p: string | null | undefined, outline: WorkOutline, to: InStepTo = "canvas", parts?: readonly WorkScreenPart[] | null) => {
-      if (live && p && store(to)) keep(to, keepSent(booksRef.current[to], p, outline, to === "canvas" ? parts : null));
+      if (live && p && store(to)) keep(to, keepSent(booksRef.current[to], p, outline, parts));
     },
     update: async () => {
       if (!behindIn.length || busy || !project || !now || !host) return;
@@ -110,9 +119,9 @@ export function useBoardInStep(
       try {
         await Promise.all(asked.map(async (to) => {
           let out: WorkBoardUpdate = { state: "absent" };
-          try { if (source?.update) out = await (to === "canvas" && screen?.length ? source.update(project, now, to, screen) : source.update(project, now, to)); } catch { /* said below */ }
+          try { if (source?.update) out = await (screen?.length ? source.update(project, now, to, screen) : source.update(project, now, to)); } catch { /* said below */ }
           results[to] = out;
-          if (out.state === "updated") keep(to, keepSent(booksRef.current[to], project, now, to === "canvas" ? screen : null));
+          if (out.state === "updated") keep(to, keepSent(booksRef.current[to], project, now, screen));
         }));
       } finally {
         source?.rest();

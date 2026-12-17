@@ -193,6 +193,32 @@ describe("work.feedback through the shell", () => {
     expect(asked).toHaveLength(2);
   });
 
+  it("the screen in the session (1.4): a Creative that serves `screen` takes an update with the app's parts in page order", async () => {
+    const asked: WorkOutlineUpdate[] = [];
+    const w = world([app("dev.mini.builder"), app("dev.mini.creative", WORK_FEEDBACK_LINKS.creative)]);
+    const creative = w.add(providerFrame("f-cr", "dev.mini.creative", "creative", () => SESSION, () => true, (u) => { asked.push(u); return { added: 1, gone: 0 }; }, () => "nq1", true));
+    w.b.hello(creative, { type: "link.hello", link: WORK_FEEDBACK_LINKS.creative, role: "provider", version: "1.4.0", features: ["answered", "update", "ask", "screen"] });
+    const builder = w.consumer("f-bd", "dev.mini.builder");
+    w.b.hello(builder, { type: "link.hello", link: WORK_FEEDBACK_LINKS.creative, role: "consumer", range: "^1.0.0", features: [] });
+    await tick();
+    expect(lastStatus(builder, WORK_FEEDBACK_LINKS.creative)).toMatchObject({ state: "up", peer: { appId: "dev.mini.creative", features: ["answered", "update", "ask", "screen"] } });
+    const update = async (args: unknown) => {
+      await w.b.call(builder.frameId, { type: "link.call", id: `u${builder.posted.length}`, link: WORK_FEEDBACK_LINKS.creative, name: "update", args });
+      for (let i = 0; i < 5; i++) await tick();
+      const r = result(builder) as { ok?: boolean; output?: unknown } | undefined;
+      return r?.ok ? parseWorkFeedbackUpdated(r.output) : { state: "absent" };
+    };
+    const outline = { title: "Launch tracker", groups: [{ title: "Buttons", items: ["Sign up", "Export"] }] };
+    const screen = [{ k: "heading", t: "Launches" }, { k: "field", t: "Email" }, { k: "button", t: "Sign up" }];
+    expect(await update({ project: "p1", outline, screen })).toEqual({ state: "updated", added: 1, gone: 0 });
+    expect(await update({ project: "p1", outline })).toEqual({ state: "updated", added: 1, gone: 0 });
+    expect(asked).toEqual([{ project: "p1", outline, screen }, { project: "p1", outline }]);
+    // Words only: a part that carries a person, or an unknown kind, refuses the whole call.
+    expect(await update({ project: "p1", outline, screen: [{ k: "button", t: "Go", by: "Asha" }] })).toEqual({ state: "refused" });
+    expect(await update({ project: "p1", outline, screen: [{ k: "image", t: "Logo" }] })).toEqual({ state: "refused" });
+    expect(asked).toHaveLength(2);
+  });
+
   it("keeping the session in step: one Update reaches Canvas and Creative, each on its own link, with the same args and answer", async () => {
     const asked: [string, WorkOutlineUpdate][] = [];
     const w = world([app("dev.mini.builder"), app("dev.mini.canvas", WORK_FEEDBACK_LINKS.canvas), app("dev.mini.creative", WORK_FEEDBACK_LINKS.creative)]);
