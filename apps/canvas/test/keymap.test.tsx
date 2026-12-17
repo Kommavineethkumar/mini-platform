@@ -366,3 +366,14 @@ describe("zoom keys", () => {
     expect(k("=", "Equal", { mod: true, alt: true })).toBeNull();
   });
 });
+
+describe("find a layer", () => {
+  it("keeps the layers whose name has every word typed", async () => {
+    const { filterLayers } = await import("../src/BoardView");
+    const shapes = new Map<ShapeId, { kind: string; text?: string }>([[A, { kind: "sticky", text: "Launch plan" }], [B, { kind: "sticky", text: "Budget" }]]);
+    const get = (id: ShapeId) => shapes.get(id);
+    expect(filterLayers([A, B], "", get)).toEqual([A, B]);
+    expect(filterLayers([A, B], "PLAN launch", get)).toEqual([A]);
+    expect(filterLayers([A, B], "nothing", get)).toEqual([]);
+  });
+});

@@ -90,6 +90,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The title starts where a top-level row's name does (the row's 8 px indent plus its own padding). */
 /* Layers shares the panel header of Comments and Chat (.chat-head): the same title, close button and hairline. */
 .canvas-app .layers-head { flex: none; }
+/* A small "New" mark beside a menu row that has just arrived. */
+.canvas-app .canvas-new, .canvas-new { display: inline-block; margin-left: var(--sp-15); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-micro); font-weight: 600; line-height: 1.6; vertical-align: 1px; }
+/* Find a layer: the search above the list, and how many rows it keeps. */
+.canvas-app .layers-find { flex: none; padding: 0 var(--sp-2) var(--sp-1); }
+.canvas-app .layers-find .inp { border-radius: var(--r-pill); }
+.canvas-app .layers-find-count { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
 /* A panel with nothing in it yet (the kit's empty state): one plain sentence and where to go next, in the middle of the space. */
 .canvas-app .panel-empty { display: block; padding: var(--sp-6) var(--sp-3); }
 .canvas-app .panel-empty .mini-empty { animation: canvas-fade var(--dur-enter) var(--ease, ease-out) both; }

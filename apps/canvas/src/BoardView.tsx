@@ -20,7 +20,7 @@ import type { Navigation } from "./navigation";
 import type { Picture, Target } from "./annotate";
 import type { Placed } from "./spatial";
 import { mini, type Kv, } from "@mini/sdk";
-import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, reducedMotion, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, Field, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, reducedMotion, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
@@ -919,8 +919,11 @@ function LayersList({
   store: MutableRef<Layout>;
   selectLayer: (id: ShapeId, additive: boolean) => void;
 }) {
-  const reversed = order.length ? [...order].reverse() : order;
-  const chunk = useAutoChunk(reversed.length, { initial: 60, step: 60, resetKey: boardKey });
+  const [query, setQuery] = useState("");
+  useEffect(() => setQuery(""), [boardKey]);
+  const all = order.length ? [...order].reverse() : order;
+  const reversed = filterLayers(all, query, (id) => store.current.doc.get(id));
+  const chunk = useAutoChunk(reversed.length, { initial: 60, step: 60, resetKey: `${boardKey}\n${query}` });
   const visible = chunk.hasMore ? reversed.slice(0, chunk.shown) : reversed;
   const selectedSet = new Set(selection);
   // A shape picked on the board brings its row into view with a short highlight; a row picked here is already in view.
@@ -937,6 +940,20 @@ function LayersList({
     opened.current = true;
   }, [selKey, layersRef]);
   return (
+    <>
+    {order.length > 1 && (
+      <div class="layers-find" onKeyDown={(e) => {
+        // Escape empties the search first; with nothing typed it goes on to the pane (the selection, then closing).
+        if (e.key !== "Escape" || !query) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setQuery("");
+      }}>
+        <Field ariaLabel="Find a layer" icon="search" placeholder="Find a layer" value={query} onInput={setQuery}
+          trailing={query ? <span class="layers-find-count num" aria-live="polite">{reversed.length} of {all.length}</span> : undefined} />
+      </div>
+    )}
+    {query && reversed.length === 0 && <div class="panel-empty"><EmptyState icon="search" title="No matching layers" sub="Try other words, or press Escape to see every layer." /></div>}
     <ul ref={layersRef} class="layers" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
       {visible.map((id) => {
         const s = store.current.doc.get(id);
@@ -945,7 +962,20 @@ function LayersList({
       })}
       {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
     </ul>
+    </>
   );
+}
+
+/** The layers whose name has every word typed, in any order and any case; all of them when nothing is typed. */
+export function filterLayers<S extends { kind: string; text?: unknown }>(ids: readonly ShapeId[], query: string, get: (id: ShapeId) => S | undefined): ShapeId[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return ids as ShapeId[];
+  return ids.filter((id) => {
+    const s = get(id);
+    if (!s) return false;
+    const name = layerName(s).toLowerCase();
+    return words.every((w) => name.includes(w));
+  });
 }
 
 interface LayerRowProps { id: ShapeId; shape: { kind: string; text?: unknown }; on: boolean; depth: number; pick: (id: ShapeId, additive: boolean) => void }
