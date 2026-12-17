@@ -6,6 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DIM_LABEL, DIM_ON_SAID, heatOf, huesByName, mostVotes, stickersOf } from "../src/lightUp";
+import { RULES_ID } from "../src/model";
 import { Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown> }));
@@ -86,9 +87,9 @@ afterEach(async () => {
   fx.settings = {};
 });
 
-async function open(settings: Record<string, unknown>) {
+async function open(settings: Record<string, unknown>, extra: { id: string; value: unknown }[] = []) {
   fx.settings = settings;
-  fx.room = fakeRoom(entries());
+  fx.room = fakeRoom([...entries(), ...extra]);
   await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 }
@@ -129,6 +130,15 @@ describe("on the board", () => {
     await act(() => { more?.click(); });
     await act(() => { items().find((i) => i.textContent?.trim() === DIM_LABEL)?.click(); });
     expect(root.querySelector(".lanes")?.classList.contains("dim-cold")).toBe(false);
+  });
+
+  it("stays dark while the votes are hidden, so no glow or face tells what the counts hide", async () => {
+    await open({ labsLightUp: true }, [{ id: RULES_ID, value: { t: "rules", votes: 3, hidden: true, by, at: 9 } }]);
+    expect(root.querySelector(".lanes")?.classList.contains("lit")).toBe(false);
+    expect(card("Hack week").hasAttribute("data-heat")).toBe(false);
+    expect(root.querySelector(".vote-stickers")).toBeNull();
+    await act(() => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); });
+    expect(items().some((i) => i.textContent?.includes(DIM_LABEL))).toBe(false);
   });
 
   it("offers no dimming while the switch is off", async () => {
