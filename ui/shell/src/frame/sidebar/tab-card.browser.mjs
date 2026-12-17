@@ -1,6 +1,6 @@
 // Runs from any directory: node ui/shell/src/frame/sidebar/tab-card.browser.mjs (CHROME_PATH overrides the local Chrome).
 // The tab card in real Chrome (lab page lab/tabcard): it opens after the pointer rests, sits below its row on the overlay layer,
-// shows the title cut to three lines and the picture, is not opened by a pointer sweeping past, closes on Escape, is not drawn
+// shows the title cut to three lines and the picture, is not opened by a pointer sweeping past, stays while the pointer is on it, closes on Escape, is not drawn
 // where a native page covers every place, and a row that hides itself (private) has no card and keeps its title.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
@@ -59,19 +59,25 @@ try {
   assert.equal(await page.evaluate(() => document.getElementById("row-one").getAttribute("aria-describedby")), await page.evaluate(() => document.querySelector(".mini-hovercard").id));
   assert.equal(await page.evaluate(() => document.getElementById("row-one").getAttribute("title")), null, "the card replaces the native title");
 
-  // 3. The card takes no pointer and no focus (it covers the next rows); Escape closes it.
-  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector(".mini-hovercard")).pointerEvents), "none");
+  // 3. The card takes the pointer (it covers the next rows, so the pointer must be able to stay on it) but never focus; Escape closes it.
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector(".mini-hovercard")).pointerEvents), "auto");
   assert.notEqual(await page.evaluate(() => document.activeElement?.closest?.(".mini-hovercard") ? 1 : 0), 1);
   await page.keyboard.press("Escape");
   assert.equal(await card(), null, "Escape closes");
 
-  // 4. The next row sits under the open card; moving onto it hands over faster than the first rest.
+  // 4. The card lies over the next row: a pointer that moves from the row onto the card keeps it (the next row does not swap it), and
+  //    it closes after the pointer leaves the card.
   await page.mouse.move(600, 600);
   await page.mouse.move(a.x + 20, a.y + 10);
-  await page.waitForFunction(() => !!document.querySelector(".mini-hovercard"), null, { timeout: 3000 });
-  await page.mouse.move(b.x + 20, b.y + 10);
-  await page.waitForFunction(() => document.querySelector(".mini-hovercard")?.textContent?.includes("Second"), null, { timeout: 1000 });
-  assert.equal(await page.evaluate(() => document.querySelectorAll(".mini-hovercard").length), 1);
+  await page.waitForFunction(() => !!document.querySelector('.mini-hovercard[data-ready="1"]'), null, { timeout: 3000 });
+  const c4 = await card();
+  assert.ok(b.y < c4.y + c4.h && b.y + b.h > c4.y, "the card lies over the next row");
+  await page.mouse.move(c4.x + c4.w / 2, c4.y + 10, { steps: 8 });
+  await page.waitForTimeout(1200);
+  const kept = await card();
+  assert.ok(kept?.text.includes("A long page title"), `the card stays while the pointer is on it (${kept?.text})`);
+  await page.mouse.move(600, 600, { steps: 6 });
+  await page.waitForFunction(() => !document.querySelector(".mini-hovercard"), null, { timeout: 1500 });
 
   // 5. A native page over every place: no card.
   await page.mouse.move(600, 600);
@@ -98,7 +104,7 @@ try {
   assert.equal(await card(), null, "a key press closes");
 
   assert.deepEqual(errors, [], "no page errors");
-  console.log("ok tab card: rest, placement, layer, hand-over, native page, private row, keyboard");
+  console.log("ok tab card: rest, placement, layer, pointer on the card, native page, private row, keyboard");
 } catch (e) {
   failed = true;
   console.error(e);
