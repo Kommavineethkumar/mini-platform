@@ -38,15 +38,3 @@ export function invite(peers: readonly Peer[], answered: ReadonlySet<string>, fo
   }
   return best;
 }
-
-/** How many of the people here are riding along with me now: those whose shared view sits on mine. */
-export function riders(peers: readonly { id?: string; live?: unknown }[], mine: { cx: number; cy: number; zoom: number } | null): number {
-  if (!mine) return 0;
-  let n = 0;
-  for (const p of peers) {
-    const v = (p.live as Record<string, unknown> | null | undefined)?.view as { cx?: unknown; cy?: unknown; zoom?: unknown } | undefined;
-    if (!v || typeof v.cx !== "number" || typeof v.cy !== "number" || typeof v.zoom !== "number") continue;
-    if (Math.abs(v.cx - mine.cx) * mine.zoom < 24 && Math.abs(v.cy - mine.cy) * mine.zoom < 24 && Math.abs(v.zoom - mine.zoom) < 0.01) n++;
-  }
-  return n;
-}

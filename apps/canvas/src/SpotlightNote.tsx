@@ -1,12 +1,12 @@
-// Spotlight (Labs, spotlight.ts): the note that says my spotlight is on (with how many ride along, and Stop), or the
+// Spotlight (Labs, spotlight.ts): the note that says my spotlight is on (with Stop), or the
 // note that tells me a teammate asks everyone to follow, with Follow and Not now. Nobody's view moves until they choose.
 import type { JSX } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { Button } from "@mini/kit";
 
 export function SpotlightNote(p: {
-  /** My spotlight, while it is on: how many people ride along. */
-  mine: { riding: number } | null;
+  /** My spotlight is on; remote acceptance is not reported. */
+  mine: boolean;
   /** A teammate's spotlight I have not answered. */
   invite: { id: string; name: string; hue: number } | null;
   follow(): void;
@@ -30,11 +30,10 @@ export function SpotlightNote(p: {
     }
   });
   if (p.mine) {
-    const n = p.mine.riding;
     return (
       <div class="spotlight-pill" role="status" data-mine="">
         <span class="spotlight-dot" aria-hidden="true" />
-        <span>Spotlight on. {n === 0 ? "Everyone can follow you." : n === 1 ? "1 person is following you." : `${n} people are following you.`}</span>
+        <span>Spotlight on. Teammates can choose to follow you.</span>
         <Button size="sm" kind="ghost" onClick={p.stop}>Stop</Button>
       </div>
     );

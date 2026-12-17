@@ -74,7 +74,7 @@ import { FOLLOW_EASE_MS, FOLLOW_OFFER_MS, followLab, followTarget, sameView as s
 import { rollLab, rollOf, type RollRow } from "./rollcall";
 import { facesLab, facesOf } from "./mapFaces";
 import { hopLab, hopOps, hopTarget, outOf } from "./framehop";
-import { invite as spotInvite, liveSpot, riders, spotKey, spotlightLab, type LiveSpot } from "./spotlight";
+import { invite as spotInvite, liveSpot, spotKey, spotlightLab, type LiveSpot } from "./spotlight";
 import type { LaserHandle } from "./LaserLayer";
 import { turnOf } from "./transform";
 import { portsLab } from "./ports";
@@ -1818,11 +1818,10 @@ export function App() {
       } : null}
       follow={followOn || spotOn ? { offer: followOffer, following, start: (who) => { spotRide.current = null; setFollowing(who); setFollowOffer(null); }, stop: () => setFollowing(null) } : null}
       spotlight={spotOn && room ? (() => {
-        const st = stageRef.current;
         const inv = mySpot || following || followOffer ? null : spotInvite(rs.peers, answered, null);
         const answer = () => { if (inv) setAnswered((was) => new Set(was).add(spotKey(inv.key, inv.spot))); };
         return {
-          mine: mySpot ? { riding: riders(rs.peers, viewOf(vp, st?.clientWidth ?? 0, st?.clientHeight ?? 0)) } : null,
+          mine: mySpot !== null,
           invite: inv && { id: spotKey(inv.key, inv.spot), name: inv.name, hue: inv.hue },
           follow: () => { if (!inv) return; answer(); spotRide.current = spotKey(inv.key, inv.spot); setFollowOffer(null); setFollowing({ key: inv.key, name: inv.name, hue: inv.hue }); },
           dismiss: answer,

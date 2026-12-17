@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { invite, liveSpot, riders, spotKey, spotlightLab } from "../src/spotlight";
+import { invite, liveSpot, spotKey, spotlightLab } from "../src/spotlight";
 import { SpotlightNote } from "../src/SpotlightNote";
 import { liveOf } from "../src/collab";
 
@@ -41,41 +41,24 @@ describe("whose spotlight to ask me about", () => {
   });
 });
 
-describe("how many ride along", () => {
-  it("counts the people whose view sits on mine", () => {
-    const mine = { cx: 100, cy: 100, zoom: 1 };
-    const peers = [
-      { id: "a", live: { view: { cx: 105, cy: 98, zoom: 1 } } },
-      { id: "b", live: { view: { cx: 900, cy: 100, zoom: 1 } } },
-      { id: "c", live: { view: { cx: 100, cy: 100, zoom: 2 } } },
-      { id: "d" },
-    ];
-    expect(riders(peers, mine)).toBe(1);
-    expect(riders(peers, null)).toBe(0);
-  });
-});
-
 describe("the Spotlight note", () => {
   let host: HTMLDivElement;
   beforeEach(() => { host = document.createElement("div"); document.body.append(host); });
   afterEach(() => { act(() => { render(null, host); }); host.remove(); });
   const none = { follow: () => {}, dismiss: () => {}, stop: () => {} };
 
-  it("says my spotlight is on, counts riders, and stops", () => {
+  it("says teammates can choose to follow without claiming anyone accepted, and stops", () => {
     const stop = vi.fn();
-    act(() => { render(<SpotlightNote mine={{ riding: 0 }} invite={null} {...none} stop={stop} />, host); });
-    expect(host.textContent).toContain("Everyone can follow you.");
-    act(() => { render(<SpotlightNote mine={{ riding: 2 }} invite={null} {...none} stop={stop} />, host); });
-    expect(host.textContent).toContain("2 people are following you.");
-    act(() => { render(<SpotlightNote mine={{ riding: 1 }} invite={null} {...none} stop={stop} />, host); });
-    expect(host.textContent).toContain("1 person is following you.");
+    act(() => { render(<SpotlightNote mine invite={null} {...none} stop={stop} />, host); });
+    expect(host.textContent).toContain("Spotlight on. Teammates can choose to follow you.");
+    expect(host.textContent).not.toContain("following you");
     act(() => { [...host.querySelectorAll("button")].find((b) => b.textContent === "Stop")?.click(); });
-    expect(stop).toHaveBeenCalled();
+    expect(stop).toHaveBeenCalledOnce();
   });
 
   it("asks before anyone's view moves: Follow or Not now", () => {
     const follow = vi.fn(), dismiss = vi.fn();
-    act(() => { render(<SpotlightNote mine={null} invite={{ id: "ben@100", name: "Ben", hue: 10 }} {...none} follow={follow} dismiss={dismiss} />, host); });
+    act(() => { render(<SpotlightNote mine={false} invite={{ id: "ben@100", name: "Ben", hue: 10 }} {...none} follow={follow} dismiss={dismiss} />, host); });
     const note = host.querySelector(".spotlight-pill");
     expect(note?.getAttribute("role")).toBe("status");
     expect(note?.getAttribute("data-peer-hue")).toBe("2");
@@ -97,15 +80,15 @@ describe("the Spotlight note", () => {
       const next = { ...original, id: "second@200", hue: 2 };
       const note = () => host.querySelector<HTMLElement>(".spotlight-pill");
       const button = () => [...host.querySelectorAll("button")].find(b => b.textContent === "Follow");
-      act(() => render(<SpotlightNote mine={null} invite={original} {...none} follow={oldFollow} />, host));
+      act(() => render(<SpotlightNote mine={false} invite={original} {...none} follow={oldFollow} />, host));
       const first = button();
       if (!first) throw new Error("Missing original Spotlight invitation");
       (owner === "focused Follow" ? first : outside).focus();
-      act(() => render(<SpotlightNote mine={null} invite={{ ...original }} {...none} follow={oldFollow} />, host));
+      act(() => render(<SpotlightNote mine={false} invite={{ ...original }} {...none} follow={oldFollow} />, host));
       expect(button()).toBe(first);
       expect(document.activeElement).toBe(owner === "focused Follow" ? first : outside);
 
-      act(() => render(<SpotlightNote mine={null} invite={next} {...none} follow={nextFollow} />, host));
+      act(() => render(<SpotlightNote mine={false} invite={next} {...none} follow={nextFollow} />, host));
       expect(first.isConnected).toBe(false);
       expect(document.activeElement).toBe(owner === "focused Follow" ? note() : outside);
       expect(oldFollow).not.toHaveBeenCalled();
@@ -119,7 +102,7 @@ describe("the Spotlight note", () => {
   });
 
   it("shows nothing with no spotlight", () => {
-    act(() => { render(<SpotlightNote mine={null} invite={null} {...none} />, host); });
+    act(() => { render(<SpotlightNote mine={false} invite={null} {...none} />, host); });
     expect(host.innerHTML).toBe("");
   });
 });
