@@ -41,7 +41,7 @@ describe("iconsForUrls", () => {
       "b.test": "data:text/html;base64,AAAA",
       "c.test": "javascript:alert(1)",
       "d.test": 42,
-      "e.test": "data:image/png;base64," + "A".repeat(MAX_ICON),
+      "e.test": `data:image/png;base64,${"A".repeat(MAX_ICON)}`,
       "f.test": PNG,
     };
     const urls = ["a", "b", "c", "d", "e", "f"].map((h) => `https://${h}.test/`);

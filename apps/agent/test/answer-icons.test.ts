@@ -75,15 +75,15 @@ describe("the store", () => {
     expect(calls).toHaveLength(0);
     await settle();
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.urls).toHaveLength(20);
-    expect(calls[0]!.action).toBe("browser.icons.v1");
-    expect(calls[0]!.opts).toEqual({ waitMs: 0 });
+    expect(calls[0]?.urls).toHaveLength(20);
+    expect(calls[0]?.action).toBe("browser.icons.v1");
+    expect(calls[0]?.opts).toEqual({ waitMs: 0 });
     await settle(1000);
     expect(calls).toHaveLength(1); // the first call has not answered yet
     release({ status: "ok", output: { icons: {} } });
     await settle();
     expect(calls).toHaveLength(2);
-    expect(calls[1]!.urls).toHaveLength(5);
+    expect(calls[1]?.urls).toHaveLength(5);
   });
 
   it("asks once per host however often it is wanted", async () => {
@@ -94,7 +94,7 @@ describe("the store", () => {
     store.want("https://example.com/c");
     await settle();
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.urls).toEqual(["https://example.com/a"]);
+    expect(calls[0]?.urls).toEqual(["https://example.com/a"]);
     expect(store.get("https://example.com/zzz")).toBe(PNG);
     expect(store.get("https://www.example.com/b")).toBe(PNG);
   });
@@ -168,12 +168,12 @@ describe("the store", () => {
 
   it("a value that is not an image data url is dropped", async () => {
     answer = async (urls) => ({ status: "ok", output: { icons: {
-      [urls[0]!]: "https://tracker.test/pixel.png", [urls[1]!]: "javascript:alert(1)", [urls[2]!]: "data:text/html;base64,AAAA",
-      [urls[3]!]: "data:image/png;base64," + "A".repeat(8 * 1024), [urls[4]!]: 7, [urls[5]!]: PNG,
+      [urls[0] as string]: "https://tracker.test/pixel.png", [urls[1] as string]: "javascript:alert(1)", [urls[2] as string]: "data:text/html;base64,AAAA",
+      [urls[3] as string]: `data:image/png;base64,${"A".repeat(8 * 1024)}`, [urls[4] as string]: 7, [urls[5] as string]: PNG,
       "https://not-asked.test/": PNG,
     } } });
     const urls = ["a", "b", "c", "d", "e", "f"].map((h) => `https://${h}.test/`);
-    urls.forEach((u) => store.want(u));
+    for (const u of urls) store.want(u);
     await settle();
     expect(urls.map((u) => store.get(u))).toEqual([undefined, undefined, undefined, undefined, undefined, PNG]);
     expect(store.get("https://not-asked.test/")).toBeUndefined();

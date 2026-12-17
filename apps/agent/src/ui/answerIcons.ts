@@ -40,7 +40,7 @@ export function displayAddress(href: string): string {
   const host = linkHost(href);
   if (!host) return href;
   const path = new URL(href).pathname.replace(/\/$/, "");
-  return host + (path.length > PATH_SHOWN ? path.slice(0, PATH_SHOWN) + "…" : path);
+  return `${host}${path.length > PATH_SHOWN ? `${path.slice(0, PATH_SHOWN)}…` : path}`;
 }
 
 type Reply = { status: string; output?: unknown };
@@ -83,7 +83,11 @@ export class AnswerIcons {
     this.inFlight = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
-    this.listeners.forEach((l) => l());
+    this.notify();
+  }
+
+  private notify(): void {
+    for (const listener of this.listeners) listener();
   }
 
   subscribe(listener: () => void): () => void {
@@ -121,10 +125,10 @@ export class AnswerIcons {
     const action = this.action;
     if (!caller || !action || this.inFlight || !this.pending.size) return;
     const batch = [...this.pending].slice(0, BATCH_MAX);
-    batch.forEach(([host]) => {
+    for (const [host] of batch) {
       this.pending.delete(host);
       this.asking.add(host);
-    });
+    }
     const epoch = this.epoch;
     this.inFlight = true;
     let icons: Record<string, unknown> | undefined;
@@ -137,13 +141,13 @@ export class AnswerIcons {
     }
     if (epoch !== this.epoch) return;
     this.inFlight = false;
-    batch.forEach(([host]) => this.asking.delete(host));
+    for (const [host] of batch) this.asking.delete(host);
     const now = Date.now();
     for (const [host, url] of batch) {
       const icon = icons && Object.hasOwn(icons, url) && validIcon(icons[url]) ? (icons[url] as string) : null;
       this.remember(host, { icon, until: icon ? Infinity : now + (icons ? MISS_MS : FAILED_MS) });
     }
-    this.listeners.forEach((l) => l());
+    this.notify();
     this.schedule();
   }
 

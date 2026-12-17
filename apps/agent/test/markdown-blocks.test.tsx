@@ -162,7 +162,7 @@ describe("Markdown links", () => {
   /** Teach the store an icon the way a reply would: through its own call, with no timers involved. */
   const know = async (urls: string[]) => {
     answerIcons.setSource({ invoke: async (_a, input) => ({ status: "ok", output: { icons: Object.fromEntries((input as { urls: string[] }).urls.map((u) => [u, PNG])) } }) }, "browser.icons.v1");
-    urls.forEach((u) => answerIcons.want(u));
+    for (const u of urls) answerIcons.want(u);
     await new Promise((r) => setTimeout(r, 400));
   };
   afterEach(() => { answerIcons.setSource(undefined, undefined); document.body.innerHTML = ""; });
@@ -181,12 +181,12 @@ describe("Markdown links", () => {
     await know(["https://example.com/a"]);
     const el = show("[known](https://example.com/a) and [unknown](https://nowhere.test/b)");
     const [known, unknown] = [...el.querySelectorAll("a.answer-link")];
-    const img = known!.querySelector("img.answer-link-icon") as HTMLImageElement;
+    const img = known?.querySelector("img.answer-link-icon") as HTMLImageElement;
     expect(img.getAttribute("src")).toBe(PNG);
-    expect(known!.firstElementChild).toBe(img);
-    expect(known!.textContent).toBe("known");
-    expect(unknown!.querySelector("img")).toBeNull();
-    expect(unknown!.innerHTML).toBe("unknown");
+    expect(known?.firstElementChild).toBe(img);
+    expect(known?.textContent).toBe("known");
+    expect(unknown?.querySelector("img")).toBeNull();
+    expect(unknown?.innerHTML).toBe("unknown");
   });
 
   it("shortens a bare address to its host and path and keeps the full address in the tooltip", () => {
