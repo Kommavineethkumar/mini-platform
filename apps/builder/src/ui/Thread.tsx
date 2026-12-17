@@ -11,7 +11,14 @@ import { planForPeople } from "../core/app/planread";
 import { holdLine, type LineHold, type LinedUp, MAX_LINED_UP } from "../core/lineUp";
 import type { CapDraft, Turn } from "../core/types";
 import type { BuildStep } from "./BuildProgress";
+import { pressLine, pressRows, type StepsRead } from "../core/planSteps";
 import { useEnterSend } from "./useEnterSend";
+
+/** The running turn's line: the step in progress while a planned reply is written (Labs), else the engine's own line. */
+function runLine(run: ThreadRun): string | undefined {
+  if (run.step !== "writing" || !run.steps?.plan) return run.progress;
+  return pressLine(pressRows(run.steps, run.step)) ?? run.progress;
+}
 
 /** The turn the engine is working on: what was asked and the one progress line shown for it. */
 export interface ThreadRun {
@@ -28,6 +35,11 @@ export interface ThreadRun {
   step?: BuildStep;
   /** Plan first: the plan this turn is being made from, once it is known. Shown behind "See the plan". */
   plan?: string;
+  /**
+   * Steps made for each build (Labs, `labsPlanSteps`): what the writing reply says so far of its own steps
+   * (core/planSteps.ts). While it writes with a plan, the turn's line says the step ("Step 2 of 4: Add a total row").
+   */
+  steps?: StepsRead;
 }
 
 /** Plan first: the one question Builder needs answered before it can make the app. The next thing sent is the answer. */
@@ -437,7 +449,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             <PointedLine names={splitPointed(running.ask).pointed} />
             {/* The kit's shimmer says "still working" without a spinner; under reduced motion it is plain muted text. The clock
                 beside it says the change is alive when one step takes long (affectUI's Thinking State keeps the same count). */}
-            {running.progress && <div class="bd-turn-run"><p class="bd-turn-progress mini-shimmer">{running.progress}</p><RunClock /></div>}
+            {running.progress && <div class="bd-turn-run"><p class="bd-turn-progress mini-shimmer">{runLine(running)}</p><RunClock /></div>}
             <PlanView plan={running.plan} />
             {running.uses && (
               <div class="bd-turn-cap">

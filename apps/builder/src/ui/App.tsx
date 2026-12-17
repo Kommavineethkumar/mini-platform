@@ -69,6 +69,7 @@ import { promptTrail, readBook, trailOn } from "../core/trail";
 import { askOf, dropLined, type LineHold, type LinedUp, lineUp, lineUpOn, toFront, together } from "../core/lineUp";
 import { claimsAfter, forFrame, leftSearches, toggleLeft, type Tracked, type WatchPhase, watchOn } from "../core/watchWork";
 import { type Toured, whereOn, whereWords } from "../core/whereChanged";
+import { NO_STEPS, planStepsOn } from "../core/planSteps";
 
 /** The Builder's tools, in the order of the side nav. */
 export const PANES = ["compose", "code", "widget", "visual", "problems", "readiness", "bot", "ship", "workshop"] as const;
@@ -356,6 +357,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setWatched((w) => (w.phase === phase && w.claims === claims ? w : { claims, phase }));
   };
   useEffect(() => () => clearTimeout(watchDone.current), []);
+  // Labs: Steps made for each build. Off unless the Builder setting `labsPlanSteps` is on: the model plans each build's or
+  // change's own steps and the stage prints them out as they are really written (core/planSteps.ts, ui/Press.tsx).
+  const [stepsLab, setStepsLab] = useState(() => { try { return planStepsOn(host.settings?.()); } catch { return false; } });
   // How the last turn ended, read once when it is over: a kept change lets the line move on, anything else holds it.
   const outcome = useRef<"ok" | LineHold | null>(null);
   const declined = useRef(false);
@@ -409,6 +413,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const line = lineUpOn(s); setLineLab(line); if (!line) { setLined([]); setLineHold(undefined); }
     const where = whereOn(s); setWhereLab(where); if (!where) { setTour(undefined); setToured(undefined); }
     const watch = watchOn(s); setWatchLab(watch); if (!watch) { watchRef.current = []; setWatched({ claims: [], phase: "running" }); }
+    setStepsLab(planStepsOn(s));
     const appNotes = notesOn(s); setNotesLab(appNotes); if (!appNotes) setNotesOpen(false);
   }); }, []);
   // Lines that waited while the switch was off open as soon as it is turned on.
@@ -614,7 +619,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const embedded = host.embedded === true;
   const hasWorkshop = Boolean(host.loadWorkshop);
   // The live title is the app being built (or its blueprint); the shell pairs it with Builder's own name.
-  const activeTitle = draft.name.trim() || draft.app?.header.name || (working ? "New app" : b.title);
+  // While a first build runs with the planned steps on, the name the model planned stands in until the app has its own.
+  const activeTitle = draft.name.trim() || draft.app?.header.name || (working ? (running?.steps?.plan?.name ?? "New app") : b.title);
   // Typing the name posts the title to the shell twice a burst (its first key and after it), not per key.
   const shownTitle = useSettled(activeTitle, 300, () => false);
   useEffect(() => { host.setTitle(shownTitle, "Builder"); }, [shownTitle]);
@@ -695,6 +701,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         review: true,
         patterns: true,
         onPlan: (plan) => { if (live()) setRunning((r) => r && { ...r, plan }); },
+        // Steps made for each build (Labs): what the writing reply says of its own steps, as it streams.
+        ...(stepsLab ? { steps: (read) => { if (live()) setRunning((r) => r && { ...r, steps: read }); } } : {}),
         signal: ctl.signal,
         emit: (line) => {
           if (!live()) return;
@@ -714,7 +722,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           const settle = (ok: boolean) => {
             answer.current = null;
             ctl.signal.removeEventListener("abort", refuse);
-            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}), ...(r.plan ? { plan: r.plan } : {}) });
+            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}), ...(r.plan ? { plan: r.plan } : {}), ...(r.steps ? { steps: r.steps } : {}) });
             resolve(ok);
           };
           const refuse = () => settle(false);
@@ -729,7 +737,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           const settle = (ok: boolean) => {
             answer.current = null;
             ctl.signal.removeEventListener("abort", refuse);
-            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}) });
+            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}), ...(r.steps ? { steps: r.steps } : {}) });
             resolve(ok);
           };
           const refuse = () => settle(false);
@@ -1362,10 +1370,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                       onLeave: (id: string) => { if (running) showWatch(toggleLeft(watchRef.current, id), "running"); },
                     } } : {})}
                     {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => setPins((now) => pinNext(now, p, add)) } } : {})}
-                    busy={running && !running.approval && !running.uses ? <StageBusy step={running.step} watching={watchLab && watched.claims.length > 0} /> : undefined} />
+                    busy={running && !running.approval && !running.uses ? <StageBusy step={running.step} watching={watchLab && watched.claims.length > 0} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)
               : running
-                ? <BuildStage step={running.step} detail={running.progress} />
+                ? <BuildStage step={running.step} detail={running.progress} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} />
                 : unsent
                   ? <FailedStage message={unsent.message} retry={() => send(unsent.ask)} />
                   : <EmptyStage />}

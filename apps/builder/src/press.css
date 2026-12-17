@@ -1,0 +1,67 @@
+/* Steps made for each build (Labs, Builder setting `labsPlanSteps`; docs/design/builder-plan-steps.md): the press.
+
+   Its own file because it is the one part of Builder whose meaning is motion: a sheet feeding out of a slot. styles.css keeps
+   Builder's general look rule (opacity-only motion, no keyframes of its own, test/styles.test.ts); this file follows the kit's
+   motion rules instead (docs/dev/CONVENTIONS.md, ui/kit/src/motion.css): transform and opacity only, every duration and easing
+   a kit token, nothing travels or loops under reduced motion (fades only), and a hidden frame stops the loop. Every class is
+   prefixed `bd-press`. */
+.bd-press { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: var(--sp-2); }
+.bd-press-slot { order: -1; position: relative; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--sp-10); padding: 0 var(--sp-4) 0 var(--sp-35); border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); box-shadow: var(--card-lift); }
+.bd-press-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.bd-press-count { flex: none; font-size: var(--fs-sm); color: color-mix(in srgb, var(--on-ink) 72%, transparent); }
+.bd-press-for { margin: 0; padding: 0 var(--sp-4); overflow-wrap: anywhere; }
+/* The sheet comes out from behind the slot: the window starts under the slot's lower half. The slot comes after it in the
+   page (and is drawn first with `order`), so it paints over the sheet without a z-index. */
+.bd-press-out { margin: calc(-1 * var(--sp-6)) var(--sp-3) 0; padding: var(--sp-3) var(--sp-1) var(--sp-1); overflow: hidden; }
+.bd-press-sheet { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-35) var(--sp-35) var(--sp-3); border-radius: 0 0 var(--r-md) var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); animation: bd-press-feed calc(1.5 * var(--dur-settle)) var(--ease-settle) backwards; }
+@keyframes bd-press-feed { from { transform: translateY(-100%); } }
+.bd-press-kicker { min-height: 1lh; font-size: var(--fs-meta); color: var(--muted); }
+.bd-press-label { font-size: var(--fs-lead); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.bd-press-sheet[data-mine] .bd-press-label { color: var(--accent-text); }
+.bd-press-ink { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-2); }
+.bd-press-line { height: var(--sp-1); border-radius: var(--r-pill); background: var(--hair2); transform: scaleX(0); transform-origin: left center; transition: transform var(--dur-slow) var(--ease-settle); }
+.bd-press-line[data-on] { transform: none; }
+.bd-press-line:nth-child(2) { width: 90%; }
+.bd-press-line:nth-child(3) { width: 96%; }
+.bd-press-line:nth-child(4) { width: 74%; }
+.bd-press-line:nth-child(5) { width: 58%; }
+.bd-press-rows { display: flex; flex-direction: column; gap: var(--sp-1); margin: var(--sp-1) 0 0; padding: 0 var(--sp-4); list-style: none; }
+.bd-press-row { display: grid; grid-template-columns: var(--sp-4) minmax(0, 1fr); align-items: center; column-gap: var(--sp-2); color: var(--muted); }
+.bd-press-row:is([data-state="done"], [data-state="now"], [data-state="together"]) { color: var(--ink); }
+.bd-press-row[data-state="now"] { font-weight: var(--fw-semibold); }
+.bd-press-row[data-mine] { color: var(--accent-text); }
+.bd-press-mark { display: inline-flex; align-items: center; justify-content: center; }
+.bd-press-row[data-state="done"] .bd-press-mark { color: var(--ok-ink); animation: bd-press-land var(--dur-settle) var(--ease-settle) backwards; }
+@keyframes bd-press-land { from { opacity: 0; transform: translateY(calc(-1 * var(--sp-2))); } }
+.bd-press-dot { width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--hair2); }
+.bd-press-row:is([data-state="now"], [data-state="together"]) .bd-press-dot { background: currentColor; }
+.bd-press-row[data-mine][data-state="todo"] .bd-press-dot { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
+.bd-press-detail { grid-column: 2; font-weight: var(--fw-regular); overflow-wrap: anywhere; }
+/* The glyph: a small printer body with a sheet under it. The sheet feeds once per step, and slowly over and over while writing. */
+.bd-press-glyph { position: relative; flex: none; width: var(--sp-4); height: var(--sp-4); }
+.bd-press-glyph-body { position: absolute; inset: var(--sp-05) 0 auto; height: var(--sp-15); border-radius: var(--r-2xs); background: currentColor; }
+.bd-press-glyph-sheet { position: absolute; inset: var(--sp-15) var(--sp-1) var(--sp-05); border-radius: var(--r-2xs); background: currentColor; opacity: .55; animation: bd-press-glyph-feed var(--dur-slow) var(--ease-settle) backwards; }
+.bd-press-glyph[data-running] .bd-press-glyph-sheet { animation: bd-press-glyph-feed var(--dur-loop-slow) var(--ease-settle) infinite; }
+@keyframes bd-press-glyph-feed { from { opacity: 0; transform: translateY(calc(-1 * var(--sp-1))); } 40% { opacity: .55; } to { transform: none; } }
+/* The compact press over a live app while a change runs. */
+.bd-press-busy { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-25); }
+.bd-press-pill { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--sp-8); max-width: 100%; padding: 0 var(--sp-35) 0 var(--sp-3); border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); box-shadow: var(--card-lift); box-sizing: border-box; }
+.bd-press-pill-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: mini-fade var(--dur-enter) var(--ease) backwards; }
+.bd-press-ticks { flex: none; display: inline-flex; gap: var(--sp-05); }
+.bd-press-tick { width: var(--sp-15); height: var(--sp-1); border-radius: var(--r-pill); background: color-mix(in srgb, var(--on-ink) 26%, transparent); transition: opacity var(--dur-base) var(--ease); }
+.bd-press-tick:is([data-state="now"], [data-state="together"]) { background: color-mix(in srgb, var(--on-ink) 62%, transparent); }
+.bd-press-tick[data-state="done"] { background: var(--on-ink); }
+.bd-press-tick[data-mine]:not([data-state="todo"]) { background: var(--accent); }
+.bd-press-busy-note { min-width: 0; }
+/* Reduced motion: nothing travels or loops; sheets, ticks and lines fade in. */
+:root[data-motion="reduced"] :is(.bd-press-sheet, .bd-press-row[data-state="done"] .bd-press-mark) { animation-name: mini-fade; }
+:root[data-motion="reduced"] .bd-press-glyph-sheet { animation: none; }
+:root[data-motion="reduced"] .bd-press-line { transform: none; opacity: 0; transition: opacity var(--dur-base) var(--ease); }
+:root[data-motion="reduced"] .bd-press-line[data-on] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) :is(.bd-press-sheet, .bd-press-row[data-state="done"] .bd-press-mark) { animation-name: mini-fade; }
+  :root:not([data-motion="full"]) .bd-press-glyph-sheet { animation: none; }
+  :root:not([data-motion="full"]) .bd-press-line { transform: none; opacity: 0; transition: opacity var(--dur-base) var(--ease); }
+  :root:not([data-motion="full"]) .bd-press-line[data-on] { opacity: 1; }
+}
+:root[data-frame-hidden] .bd-press-glyph-sheet { animation: none; }

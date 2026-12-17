@@ -8953,6 +8953,13 @@
           "title": "Labs: Watch it work",
           "description": "While a change is written, your app shows where each edit is about to land, with Leave it to keep a part as it is. When the new version shows, each part says Changed or Kept.",
           "default": false
+        },
+        {
+          "key": "labsPlanSteps",
+          "type": "boolean",
+          "title": "Labs: Steps made for each build",
+          "description": "Builder plans each new app or change into its own short steps and prints them out one by one as it really writes them, with the app's name as soon as it has one.",
+          "default": false
         }
       ],
       "roles": [

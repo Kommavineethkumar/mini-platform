@@ -47,6 +47,7 @@ import {
   SMALL_MEMORY_SOURCE_BYTES,
   type Thinking,
 } from "./prompt";
+import { STEPS_ASK_CHANGE, STEPS_ASK_NEW, type StepsRead, stepReader, stripSteps } from "../planSteps";
 import { approvalAsks } from "./reach";
 import { sanitize } from "./sanitize";
 import { type AppUse, addedUses as addedDeclaredUses, checkUses, effectiveUses, usesCapabilities } from "./uses";
@@ -137,6 +138,13 @@ export interface TurnRequest {
    * out, nothing is changed and the ask is handed back as a stop. Absent: every edit is applied.
    */
   leave?: () => ReadonlySet<string>;
+  /**
+   * Steps made for each build (Labs, `labsPlanSteps`; core/planSteps.ts): the writing reply is asked to plan its own steps on
+   * an `@@STEPS` line and mark each with `@@STEP n`, and this hears what the reply says so far as it streams (only the
+   * person's own writing reply; never a plan, review or repair turn). The lines are taken out before the reply is used.
+   * Not asked of a small-memory model. Absent: the request and the reply are exactly as before.
+   */
+  steps?: (read: StepsRead) => void;
 }
 
 export interface TurnResult {
@@ -182,6 +190,8 @@ export const PROGRESS = {
 
 /** Most repair turns for errors from the checks or the smoke run. */
 export const MAX_PROBLEM_REPAIRS = 2;
+/** Steps made for each build: the press hears about more ink each time this many more characters arrive. */
+const STEPS_INK_EVERY = 400;
 /** A "Writing the app… (N lines)" line is emitted each time this many more characters arrive. */
 const PROGRESS_EVERY_CHARS = 2048;
 
@@ -221,7 +231,8 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
   const watched = () => {
     round += 1;
     const r = round;
-    return request.onReply ? (text: string) => request.onReply?.(text, r) : undefined;
+    // With Steps made for each build on too, the step lines are not part of what is watched.
+    return request.onReply ? (text: string) => request.onReply?.(request.steps ? stripSteps(text) : text, r) : undefined;
   };
   const leave = () => request.leave?.() ?? NOTHING_LEFT;
   const unchanged = (status: TurnStatus, problems: RepairProblem[] = []): TurnResult => ({
@@ -267,18 +278,21 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
           ...(changePlan ? { change: changePlan } : {}),
         })
       : createMessages(ask, request.appNotes, brief, request.patterns && !small ? pickPatterns(ask, brief).map(patternText) : undefined);
+    // Steps made for each build: the writing reply plans its own steps. Its lines are stripped from every reply of this turn.
+    const strip = Boolean(request.steps);
+    if (request.steps && !small) sent = withAsk(sent, app ? STEPS_ASK_CHANGE : STEPS_ASK_NEW);
     let reply = await stream(request, sent, current, true, undefined, undefined, watched());
     let fixes = 0;
 
     // Read the reply. A cut-off first reply gets one retry; edits that miss get one repair turn.
-    let read = interpret(reply, app, leave(), leftOut);
+    let read = interpret(reply, app, leave(), leftOut, strip);
     if (!read.ok && read.allLeft) return unchanged("stopped");
     if (!read.ok && read.retry) {
       if (read.retry.repair.kind === "edit-miss") request.emit(PROGRESS.editMiss);
       sent = repairMessages(sent, reply, read.retry.repair);
       reply = await stream(request, sent, read.retry.base?.html ?? current, false, undefined, undefined, watched());
       fixes += 1;
-      read = interpret(reply, read.retry.base, leave(), leftOut);
+      read = interpret(reply, read.retry.base, leave(), leftOut, strip);
       if (!read.ok && read.allLeft) return unchanged("stopped");
     }
     if (!read.ok) return unchanged("failed", read.problems);
@@ -291,7 +305,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       sent = repairMessages(sent, reply, { kind: "problems", problems });
       reply = await stream(request, sent, candidate.html, false, undefined, undefined, watched());
       fixes += 1;
-      const next = interpret(reply, { header: candidate.header, html: candidate.html }, leave(), leftOut);
+      const next = interpret(reply, { header: candidate.header, html: candidate.html }, leave(), leftOut, strip);
       if (!next.ok) continue; // The repair did not fit; the last good candidate stands.
       candidate = clean({ ...next.candidate, say: candidate.say ?? next.candidate.say }, notes);
       problems = await findProblems(request, candidate);
@@ -339,7 +353,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
         status,
         fixes,
         added: [...caps.added, ...newUses],
-        reply,
+        reply: strip ? stripSteps(reply) : reply,
         ...(plan ? { plan } : {}),
       });
     } catch (e) {
@@ -440,6 +454,15 @@ async function stream(
   check(signal);
   let text = "";
   let shown = 0;
+  // Steps made for each build: the person's own writing reply is read for its steps as it streams.
+  const steps = progress ? request.steps : undefined;
+  const reader = steps ? stepReader() : undefined;
+  let told: StepsRead | undefined;
+  const tell = (now: StepsRead) => {
+    if (!steps || (told && told.plan === now.plan && told.at === now.at && told.marked === now.marked && now.ink - told.ink < STEPS_INK_EVERY)) return;
+    told = now;
+    steps(now);
+  };
   try {
     for await (const chunk of request.model(messages, { ...REQUEST_OPTIONS, thinking, maxTokens: limit, signal })) {
       check(signal);
@@ -448,6 +471,7 @@ async function stream(
       if (progress && text === "" && chunk.text !== "") request.emit(PROGRESS.writing);
       text += chunk.text;
       onText?.(text);
+      if (reader) tell(reader.push(chunk.text));
       if (progress && text.length - shown >= PROGRESS_EVERY_CHARS) {
         shown = text.length - (text.length % PROGRESS_EVERY_CHARS);
         request.emit(writingLines(text.split("\n").length));
@@ -461,7 +485,18 @@ async function stream(
     throw e;
   }
   check(signal);
+  // The last of the ink, so the press ends on what was really written.
+  if (reader && steps && told?.ink !== reader.read().ink) {
+    told = reader.read();
+    steps(told);
+  }
   return text;
+}
+
+/** `messages` with `ask` added under the last message the person sent (Steps made for each build). */
+function withAsk(messages: PromptMessage[], ask: string): PromptMessage[] {
+  const last = messages.map((m) => m.role).lastIndexOf("user");
+  return messages.map((m, i) => (i === last ? { ...m, content: `${m.content}\n\n${ask}` } : m));
 }
 
 function modelError(code: string | undefined, message: string | undefined): Error {
@@ -473,8 +508,12 @@ function check(signal: AbortSignal): void {
   if (signal.aborted) throw new Stopped();
 }
 
-/** Turn a reply into a candidate. With a `base`, edit blocks apply to it; a whole document may still win (§1.3). */
-function interpret(reply: string, base: Base | undefined, leave: ReadonlySet<string> = NOTHING_LEFT, leftOut: string[] = []): Interpreted {
+/**
+ * Turn a reply into a candidate. With a `base`, edit blocks apply to it; a whole document may still win (§1.3). With `strip`,
+ * the reply's step lines (core/planSteps.ts) are taken out first.
+ */
+function interpret(raw: string, base: Base | undefined, leave: ReadonlySet<string> = NOTHING_LEFT, leftOut: string[] = [], strip = false): Interpreted {
+  const reply = strip ? stripSteps(raw) : raw;
   const whole = base ? preferFullDocument(base.html, reply) : null;
   const parsed = parseReply(whole ?? reply);
   // Watch it work: the edits the person said to leave out are dropped before any is applied.
