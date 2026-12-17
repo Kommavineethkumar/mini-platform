@@ -308,7 +308,7 @@ const wholeCount = (v: unknown): number | undefined => (typeof v === "number" &&
 
 /**
  * The line under a Browser tab action's step: counts only ("Closed 2 tabs, kept 1", "Opened a tab", "Looked at 12 tabs",
- * "Read a page"). It reads integers, booleans and list lengths, never a title, address or id, so nothing a page said
+ * "Read a page", "Searched the web"). It reads integers, booleans and list lengths, never a title, address or id, so nothing a page said
  * reaches it. Undefined for any other action, or output it cannot read, so the caller falls back to `summarize`.
  */
 export function tabByline(action: string, output: unknown): string | undefined {
@@ -329,6 +329,8 @@ export function tabByline(action: string, output: unknown): string | undefined {
       return Array.isArray(o.tabs) ? `Looked at ${tabCount(o.tabs.length)}` : undefined;
     case "browser.read.v1":
       return typeof o.text === "string" ? "Read a page" : undefined;
+    case "browser.search.v1":
+      return typeof o.ok === "boolean" ? (o.ok ? "Searched the web" : "Searched the web, no usable results") : undefined;
     default:
       return undefined;
   }

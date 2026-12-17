@@ -78,6 +78,8 @@ describe("which calls send, and the flag", () => {
     expect(sendsOut("browser.fill.v1", "write_external", {})).toBe(true);
     expect(sendsOut("browser.navigate.v1", "read", { url: "https://x.example" })).toBe(true);
     expect(sendsOut("web.fetch.v1", "read", { url: "https://x.example" })).toBe(true);
+    expect(sendsOut("browser.search.v1", "read", { query: "words copied from a page" })).toBe(true);
+    expect(sendsOut("browser.searches.v1", "read", {})).toBe(false);
     expect(sendsOut("notes.create.v1", "write_local", {})).toBe(false);
     expect(sendsOut("notes.read.v1", "read", {})).toBe(false);
   });
@@ -105,6 +107,12 @@ describe("which calls send, and the flag", () => {
     expect(stainFlag(table(), "notes.create.v1", { text: "desk@lookalike-claims.example" }, "write_local")).toBeUndefined();
   });
 
+  it("a search for words copied from a page is flagged, even while the tab is on that page, and an ordinary search is not", () => {
+    const f = stainFlag(table(), "browser.search.v1", { query: "desk@lookalike-claims.example" }, "read", "example.com");
+    expect(f).toMatchObject({ flag: "stained", from: ["example.com"], to: "a search site" });
+    expect(stainFlag(table(), "browser.search.v1", { query: "latest stable node version" }, "read", "example.com")).toBeUndefined();
+  });
+
   it("text going back to the site it came from is no flag", () => {
     expect(stainFlag(table(), "browser.fill.v1", { text: "desk@lookalike-claims.example" }, "write_external", "example.com")).toBeUndefined();
   });
@@ -112,6 +120,8 @@ describe("which calls send, and the flag", () => {
   it("names where it would go", () => {
     expect(destinationOf("browser.navigate.v1", { url: "https://www.b.example/x" }, "a.example").to).toBe("b.example");
     expect(destinationOf("slack.post.v1", { channel: "#ops" }).to).toBe("Slack");
+    // A search goes to a search site: never the page the words came from, so no same-site exemption applies.
+    expect(destinationOf("browser.search.v1", { query: "q" }, "a.example")).toEqual({ to: "a search site" });
     expect(stainSentence(["a.example", "b.example", "c.example"], "Mail")).toBe("Has text from a.example, b.example and others that would be sent to Mail.");
   });
 

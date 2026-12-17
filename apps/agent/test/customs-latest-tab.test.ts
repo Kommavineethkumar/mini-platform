@@ -86,7 +86,10 @@ describe("the tab a call reaches without naming one (pure)", () => {
     // Naming no tab, from Birch: a page opens in the run's own tab; anything else is not sent.
     expect(scopedTabCheck(rooms, b("browser.navigate.v1"), { url: "https://birch.example" }, BIRCH)).toEqual({ input: { url: "https://birch.example", newTab: true } });
     expect(scopedTabCheck(rooms, b("browser.check_url.v1"), { url: "http://localhost:5173" }, BIRCH)).toEqual({ input: { url: "http://localhost:5173", newTab: true } });
-    for (const id of LATEST_TAB_ACTIONS) if (id !== "browser.navigate.v1" && id !== "browser.check_url.v1") expect(scopedTabCheck(rooms, b(id), { runId: "r" }, BIRCH)).toEqual({ noTab: true });
+    // A web search opens the run's own tab for its results page, exactly as navigate does.
+    expect(scopedTabCheck(rooms, b("browser.search.v1"), { query: "birch news" }, BIRCH)).toEqual({ input: { query: "birch news", newTab: true } });
+    expect(scopedTabCheck(rooms, b("browser.search.v1"), { query: "birch news", newTab: true }, BIRCH)).toBeUndefined();
+    for (const id of LATEST_TAB_ACTIONS) if (!["browser.navigate.v1", "browser.check_url.v1", "browser.search.v1"].includes(id)) expect(scopedTabCheck(rooms, b(id), { runId: "r" }, BIRCH)).toEqual({ noTab: true });
     expect(scopedTabCheck(rooms, b("browser.screenshot.v1"), {}, HALLWAY_ROOM)).toEqual({ noTab: true });
     // The run's own tab, once the person put it in Atlas, is stopped with Atlas named; a tab in no Room is sent as it is.
     expect(scopedTabCheck(rooms, b("browser.read.v1"), { tabId: "t_portal" }, BIRCH)).toEqual({ stop: { room: ATLAS.id, roomName: ATLAS.name, itemId: "tab", kind: "panes", count: 1 } });
