@@ -341,3 +341,8 @@
 }
 .lib-search-x:hover { background: var(--hover); color: var(--ink); }
 .lib-search-x:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
+
+/* The line over the catalogue: how many apps show, and the order (index.tsx). */
+.lib-meta { display: flex; align-items: center; gap: var(--sp-25); min-height: var(--hit-sm); font-size: var(--fs-sm); }
+.lib-count { font-variant-numeric: tabular-nums; }
+.lib-sort { display: inline-flex; align-items: center; gap: var(--sp-2); }
