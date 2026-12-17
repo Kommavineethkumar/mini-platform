@@ -22,6 +22,7 @@ import { assertAllowed } from "./orgPolicy";
 import { assertLinkSafe } from "./linkWarn";
 import { runOf } from "./agent";
 import { foundByOn, runWithChat, sameRun } from "./core/kinFound";
+import { searchAction } from "./agentSearch";
 
 export async function navigateAction(input: { url?: string; newTab?: boolean; tabId?: string; runId?: string; runName?: string; incognito?: boolean }) {
   // Kin: the chat whose run this is, checked against the caller in agent.ts; it rides on the tab's run (never a private tab's).
@@ -264,6 +265,7 @@ type ActionHandler = { handle(input: unknown): Promise<unknown> }["handle"];
 const ACTIONS: Record<string, ActionHandler> = {
   "browser.navigate.v1": navigateAction,
   "browser.read.v1": readAction,
+  "browser.search.v1": (input) => searchAction(input as Parameters<typeof searchAction>[0], navigateAction),
   "browser.page.compare.v1": comparePageAction,
   "browser.click.v1": clickAction,
   "browser.type.v1": typeAction,
