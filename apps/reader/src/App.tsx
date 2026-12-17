@@ -1431,10 +1431,10 @@ export function App() {
             {/* At rest the bar is the field and Close. The steps arrive with a query; the count above stays mounted (and
                 empty) so its live region is in place before the first result is announced. */}
             {findText && <>
-              <button type="button" class="tool plain" aria-label="Previous match" onClick={() => stepFind(-1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="up" size={14} /></button>
-              <button type="button" class="tool plain" aria-label="Next match" onClick={() => stepFind(1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="down" size={14} /></button>
+              <button type="button" class="tool plain" aria-label="Previous match" title="Previous match (Shift+Enter)" onClick={() => stepFind(-1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="up" size={14} /></button>
+              <button type="button" class="tool plain" aria-label="Next match" title="Next match (Enter)" onClick={() => stepFind(1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="down" size={14} /></button>
             </>}
-            <button type="button" class="tool plain" aria-label="Close find" onClick={closeFind}><Icon name="x" size={14} /></button>
+            <button type="button" class="tool plain" aria-label="Close find" title="Close find (Esc)" onClick={closeFind}><Icon name="x" size={14} /></button>
             {findPending && <span class="searching">Searching…</span>}
             {view === "page" && (findText || matchCase || wholeWord) && <div class="opts">
               <label class="opt"><Toggle on={matchCase} onChange={setFindOption(setMatchCase, wholeWord)} label="Match case" /><span aria-hidden="true">Match case</span></label>
