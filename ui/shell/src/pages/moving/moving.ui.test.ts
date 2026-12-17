@@ -93,6 +93,40 @@ describe("Moving day", () => {
     expect(root.textContent).not.toMatch(/[—–]/);
   });
 
+  it("after Move in, keyboard focus lands on Undo instead of falling to the page", async () => {
+    act(() => { labMoving.value = true; });
+    act(() => render(h(MovingPage, props), root));
+    await settle();
+    await pick();
+    const press = button("Move in") as HTMLButtonElement;
+    press.focus();
+    expect(document.activeElement).toBe(press);
+
+    await act(async () => { press.click(); });
+    await settle();
+    const undo = button("Undo") as HTMLButtonElement;
+    expect(undo).toBeTruthy();
+    expect(document.activeElement).toBe(undo);
+  });
+
+  it("after a Move in that moves nothing, focus lands on the result text", async () => {
+    invoke.mockImplementation(async (r) => {
+      const input = r.input as Record<string, unknown> | undefined;
+      const added = input?.dryRun ? 203 : 0;
+      return { status: "ok", invocation: "i1", output: { recognized: true, found: 215, added, duplicates: 12, overCap: 0, newFolders: 3 } } as never;
+    });
+    act(() => { labMoving.value = true; });
+    act(() => render(h(MovingPage, props), root));
+    await settle();
+    await pick();
+    const press = button("Move in") as HTMLButtonElement;
+    press.focus();
+    await act(async () => { press.click(); });
+    await settle();
+    expect(button("Undo")).toBeFalsy();
+    expect(document.activeElement).toBe(root.querySelector(".mv-sum"));
+  });
+
   it("leaving the bookmarks box out keeps Move in from moving it", async () => {
     act(() => { labMoving.value = true; });
     act(() => render(h(MovingPage, props), root));
