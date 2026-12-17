@@ -17,6 +17,12 @@ describe("key table", () => {
     expect(matchKey(k("f", { ctrlKey: true }), ctx)).toBe("find");
     expect(matchKey(k("f", { metaKey: true }), ctx)).toBe("find");
   });
+  it("/ goes to Find in PDF from the page, but types a slash in a field", () => {
+    expect(matchKey(k("/"), ctx)).toBe("find");
+    expect(matchKey(k("/"), { ...ctx, view: "reflow" })).toBe("find");
+    expect(matchKey(k("/"), { ...ctx, typing: true })).toBeNull();
+    expect(matchKey(k("?", { shiftKey: true }), ctx)).toBe("shortcuts");
+  });
   it("line spacing is a reading-view key: L in page view changes nothing and is not offered there", () => {
     expect(matchKey(k("l"), { ...ctx, view: "reflow" })).toBe("lineHeight");
     expect(matchKey(k("l"), ctx)).toBeNull();
@@ -68,7 +74,7 @@ describe("key table", () => {
     expect(ariaKeys("toggleHand")).toBe("Shift+H");
   });
   it("ariaKeys expands Mod", () => {
-    expect(ariaKeys("find")).toBe("Control+F Meta+F");
+    expect(ariaKeys("find")).toBe("Control+F Meta+F /");
     expect(ariaKeys("toggleSidebar")).toBe("S");
     expect(ariaKeys("sizeUp")).toBe("+ =");
   });
@@ -175,8 +181,8 @@ describe("spokenKeys (17c-k)", () => {
       expect(spokenKeys("escape", p)).toEqual(["Escape"]);
       expect(spokenKeys("saveCopy", p)).toEqual([]);
     }
-    expect(spokenKeys("find", "mac")).toEqual(["Command F"]);
-    expect(spokenKeys("find", "windows")).toEqual(["Control F"]);
+    expect(spokenKeys("find", "mac")).toEqual(["Command F", "slash"]);
+    expect(spokenKeys("find", "windows")).toEqual(["Control F", "slash"]);
     expect(spokenKeys("properties", "mac")).toEqual(["Command I"]);
     expect(spokenKeys("properties", "windows")).toEqual(["Control I"]);
   });

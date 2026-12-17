@@ -1408,6 +1408,8 @@ export function App() {
                 e.preventDefault();
                 if (!e.repeat) stepFind(e.shiftKey ? -1 : 1);
               }} />
+            {/* The "/" key comes back here from the page; its keycap shows while the field is empty and not in use. */}
+            {!findText && <span class="find-key" aria-hidden="true"><Kbd>/</Kbd></span>}
             {view === "page"
               ? <span class="count" aria-live="polite" aria-busy={findPending || pf.searching ? "true" : undefined}>{pf.count}</span>
               : <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${reflowMatchCount}` : "No matches") : ""}</span>}
