@@ -807,8 +807,9 @@ function SavedBallot({ isOpen, session, state, me, room, request }: { isOpen(): 
   const available = live && !pending;
   const latest = available ? own?.seq : undefined;
   const seal = workshopSeal(session.voteCloseSeal) ? session.voteCloseSeal : undefined;
-  if (own?.value.kind !== "ballot" && (!seal || !request)) return null;
-  const ideas = own?.value.kind === "ballot" ? own.value.ideas : [];
+  const ballot = own?.value.kind === "ballot" ? own.value : undefined;
+  if (!ballot && (!seal || !request)) return null;
+  const ideas = ballot?.ideas ?? [];
   const titles = (session.results ?? []).filter(r => ideas.includes(r.idea));
   return (
     <section class="wk-section" aria-label="Your saved ballot">
@@ -816,6 +817,7 @@ function SavedBallot({ isOpen, session, state, me, room, request }: { isOpen(): 
       {!available
         ? <p class="chat-note" role="status">{live ? "Saving your latest ballot…"
           : "Reconnect to check your latest saved ballot."}</p>
+        : !ballot ? <p class="chat-note" role="status">No saved ballot is available to show here.</p>
         : <>
           <p class="chat-note" role="status">{seal && request
             ? "The latest saved ballot can differ from the version counted when voting closed."

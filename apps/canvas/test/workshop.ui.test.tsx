@@ -1709,6 +1709,47 @@ describe("a facilitated workshop", () => {
     } finally { release(); }
   });
 
+  it("distinguishes a missing saved ballot from a participant's confirmed empty ballot at voting close", async () => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    const c = await join(net, "member", carl);
+    const idea = "Preview the welcome flow";
+    await a.addIdea(idea);
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(c.ideas()).toEqual([idea]));
+    await c.click(`Vote for: ${idea}`);
+    await c.click(`Remove your vote for: ${idea}`);
+    await a.click(`Vote for: ${idea}`);
+    const initial = must(sessionIn(net), "voting session");
+    expect(b.room.get(ballotId(initial.id, ben.id))).toBeUndefined();
+    expect(c.room.get(ballotId(initial.id, carl.id))?.value).toMatchObject({ kind: "ballot", ideas: [] });
+    await a.click("Close voting");
+    const frozen = must(sessionIn(net), "closed voting");
+    expect(frozen.results?.map(r => [r.text, r.votes])).toEqual([[idea, 1]]);
+    const seal = `voteclose_${"c".repeat(32)}`;
+    await act(async () => { await a.room.update(sessionId(asha.id), { ...frozen, voteCloseSeal: seal } satisfies Session); });
+    const route = vi.fn();
+    const request: PortalRequest = async <T,>(method: string, path: string) => {
+      route(method, path);
+      return { workshopId: frozen.id, seal, countedBallotSeq: null } as T;
+    };
+    const missing = await mountWorkshop(b.room, b.kv, ben, undefined, undefined, undefined, request);
+    const empty = await mountWorkshop(c.room, c.kv, carl, undefined, undefined, undefined, request);
+    const ballot = (host: HTMLElement) => host.querySelector('[aria-label="Your saved ballot"]');
+    expect(ballot(missing.host)?.textContent).toContain("No saved ballot is available to show here.");
+    expect(ballot(missing.host)?.textContent).not.toContain("No choices");
+    expect(ballot(empty.host)?.textContent).toContain("No choices on the latest saved ballot.");
+    expect(ballot(empty.host)?.textContent).not.toContain("No saved ballot is available");
+    expect(route).not.toHaveBeenCalled();
+    const writes = net.room(WORKSHOP_ROOM).log.length;
+    await missing.click("Check counted ballot");
+    expect(route).toHaveBeenCalledExactlyOnceWith("GET", expect.stringContaining("/workshop-ballot-receipt?"));
+    expect(ballot(missing.host)?.textContent).toContain("No ballot from you was counted");
+    expect(ballot(empty.host)?.textContent).not.toContain("No ballot from you was counted");
+    expect(net.room(WORKSHOP_ROOM).log).toHaveLength(writes);
+    expect(sessionIn(net)?.results).toEqual(frozen.results);
+  });
+
   it("distinguishes my saved ballot from the frozen totals after a late change and reconnect", async () => {
     const net = relay();
     const { a, b, board } = await startWorkshop(net);
