@@ -1,4 +1,4 @@
-// Cursor chat (Labs, `labsCursorChat`, off by default): press / on the board and type, and a small bubble in your
+// Cursor chat (Labs, `labsCursorChat`, off by default): press ' on the board and type, and a small bubble in your
 // colour rides beside your pointer for everyone on the board to read as you type it. Enter lets it go: it lingers a few
 // seconds and fades. Mod+Enter keeps it instead, as a sticky note where the pointer is, so a passing thought can become
 // part of the board. Nothing is stored: the words travel in presence (`live.say`) and are gone when the bubble is.
