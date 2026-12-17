@@ -9100,13 +9100,60 @@
           "title": "Labs: Quick style",
           "description": "Press Style above your app's preview to try another accent colour or typeface: each press shows on your app at once, Keep saves it as its own step (no wait for the AI), and Cancel puts it back. Light and dark themes both follow. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsIdeas",
+          "type": "boolean",
+          "title": "Labs: Ideas from your app",
+          "description": "The ideas offered after each change in the chat come from your app itself, like a search box for a list that has none or names for buttons that show only an icon, and each says why. A press only fills the chat box. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsTrail",
+          "type": "boolean",
+          "title": "Labs: Where work has been",
+          "description": "An app made from a board or a session keeps the path it came by: a line of chips shows every app the work passed through, each opening that stop again, and Send to… carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsAnother",
+          "type": "boolean",
+          "title": "Labs: Try another way",
+          "description": "Make a copy of your app from any version to try a different direction, like calmer, bolder or simpler, and open it. The app you started from stays as it was. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsAppPictures",
+          "type": "boolean",
+          "title": "Labs: App pictures",
+          "description": "Your apps on the Start screen shows a small picture of each app's own first screen instead of its first letter. The picture runs none of the app's scripts and loads nothing from the internet. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsAppNotes",
+          "type": "boolean",
+          "title": "Labs: App notes",
+          "description": "Keep a few short notes with an app, like who it is for or colours to avoid, and every change Builder makes keeps them in mind. An ask that reads like a wish for every change is offered as a note. Notes go to the model with each ask and never widen what the app may do.",
+          "default": false
         }
       ],
       "roles": [
         "desktop",
         "server"
       ],
-      "minHost": "0.1.0"
+      "minHost": "0.1.0",
+      "consumes": [
+        {
+          "id": "work.here.canvas",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "work.here.creative",
+          "range": "^1.0.0",
+          "optional": true
+        }
+      ]
     }
   },
   {
@@ -9651,6 +9698,27 @@
           "default": false
         },
         {
+          "key": "labsTallies",
+          "type": "boolean",
+          "title": "Labs: Frame tallies",
+          "description": "Each frame on the board shows, after its name, how many things it holds, and when they are coloured in more than one way, a thin bar with each colour's share, so a column of done and doing notes reads as a progress bar. The count pulses when it changes, by you or by someone else. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsLoops",
+          "type": "boolean",
+          "title": "Labs: Loops",
+          "description": "In a diagram, the line that goes back to an earlier step (a retry, a review that sends work back, a feedback loop) is drawn dashed, a little quieter, with soft corners and a small turning arrow, so the forward path reads first and every way back is easy to find. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPorts",
+          "type": "boolean",
+          "title": "Labs: Side dots",
+          "description": "While you draw a line, or drag one of its ends, the shapes near your pointer show a small dot on each side. Aim at a dot and the line lands on that side and stays there; a dot also catches the line from just outside its shape. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsLantern",
           "type": "boolean",
           "title": "Labs: Lit grid",
@@ -9677,13 +9745,38 @@
           "title": "Labs: Liquid selection bar",
           "description": "The bar above a selection becomes liquid glass: it arrives as a drop that names what you picked, splits into its colour, the commands you use most for it, More and Done, and a drop swells into a menu when pressed. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsTrail",
+          "type": "boolean",
+          "title": "Labs: Where work has been",
+          "description": "What another app puts on a board keeps the path it came by: the notice shows every app it passed through as a line of chips, each opening that stop again, and Make an app from this or Start a session about this from those shapes carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
         "desktop",
         "server"
       ],
-      "minHost": "0.1.0"
+      "minHost": "0.1.0",
+      "provides": [
+        {
+          "id": "work.here.canvas",
+          "version": "1.0.0"
+        }
+      ],
+      "consumes": [
+        {
+          "id": "work.here.canvas",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "work.here.creative",
+          "range": "^1.0.0",
+          "optional": true
+        }
+      ]
     }
   },
   {
@@ -10965,13 +11058,45 @@
           "title": "Labs: Card reactions",
           "description": "Each card can take a quick reaction, apart from the votes: the same five marks as a live session's reactions (Agree, Applause, Love, Laugh, Not sure), counted on small pills under the card that say who reacted. Press a pill to add yours or take it back. While the votes are hidden, you see only your own reactions until they are shown. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsStacks",
+          "type": "boolean",
+          "title": "Labs: Card stacks",
+          "description": "Similar cards can sit in a pile under one card, so a crowded lane reads as a few themes. Drag a card onto the middle of another, or use the card's menu › Stack onto. The top card says how many more are under it and their votes together; press that to look through the pile. Take a card back out, or spread the whole stack, from the menu. Name a stack from its top card's menu; the recap and the copied summary list the stacks as themes. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsTrail",
+          "type": "boolean",
+          "title": "Labs: Where work has been",
+          "description": "A session started from Canvas or Builder keeps the path it came by: under its title a line of chips shows every app the work passed through, each opening that stop again, and Put on a board or Make an app from this carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
         "desktop",
         "server"
       ],
-      "minHost": "0.1.0"
+      "minHost": "0.1.0",
+      "provides": [
+        {
+          "id": "work.here.creative",
+          "version": "1.0.0"
+        }
+      ],
+      "consumes": [
+        {
+          "id": "work.here.canvas",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "work.here.creative",
+          "range": "^1.0.0",
+          "optional": true
+        }
+      ]
     }
   },
   {

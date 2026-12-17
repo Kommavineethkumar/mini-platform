@@ -5,6 +5,9 @@ import { arrowhead, type ConnectorPath } from "./connector";
 import { FLOW_HUSH } from "./flow";
 import { glow, type Lantern } from "./lantern";
 import { kindName } from "./kinds";
+import { LOOP_ALPHA, LOOP_MARK, LOOP_ROUND } from "./loops";
+import { PORT_DOT, PORT_DOT_ON, type PortMark } from "./ports";
+import { TALLY_BAR, TALLY_GAP, TALLY_SIZE, type ShownTally } from "./tallies";
 import { isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
@@ -50,8 +53,14 @@ export interface Scene {
   guides?: readonly Guide[];
   /** Paint the dot grid behind the shapes. Only the live board asks for it: pictures and exports are drawn without. */
   grid?: boolean;
+  /** Loops (Labs): the connectors that go back to an earlier step, drawn quieter and dashed with a turning-arrow mark. */
+  loops?: ReadonlySet<ShapeId>;
+  /** Frame tallies (Labs): what each frame holds, drawn after its name (tallies.ts). */
+  tallies?: ReadonlyMap<ShapeId, ShownTally>;
   /** The lit grid (Labs): lights that brighten the grid's dots around your pointer and each collaborator's selection. */
   lanterns?: readonly Lantern[];
+  /** Side dots (Labs): the dots a line in hand can land on, `on` easing from 0 to 1 as a taken one grows in. */
+  ports?: readonly (PortMark & { on: number })[];
   /** Shapes just placed, settling in (motion.ts `arrival`): drawn a little smaller about their middle, and fainter. Live board only. */
   arriving?: ReadonlyMap<ShapeId, { scale: number; alpha: number }>;
   /** Selection outlines fading in (motion.ts `selectionFade`), by shape. Live board only. */
@@ -253,6 +262,37 @@ function trace(g: CanvasRenderingContext2D, pts: readonly { x: number; y: number
   for (const [i, p] of pts.entries()) { if (i) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); }
 }
 
+/** A path with its corners softened to arcs of at most `r`, each no wider than half of either side it joins. */
+function traceRound(g: CanvasRenderingContext2D, pts: readonly Pt[], r: number) {
+  const first = pts[0];
+  if (!first) return;
+  g.moveTo(first.x, first.y);
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i], prev = pts[i - 1], next = pts[i + 1];
+    if (!p || !prev) continue;
+    if (!next) { g.lineTo(p.x, p.y); continue; }
+    const k = Math.min(r, Math.hypot(p.x - prev.x, p.y - prev.y) / 2, Math.hypot(next.x - p.x, next.y - p.y) / 2);
+    if (k > 0) g.arcTo(p.x, p.y, next.x, next.y, k); else g.lineTo(p.x, p.y);
+  }
+}
+
+/** The small turning arrow that marks a line going back (Loops, Labs), on a patch of ground at the line's middle. */
+function drawLoopMark(g: CanvasRenderingContext2D, at: Pt, colour: string, pal: Palette, zoom: number) {
+  const r = LOOP_MARK / zoom, a0 = Math.PI * 0.3, a1 = Math.PI * 1.85;
+  g.fillStyle = pal.ground;
+  g.beginPath(); g.arc(at.x, at.y, r + 3 / zoom, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = colour; g.lineWidth = 1.5 / zoom;
+  g.beginPath(); g.arc(at.x, at.y, r, a0, a1); g.stroke();
+  // The arrowhead at the arc's end, pointing on round the circle.
+  const tip = { x: at.x + r * Math.cos(a1), y: at.y + r * Math.sin(a1) }, along = { x: -Math.sin(a1), y: Math.cos(a1) }, s = 3.2 / zoom;
+  g.fillStyle = colour;
+  g.beginPath();
+  g.moveTo(tip.x + along.x * s, tip.y + along.y * s);
+  g.lineTo(tip.x - along.x * s * 0.4 + Math.cos(a1) * s, tip.y - along.y * s * 0.4 + Math.sin(a1) * s);
+  g.lineTo(tip.x - along.x * s * 0.4 - Math.cos(a1) * s, tip.y - along.y * s * 0.4 - Math.sin(a1) * s);
+  g.closePath(); g.fill();
+}
+
 /** How many plain widths a connector's line is drawn at: a thick one is twice a plain one. */
 export const lineWeight = (line: Connector["line"]): number => (line === "thick" ? 2 : 1);
 /** A dashed connector's dash and gap, in line widths, on the canvas and in an exported SVG alike. */
@@ -274,7 +314,7 @@ function cachedTextWidth(g: CanvasRenderingContext2D, text: string): number {
 }
 
 /** A connector along its line: the stroke, an arrowhead at each end that has one, and its label on a patch of ground at the middle. */
-function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" | "fromHead" | "toHead" | "text" | "line">, line: ConnectorPath, pal: Palette, zoom: number, editing: boolean) {
+function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" | "fromHead" | "toHead" | "text" | "line">, line: ConnectorPath, pal: Palette, zoom: number, editing: boolean, loop = false) {
   const { stroke } = pal.fills[c.stroke], pts = line.points, width = Math.max(1.5, 1 / zoom) * lineWeight(c.line);
   const lowDetail = zoom < 0.2;
   if (lowDetail) {
@@ -286,12 +326,15 @@ function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" 
     return;
   }
   g.save();
+  // Loops (Labs): a line that goes back is quieter, dashed and soft-cornered, so the forward path reads first.
+  if (loop) g.globalAlpha = (typeof g.globalAlpha === "number" ? g.globalAlpha : 1) * LOOP_ALPHA;
   g.strokeStyle = stroke; g.fillStyle = stroke; g.lineWidth = width; g.lineJoin = "round"; g.lineCap = "round";
   g.beginPath();
-  trace(g, pts);
-  if (c.line === "dashed") g.setLineDash(LINE_DASH.map((n) => n * width));
+  if (loop) traceRound(g, pts, LOOP_ROUND / zoom); else trace(g, pts);
+  const dashed = c.line === "dashed" || loop;
+  if (dashed) g.setLineDash(LINE_DASH.map((n) => n * width));
   g.stroke();
-  if (c.line === "dashed") g.setLineDash([]);
+  if (dashed) g.setLineDash([]);
   for (const end of ["from", "to"] as const) {
     const barbs = c[`${end}Head`] === "arrow" ? arrowhead(pts, end) : null, tip: Pt | undefined = end === "to" ? pts[pts.length - 1] : pts[0];
     if (!barbs || !tip) continue;
@@ -303,7 +346,7 @@ function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" 
     g.fillStyle = pal.ground; g.fillRect(line.mid.x - w / 2, line.mid.y - h / 2, w, h);
     g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
     g.fillText(c.text, line.mid.x, line.mid.y);
-  }
+  } else if (loop && !editing) drawLoopMark(g, line.mid, stroke, pal, zoom);
   g.restore();
 }
 
@@ -321,7 +364,7 @@ export function hairline(css: number, zoom: number, dpr: number): number {
  * Draw `s` placed by its world transform `m`. An unturned shape is drawn straight at its world position. `up` (0..1)
  * puts a soft shadow under its fill, deeper the higher it is lifted; below 0 (the default) it is drawn flat.
  */
-function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1) {
+function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally) {
   const plain = isTranslation(m);
   const pxW = s.w * zoom, pxH = s.h * zoom, maxPx = Math.max(pxW, pxH);
   const { fill } = pal.fills[s.fill], { stroke } = pal.fills[s.stroke];
@@ -370,7 +413,9 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
     g.fillStyle = pal.muted;
     g.font = `${FRAME_LABEL.size / zoom}px ${pal.font}`;
     g.textBaseline = "bottom";
-    g.fillText(s.text || FRAME_LABEL.fallback, box.x, box.y - FRAME_LABEL.gap / zoom);
+    const name = s.text || FRAME_LABEL.fallback;
+    g.fillText(name, box.x, box.y - FRAME_LABEL.gap / zoom);
+    if (tally) drawTally(g, tally, box.x + cachedTextWidth(g, name), box.y - FRAME_LABEL.gap / zoom, pal, zoom);
   }
   if (s.kind === "cylinder" && s.stroke !== "none") {
     // The front half of the top cap: what makes it read as a cylinder and not a rounded box.
@@ -382,6 +427,41 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
     label(g, s.text, box, pal);
   }
   if (!plain) g.restore();
+}
+
+/**
+ * Frame tallies (Labs): after a frame's name (ending at `x`, its baseline at `y`), the number of things inside it in
+ * the name's own quiet colour, and, when they are coloured in more than one way, a thin bar split by each colour's
+ * share. A pulse, just after the count changed, draws it a little larger in the accent colour.
+ */
+function drawTally(g: CanvasRenderingContext2D, t: ShownTally, x: number, y: number, pal: Palette, zoom: number) {
+  const k = 1 / zoom, grow = 1 + 0.18 * t.pulse;
+  const text = String(t.total);
+  g.save();
+  g.font = `${(TALLY_SIZE * grow) / zoom}px ${pal.font}`;
+  g.textBaseline = "bottom";
+  g.fillStyle = t.pulse > 0 ? pal.accent : pal.muted;
+  g.globalAlpha = (typeof g.globalAlpha === "number" ? g.globalAlpha : 1) * (0.75 + 0.25 * t.pulse);
+  const at = x + TALLY_GAP * k;
+  g.fillText(text, at, y);
+  const colours = t.parts.filter((p) => p.fill !== "none");
+  if (colours.length > 1) {
+    const bx = at + cachedTextWidth(g, text) + 6 * k, by = y - (TALLY_SIZE * 0.5 + TALLY_BAR.h / 2) * k;
+    const w = TALLY_BAR.w * k, h = TALLY_BAR.h * k, sum = colours.reduce((a, p) => a + p.n, 0);
+    g.save();
+    g.beginPath();
+    if (typeof g.roundRect === "function") g.roundRect(bx, by, w, h, h / 2); else g.rect(bx, by, w, h);
+    g.clip();
+    let from = bx;
+    for (const p of colours) {
+      const part = (w * p.n) / sum;
+      g.fillStyle = p.fill === "neutral" ? pal.muted : pal.fills[p.fill].stroke || pal.muted;
+      g.fillRect(from, by, part, h);
+      from += part;
+    }
+    g.restore();
+  }
+  g.restore();
 }
 
 /** How far inside its top-left corner a placeholder's label starts. */
@@ -481,6 +561,30 @@ export function gridSpacing(zoom: number): { step: number; fade: number; alpha: 
     fade: clamp((step * zoom - GRID_MIN_PX) / GRID_MIN_PX),
     alpha: clamp((zoom - GRID_FADE.gone) / (GRID_FADE.full - GRID_FADE.gone)),
   };
+}
+
+/**
+ * Side dots (Labs, ports.ts), in canvas space at a steady size on screen: a small ring on each side a line can land on,
+ * fainter on shapes further from the pointer, and the taken side filled with the accent and a soft halo around it.
+ */
+function drawPorts(g: CanvasRenderingContext2D, ports: readonly (PortMark & { on: number })[], pal: Palette, zoom: number, dpr: number) {
+  g.save();
+  g.lineWidth = hairline(1.25, zoom, dpr);
+  g.strokeStyle = pal.accent;
+  for (const p of ports) {
+    const k = Math.max(0, Math.min(1, p.k)), on = p.taken ? Math.max(0, Math.min(1, p.on)) : 0;
+    if (k <= 0) continue;
+    if (on > 0) {
+      g.globalAlpha = 0.2 * on;
+      g.fillStyle = pal.accent;
+      g.beginPath(); g.arc(p.at.x, p.at.y, (PORT_DOT_ON + 5 * on) / zoom, 0, Math.PI * 2); g.fill();
+    }
+    g.globalAlpha = k * (0.55 + 0.45 * Math.max(on, p.taken ? 1 : 0));
+    g.fillStyle = p.taken ? pal.accent : pal.ground;
+    g.beginPath(); g.arc(p.at.x, p.at.y, (PORT_DOT + (PORT_DOT_ON - PORT_DOT) * on) / zoom, 0, Math.PI * 2);
+    g.fill(); g.stroke();
+  }
+  g.restore();
 }
 
 /** The dot grid behind the shapes, in screen space (the context is at device pixels per CSS pixel), only where it shows. */
@@ -732,7 +836,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   const hushAlpha = 1 - (1 - FLOW_HUSH) * (scene.flow?.hush ?? 0);
   const resting = !!scene.depth && !!pal.shadow && zoom >= DEPTH_MIN_ZOOM && list.length <= DEPTH_MAX_SHAPES;
   const paintOne = (id: ShapeId, p: Placed | undefined, s: Shape, dim: number): void => {
-    if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === editing); return; }
+    if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === editing, !!scene.loops?.has(id)); return; }
     const at = p ? p.m : layout.transform(id)!;
     if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, at, pal, zoom, dpr); return; }
     const held = lifted?.get(id), up = held ?? (resting && s.kind === "sticky" ? 0 : -1), m = leaning(at, s, held, scene.sway);
@@ -740,11 +844,11 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     if (a) {
       g.save();
       g.globalAlpha = a.alpha * dim;
-      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr, up);
+      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr, up, scene.tallies?.get(id));
       g.restore();
       return;
     }
-    drawShape(g, s, m, pal, zoom, id === editing, dpr, up);
+    drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id));
   };
   for (const id of list) {
     const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
@@ -839,6 +943,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       g.restore();
     }
   }
+  if (scene.ports) drawPorts(g, scene.ports, pal, zoom, dpr);
   if (scene.marquee) {
     const m = scene.marquee;
     g.fillStyle = pal.sel; g.fillRect(m.x, m.y, m.w, m.h);

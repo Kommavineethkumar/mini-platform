@@ -1,6 +1,7 @@
 // "Start a session about this" (Canvas) and "Get feedback in a session" (Builder) arrive here (handoff.ts): one sheet that
 // says where it came from, with the title, the kind and the starting cards that came, each one ticked so the person can leave
 // any out. Nothing is added until they press Start session; Cancel leaves Creative as it was.
+import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Icon, Segmented } from "@mini/kit";
 import { KIND_LABEL, KINDS, LANES, LIMITS, type Kind } from "./model";
@@ -20,9 +21,11 @@ export interface StartOfferProps {
   onStart: (o: { title: string; kind: Kind; cards: string[] }) => void;
   onBack?: () => void;
   onCancel: () => void;
+  /** Trail (Labs, trail.ts): the whole path the work came by, shown in place of "From X: title"; its chips are the ways back. */
+  trail?: ComponentChildren;
 }
 
-export function StartOffer({ offer, blocked, failed, busy = false, onStart, onBack, onCancel }: StartOfferProps) {
+export function StartOffer({ offer, blocked, failed, busy = false, onStart, onBack, onCancel, trail }: StartOfferProps) {
   const [title, setTitle] = useState(offer.title);
   const [kind, setKind] = useState<Kind>(offer.kind);
   const [picked, setPicked] = useState<readonly boolean[]>(() => offer.cards.map(() => true));
@@ -39,11 +42,13 @@ export function StartOffer({ offer, blocked, failed, busy = false, onStart, onBa
         <Button kind="primary" icon={APP_ICON.creative} disabled={!named || blocked !== null || busy} onClick={start}>Start session</Button>
       </>}>
       <div class="offer">
-        <p class="offer-from">
-          <Icon name={APP_ICON[offer.from]} size={14} />
-          <span class="offer-from-text">From {from}: {offer.title}</span>
-          {onBack && <Button kind="ghost" size="sm" onClick={onBack}>{`Open in ${from}`}</Button>}
-        </p>
+        {trail ? <div class="offer-from offer-trail">{trail}</div> : (
+          <p class="offer-from">
+            <Icon name={APP_ICON[offer.from]} size={14} />
+            <span class="offer-from-text">From {from}: {offer.title}</span>
+            {onBack && <Button kind="ghost" size="sm" onClick={onBack}>{`Open in ${from}`}</Button>}
+          </p>
+        )}
         <Field label="Title" value={title} onInput={setTitle} onEnter={start} autoFocus />
         <div class="offer-kind">
           <span class="offer-label" aria-hidden="true">Kind of session</span>

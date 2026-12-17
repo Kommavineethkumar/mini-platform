@@ -1,0 +1,96 @@
+// App notes (Labs): a few short lines the person keeps with one app, which Builder keeps in mind on every change to it, like
+// "It's for my team of nurses" or "Never use red". Lovable calls this Knowledge and keeps it under project settings; Builder keeps
+// it one line above the box you type in, so you always see what is being kept in mind, and it offers to keep a note when an ask
+// reads like a standing wish ("From now on, keep the words short").
+// The notes go to the model with every ask, below the person's change, as the person's own words about this app. They never widen
+// what the app may do: the engine's hard rules and the permission check still decide that. Pure: no I/O, no DOM.
+
+export const NOTES_SETTING = "labsAppNotes";
+
+export const notesOn = (settings: Record<string, unknown> | null | undefined): boolean => settings?.[NOTES_SETTING] === true;
+
+/** At most this many notes per app. A few lines are read every time; a long list is read by no one. */
+export const MAX_NOTES = 8;
+/** At most this many characters per note. */
+export const MAX_NOTE_CHARS = 160;
+
+/** Starting points offered while an app has no notes. Each one is a whole note the person can keep or change. */
+export const NOTE_STARTERS: readonly string[] = [
+  "Keep the words short and friendly",
+  "It should work well on a phone",
+  "Use calm colours, nothing bright",
+  "Make every button say what it does",
+];
+
+/** One note as kept: one line, trimmed, within the length limit. Empty when nothing is left. */
+export function cleanNote(text: string): string {
+  const one = text.replace(/\s+/g, " ").trim();
+  return one.length > MAX_NOTE_CHARS ? `${one.slice(0, MAX_NOTE_CHARS - 1).trimEnd()}…` : one;
+}
+
+/** Notes as kept: each cleaned, empty ones and repeats (ignoring case) dropped, at most MAX_NOTES. */
+export function cleanNotes(notes: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of notes) {
+    const note = cleanNote(raw);
+    const key = note.toLowerCase();
+    if (!note || seen.has(key)) continue;
+    seen.add(key);
+    out.push(note);
+    if (out.length === MAX_NOTES) break;
+  }
+  return out;
+}
+
+/** Notes from storage that may be old or damaged: a list of strings, or nothing. */
+export function reviveNotes(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const notes = cleanNotes(raw.filter((n): n is string => typeof n === "string"));
+  return notes.length > 0 ? notes : undefined;
+}
+
+/** Whether `note` is already kept, ignoring case and spacing. */
+export const hasNote = (notes: readonly string[] | undefined, note: string): boolean =>
+  (notes ?? []).some((n) => n.toLowerCase() === cleanNote(note).toLowerCase());
+
+// Asks that state a wish for every later change, not only this one.
+const LEADS = /^(?:(?:and|also|please|ok(?:ay)?)[,\s]+)*(?:from now on|going forward|for all (?:future )?changes|in future|in the future|every time|each time)\b[,:\s]*/i;
+const STANDING = /^(?:always|never|don'?t ever|do not ever|make sure (?:to )?always|remember (?:to|that))\b/i;
+
+/**
+ * The note an ask would make when it reads like a standing wish, or undefined. "From now on, keep the words short" makes
+ * "Keep the words short"; "Always use metric units." makes "Always use metric units". An ask about this one change makes none.
+ */
+export function standingNote(ask: string): string | undefined {
+  const said = ask.replace(/\s+/g, " ").trim();
+  if (!said || said.length > MAX_NOTE_CHARS * 2) return undefined;
+  const lead = LEADS.exec(said);
+  const rest = lead ? said.slice(lead[0].length) : said;
+  if (!lead && !STANDING.test(rest)) return undefined;
+  // Only the first sentence: the rest is usually about this change.
+  const first = rest.split(/(?<=[.!?])\s/)[0]?.replace(/[.!]+$/, "").trim() ?? "";
+  if (first.length < 4) return undefined;
+  const note = cleanNote(first[0].toUpperCase() + first.slice(1));
+  return note || undefined;
+}
+
+/** What goes to the model below the change: the person's notes as a short list, or nothing when there are none. */
+export function notesText(notes: readonly string[] | undefined): string {
+  const kept = cleanNotes(notes ?? []);
+  if (kept.length === 0) return "";
+  return [
+    "",
+    "",
+    "Notes the person keeps for this app. Keep the app true to them in this change too, unless one would break a HARD RULE:",
+    ...kept.map((n) => `- ${n}`),
+  ].join("\n");
+}
+
+/** The quiet line above the box: what is kept in mind, shortest first words. */
+export function notesLine(notes: readonly string[] | undefined): string {
+  const kept = notes ?? [];
+  if (kept.length === 0) return "Add notes Builder keeps in mind";
+  const more = kept.length - 1;
+  return more > 0 ? `Keeping in mind: ${kept[0]} and ${more} more` : `Keeping in mind: ${kept[0]}`;
+}

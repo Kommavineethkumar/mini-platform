@@ -128,7 +128,7 @@ const GO = /^[a-z0-9]{1,16}:\d{1,9}(,[a-z0-9]{1,16}:\d{1,9}){0,23}$/;
 const BOARD = /^[A-Za-z0-9._-]{1,64}$/;
 const PROJECT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
 
-function readBack(from: AppKey, v: unknown): Back | undefined {
+export function readBack(from: AppKey, v: unknown): Back | undefined {
   const b = rec(v);
   if (!b) return undefined;
   if (from === "canvas" && typeof b.go === "string" && GO.test(b.go) && (b.board === undefined || (typeof b.board === "string" && BOARD.test(b.board)))) {

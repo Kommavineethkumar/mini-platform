@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
 import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Skeleton, TextArea, ago } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
 import { STARTERS } from "../core/examples";
 import type { ProjectInfo } from "../core/persist";
+import type { AppPicture } from "../core/pictures";
 import type { Draft } from "../core/types";
 import type { ModelStatus } from "../core/app/model";
 import { useEnterSend } from "./useEnterSend";
@@ -38,6 +40,8 @@ export interface StartScreenProps {
   onOpenPermissions?: () => void;
   /** The person's other kept apps, newest first; null while they are read. Absent: the "Your apps" list is not shown. */
   apps?: readonly ProjectInfo[] | null;
+  /** App pictures (Labs): each app's own first screen, by app id. Absent: the lab is off and every app shows its letter. */
+  pictures?: Readonly<Record<string, AppPicture>>;
   onOpenApp?: (id: string) => void;
   onRenameApp?: (id: string, name: string) => void;
   onDeleteApp?: (id: string) => void;
@@ -49,7 +53,7 @@ export interface StartScreenProps {
    * Where the words in the box came from, when another app sent them (Make an app from this in Canvas or Creative): a small
    * note by the box, with the way back to that app when there is one, that the person can dismiss.
    */
-  origin?: { text: string; icon: string; back?: string; onBack?: () => void; onDismiss: () => void };
+  origin?: { text: string; icon: string; back?: string; onBack?: () => void; onDismiss: () => void; trail?: ComponentChildren };
   /** Why a send from another app was not filled in, in plain words. */
   problem?: string;
   onDismissProblem?: () => void;
@@ -96,9 +100,12 @@ export function StartScreen(p: StartScreenProps) {
         )}
         {p.origin && (
           <div class="bd-start-origin" role="note">
-            <Icon name={p.origin.icon} size={14} />
-            <span class="bd-start-origin-text ell">{p.origin.text}</span>
-            {p.origin.back && p.origin.onBack && <Button kind="ghost" size="sm" onClick={p.origin.onBack}>{p.origin.back}</Button>}
+            {/* Trail (Labs, core/trail.ts): the whole path the words came by, in place of "From X: title"; its chips are the ways back. */}
+            {p.origin.trail ? <span class="bd-start-origin-text bd-trail">{p.origin.trail}</span> : <>
+              <Icon name={p.origin.icon} size={14} />
+              <span class="bd-start-origin-text ell">{p.origin.text}</span>
+              {p.origin.back && p.origin.onBack && <Button kind="ghost" size="sm" onClick={p.origin.onBack}>{p.origin.back}</Button>}
+            </>}
             <IconButton icon="x" size={14} label="Dismiss where this came from" onClick={p.origin.onDismiss} />
           </div>
         )}
@@ -130,7 +137,7 @@ export function StartScreen(p: StartScreenProps) {
 const MENU_WIDTH = 200;
 
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Rename and Delete are in its menu. */
-function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice }: StartScreenProps) {
+function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, pictures }: StartScreenProps) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ProjectInfo | null>(null);
@@ -149,9 +156,17 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice }:
           ? "Your other apps show up here."
           : "Apps you make are kept here, so you can come back and change them any time."}</p>
       ) : (
-        <ul class="bd-apps-grid">
-          {list.map((a) => (
-            <li key={a.id} class="bd-app">
+        <ul class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"}>
+          {list.map((a) => {
+            const pic = pictures?.[a.id];
+            return (
+            <li key={a.id} class={pic ? "bd-app has-pic" : "bd-app"} style={pic?.accent ? { "--app-accent": pic.accent } : undefined}>
+              {/* The picture is only a look at the app: the Open button below stretches over it, so a press anywhere opens. */}
+              {pic && (
+                <span class="bd-app-pic" aria-hidden="true">
+                  <iframe title={`A look at ${appName(a)}`} tabIndex={-1} sandbox="" srcDoc={pic.doc} loading="lazy" referrerpolicy="no-referrer" />
+                </span>
+              )}
               {renaming === a.id ? (
                 <RenameField name={appName(a)} onDone={(name) => {
                   setRenaming(null);
@@ -174,7 +189,8 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice }:
                   }} />
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       {menu && (

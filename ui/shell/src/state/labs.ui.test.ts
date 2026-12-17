@@ -215,27 +215,41 @@ describe("labs", () => {
     expect(lab).toMatchObject({ name: "Liquid selection bar", switch: { kind: "app", app: CANVAS_APP, key: "labsDroplet" } });
     expect(lab.defaultOn).toBeUndefined();
     expect(lab.alsoNeeds).toBeUndefined();
-    expect(LABS.indexOf(lab)).toBe(LABS.findIndex((l) => l.id === "fanout") - 1);
+    expect(LABS[LABS.indexOf(lab) + 1]?.id).toBe("fanout");
     expect(labNeeds(lab, new Set())).toBe("Canvas");
     expect(labNeeds(lab, new Set([CANVAS_APP]))).toBeNull();
     expect(SECTION_KEYWORDS.labs).toContain("Liquid selection bar");
     expect(ROW_IDS.labs?.["liquid selection bar"]).toBe(labRowId("droplet"));
   });
 
-  it("Fan out lives in Builder and Fan out from Creative in Creative, both off by default, last in the list, and found in Settings", () => {
+  it("Fan out lives in Builder and Fan out from Creative in Creative, both off by default, side by side, and found in Settings", () => {
     const lab = LABS.find((l) => l.id === "fanout");
     const creative = LABS.find((l) => l.id === "fanoutcreative");
     if (!lab || !creative) throw new Error("no fan out labs");
     expect(lab).toMatchObject({ name: "Fan out", switch: { kind: "app", app: BUILDER_APP, key: "labsFanOut" } });
     expect(creative).toMatchObject({ name: "Fan out from Creative", switch: { kind: "app", app: CREATIVE_APP, key: "labsFanOut" } });
     for (const l of [lab, creative]) { expect(l.defaultOn).toBeUndefined(); expect(l.alsoNeeds).toBeUndefined(); }
-    expect(LABS.slice(-3, -1)).toEqual([lab, creative]);
+    expect(LABS.slice(LABS.indexOf(lab), LABS.indexOf(lab) + 2)).toEqual([lab, creative]);
     expect(labNeeds(lab, new Set())).toBe("Builder");
     expect(labNeeds(creative, new Set([BUILDER_APP]))).toBe("Creative");
     expect(SECTION_KEYWORDS.labs).toContain("Fan out");
     expect(ROW_IDS.labs?.["fan out"]).toBe(labRowId("fanout"));
     expect(ROW_IDS.labs?.["fan out in builder"]).toBe(labRowId("fanoutcreative"));
   });
+  it("Where work has been has a switch in each of Canvas, Creative and Builder, all off by default, last in the list, and found in Settings", () => {
+    const ids = ["trailcanvas", "trailcreative", "trailbuilder"] as const;
+    const labs = ids.map((id) => LABS.find((l) => l.id === id));
+    expect(LABS.slice(-3)).toEqual(labs);
+    expect(labs.map((l) => l?.switch)).toEqual([
+      { kind: "app", app: CANVAS_APP, key: "labsTrail" }, { kind: "app", app: CREATIVE_APP, key: "labsTrail" }, { kind: "app", app: BUILDER_APP, key: "labsTrail" },
+    ]);
+    for (const l of labs) { expect(l?.defaultOn).toBeUndefined(); expect(l?.alsoNeeds).toBeUndefined(); }
+    expect(SECTION_KEYWORDS.labs).toContain("Where work has been");
+    expect(ROW_IDS.labs?.trail).toBe(labRowId("trailcanvas"));
+    expect(ROW_IDS.labs?.["where work has been in creative"]).toBe(labRowId("trailcreative"));
+    expect(ROW_IDS.labs?.["where work has been in builder"]).toBe(labRowId("trailbuilder"));
+  });
+
 
   it("JSON and number ranges in app settings is a core switch, off by default, and found in Settings", () => {
     const lab = LABS.find((l) => l.id === "typedfields");
@@ -309,7 +323,7 @@ describe("labs", () => {
   });
 
   it("has unique ids and switch keys in the hub's ranking order", () => {
-    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "diagram", "flow", "lantern", "porthole", "leash", "desktop", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "lightup", "catchup", "reactions", "pour", "pourcreative", "pourbuilder", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "tabletrooms", "sayland", "pocket", "nightcrew", "worktreeseed", "chromeond", "remotehand", "circleit", "baton", "desktab", "commons", "pointertail", "cuesheet", "drift", "attention", "exthole", "designpick", "islandcc", "runcard", "street", "phoneshell", "termdrop", "libblocked", "addonperf", "enginesites", "genui", "rapid", "pointat", "compare", "words", "look", "liveboard", "closedtabs", "stepnarrate", "librollback", "typedfields", "molt", "framerefused", "droplet", "fanout", "fanoutcreative", "tabcards"]);
+    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "diagram", "flow", "lantern", "ports", "loops", "tallies", "porthole", "leash", "desktop", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "lightup", "catchup", "reactions", "stacks", "pour", "pourcreative", "pourbuilder", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "tabletrooms", "sayland", "pocket", "nightcrew", "worktreeseed", "chromeond", "remotehand", "circleit", "baton", "desktab", "commons", "pointertail", "cuesheet", "drift", "attention", "exthole", "designpick", "islandcc", "runcard", "street", "phoneshell", "termdrop", "libblocked", "addonperf", "enginesites", "genui", "rapid", "pointat", "compare", "words", "look", "ideas", "another", "apppics", "appnotes", "liveboard", "closedtabs", "stepnarrate", "librollback", "typedfields", "molt", "framerefused", "droplet", "fanout", "fanoutcreative", "trailcanvas", "trailcreative", "trailbuilder", "tabcards"]);
     const keys = LABS.map((l) => (l.switch.kind === "core" ? l.switch.key : `${l.switch.app}:${l.switch.key}`));
     expect(new Set(keys).size).toBe(keys.length);
   });

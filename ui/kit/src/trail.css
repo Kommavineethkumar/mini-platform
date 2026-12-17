@@ -1,0 +1,40 @@
+/* Trail (trail.tsx): where a piece of work has been, one quiet line of chips. Tokens only, so it reads in light and dark and
+   every theme pack restyles it. The chips arrive a beat apart, left to right; with reduced motion they simply appear. */
+
+.mini-trail { min-width: 0; max-width: 100%; color: var(--muted); font-size: var(--fs-meta); }
+.mini-trail > ol { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--sp-1); min-width: 0; margin: 0; padding: var(--sp-05) 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
+.mini-trail > ol::-webkit-scrollbar { display: none; }
+.mini-trail li { display: inline-flex; flex: none; align-items: center; gap: var(--sp-1); min-width: 0; animation: mini-trail-in var(--dur-slow) var(--ease) both; animation-delay: calc(var(--trail-i, 0) * var(--dur-base)); }
+.mini-trail li + li::before { content: "›" / ""; color: var(--faint); }
+.mini-trail-chip { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 18em; min-height: var(--hit-sm); box-sizing: border-box; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: inherit; font: inherit; white-space: nowrap; }
+.mini-trail-app { flex: none; color: var(--ink); }
+.mini-trail-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mini-trail-title::before { content: "·" / ""; margin-right: var(--sp-1); color: var(--faint); }
+button.mini-trail-chip { cursor: default; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+button.mini-trail-chip:hover { background: var(--hover); color: var(--ink); }
+button.mini-trail-chip:active { background: var(--press); }
+.mini-trail-chip[data-here] { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); font-weight: 600; } /* style-ok: a hairline ring marks where you are, not an elevation shadow */
+
+/* Who is there now: a dot per person (at most three, each its presence hue and shape) and "+N", stepping in a beat apart. */
+.mini-trail-people { display: inline-flex; flex: none; align-items: center; gap: var(--sp-05); margin-left: var(--sp-05); }
+.mini-trail-dot { display: inline-block; color: var(--peer, var(--muted)); font-size: var(--fs-micro); line-height: 1; animation: mini-trail-dot-in var(--dur-slow) var(--ease) both; animation-delay: calc(var(--dot-i, 0) * var(--dur-base)); }
+.mini-trail-more { margin-left: var(--sp-05); color: var(--muted); font-variant-numeric: tabular-nums; }
+.mini-trail-people[data-leaving] { animation: mini-trail-out var(--dur-slow) var(--ease) both; }
+.mini-trail-people[data-leaving] .mini-trail-dot { animation: none; }
+
+@keyframes mini-trail-dot-in { from { opacity: 0; transform: scale(.4) } to { opacity: 1; transform: none } }
+@keyframes mini-trail-out { from { opacity: 1 } to { opacity: 0 } }
+@keyframes mini-trail-in { from { opacity: 0; transform: translateX(calc(-1 * var(--sp-1))) } to { opacity: 1; transform: none } }
+
+.mini-trail[data-still] li, .mini-trail[data-still] .mini-trail-dot, .mini-trail[data-still] .mini-trail-people { animation: none; }
+:root[data-motion="reduced"] .mini-trail li, :root[data-motion="reduced"] .mini-trail-dot, :root[data-motion="reduced"] .mini-trail-people { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .mini-trail li, :root:not([data-motion="full"]) .mini-trail-dot, :root:not([data-motion="full"]) .mini-trail-people { animation: none; }
+}
+/* Nobody is looking at a hidden frame. */
+:root[data-frame="hidden"] .mini-trail li, :root[data-frame="hidden"] .mini-trail-dot, :root[data-frame="hidden"] .mini-trail-people { animation: none; }
+@media (forced-colors: active) {
+  .mini-trail-chip { border: 1px solid CanvasText; }
+  .mini-trail-chip[data-here] { border-width: 2px; }
+  .mini-trail-dot { color: CanvasText; }
+}

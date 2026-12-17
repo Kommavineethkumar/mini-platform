@@ -8,7 +8,7 @@ import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, la
 import { api } from "../api/client";
 import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "lightup" | "catchup" | "reactions" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "molt" | "tabcards";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "lightup" | "catchup" | "reactions" | "stacks" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "tabcards";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -381,6 +381,27 @@ export const LABS: readonly Lab[] = [
     where: "Canvas, the board",
     switch: { kind: "app", app: CANVAS_APP, key: "labsLantern" },
   },
+  {
+    id: "ports",
+    name: "Side dots",
+    sentence: "While you draw a line, the shapes near your pointer show a dot on each side; aim at one and the line lands on that side and stays there.",
+    where: "Canvas, drawing lines",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsPorts" },
+  },
+  {
+    id: "loops",
+    name: "Loops",
+    sentence: "In a diagram, a line that goes back to an earlier step is drawn dashed and quieter with a small turning arrow, so the forward path reads first.",
+    where: "Canvas, diagrams",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsLoops" },
+  },
+  {
+    id: "tallies",
+    name: "Frame tallies",
+    sentence: "Each frame's name shows how many things it holds, with a thin bar of their colours, so a column of done and doing notes reads as progress at a glance.",
+    where: "Canvas, frames",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsTallies" },
+  },
   // Not from the hub's ranking: a reference of an agent's background task shown as a card in chat.
   {
     id: "porthole",
@@ -583,6 +604,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Each Creative card can take a quick reaction, apart from the votes: the same five marks as a live session's reactions, counted on small pills that say who reacted. While the votes are hidden, so are other people's reactions.",
     where: "Creative, under each card's text",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsReactions" },
+  },
+  // Creative: Card stacks (stacks.ts in the Creative app), from Dribbble shots of affinity mapping, where like notes pile up
+  // into themes.
+  {
+    id: "stacks",
+    name: "Card stacks",
+    sentence: "Similar Creative cards can sit in a pile under one card, so a crowded lane reads as a few themes. Drag a card onto another, or use Stack onto in its menu; the top card counts what is under it and opens to show the pile.",
+    where: "Creative, on each lane's cards",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsStacks" },
   },
   // Not from the hub's ranking: a browser's hovering "+ Add" pill whose new panes pour out of it (Dia's Splits). One menu
   // in the kit (pour.tsx), built on the shared springs; one switch per app, as each app reads its own.
@@ -1240,6 +1270,42 @@ export const LABS: readonly Lab[] = [
     where: "Builder: \"Style\"",
     switch: { kind: "app", app: BUILDER_APP, key: "labsLook" },
   },
+  // Ideas from your app (docs/design/builder-ideas.md): the asks offered under a finished Builder turn are read from the app
+  // itself, each with why it was offered. Off: the fixed list of follow-ups (apps/builder/src/core/ideas.ts).
+  {
+    id: "ideas",
+    name: "Ideas from your app",
+    sentence: "In Builder, the ideas offered after each change come from what your app has and lacks, like a list with no search box, and each says why.",
+    where: "Builder: under the latest change",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsIdeas" },
+  },
+  // Try another way (docs/design/builder-another.md): copy a Builder app from its current version, or any earlier one still kept,
+  // into a new app with a direction to try, and the original stays as it was. Off: no such button (apps/builder/src/core/another.ts).
+  {
+    id: "another",
+    name: "Try another way",
+    sentence: "In Builder, make a copy of your app from any version to try a different direction, like calmer or bolder. The app you started from stays as it was.",
+    where: "Builder: under the current change, and in What changed",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsAnother" },
+  },
+  // App pictures (docs/design/builder-pictures.md): Start's "Your apps" shows each app's own first screen, small, drawn in a sealed
+  // frame with its scripts taken out. Off: each app shows its first letter (apps/builder/src/core/pictures.ts).
+  {
+    id: "apppics",
+    name: "App pictures",
+    sentence: "In Builder, Your apps on the Start screen shows a small picture of each app's own first screen, so you find an app by how it looks.",
+    where: "Builder: Start, under Your apps",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsAppPictures" },
+  },
+  // App notes (docs/design/builder-notes.md): a few short lines kept with one Builder app that every change keeps in mind, named
+  // above the box you type in. Off: no notes line and nothing extra goes to the model (apps/builder/src/core/appnotes.ts).
+  {
+    id: "appnotes",
+    name: "App notes",
+    sentence: "In Builder, keep a few notes with an app, like who it is for or colours to avoid, and every change keeps them in mind. When you ask for something from now on, Builder offers to keep it as a note.",
+    where: "Builder: above the box you type changes in",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsAppNotes" },
+  },
   // Live board (docs/superpowers/specs/2026-12-11-live-board-design.md): while the Agent works on a task it draws the
   // task's flow on a Canvas board, in a pane beside the chat, and takes edits made there as steering. Off: no board is
   // drawn and the Agent's view shows none of its controls (apps/agent/src/core/liveboard/, src/ui/BoardStrip.tsx).
@@ -1340,6 +1406,29 @@ export const LABS: readonly Lab[] = [
     sentence: "In a Creative build session, More › Fan out in Builder sends the cards in To build to Builder, which makes an app for each one side by side, and the cards move to Building. Builder's own Fan out switch has to be on for the apps to be made.",
     where: "Creative build sessions, the More menu",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsFanOut" },
+  },
+  // Trail (ui/kit/src/trail.tsx and each app's trail.ts; docs/design/trail.md): work handed between Canvas, Creative and
+  // Builder remembers every app it passed through. Each app has its own switch; an app whose switch is off ignores a trail.
+  {
+    id: "trailcanvas",
+    name: "Where work has been",
+    sentence: "What Creative or Builder puts on a board shows the whole path the work took, as a line of chips, each one opening that stop again. Make an app from this or Start a session about this from those shapes carries the path on. The path is kept on this device.",
+    where: "Canvas, the notice after something arrives on a board",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsTrail" },
+  },
+  {
+    id: "trailcreative",
+    name: "Where work has been in Creative",
+    sentence: "A session started from Canvas or Builder shows the whole path the work took under its title, each stop opening it there again, and Put on a board or Make an app from this carries the path on. The path is kept with the session on this device.",
+    where: "Creative, under the title of a session started from another app",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsTrail" },
+  },
+  {
+    id: "trailbuilder",
+    name: "Where work has been in Builder",
+    sentence: "An app made from a board or a session shows the whole path the work took, under its name, each stop opening it there again, and Send to… carries the path on. The path is kept with the app on this device.",
+    where: "Builder, under the name of an app made from another app",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsTrail" },
   },
   // Wave 4, shell/tab-hover-card (Dia: "Keep Tab and Group Previews Open as You Approach"): a tab row at rest in the sidebar opens a
   // card with its title, site and picture. Core, because the sidebar is the shell's. Off by default: it adds a pop-up that appears

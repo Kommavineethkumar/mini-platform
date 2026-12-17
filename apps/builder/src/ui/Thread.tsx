@@ -3,6 +3,7 @@ import { Button, Chip, ChipGroup, Icon, IconButton, TextArea } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
 import { capabilityInfo } from "@mini/types";
 import { FOLLOW_UPS, freshFollowUps } from "../core/examples";
+import type { Idea } from "../core/ideas";
 import type { Turn } from "../core/types";
 import type { BuildStep } from "./BuildProgress";
 import { useEnterSend } from "./useEnterSend";
@@ -39,10 +40,26 @@ export interface ThreadProps {
   onNotNow?: () => void;
   /** Asks offered under a finished turn; a press only fills the box. Defaults to FOLLOW_UPS; an empty list shows none. */
   suggestions?: readonly string[];
+  /** Ideas from your app (Labs): asks read from the app, each with why it was offered. Given: shown in place of `suggestions`. */
+  ideas?: readonly Idea[];
   /** Point at your app (Labs): what is pinned on the stage, in order. Absent: the lab is off. */
   pins?: readonly Pointed[];
   /** Takes one pin off (by its path). */
   onUnpin?: (path: string) => void;
+  /** Try another way (Labs): copy the app from the version on show into a new project. Absent: the lab is off. */
+  onAnother?: () => void;
+  /** App notes (Labs): the quiet line above the box, and a note offered from the last ask. Absent: the lab is off. */
+  notes?: ThreadNotes;
+}
+
+/** App notes (Labs) as the chat shows them. */
+export interface ThreadNotes {
+  /** "Keeping in mind: …" or the invitation to add some (core/appnotes.ts `notesLine`). */
+  line: string;
+  count: number;
+  onOpen: () => void;
+  /** A note read from the last ask, offered once. */
+  offer?: { note: string; onKeep: () => void; onSkip: () => void };
 }
 
 /** "About the button “Add habit”": what an ask pointed at, under the person's words. Names only, never paths or markup. */
@@ -66,9 +83,9 @@ export function capsSentence(ids: readonly string[]): string {
   return parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
 
-function TurnView({ turn, last, current, undone, problem, running, onUndo, onShowChanges, onGoTo, onFix }: {
+function TurnView({ turn, last, current, undone, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother }: {
   turn: Turn; last: boolean; current: boolean; undone: boolean; problem?: string; running: boolean;
-  onUndo?: () => void; onShowChanges?: (turn: Turn) => void; onGoTo?: () => void; onFix?: () => void;
+  onUndo?: () => void; onShowChanges?: (turn: Turn) => void; onGoTo?: () => void; onFix?: () => void; onAnother?: () => void;
 }) {
   const reply = turn.say || (turn.status === "stopped" ? "Stopped." : "Updated your app.");
   const failed = last && current && turn.status === "failed";
@@ -85,11 +102,12 @@ function TurnView({ turn, last, current, undone, problem, running, onUndo, onSho
           {onFix && <Button size="sm" onClick={onFix} disabled={running}>Try to fix it</Button>}
         </div>
       )}
-      {((last && current && onUndo) || onShowChanges || onGoTo) && (
+      {((last && current && onUndo) || onShowChanges || onGoTo || onAnother) && (
         <div class="bd-turn-foot">
           {last && current && onUndo && <Button size="sm" onClick={onUndo} disabled={running}>Undo this</Button>}
           {onGoTo && <Button size="sm" onClick={onGoTo} disabled={running}>Go back to this version</Button>}
           {onShowChanges && turn.parent !== turn.sha && <Button kind="ghost" size="sm" onClick={() => onShowChanges(turn)}>Show changes</Button>}
+          {onAnother && <Button kind="ghost" size="sm" onClick={onAnother} disabled={running}>Try another way</Button>}
         </div>
       )}
     </article>
@@ -97,7 +115,7 @@ function TurnView({ turn, last, current, undone, problem, running, onUndo, onSho
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, pins, onUnpin }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes }: ThreadProps) {
   const [text, setText] = useState("");
   const send = () => {
     const ask = text.trim();
@@ -133,11 +151,17 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const lastIndex = turns.length - 1;
   const last = turns[lastIndex];
   // Follow-ups only after a change that worked and is the one on show, and only while the box is empty; never one the person
-  // has already asked for here.
-  const offer = !running && last !== undefined && head === lastIndex && last.status === "done" && !text.trim()
-    ? freshFollowUps(suggestions, turns.map((t) => splitPointed(t.ask).said)) : [];
-  const fill = (ask: string) => {
-    setText(ask);
+  // has already asked for here (ideas from the app leave those out themselves).
+  const offerNow = !running && last !== undefined && head === lastIndex && last.status === "done" && !text.trim();
+  const offer: readonly Idea[] = offerNow
+    ? (ideas ?? freshFollowUps(suggestions, turns.map((t) => splitPointed(t.ask).said)).map((ask) => ({ id: "follow-up", ask, why: "" })))
+    : [];
+  // The reason for the idea in the box, shown above it until the words are changed.
+  const [filled, setFilled] = useState<Idea | null>(null);
+  const why = filled?.why && text === filled.ask ? filled.why : "";
+  const fill = (idea: Idea) => {
+    setText(idea.ask);
+    setFilled(idea);
     boxRef.current?.querySelector("textarea")?.focus();
   };
   return (
@@ -146,11 +170,14 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         {turns.map((turn, i) => (
           <TurnView key={turn.id} turn={turn} last={i === lastIndex} current={i === head} undone={i > head} problem={problem}
             running={running !== undefined} onUndo={onUndo} onShowChanges={onShowChanges} onFix={onFix}
-            onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined} />
+            onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined}
+            {...(onAnother && i === head && turn.status !== "failed" ? { onAnother } : {})} />
         ))}
         {offer.length > 0 && (
-          <ChipGroup class="bd-turn-next" label="Ideas for a next change">
-            {offer.map((ask) => <Chip key={ask} size="sm" onClick={() => fill(ask)}>{ask}</Chip>)}
+          <ChipGroup class="bd-turn-next" label={ideas ? "Ideas from your app" : "Ideas for a next change"}>
+            {offer.map((idea) => (
+              <Chip key={idea.ask} size="sm" {...(idea.why ? { title: idea.why, icon: "wand" } : {})} onClick={() => fill(idea)}>{idea.ask}</Chip>
+            ))}
           </ChipGroup>
         )}
         {running && (
@@ -190,6 +217,22 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             ))}
           </fieldset>
         </div>
+      )}
+      {why && <p class="bd-idea-why"><Icon name="wand" size={12} />{why}</p>}
+      {notes?.offer && (
+        <div class="bd-notes-offer" role="status">
+          <p>Keep “{notes.offer.note}” in mind for every change?</p>
+          <div class="bd-turn-foot">
+            <Button size="sm" onClick={notes.offer.onKeep}>Keep as a note</Button>
+            <Button kind="ghost" size="sm" onClick={notes.offer.onSkip}>No thanks</Button>
+          </div>
+        </div>
+      )}
+      {notes && (
+        <button type="button" class={`bd-notes-line${notes.count > 0 ? " has-notes" : ""}`} onClick={notes.onOpen}
+          title={notes.count > 0 ? "See or change the notes Builder keeps in mind" : undefined}>
+          <Icon name="note" size={12} /><span class="ell">{notes.line}</span>
+        </button>
       )}
       <div class="bd-thread-composer" ref={boxRef} aria-busy={running ? "true" : undefined}>
         <TextArea ariaLabel="Ask for a change" placeholder={running ? "Type your next change while this one finishes" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : "Ask for a change"}

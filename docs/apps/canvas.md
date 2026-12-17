@@ -892,6 +892,41 @@ Each collaborator gets a quieter light in their own colour: around their pointer
 - A finger has no pointer to follow, so on a touch screen only collaborators' lights show.
 - With reduced motion the light jumps to the pointer instead of following, and comes and goes at once.
 
+## Side dots
+
+Side dots is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Side dots`; the Canvas also lists it under its own settings as `Labs: Side dots`.
+
+When it is on, drawing a line, or dragging one end of a line, shows a small dot in the middle of each side of the shapes near your pointer. Shapes further away show fainter dots, and the shape under the pointer shows them fully.
+
+- Aim at a dot and the line lands on that side. The dot fills with the accent colour and the line bends to it before you let go. The line stays on that side when the shapes move later.
+- Let go anywhere else on a shape and Canvas picks the side nearest the other end, as it always has.
+- A dot catches the line from just outside its shape, so you can drop a line onto a side without finding the shape's inside first.
+- Press on a dot with the line tool to start a line from that side.
+- The start of the line shows its taken dot too, so you can see both ends at once.
+- Dots are hidden when the board is zoomed far out, where a side is too small to aim at. They are never printed or exported.
+
+## Loops
+
+Loops is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Loops`; the Canvas also lists it under its own settings as `Labs: Loops`.
+
+When it is on, a line in a diagram that goes back to an earlier step is drawn differently from the lines that move forward. Think of "needs changes" going back to "draft", or "try again" going back to the start. It is dashed, a little quieter, has soft corners, and carries a small turning arrow at its middle. The forward path reads first, and every way back is easy to find.
+
+- Only lines with one arrowhead count. A line with no arrow, or an arrow at each end, says nothing about which way the work goes.
+- Canvas reads the diagram the way a person would: from where it starts (the shape no arrow leads into, top left first), along the arrows. A line that leads back to a shape already on that path is the one that goes back. Everyone on the board sees the same lines marked.
+- It changes only how the line is drawn. Nothing is written to the board, and it is never printed or exported.
+- A line with a label keeps its label in place of the turning arrow.
+
+## Frame tallies
+
+Frame tallies is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Frame tallies`; the Canvas also lists it under its own settings as `Labs: Frame tallies`.
+
+When it is on, every frame's name on the board is followed by a small count of the things inside it, the way a column on a planning board says how many cards it holds.
+
+- Shapes and sticky notes count, also inside a frame within the frame. Frames and text labels do not.
+- When the things inside are coloured in more than one way, a thin bar after the count shows each colour's share. A frame of green "done" notes and orange "doing" notes reads as a progress bar at a glance.
+- When the count changes, by you or by someone else on the board, it gives one small pulse in the accent colour, so a change made far away is still noticed. With reduced motion it does not pulse.
+- It changes only how the frame's name is drawn. Nothing is written to the board, and it is never printed or exported.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.

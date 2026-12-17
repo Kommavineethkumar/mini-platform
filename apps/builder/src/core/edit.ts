@@ -4,6 +4,7 @@ import { reviveApp } from "./app/history";
 import { blueprint, draftOf, tailoredFiles } from "./blueprints";
 import { newCapability } from "./capabilities";
 import { reviveIntro } from "./intro";
+import { reviveNotes } from "./appnotes";
 import { reviveWidgetDesign } from "./widgetDesign";
 import type { CapDraft, Draft, FileKey, SurfaceId, Tailor } from "./types";
 
@@ -57,6 +58,7 @@ export function revive(raw: unknown, fallback: string): Draft {
   const tailor = reviveTailor(r.tailor);
   const intro = reviveIntro(r.intro); // drafts kept before First look have none
   const widgetDesign = reviveWidgetDesign(r.widgetDesign);
+  const notes = reviveNotes(r.notes);
   // A draft is a visual project or an html app, never both: if storage somehow holds both, the app wins.
   const app = reviveApp(r.app);
   const visual = app ? undefined : reviveVisual(r.visual);
@@ -72,6 +74,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(tailor ? { tailor } : {}),
     ...(intro ? { intro } : {}),
     ...(widgetDesign ? { widgetDesign } : {}),
+    ...(notes ? { notes } : {}),
   };
 }
 

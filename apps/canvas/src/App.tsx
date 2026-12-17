@@ -3,8 +3,8 @@ import type { DocOp } from "./model";
 // Canvas: shapes, frames and text on one shared board. The document is the room's entries; the pointer is one state
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CollabConflictError, mini, type Kv, type MiniCollab, type MiniMessages, type UiHandlerCtx } from "@mini/sdk";
-import { doorwayLab, useCollabRoom, useDoorway } from "@mini/kit";
+import { CollabConflictError, mini, serveWorkHere, workHereSource, type Kv, type MiniCollab, type MiniLink, type MiniMessages, type UiHandlerCtx } from "@mini/sdk";
+import { doorwayLab, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useCollabRoom, useDoorway, useTrailHere, withTrail, type TrailStop } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { wantsChat } from "./chat";
 import type { WorkshopEntry } from "./workshop";
@@ -22,7 +22,7 @@ import { useLiveboard } from "./useLiveboard";
 import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, MAX_TEXT, center, drawnOrder, edgePos, emptyHistory, frameAt, isKnown, moveOps, newClientId, removeOps, reorder, toLocal,
-  textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId,
+  textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
 } from "./model";
 import { DEFAULT_SIZE, TOOL_ENTRIES, } from "./kinds";
 import { STARTERS, starterOps, starterSize, type StarterId } from "./starters";
@@ -53,6 +53,9 @@ import { annotateLab, queueKey, target } from "./annotate";
 import { dropletLab } from "./SelectionDroplet";
 import { flowLab } from "./flow";
 import { lanternLab } from "./lantern";
+import { loopsLab } from "./loops";
+import { talliesLab } from "./tallies";
+import { portsLab } from "./ports";
 import { sentKey } from "./agentReplies";
 import { boardPicture } from "./boardPicture";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
@@ -73,9 +76,12 @@ import {
 } from "./handoff";
 import { boundsOfAll } from "./fit";
 import { linkParams } from "./links";
+import { boardHere, boardTrail, keepArrival, readBook, selectionTrail, TRAIL_BOOK_KEY, trailLab } from "./trail";
 
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
+const linkApi = (): MiniLink | undefined => { try { return (mini as { link?: MiniLink }).link; } catch { return undefined; } };
+const activeApi = () => { try { return (mini as { onActive?: (cb: (active: boolean) => void) => () => void }).onActive; } catch { return undefined; } };
 /** Chat needs a Mini with `mini.messages` (and the app's `collab.messages` grant, which the host checks). */
 const messagesApi = (): MiniMessages | undefined => { try { return (mini as { messages?: MiniMessages }).messages; } catch { return undefined; } };
 /** Drafts wait in `mini.kv`; publishing goes through `mini.portal` (the app's `portal.api` grant, which the host checks). */
@@ -153,7 +159,7 @@ export function App() {
   const deleteLanding = useRef(false);
   // The notice after a hand-off landed on the board (Put on a board, handoff.ts): where it came from, Undo, and the way back.
   // Like the delete notice, it goes as soon as any other step lands in the undo history.
-  const [landed, setLanded] = useState<{ text: string; sub: string; from: AppKey; back?: Back; at: number } | null>(null);
+  const [landed, setLanded] = useState<{ text: string; sub: string; from: AppKey; back?: Back; at: number; trail?: TrailStop[]; title?: string } | null>(null);
   const arriveLanding = useRef(false);
   const [said, say] = useState("");
   const [layersOpen, setLayersOpen] = useState(false);
@@ -229,10 +235,19 @@ export function App() {
   // their pointers fly out of their chips and glide between updates; off, the stack and pointers are as before.
   const [doorwayOn, setDoorwayOn] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => mini.on("settings", (s) => setDoorwayOn(doorwayLab(s))), []);
+  // Trail (Labs, trail.ts): the Canvas's own `labsTrail` setting, followed live. On, what arrives keeps the path it came by and
+  // what is sent from it carries that path on; off, no trail is read, kept or sent.
+  const [trailOn, setTrailOn] = useState(() => { try { return trailLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const trailRef = useRef(trailOn);
+  trailRef.current = trailOn;
+  useEffect(() => mini.on("settings", (s) => { trailRef.current = trailLab(s); setTrailOn(trailRef.current); }), []);
   // Follow the flow (Labs): the Canvas's own `labsFlow` setting, followed live. On, the selection shows where it leads:
   // dots travel down its arrows and each shape it reaches wears a step number; off, the board is drawn as before.
   const flowRef = useRef((() => { try { return flowLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
   const lanternRef = useRef((() => { try { return lanternLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
+  const portsRef = useRef((() => { try { return portsLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
+  const loopsRef = useRef((() => { try { return loopsLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
+  const talliesRef = useRef((() => { try { return talliesLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
   const door = useDoorway(rs.peers, { returnSource: doorwayOn ? room : undefined });
   // The liquid selection bar (Labs): the Canvas's own `labsDroplet` setting, followed live; off, the colour bar as before.
   const [dropletOn, setDropletOn] = useState(() => { try { return dropletLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -281,6 +296,18 @@ export function App() {
     setRoom, setRoomBoard, setError, setSelectionState, setEditing, setToast,
     retirePresentation: () => retirePresentation.current(), invalidate: () => invalidate(),
   });
+  // Trail (Labs): who is working on a stop right now (`work.here`, docs/design/trail.md "Who is there now"). With the lab on,
+  // Canvas answers for the board it has open, from the presence it already holds; and the trail it shows asks Canvas and
+  // Creative about its earlier stops while it is on screen. Off, it answers nothing and asks nothing.
+  const hereOpen = useRef<{ board: string | null | undefined }>({ board: roomBoard });
+  hereOpen.current.board = roomBoard;
+  useEffect(() => {
+    const link = linkApi();
+    if (!trailOn || !link) return;
+    const served = serveWorkHere(link, "canvas", (back) => boardHere(back, { room: roomRef.current, board: hereOpen.current.board }, Date.now()));
+    return () => served.close();
+  }, [trailOn]);
+  const hereSource = useMemo(() => { const link = linkApi(); return trailOn && link ? workHereSource(link) : null; }, [trailOn]);
   const canvasRect = useRef<DOMRect | null>(null);
 
   const readOnly = !room || rs.readOnly;
@@ -367,10 +394,13 @@ export function App() {
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
-    flowRef, sayFlow: (text) => say(text), lanternRef,
+    flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef,
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; invalidate(); } }), []);
+  useEffect(() => mini.on("settings", (s) => { const on = portsLab(s); if (on !== portsRef.current) { portsRef.current = on; invalidate(); } }), []);
+  useEffect(() => mini.on("settings", (s) => { const on = loopsLab(s); if (on !== loopsRef.current) { loopsRef.current = on; invalidate(); } }), []);
+  useEffect(() => mini.on("settings", (s) => { const on = talliesLab(s); if (on !== talliesRef.current) { talliesRef.current = on; invalidate(); } }), []);
 
   const setSelection = (ids: ShapeId[]) => {
     selRef.current = ids;
@@ -599,7 +629,7 @@ export function App() {
   };
   const { dispatch, finishText, keepRemovedText, local, sendCursor, present, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
-    invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind,
+    invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind, portsRef,
     connectorChanged: () => setToast("Someone moved this connector end. Drag it again from its current position."),
     resizeInterrupted: () => {
       gesture.current = false;
@@ -939,12 +969,12 @@ export function App() {
     // The board's helpers belong to the render of the room that is open now: wait until that render has them (its edits are
     // set up a moment after the room opens), and let that render's own helpers do the rest.
     for (let i = 0; i < 40 && !arrivalReady.current(); i++) await new Promise((ok) => setTimeout(ok, 50));
-    arrivalPut.current(h, seen, k);
+    arrivalPut.current(h, seen, k, trailRef.current ? boardTrail(params) : null);
   };
   const arrivalReady = useRef<() => boolean>(() => false);
   arrivalReady.current = () => room !== null && room === roomRef.current && edits.current !== null;
-  const arrivalPut = useRef<(h: BoardArrival, seen: string[], k: Kv | undefined) => void>(() => {});
-  arrivalPut.current = (h, seen, k) => {
+  const arrivalPut = useRef<(h: BoardArrival, seen: string[], k: Kv | undefined, trail: TrailStop[] | null) => void>(() => {});
+  arrivalPut.current = (h, seen, k, trail) => {
     const r = roomRef.current && roomRef.current.status !== "loading" && roomRef.current.status !== "closed" ? roomRef.current : null;
     const no = arrivalRefusal({
       status: r ? r.status : "none", readOnly: !r || r.readOnly, past: past.isOpen(), presenting: nav.presenting,
@@ -960,6 +990,11 @@ export function App() {
     // The commit's own change keeps the notice; the next change (an edit, the board's Undo) takes it away.
     arriveLanding.current = true;
     void k?.set(HANDOFF_SEEN_KEY, addSeen(seen, h.id)).catch(() => { /* this pane still remembers it */ });
+    // Trail (Labs): what arrived keeps the path it came by, against the shapes it put down, on this device.
+    const board = boardKey(r);
+    if (trail?.length && board && k) {
+      void k.get(TRAIL_BOOK_KEY).then((stored) => k.set(TRAIL_BOOK_KEY, keepArrival(readBook(stored), board, h.id, placed.top, trail))).catch(() => { /* the board itself is unchanged */ });
+    }
     for (const t of placed.top) arrive(t);
     setTool("select");
     setSelection(placed.top);
@@ -968,9 +1003,10 @@ export function App() {
     const text = `From ${APP_NAME[h.from]}: ${h.title}`;
     const sub = arrivalSentence(placed.frames, placed.notes);
     setDeleted(null);
-    setLanded({ text, sub, from: h.from, ...(h.back ? { back: h.back } : {}), at: Date.now() });
+    setLanded({ text, sub, from: h.from, ...(h.back ? { back: h.back } : {}), at: Date.now(), ...(trail && trail.length > 1 ? { trail, title: h.title } : {}) });
     say(`${text}. ${sub}`);
   };
+  const landedHere = useTrailHere(trailOn ? landed?.trail : null, hereSource, { onActive: activeApi() });
   const undoArrival = () => { setLanded(null); travel("undo"); };
   /** Open the app a hand-off came from, where it came from (only the view params the sender gave for that). */
   const openBack = async (back: Back) => {
@@ -990,8 +1026,26 @@ export function App() {
     const onlyFrame = sel.length === 1 && one !== undefined && layout.doc.get(one)?.kind === "frame";
     const link = linkParams(onlyFrame && one !== undefined ? [one] : sel, copyBoard);
     const back: CanvasBack | null = link?.go ? { go: link.go, ...(link.board ? { board: link.board } : {}) } : null;
-    const params = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back) : toCreative(outline, handoffId(), Date.now(), back);
+    const made = to === "builder" ? toBuilder(outline, handoffId(), Date.now(), back) : toCreative(outline, handoffId(), Date.now(), back);
+    const params = trailRef.current ? withTrail(made, await trailOfSelection(sel)) : made;
     const sent = await sendTo(to, params, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) });
+    if (!sent.ok) setToast(sent.message);
+  };
+  /** Trail (Labs): the path the selected shapes came by, when they (or a frame they sit in) arrived from another app. */
+  const trailOfSelection = async (sel: readonly ShapeId[]): Promise<TrailStop[]> => {
+    const k = kvApi();
+    if (!k) return [];
+    const doc = store.current.doc, chain = new Set<string>();
+    for (const id of sel) {
+      let at: ParentId | undefined = id;
+      for (let hops = 0; at && at !== "root" && !chain.has(at) && hops < 64; hops++) { chain.add(at); at = doc.get(at)?.parent.id; }
+    }
+    try { return selectionTrail(readBook(await k.get(TRAIL_BOOK_KEY)), boardKey(roomRef.current), chain); } catch { return []; }
+  };
+  /** Trail (Labs): open one earlier stop again, by that app's own way back. */
+  const openStop = async (stop: TrailStop) => {
+    if (!stop.back) return;
+    const sent = await sendTo(stop.from, stop.back, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) });
     if (!sent.ok) setToast(sent.message);
   };
   const sendRef = useRef(sendSelection);
@@ -1214,7 +1268,13 @@ export function App() {
   return (
     <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
-      landed={landed && { text: landed.text, sub: landed.sub, icon: landed.from === "creative" ? "users" : "puzzle", back: landed.back ? `Open in ${APP_NAME[landed.back.app]}` : undefined }}
+      landed={landed && {
+        text: landed.text, sub: landed.sub, icon: landed.from === "creative" ? "users" : "puzzle",
+        // With a trail the sender's own chip is the way back, so the notice keeps one button for it.
+        back: landed.back && !(trailOn && landed.trail) ? `Open in ${APP_NAME[landed.back.app]}` : undefined,
+        trail: trailOn && landed.trail && <Trail stops={landed.trail.map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(landedHere[i] ? { here: landedHere[i] } : {}), ...(s.back ? { onOpen: () => void openStop(s) } : {}) }))}
+          here={{ app: "Canvas", icon: TRAIL_APP_ICON.canvas, title: landed.title ?? landed.text }} />,
+      }}
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { const b = landed?.back; if (b) void openBack(b); }}
       sendSelection={(to) => void sendSelection(to)}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
