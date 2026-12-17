@@ -19,7 +19,7 @@ vi.mock("../../state/shortcuts", async (orig) => {
 import { labHyper } from "../../state/labs";
 import { activeBindings, mapButtonHeld, mapKeepLit, recordingChord, saveShortcutPrefs, shortcutOs, shortcutPrefs } from "../../state/shortcuts";
 import { EMPTY_PREFS, formatChord } from "../../state/shortcutsModel";
-import { Shortcuts, countShowOnly, countText, isTyping, keepFor } from "./Shortcuts";
+import { Shortcuts, cheatSheet, countShowOnly, countText, isTyping, keepFor } from "./Shortcuts";
 
 const nav = vi.fn();
 const toast = vi.fn();
@@ -103,5 +103,24 @@ describe("show only", () => {
     expect(keepFor("all", { changed: false, hasKey: true })).toBe(true);
     expect(keepFor("noKey", { changed: true, hasKey: true })).toBe(false);
     expect(countShowOnly([{ changed: true, hasKey: false }, { changed: false, hasKey: true }])).toEqual({ all: 2, changed: 1, noKey: 1 });
+  });
+});
+
+describe("copy list", () => {
+  it("writes the list as plain text by app", () => {
+    expect(cheatSheet([["Panes", [["Dock pane", ""], ["Focus pane 1", "⌘1"]]], ["Mail", [["Open inbox", "⌘I"]]]]))
+      .toBe("Panes\n  Dock pane: No key\n  Focus pane 1: ⌘1\n\nMail\n  Open inbox: ⌘I");
+  });
+
+  it("copies only what Find shows", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    act(() => { findInput().value = "inbox"; findInput().dispatchEvent(new Event("input", { bubbles: true })); });
+    click("Copy these");
+    await flush();
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText.mock.calls[0]![0]).toContain("Open inbox");
+    expect(writeText.mock.calls[0]![0]).not.toContain("Dock pane");
+    expect(toast).toHaveBeenCalledWith("Copied 1 action and their keys.");
   });
 });

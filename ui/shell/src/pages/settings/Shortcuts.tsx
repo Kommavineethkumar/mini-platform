@@ -59,6 +59,11 @@ export function countShowOnly(list: { changed: boolean; hasKey: boolean }[]): Re
   return { all: list.length, changed: list.filter((f) => f.changed).length, noKey: list.filter((f) => !f.hasKey).length };
 }
 
+/** The list as plain text: each app's name, then one line per action with its key, or "No key". */
+export function cheatSheet(groups: [string, [string, string][]][]): string {
+  return groups.map(([g, rows]) => [g, ...rows.map(([title, keys]) => `  ${title}: ${keys || "No key"}`)].join("\n")).join("\n\n");
+}
+
 /** The line under Find: how many actions there are, or how many match. */
 export function countText(shown: number, total: number, q: string, filtered = false): string {
   if (!q.trim() && !filtered) return `${total} ${total === 1 ? "action" : "actions"}`;
@@ -166,6 +171,17 @@ export function Shortcuts(props: PageProps) {
   const shown = found.filter((e) => keepFor(only, facts(e)));
   const groups = groupCatalog(shown);
 
+  // A plain-text sheet of what the list shows, by app, to paste in a note or send to someone.
+  const copyList = async () => {
+    const text = cheatSheet(groups.map(([g, rows]) => [g, rows.map((e) => [e.title, keyText(e.cmd)] as [string, string])]));
+    try {
+      await navigator.clipboard.writeText(text);
+      const n = shown.length;
+      say(`Copied ${n} ${n === 1 ? "action" : "actions"} and their keys.`);
+      props.toast(`Copied ${n} ${n === 1 ? "action" : "actions"} and their keys.`);
+    } catch { say("Mini could not copy to the clipboard."); props.toast("Mini could not copy to the clipboard."); }
+  };
+
   const recorder = (r: Recording) => (
     <div class="sc-rec">
       <span ref={box} class="inp sc-rec-box" tabIndex={0} role="textbox" aria-readonly="true"
@@ -264,7 +280,12 @@ export function Shortcuts(props: PageProps) {
           onKeyDown={(e) => { if (e.key === "Escape" && q && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); e.stopPropagation(); setQ(""); say("Find cleared."); } }}>
           <Field ariaLabel="Find an action" placeholder="Find an action" icon="search" value={q} onInput={setQ}
             trailing={q ? undefined : <span class="sc-slash" title="Press / to find an action" aria-hidden="true"><Kbd>/</Kbd></span>} />
-          {catalog && <div class="sc-count muted" aria-live="polite">{countText(shown.length, catalog.length, q, only !== "all")}</div>}
+          {catalog && (
+            <div class="sc-count-row">
+              <div class="sc-count muted" aria-live="polite">{countText(shown.length, catalog.length, q, only !== "all")}</div>
+              {shown.length > 0 && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyList()}>{q.trim() || only !== "all" ? "Copy these" : "Copy list"}</Button>}
+            </div>
+          )}
         </div>
         {catalog && (tally.changed > 0 || tally.noKey > 0 || only !== "all") && (
           <ChipGroup label="Show" class="sc-chips">
