@@ -14,7 +14,7 @@
 // The raw words stay behind Details. Pure: no preact, no SDK.
 
 export type PageFailureKind =
-  | "dns" | "offline" | "refused" | "timeout" | "reset" | "cert" | "tls" | "proxy" | "redirects" | "blocked" | "invalid"
+  | "dns" | "offline" | "interrupted" | "refused" | "timeout" | "reset" | "cert" | "tls" | "proxy" | "redirects" | "blocked" | "invalid"
   | "crash" | "stopped" | "closed" | "engine" | "grant" | "other";
 
 /** What a button does. Each runs only on the person's press. */
@@ -68,7 +68,8 @@ export function hostOf(url?: string): string | undefined {
 // The engines' own words. Chromium says "net::ERR_…" (CDP's errorText, wrapped by the host as "Could not open <url>: …");
 // WebKit (macOS) and WebKitGTK say a sentence, matched only by these fixed starts.
 const DNS = /\bERR_NAME_NOT_RESOLVED\b|\bERR_NAME_RESOLUTION_FAILED\b|hostname could not be found|Error resolving\b|Name or service not known|nodename nor servname/i;
-const OFFLINE = /\bERR_INTERNET_DISCONNECTED\b|\bERR_NETWORK_CHANGED\b|\bERR_NETWORK_IO_SUSPENDED\b|appears to be offline|Network is unreachable/i;
+const OFFLINE = /\bERR_INTERNET_DISCONNECTED\b|appears to be offline|Network is unreachable/i;
+const NETWORK_INTERRUPTED = /^(?:Could not open \S+: )?(?:net::)?ERR_(?:NETWORK_CHANGED|NETWORK_IO_SUSPENDED)$/i;
 const REFUSED = /\bERR_CONNECTION_REFUSED\b|\bERR_ADDRESS_UNREACHABLE\b|Could not connect to the server|Connection refused/i;
 const TIMEOUT = /\bERR_(?:CONNECTION_)?TIMED_OUT\b|request timed out|Connection timed out/i;
 const RESET = /\bERR_CONNECTION_(?:RESET|CLOSED|ABORTED)\b|\bERR_EMPTY_RESPONSE\b|network connection was lost|Connection reset/i;
@@ -173,6 +174,14 @@ export function pageFailure(input: PageFailureInput): PageFailure {
   const code = codeOf(raw);
   const withCode = (d?: string) => (code && d && !d.includes(code) ? `${d} (${code})` : d);
 
+  if (NETWORK_INTERRUPTED.test(raw)) {
+    return {
+      kind: "interrupted", tone: "warn", title: "The page load was interrupted",
+      happened: "A change or pause in the network kept the page from loading.",
+      todo: "Check your connection, then try again.",
+      action: retry, details: withCode(details),
+    };
+  }
   if (OFFLINE.test(raw) || (input.online === false && (DNS.test(raw) || REFUSED.test(raw) || TIMEOUT.test(raw)))) {
     return {
       kind: "offline", tone: "warn", title: "This computer is offline",

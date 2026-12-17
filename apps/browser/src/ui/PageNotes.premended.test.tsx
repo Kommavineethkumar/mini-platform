@@ -52,6 +52,27 @@ describe("a page that did not open, with Pre-mended on", () => {
     expect(card.textContent).toContain("net::ERR_NAME_NOT_RESOLVED");
   });
 
+  it.each([
+    `Could not open ${URL_}: net::ERR_NETWORK_CHANGED`,
+    "ERR_NETWORK_IO_SUSPENDED",
+  ])("explains a network interruption without claiming the computer is offline (%s)", async (failed) => {
+    premendedOn.value = true;
+    const retry = vi.fn(), builtIn = vi.fn();
+    await mount(h(FailedNote, { failed, url: URL_, offerBuiltIn: true, onRetry: retry, onBuiltIn: builtIn }));
+    const card = document.querySelector(".page-note.premended");
+    expect(card?.getAttribute("data-failure")).toBe("interrupted");
+    expect(card?.textContent).toContain("The page load was interrupted");
+    expect(card?.textContent).not.toMatch(/This computer is offline|What is safe|Nothing was sent|ERR_NETWORK_/);
+    expect(btn("Open in Built-in")).toBeUndefined();
+
+    await act(async () => { btn("Details")?.click(); });
+    expect(card?.textContent).toContain(failed);
+    expect(retry).not.toHaveBeenCalled();
+    await act(async () => { btn("Try again")?.click(); });
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(builtIn).not.toHaveBeenCalled();
+  });
+
   it("an engine that could not open the page: Open in Built-in, then Try again, each only on its own press", async () => {
     premendedOn.value = true;
     const retry = vi.fn(), builtIn = vi.fn();
