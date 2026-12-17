@@ -34,7 +34,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
   const [busy, setBusy] = useState(false);
   const [searchingRevision, setSearchingRevision] = useState<number>();
   const resultRevision = useRef<number>();
-  const pending = useRef(false);
+  const pending = useRef<{ kind: "preview" | "agent" }>();
   const searchOwner = useRef<AbortController>();
   const composingQuery = useRef(false);
   const query = useRef({ text: "", revision: 0 });
@@ -47,14 +47,19 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
       searchOwner.current?.abort();
       searchOwner.current = undefined;
       setSearchingRevision(undefined);
+      // Editing abandons a read-only preview, never an Agent handoff that may already have opened.
+      if (pending.current?.kind === "preview") { pending.current = undefined; setBusy(false); }
       setData(null); choosePicks([]); setDropped([]); setError(null); setOpen(null);
     }
   };
-  const once = async (fn: () => Promise<void>) => {
+  const once = async (kind: "preview" | "agent", fn: () => Promise<void>) => {
     if (!active.current || pending.current || searchOwner.current || composingQuery.current) return;
-    pending.current = true;
+    const owner = { kind };
+    pending.current = owner;
     setBusy(true);
-    try { await fn(); } finally { pending.current = false; if (active.current) setBusy(false); }
+    try { await fn(); } finally {
+      if (pending.current === owner) { pending.current = undefined; if (active.current) setBusy(false); }
+    }
   };
 
   const active = useRef(false);
@@ -63,7 +68,15 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
     return () => { active.current = false; searchOwner.current?.abort(); searchOwner.current = undefined; };
   }, []);
 
-  const deps = (query: string) => ({ search: () => api.projectSearch(projectId, query), snapshot: api.snapshot, task: api.task });
+  const deps = (query: string, stillHere: () => boolean) => ({
+    search: async () => {
+      const fresh = await api.projectSearch(projectId, query);
+      // A retired revision must not start a new body read when its initial verification finally returns.
+      if (!stillHere()) throw new Error("Search changed.");
+      return fresh;
+    },
+    snapshot: api.snapshot, task: api.task,
+  });
 
   const current = (revision: number) => active.current && !composingQuery.current && query.current.revision === revision;
 
@@ -106,7 +119,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
   const checked = async (rs: SearchResult[], stillHere = () => true): Promise<{ ok: Checked[]; view: SearchData } | null> => {
     const { text, revision } = query.current;
     try {
-      const r = await recheck(rs, projectId, deps(cleanQuery(text)));
+      const r = await recheck(rs, projectId, deps(cleanQuery(text), () => current(revision) && stillHere()));
       if (!current(revision) || !stillHere()) return null;
       if (!r.fresh) {
         setData(null); choosePicks([]); setOpen(null); setDropped([]);
@@ -127,14 +140,14 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
     }
   };
 
-  const openOne = (r: SearchResult) => once(async () => {
+  const openOne = (r: SearchResult) => once("preview", async () => {
     const revision = query.current.revision;
     if (!data?.results.includes(r) || revision !== resultRevision.current) return;
     const result = await checked([r]);
     if (current(revision) && result?.ok.length) setOpen(result.ok[0]);
   });
 
-  const toAgent = () => once(async () => {
+  const toAgent = () => once("agent", async () => {
     const revision = query.current.revision;
     if (!data || revision !== resultRevision.current) return;
     const rs = data.results.filter((r) => currentPicks.current.includes(r.id));

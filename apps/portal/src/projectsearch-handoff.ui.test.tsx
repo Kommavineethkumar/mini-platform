@@ -21,6 +21,98 @@ beforeEach(() => {
 const waitForResultCheckbox = (root: HTMLElement) =>
   vi.waitFor(() => expect(root.querySelector('input[type="checkbox"]')).not.toBeNull());
 
+it.each(["recheck", "body"])("lets an edited query supersede an abandoned result preview held at its %s", async stage => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const project = { id: "p1", name: "Pilot", workspaceId: "ws", workspaceName: "Team" };
+  const records = (query: string) => normSearch({ project, query, results: [
+    { id: query, title: `Note ${query}`, projectId: "p1", source: "note" },
+  ] }, "p1");
+  const detail = (query: string): Snapshot => ({ id: query, title: `Note ${query}`, projectId: "p1", workspaceId: "ws",
+    kind: "note", authorId: "u1", createdAt: 1, body: `Shared ${query}` });
+  let finishOld!: () => void, finishNew!: () => void;
+  const oldGate = new Promise<void>(r => { finishOld = r; }), newGate = new Promise<void>(r => { finishNew = r; });
+  let oldReads = 0;
+  mocks.projectSearch.mockImplementation(async (_project: string, query: string) => {
+    if (query === "old" && ++oldReads === 2 && stage === "recheck") await oldGate;
+    return records(query);
+  });
+  mocks.snapshot.mockImplementation(async (id: string) => {
+    if (id === "old") await oldGate;
+    else if (id === "new") await newGate;
+    return detail(id);
+  });
+  const btn = (label: string) => {
+    const b = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === label);
+    if (!b) throw new Error(`Missing ${label}`);
+    return b;
+  };
+  const type = (value: string) => {
+    const el = root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]');
+    if (!el) throw new Error("Missing query");
+    el.value = value; el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  try {
+    await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
+    await act(() => { type("old"); btn("Search").click(); });
+    await waitForResultCheckbox(root);
+    await act(() => btn("Note old").click());
+    await vi.waitFor(() => expect(oldReads).toBe(2));
+    if (stage === "body") await vi.waitFor(() => expect(mocks.snapshot).toHaveBeenCalledWith("old"));
+    await act(() => type(" old "));
+    expect(btn("Search").disabled).toBe(true); // equivalent text does not abandon a preview
+    await act(() => type("new"));
+    expect(btn("Search").disabled).toBe(false);
+    await act(() => { btn("Search").click(); btn("Search").click(); });
+    await waitForResultCheckbox(root);
+    await act(() => btn("Note new").click());
+    await vi.waitFor(() => expect(mocks.snapshot).toHaveBeenCalledWith("new"));
+    await act(async () => { finishOld(); await oldGate; });
+    expect(root.querySelector('[role="dialog"]')).toBeNull();
+    expect(btn("Search").disabled).toBe(true); // the old finally cannot retire the newer preview
+    await act(() => btn("Note new").click());
+    expect(mocks.snapshot.mock.calls.map(([id]) => id)).toEqual(stage === "body" ? ["old", "new"] : ["new"]);
+    await act(async () => { finishNew(); await newGate; });
+    await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')?.textContent).toContain("Shared new"));
+    expect(root.textContent).not.toContain("Shared old");
+    expect(mocks.projectSearch.mock.calls.map(([p, q]) => [p, q])).toEqual([
+      ["p1", "old"], ["p1", "old"], ["p1", "new"], ["p1", "new"],
+    ]);
+    expect(mocks.openView).not.toHaveBeenCalled();
+  } finally {
+    finishOld(); finishNew();
+    await act(() => render(null, root)); root.remove();
+  }
+});
+
+it("keeps a pending Agent handoff single-flight when the text changes", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const project = { id: "p1", name: "Pilot", workspaceId: "ws", workspaceName: "Team" };
+  const records = normSearch({ project, query: "", results: [{ id: "s", title: "Shared item", source: "note", projectId: "p1" }] }, "p1");
+  mocks.projectSearch.mockResolvedValue(records);
+  mocks.snapshot.mockResolvedValue({ id: "s", projectId: "p1", workspaceId: "ws", title: "Shared item", kind: "note", body: "Fixture" });
+  let done!: () => void;
+  const held = new Promise<void>(r => { done = r; });
+  mocks.openView.mockReturnValueOnce(held);
+  const btn = (text: string) => [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === text);
+  try {
+    await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
+    await act(() => btn("Search")?.click());
+    await waitForResultCheckbox(root);
+    await act(() => root.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click());
+    await act(() => btn("Ask the Agent with 1")?.click());
+    await vi.waitFor(() => expect(mocks.openView).toHaveBeenCalledTimes(1));
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]');
+    if (!input) throw new Error("Missing query");
+    await act(() => { input.value = "new"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(btn("Search")?.disabled).toBe(true);
+    await act(() => btn("Search")?.click());
+    expect(mocks.projectSearch).toHaveBeenCalledTimes(2);
+    await act(async () => { done(); await held; });
+    await vi.waitFor(() => expect(btn("Search")?.disabled).toBe(false));
+    expect(mocks.openView).toHaveBeenCalledTimes(1);
+  } finally { done(); await act(() => render(null, root)); root.remove(); }
+});
+
 it("only hands project search picks to Agent while their search is open", async () => {
   const root = document.createElement("div");
   document.body.append(root);
