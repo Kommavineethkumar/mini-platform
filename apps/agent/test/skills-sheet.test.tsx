@@ -41,6 +41,7 @@ const show = async (c: Controller) => {
   await act(async () => { render(<SkillsSheet c={c} s={c.state} />, root); });
 };
 const rerender = async (c: Controller) => { await act(async () => { render(<SkillsSheet c={c} s={c.state} />, root); }); };
+const settle = async (c: Controller) => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); await rerender(c); };
 const buttons = () => [...root.querySelectorAll<HTMLButtonElement>("button")];
 const tryButton = (name: string) => buttons().find((b) => b.getAttribute("aria-label") === `Try /${name}`);
 
@@ -215,5 +216,128 @@ describe("Try", () => {
     await rerender(c);
     await act(async () => { tryButton("summarize")?.click(); });
     expect(spy).toHaveBeenCalledWith("summarize");
+  });
+});
+
+describe("changing a skill", () => {
+  const LIST: SkillInfo[] = [
+    { id: "profile:triage", name: "triage", description: "Sorts the inbox", source: "profile" },
+    { id: "app:dev.mini.agent:weekly", name: "weekly", description: "Weekly digest", source: "app:dev.mini.agent" },
+    { id: "profile:recap", name: "recap", description: "My recap", source: "profile" },
+    { id: "app:dev.mini.agent:recap", name: "recap", description: "Original recap", source: "app:dev.mini.agent", shadowed: true },
+    { id: "team:acme:style", name: "style", description: "House style", source: "team:acme" },
+  ];
+
+  function editable(canSave = true) {
+    const writes: { op: string; arg: Record<string, string> }[] = [];
+    const mini = {
+      context: { workspace: "local:w" }, settings: {}, on: () => () => {},
+      kv: { get: async () => undefined, set: async () => {}, delete: async () => {} },
+      model: { models: async () => [] },
+      cap: async (c: string, op: string, arg: Record<string, string>) => {
+        if (c === "skills.write" && op === "check") return canSave ? { ok: true } : Promise.reject(Object.assign(new Error("no"), { code: "capability_not_granted" }));
+        if (c === "skills.write") { writes.push({ op, arg }); return op === "reset" ? { name: arg.name, reset: true } : { id: `profile:${arg.name}`, name: arg.name, copied: false }; }
+        if (c === "actions.invoke" && op === "skills") return { skills: LIST };
+        if (c === "actions.invoke" && op === "skill") { const k = LIST.find((s) => s.id === arg.id); return k ? { ...k, body: `1. Steps of ${k.name}.` } : null; }
+        return c === "actions.invoke" && op === "list" ? { actions: [] } : {};
+      },
+      actions: { list: async () => [] },
+      ui: { setTitle() {}, island() {}, openView() {}, toast() {} },
+      invoke: async () => ({ status: "ok", output: { tabs: [] } }),
+    };
+    const c = new Controller(mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "local:w" } } as never);
+    return { c, writes };
+  }
+  const named = (label: string) => buttons().find((b) => b.getAttribute("aria-label") === label);
+  const text = (b: HTMLButtonElement | undefined) => b?.textContent?.trim();
+  const box = <T extends HTMLElement>(label: string): T => {
+    const el = root.querySelector<T>(`[aria-label="${label}"]`);
+    if (!el) throw new Error(`no ${label}`);
+    return el;
+  };
+  const press = (b: HTMLButtonElement | undefined) => act(async () => { b?.click(); });
+
+  it("puts Edit beside Try on the person's skills and the starter skills, and not on a team skill", async () => {
+    const { c } = editable();
+    await c.openSkills();
+    await show(c);
+    expect(text(named("Edit /triage"))).toBe("Edit");
+    expect(named("Edit /weekly")).toBeTruthy();
+    expect(named("Edit /recap")).toBeTruthy();
+    expect(named("Edit /style")).toBeUndefined();
+    expect(named("Try /style")).toBeTruthy();
+  });
+
+  it("shows no Edit at all when the host would not take a save", async () => {
+    const { c } = editable(false);
+    await c.openSkills();
+    await show(c);
+    expect(buttons().some((b) => b.getAttribute("aria-label")?.startsWith("Edit /"))).toBe(false);
+    expect(buttons().some((b) => b.textContent === "Reset to original")).toBe(false);
+    expect(named("Try /triage")).toBeTruthy();
+  });
+
+  it("opens the description and steps in two boxes, with Save and Cancel, and saves what is typed", async () => {
+    const { c, writes } = editable();
+    await c.openSkills();
+    await show(c);
+    await press(named("Edit /triage"));
+    await rerender(c);
+    expect(box<HTMLInputElement>("What it does").value).toBe("Sorts the inbox");
+    expect(box<HTMLTextAreaElement>("Steps").value).toBe("1. Steps of triage.");
+    expect(named("Edit /triage")).toBeUndefined();
+    await act(async () => { box<HTMLTextAreaElement>("Steps").value = "1. New.\n2. Newer."; });
+    await press(buttons().find((b) => b.textContent === "Save"));
+    await settle(c);
+    expect(writes).toEqual([{ op: "update", arg: { name: "triage", description: "Sorts the inbox", body: "1. New.\n2. Newer." } }]);
+    expect(root.querySelector('[aria-label="Steps"]')).toBeNull();
+    expect(root.textContent).toContain("Saved /triage.");
+  });
+
+  it("says a starter skill is saved as the person's own copy, and Escape cancels the editor, not the sheet", async () => {
+    const { c } = editable();
+    await c.openSkills();
+    await show(c);
+    await press(named("Edit /weekly"));
+    await rerender(c);
+    expect(root.textContent).toContain("This is one of Mini's starter skills. Saving makes your own copy. The original stays.");
+    await act(async () => { box("Steps").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await rerender(c);
+    expect(c.state.skillsSheet.edit).toBeUndefined();
+    expect(c.state.skillsSheet.open).toBe(true);
+  });
+
+  it("shows a refusal under the boxes and keeps what was typed", async () => {
+    const { c } = editable();
+    await c.openSkills();
+    await show(c);
+    await press(named("Edit /triage"));
+    await rerender(c);
+    await act(async () => { box<HTMLTextAreaElement>("Steps").value = "   "; });
+    await press(buttons().find((b) => b.textContent === "Save"));
+    await rerender(c);
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Add at least one step.");
+    expect(box<HTMLTextAreaElement>("Steps").value).toBe("   ");
+  });
+
+  it("offers Reset to original only on a copy, and asks before removing it", async () => {
+    const { c, writes } = editable();
+    await c.openSkills();
+    await show(c);
+    const resets = buttons().filter((b) => b.textContent === "Reset to original");
+    expect(resets.map((b) => b.getAttribute("aria-label"))).toEqual(["Reset /recap to original"]);
+    await press(resets[0]);
+    await rerender(c);
+    expect(root.textContent).toContain("Go back to Mini's version of /recap? Your changes will be removed.");
+    expect(writes).toHaveLength(0);
+    await press(buttons().find((b) => b.textContent === "Keep my changes"));
+    await rerender(c);
+    expect(c.state.skillsSheet.reset).toBeUndefined();
+    await press(buttons().find((b) => b.textContent === "Reset to original"));
+    await rerender(c);
+    await press(buttons().find((b) => b.textContent === "Go back to Mini's version"));
+    await settle(c);
+    expect(writes).toEqual([{ op: "reset", arg: { name: "recap" } }]);
+    expect(root.textContent).toContain("/recap is back to Mini's version.");
   });
 });

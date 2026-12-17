@@ -959,6 +959,9 @@ button.bot-working-open:hover { background: var(--wash); }
 .ask-option { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .ask-rec { padding: 1px var(--sp-15); border-radius: var(--c-badge-r, var(--r-pill)); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); }
 .req-preview { max-height: 180px; overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: min(var(--c-card-r, var(--r-md)), 10px); background: var(--wash); font-size: var(--fs-meta); white-space: pre-wrap; overflow-wrap: anywhere; } /* style-ok: the clamp limit of the card hook is a px literal (tools/check-look-adoption.mjs) */
+/* The steps box of a skill being saved or changed: the same text as the SKILL.md, in the same reading size as the preview it replaces. */
+.skill-steps { display: block; width: 100%; box-sizing: border-box; min-height: 96px; max-height: 240px; resize: vertical; font-family: var(--mono); font-size: var(--fs-meta); overflow-wrap: anywhere; } /* style-ok: the box limits are px literals like .req-preview */
+.skill-steps[hidden] { display: none; }
 
 /* ---------------------------------------------------------------- Bot Studio v2: master-detail */
 .bs-studio { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--sp-4); min-height: 0; align-items: start; container-type: inline-size; container-name: bs-studio; }
