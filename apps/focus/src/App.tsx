@@ -108,6 +108,21 @@ function TimerDial(props: {
   </>;
 }
 
+type DaySummary = { recent?: Digest[]; days?: { date: string; completed: number; focusedMinutes: number }[]; streakDays?: number };
+
+/** Today's focused minutes (the last day of the summary) and the run of days with a finished block. */
+export function dayStatsOf(r: DaySummary | undefined): { minutesToday: number; streak: number } {
+  const last = Array.isArray(r?.days) ? r.days[r.days.length - 1] : undefined;
+  const minutesToday = typeof last?.focusedMinutes === "number" ? last.focusedMinutes : 0;
+  return { minutesToday, streak: typeof r?.streakDays === "number" ? r.streakDays : 0 };
+}
+
+/** "45 min" under an hour, else "1 h 30 min". */
+export function minutesShort(min: number): string {
+  const h = Math.floor(min / 60), m = min % 60;
+  return h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`;
+}
+
 type SetupDraft = { title: string; presetTitle: string; presetMinutes: string; chosen?: Preset };
 const emptySetup: SetupDraft = { title: "", presetTitle: "", presetMinutes: "25" };
 
@@ -128,6 +143,7 @@ export function App() {
   const [drafts, setDrafts] = useState(() => new Map<string | undefined, SetupDraft>());
   const currentDrafts = useRef(drafts);
   const [recent, setRecent] = useState<Digest[]>([]), [celebration, setCelebration] = useState("");
+  const [dayStats, setDayStats] = useState({ minutesToday: 0, streak: 0 });
   const workspace = useRef(mini.context?.workspace);
   const [draftWorkspace, setDraftWorkspace] = useState(workspace.current);
   const { title, presetTitle, presetMinutes, chosen } = drafts.get(draftWorkspace) ?? emptySetup;
@@ -165,9 +181,11 @@ export function App() {
     if (!current()) return;
     setCheckingDigest(true);
     try {
-      const r = await mini.call<{ digests?: Digest[] }>("focus.digest.list.v1", { sinceDays: 7, limit: 5 });
+      // The summary carries the recent blocks too, so one read fills the list, today's minutes and the streak.
+      const r = await mini.call<DaySummary>("focus.session.digest.v1", { days: 60 });
       if (!current()) return;
-      setRecent(Array.isArray(r?.digests) ? r.digests : []);
+      setRecent(Array.isArray(r?.recent) ? r.recent : []);
+      setDayStats(dayStatsOf(r));
       setDigestError("");
     } catch (e) {
       if (current()) setDigestError(errorText(e) || "Recent focus is unavailable.");
@@ -331,7 +349,7 @@ export function App() {
       if (workspace.current !== mini.context?.workspace) {
         workspace.current = mini.context?.workspace; generation.current++;
         setDraftWorkspace(workspace.current);
-        setState(undefined); setDeadline(undefined); setRecent([]); setPresets([]); setPresetStatus("loading");
+        setState(undefined); setDeadline(undefined); setRecent([]); setDayStats({ minutesToday: 0, streak: 0 }); setPresets([]); setPresetStatus("loading");
         setAnnouncement(""); setCelebration(""); setError(""); setPresetError(""); setStatusError(""); setDigestError(""); setCheckingDigest(false); request();
       }
     });
@@ -511,8 +529,10 @@ export function App() {
       {completed && <p class="done" role="status">{celebration || state?.lastDigest?.summary || "Block complete."} Take a breath.</p>}
       {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={13} />Close out hour in Capital</button>}
     </section>}
-    {today > 0 && <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
-      <span class="stat"><b>{today}</b> {today === 1 ? "block" : "blocks"} completed today</span>
+    {(today > 0 || dayStats.streak > 1) && <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
+      {today > 0 && <span class="stat"><b>{today}</b> {today === 1 ? "block" : "blocks"} completed today</span>}
+      {today > 0 && dayStats.minutesToday > 0 && <span class="stat"><b>{minutesShort(dayStats.minutesToday)}</b> focused</span>}
+      {dayStats.streak > 1 && <span class="stat streak"><b>{dayStats.streak}</b> days in a row</span>}
     </p>}
     {(recent.length > 0 || problem === "history") && <section class="recent" aria-labelledby="recent-h" data-mini-region="recent" data-mini-region-label="Recent focus">
       <h2 id="recent-h">Recent focus</h2>

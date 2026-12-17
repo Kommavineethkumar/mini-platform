@@ -323,6 +323,11 @@ body {
   font-size: var(--fs-sm);
   color: var(--muted);
 }
+.stat + .stat::before {
+  content: "·";
+  margin-inline-end: var(--sp-2);
+  color: var(--muted);
+}
 .stat b {
   font-family: var(--mono);
   font-weight: var(--fw-medium);
