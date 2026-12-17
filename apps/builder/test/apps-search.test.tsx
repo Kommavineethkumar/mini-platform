@@ -220,3 +220,16 @@ describe("Arrow keys in Your apps", () => {
     expect(document.activeElement).toBe(search());
   });
 });
+
+describe("Make from a search", () => {
+  it("a search with no match offers to make that app, filling the box and sending nothing", async () => {
+    const onSend = vi.fn();
+    await act(async () => { render(h(StartScreen, { model: null, onSend, onContinue: vi.fn(), apps: APPS }), root); });
+    const field = search()!;
+    await act(async () => { field.value = "tea timer"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    const make = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Make “tea timer”");
+    await act(async () => { make!.click(); });
+    expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe your app"]')!.value).toBe("tea timer");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+});

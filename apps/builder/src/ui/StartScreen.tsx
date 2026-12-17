@@ -180,7 +180,10 @@ export function StartScreen(p: StartScreenProps) {
           )}
           {p.onTemplate && <Button kind="ghost" icon="layers" onClick={p.onTemplate}>Start from a template</Button>}
         </div>
-        {p.apps !== undefined && <YourApps {...p} />}
+        {p.apps !== undefined && <YourApps {...p} onMakeFrom={(words) => {
+          fill(words);
+          boxRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+        }} />}
         <p class="bd-start-keys muted small">
           <button type="button" class="bd-start-keys-btn" onClick={() => setKeysOpen(true)}>Keyboard shortcuts <span class="kbd" aria-hidden="true">?</span></button>
         </p>
@@ -295,7 +298,7 @@ function AppsSearch({ value, onInput, onPick }: { value: string; onInput: (v: st
 }
 
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Rename and Delete are in its menu. */
-function YourApps({ apps, recent, onOpenApp, onRenameApp, onDuplicateApp, onDeleteApp, notice, pictures, ways }: StartScreenProps) {
+function YourApps({ onMakeFrom, apps, recent, onOpenApp, onRenameApp, onDuplicateApp, onDeleteApp, notice, pictures, ways }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // Other ways kept together (Labs): which app's copies are shown under it. One family at a time keeps the grid calm.
   const [family, setFamily] = useState<string | null>(null);
@@ -377,6 +380,7 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDuplicateApp, onDele
       ) : list.length === 0 && query.trim() ? (
         <p class="bd-apps-empty muted" role="status">
           No apps match “{query.trim()}”. <Button kind="ghost" size="sm" onClick={() => setQuery("")}>Clear search</Button>
+          {onMakeFrom && <Button kind="ghost" size="sm" icon="plus" onClick={() => onMakeFrom(query.trim())}>Make “{query.trim()}”</Button>}
         </p>
       ) : list.length === 0 ? (
         <p class="bd-apps-empty muted">{recent !== undefined
