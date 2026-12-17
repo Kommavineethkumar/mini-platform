@@ -108,6 +108,32 @@ describe("Settings › Labs", () => {
     expect(toggle("copilot").disabled).toBe(false);
   });
 
+  it("waits for an enabled app's own saved switch before offering it", async () => {
+    apps.value = [app(TERMINAL_APP), app(SYSMON_APP, false)];
+    perApp[SYSMON_APP] = { labsPond: true };
+    await mount();
+    const paper = toggle("paper");
+    paper.focus();
+    let release: (v: Record<string, unknown>) => void = () => undefined;
+    const held = new Promise<Record<string, unknown>>((resolve) => { release = resolve; });
+    vi.mocked(api.settings).mockImplementation(async (id) => id === SYSMON_APP ? held : { ...perApp[id] });
+    act(() => { apps.value = [app(TERMINAL_APP), app(SYSMON_APP)]; });
+    await settle();
+    expect(toggle("pond").disabled).toBe(true);
+    expect(row("pond").textContent).toContain("Reading this switch");
+    await press("pond");
+    expect(api.saveSettings).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(paper);
+    expect(paper.disabled).toBe(false);
+    await act(async () => { release({ labsPond: true }); });
+    await settle();
+    expect(toggle("pond").disabled).toBe(false);
+    expect(toggle("pond").getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(paper);
+    await press("pond");
+    expect(api.saveSettings).toHaveBeenCalledExactlyOnceWith(SYSMON_APP, { labsPond: false });
+  });
+
   it("treats an empty app list as nothing installed once the shell has loaded it", async () => {
     apps.value = [];
     await mount();

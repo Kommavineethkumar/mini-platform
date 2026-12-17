@@ -1588,12 +1588,16 @@ export class Controller {
   }
 
   /** An attachment is for the composer that asked for it, not whichever chat is open after reading. */
-  private startAttachmentRead(kind: AttachSource["kind"]) {
+  private attachmentTarget(): () => boolean {
     const nav = this.navSeq, id = this.openId(), slot = this.state.newChatKey;
     const scope = this.goalWorkspaceScope();
-    const read = {};
-    const current = () => !this.disposed && this.navSeq === nav && this.openId() === id &&
+    return () => !this.disposed && this.navSeq === nav && this.openId() === id &&
       this.state.newChatKey === slot && this.goalWorkspaceScope() === scope;
+  }
+
+  private startAttachmentRead(kind: AttachSource["kind"]) {
+    const current = this.attachmentTarget();
+    const read = {};
     const alone = !this.attachmentReads.size;
     if (alone) this.attachmentErrors = [];
     this.attachmentReads.add(read);
@@ -8039,27 +8043,33 @@ export class Controller {
    * Untrusted, like any page: the model reads it as data.
    */
   async attachChat(chatId: string): Promise<void> {
-    const conv = await this.store.getConversation(chatId);
-    if (!conv) throw new Error(BRING_WORDS.gone);
-    const runs = await this.store.getRuns((conv.items ?? []).flatMap((i) => (i.kind === "run" ? [i.runId] : [])));
-    const children = new Map<string, Run>();
-    let level: Run[] = [...runs.values()];
-    for (let depth = 0; depth < BRING_SUB_DEPTH && level.length && children.size <= BRING_SUB_RUNS; depth++) {
-      const want = [...new Set(level.flatMap((r) => subRunIds(r)))].filter((id) => !children.has(id)).slice(0, BRING_SUB_RUNS + 1 - children.size);
-      const found = await this.store.getRuns(want);
-      level = [];
-      for (const [id, r] of found) {
-        children.set(id, r);
-        level.push(r);
+    const current = this.attachmentTarget();
+    try {
+      const conv = await this.store.getConversation(chatId);
+      if (!current()) return;
+      if (!conv) throw new Error(BRING_WORDS.gone);
+      const runs = await this.store.getRuns((conv.items ?? []).flatMap((i) => (i.kind === "run" ? [i.runId] : [])));
+      if (!current()) return;
+      const children = new Map<string, Run>();
+      let level: Run[] = [...runs.values()];
+      for (let depth = 0; depth < BRING_SUB_DEPTH && level.length && children.size <= BRING_SUB_RUNS; depth++) {
+        const want = [...new Set(level.flatMap((r) => subRunIds(r)))].filter((id) => !children.has(id)).slice(0, BRING_SUB_RUNS + 1 - children.size);
+        const found = await this.store.getRuns(want);
+        if (!current()) return;
+        level = [];
+        for (const [id, r] of found) {
+          children.set(id, r);
+          level.push(r);
+        }
       }
+      const brought = bringChat(conv, runs, { currentId: this.state.conv?.id, max: ATTACH_MAX_CHARS, children });
+      if (!brought.ok) throw new Error(brought.message);
+      const chip: ContextAttachment = { kind: "chat", label: brought.label, refId: chatId, text: brought.text, untrusted: true };
+      if (brought.cut) this.cutAttachments.set(chip, brought.length);
+      this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chatId)), chip] });
+    } catch (e) {
+      if (current()) throw e;
     }
-    // The open chat can change while the reads above wait, so it is read only now.
-    if (this.disposed) return;
-    const brought = bringChat(conv, runs, { currentId: this.state.conv?.id, max: ATTACH_MAX_CHARS, children });
-    if (!brought.ok) throw new Error(brought.message);
-    const chip: ContextAttachment = { kind: "chat", label: brought.label, refId: chatId, text: brought.text, untrusted: true };
-    if (brought.cut) this.cutAttachments.set(chip, brought.length);
-    this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chatId)), chip] });
   }
 
   /** Hand the next message to a bot: an `@bot` chip, which `send` turns into the message's target. One bot at a time. */

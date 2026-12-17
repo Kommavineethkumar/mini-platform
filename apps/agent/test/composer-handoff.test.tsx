@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseLaunch } from "../src/core/launch";
-import type { CompleteRequest } from "../src/core/types";
+import type { CompleteRequest, Conversation } from "../src/core/types";
 import { useCtl } from "../src/ui/common";
 import { Controller } from "../src/ui/controller";
 import { Composer, LiveRunBody } from "../src/ui/parts";
@@ -85,6 +85,70 @@ function View({ c }: { c: Controller }) {
 const settle = async (c: Controller) => {
   for (let i = 0; i < 5; i++) await act(async () => { await c.session.idle(); await new Promise((r) => setTimeout(r, 0)); });
 };
+
+describe("an earlier chat read from the composer", () => {
+  it.each(["same chat", "another chat", "leave and return"] as const)("keeps a late attachment tied to its draft visit (%s)", async (move) => {
+    const { mini, requests } = stubMini();
+    const c = new Controller(mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never);
+    const chat = (id: string, title: string, text: string): Conversation => ({
+      id, title, createdAt: 1, updatedAt: 1, history: [], items: [{ kind: "user", id: `item-${id}`, text, at: 1 }],
+    });
+    const earlier = chat("earlier", "Research outline", "Earlier chat words");
+    const readChat = c.store.getConversation.bind(c.store);
+    let release!: (value: Conversation) => void;
+    const held = new Promise<Conversation>((resolve) => { release = resolve; });
+    const read = vi.spyOn(c.store, "getConversation").mockImplementation((id) => id === earlier.id ? held : readChat(id));
+    try {
+      await c.store.saveConversation(earlier);
+      await c.store.saveConversation(chat("a", "First destination", "First history"));
+      await c.store.saveConversation(chat("b", "Second destination", "Second history"));
+      await c.load({ openLast: false });
+      expect(await c.open("a")).toBe(true);
+      await act(async () => { render(<View c={c} />, root); });
+      await settle(c);
+      const box = () => must(root.querySelector("textarea"));
+      const type = async (value: string) => {
+        await act(() => {
+          box().focus();
+          box().value = value;
+          box().setSelectionRange(value.length, value.length);
+          box().dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      };
+      await type("Compare @research");
+      const row = must(root.querySelector(".ag-mention-menu [role=option]"));
+      expect(row.textContent).toContain("Research outline");
+      await act(async () => { row.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })); });
+      expect(read).toHaveBeenCalledWith(earlier.id);
+      expect(box().value).toBe("Compare ");
+      expect(c.state.attachments).toEqual([]);
+
+      if (move !== "same chat") {
+        await act(async () => { expect(await c.open("b")).toBe(true); });
+        if (move === "leave and return") await act(async () => { expect(await c.open("a")).toBe(true); });
+        await settle(c);
+      }
+      await type("A newer draft");
+      await act(async () => { release(earlier); });
+      await settle(c);
+      expect(box().value).toBe("A newer draft");
+      expect(c.state.error).toBeUndefined();
+      expect(requests).toEqual([]);
+      if (move === "same chat") {
+        expect(c.state.attachments).toEqual([expect.objectContaining({ kind: "chat", refId: "earlier", text: expect.stringContaining("Earlier chat words") })]);
+        expect(root.textContent).toContain("Research outline");
+      } else {
+        expect(c.state.conv?.id).toBe(move === "another chat" ? "b" : "a");
+        expect(c.state.attachments).toEqual([]);
+        expect(root.textContent).not.toContain("Research outline");
+      }
+    } finally {
+      release(earlier);
+      read.mockRestore();
+      c.dispose();
+    }
+  });
+});
 
 describe("a hand-off draft in a new chat and a starter", () => {
   it("keeps the hand-off text and chips visible when the starter creates the chat, and sends them later", async () => {

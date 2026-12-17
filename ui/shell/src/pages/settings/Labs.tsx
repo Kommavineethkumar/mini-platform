@@ -32,8 +32,8 @@ type Switches = Partial<Record<LabId, boolean>>;
 
 /**
  * Every lab's switch, from one read of core settings and one per app that owns a lab (not one per lab). A lab whose
- * app is missing reads as off; a lab whose settings could not be read is left out, so its row can say so instead of
- * showing a guess.
+ * app is unavailable has no loaded switch; a lab whose settings could not be read is also left out, so its row can
+ * say so instead of showing a guess.
  */
 async function readSwitches(installed: ReadonlySet<string> | null): Promise<Switches> {
   const appIds = [...new Set(LABS.flatMap((l) => (l.switch.kind === "app" && !labNeeds(l, installed) ? [l.switch.app] : [])))];
@@ -45,8 +45,8 @@ async function readSwitches(installed: ReadonlySet<string> | null): Promise<Swit
   const out: Switches = {};
   for (const l of LABS) {
     const dflt = l.defaultOn === true;
-    if (labNeeds(l, installed)) out[l.id] = false;
-    else if (l.switch.kind === "core") { if (core) out[l.id] = labOn(readSetting<unknown>(core, l.switch.key, undefined), dflt); }
+    if (labNeeds(l, installed)) continue;
+    if (l.switch.kind === "core") { if (core) out[l.id] = labOn(readSetting<unknown>(core, l.switch.key, undefined), dflt); }
     else { const s = byApp.get(l.switch.app); if (s) out[l.id] = labOn(s[l.switch.key], dflt); }
   }
   return out;
@@ -137,12 +137,13 @@ export function Labs(props: PageProps) {
 
   const row = (lab: Lab) => {
     const value = load.data?.[lab.id];
-    const on = value === true;
     const needs = labNeeds(lab, installed);
+    const on = !needs && value === true;
     // A lab that builds on another (Fork the moment on Tape) says so while that one is off: it does nothing until then.
     const base = labWaitsOn(lab, load.data);
     const unread = !needs && !!load.data && value === undefined;
     const state = needs ? `Needs ${needs}, which is not installed.`
+      : value === undefined && (load.loading || !load.data) ? "Reading this switch…"
       : unread ? "Mini could not read this switch. Leave Labs and come back to try again."
       : on ? `On${lab.defaultOn ? " by default" : ""}.` : "Off.";
     const quiet = on ? quietDays(lab.id, true) : null;
