@@ -361,7 +361,11 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
 
   const [kind, setKind] = useState<KindFilter>("all");
   const [q, setQ] = useState("");
-  const shown = useMemo(() => filterConversations(convs, kind, q, names, me), [convs, kind, q, names, me]);
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  // This uses the same current person's count as the row badge, not the unread totals of their bots.
+  const shown = useMemo(() => filterConversations(
+    unreadOnly ? convs.filter(c => unreadOf(c, me) > 0) : convs, kind, q, names, me,
+  ), [convs, kind, q, names, me, unreadOnly]);
   const [creating, setCreating] = useState<ConversationKind | null>(null);
   const [rootRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < NARROW;
@@ -410,7 +414,10 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         <Button size="sm" icon="plus" title="New conversation" onClick={() => setCreating("dm")}>New</Button>
       </div>
       <search class="tb-in-tools">
-        <input class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+        <div class="tb-in-search-row">
+          <input class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+          {(convs.length > 0 || unreadOnly) && <Button size="sm" kind="ghost" pressed={unreadOnly} onClick={() => setUnreadOnly(value => !value)}>Unread</Button>}
+        </div>
         {(kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
       </search>
       {state === "loading" && <p class="tb-in-note"><Spinner /> Loading your conversations</p>}
@@ -421,6 +428,8 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       {state === "ready" && !shown.length && (
         error?.source === "conversations"
           ? <p class="tb-in-note">The current conversation list can’t be confirmed.</p>
+          : unreadOnly
+          ? <p class="tb-in-note">{kind !== "all" || q.trim() ? "No unread items in the loaded conversations matching these filters." : "No unread in the loaded conversations."}</p>
           : convs.length
           ? <p class="tb-in-note">Nothing matches. Try another search or show all kinds.</p>
           : <Empty icon="mail" title="No conversations yet" sub={id.personal ? "Message one of your bots, start a channel or send mail." : "Message someone on your team, start a channel or send mail."} action={<Button kind="primary" onClick={() => setCreating("dm")}>New conversation</Button>} />

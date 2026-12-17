@@ -135,6 +135,98 @@ afterEach(() => { render(null, host); });
 
 const mount = async (ctx: Ctx) => { await act(async () => { render(h(Inbox, { ctx }), host); }); await flush(); };
 
+describe("the unread Inbox", () => {
+  const toggle = () => need(host.querySelector<HTMLButtonElement>('.tb-in-search-row button[aria-pressed]'));
+  const ids = () => rows().map(row => row.dataset.conversation);
+  const search = () => need(host.querySelector<HTMLInputElement>('input[type="search"]'));
+
+  it("narrows the current person's unread rows without changing kind, search or request count", async () => {
+    seedTeam();
+    const firstMail = need(fake.convs[2]);
+    firstMail.mine = [{ address: ME, readSeq: 0, unread: 1 }];
+    fake.convs[1] = { ...fake.convs[1], unread: 8,
+      mine: [{ address: ME, readSeq: 1, unread: 0 }, { address: "bot:usr_me/scout", readSeq: 0, unread: 8 }] };
+    const list = vi.spyOn(sdk.mini.messages, "conversations");
+    const mail = vi.spyOn(sdk.mini.messages.mail, "inbox");
+    try {
+      await mount(TEAM);
+      expect(ids()).toEqual(["c1", "c2", "c3"]);
+      const unread = toggle();
+      expect(unread.textContent).toBe("Unread");
+      expect(unread.getAttribute("aria-pressed")).toBe("false");
+      await click(unread);
+      expect(unread.getAttribute("aria-pressed")).toBe("true");
+      expect(ids()).toEqual(["c1", "c3"]);
+      await click(tab("Direct"));
+      expect(ids()).toEqual([]);
+      expect(host.textContent).toContain("No unread items in the loaded conversations matching these filters.");
+      await click(tab("Mail"));
+      await type(search(), "launch");
+      expect(ids()).toEqual(["c3"]);
+      await click(unread);
+      expect(unread.getAttribute("aria-pressed")).toBe("false");
+      expect(search().value).toBe("launch");
+      expect(ids()).toEqual(["c3"]);
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(mail).toHaveBeenCalledTimes(1);
+      expect(fake.read).toEqual([]);
+      expect(fake.sent).toEqual([]);
+    } finally { list.mockRestore(); mail.mockRestore(); }
+  });
+
+  it("keeps the open thread and draft when its read receipt changes the filtered list", async () => {
+    seedTeam();
+    const open = sdk.mini.messages.open;
+    let acknowledge = () => {};
+    const held = new Promise<void>(resolve => { acknowledge = resolve; });
+    const observe = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+      const h = open(id);
+      return { ...h, async markRead(o) { await held; await h.markRead(o); } };
+    });
+    try {
+      await mount(TEAM);
+      await click(toggle());
+      expect(ids()).toEqual(["c1"]);
+      await click(need(rows()[0]));
+      const draft = need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+      await type(draft, "This reply is still just my draft");
+      expect(ids()).toEqual(["c1"]);
+      await act(async () => { acknowledge(); await held; });
+      await vi.waitFor(() => expect(ids()).toEqual([]));
+      expect(host.textContent).toContain("No unread in the loaded conversations.");
+      expect(need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'))).toBe(draft);
+      expect(draft.value).toBe("This reply is still just my draft");
+      expect(fake.read).toEqual([{ conversation:"c1",seq:3 }]);
+      const message = msg("c2", 2, PRIYA, "An authorized newer note", 9000);
+      await emitHost("portal.message.created", { account:"acct", orgId:"org1", data:{ conversation:"c2", seq:2, message } });
+      expect(ids()).toEqual(["c2"]);
+      expect(draft.value).toBe("This reply is still just my draft");
+      expect(fake.sent).toEqual([]);
+    } finally { acknowledge(); observe.mockRestore(); }
+  });
+
+  it("does not present failed or retired unread scope as confirmed empty", async () => {
+    seedTeam();
+    const readChannel = need(fake.convs[0]);
+    readChannel.mine = [{ address: ME, readSeq: 3, unread: 0 }];
+    const list = vi.spyOn(sdk.mini.messages, "conversations");
+    try {
+      await mount(TEAM);
+      await click(toggle());
+      expect(host.textContent).toContain("No unread in the loaded conversations.");
+      list.mockRejectedValueOnce(new Error("Current read status unavailable"));
+      await emitHost("visibility", true);
+      await vi.waitFor(() => expect(host.textContent).toContain("Current read status unavailable"));
+      expect(host.textContent).not.toContain("No unread in the loaded conversations.");
+      expect(host.textContent).toContain("The current conversation list can’t be confirmed.");
+      fake.convs = [];
+      await mount({ ...TEAM, project: "next-empty-project" });
+      expect(host.querySelector(".tb-in-search-row button[aria-pressed]")).toBeNull();
+      expect(host.textContent).toContain("No conversations yet");
+    } finally { list.mockRestore(); }
+  });
+});
+
 describe("the list", () => {
   it.each(["empty list", "no search matches"] as const)("does not treat an old %s as current after a conversation refresh fails", async mode => {
     seedTeam();

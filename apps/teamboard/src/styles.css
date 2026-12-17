@@ -521,7 +521,8 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tb-in[data-narrow] .tb-in-list { width: 100%; border-right: 0; }
 .tb-in-list-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-35) var(--sp-35) var(--sp-15); }
 .tb-in-tools { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) var(--sp-35) var(--sp-25); }
-.tb-in-tools .inp { width: 100%; min-width: 0; }
+.tb-in-search-row { display: flex; align-items: center; gap: var(--sp-2); }
+.tb-in-search-row .inp { width: 100%; flex: 1; min-width: 0; }
 .tb-in-tools .mini-seg { align-self: flex-start; max-width: 100%; overflow-x: auto; }
 .tb-in-rows { list-style: none; margin: 0; padding: 0 var(--sp-15) var(--sp-3); overflow-y: auto; flex: 1; min-height: 0; }
 .tb-in-row { width: 100%; display: flex; align-items: flex-start; gap: var(--sp-25); text-align: left; border: 0; background: transparent; color: var(--ink); border-radius: var(--r-md); padding: var(--sp-2); min-height: max(44px, var(--row)); cursor: pointer; font: inherit; transition: background var(--dur-fast) var(--ease); }
