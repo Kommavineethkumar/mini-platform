@@ -13,8 +13,8 @@ export interface SlashCommandSpec {
 
 /** Commands the composer handles itself (they never reach the model as text). */
 export const UI_SLASH_COMMANDS: readonly SlashCommandSpec[] = [
-  { name: "schedule", description: "Schedule a recurring prompt", argumentHint: "<cron|every 30m> <prompt> | list | delete <id>", category: "session" },
-  { name: "goal", description: "Set a goal; add success criteria on following lines starting with - ", argumentHint: "<objective> | pause | resume | clear", category: "session" },
+  { name: "schedule", description: "Run a prompt on a schedule, such as every 30m. Add list to see them, or delete to remove one.", argumentHint: "[when] [what to run]", category: "session" },
+  { name: "goal", description: "Set a goal; add success criteria on following lines starting with -. Add pause, resume or clear to manage it.", argumentHint: "[what you want done]", category: "session" },
   { name: "resume", description: "Resume an interrupted run", argumentHint: "[run id]", category: "session" },
   { name: "plan", description: "Plan first: investigate read-only and propose a plan to approve", argumentHint: "[what to plan]", category: "mode" },
   { name: "act", description: "Act: carry out the request (or the approved plan)", argumentHint: "[request]", category: "mode" },

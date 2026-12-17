@@ -461,6 +461,26 @@ function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferU
   );
 }
 
+/** The room the lists that open upward from the box may use: as much as there is above the box, between a floor and `max`. */
+const LIST_MARGIN = 14;
+const LIST_FLOOR = 120;
+function useRoomAbove(ref: { current: HTMLElement | null }, max: number): number {
+  const [room, setRoom] = useState(max);
+  const measure = () => {
+    const top = ref.current?.parentElement?.getBoundingClientRect().top;
+    if (top === undefined || !Number.isFinite(top)) return;
+    setRoom(Math.max(LIST_FLOOR, Math.min(max, Math.floor(top - LIST_MARGIN))));
+  };
+  // Measured after every render (the box grows as the person types, which moves its top), and again when the window resizes.
+  // Setting the same number is a no-op, so this does not loop.
+  useLayoutEffect(measure);
+  useLayoutEffect(() => {
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [ref, max]);
+  return room;
+}
+
 const SLASH_GROUPS: [SlashSuggestion["kind"], string][] = [["command", "Commands"], ["template", "Templates"], ["skill", "Skills"]];
 const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { command: "layers", template: "doc", skill: "wand" };
 
@@ -474,9 +494,10 @@ interface SaveLastRow { title: string; onSave: () => void }
  */
 function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { items: SlashSuggestion[]; active: number; onPick: (name: string) => void; skills: readonly SkillInfo[]; filter?: SlashFilter; onFilter?: (f: SlashFilter) => void; save?: SaveLastRow }) {
   const ref = useRef<HTMLDivElement>(null);
+  const room = useRoomAbove(ref, 300);
   useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [active]);
   return (
-    <div ref={ref} class="slash" role="listbox" aria-label="Skills and commands" style={{ maxHeight: 300, overflowY: "auto" }}>
+    <div ref={ref} class="slash" role="listbox" aria-label="Skills and commands" style={{ maxHeight: room, overflowY: "auto" }}>
       {filter && onFilter && (
         <fieldset class="ag-slash-filter" style={{ display: "flex", border: "none", margin: 0, gap: "var(--sp-1)", padding: "var(--sp-1) var(--sp-15)" }}>
           <legend class="visually-hidden">Show skills</legend>
@@ -583,9 +604,21 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
   return [...others, ...shown, ...places, ...chats.slice(0, Math.max(0, room))];
 }
 
-export function MentionMenu({ s, items, active, onPick }: { s: UiState; items: MentionItem[]; active: number; onPick: (it: MentionItem) => void }) {
+/** What the "@" list says when it has nothing to offer: pages the person has not visited yet, or words nothing matches. */
+export function noMentionsNote(at: AtMention): string {
+  const q = at.query.trim();
+  if (at.kind === "history") return q ? `No visited or bookmarked pages match \u201C${q}\u201D.` : "No visited or bookmarked pages yet. Pages you visit in Browser show up here.";
+  return `Nothing matches \u201C${q}\u201D.`;
+}
+
+export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; items: MentionItem[]; active: number; onPick: (it: MentionItem) => void; empty?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const room = useRoomAbove(ref, 260);
+  // A list with nothing to pick says why as a plain note: a listbox may only hold options.
+  const note = !items.length && !!empty;
   return (
-    <div class="slash ag-mention-menu" role="listbox" aria-label="Mentions" style={{ maxHeight: 260, overflowY: "auto" }}>
+    <div ref={ref} class="slash ag-mention-menu" role={note ? "status" : "listbox"} aria-label={note ? undefined : "Mentions"} style={{ maxHeight: room, overflowY: "auto" }}>
+      {note && <div class="muted" style={{ padding: "var(--sp-2) var(--sp-25)" }}>{empty}</div>}
       {items.map((it, i) => (
         <button type="button" role="option" aria-selected={i === active} class="mrow" title={it.sub ? `@${it.label}\n${it.sub}` : `@${it.label}`} onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
           <span class="l"><BotFaceOf s={s} id={it.kind === "bot" ? it.id : undefined} otherwise={<Icon name={it.icon} size={12} />} /><span class="t">@{it.label}</span></span>
@@ -949,6 +982,11 @@ export interface ComposerHero { tagline: string; starters: HeroStarter[]; below?
 const DICTATE_ASK_MS = 1500;
 const HERO_CHIPS = 6;
 /** A starter's chip in plain words: its label, or its prompt without the trailing space or colon. */
+/** `draft-reply` as words for a button: "Draft reply". */
+export const plainSkillName = (name: string): string => {
+  const words = name.replace(/[-_]+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
 export const starterLabel = (st: HeroStarter): string => st.label ?? st.prompt.trim().replace(/[:\s]+$/, "");
 
 /**
@@ -1407,12 +1445,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // Visited and bookmarked pages are asked for only once the person has typed two letters (or `@history:`), after a short pause,
   // and an answer to words that were since changed is dropped. Nothing is asked for a bare "@".
   const queryTerm = at && at.start === mentionOpen ? at.query.trim() : "";
+  const [pagesFor, setPagesFor] = useState<string>();
   const wantPages = mentionOpen >= 0 && typeof c.recentPages === "function" && (at?.kind === "history" || queryTerm.length >= 2);
   useEffect(() => {
-    if (!wantPages) { setPages((p) => (p.length ? [] : p)); return; }
+    if (!wantPages) { setPages((p) => (p.length ? [] : p)); setPagesFor(undefined); return; }
     let stale = false;
     const t = setTimeout(() => {
-      c.recentPages(queryTerm).then((p) => { if (!stale) setPages(p); }, () => { if (!stale) setPages([]); });
+      c.recentPages(queryTerm).then((p) => { if (!stale) { setPages(p); setPagesFor(queryTerm); } }, () => { if (!stale) { setPages([]); setPagesFor(queryTerm); } });
     }, 200);
     return () => { stale = true; clearTimeout(t); };
   }, [wantPages, queryTerm, c, convId]);
@@ -1424,6 +1463,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     return () => clearTimeout(t);
   }, [tabReading]);
   const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources, openTabs, pages) : [];
+  // An empty list is explained once the visited-page answer is in, so "still looking" is never shown as "nothing".
+  const mentionNote = at && at.start === mentionOpen && !mentions.length && wantPages && pagesFor === queryTerm && (at.kind === "history" || at.kind === "bot") ? noMentionsNote(at) : undefined;
   const menuLen = slashOpen ? slash.length + (lastRun ? 1 : 0) : mentions.length;
   const unknown = slashOpen ? undefined : unknownSlash(text, s.skills ?? [], s.templates ?? []);
   // A lone skill name is still an ordinary message; this only offers the `/name` form on a button.
@@ -1708,7 +1749,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const add = (slug: string, text: string, title: string | undefined, skill: boolean, run: () => void) => {
       if (heroChips.length < HERO_CHIPS && !heroChips.some((x) => x.slug === slug)) heroChips.push({ slug, text, title, skill, run });
     };
-    const addSkill = (sk: SkillInfo) => add(sk.name, `/${sk.name}`, sk.description || undefined, true, () => offer(`/${sk.name} `));
+    // A skill Mini ships is named in plain words ("Draft reply"); the person's own keep the `/name` they gave them.
+    const addSkill = (sk: SkillInfo) => add(sk.name, isStarterSkill(sk) ? plainSkillName(sk.name) : `/${sk.name}`, sk.description || undefined, true, () => offer(`/${sk.name} `));
     const skills = usable(s.skills ?? []);
     // The skills Mini ships wait behind the plain starters, so a growing set never pushes the starters off the screen.
     // They stay one "/" away, and fill any chip the starters leave free.
@@ -1764,7 +1806,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </div>
           )}
           {slashOpen && <SlashMenu items={slash} active={active} onPick={pick} skills={s.skills ?? []} {...(teamChips ? { filter: slashFilter, onFilter: setSlashFilter } : {})} {...(lastRun ? { save: { title: lastRunTitle(lastRun), onSave: () => void saveLast() } } : {})} />}
-          {mentions.length > 0 && <MentionMenu s={s} items={mentions} active={active} onPick={pickMention} />}
+          {(mentions.length > 0 || !!mentionNote) && <MentionMenu s={s} items={mentions} active={active} onPick={pickMention} empty={mentionNote} />}
           {unknown && (
             <div class="ag-slash-unknown" role="status">
               <Icon name="warn" size={12} color="var(--warn-ink)" />
