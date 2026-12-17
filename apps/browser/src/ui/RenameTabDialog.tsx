@@ -2,9 +2,11 @@
 // title filled in and selected so typing replaces it. Each answer from the caller is `null` (done) or a plain sentence to show.
 // An untouched Save is a Cancel, so a page's own title is never frozen as a custom name. It holds only what the person types.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field } from "@mini/kit";
+import { Button, Chip, ChipGroup, Dialog, ErrorNote, Field } from "@mini/kit";
 import { tabName } from "../core/tabs";
 import { useOcclusion } from "../tabActions";
+import { renameSuggestions } from "./renameSuggestions";
+import "./RenameTabDialog.css";
 
 export function RenameTabDialog(props: {
   /** The title shown on the tab now. */
@@ -28,6 +30,13 @@ export function RenameTabDialog(props: {
   useLayoutEffect(() => { const el = nameBox.current?.querySelector("input"); if (el) { el.focus(); el.select(); } }, []);
   useLayoutEffect(() => () => { retired.current = true; }, []);
   const updateName = (next: string) => { draft.current = next; setName(next); setError(""); };
+  const [suggestions] = useState(() => renameSuggestions(props.current));
+  const pick = (next: string) => {
+    if (busy) return;
+    updateName(next);
+    const el = nameBox.current?.querySelector("input");
+    if (el) { el.value = next; el.focus(); el.setSelectionRange(next.length, next.length); }
+  };
   const close = (returnFocus = false) => {
     if (retired.current || sending.current || composing.current) return;
     retired.current = true;
@@ -73,6 +82,12 @@ export function RenameTabDialog(props: {
         <Field label="Name" value={name} onInput={updateName} onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={(next) => { updateName(next); composing.current = false; }} onEnter={save} disabled={busy} />
       </div>
+      {suggestions.length > 0 && <div class="rtd-suggest">
+        <span class="rtd-suggest-label" aria-hidden="true">Suggestions from the title</span>
+        <ChipGroup label="Suggestions from the title">
+          {suggestions.map((s) => <Chip key={s} size="sm" pressed={tabName(name) === s} disabled={busy} onClick={() => pick(s)}>{s}</Chip>)}
+        </ChipGroup>
+      </div>}
       <ErrorNote error={error} />
     </Dialog>
   );

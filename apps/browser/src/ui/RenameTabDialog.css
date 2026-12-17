@@ -1,0 +1,4 @@
+/* Rename tab: a calm row of name suggestions under the field, one tap fills it. Tokens only. */
+.rtd-suggest { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-2); }
+.rtd-suggest-label { font-size: var(--fs-meta); color: var(--muted); }
+.rtd-suggest .mini-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
