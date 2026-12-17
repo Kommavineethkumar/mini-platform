@@ -717,6 +717,59 @@ describe("Notes in a team workspace", () => {
     } finally { clipboard.mockRestore(); }
   });
 
+
+  it.each(["keyboard", "different focus", "unfocused pane", "pointer", "failure"] as const)(
+    "keeps keyboard continuity after a copied task title, %s",
+    async mode => {
+      mocks.state.context = { workspace: "ws_1", account: "acc_1", org: "org_1", project: "proj_1" };
+      let resolve!: () => void, reject!: (error: Error) => void;
+      const hold = new Promise<void>((release, fail) => { resolve = release; reject = fail; });
+      const clipboard = vi.spyOn(navigator.clipboard, "writeText").mockReturnValueOnce(hold);
+      try {
+        const asha = await teammate();
+        await asha.update("n_a", note("n_a", "Release plan\n- [ ] Check exact fixture title\n- [ ] Leave other title"));
+        await mount(teamScope("member"));
+        await click(host.querySelector(".item"));
+        const sent = net.log.length;
+        const begin = must(byText("Review task title"));
+        begin.focus();
+        await click(begin);
+        const pick = must(host.querySelector<HTMLSelectElement>('select[aria-label="Unchecked item"]'));
+        await act(() => { pick.value = "2"; pick.dispatchEvent(new Event("change", { bubbles: true })); });
+        const copy = must(byText("Copy task title"));
+        copy.focus();
+        const press = async () => {
+          await act(() => { copy.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: mode === "pointer" ? 1 : 0 })); });
+        };
+        await press();
+        await press();
+        expect(clipboard).toHaveBeenCalledExactlyOnceWith("Check exact fixture title");
+        expect(copy.getAttribute("aria-busy")).toBe("true");
+        expect(copy.hasAttribute("disabled")).toBe(mode === "pointer");
+        if (mode !== "pointer") expect(document.activeElement).toBe(copy);
+        if (mode === "different focus") textarea().focus();
+        const docFocus = mode === "unfocused pane" ? vi.spyOn(document, "hasFocus").mockReturnValue(false) : null;
+        try {
+          if (mode === "failure") {
+            await act(async () => { reject(new Error("Fixture clipboard refusal")); await hold.catch(() => {}); });
+            await vi.waitFor(() => expect(host.textContent).toContain("Could not copy the title"));
+            expect(document.activeElement).toBe(copy);
+            expect(copy.getAttribute("aria-busy")).toBeNull();
+          } else {
+            await act(async () => { resolve(); await hold; });
+            await vi.waitFor(() => expect(host.textContent).toContain("No task was created."));
+            expect(document.activeElement).toBe(mode === "keyboard" ? byText("Review task title")
+              : mode === "different focus" ? textarea() : document.body);
+          }
+        } finally { docFocus?.mockRestore(); }
+        expect(mocks.request).not.toHaveBeenCalled();
+        expect(mocks.openView).not.toHaveBeenCalled();
+        expect(net.log).toHaveLength(sent);
+        expect(clipboard).toHaveBeenCalledTimes(1);
+      } finally { clipboard.mockRestore(); }
+    },
+  );
+
   it("retires a Notes task-title review on room replacement even when the same numbered row comes back", async () => {
     mocks.state.context = { workspace: "ws_1", account: "acc_1", org: "org_1", project: "proj_1" };
     const clipboard = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
