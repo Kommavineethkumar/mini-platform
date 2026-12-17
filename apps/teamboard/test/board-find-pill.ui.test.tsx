@@ -1,0 +1,48 @@
+// @vitest-environment happy-dom
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+import { Board } from "../src/Board";
+import type { Task } from "../src/core";
+
+const request = vi.hoisted(() => vi.fn());
+vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
+  view: { id: "main" }, kv: { get: async () => undefined }, ui: { toast() {} },
+  on: () => () => {}, activeInterval: () => () => {}, portal: { request },
+} }));
+vi.mock("../src/live", () => ({ useLiveSync: () => false }));
+vi.mock("../src/sidebar", () => ({ syncSidebar: async () => {}, onSidebarActivate: () => () => {} }));
+
+const task = (id: string, column: string): Task => ({
+  id, title: `Task ${id}`, order: 0, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", column, notes: "",
+  assignee: null, assigneeLabel: null, due: null, labels: [], fields: {}, createdBy: { id: "u1", name: "Teammate" },
+  via: null, createdAt: 1, updatedAt: 1, commentCount: 0,
+});
+
+let root: HTMLDivElement;
+afterEach(() => { render(null, root); root.remove(); });
+
+async function mount(tasks: Task[], write = true) {
+  request.mockImplementation(async (_account: string, method: string, path: string) => {
+    if (method === "GET" && path.endsWith("/board")) return {
+      board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true,
+        columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }], fields: [] },
+      tasks, people: [], can: { write },
+    };
+    throw new Error(`Unexpected fixture request: ${method} ${path}`);
+  });
+  root = document.createElement("div");
+  document.body.append(root);
+  await act(async () => render(<Board ctx={{ account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }} />, root));
+  await vi.waitFor(() => expect(root.querySelectorAll("[data-task]")).toHaveLength(tasks.length));
+}
+
+it("shows the / key inside the search pill until something is typed", async () => {
+  await mount([task("a", "todo")]);
+  const find = root.querySelector(".tb-find")!;
+  expect(find.querySelector(".tb-find-key")?.textContent).toBe("/");
+  const search = find.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]')!;
+  await act(async () => { search.value = "Task"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(find.querySelector(".tb-find-key")).toBeNull();
+  expect(find.querySelector('button[aria-label="Clear search"]')).not.toBeNull();
+});

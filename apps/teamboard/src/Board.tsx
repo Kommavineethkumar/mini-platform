@@ -1349,7 +1349,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         {!personal && <BoardCollaboration room={presenceRoom} onOpen={followTask} />}
         <div class="tb-bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
           <span class="tb-ctl tb-find" data-mini-region="search-bar" data-mini-region-label="Search">
-            <Icon name="search" size={13} />
+            <span class="tb-find-icon" aria-hidden="true"><Icon name="search" size={13} /></span>
             <input ref={searchRef} class="inp sm" type="search" aria-label="Search tasks" aria-keyshortcuts="/" placeholder="Search tasks" value={query}
               onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
               onKeyDown={(e) => {
@@ -1363,7 +1363,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
                   setQuery("");
                 } else e.currentTarget.blur();
               }} />
-            {query && <IconButton icon="x" label="Clear search" size={12} onClick={() => { setQuery(""); searchRef.current?.focus(); }} />}
+            {query ? <IconButton icon="x" label="Clear search" size={12} onClick={() => { setQuery(""); searchRef.current?.focus(); }} />
+              : <span class="tb-find-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>}
           </span>
           <Button size="sm" icon="filter" expanded={filtersShown} onClick={() => setFiltersOpen((o) => !o)}>{activeCount > 0 ? `Filters · ${activeCount}` : "Filters"}</Button>
           <span class="grow" />
