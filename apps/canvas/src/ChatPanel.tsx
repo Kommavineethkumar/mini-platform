@@ -436,8 +436,12 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
       {problem && <p role="alert" class="chat-note">{problem}</p>}
       {readFailure && <div class="chat-note">
         <p role="alert">This device could not read the saved draft.</p>
-        <Button type="button" size="sm" onClick={() => {
+        <Button type="button" size="sm" onClick={event => {
           if (closed.current || activeReadFailure.current !== readFailure) return;
+          const source = event.currentTarget, title = heading.current;
+          // The retry control disappears while the local draft is read again.
+          if (readingNow.current && source instanceof HTMLButtonElement && source.isConnected && title?.isConnected && title.ownerDocument.hasFocus() &&
+              title.ownerDocument.activeElement === source) title.focus({ preventScroll: true });
           setReadFailure();
           setReadAttempt(n => n + 1);
         }}>Retry reading draft</Button>
