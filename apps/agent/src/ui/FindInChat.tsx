@@ -29,6 +29,28 @@ export function findHits(root: ParentNode, query: string, who: FindWho = "all"):
   });
 }
 
+/** Where the query sits in each hit's text, as ranges (for the browser's text highlight). */
+export function matchRanges(hits: readonly HTMLElement[], query: string): Range[] {
+  const q = query.trim().toLowerCase();
+  if (!q || typeof document.createTreeWalker !== "function") return [];
+  const out: Range[] = [];
+  for (const el of hits) {
+    const walk = document.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const text = (n.nodeValue ?? "").toLowerCase();
+      for (let i = text.indexOf(q); i >= 0 && out.length < 500; i = text.indexOf(q, i + q.length)) {
+        const r = document.createRange();
+        r.setStart(n, i);
+        r.setEnd(n, i + q.length);
+        out.push(r);
+      }
+    }
+  }
+  return out;
+}
+
+type HighlightApi = { highlights?: { set: (name: string, h: unknown) => void; delete: (name: string) => void } };
+
 /** "2 of 5", "No matches", or nothing before a query is typed. */
 export function hitLine(query: string, at: number, total: number): string {
   if (!query.trim()) return "";
@@ -72,6 +94,16 @@ export function FindInChat({ target, chatId }: { target: () => HTMLElement | nul
     if (cur && typeof cur.scrollIntoView === "function") cur.scrollIntoView({ block: "center", behavior: "smooth" });
     return () => hits.forEach((el) => el.removeAttribute("data-find-hit"));
   }, [hits, at]);
+
+  // Paint the matched words where the browser can (CSS Custom Highlight API); elsewhere the outline on the current item is enough.
+  useEffect(() => {
+    const api = (globalThis as { CSS?: HighlightApi }).CSS?.highlights;
+    const Make = (globalThis as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
+    if (!api || !Make) return;
+    const ranges = matchRanges(hits, query);
+    if (ranges.length) api.set("ag-find", new Make(...ranges)); else api.delete("ag-find");
+    return () => api.delete("ag-find");
+  }, [hits, query]);
 
   if (!open) return null;
   const step = (by: number) => { if (hits.length) setAt((i) => (i + by + hits.length) % hits.length); };

@@ -2068,3 +2068,4 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-find-chip:hover { background: var(--hover); color: var(--ink); }
 .ag-find-chip.on { background: var(--fill2); color: var(--ink); }
 .ag-find-chip:focus-visible { outline: 2px solid var(--agent); outline-offset: 1px; }
+::highlight(ag-find) { background-color: var(--agent-wash); color: var(--ink); }
