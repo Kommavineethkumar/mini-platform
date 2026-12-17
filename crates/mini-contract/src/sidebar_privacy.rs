@@ -116,7 +116,7 @@ mod tests {
     #[test]
     fn rows_match_the_shared_cases() {
         let all = cases();
-        assert!(all.len() >= 17, "the fixture has {} cases", all.len());
+        assert!(all.len() >= 24, "the fixture has {} cases", all.len());
         for c in &all {
             let name = c["name"].as_str().unwrap();
             let ctx = AudienceContext::from_json(&c["ctx"]);

@@ -19,6 +19,10 @@ const OWNED_ELSEWHERE: Readonly<Record<string, ReadonlySet<string>>> = { "dev.mi
 /** Rows an app's page keeps behind "More options": the ones nobody needs on a first visit. */
 const FOLDED: Readonly<Record<string, ReadonlySet<string>>> = {
   "dev.mini.browser": new Set(["blockThirdPartyCookies", "linkSafety", "askBeforeEngineSwitch", "pdfLinks"]),
+  "dev.mini.agent": new Set([
+    "memoryNeverHosts", "memoryMaxSavesPerRun", "memoryEpisodeDays", "memoryKeptDays", "memoryFactDays",
+    "memoryFading", "memoryDreamModel", "memoryOnePagerTokens", "memoryDigestWeeklyDays",
+  ]),
 };
 
 export const isFoldedKey = (appId: string, key: string): boolean => FOLDED[appId]?.has(key) ?? false;

@@ -21,6 +21,21 @@ describe("the Browser's own page", () => {
   });
 });
 
+describe("the Agent's own page", () => {
+  const manifest = join(__dirname, "../../../../../apps/agent/manifest.json");
+  const MEMORY_ROWS = ["memoryNeverHosts", "memoryMaxSavesPerRun", "memoryEpisodeDays", "memoryKeptDays", "memoryFactDays", "memoryFading", "memoryDreamModel", "memoryOnePagerTokens", "memoryDigestWeeklyDays"];
+  it("keeps the rarely changed memory rows behind More options, still listed so settings search finds them", () => {
+    expect(existsSync(manifest), "apps/agent/manifest.json is in the repo").toBe(true);
+    const defs = (JSON.parse(readFileSync(manifest, "utf8")) as { settings: { key: string }[] }).settings;
+    const shown = libraryFormDefs(AGENT_APP, defs).map((d) => d.key);
+    for (const k of MEMORY_ROWS) {
+      expect(shown, k).toContain(k);
+      expect(isFoldedKey(AGENT_APP, k), k).toBe(true);
+    }
+    expect(isFoldedKey(AGENT_APP, "homePage")).toBe(false);
+  });
+});
+
 describe("lab switches in an app's Library settings form", () => {
   it("leaves out the keys that are that app's labs, and nothing else", () => {
     const defs = [{ key: "labsStain" }, { key: "homePage" }, { key: "labsHands" }, { key: "labsNotRegistered" }];
