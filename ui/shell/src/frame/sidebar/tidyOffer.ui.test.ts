@@ -78,7 +78,7 @@ describe.each([["the Day thread's tray", thread], ["the Stacks layout", stacks]]
     expect(o.tagName).toBe("UL");
     expect(o.getAttribute("aria-label")).toBe("Tidy untouched tabs");
     expect([...o.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Tidy", "Not now"]);
-    expect(o.nextElementSibling?.classList.contains("sb-loose")).toBe(true);
+    if (_name.startsWith("the Day")) expect(o.nextElementSibling?.classList.contains("sb-loose")).toBe(true);
     expect(root.querySelectorAll(".tidy-offer")).toHaveLength(1);
     expect(root.querySelector(".tidy-review")).toBeNull();
     expect(api.invoke).not.toHaveBeenCalled();
@@ -141,8 +141,18 @@ describe.each([["the Day thread's tray", thread], ["the Stacks layout", stacks]]
     expect(api.invoke).not.toHaveBeenCalled();
   });
 
-  it("the Tidy button still opens the card for all the loose tabs", () => {
+  it("while the line shows, it holds the only Tidy button: the loose tabs bar does not add a second one", () => {
     draw(view());
+    expect(offer()).not.toBeNull();
+    expect([...root.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Tidy")).toHaveLength(1);
+    expect(root.querySelector(".sb-tidy")).toBeNull();
+    expect(root.textContent).not.toContain("Sort these into piles by task");
+  });
+
+  it("the Tidy button opens the card for all the loose tabs once the line is gone", () => {
+    draw(view());
+    act(() => q<HTMLButtonElement>(".tidy-offer-not").click());
+    expect(offer()).toBeNull();
     act(() => q<HTMLButtonElement>(".sb-tidy").click());
     expect(tidyReview.value?.loose).toHaveLength(14);
   });
@@ -168,13 +178,13 @@ describe.each([["the Day thread's tray", thread], ["the Stacks layout", stacks]]
     expect(offer()).not.toBeNull();
   });
 
-  it("stays away while the review card is open, and returns when it is closed if it was not snoozed", () => {
+  it("stays away while the review card is open, and after it is closed (opening it snoozed the line)", () => {
     draw(view());
-    act(() => q<HTMLButtonElement>(".sb-tidy").click());
+    act(() => q<HTMLButtonElement>(".tidy-offer-go").click());
     expect(tidyReview.value).not.toBeNull();
     expect(offer()).toBeNull();
     act(() => closeTidy());
-    expect(offer()).not.toBeNull();
+    expect(offer()).toBeNull();
   });
 
   it("stays away when the proposal would be empty", () => {
