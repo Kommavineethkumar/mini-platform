@@ -197,3 +197,12 @@ describe("Start shortcuts", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 });
+
+describe("Describe hint", () => {
+  it("nudges for a few more words when the description is very short", async () => {
+    const { startHint } = await import("../src/ui/StartScreen");
+    expect(startHint("")).toMatch(/^Enter to make it/);
+    expect(startHint("timer")).toMatch(/^A few more words help/);
+    expect(startHint("a timer for my tea")).toMatch(/^Enter to make it/);
+  });
+});

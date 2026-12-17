@@ -51,6 +51,14 @@ export function editedOn(at: number): string {
   } catch { return "Last edited"; }
 }
 
+/** The line under the describe box: how to send, or, for a description of a word or two, a nudge to say a little more. */
+export function startHint(text: string): string {
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  return words > 0 && words < 4
+    ? "A few more words help: what it keeps track of, or who it's for"
+    : "Enter to make it, Shift+Enter for a new line";
+}
+
 export interface StartScreenProps {
   /** What is in the box when Start opens (a suggestion Builder was opened with). */
   initial?: string;
@@ -154,7 +162,7 @@ export function StartScreen(p: StartScreenProps) {
           <TextArea ariaLabel="Describe your app" placeholder="For example, a habit tracker with streaks and a weekly view" rows={3}
             value={text} onInput={setText} />
           <div class="bd-start-foot">
-            <span class="muted small bd-start-hint">Enter to make it, Shift+Enter for a new line</span>
+            <span class="muted small bd-start-hint" aria-live="polite">{startHint(text)}</span>
             {text
               ? <Button kind="ghost" size="sm" onClick={() => fill("")}>Clear</Button>
               : <Button kind="ghost" size="sm" icon="wand" title="Put a random idea in the box" onClick={() => fill(surprise(text))}>Surprise me</Button>}
