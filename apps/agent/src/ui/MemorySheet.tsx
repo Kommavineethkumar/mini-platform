@@ -348,6 +348,8 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
     if (m.importBusy || !paste.trim()) return;
     const out = await c.importMemories(paste);
     if (!out || out.stopped === "too_long" || out.stopped === "empty") return;
+    // Nothing was kept because memory is off or full: keep the text so the person does not have to paste it again.
+    if (out.added === 0 && out.stopped) return;
     setPaste("");
     if (out.added > 0) setTab("suggested");
   };
@@ -397,6 +399,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       : dream === "propose"
         ? { can: true, line: `The agent suggests tidy-ups ${often} and waits for your yes under Suggested.` }
         : { can: true, line: `The agent tidies its notes ${often}: it merges repeats and drops what is stale. Each tidy can be undone.` };
+  const canImport = available && !off && !offHere && !m.hereFailed;
   const items = available ? m.items : [];
   const proposed = items.filter((i) => i.status === "proposed");
   const live = items.filter((i) => i.status === "active" && i.type !== "episode");
@@ -456,13 +459,21 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
     { value: "files", label: "Files", shown: false },
     { value: "history", label: "History", shown: false },
   ];
+  // Picking a view leaves the paste form (the draft stays); while a paste is being read the form holds.
+  const pickTab = (t: Tab) => {
+    if (m.importing) {
+      if (m.importBusy) return;
+      c.closeMemoryImport();
+    }
+    setTab(t);
+  };
   const moreViews = views.filter((v) => !v.shown && v.value !== tab);
   return (
     <Sheet title="Memory" sub="What the agent knows, and where it learned it." width={560} onClose={close} label="Agent memory">
       {off && <div class="muted" style={{ fontSize: textPx(12.5) }}>Memory is off in the Agent's settings, so the agent does not see these and cannot change them.</div>}
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <Tabs<Tab> label="Memory" value={tab} onChange={setTab} items={views.filter((v) => v.shown || v.value === tab)} />
+          <Tabs<Tab> label="Memory" value={tab} onChange={pickTab} items={views.filter((v) => v.shown || v.value === tab)} />
         </div>
         {moreViews.length > 0 && (
           <IconButton icon="more" size={14} label="More memory views" haspopup="menu" expanded={!!moreAt}
@@ -473,7 +484,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         )}
         {moreAt && (
           <Popover x={moreAt.x} y={moreAt.y} width={MORE_VIEWS_WIDTH} label="More memory views" onClose={() => setMoreAt(null)}>
-            {moreViews.map((v) => <MenuItem key={v.value} onClick={() => { setMoreAt(null); setTab(v.value); }}>{v.label}</MenuItem>)}
+            {moreViews.map((v) => <MenuItem key={v.value} onClick={() => { setMoreAt(null); pickTab(v.value); }}>{v.label}</MenuItem>)}
           </Popover>
         )}
       </div>
@@ -491,7 +502,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       )}
       {m.loading ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
-      ) : m.readFailed ? null : m.importing ? (
+      ) : m.readFailed ? null : m.importing && canImport ? (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
           <TextArea label="Memories to import" value={paste} onInput={setPaste} rows={8} disabled={m.importBusy}
             placeholder="Paste the list here, one note per line"
@@ -544,7 +555,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
           {m.personWide ? "Preferences you set in personal workspaces follow you. Organizations never see them." : "Memory stays in this workspace."}
         </span>
         <Button size="sm" kind="ghost" icon="popout" title="See memory beside your notes and other kept things. You still change it here." onClick={() => c.openMemoryInNotes(m.focus)}>Open in Notes</Button>
-        <Button size="sm" kind="ghost" disabled={!available || !!m.importing} onClick={() => void c.openMemoryImport()}>Import</Button>
+        {canImport && <Button size="sm" kind="ghost" disabled={!!m.importing} onClick={() => void c.openMemoryImport()}>Import</Button>}
         <Button size="sm" kind="ghost" icon="download" disabled={exporting || !available} onClick={() => void exportFile("markdown")}>Export</Button>
         <Button size="sm" kind="ghost" disabled={exporting || !available} onClick={() => void exportFile("json")}>JSON</Button>
       </div>

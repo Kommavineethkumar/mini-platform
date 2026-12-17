@@ -101,3 +101,9 @@ describe("importWords", () => {
     expect(importWords(summary({ stopped: "empty" }))).toBe("Nothing in that looked like a note to keep. Paste one note per line.");
   });
 });
+
+describe("splitPaste control characters", () => {
+  it("turns control characters into spaces and keeps the words", () => {
+    expect(splitPaste("Likes\u0000dark\u0007roast\tcoffee\u007f a lot").notes).toEqual(["Likes dark roast coffee a lot"]);
+  });
+});

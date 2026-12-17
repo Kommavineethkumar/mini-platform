@@ -4548,6 +4548,10 @@ export class Controller {
   /** Memory > Import: opens the sheet (if it is not open) with the paste form showing. */
   async openMemoryImport() {
     if (!this.state.memory.open) await this.openMemory();
+    const m = this.state.memory;
+    // Where memory is off or could not be read, the sheet shows that instead of a form that cannot work.
+    const blocked = m.readFailed || m.hereFailed || (!!m.here && !(m.here.workspace && m.here.project));
+    if (blocked) return;
     this.set({ memory: { ...this.state.memory, importing: true, error: undefined, notice: undefined, undo: undefined } });
   }
 

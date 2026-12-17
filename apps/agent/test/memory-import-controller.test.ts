@@ -26,6 +26,13 @@ async function ctl(o: { off?: boolean } = {}) {
 const LIST = "- Likes dark roast coffee\n- Prefers short answers please\n- Lives in Lisbon with two cats";
 
 describe("memory import (controller)", () => {
+  it("opens the sheet without the form where memory is off here", async () => {
+    const { c } = await ctl({ off: true });
+    await c.openMemoryImport();
+    expect(c.state.memory.open).toBe(true);
+    expect(c.state.memory.importing).toBeFalsy();
+  });
+
   it("opens the sheet with the form showing", async () => {
     const { c } = await ctl();
     await c.openMemoryImport();

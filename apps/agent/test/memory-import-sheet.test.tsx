@@ -37,10 +37,10 @@ describe("the Memory sheet's Import form", () => {
     expect(c.openMemoryImport).toHaveBeenCalledOnce();
   });
 
-  it("disables Import while the sheet could not be read", async () => {
+  it("hides Import while the sheet could not be read", async () => {
     const { ui } = make({ readFailed: true });
     await show(ui);
-    expect(button("Import")?.disabled).toBe(true);
+    expect(button("Import")).toBeUndefined();
   });
 
   it("shows the paste box with Add for review disabled until something is pasted", async () => {
@@ -90,5 +90,47 @@ describe("the Memory sheet's Import form", () => {
     const { ui } = make({ notice: "Added 2 notes to Suggested. Check each one before Mini keeps it." });
     await show(ui);
     expect(document.body.textContent).toContain("Added 2 notes to Suggested.");
+  });
+
+  it("hides Import and the form where memory is off, so the sheet shows the switch instead", async () => {
+    const { ui } = make({ importing: true, here: { workspace: false, project: true } });
+    await show(ui);
+    expect(button("Import")).toBeUndefined();
+    expect(box()).toBeNull();
+  });
+
+  it("hides Import when the switch could not be read", async () => {
+    const { ui } = make({ hereFailed: true });
+    await show(ui);
+    expect(button("Import")).toBeUndefined();
+  });
+
+  it("picking another view leaves the form, and does nothing while an import runs", async () => {
+    const a = make({ importing: true });
+    await show(a.ui);
+    await act(() => button("Items")?.click());
+    expect(a.c.closeMemoryImport).toHaveBeenCalledOnce();
+    render(null, root);
+    const b = make({ importing: true, importBusy: true });
+    await show(b.ui);
+    await act(() => button("Items")?.click());
+    expect(b.c.closeMemoryImport).not.toHaveBeenCalled();
+  });
+
+  it("keeps the pasted text when memory is off or full and nothing was added", async () => {
+    const { ui } = make({ importing: true }, summary(0, "off"));
+    await show(ui);
+    await type("Likes tea a lot");
+    await act(() => button("Add for review")?.click());
+    expect(box()?.value).toBe("Likes tea a lot");
+  });
+
+  it("clears the pasted text once notes were added", async () => {
+    const { ui } = make({ importing: true });
+    await show(ui);
+    await type("Likes tea a lot");
+    await act(() => button("Add for review")?.click());
+    await act(async () => { await Promise.resolve(); });
+    expect(box()?.value ?? "").toBe("");
   });
 });

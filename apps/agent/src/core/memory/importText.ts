@@ -28,13 +28,17 @@ const FENCE = /^```/;
 const HEADING = /^#{1,6}(\s|$)/;
 const RULE = /^(?:[-*_=]\s*){3,}$/;
 const PREAMBLE = /^(?:here(?:'s| is| are)\b|this is what\b|what i (?:remember|know)\b)[^.!?]*$/i;
-// eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+/** Control characters become spaces (tabs and line ends were spaces already); done by code, not a pattern, to keep the lint count down. */
+function plain(line: string): string {
+  let out = "";
+  for (const ch of line) out += ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 ? " " : ch;
+  return out;
+}
 
 const words = (s: string) => s.split(/\s+/).filter(Boolean).length;
 
 function strip(line: string): string {
-  let t = line.replace(CONTROL, " ").replace(/\s+/g, " ").trim();
+  let t = plain(line).replace(/\s+/g, " ").trim();
   t = t.replace(MARKER, "");
   for (const d of DATES) {
     if (d.test(t)) {
