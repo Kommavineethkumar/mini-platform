@@ -242,3 +242,24 @@ it("the narrow list starts with Find a page", async () => {
   act(() => need(button("Back to all sections"), "Back").click());
   expect(root.querySelector("nav[aria-label='Portal sections'] input[aria-label='Find a page']")).toBeTruthy();
 });
+
+it("/ jumps to Find a page, but not while typing in another field", async () => {
+  width.px = 900;
+  await mount(session(vi.fn(), "home", quiet));
+  const field = need(root.querySelector<HTMLInputElement>("input[aria-label='Find a page']"), "find field");
+  expect(root.querySelector(".portal-find-key")?.textContent).toBe("/");
+  document.body.appendChild(root);
+  const other = document.createElement("input");
+  document.body.appendChild(other);
+  other.focus();
+  other.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+  expect(document.activeElement).toBe(other);
+  other.remove();
+  const press = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+  document.body.dispatchEvent(press);
+  expect(press.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(field);
+  act(() => { field.value = "inv"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(root.querySelector(".portal-find-key")).toBeNull();
+  root.remove();
+});
