@@ -1,6 +1,6 @@
 html, body, #app { height: 100%; }
 body { margin: 0; overflow: hidden; background: var(--ground); }
-.boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
+.boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; text-wrap: pretty; }
 
 .creative-app { display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
 .creative-app .grow { flex: 1; }
@@ -31,7 +31,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .title-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .creative-app .title-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
 .creative-app .title-input { min-width: 12em; max-width: 32em; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
-.creative-app .title-changed { flex-basis: 100%; font-size: var(--fs-sm); color: var(--danger-ink); }
+.creative-app .title-changed { flex-basis: 100%; font-size: var(--fs-sm); color: var(--danger-ink); text-wrap: pretty; }
 .creative-app .save-word:empty { display: none; }
 .creative-app .save-state { flex: none; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .save-state[data-state="failed"], .creative-app .save-state[data-state="offline"] { color: var(--warn-ink); }
@@ -72,7 +72,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (prefers-reduced-motion: reduce) { .creative-undo, .creative-undo-slot, .creative-offline, .creative-offline-slot, .creative-error-slot { animation: none; } .creative-notice-exit { display: none; animation: none; } }
 :root[data-motion="reduced"] .creative-undo, :root[data-motion="reduced"] .creative-undo-slot, :root[data-motion="reduced"] .creative-offline, :root[data-motion="reduced"] .creative-offline-slot, :root[data-motion="reduced"] .creative-error-slot { animation: none; }
 :root[data-motion="reduced"] .creative-notice-exit { display: none; animation: none; }
-.creative-app .hint { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
+.creative-app .hint { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); text-wrap: pretty; }
 
 /* ---------------------------------------------------------------- the list of sessions */
 .creative-app.home { overflow-y: auto; --home-measure: 112ch; }
@@ -99,7 +99,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .kind-seg.ready .kind-thumb { transition: transform var(--dur-enter) var(--ease, ease-out); }
 /* Every kind's hint in one grid cell: the line is as tall as the longest, so it never jumps, and a new choice cross-fades. */
 .creative-app .kind-pick-hint { display: grid; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
-.creative-app .kind-pick-hint > span { grid-area: 1 / 1; opacity: 0; transition: opacity var(--dur-base) var(--ease); }
+.creative-app .kind-pick-hint > span { grid-area: 1 / 1; opacity: 0; text-wrap: pretty; transition: opacity var(--dur-base) var(--ease); }
 .creative-app .kind-pick-hint > span.on { opacity: 1; }
 /* Open session: "Starting…" and a spinner while it starts. Both words share one grid cell (the unseen one is ::after),
    so the button keeps its width when they swap. */
@@ -109,7 +109,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .start-go-words::after { content: attr(data-alt); visibility: hidden; }
 .creative-app .start-failed { flex: 1 1 100%; display: flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); }
 /* A known cause, in a second plain sentence under the first. */
-.creative-app .start-failed-why { display: block; color: var(--muted); }
+.creative-app .start-failed-why { display: block; color: var(--muted); text-wrap: pretty; }
 @media (forced-colors: active) { .creative-app .kind-seg { border: 1px solid ButtonText; } .creative-app .kind-seg > button[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 @media (prefers-reduced-motion: reduce) { .creative-app .kind-seg.ready .kind-thumb, .creative-app .kind-pick-hint > span { transition: none; } }
 :root[data-motion="reduced"] .creative-app .kind-seg.ready .kind-thumb, :root[data-motion="reduced"] .creative-app .kind-pick-hint > span { transition: none; }
@@ -942,7 +942,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* Closing the loop (Trail, Labs): "Changed in Builder" in a card's foot. Quiet, shrinks before the card's actions do, and fades
    in once when it arrives while the card is on screen (ChangedMark.tsx sets data-arriving only then). */
-.creative-app .changed-mark { display: inline-flex; align-items: center; gap: var(--sp-05, 3px); flex: 0 1 auto; min-width: 0; max-width: 100%; color: var(--muted); font-size: var(--fs-sm); line-height: 18px; }
+/* One calm line: the same words as the kit's Trail chips (meta size, muted, the chips' spacing), here and on Builder's own card's
+   "From Builder", so a mark from Builder reads the same on a card, on a board and under the app's name in Builder. */
+.creative-app .changed-mark, .creative-app .card-foot .by.from-app { display: inline-flex; align-items: center; gap: var(--sp-1); flex: 0 1 auto; min-width: 0; max-width: 100%; color: var(--muted); font-size: var(--fs-meta); }
 .creative-app .changed-mark[data-arriving] { opacity: 1; transition: opacity var(--dur-slow) var(--ease); }
 @starting-style { .creative-app .changed-mark[data-arriving] { opacity: 0; } }
 :root[data-motion="reduced"] .creative-app .changed-mark[data-arriving], :root[data-frame-hidden] .creative-app .changed-mark[data-arriving] { transition: none; }

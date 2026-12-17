@@ -300,6 +300,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .checkpoint-card:hover .checkpoint-restore, .checkpoint-card:focus-within .checkpoint-restore, .checkpoint-card.inspected .checkpoint-restore { opacity: 1; }
 @media (hover: none) { .checkpoint-card .checkpoint-restore { opacity: 1; } }
 .checkpoint-main { display: flex; align-items: center; gap: var(--sp-2); flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.checkpoint-main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
 .checkpoint-main span { display: flex; flex-direction: column; min-width: 0; gap: var(--sp-05); }
 .checkpoint-main strong, .checkpoint-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .checkpoint-main small { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); }

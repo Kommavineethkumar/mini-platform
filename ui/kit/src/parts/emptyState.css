@@ -21,7 +21,7 @@
 .mini-empty-panel-body { font-size: var(--fs-body); color: var(--muted); line-height: var(--lh); letter-spacing: var(--track-body); text-wrap: pretty; overflow-wrap: anywhere; }
 .mini-empty-panel-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-2); margin-top: var(--sp-15); }
 /* Under the actions: a keyboard hint, a form, a recent list. */
-.mini-empty-panel-extra { min-width: 0; margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.mini-empty-panel-extra { min-width: 0; margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); text-wrap: pretty; overflow-wrap: anywhere; }
 
 /* Compact: a sidebar section, a list, a popover. A bare icon, no tile. */
 .mini-empty-panel[data-size="compact"] { gap: var(--sp-15); padding: var(--sp-4) var(--sp-3); }

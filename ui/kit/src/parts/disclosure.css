@@ -16,6 +16,7 @@
   transition: background-color var(--dur-fast) var(--ease);
 }
 .mini-disc-head:hover { background: var(--hover); }
+.mini-disc-head:hover .mini-disc-chev { color: var(--ink2); }
 .mini-disc-head:active { background: var(--press); }
 .mini-disc-head:focus-visible { outline-offset: calc(-1 * var(--bw-strong)); }
 
@@ -25,7 +26,7 @@
 .mini-disc-head[aria-expanded="true"] .mini-disc-chev { transform: rotate(90deg); }
 
 .mini-disc-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.mini-disc-title, .mini-disc-sub { overflow-wrap: anywhere; }
+.mini-disc-title, .mini-disc-sub { overflow-wrap: anywhere; text-wrap: pretty; }
 .mini-disc-sub { color: var(--muted); font-size: var(--fs-sm); }
 
 .mini-disc-body { min-width: 0; padding: var(--sp-2); }

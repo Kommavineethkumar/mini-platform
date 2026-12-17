@@ -17,10 +17,14 @@ export function ListFilterField({ value, onInput, label, placeholder, count }: {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typingIn(e.target)) return;
-      if (!box.current?.isConnected) return;
+      const input = box.current;
+      if (!input?.isConnected) return;
+      // A portal such as Downloads owns keys from inside it, even when the list remains visible behind it.
+      const portal = e.target instanceof Element ? e.target.closest(".mini-portal") : null;
+      if (portal && portal !== input.closest(".mini-portal")) return;
       e.preventDefault();
-      box.current.focus();
-      box.current.select();
+      input.focus();
+      input.select();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);

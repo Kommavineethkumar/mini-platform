@@ -1,0 +1,179 @@
+// One calm line (Trail, Labs; docs/design/trail.md "What a person sees"): everything Trail knows about this app's work elsewhere,
+// as one quiet strip under the app's name on the working screen, in place of three lines stacked one under the other.
+//
+//   [Creative · Spring launch] › [Canvas · Launch board] › Builder · Tally          4 notes · Older version on the board  Update
+//
+// The path (the kit's Trail chips) sits on the left. On the right, at most ONE thing to do, chosen by priority:
+//   1. a place shows an older version of the app: "Older version on the board" and Update (ui/BoardInStep.tsx asks);
+//   2. else notes came back from the board or the review session: "4 notes" and Read, which opens the list (ui/FeedbackHome.tsx);
+//   3. else nothing.
+// The other item, when there is one, stays as a plain count, never a second action. What a press just did ("Marked done." with
+// Undo, "Updated: …", a place that could not be reached) is said in one shared polite live region inside the strip, never as a
+// row of its own. On a narrow window the strip wraps to two lines at most, the path first.
+//
+// One look: the strip's words have one size and colour (the Trail chips' meta words), one spacing scale (the kit's --sp-*), the
+// one action is the kit's link button in the accent, and one motion: the Trail chips and the notes' app marks arrive a beat apart,
+// left to right; everything else simply fades. With reduced motion (Settings, else the system), or in a hidden frame, nothing
+// moves: it is just there.
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { Button, frameHidden, Icon, linkButtonClass, motionLevel, TRAIL_APP_ICON, TRAIL_APP_NAME } from "@mini/kit";
+import { doneLine, feedbackLine, noteCount, READ_WORDS, type HomeNote } from "../core/feedback";
+import { behindShort, behindWords, UPDATE_WORDS, updateLabel, type InStepTo } from "../core/inStep";
+import type { Said } from "./BoardInStep";
+import type { DoneAfter } from "./FeedbackHome";
+
+/** The one thing the strip asks for, by priority: bring a place up to date, else read the notes, else nothing. */
+export type StripAsk = "update" | "read" | null;
+export const stripAsk = (behind: boolean, notes: number): StripAsk => (behind ? "update" : notes > 0 ? "read" : null);
+
+export interface AroundThisAppProps {
+  /** Where this app's work has been: the kit's Trail. Absent when the app came from no hand-off. */
+  path?: ComponentChildren;
+  /** Feedback comes home: the notes waiting, and what each note's buttons do. */
+  notes: readonly HomeNote[];
+  /** Change this: put the note's change request in the chat box. */
+  onChange: (n: HomeNote) => void;
+  onDone: (key: string) => void;
+  onLater: (key: string) => void;
+  /** Open where a note was written, by its re-checked way back. Absent: the note's chip is not a button. */
+  onOpen?: (n: HomeNote) => void;
+  /** The line Done left, with its Undo, while it stays. */
+  after?: DoneAfter | null;
+  onUndo?: (key: string) => void;
+  /** The pointer or the focus is on the line Done left (true), or left it (false): it stays while it is held. */
+  onHold?: (held: boolean) => void;
+  /** Keeping the board and session in step: which places show an older version, what the last press said, and Update. */
+  inStep: { behind: boolean; to: readonly InStepTo[]; said: Said | null; busy: boolean; onUpdate: () => void };
+  /** The working screen is in its one-column form: the strip takes two lines, the path first. */
+  narrow?: boolean;
+}
+
+const LIST_ID = "bd-feedback-list";
+const COUNT_ID = "bd-around-notes";
+
+/**
+ * The strip. Drawn whenever Trail is on, so a screen reader hears what a press did when it is said; it takes no room while it
+ * has nothing to show.
+ */
+export function AroundThisApp(p: AroundThisAppProps) {
+  const { notes, after, inStep } = p;
+  const [open, setOpen] = useState(false);
+  const strip = useRef<HTMLElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const said = useRef<HTMLParagraphElement>(null);
+  const toggle = () => strip.current?.querySelector<HTMLButtonElement>(".bd-feedback-line") ?? null;
+  // Which notes are new since the last draw: their app marks step in a beat apart, like the Trail chips.
+  const shown = useRef<Set<string> | null>(null);
+  const fresh = useMemo(() => {
+    const before = shown.current ?? new Set<string>();
+    return notes.filter((n) => !before.has(n.key)).map((n) => n.key);
+  }, [notes]);
+  useEffect(() => { shown.current = new Set(notes.map((n) => n.key)); }, [notes]);
+  useEffect(() => { if (!notes.length) setOpen(false); }, [notes.length]);
+  // Nobody sees a hidden frame move; with reduced motion everything simply appears.
+  const still = motionLevel() !== "full" || frameHidden();
+  const step = (key: string) => (!still && fresh.includes(key) ? { "data-arriving": "", style: { "--fb-i": fresh.indexOf(key) } } : {});
+
+  const ask = stripAsk(inStep.behind, notes.length);
+  // What a press said: Update's result ("Updated: …" for a few seconds, or which place could not be reached while it is still
+  // behind), and the line Done left with its Undo.
+  const updated = inStep.said?.ok && !inStep.behind ? inStep.said : null;
+  const problem = inStep.said && !inStep.said.ok && inStep.behind ? inStep.said : null;
+  const message = updated ?? problem;
+
+  const close = () => { setOpen(false); toggle()?.focus(); };
+  // After a note leaves the list, the next one (else the count, else Undo) keeps the focus, so the keyboard is never dropped.
+  const leave = (i: number, key: string, act: (key: string) => void) => {
+    act(key);
+    requestAnimationFrame(() => {
+      const rows = list.current?.querySelectorAll<HTMLButtonElement>(".bd-feedback-change");
+      const next = rows?.[Math.min(i, (rows?.length ?? 1) - 1)];
+      if (next) next.focus(); else (toggle() ?? said.current?.querySelector<HTMLButtonElement>(".bd-feedback-undo"))?.focus();
+    });
+  };
+  const holdOn = () => p.onHold?.(true);
+  const holdOff = (e: FocusEvent | PointerEvent) => {
+    const at = e.currentTarget as HTMLElement | null;
+    if (e.type === "focusout" && at?.contains((e as FocusEvent).relatedTarget as Node | null)) return;
+    p.onHold?.(false);
+  };
+
+  // The notes: their app marks, the count, and the whole sentence for a screen reader ("4 notes came back: 3 from the board, …").
+  const froms = [...new Set(notes.map((n) => n.from))];
+  const countInner = notes.length > 0 && <>
+    <span class="bd-around-marks" aria-hidden="true">
+      {froms.map((f, i) => <span key={f} class="bd-feedback-mark" {...(!still && fresh.length ? { "data-arriving": "", style: { "--fb-i": i } } : {})}><Icon name={TRAIL_APP_ICON[f]} size={12} /></span>)}
+    </span>
+    <span aria-hidden="true">{noteCount(notes)}</span>
+    <span class="sr-only">{feedbackLine(notes)}</span>
+  </>;
+  const toggleProps = { "aria-expanded": open, "aria-controls": LIST_ID, onClick: () => setOpen((o) => !o) };
+  // The items after what a press said, each one plain words or the one action, a quiet dot between them.
+  const items: { key: string; node: ComponentChildren }[] = [];
+  if (notes.length > 0 && ask === "read") {
+    items.push({ key: "notes", node: <span id={COUNT_ID} class="bd-around-count">{countInner}</span> });
+    items.push({ key: "read", node: <button type="button" class={linkButtonClass("accent", "inline", "hover", "bd-feedback-line bd-around-act")} aria-describedby={COUNT_ID} {...toggleProps}>{READ_WORDS}</button> });
+  } else if (notes.length > 0) {
+    // Update is the one action: the count still opens the list, as a quiet word, not a second action.
+    items.push({ key: "notes", node: <button type="button" class={linkButtonClass("muted", "inline", "hover", "bd-feedback-line bd-around-count")} {...toggleProps}>{countInner}</button> });
+  }
+  if (ask === "update") {
+    if (!problem) items.push({ key: "behind", node: <span class="bd-around-words" title={behindWords(inStep.to)}>{behindShort(inStep.to)}</span> });
+    items.push({ key: "update", node: <button type="button" class={linkButtonClass("accent", "inline", "hover", "bd-instep-update bd-around-act")} disabled={inStep.busy}
+      aria-label={updateLabel(inStep.to)} onClick={inStep.onUpdate}>{UPDATE_WORDS}</button> });
+  }
+
+  const showing = Boolean(p.path) || items.length > 0 || !!message || !!after;
+  return (
+    <section ref={strip} class={`bd-around${p.narrow ? " bd-around-narrow" : ""}`} aria-label="Around this app"
+      data-empty={showing ? undefined : ""} data-still={still ? "" : undefined}>
+      <div class="bd-around-row">
+        {p.path && <div class="bd-around-path">{p.path}</div>}
+        <div class="bd-around-side">
+          {/* One live region for everything a press says: never a row of its own. */}
+          <p ref={said} class="bd-around-said" role="status" onPointerEnter={after ? holdOn : undefined} onPointerLeave={after ? holdOff : undefined}
+            onFocusIn={after ? holdOn : undefined} onFocusOut={after ? holdOff : undefined}>
+            {message && <span key={`said-${message.at}`} class="bd-around-msg" title={message.text}><span class="ell">{message.text}</span></span>}
+            {after && <span key={`after-${after.key}`} class="bd-around-msg bd-feedback-after">
+              <span class="ell">{doneLine(after.from, after.marked)}</span>
+              {p.onUndo && <button type="button" class={linkButtonClass("muted", "inline", "always", "bd-feedback-undo")} onClick={() => {
+                p.onUndo?.(after.key);
+                // The note is back: its Change this (else the count) takes the focus.
+                requestAnimationFrame(() => {
+                  const back = list.current?.querySelector<HTMLButtonElement>(`[data-note="${CSS.escape(after.key)}"] .bd-feedback-change`);
+                  (back ?? toggle())?.focus();
+                });
+              }}>Undo</button>}
+            </span>}
+          </p>
+          {items.map((x) => <span key={x.key} class="bd-around-item">{x.node}</span>)}
+        </div>
+      </div>
+      {open && notes.length > 0 && (
+        <ul id={LIST_ID} ref={list} class="bd-feedback-list" aria-label="Notes that came back"
+          onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } }}>
+          {notes.map((n, i) => {
+            const where = `${TRAIL_APP_NAME[n.from]} · ${n.place.title}`;
+            return (
+              <li key={n.key} class="bd-feedback-item" data-note={n.key} {...step(n.key)}>
+                <p class="bd-feedback-text">{n.text}</p>
+                <p class="bd-feedback-meta">
+                  {n.place.back && p.onOpen
+                    ? <button type="button" class="bd-feedback-from" title={`Open in ${TRAIL_APP_NAME[n.from]}: ${n.place.title}`} onClick={() => p.onOpen?.(n)}><Icon name={TRAIL_APP_ICON[n.from]} size={12} /><span class="ell">{where}</span></button>
+                    : <span class="bd-feedback-from"><Icon name={TRAIL_APP_ICON[n.from]} size={12} /><span class="ell">{where}</span></span>}
+                  {n.part && <span class="bd-feedback-part">On {n.part}</span>}
+                </p>
+                <div class="bd-feedback-acts">
+                  <Button kind="primary" size="sm" class="bd-feedback-change" onClick={() => { setOpen(false); p.onChange(n); }}>Change this</Button>
+                  <Button kind="ghost" size="sm" onClick={() => leave(i, n.key, p.onDone)}>Done</Button>
+                  <Button kind="ghost" size="sm" onClick={() => leave(i, n.key, p.onLater)}>Not now</Button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}

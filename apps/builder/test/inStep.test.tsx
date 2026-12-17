@@ -16,7 +16,7 @@ import type { SmokeResult } from "../src/core/app/smoke";
 import { draftOf } from "../src/core/blueprints";
 import { canvasOutline, toCanvas } from "../src/core/handoff";
 import {
-  ABSENT_WORDS, BEHIND_WORDS, BOARD_UPDATED_MS, BOARDS_LIMITS, boardBehind, BOTH_BEHIND_WORDS, inStepSaid, keepSent, outlineNow, readBoards, REFUSED_WORDS,
+  ABSENT_WORDS, BEHIND_WORDS, behindShort, behindWords, BOARD_UPDATED_MS, BOARDS_LIMITS, boardBehind, BOTH_BEHIND_WORDS, inStepSaid, keepSent, outlineNow, readBoards, REFUSED_WORDS,
   SESSION_ABSENT_WORDS, SESSION_BEHIND_WORDS, SESSION_REFUSED_WORDS, sentFor, sessionToldWords, storedBoards, updatedWords,
 } from "../src/core/inStep";
 import { Store } from "../src/core/persist";
@@ -64,6 +64,15 @@ describe("Keeping the board in step, as Builder reads it", () => {
     expect(Object.keys(book[0] ?? {})).toEqual(["project", "outline"]);
   });
 
+  it("says which places are behind, as a sentence and as the strip's short words", () => {
+    expect(behindWords(["canvas"])).toBe(BEHIND_WORDS);
+    expect(behindWords(["creative"])).toBe(SESSION_BEHIND_WORDS);
+    expect(behindWords(["canvas", "creative"])).toBe(BOTH_BEHIND_WORDS);
+    expect(behindShort(["canvas"])).toBe("Older version on the board");
+    expect(behindShort(["creative"])).toBe("Older version in the review session");
+    expect(behindShort(["canvas", "creative"])).toBe("Older version on the board and in the review session");
+  });
+
   it("says what changed on the board in plain words", () => {
     expect(updatedWords(3, 1)).toBe("Board updated: 3 new, 1 not in the app now.");
     expect(updatedWords(1, 0)).toBe("Board updated: 1 new.");
@@ -98,7 +107,9 @@ let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
 afterEach(() => { render(null, root); root.remove(); vi.useRealTimers(); });
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-const line = () => root.querySelector<HTMLElement>(".bd-instep");
+// One calm line (ui/AroundThisApp.tsx): what is behind and its Update sit on the right of the strip under the app's name.
+const strip = () => root.querySelector<HTMLElement>("section.bd-around");
+const line = () => strip()?.querySelector<HTMLElement>(".bd-around-side") ?? null;
 const updateButton = () => [...(line()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === "Update");
 
 type Update = (project: string, outline: WorkOutline, app?: "canvas" | "creative") => Promise<WorkBoardUpdate>;
@@ -130,10 +141,11 @@ const sentBefore = (outline: WorkOutline) => storedBoards([{ project: PROJECT, o
 describe("Keeping the board in step on the working screen (Labs, Trail)", () => {
   it("shows one line with Update only when the app was put on a board and changed since", async () => {
     await mount(fakeHost({ kept: sentBefore(OLD) }));
-    expect(line()?.textContent).toBe(`${BEHIND_WORDS}Update`);
+    expect(line()?.textContent).toBe(`${behindShort(["canvas"])}Update`);
+    expect(line()?.querySelector(".bd-around-words")?.getAttribute("title")).toBe(BEHIND_WORDS);
     expect(updateButton()?.getAttribute("aria-label")).toBe("Update the board");
-    expect(line()?.getAttribute("role")).toBe("status");
-    expect(root.querySelectorAll(".bd-instep")).toHaveLength(1);
+    expect(line()?.querySelector(".bd-around-said")?.getAttribute("role")).toBe("status");
+    expect(root.querySelectorAll("section.bd-around")).toHaveLength(1);
     render(null, root);
     // Never put on a board, or the board already shows this version: nothing.
     await mount(fakeHost({ kept: undefined }));
@@ -146,7 +158,7 @@ describe("Keeping the board in step on the working screen (Labs, Trail)", () => 
   it("with the lab off, shows nothing and asks nothing", async () => {
     const f = fakeHost({ settings: {}, kept: sentBefore(OLD) });
     await mount(f);
-    expect(line()).toBeNull();
+    expect(strip()).toBeNull();
     expect(f.update).not.toHaveBeenCalled();
   });
 
@@ -207,7 +219,7 @@ describe("Keeping the review session in step too (Labs, Trail)", () => {
     const update = vi.fn<Update>(async (_p, _o, app) => (app === "creative" ? counts(1, 1) : counts(3, 1)));
     const f = fakeHost({ kept: sentBefore(OLD), sessions: sentBefore(OLD), update });
     await mount(f);
-    expect(line()?.textContent).toBe(`${BOTH_BEHIND_WORDS}Update`);
+    expect(line()?.textContent).toBe(`${behindShort(["canvas", "creative"])}Update`);
     expect(updateButton()?.getAttribute("aria-label")).toBe("Update the board and the review session");
     expect(line()?.querySelectorAll("button")).toHaveLength(1);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
@@ -226,7 +238,7 @@ describe("Keeping the review session in step too (Labs, Trail)", () => {
     const update = vi.fn<Update>(async () => counts(2, 0));
     const f = fakeHost({ kept: sentBefore(NOW), sessions: sentBefore(OLD), update });
     await mount(f);
-    expect(line()?.textContent).toBe(`${SESSION_BEHIND_WORDS}Update`);
+    expect(line()?.textContent).toBe(`${behindShort(["creative"])}Update`);
     expect(updateButton()?.getAttribute("aria-label")).toBe("Update the review session");
     await act(async () => { updateButton()?.click(); });
     await settle();
@@ -259,7 +271,7 @@ describe("Keeping the review session in step too (Labs, Trail)", () => {
     const older = vi.fn<Update>(async (_p, _o, app) => (app === "creative" ? { state: "absent" } : counts(1, 0)));
     const f = fakeHost({ kept: sentBefore(OLD), update: older });
     await mount(f);
-    expect(line()?.textContent).toBe(`${BEHIND_WORDS}Update`);
+    expect(line()?.textContent).toBe(`${behindShort(["canvas"])}Update`);
     await act(async () => { updateButton()?.click(); });
     await settle();
     expect(older.mock.calls.map((c) => c[2])).toEqual(["canvas"]);

@@ -176,6 +176,32 @@ describe("Rename from the sidebar (SHL-15)", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("More for Review bench");
   });
 
+  it.each([true, false])("keeps newer keyboard focus after cancelling a pinned rename (before paint: %s)", beforePaint => {
+    mount();
+    act(() => { saveCurrentLayout({ name: "Pair", pinned: true }); });
+    openRename("Pair");
+    sideType("Discarded");
+    const field = sideField();
+    expect(document.activeElement).toBe(field);
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    try {
+      const escape = () => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      act(() => {
+        escape();
+        if (beforePaint) outside.focus();
+      });
+      if (!beforePaint) outside.focus();
+      expect(field.isConnected).toBe(false);
+      expect(savedLayouts.value.map(s => s.name)).toEqual(["Pair"]);
+      expect(root.querySelector('[aria-label="More for Pair"]')).not.toBeNull();
+      act(() => { vi.runOnlyPendingTimers(); });
+      expect(document.activeElement).toBe(outside);
+    } finally {
+      outside.remove();
+    }
+  });
+
   it("refuses an empty or taken name under the field; Escape keeps the old name", () => {
     mount();
     act(() => { layout.value = { mode: 2, items: [term, notes] }; });

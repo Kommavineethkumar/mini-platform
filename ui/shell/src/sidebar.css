@@ -195,7 +195,7 @@
 .sb-disc svg { transition: transform var(--dur-base) var(--ease); }
 .sb-dusk svg { margin-top: 1px; }
 .sb-fstack { display: flex; gap: 3px; flex: none; }
-.sb-empty { margin: var(--sp-2) 18px; font-size: var(--fs-meta); line-height: 1.45; color: var(--sb-label3); text-wrap: pretty; }
+.sb-empty { margin: var(--sp-2) 18px; font-size: var(--fs-meta); line-height: 1.45; color: var(--sb-label3); text-wrap: pretty; overflow-wrap: anywhere; }
 
 /* section headers */
 .sb-secrow { flex: none; }

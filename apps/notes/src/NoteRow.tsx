@@ -38,9 +38,9 @@ export class NoteRow extends Component<NoteRowProps> {
         <div class="top">
           <span class="title"><Highlight text={n.title} query={marked} /></span>
           {kind !== "note" && <span class="kind" role="img" aria-label={KIND_LABEL[kind]} title={KIND_LABEL[kind]}><Icon name={KIND_ICON[kind]} size={11} /></span>}
-          {n.pinned && <span class="pin" role="img" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
-          {tasks > 0 && <span class="tasks">{tasks === 1 ? "1 open task" : `${tasks} open tasks`}</span>}
-          <span class="when">{inTrash ? `deleted ${ago(n.trashedAt ?? n.updatedAt)}` : ago(n.updatedAt)}</span>
+          {n.pinned && <span class="pin" role="img" aria-label="Pinned" title="Pinned"><Icon name="pin" size={11} /></span>}
+          {tasks > 0 && <span class="tasks" title="Unchecked tasks in this note">{tasks === 1 ? "1 open task" : `${tasks} open tasks`}</span>}
+          <span class="when" title={new Date(inTrash ? (n.trashedAt ?? n.updatedAt) : n.updatedAt).toLocaleString()}>{inTrash ? `deleted ${ago(n.trashedAt ?? n.updatedAt)}` : ago(n.updatedAt)}</span>
         </div>
         <div class="sub"><Highlight text={n.snippet || previewOf(n.text) || "No additional text"} query={marked} /></div>
       </button>

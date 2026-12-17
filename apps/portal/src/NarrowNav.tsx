@@ -168,11 +168,12 @@ export function FindPage({ items, groupLabel, onOpen }: {
       }}>
       <Field type="search" icon="search" ariaLabel="Find a page" placeholder="Find a page" value={q} onInput={setQ} onEnter={() => { if (hits[0]) open(hits[0]); }}
         trailing={q ? undefined : <span class="portal-find-key" aria-hidden="true" title="Press / to find a page"><Kbd>/</Kbd></span>} />
-      {asked && (hits.length ? (
+      {asked && (hits.length ? (<>
+        <p class="muted" style={{ margin: 0, padding: "var(--sp-1) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{hits.length > 1 ? `${hits.length} pages found, Enter opens the first` : "1 page found, Enter opens it"}</p>
         <ul aria-label="Pages found" style={{ listStyle: "none", margin: 0, padding: "var(--sp-1) 0 0" }}>
           {hits.map((h) => <li key={h.section + h.label}><ListRow size="sm" icon={h.icon} title={markMatch(h.label, q)} sub={h.where || undefined} onClick={() => open(h)} /></li>)}
         </ul>
-      ) : <p class="muted" style={{ margin: 0, padding: "var(--sp-2) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>No pages match. Try a plain word, like {FIND_TIPS.map((w, i) => <span key={w}>{i ? " or " : ""}<button type="button" class="portal-find-tip" onClick={() => setQ(w)}>{w}</button></span>)}.</p>)}
+      </>) : <p class="muted" style={{ margin: 0, padding: "var(--sp-2) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>No pages match. Try a plain word, like {FIND_TIPS.map((w, i) => <span key={w}>{i ? " or " : ""}<button type="button" class="portal-find-tip" onClick={() => setQ(w)}>{w}</button></span>)}.</p>)}
       <span class="sr-only" aria-live="polite">{asked ? `${hits.length} ${hits.length === 1 ? "page" : "pages"} found` : ""}</span>
     </search>
   );

@@ -60,9 +60,9 @@
 .mini-fail-pair { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
 .mini-fail-pair code[data-sign="del"] { color: var(--danger-ink); }
 .mini-fail-pair code[data-sign="ins"] { color: var(--ok-ink); }
-.mini-fail-note { color: var(--ink2); font-size: var(--fs-sm); }
+.mini-fail-note { color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .mini-fail-diff li[data-off="true"] code { color: var(--muted); text-decoration: line-through; }
-.mini-fail-status { margin: 0 0 0 calc(var(--sp-5) + var(--sp-15)); font-size: var(--fs-sm); color: var(--ink2); }
+.mini-fail-status { margin: 0 0 0 calc(var(--sp-5) + var(--sp-15)); font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
 
 /* The agent's offer: its own line on the agent wash, with an optional button. */
 .mini-fail-offer {
@@ -70,7 +70,7 @@
   border-radius: var(--r-lg); background: var(--agent-wash); color: var(--ink);
 }
 .mini-fail-offer-mark { flex: none; display: inline-flex; color: var(--agent-ink); }
-.mini-fail-offer-text { flex: 1; min-width: 0; text-wrap: pretty; }
+.mini-fail-offer-text { flex: 1; min-width: 0; text-wrap: pretty; overflow-wrap: anywhere; }
 
 /* Recovery actions: the one primary, a quieter second, the caller's extras, Undo, then Details pushed to the end. */
 .mini-fail-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }

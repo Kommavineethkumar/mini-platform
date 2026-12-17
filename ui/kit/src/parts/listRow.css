@@ -49,7 +49,7 @@ a.mini-lr-main, a.mini-lr-main:is(:hover, :visited) { color: inherit; }
 .mini-lr-meta { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .mini-lr-trail { display: flex; flex: none; align-items: center; gap: var(--sp-1); color: var(--muted); }
-.mini-lr[data-wrap] :is(.mini-lr-title, .mini-lr-sub) { white-space: normal; overflow-wrap: anywhere; }
+.mini-lr[data-wrap] :is(.mini-lr-title, .mini-lr-sub) { white-space: normal; overflow-wrap: anywhere; hyphens: auto; text-wrap: pretty; }
 
 /* States. */
 .mini-lr[data-interactive]:hover { background: var(--c-row-hov-c, var(--hover)); }

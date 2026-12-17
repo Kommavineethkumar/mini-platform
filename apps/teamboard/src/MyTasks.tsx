@@ -217,7 +217,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
                 <div key={t.id}><button type="button" class="mine" onClick={() => openShownTask(t)}>
                   <AssigneeMark task={t} size={18} />
                   <span class="mine-main">
-                    <span class="mine-title">{t.title}</span>
+                    <span class="mine-title" title={t.title}>{t.title}</span>
                     <span class="mine-meta">{t.scope.project?.name ?? parent?.name}{parentName && <> · {parentName}</>} · {t.columnName}{d && <> · <span class={`due ${d.tone}`}>{d.label}</span></>}</span>
                   </span>
                   <Icon name="right" size={12} />

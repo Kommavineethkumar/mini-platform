@@ -58,3 +58,16 @@ it("offers the agent's own numbered choices, reads its own record when the host 
   await act(async () => { buttons[1].click(); });
   expect(type).toHaveBeenCalledWith("2");
 });
+
+it("copies a reply, and Up in an empty box brings back the last message", async () => {
+  const writeText = vi.fn(async (_text: string) => {});
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  await act(async () => {
+    render(<ChatView agent={agent} ended={false} style={{}} onTerminal={() => {}} source={{ read: () => "> fix the tests\n\n⏺ Done, all green.\n", type: () => {} }} />, document.body);
+  });
+  await act(async () => { (document.querySelector('[aria-label="Copy this reply"]') as HTMLButtonElement).click(); });
+  expect(writeText).toHaveBeenCalledWith("Done, all green.");
+  const box = document.querySelector("textarea") as HTMLTextAreaElement;
+  await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
+  expect(box.value).toBe("fix the tests");
+});

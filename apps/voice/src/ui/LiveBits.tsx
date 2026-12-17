@@ -89,7 +89,7 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, empty 
   const pick = (run: () => void) => () => { setMenu(null); run(); };
   return (
     <>
-      <div class="hist-head"><span class="cap">Recent</span><LinkButton onClick={onOpenAgent}>Open Agent</LinkButton></div>
+      <div class="hist-head"><span class="cap">Recent{s.history.length > 1 && <span class="faint num" title={`${s.history.length} recent requests`}> · {s.history.length}</span>}</span><LinkButton onClick={onOpenAgent}>Open Agent</LinkButton></div>
       <ul class="history" aria-label="Recent requests">
         {s.history.map((h) => {
           const keep = onKeep && h.text.trim() ? onKeep : null;

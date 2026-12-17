@@ -112,7 +112,7 @@ describe("Trail in Builder (Labs)", () => {
     const f = fakeHost({}, { labsTrail: true }, [{ key: PROJECT, trail: [EARLIER, { from: "canvas", title: "Launch board", at: 2000, back: { go: "f1:2" } }] }]);
     await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
     await settle();
-    expect(chips(root.querySelector(".bd-trail-line"))).toEqual(["CreativeSpring launch", "CanvasLaunch board", "BuilderTally"]);
+    expect(chips(root.querySelector(".bd-around-path"))).toEqual(["CreativeSpring launch", "CanvasLaunch board", "BuilderTally"]);
     const rows = await openSend();
     await act(async () => { rows[2]?.click(); });
     await settle();
@@ -126,7 +126,7 @@ describe("Trail in Builder (Labs)", () => {
     const f = fakeHost({}, {}, [{ key: PROJECT, trail: [EARLIER] }]);
     await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
     await settle();
-    expect(root.querySelector(".bd-trail-line")).toBeNull();
+    expect(root.querySelector(".bd-around-path")).toBeNull();
     const rows = await openSend();
     await act(async () => { rows[1]?.click(); });
     await settle();

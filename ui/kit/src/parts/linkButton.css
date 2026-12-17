@@ -36,6 +36,9 @@
   font: inherit;
   letter-spacing: inherit;
   white-space: normal;
+  /* A long label wraps evenly, and an unbroken run (a file name, a URL) breaks inside the box instead of spilling out. */
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
   vertical-align: baseline;
 }
 /* No flex gap in the inline size: the icons take margins on the side that faces the text, keyed on which icon they are

@@ -47,7 +47,7 @@
 
 .mini-approval-because {
   margin: 0; padding-left: var(--sp-25); border-left: var(--bw-strong) solid var(--accent);
-  color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); text-wrap: pretty;
+  color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); text-wrap: pretty; overflow-wrap: anywhere;
 }
 
 /* Four cells, two by two; a hairline between them is drawn by each cell's own edge, so a translucent --raised (liquid)
@@ -94,9 +94,9 @@
 .mini-approval-status[data-result] { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 .mini-approval-status[data-result="allow"] { color: var(--ok-ink); }
 .mini-approval-status[data-result="deny"] { color: var(--muted); }
-.mini-approval-error { display: flex; align-items: flex-start; gap: var(--sp-15); color: var(--danger-ink); font-size: var(--fs-meta); }
+.mini-approval-error { display: flex; align-items: flex-start; gap: var(--sp-15); color: var(--danger-ink); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .mini-approval-error svg { flex: none; margin-top: var(--sp-05); }
-.mini-approval-note { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); text-wrap: pretty; }
+.mini-approval-note { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); text-wrap: pretty; overflow-wrap: anywhere; }
 
 @media (forced-colors: active) {
   .mini-approval { border: var(--bw) solid CanvasText; }
