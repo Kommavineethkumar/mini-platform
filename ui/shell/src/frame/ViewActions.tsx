@@ -10,6 +10,7 @@ import { IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/ki
 import type { ArrangeAction } from "../state/arrange";
 import { CORE, columns, type ViewItem } from "../state/layout";
 import { closeApp, closeViewGlided, dockSpan, itemTitle, layout, maxPanes, moveDialogFor, moveItem, openBeside, openView, peerWindows, popOut, slotsOf } from "../state/store";
+import { addToSplit, splitAddChoices, splitRoom } from "../state/splitAdd";
 import { arrange, arrangeOps } from "./Panes";
 import { PaperMenuItems, paperMenuRows } from "./PassingPaper";
 import { ChromeMenuItems, chromeMenuRows } from "./ChromeMenu";
@@ -39,10 +40,16 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   const toDock = item.slot !== "dock" && slots.includes("dock");
   const span = item.slot === "dock" && cols.length > 1;
   const toSide = item.slot !== "sidebar-panel" && slots.includes("sidebar-panel");
-  // The rows that place the view, Open in new window and the two ways to close it always show (at most 9, so More… still fits
-  // the budget); Move left and Move right, the rest of a split's fine moves, may wait behind More… with the less-used rows.
-  const core = [slots.includes("full-page"), true, toPane, toDock, span, toSide, true, true, isApp].filter(Boolean).length;
-  const rest = (split ? 2 : 0) + peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + 1;
+  // Add a web page, a note, a chat: a pane's way to fill the next pane. Only a pane offers them, and not in a window too narrow
+  // for two panes. With no room the web page row stays, greyed, with the reason; the note and chat rows are left out then.
+  const room = splitRoom();
+  const adds = item.slot === "pane" && (room.ok || maxPanes.value > 1) ? splitAddChoices() : [];
+  const addPage = adds.find((c) => c.kind === "page");
+  const addMore = room.ok ? adds.filter((c) => c.kind !== "page") : [];
+  // The rows that place the view, Add a web page, Open in new window and the two ways to close it always show (at most 9, so
+  // More… still fits the budget); Add a note, Add a chat, Move left and Move right wait behind More… with the less-used rows.
+  const core = [slots.includes("full-page"), true, !!addPage, toPane, toDock, span, toSide, true, true, isApp].filter(Boolean).length;
+  const rest = addMore.length + (split ? 2 : 0) + peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + 1;
   const [more, setMore] = useState(false);
   const folded = !more && folds(core, rest);
   // After More…, the keyboard lands on the first row it showed, never on the page (the More… row itself is gone).
@@ -59,6 +66,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
     <Popover x={x} y={y} width={MENU_W} onClose={onClose} label="View options">
       {slots.includes("full-page") && <MenuItem icon="window" onClick={run(() => openView({ appId: item.appId, viewId: item.viewId, slot: "full-page", params: item.params }))}>Open as full page</MenuItem>}
       <MenuItem icon="beside" onClick={run(() => openBeside(item.id))}>Open beside</MenuItem>
+      {addPage && <MenuItem icon={addPage.icon} disabled={!room.ok} sub={room.ok ? undefined : room.reason} onClick={run(() => { addToSplit("page"); })}>{addPage.label}</MenuItem>}
       {toPane && <MenuItem icon="columns" disabled={!!why(toPaneAct)} sub={why(toPaneAct)} onClick={run(() => moveItem(item.id, toPaneAct.target))}>Move to a pane</MenuItem>}
       {toDock && <MenuItem icon="dock" disabled={!!why(toDockAct)} sub={why(toDockAct)} onClick={run(() => moveItem(item.id, toDockAct.target))}>Dock at the bottom</MenuItem>}
       {span && (
@@ -69,6 +77,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
       {folded ? <MenuItem icon="more" onClick={() => setMore(true)}>{MORE_LABEL}</MenuItem> : (
         <>
           <span ref={mark} hidden />
+          {addMore.map((c) => <MenuItem key={c.kind} icon={c.icon} onClick={run(() => { addToSplit(c.kind); })}>{c.label}</MenuItem>)}
           {split && (
             <>
               <MenuItem icon="left" disabled={!!why(left)} sub={why(left)} onClick={act(left)}>Move left</MenuItem>
