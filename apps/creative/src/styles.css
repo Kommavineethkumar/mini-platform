@@ -784,3 +784,29 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .vote-sticker { border: 1px solid CanvasText; }
   .creative-app .card-flick { display: none; }
 }
+
+/* ---------------------------------------------------------------- catch up (Labs, catchUp.ts) */
+/* One quiet line over the board: the faces of who added things, what came in since you were here, and the walk. */
+.creative-app .catch-up { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-25); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-15) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); font-size: var(--fs-sm); animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
+.creative-app .catch-text { flex: 1 1 16em; min-width: 0; }
+.creative-app .catch-actions { display: inline-flex; align-items: center; gap: var(--sp-1); margin-inline-start: auto; }
+.creative-app .catch-faces { display: inline-flex; flex: none; }
+.creative-app .catch-face { box-sizing: border-box; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding-inline: var(--sp-05); border: 1.5px solid var(--raised); border-radius: var(--r-round); background: var(--peer); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-flat); }
+.creative-app .catch-face + .catch-face { margin-inline-start: calc(-1 * var(--sp-1)); }
+/* A marked card: "New" or "2 new votes" in words on the session's own wash, so colour is never the only sign. */
+.creative-app .catch-mark { align-self: flex-start; flex: none; display: inline-flex; align-items: center; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh); }
+/* The walk has reached a card: a ring in the session's colour swells out from its edge once and fades. */
+.creative-app .card:where(:has(> .catch-pulse)) { position: relative; }
+.creative-app .catch-pulse { position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; outline: 2px solid var(--k); outline-offset: 0; opacity: 0; }
+.creative-app .catch-pulse:not([data-in]) { animation: creative-reach calc(var(--dur-slow) * 4) var(--ease, ease-out) both; }
+@keyframes creative-reach { 0% { opacity: 0; outline-offset: 0; } 20% { opacity: 1; outline-offset: 2px; } 100% { opacity: 0; outline-offset: 10px; } }
+@media (prefers-reduced-motion: reduce) { .creative-app .catch-up { animation: none; } .creative-app .catch-pulse:not([data-in]) { animation: creative-reach-still calc(var(--dur-slow) * 4) linear both; } }
+:root[data-motion="reduced"] .creative-app .catch-up { animation: none; }
+:root[data-motion="reduced"] .creative-app .catch-pulse:not([data-in]) { animation: creative-reach-still calc(var(--dur-slow) * 4) linear both; }
+@keyframes creative-reach-still { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+@media (forced-colors: active) {
+  .creative-app .catch-mark, .creative-app .catch-up { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .creative-app .catch-face { border: 1px solid CanvasText; }
+  .creative-app .catch-pulse { outline-color: Highlight; }
+}
+@media (pointer: coarse) { .creative-app .catch-actions .btn { min-height: 44px; } }

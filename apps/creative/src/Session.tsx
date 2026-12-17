@@ -32,6 +32,7 @@ import { NoticeSlot, UndoNotice, useUndo } from "./undo";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
+import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -237,13 +238,17 @@ interface CardProps {
   most?: number;
   /** Light up: each person here by name, to draw a voter's face in the colour they have in the header. */
   hues?: ReadonlyMap<string, number>;
+  /** Catch up (Labs): what came in on this card since this person was last here ("New", "2 new votes"). */
+  mark?: string;
+  /** Catch up: the walk has just reached this card (a new number each time, so the card glows again). */
+  pulse?: number;
 }
 const NO_HUES: ReadonlyMap<string, number> = new Map();
 /** Light up: a flick or a sticker that has played is marked, so a move in the page (votes reordering the lane) does not
     play it again (the browser restarts a moved element's animations). */
 const settled = (e: AnimationEvent) => { (e.target as HTMLElement).dataset.in = ""; };
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, hues = NO_HUES }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away, veiled = false, spent, reveal, most, hues = NO_HUES, mark, pulse }: CardProps) {
   const [draft, setDraftNow] = useState<CardDraft | null>(() => act.kept(view.id));
   const setDraft = (d: CardDraft | null) => { act.keep(view.id, d); setDraftNow(d); };
   const el = useRef<HTMLLIElement>(null);
@@ -415,6 +420,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       onPointerDown={(e) => { grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
     >
       {label && <span class="label-chip" data-label={label}><Icon name={LABEL_ICON[label]} size={12} />{LABEL_TEXT[label]}</span>}
+      {mark && <span class="catch-mark">{mark}</span>}
+      {pulse !== undefined && <span key={pulse} class="catch-pulse" aria-hidden="true" onAnimationEnd={settled} />}
       {lit && flick.current > 0 && heat > 0 && <span key={flick.current} class="card-flick" aria-hidden="true" onAnimationEnd={settled} />}
       {stickers && (
         // The names are already said by the vote button and the card's menu; these are only pictures of them.
@@ -542,6 +549,9 @@ interface LaneProps {
   /** Light up (Labs): the most votes any card on the board has, and the colour of each person here by name. */
   most?: number;
   hues?: ReadonlyMap<string, number>;
+  /** Catch up (Labs): each marked card's words, and the card the walk has just reached. */
+  marks?: ReadonlyMap<string, string>;
+  pulse?: { id: string; n: number } | null;
 }
 const NO_AWAY: ReadonlyMap<string, string> = new Map();
 
@@ -554,7 +564,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const { lane, cards } = view;
@@ -744,6 +754,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
               top={top === c.id} landed={landed.has(c.id) && !away.has(c.id)} follow={follow === c.id} arrived={arrived.has(c.id)} current={current === c.id}
               onDrag={readonly ? undefined : onDrag} dragged={drag?.id === c.id} away={away.get(c.id)}
               veiled={veiled} spent={spent} reveal={revealing ? i : undefined} most={most} hues={hues}
+              mark={marks?.get(c.id)} pulse={pulse?.id === c.id ? pulse.n : undefined}
             />
           ))}
           {lineY !== null && <li class="drop-line" aria-hidden="true" style={{ transform: `translateY(${lineY}px)` }} />}
@@ -1394,6 +1405,29 @@ export function rulesSummary(rules: VoteRules): string | undefined {
 }
 
 /**
+ * Catch up (Labs): one quiet line over the board with the faces of who added things, what came in since this person
+ * was last here, and a button that walks through those cards one at a time ("Show me", "Next (2 of 3)", "Done").
+ */
+function CatchUpLine({ caught, steps, walked, hues, onStep, onClose }: { caught: CatchUp; steps: number; walked: number; hues: ReadonlyMap<string, number>; onStep: () => void; onClose: () => void }) {
+  const faces = facesOf(caught.people, hues);
+  return (
+    <section class="catch-up" aria-label={CATCH_UP_LABEL}>
+      {faces.length > 0 && (
+        // The names are in the sentence beside them; these are only pictures of them.
+        <span class="catch-faces" aria-hidden="true">
+          {faces.map((f) => <span key={f.name} class="catch-face" data-peer-hue={f.hue}>{f.initials}</span>)}
+        </span>
+      )}
+      <span class="catch-text">{catchUpText(caught)}</span>
+      <span class="catch-actions">
+        <Button size="sm" icon={walked >= steps ? "check" : "right"} onClick={onStep}>{stepLabel(walked, steps)}</Button>
+        <IconButton icon="x" label="Dismiss" size={14} onClick={onClose} />
+      </span>
+    </section>
+  );
+}
+
+/**
  * The voting line near the cards, while the session has a limit or hides its votes: a dot for each vote this person
  * has (filled once given) with "2 votes left" in words, and "Votes are hidden until they are shown." with Show votes
  * for whoever runs it. A vote pressed with none left makes the line say why for a moment.
@@ -1954,6 +1988,63 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     setLaneAt(to);
   }, [at, laneCount]);
   useSwipe(lanesRef, narrow && room !== null, (step) => showLane(laneStep(at, laneCount, step)));
+
+  // Catch up (Labs): the first time the board has loaded on this visit, what came in from other people since this
+  // person was last here (on this device) is read once and kept for the visit; things that come in while the session
+  // is open are seen as they land. When they were last here is kept on this device only, and moved on as they leave.
+  const [catchUpOn, setCatchUpOn] = useState(() => { try { return catchUpLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setCatchUpOn(catchUpLab(s))); } catch { return undefined; } }, []);
+  const seenRead = useRef(false);
+  const [caught, setCaught] = useState<CatchUp | null>(null);
+  const [walked, setWalked] = useState(0);
+  const [pulse, setPulse] = useState<{ id: string; n: number } | null>(null);
+  useEffect(() => {
+    if (!catchUpOn || !ready || !room || seenRead.current) return;
+    seenRead.current = true;
+    const since = lastSeen(room.scope.key, opening.session);
+    if (since !== null) setCaught(catchUpOf(rs.entries, board, me.id, since, veiled));
+    markSeen(room.scope.key, opening.session);
+  }, [catchUpOn, ready, room]);
+  useEffect(() => {
+    if (!catchUpOn || !room) return;
+    const scope = room.scope.key;
+    const save = () => markSeen(scope, opening.session);
+    const hidden = () => { if (document.visibilityState === "hidden") save(); };
+    addEventListener("pagehide", save);
+    document.addEventListener("visibilitychange", hidden);
+    return () => { removeEventListener("pagehide", save); document.removeEventListener("visibilitychange", hidden); save(); };
+  }, [catchUpOn, room, opening.session]);
+  // Cards that left the board since are skipped; the votes, once hidden, are no longer marked.
+  const steps = useMemo(() => {
+    if (!caught) return [];
+    const here = new Set<string>();
+    for (const l of board.lanes) for (const c of l.cards) here.add(c.id);
+    return caught.steps.filter((id) => here.has(id) && (caught.cards.has(id) || !veiled));
+  }, [caught, board, veiled]);
+  const marks = useMemo(() => {
+    if (!caught || !catchUpOn) return undefined;
+    const out = new Map<string, string>();
+    steps.forEach((id, i) => { if (i >= walked) out.set(id, markText(caught.cards.has(id), caught.votes.get(id) ?? 0)); });
+    return out;
+  }, [caught, catchUpOn, steps, walked]);
+  const closeCatchUp = useCallback(() => { setCaught(null); setWalked(0); setPulse(null); }, []);
+  // Each press brings the next card into sight (its lane first, on a narrow window), lights it for a moment and says
+  // it in the status line; the keyboard stays on the button, so the next press is one key away.
+  const stepCatchUp = () => {
+    if (walked >= steps.length) { closeCatchUp(); setSaid(""); return; }
+    const id = steps[walked] as string;
+    const lane = board.lanes.findIndex((l) => l.cards.some((c) => c.id === id));
+    if (narrow && lane >= 0) showLane(lane);
+    setWalked(walked + 1);
+    setPulse((p) => ({ id, n: (p?.n ?? 0) + 1 }));
+    const text = cards.get(id)?.card.text;
+    setSaid(`${walked + 1} of ${steps.length}: ${text ? oneLine(text, 60) : ""}`.trim());
+    setTimeout(() => {
+      const el = lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`);
+      el?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+    }, 0);
+  };
+  const catchUpShown = catchUpOn && caught !== null && steps.length > 0;
   // A card this person moves to another lane is followed there, so it does not vanish from sight.
   useEffect(() => {
     if (!narrow || !landed.follow) return;
@@ -2224,6 +2315,9 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
       {room && !loading && (rules.votes > 0 || veiled) && (
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} />
       )}
+      {room && !loading && catchUpShown && caught && (
+        <CatchUpLine caught={caught} steps={steps.length} walked={walked} hues={hues} onStep={stepCatchUp} onClose={() => { closeCatchUp(); setSaid(""); }} />
+      )}
       {(room || loading) && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
           {room && <ReconnectingM reconnecting={reconnecting} />}
@@ -2243,6 +2337,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
                 drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={hues}
+                marks={marks} pulse={pulse}
                 veiled={veiled} spent={spent} revealing={revealing}
               />
             ))}
