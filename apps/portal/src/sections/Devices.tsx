@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Card, Icon, Segmented, Table, ago, textPx } from "@mini/kit";
+import { Button, Card, Field, Icon, Segmented, Table, ago, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, StatusPill, confirmDialog, run, toast, useResource, PageHead } from "../kitx";
 import { can, canOpenSection } from "../perms";
@@ -27,11 +27,16 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
   const latest = useRef(all);
   latest.current = all;
   const waiting = all.filter((d) => d.status === "pending");
-  const rows = f === "all" ? all : all.filter((d) => d.status === f);
+  const [q, setQ] = useState("");
+  const words = q.trim().toLowerCase();
+  const owner = (d: Device) => d.ownerName || s.nameOf(d.userId);
+  // Find narrows by the device's name, its owner or its OS; it shows once the list is long enough to need it.
+  const matches = (d: Device) => !words || [d.name, owner(d), d.os].some((v) => (v ?? "").toLowerCase().includes(words));
+  const rows = (f === "all" ? all : all.filter((d) => d.status === f)).filter(matches);
+  const findable = all.length > 5 || words !== "";
   // The filter only shows when there is something to tell apart (or one is already set).
   const statuses = new Set(all.map((d) => d.status)).size;
   const refresh = async () => { await res.reload(); if (!scope.signal.aborted) await s.refreshBadges(); };
-  const owner = (d: Device) => d.ownerName || s.nameOf(d.userId);
   // PTL-38: a decided device links to its audit entries (device.approve / device.revoke name the device as their target).
   const seesAudit = canOpenSection("audit", s.role, s.isOperator);
   const auditLink = (d: Device) => seesAudit && d.status !== "pending"
@@ -75,8 +80,9 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
       {!manage && <Note icon="lock">Only owners and admins can approve or revoke devices.</Note>}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 300px", gap: 26, alignItems: "start" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
+          {visible.data && findable && <div style={{ maxWidth: 320 }}><Field type="search" icon="search" ariaLabel="Find a device" placeholder="Find a device, owner or OS" value={q} onInput={setQ} /></div>}
           {(statuses > 1 || f !== "all") && <Segmented label="Filter" value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "pending", label: visible.data ? `Waiting · ${waiting.length}` : "Waiting" }, { value: "revoked", label: "Revoked" }]} />}
-          <Async res={visible} isEmpty={() => rows.length === 0} empty={<EmptyState icon="laptop" title={f === "all" ? "No devices yet" : "No devices here"} sub="A device appears when someone signs in to this organisation from Mini." />}>
+          <Async res={visible} isEmpty={() => rows.length === 0} empty={<EmptyState icon="laptop" title={words ? "No devices match" : f === "all" ? "No devices yet" : "No devices here"} sub={words ? "Try a device name, an owner or an OS." : "A device appears when someone signs in to this organisation from Mini."} />}>
             {() => (
               <Table rows={rows} columns={[
                 { key: "n", title: "Device", render: (d) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Icon name="laptop" size={14} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{d.name}</b></span> },

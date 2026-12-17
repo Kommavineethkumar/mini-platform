@@ -149,6 +149,18 @@
         "privacy": "private", "expiresSec": 300, "compact": { "icon": "check", "text": "{agent} finished", "tint": "ok" },
         "expanded": { "body": "{what}", "rows": [{ "label": "Session", "value": "{session}" }] },
         "triggers": [{ "id": "done", "on": "app:agent.done", "minIntervalSec": 30 }]
+      },
+      {
+        "id": "command-finished", "kind": "generic", "title": "Command finished", "subtitle": "{title}", "priority": "normal", "tint": "ok", "icon": "term",
+        "privacy": "private", "expiresSec": 300, "compact": { "icon": "check", "text": "Command finished", "tint": "ok" },
+        "expanded": { "body": "A command that ran for a while finished while you were elsewhere.", "rows": [{ "label": "Took", "value": "{took}" }] },
+        "triggers": [{ "id": "done", "on": "app:command.finished", "when": "exit=0", "minIntervalSec": 30 }]
+      },
+      {
+        "id": "command-failed", "kind": "generic", "title": "Command failed", "subtitle": "{title}", "priority": "high", "tint": "warn", "icon": "term",
+        "privacy": "private", "expiresSec": 900, "compact": { "icon": "term", "text": "Command failed: {exit}", "tint": "warn" },
+        "expanded": { "body": "A command that ran for a while ended with an error while you were elsewhere.", "rows": [{ "label": "Exit code", "value": "{exit}" }, { "label": "Took", "value": "{took}" }] },
+        "triggers": [{ "id": "failed", "on": "app:command.finished", "when": "exit!=0", "minIntervalSec": 30 }]
       }
     ]
   },

@@ -1,7 +1,8 @@
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
-import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, textPx } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Spinner, textPx } from "@mini/kit";
+import { cmdPill, commandAlert, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
 import { CommandHistory, HISTORY_KEY, HistoryFeed } from "./history";
@@ -137,6 +138,10 @@ export function App() {
     renderRename(draft);
   };
   const [bells, setBells] = useState<Set<string>>(new Set());
+  // The focused session's command: running now (with a clock) or how the last one ended. Per session, from OSC 133 C and D.
+  const [cmdRuns, setCmdRuns] = useState<Record<string, CmdRun>>({});
+  const cmdRunsRef = useRef<Record<string, CmdRun>>({});
+  const [clock, setClock] = useState(() => Date.now());
   const [{ listed: agent, checked: agentCatalogueChecked }, setAgentCatalogue] =
     useState<{ listed: boolean | null; checked: boolean | null }>({ listed: null, checked: null });
   const agentRef = useRef(agent);
@@ -333,7 +338,19 @@ export function App() {
     onActivity: () => activityRefresh(),
     onCwd: () => metaRefresh(),
     onTitle: () => metaRefresh(),
-    onCommandDone: () => metaRefresh(),
+    onCommandStart: (id) => { cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); },
+    onCommandDone: (exitCode, id) => {
+      const run = cmdRunsRef.current[id], now = Date.now();
+      if (run && run.took === undefined) {
+        cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { ...run, took: now - run.since, exit: exitCode } };
+        setCmdRuns(cmdRunsRef.current);
+        // A long command that finished while you were elsewhere (another session, or away from Terminal). Agents alert on their own.
+        const s = sessionsRef.current.find((x) => x.id === id);
+        const alert = s?.agent ? null : commandAlert(run, exitCode, now, lookingRef.current && activeRef.current === id, s?.title ?? "Terminal");
+        if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
+      }
+      metaRefresh();
+    },
     onBell: (id) => { if (id !== activeRef.current || !lookingRef.current) setBells((b) => new Set(b).add(id)); },
     onFileLink: (l, cwd, id) => openFileLink(l, cwd || sessionsRef.current.find((s) => s.id === id)?.cwd || ""),
     onDropped: (d, id) => { void dropInto(d, id); },
@@ -632,6 +649,15 @@ export function App() {
 
   // ---- find in output (xterm search addon, lazy-loaded on Cmd+F)
   const activeLive = () => (activeRef.current ? live.current.get(activeRef.current) : undefined);
+  /** Copy what the focused session's last finished command printed (between its OSC 133 C and D marks). */
+  const copyLastOutput = async () => {
+    const text = activeLive()?.lastOutput() ?? null;
+    if (text === null) { mini.ui.toast("The last command printed nothing that is still on screen"); return; }
+    const n = lineCount(text);
+    if (await copyToClipboard(text)) mini.ui.toast(`Copied ${n} ${n === 1 ? "line" : "lines"}`);
+    else mini.ui.toastError("Could not copy");
+    activeLive()?.focus();
+  };
   const runFind = (f: FindState, dir: 1 | -1 = 1, incremental = false) => {
     const s = activeLive();
     if (!s) return;
@@ -1253,6 +1279,15 @@ export function App() {
     return () => offs.forEach((f) => { f(); });
   }, [select, close]);
 
+  // The running clock ticks once a second, and only while the focused session runs a command.
+  const ticking = !!activeId && cmdRuns[activeId]?.took === undefined && !!cmdRuns[activeId];
+  useEffect(() => {
+    if (!ticking) return;
+    setClock(Date.now());
+    const t = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [ticking, activeId]);
+
   const active = sessions?.find((s) => s.id === activeId);
   const tab = tabs.find((t) => t.key === activeTab);
   // The bar knows the pane: a dry run of one of Terminal's actions, drawn while the person arrows onto it in the command bar.
@@ -1318,8 +1353,16 @@ export function App() {
   // One banner at a time: while the shells are taken it says so, and the host's refusals behind it are not shown.
   const takenBanner = ptyTakenBanner(taken, (sessions ?? []).filter((s) => !s.ended).length, held);
   const noStart = busy || !!takenBanner;
+  const run = activeId ? cmdRuns[activeId] : undefined;
+  const pill = run ? cmdPill(run, Math.max(clock, run.since)) : null;
   const actions = (
     <>
+      {pill && (
+        <button type="button" class="cmdpill" title={`${pill.tip}. Show where it started.`} aria-label={`${pill.tip}. Show where it started`}
+          onClick={() => { const l = activeLive(); if (l && !l.showLastCommand()) mini.ui.toast("That command has scrolled out of the terminal"); l?.focus(); }}>
+          <Pill kind={pill.kind} dot={pill.kind === "progress"}>{pill.text}</Pill>
+        </button>
+      )}
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       {copyCall && selCall && <IconButton icon="term" label="Open in Mini's bar" title="Nothing runs until you confirm there" onClick={openSelectedCall} />}
       {activeId && <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} />}
@@ -1523,6 +1566,7 @@ export function App() {
             <MenuItem icon="split" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
             <MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
+            {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}
             <MenuItem icon="download" onClick={() => { setMoreMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem>
           </>}
           {broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}

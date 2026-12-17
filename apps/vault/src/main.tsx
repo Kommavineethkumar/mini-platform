@@ -3,7 +3,7 @@ import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButt
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { entropy, filterItems, generatePassphrase, generatePassword, groups, kindLabel, passphraseEntropy, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
+import { entropy, filterItems, noMatchTitle, generatePassphrase, generatePassword, groups, kindLabel, passphraseEntropy, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { clearCopied, copyText } from "./clipboard";
 import { createReuseTracker, type ReuseTracker } from "./reuse";
@@ -465,6 +465,8 @@ export function App() {
     : waiting ? <Banner key="waiting" role="status">Waiting for your approval in Mini. Open Requests in Mini and choose Allow.</Banner> : null;
   const hasItems = vault.status === "unlocked" && vault.items.length > 0;
   const chips = visibleFilters(vault.items, filter);
+  // Each chip says how many items it would show for the words in the search, so a search shows where its matches are.
+  const chipCounts = useMemo(() => Object.fromEntries(chips.map(value => [value, filterItems(vault.items, query, value).length])) as Partial<Record<Filter, number>>, [vault.items, query, chips.join()]);
 
   return <main class={`shell${embedded ? " embedded" : ""}`}>
     {!embedded && <header class="top">
@@ -509,7 +511,7 @@ export function App() {
             {!query && <span class="search-key" title="Press / to search"><Kbd>/</Kbd></span>}
           </label>
           {chips.length > 1 && <ChipGroup label="Filter vault items">
-            {chips.map(value => <Chip key={value} pressed={filter === value} onClick={() => setFilter(value)}>{filterLabel[value]}</Chip>)}
+            {chips.map(value => <Chip key={value} pressed={filter === value} count={chipCounts[value]} onClick={() => setFilter(value)}>{filterLabel[value]}</Chip>)}
           </ChipGroup>}
         </div>}
 
@@ -569,9 +571,9 @@ export function App() {
               </button>
             </div>)}
           </div> : (vault.items.length > 0 || (!formOpen && !panel)) && <EmptyPanel size="compact" icon={vault.items.length ? "search" : "lock"}
-            title={vault.items.length ? "No matches found" : "Your vault is ready for its first item"}
-            body={vault.items.length ? "Try another search or filter." : "Save logins, API keys, and secure notes in your encrypted vault."}
-            action={vault.items.length ? undefined : { label: "New item", icon: "plus", onClick: startCreate }}
+            title={vault.items.length ? noMatchTitle(query, filter === "all" ? "" : filterLabel[filter]) : "Your vault is ready for its first item"}
+            body={vault.items.length ? `${vault.items.length} ${vault.items.length === 1 ? "item is" : "items are"} saved. ${query.trim() ? "Clear the search" : "Show all items"} to see them again.` : "Save logins, API keys, and secure notes in your encrypted vault."}
+            action={vault.items.length ? { label: query.trim() ? "Clear search" : "Show all items", icon: "x", onClick: () => { setQuery(""); setFilter("all"); searchRef.current?.focus(); } } : { label: "New item", icon: "plus", onClick: startCreate }}
             secondary={vault.items.length ? undefined : { label: "Import logins", icon: "upload", onClick: () => openPanel("import") }} />)}
 
           {detail && <section class="detail" aria-label="Item details" onKeyDown={e => { if (e.key === "Escape") setDetail(null); }}>

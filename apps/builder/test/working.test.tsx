@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HostModel } from "../src/core/app/model";
+import { briefSystemPrompt, type PromptMessage } from "../src/core/app/prompt";
 import type { SmokeResult } from "../src/core/app/smoke";
 import { draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
@@ -35,7 +36,9 @@ const reply = (label: string) =>
 function fakeModel(replies: readonly string[]): HostModel & { calls: number } {
   const m = {
     calls: 0,
-    complete: async function* (): AsyncIterable<ModelChunk> {
+    complete: async function* (messages: PromptMessage[]): AsyncIterable<ModelChunk> {
+      // The planning turn (plan first) gets no plan here, so the scripted replies are the app's own turns.
+      if (messages[0]?.content === briefSystemPrompt()) { yield { type: "done" }; return; }
       const text = replies[m.calls++];
       if (text === undefined) throw new Error("No reply scripted");
       for (let i = 0; i < text.length; i += 200) yield { type: "text", text: text.slice(i, i + 200) };
@@ -232,7 +235,9 @@ describe("Working screen", () => {
   it("an ask that fails without a model error offers Try again, which sends it again", async () => {
     let calls = 0;
     const flaky: HostModel = {
-      complete: async function* (): AsyncIterable<ModelChunk> {
+      complete: async function* (messages: PromptMessage[]): AsyncIterable<ModelChunk> {
+        // The planning turn (plan first) gets no plan here, so the first writing turn is the one that fails.
+        if (messages[0]?.content === briefSystemPrompt()) { yield { type: "done" }; return; }
         calls++;
         if (calls === 1) {
           yield { type: "error", error: { code: "upstream_error", message: "The provider is down." } };

@@ -557,3 +557,15 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 
 /* A select drawn like the kit's Select: no native arrow or popup chrome, a quiet chevron from tokens. */
 .review select { appearance: none; -webkit-appearance: none; padding-right: var(--sp-8); background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - var(--sp-4)) 50%, calc(100% - var(--sp-3)) 50%; background-size: var(--sp-1) var(--sp-1); background-repeat: no-repeat; }
+
+/* The thin reading-progress bar along the top edge: how far through the document the page now is. */
+.readbar { position: absolute; top: env(safe-area-inset-top); left: 0; right: 0; height: var(--sp-05); background: var(--rule); pointer-events: none; }
+.readbar > i { display: block; height: 100%; background: var(--accent); transform-origin: left center; }
+:dir(rtl) .readbar > i { transform-origin: right center; }
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .readbar > i { transition: transform var(--dur-slow) var(--ease); } }
+@media (forced-colors: active) { .readbar { background: GrayText; } .readbar > i { background: Highlight; } }
+@media print { .readbar { display: none; } }
+
+/* The "/" keycap at the end of an empty find field: press / anywhere on the page to come back to it. */
+.findbar .find-key { display: inline-flex; color: var(--ink-soft); }
+.findbar:focus-within .find-key { display: none; }

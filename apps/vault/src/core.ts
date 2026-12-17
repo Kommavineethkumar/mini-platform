@@ -4,6 +4,16 @@ export function filterItems(items: Item[], query: string, filter: Filter): Item[
   const q = query.trim().toLocaleLowerCase();
   return items.filter(item => (filter === "all" || (filter === "totp" ? item.hasTotp : item.kind === filter)) && [item.name, item.site, item.username].some(value => value?.toLocaleLowerCase().includes(q)));
 }
+
+/** "Nothing matches “bank”", "No API keys match “bank”", "No 2FA items yet": says what was looked for, in plain words. */
+export function noMatchTitle(query: string, filterName: string): string {
+  const q = query.trim();
+  // "Logins" reads "logins" mid-sentence; a name that starts with a short form ("API keys", "2FA") keeps its capitals.
+  const what = filterName === "2FA" ? "2FA items" : /^[A-Z0-9]{2}/.test(filterName) ? filterName : filterName.charAt(0).toLocaleLowerCase() + filterName.slice(1);
+  if (q && what) return `No ${what} match “${q}”`;
+  if (q) return `Nothing matches “${q}”`;
+  return what ? `No ${what} here` : "No matches found";
+}
 export const kindLabel = (kind: string): string => kind === "login" ? "Login" : kind === "api_key" ? "API key" : "Secure note";
 const filterOrder: Filter[] = ["login", "api_key", "note", "totp"];
 // A chip is offered only when it would split the list (some items match, not all); the chosen one always stays.

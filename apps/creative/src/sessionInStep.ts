@@ -194,16 +194,29 @@ export async function tellRoom(room: TellRoom, session: string, now: OutlineWord
   const t = telling(now, kind, room as never, clock(), () => crypto.randomUUID());
   if (!t) return { added: 0, gone: 0 };
   if (clock() > until) return null;
-  try { await room.batch(t.ops); } catch { return null; }
-  if (heard && t.said) {
+  const confirmed = new Map<string, number>();
+  try {
+    await room.batch(t.ops, { onApplied: (i, seq) => {
+      const op = t.ops[i];
+      if (op?.op === "set") confirmed.set(op.id, seq);
+    } });
+  } catch { return null; }
+  if (heard && t.said && t.ops.every((op) => op.op === "del" || confirmed.has(op.id))) {
     const wrote = new Map(t.ops.map((o) => [o.id, o.op === "set" ? o.value : undefined]));
     const undo = async (): Promise<boolean> => {
-      // Only while the room still holds what was written: anything someone did since stays.
-      for (const [id, v] of wrote) if (!same(room.get(id)?.value, v)) return false;
+      // Matching words aren't enough: a reviewer may have edited a card and returned it to the same text.
+      for (const [id, v] of wrote) {
+        const current = room.get(id);
+        if (!same(current?.value, v)) return false;
+        if (v !== undefined && (current?.pending || current?.seq !== confirmed.get(id))) return false;
+      }
       const card = t.ops.find((o) => o.id !== appOutlineId(IN_STEP_APP))?.id;
       if (card && takenUp(room.entries(), card)) return false;
       if (room.readOnly || room.status === "closed" || room.status === "access-removed") return false;
-      await room.batch([...t.before].map(([id, v]): Op => (v === undefined ? { op: "del", id, ifSeq: room.get(id)?.seq ?? 0 } : { op: "set", id, value: v, ifSeq: room.get(id)?.seq ?? 0 })));
+      await room.batch([...t.before].map(([id, v]): Op => {
+        const ifSeq = confirmed.get(id) ?? 0;
+        return v === undefined ? { op: "del", id, ifSeq } : { op: "set", id, value: v, ifSeq };
+      }));
       return true;
     };
     sayTold({ session, room, said: t.said, undo });

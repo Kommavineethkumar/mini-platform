@@ -71,6 +71,14 @@ export class RecentStore {
     return next;
   }
 
+  /** The recent files of `workspace`, newest first, once any write still going there is done. Never throws: [] when none can be read. */
+  async list(workspace: string): Promise<RecentFile[]> {
+    const kv = this.kv;
+    if (!kv) return [];
+    await (this.chains.get(workspace) ?? Promise.resolve()).catch(() => {});
+    try { return readRecent(await kv.get(recentKey(workspace), workspace)); } catch { return []; }
+  }
+
   /** A compare-and-swap, so two Editor panes opening files at once both keep theirs; a plain write where the host has none. */
   private async write(kv: RecentKv, workspace: string, path: string, at: number): Promise<void> {
     const key = recentKey(workspace);

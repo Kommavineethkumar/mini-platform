@@ -31,8 +31,30 @@ export interface KeyActs {
   sayKey?(): boolean;
   /** Laser (Labs): K turns the laser on or off, and Escape turns it off; true when the key was the laser's. */
   laserKey?(what?: "off"): boolean;
+  /** The view keys: Mod+= and Mod+- step in and out, Shift+1 fits the board, Shift+0 (or Mod+0) shows it at 100%,
+   * and Shift+2 fits the selection. They change only the view, so they work on a board I can only read too. */
+  zoom?(what: ZoomKey): void;
   /** The mind map's own keys: true when it took this one. */
   mindKey(e: KeyboardEvent): boolean;
+}
+
+/** What a zoom key asks for. */
+export type ZoomKey = "in" | "out" | "fit" | "actual" | "selection";
+
+/** The zoom key a key press is, if any: by the key's place for Shift+digit, since Shift+1 types "!" on most layouts. */
+export function zoomKeyFor(e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">): ZoomKey | null {
+  if (e.altKey) return null;
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod) {
+    if (e.key === "=" || e.key === "+" || e.code === "Equal" || e.code === "NumpadAdd") return "in";
+    if (e.key === "-" || e.key === "_" || e.code === "Minus" || e.code === "NumpadSubtract") return "out";
+    if (!e.shiftKey && (e.key === "0" || e.code === "Digit0" || e.code === "Numpad0")) return "actual";
+    return null;
+  }
+  if (!e.shiftKey) return null;
+  // The key's place when the browser gives one; otherwise the digit itself.
+  const digit = e.code ? /^Digit([012])$/.exec(e.code)?.[1] : /^[012]$/.test(e.key) ? e.key : undefined;
+  return digit === "1" ? "fit" : digit === "0" ? "actual" : digit === "2" ? "selection" : null;
 }
 
 export interface KeyHost {
@@ -73,6 +95,8 @@ export function useBoardKeys(host: KeyHost): void {
       if (mod && k === "z") { e.preventDefault(); a.travel(e.shiftKey ? "redo" : "undo"); return; }
       if (mod && k === "y") { e.preventDefault(); a.travel("redo"); return; }
       if (!onCanvas) return;
+      const zk = a.zoom ? zoomKeyFor(e) : null;
+      if (zk) { e.preventDefault(); a.zoom!(zk); return; }
       // A selected mind map node has keys of its own (mindmap.tsx); any other selection keeps the ones below.
       if (a.mindKey(e)) return;
       if (mod && k === "a") { e.preventDefault(); a.setSelection(drawnOrder(store.current.doc, store.current.tree)); return; }

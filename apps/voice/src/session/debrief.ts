@@ -66,7 +66,7 @@ export function explainPublish(e: unknown): DebriefError {
     code === "forbidden" ? "You can't add to that project." :
     code === "network_error" ? "Can't reach the portal right now." :
     code === "timeout" ? "The portal took too long." :
-    m || "Something went wrong.";
+    m || "Something went wrong. Try again.";
   return { kind: "publish", message: `${why} Nothing is lost: your draft is still here. Try sharing again.` };
 }
 

@@ -14,6 +14,9 @@ import { type AppHeader, type AppPermission, parseReply } from "./format";
 import { commit, withApp } from "./history";
 import { deriveCaps } from "./permissions";
 import {
+  BRIEF_MAX_TOKENS,
+  briefMessages,
+  cleanBrief,
   createMessages,
   editMessages,
   isSmallMemory,
@@ -62,6 +65,12 @@ export interface TurnRequest {
   contextWindow?: number;
   /** App notes (Labs): the person's notes for this app, sent below the change. Absent or empty: nothing is added. */
   appNotes?: readonly string[];
+  /**
+   * Plan first: before a new app is written, one extra model turn works the request out into a full build brief (the
+   * use case, the data, each feature, what Mini offers for it), and the app is written from that. Only for a new app
+   * and never for a small-memory model. A plan that fails or says nothing is skipped; the build goes on without it.
+   */
+  plan?: boolean;
 }
 
 export interface TurnResult {
@@ -92,6 +101,7 @@ export const ACCESS_CODES: ReadonlySet<string> = new Set(["capability_not_grante
 
 export const PROGRESS = {
   reading: "Reading your request…",
+  planning: "Reading your request and planning the app…",
   writing: "Writing the app…",
   editMiss: "Fixing an edit that didn't fit…",
   done: "Done",
@@ -149,9 +159,10 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     }
 
     const current = app?.html ?? "";
+    const brief = !app && request.plan && !isSmallMemory(request.contextWindow) ? await planBrief(request) : undefined;
     let sent = app
       ? editMessages({ header: app.header, turns: app.turns.slice(0, app.head + 1) }, current, ask, request.appNotes)
-      : createMessages(ask, request.appNotes);
+      : createMessages(ask, request.appNotes, brief);
     let reply = await stream(request, sent, current, true);
     let fixes = 0;
 
@@ -210,14 +221,29 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
   }
 }
 
+/**
+ * The planning turn (plan first): the request worked out into a build brief. A stop or a refusal from the host ends the
+ * turn as it would on any request; any other failure, or a reply with no plan in it, gives undefined and the app is
+ * written from the request alone.
+ */
+async function planBrief(request: TurnRequest): Promise<string | undefined> {
+  request.emit(PROGRESS.planning);
+  try {
+    return cleanBrief(await stream(request, briefMessages(request.ask, request.appNotes), "", false, BRIEF_MAX_TOKENS)) ?? undefined;
+  } catch (e) {
+    if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;
+    return undefined;
+  }
+}
+
 /** Stream one reply, emitting progress on the person's own turn. Model errors are thrown. */
-async function stream(request: TurnRequest, messages: PromptMessage[], source: string, progress: boolean): Promise<string> {
+async function stream(request: TurnRequest, messages: PromptMessage[], source: string, progress: boolean, limit = maxTokens(source)): Promise<string> {
   const { signal } = request;
   check(signal);
   let text = "";
   let shown = 0;
   try {
-    for await (const chunk of request.model(messages, { ...REQUEST_OPTIONS, maxTokens: maxTokens(source), signal })) {
+    for await (const chunk of request.model(messages, { ...REQUEST_OPTIONS, maxTokens: limit, signal })) {
       check(signal);
       if (chunk.type === "error") throw modelError(chunk.error?.code, chunk.error?.message ?? chunk.message);
       if (chunk.type !== "text") continue;
