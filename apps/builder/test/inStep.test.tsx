@@ -440,3 +440,48 @@ it("keeps a slow review-session book independent of board updates and merges its
   expect(f.told.at(-1)).toEqual(storedBoards(keepSent(prior, PROJECT, NOW)));
   expect(f.stored).toEqual([sentBefore(NOW)]);
 });
+
+
+it.each([
+  { to: "canvas", label: "Put on a board", otherLabel: "Update the review session" },
+  { to: "creative", label: "Get feedback in a session", otherLabel: "Update the board" },
+] as const)("retains the latest $to handoff when an earlier update replies later", async ({ to, label, otherLabel }) => {
+  let finish!: (result: WorkBoardUpdate) => void;
+  const earlier = new Promise<WorkBoardUpdate>((resolve) => { finish = resolve; });
+  const update = vi.fn<Update>(async (_p, _outline, app) =>
+    app === to ? earlier : { state: "updated", added: 1, gone: 0 });
+  const f = fakeHost({ kept: sentBefore(OLD), sessions: sentBefore(OLD), update });
+  await mount(f);
+  await act(async () => { updateButton()?.click(); });
+  await settle();
+  expect(update).toHaveBeenCalledWith(PROJECT, NOW, to);
+  expect(updateButton()?.disabled).toBe(true);
+
+  await act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="App name"]')?.click(); });
+  const name = root.querySelector<HTMLInputElement>('input[aria-label="App name"]');
+  if (!name) throw new Error("The app name field did not open");
+  const newer = { ...NOW, title: "Tally for a new place" };
+  await act(() => {
+    name.value = newer.title;
+    name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await act(() => { root.querySelector<HTMLButtonElement>('.bd-work-head button[aria-label="More"]')?.click(); });
+  const menu = (row: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')]
+    .find((b) => b.textContent?.trim() === row);
+  await act(() => { menu("Send to…")?.click(); });
+  await act(() => { menu(label)?.click(); });
+  await settle();
+  expect(f.opened).toEqual([expect.objectContaining({ app: `dev.mini.${to}` })]);
+  const latest = to === "canvas" ? f.stored : f.told;
+  const other = to === "canvas" ? f.told : f.stored;
+  expect(latest.at(-1)).toEqual(sentBefore(newer));
+  expect(other.at(-1)).toEqual(sentBefore(NOW));
+
+  await act(async () => { finish({ state: "updated", added: 3, gone: 1 }); await earlier; });
+  await settle();
+  expect(latest).toEqual([sentBefore(newer)]);
+  expect(other).toEqual([sentBefore(NOW)]);
+  expect(updateButton()?.getAttribute("aria-label")).toBe(otherLabel);
+  expect(updateButton()?.disabled).toBe(false);
+  expect(update).toHaveBeenCalledTimes(2);
+});

@@ -178,14 +178,15 @@ export function useServeSessionFeedback(on: boolean, pane: () => Omit<SessionFee
     const link = linkApi();
     if (!on || !link) return;
     let served: LinkProvider | null = null;
+    let live = true;
     try {
       served = serveWorkFeedback(link, "creative", {
         notes: (project) => readSessionFeedback(project, { ...now.current(), openEntries: openRoomEntries }),
         answered: (a) => markSessionNote(a, { ...now.current(), openRoom: openRoomOf }),
         // Keeping the session in step (sessionInStep.ts): the newest session from that app hears what changed.
-        update: (u, until) => updateSession(u, until, { ...now.current(), openRoom: openRoomOf }),
+        update: (u, until) => updateSession(u, until, { ...now.current(), openRoom: openRoomOf, canApply: () => live }),
       });
     } catch { return; }
-    return () => served?.close();
+    return () => { live = false; served?.close(); };
   }, [on]);
 }

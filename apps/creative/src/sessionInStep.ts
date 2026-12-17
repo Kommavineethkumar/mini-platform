@@ -219,6 +219,8 @@ export interface InStepPane {
   listed: (session: string) => SessionInfo | undefined;
   /** The room of a session a session screen has open; else undefined. */
   openRoom?: (session: string) => unknown;
+  /** Whether this Trail provider is still serving the original call. */
+  canApply?: () => boolean;
 }
 
 /**
@@ -228,8 +230,13 @@ export interface InStepPane {
  */
 export async function updateSession(u: { project: string; outline: WorkOutline }, until: number, pane: InStepPane, clock: () => number = Date.now): Promise<WorkUpdateCounts | null> {
   const { collab, kv } = pane;
-  if (!collab || !kv) return null;
-  const session = newestSessionFrom(readBook(await kv.get(TRAIL_BOOK_KEY)), u.project, pane.listed);
+  if (!collab || !kv || pane.canApply?.() === false) return null;
+  const scope = collab.scope().key;
+  const current = () => pane.canApply?.() !== false && collab.scope().key === scope;
+  const stored = await kv.get(TRAIL_BOOK_KEY);
+  // The lookup may finish after Trail was disabled or the person moved to another workspace.
+  if (!current()) return null;
+  const session = newestSessionFrom(readBook(stored), u.project, pane.listed);
   const info = session ? pane.listed(session) : undefined;
   if (!session || !info) return null;
   const open = pane.openRoom?.(session);
@@ -238,6 +245,7 @@ export async function updateSession(u: { project: string; outline: WorkOutline }
   try {
     room = await collab.room<Item, unknown>(roomOf(session), { validate: validItem, presenceMs: 0 });
     await roomSettled(room as never);
+    if (!current()) return null;
     return await tellRoom(room as unknown as TellRoom, session, u.outline, info.kind, until, clock, false);
   } catch {
     return null;

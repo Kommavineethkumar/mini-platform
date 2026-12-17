@@ -9,11 +9,12 @@ import { finishUpdateReview, updateReview } from "../state/updates";
 export function UpdateReview() {
   const cur = updateReview.value;
   const [lines, setLines] = useState<ReviewLine[] | undefined>();
-  const confirmation = useReviewConfirmation(cur?.review.reviewId, true, () => {
+  const confirmation = useReviewConfirmation(cur?.review.reviewId, true, (app) => {
+    if (!cur) return;
     setLines(undefined);
-    finishUpdateReview(true, cur?.review.app.name, cur ? { appId: cur.appId, to: cur.review.app.version, from: cur.review.update?.from } : undefined);
+    finishUpdateReview(cur.review.reviewId, app.version);
   });
-  const close = () => { setLines(undefined); finishUpdateReview(false); };
+  const close = () => { if (cur) { setLines(undefined); finishUpdateReview(cur.review.reviewId); } };
   if (!cur) return null;
   const { review } = cur;
   const shown = lines ?? reviewLines(review);

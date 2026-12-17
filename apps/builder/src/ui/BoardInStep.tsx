@@ -33,7 +33,7 @@ const NO_BOOKS: Record<InStepTo, BoardsBook> = { canvas: [], creative: [] };
 export function useBoardInStep(project: string | null | undefined, on: boolean, now: WorkOutline | null, host: BoardInStepHost | undefined) {
   const [books, setBooks] = useState<Record<InStepTo, BoardsBook>>(NO_BOOKS);
   const [said, setSaid] = useState<Said | null>(null);
-  const active = useRef(new Set<string>());
+  const active = useRef(new Map<string, Set<InStepTo>>());
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
   const live = on && !!(host?.boards || host?.sessions);
   const store = (to: InStepTo): Book | undefined => (to === "canvas" ? host?.boards : host?.sessions);
@@ -94,30 +94,39 @@ export function useBoardInStep(project: string | null | undefined, on: boolean, 
     said: live && project ? said : null,
     busy: !!project && pending.has(project),
     sent: (p: string | null | undefined, outline: WorkOutline, to: InStepTo = "canvas") => {
-      if (live && p && currentSession === session.current) keep(to, p, outline);
+      if (!live || !p || currentSession !== session.current) return;
+      // An earlier Update receipt must not replace the outline just sent to a new place.
+      active.current.get(p)?.delete(to);
+      keep(to, p, outline);
     },
     update: async () => {
       if (!behindIn.length || !project || active.current.has(project) || !now || !host || currentSession !== session.current) return;
       const source = host.source();
       const requested = visit.current;
       // Keep an in-flight update busy if you leave and return to this project; other projects can proceed.
-      active.current.add(project);
-      setPending(new Set(active.current));
+      const targets = new Set(behindIn);
+      active.current.set(project, targets);
+      setPending(new Set(active.current.keys()));
       const results: InStepResults = {};
       try {
         await Promise.all(behindIn.map(async (to) => {
           let out: WorkBoardUpdate = { state: "absent" };
           try { if (source?.update) out = await source.update(project, now, to); } catch { /* said below */ }
+          if (currentSession !== session.current || !targets.has(to)) return;
           results[to] = out;
-          if (currentSession === session.current && out.state === "updated") keep(to, project, now);
+          if (out.state === "updated") keep(to, project, now);
         }));
       } finally {
         source?.rest();
       }
       if (currentSession !== session.current) return;
       active.current.delete(project);
-      setPending(new Set(active.current));
-      if (requested === visit.current) setSaid({ ...inStepSaid(results), at: Date.now() });
+      setPending(new Set(active.current.keys()));
+      if (requested === visit.current && targets.size) {
+        // The place may have received a new handoff while the other destination was still answering.
+        for (const to of behindIn) if (!targets.has(to)) delete results[to];
+        setSaid({ ...inStepSaid(results), at: Date.now() });
+      }
     },
   };
 }

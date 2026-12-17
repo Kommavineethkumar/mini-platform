@@ -2,16 +2,17 @@
 // already work fully and start on; "Experiments" holds the rest, which start off. The list and the switches live in
 // state/labs.ts; this page only shows them.
 import { Fragment } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Toggle } from "@mini/kit";
 import { api, HostError } from "../../api/client";
 import { quietDays } from "../../state/labUse";
 import { LABS, labNeeds, labOn, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
-import { apps, boot, readSetting } from "../../state/store";
-import { recentUpdates, refreshUpdates, startUpdate, updateOffers, updatingApps } from "../../state/updates";
+import { activeContext, apps, boot, readSetting } from "../../state/store";
+import { refreshUpdates, startUpdate, updateOffers, updatingApps } from "../../state/updates";
 import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
 import type { PageProps } from "../common/shell";
+import { contextKey } from "../library/savedCatalog";
 import { saveSetting } from "./core";
 import { SeamsThisSession } from "./LabSeams";
 import { CablesNow } from "./LabCables";
@@ -75,8 +76,18 @@ export function Labs(props: PageProps) {
   const [failed, setFailed] = useState<Partial<Record<LabId, string>>>({});
   // Labs whose app is installed at a version older than the lab: the switch is not one that copy knows, so it needs an update.
   const [stale, setStale] = useState<Partial<Record<LabId, true>>>({});
-  // Labs to turn on once their app's update lands, by app id, with when it was asked (an older update does not count).
-  const afterUpdate = useRef(new Map<string, { lab: Lab; at: number; to: string }>());
+  // A Labs row may only finish the app update it requested in this visit, not another update of the same version.
+  const afterUpdate = useRef(new Map<string, symbol>());
+  useLayoutEffect(() => {
+    const waiting = afterUpdate.current;
+    let scope = contextKey(activeContext.peek());
+    const off = activeContext.subscribe((c) => {
+      const next = contextKey(c);
+      if (next !== scope) waiting.clear();
+      scope = next;
+    });
+    return () => { off(); waiting.clear(); };
+  }, []);
 
   const flip = async (lab: Lab, on: boolean) => {
     const queue = pending.current;
@@ -107,25 +118,20 @@ export function Labs(props: PageProps) {
     }
   };
 
-  // An update that lands (straight away, or after its permission review) turns on the lab that asked for it.
-  const updated = recentUpdates.value;
-  useEffect(() => {
-    for (const [appId, want] of afterUpdate.current) {
-      const done = updated[appId];
-      if (!done || done.at < want.at || done.to !== want.to) continue;
-      afterUpdate.current.delete(appId);
-      setStale((prev) => ({ ...prev, [want.lab.id]: undefined }));
-      void flip(want.lab, true);
-    }
-  }, [updated]);
-
   const update = async (lab: Lab, appId: string) => {
     const offer = updateOffers.value[appId];
-    if (!offer) return;
-    afterUpdate.current.set(appId, { lab, at: Date.now(), to: offer.to });
-    const r = await startUpdate(appId, offer);
-    // "review" waits for the person's answer in the review dialog; the effect above finishes it.
-    if (r === "failed" || r === "unconfirmed") afterUpdate.current.delete(appId);
+    const waiting = afterUpdate.current;
+    if (!offer || waiting.has(appId)) return;
+    const attempt = Symbol();
+    waiting.set(appId, attempt);
+    const settled = (version?: string) => {
+      if (waiting.get(appId) !== attempt) return;
+      waiting.delete(appId);
+      if (version === offer.to) void flip(lab, true);
+    };
+    const r = await startUpdate(appId, offer, settled);
+    // The pending review's own response will settle it; failed or externally owned attempts leave no intent.
+    if (r !== "review") settled();
   };
 
   const row = (lab: Lab) => {

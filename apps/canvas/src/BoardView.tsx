@@ -737,7 +737,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {cursorSay}
           {laser && room && <LaserLayer key={JSON.stringify([room.scope.key, room.name])} peers={rs.peers} selfHue={laser.selfHue} vp={vp} boundsOf={(id) => store.current.bounds(id as ShapeId)} handle={laser.handle} />}
           {edges && rs.peers.length > 0 && !nav.presenting && (
-            <EdgeMarks peers={rs.peers} vp={vp} w={stageRef.current?.clientWidth ?? 0} h={stageRef.current?.clientHeight ?? 0} go={edges.go} />
+            <EdgeMarks peers={rs.peers} vp={vp} w={stageRef.current?.clientWidth ?? 0} h={stageRef.current?.clientHeight ?? 0} go={edges.go} board={canvasRef} />
           )}
           {laser?.on && (
             <div class="laser-pill" role="status">

@@ -306,4 +306,68 @@ describe("work.feedback.creative serves update (Labs, Trail)", () => {
     expect(l.served.size).toBe(0);
     shut();
   });
+
+  it.each(["disable Trail during the read", "switch workspace during the read", "disable Trail while opening a session"] as const)(
+    "leaves a pending update unapplied if you %s before the batch starts", async (change) => {
+      const s = await setup();
+      const quiet = change === "disable Trail while opening a session";
+      const shut = quiet ? () => {} : keepOpenRoom("s1", s.room);
+      const heard: Told[] = [];
+      const off = onSessionTold((t) => heard.push(t));
+      const l = fakeLink();
+      mocks.link = l.link;
+      const mount = (on: boolean) => act(async () => { render(h(Serve, { on, pane: () => s.pane }), root); });
+      const request = () => l.served.get(WORK_FEEDBACK_LINKS.creative)?.onCall?.(
+        WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: NOW }, { appId: "dev.mini.builder" },
+      );
+      let started = () => {};
+      let release = () => {};
+      const entered = new Promise<void>((resolve) => { started = resolve; });
+      const resume = new Promise<void>((resolve) => { release = resolve; });
+      try {
+        if (quiet) {
+          const open = s.f.collab.room;
+          vi.spyOn(s.f.collab, "room").mockImplementationOnce(async (...args) => {
+            const room = await open(...args);
+            started();
+            await resume;
+            return room;
+          });
+        } else {
+          const read = s.kv.get;
+          vi.spyOn(s.kv, "get").mockImplementationOnce(async (key) => {
+            started();
+            await resume;
+            return read(key);
+          });
+        }
+        await mount(true);
+        const pending = request();
+        expect(pending).toBeDefined();
+        await entered;
+        const before = copy(s.room.entries());
+        if (change === "switch workspace during the read") {
+          vi.spyOn(s.f.collab, "scope").mockReturnValue(personalCollabScope("local:ws_2", { workspace: "Other space" }));
+        } else {
+          await mount(false);
+          expect(l.served.size).toBe(0);
+          await mount(true);
+        }
+        release();
+        expect(await pending).toEqual({ ok: false, added: 0, gone: 0 });
+        expect(heard).toEqual([]);
+        expect(copy(s.room.entries())).toEqual(before);
+        expect(s.f.closed).toEqual(quiet ? [roomOf("s1")] : []);
+        if (change !== "switch workspace during the read") {
+          expect(await request()).toEqual({ ok: true, added: 1, gone: 1 });
+        }
+      } finally {
+        release();
+        off();
+        shut();
+        s.room.close();
+      }
+    },
+  );
+
 });

@@ -87,3 +87,47 @@ it("shows a teammate's edge tab on a live setting change, glides to them on clic
   expect(asha.entries()).toEqual(board);
   expect(net.log).toHaveLength(writes);
 });
+
+async function mountFocusedEdge() {
+  const net = relay();
+  const remote = fakeCollab(teamScope("member", { id: "usr_asha", name: "Asha" }), net);
+  asha = (await remote.collab.room("canvas")) as CanvasRoom;
+  fixture.collab = fakeCollab(teamScope("member"), net).collab;
+  fixture.settings = { labsEdgeMarks: true };
+  await act(async () => { render(<App />, host); });
+  await tick(50);
+  asha.setPresence({ cursor: { x: 2_000, y: 150 } });
+  await tick(150);
+  const edge = tab(), canvas = host.querySelector<HTMLCanvasElement>("canvas[tabindex='0']");
+  if (!edge || !canvas) throw new Error("missing edge tab or board");
+  edge.focus();
+  expect(document.activeElement).toBe(edge);
+  return { edge, canvas, peer: asha };
+}
+
+it("moves keyboard focus back to the board when activating a tab makes it disappear", async () => {
+  const { edge, canvas } = await mountFocusedEdge();
+  await act(async () => { edge.click(); });
+  await tick(900);
+  expect(tab()).toBeNull();
+  expect(document.activeElement).toBe(canvas);
+});
+
+it("returns focus to the board when the focused teammate moves into view remotely", async () => {
+  const { canvas, peer } = await mountFocusedEdge();
+  peer.setPresence({ cursor: { x: 400, y: 300 } });
+  await tick(150);
+  expect(tab()).toBeNull();
+  expect(document.activeElement).toBe(canvas);
+});
+
+it("does not steal newer focus when a teammate's tab disappears", async () => {
+  const { peer } = await mountFocusedEdge();
+  const elsewhere = host.querySelector<HTMLButtonElement>('button[aria-label="More"]');
+  if (!elsewhere) throw new Error("missing toolbar");
+  elsewhere.focus();
+  peer.setPresence({ cursor: { x: 400, y: 300 } });
+  await tick(150);
+  expect(tab()).toBeNull();
+  expect(document.activeElement).toBe(elsewhere);
+});
