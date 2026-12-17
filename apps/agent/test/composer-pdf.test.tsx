@@ -172,6 +172,17 @@ describe("PDF in Reader: Controller.attach", () => {
     expect(c.state.attaching).toBeUndefined();
   });
 
+  it.each([
+    ["no PDF open", "No PDF is open. Pass a workspace-relative `path` to a .pdf file.", "No PDF is open. Open one in the Reader, then try again."],
+    ["a Reader that could not prepare the text", "Reader couldn't prepare the text for this PDF. The person can still open Page view to read it.", "The Reader couldn't read the words in this PDF."],
+    ["a scan", "Scan.pdf has no selectable text; it looks like a scanned image.", "This PDF is a scan, so there is no text to add."],
+  ])("for %s thrown by the host (an app's own error is a failed call, not a denial): says it in plain words", async (_name, message, line) => {
+    const { c } = start(async () => { throw new Error(message); });
+    await c.attach(must(pdfRow(c)));
+    expect(c.state.error).toBe(line);
+    expect(c.state.attachments).toEqual([]);
+  });
+
   it("drops an answer that arrives after the person moved on", async () => {
     let release: (v: unknown) => void = () => {};
     const { c } = start(() => new Promise((r) => { release = r; }));
