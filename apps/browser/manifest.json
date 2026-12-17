@@ -2024,6 +2024,40 @@
       "handler": "worker"
     },
     {
+      "id": "browser.icons.v1",
+      "title": "Site icons",
+      "description": "Gives the small icons of sites the person has already opened in normal tabs, for the addresses you list. Never fetches from the internet; private tabs, previews and agent tabs never add to it. Mostly for Mini's own screens.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "urls": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "The web addresses to look up.",
+            "items": {
+              "type": "string",
+              "maxLength": 2048
+            }
+          }
+        },
+        "required": [
+          "urls"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "icons": {
+            "type": "object",
+            "description": "The icon of each address that has one, keyed by the address as given."
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "browser.bookmarks.list.v1",
       "title": "List bookmarks",
       "description": "Lists bookmarks and their folders. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",

@@ -575,3 +575,50 @@ describe("browser.tabs.list.v1 and export with project profiles", () => {
     expect(out.tabs).toBe(3);
   });
 });
+
+describe("browser.icons.v1", () => {
+  const PNG = "data:image/png;base64,AAAA";
+  const icons = { "example.com": PNG, "private-only.test": "https://not-an-image.test/x.png" };
+  const run = (input: unknown, c = ctx({ [KV.icons]: icons })) => (worker as any)["browser.icons.v1"](input, c);
+
+  it("answers the icons for the listed addresses", async () => {
+    const out = await run({ urls: ["https://www.example.com/a?b=1", "https://nothing.test/", "mailto:a@example.com", "https://private-only.test/"] });
+    expect(out).toEqual({ icons: { "https://www.example.com/a?b=1": PNG } });
+  });
+
+  it("answers nothing to an agent run (ctx.task)", async () => {
+    const out = await run({ urls: ["https://example.com/"] }, { ...ctx({ [KV.icons]: icons }), task: "run-1" });
+    expect(out).toEqual({ icons: {} });
+  });
+
+  it("rejects an empty list, more than 20 addresses and a non-string", async () => {
+    await expect(run({ urls: [] })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(run({})).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(run(undefined)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(run({ urls: Array.from({ length: 21 }, (_, i) => `https://s${i}.test/`) })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(run({ urls: ["https://example.com/", 7] })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(run({ urls: ["https://example.com/" + "a".repeat(2048)] })).rejects.toMatchObject({ code: "invalid_input" });
+    expect(await run({ urls: Array.from({ length: 20 }, (_, i) => `https://s${i}.test/`) })).toEqual({ icons: {} });
+  });
+
+  it("answers an empty set when the stored icons cannot be read", async () => {
+    const broken = { cap: async () => { throw new Error("storage is down"); } };
+    expect(await run({ urls: ["https://example.com/"] }, broken as any)).toEqual({ icons: {} });
+  });
+
+  it("never reads anything but the icon store", async () => {
+    const base = ctx({ [KV.icons]: icons, [KV.history]: [{ url: "https://example.com/", title: "T", visitedAt: 1 }], [KV.tabs]: tabsState });
+    const read: string[] = [];
+    const spy = { ...base, cap: async (cap: string, op: string, args: any) => { read.push(`${op}:${args?.key}`); return base.cap(cap, op, args); } };
+    await run({ urls: ["https://example.com/"] }, spy as any);
+    expect(read).toEqual([`get:${KV.icons}`]);
+  });
+
+  it("is declared in the manifest as a read-only worker action", async () => {
+    const { default: manifest } = await import("../manifest.json");
+    const action = manifest.actions.find((a: { id: string }) => a.id === "browser.icons.v1") as any;
+    expect(action).toMatchObject({ sideEffect: "none", handler: "worker" });
+    expect(action.input.properties.urls).toMatchObject({ type: "array", minItems: 1, maxItems: 20 });
+    expect(action.title).toBe("Site icons");
+  });
+});
