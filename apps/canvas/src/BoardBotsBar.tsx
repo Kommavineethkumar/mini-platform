@@ -2,9 +2,14 @@
 // (with an optional purpose, so one bot can be on a board twice for different jobs), and removes one. Also the list of
 // bots the comment composer offers after `@`. Shown only while the Canvas Labs switch `labsTagBots` is on.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, IconButton } from "@mini/kit";
+import { Button, ErrorNote, frameHidden, IconButton } from "@mini/kit";
 import { MAX_PURPOSE, botLabel, botUnavailable, suggestBots, tagQuery, type BoardBot, type MyBot } from "./boardBots";
 import type { BoardBotsView } from "./useBoardBots";
+
+const ownsFocus = (source: HTMLButtonElement) => {
+  const doc = source.ownerDocument;
+  return doc.hasFocus() && !frameHidden(doc) && doc.activeElement === source;
+};
 
 export function BoardBotsBar({ view, readOnly, canEdit }: { view: BoardBotsView; readOnly: boolean; canEdit?(): boolean }) {
   const [adding, setAdding] = useState(false);
@@ -19,27 +24,34 @@ export function BoardBotsBar({ view, readOnly, canEdit }: { view: BoardBotsView;
   currentReadOnly.current = readOnly;
   const writing = useRef(false);
   const editing = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
   const bot = useRef<HTMLSelectElement>(null);
   const reason = useRef<HTMLInputElement>(null);
   const canWrite = () => !currentReadOnly.current && (canEdit?.() ?? true);
-  const openingFrom = useRef<HTMLButtonElement>();
+  const openingFrom = useRef<{ trigger: HTMLButtonElement; cached: boolean }>();
   const open = (event: MouseEvent) => {
     if (!canWrite() || writing.current) return;
     const trigger = event.currentTarget as HTMLButtonElement;
-    openingFrom.current = trigger.ownerDocument.activeElement === trigger && !view.mineError &&
-      view.mine?.some(candidate => !botUnavailable(candidate)) ? trigger : undefined;
+    const cached = !view.mineError && !!view.mine?.some(candidate => !botUnavailable(candidate));
+    openingFrom.current = ownsFocus(trigger) ? { trigger, cached } : undefined;
     editing.current = true;
     setAdding(true);
     setProblem(null);
     if (view.mine === null || view.mineError) view.listMine();
   };
   useLayoutEffect(() => {
-    const trigger = openingFrom.current;
+    const source = openingFrom.current;
     openingFrom.current = undefined;
+    const target = form.current;
+    if (!source || !adding || !editing.current || !canWrite() || !target?.isConnected) return;
+    const { trigger, cached } = source;
+    const doc = target.ownerDocument;
+    if (trigger.ownerDocument !== doc || !doc.hasFocus() || frameHidden(doc)) return;
+    if (doc.activeElement && doc.activeElement !== trigger && doc.activeElement !== doc.body) return;
+    // Keep focus in the form while its directory is unavailable. A later result must not place focus.
     const field = bot.current;
-    if (!trigger || !adding || !editing.current || readOnly || !field?.isConnected || field.disabled) return;
-    const { activeElement, body } = field.ownerDocument;
-    if (!activeElement || activeElement === trigger || activeElement === body) field.focus({ preventScroll: true });
+    const ready = cached && field?.isConnected && !field.disabled && !!field.value;
+    (ready ? field : target).focus({ preventScroll: true });
   }, [adding]);
   const close = () => { compose(false); editing.current = false; setAdding(false); setProblem(null); };
   const chosen = pick ? view.mine?.find((b) => b.id === pick && !botUnavailable(b)) : view.mine?.find((b) => !botUnavailable(b));
@@ -83,7 +95,7 @@ export function BoardBotsBar({ view, readOnly, canEdit }: { view: BoardBotsView;
         {!readOnly && !adding && <Button size="sm" kind="ghost" icon="plus" disabled={pending} onClick={open}>Add a bot</Button>}
       </div>
       {!readOnly && adding && (
-        <form class="fb-bots-add" aria-label="Add a bot to this board" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+        <form ref={form} class="fb-bots-add" aria-label="Add a bot to this board" tabIndex={-1} onSubmit={(e) => { e.preventDefault(); void add(); }}>
           {view.mine === null && <p class="chat-note" role="status">Listing your bots…</p>}
           {view.mine !== null && !view.mine.length && !view.mineError && <p class="chat-note">You have no bots yet. Make one in Agent › Bots, with a mention trigger, and add it here.</p>}
           {!!view.mine?.length && <>
@@ -103,8 +115,14 @@ export function BoardBotsBar({ view, readOnly, canEdit }: { view: BoardBotsView;
             </label>
           </>}
           <ErrorNote error={view.mineError} />
-          {view.mineError && <Button type="button" size="sm" kind="ghost" disabled={pending} onClick={() => {
-            if (canWrite() && editing.current && !writing.current) view.listMine();
+          {view.mineError && <Button type="button" size="sm" kind="ghost" disabled={pending} onClick={(e) => {
+            if (!canWrite() || !editing.current || writing.current) return;
+            const source = e.currentTarget as HTMLButtonElement, target = form.current;
+            const preserve = !!target?.contains(source) && ownsFocus(source);
+            view.listMine();
+            if (preserve && target?.isConnected && form.current === target && ownsFocus(source)) {
+              target.focus({ preventScroll: true });
+            }
           }}>Retry bot list</Button>}
           <Button size="sm" kind="ghost" disabled={pending} onClick={() => { if (!writing.current) close(); }}>Cancel</Button>
           <Button type="submit" size="sm" kind="primary" disabled={!chosen || pending || composing}>{pending ? "Adding…" : "Add bot"}</Button>

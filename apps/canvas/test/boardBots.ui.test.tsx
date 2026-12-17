@@ -127,6 +127,51 @@ it.each(["Retry", "Cancel and reopen"])("recovers a failed Canvas bot list throu
   expect(room.update).not.toHaveBeenCalled();
 });
 
+it.each(["cold", "Retry", "outside", "parked"] as const)("keeps keyboard context while the bot directory waits: %s", async (from) => {
+  const room = fakeRoom([]);
+  let deliver: (value: unknown) => void = () => { throw new Error("Missing held directory read"); };
+  const pending = new Promise<unknown>(resolve => { deliver = resolve; });
+  const call = vi.fn().mockReturnValue(pending);
+  if (from === "Retry") call.mockRejectedValueOnce(new Error("Fixture directory unavailable"));
+  const mini = { on: () => () => {}, call };
+  function Probe() {
+    const view = useBoardBots({ on: true, mini, room, me: ME, entries: [], kv: undefined, frameName: () => "Fixture" });
+    return <BoardBotsBar view={view} readOnly={false} />;
+  }
+  const el = document.body.appendChild(document.createElement("div"));
+  host = el;
+  const outside = document.body.appendChild(document.createElement("button"));
+  const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const html = document.documentElement;
+  const button = (label: string) => need([...el.querySelectorAll("button")].find(el => el.textContent === label), label);
+  if (from === "parked") html.setAttribute("data-frame-hidden", "");
+  try {
+    await act(() => render(<Probe />, el));
+    const open = button("Add a bot");
+    (from === "outside" ? outside : open).focus();
+    await act(() => { open.click(); });
+    if (from === "Retry") {
+      const retry = await vi.waitFor(() => button("Retry bot list"));
+      retry.focus();
+      await act(() => { retry.click(); });
+    }
+    const form = need(el.querySelector("form.fb-bots-add"), "the current bot chooser");
+    expect(form.textContent).toContain("Listing your bots");
+    if (from === "parked") expect(document.activeElement).not.toBe(form);
+    else expect(document.activeElement).toBe(from === "outside" ? outside : form);
+    outside.focus();
+    await act(async () => { deliver({ bots: [{ id: "held", title: "Checklist helper" }] }); await pending; });
+    expect(form.querySelector("select")?.value).toBe("held");
+    expect(document.activeElement).toBe(outside);
+    expect(call.mock.calls).toEqual(Array.from({length: from === "Retry" ? 2 : 1}, () => [BOTS_LIST, { limit: 100 }]));
+    expect(room.update).not.toHaveBeenCalled();
+  } finally {
+    if (from === "parked") html.removeAttribute("data-frame-hidden");
+    foreground.mockRestore();
+    outside.remove();
+  }
+});
+
 it.each(["attach", "remove"] as const)("keeps the saved board bot list when storage refuses to %s", async operation => {
   const attaching = operation === "attach";
   const room = fakeRoom([]);
