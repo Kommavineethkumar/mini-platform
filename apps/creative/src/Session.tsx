@@ -41,7 +41,8 @@ import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, m
 import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
 import { BUILDING, FAN_OUT_INTENT, fanOutLab, fanOutLabel, handOffOf, sentText, toBuildOf } from "./fanOut";
 import { SessionPour, usePourSwitch } from "./SessionPour";
-import { keepOpenRoom, useStopsHere } from "./trail";
+import { keepOpenRoom, trailLab, useStopsHere } from "./trail";
+import { cardIdOf } from "./cardsLink";
 import { ChangedMark } from "./ChangedMark";
 
 type Order = "written" | "votes";
@@ -2364,7 +2365,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   };
   const putOnBoard = () => sendFromSession("canvas", () => {
     const read = boardOf(rs.entries, kind, me.id);
-    return withTrail(toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now()), trail);
+    // New cards from the session (Trail, Labs; cardsLink.ts): with the lab on, each note's card id goes too, so the board knows
+    // later which of the session's cards it already has.
+    const ids = (() => { try { return trailLab(mini.settings); } catch { return false; } })() ? (entry: string) => cardIdOf(opening.session, entry) : undefined;
+    return withTrail(toCanvas(sessionBack(), veiled ? veil(read) : read, veiled, handoffId(), Date.now(), ids), trail);
   });
   const makeApp = (card: CardView | null) => sendFromSession("builder", () => {
     const read = boardOf(rs.entries, kind, me.id);

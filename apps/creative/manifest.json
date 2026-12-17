@@ -110,6 +110,10 @@
         "answered",
         "update"
       ]
+    },
+    {
+      "id": "work.cards.creative",
+      "version": "1.0.0"
     }
   ],
   "consumes": [

@@ -9653,6 +9653,11 @@
           "id": "work.here.creative",
           "range": "^1.0.0",
           "optional": true
+        },
+        {
+          "id": "work.cards.creative",
+          "range": "^1.0.0",
+          "optional": true
         }
       ]
     }
@@ -10969,6 +10974,10 @@
             "answered",
             "update"
           ]
+        },
+        {
+          "id": "work.cards.creative",
+          "version": "1.0.0"
         }
       ],
       "consumes": [

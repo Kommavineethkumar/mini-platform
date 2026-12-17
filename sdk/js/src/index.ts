@@ -47,6 +47,7 @@ export * from "./link";
 export * from "./kept";
 export * from "./workHere";
 export * from "./workFeedback";
+export * from "./workCards";
 export { checkWidgetData, isWidgetData, WIDGET_KINDS, WIDGET_TINTS, type MiniWidgets } from "./widgets";
 export { SIDEBAR_COMMANDS, type MiniSidebar, type SidebarEntry, type SidebarEntryKind, type SidebarCommand, type SidebarCommandArgs } from "./sidebar";
 export { createCollabRoom, inspectTeamRoomRecovery, makeCollab, mergeText, personalDriver, teamDriver } from "./collab";
