@@ -172,6 +172,41 @@ it("does not need Portal history to show the bundled version and its notes", asy
   expect(portal).not.toHaveBeenCalled();
 });
 
+it.each([
+  { name: "newer release", result: { versions: [{ version: "1.3.0" }, { version: "1.2.0" }] }, allowed: true },
+  { name: "newer blocked release", result: { versions: [{ version: "1.3.0", blockedAt: 1 }, { version: "1.2.0" }] }, allowed: true },
+  { name: "listed release blocked", result: { versions: [{ version: "1.2.0", blockedAt: 1 }] }, allowed: false },
+  { name: "empty version history", result: { versions: [] }, allowed: true },
+  { name: "empty legacy version history", result: [], allowed: true },
+  { name: "unrecognized history", result: { versions: {} }, allowed: true },
+])("keeps the listing note truthful without a confirmed latest version ($name)", async ({ result, allowed }) => {
+  const portal = vi.spyOn(api, "portal").mockResolvedValueOnce(result);
+  await show(entry({ whatsNew: "Notes from the listed package." }));
+  await vi.waitFor(() => expect(notes()[0]?.textContent).toBe("Notes from the listed package."));
+  const row = notes()[0]?.previousElementSibling;
+  expect(row?.textContent).toContain("listed");
+  expect(row?.textContent).not.toContain("latest");
+  expect([...document.body.querySelectorAll("button")].some(button => button.textContent === "Install")).toBe(allowed);
+  expect(retryHistory()).toBeUndefined();
+  expect(portal.mock.calls).toEqual([["prt_1", "GET", versionsPath]]);
+});
+
+it("keeps cached listing notes when the visit changes without reusing latest-history evidence", async () => {
+  const prior = contexts.peek();
+  const portal = vi.spyOn(api, "portal").mockResolvedValueOnce({ versions: [{ version: "1.2.0" }] });
+  try {
+    activeWorkspace("a");
+    await show(entry({ whatsNew: "Listed package notes." }));
+    await vi.waitFor(() => expect(notes()[0]?.previousElementSibling?.textContent).toContain("latest"));
+    await act(() => { activeWorkspace("b"); activeWorkspace("a"); });
+    expect(notes()[0]?.textContent).toBe("Listed package notes.");
+    expect(notes()[0]?.previousElementSibling?.textContent).toContain("listed");
+    expect(portal.mock.calls).toEqual([["prt_1", "GET", versionsPath]]);
+  } finally {
+    await act(() => { render(null, root); contexts.value = prior; });
+  }
+});
+
 describe("release notes in the versions list", () => {
   it("shows the current version's notes under that row only", async () => {
     await open(entry({ whatsNew: "Faster cards." }));

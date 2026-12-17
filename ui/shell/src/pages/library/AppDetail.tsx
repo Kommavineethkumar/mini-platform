@@ -29,7 +29,7 @@ import { ThemePreview, entryPack } from "./ThemeShelf";
 
 interface VersionRow { version: string; createdAt?: number; sha256?: string; blockedAt?: number }
 type VersionVisit = { key: string; context: string };
-type VersionRead = { visit: VersionVisit; rows: VersionRow[]; unavailable?: boolean };
+type VersionRead = { visit: VersionVisit; rows: VersionRow[]; headVersion?: string; unavailable?: boolean };
 
 function useVersions(e: RichEntry) {
   const key = JSON.stringify([e.source, e.packageId, e.version]);
@@ -54,7 +54,10 @@ function useVersions(e: RichEntry) {
       const v = await api.portal<any>(sourceFrom(e.source), "GET", `/packages/${encodeURIComponent(e.packageId)}/versions`);
       const arr: any[] = Array.isArray(v) ? v : Array.isArray(v?.versions) ? v.versions : [];
       const rows = arr.map((x) => ({ version: String(x.version), createdAt: x.createdAt ?? x.created_at, sha256: x.sha256, blockedAt: typeof x.blockedAt === "number" ? x.blockedAt : undefined })).filter((x) => x.version);
-      return { visit: shown, rows: rows.length ? rows : fallback };
+      // A fallback is still the listing, not evidence of the first version in the returned history.
+      const top = rows.at(0);
+      const headVersion = top && typeof arr[0]?.version === "string" && top.version === arr[0].version && top.blockedAt === undefined ? top.version : undefined;
+      return { visit: shown, rows: rows.length ? rows : fallback, headVersion };
     } catch {
       return { visit: shown, rows: fallback, unavailable: true };
     }
@@ -86,7 +89,7 @@ function useVersions(e: RichEntry) {
       }
     } : undefined;
   const leave = () => { visit.current = { ...visit.current }; };
-  return { data: current?.rows, unavailable: current?.unavailable === true, loading: !current || versions.loading, retry, retrying, leave };
+  return { data: current?.rows, headVersion: current?.visit === shown ? current.headVersion : undefined, unavailable: current?.unavailable === true, loading: !current || versions.loading, retry, retrying, leave };
 }
 
 export function AppDetail(props: {
@@ -241,7 +244,7 @@ export function AppDetail(props: {
                 <div>
                   <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5) }}>
                     <span class="num" style={{ fontWeight: "var(--fw-semibold)" }}>{v.version}</span>
-                    {v.version === e.version && <span class="muted">{versions.unavailable ? "listed" : "latest"}</span>}
+                    {v.version === e.version && <span class="muted">{e.source === "local" || versions.headVersion === v.version ? "latest" : "listed"}</span>}
                     {v.blockedAt !== undefined && <Pill kind="danger">Blocked</Pill>}
                     {v.createdAt && <span class="muted" style={{ marginLeft: "auto" }}>{new Date(v.createdAt).toLocaleDateString()}</span>}
                   </div>
