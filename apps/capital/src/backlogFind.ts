@@ -23,3 +23,10 @@ export function countBy(rows: Row[], key: string, values: readonly string[]): Re
   for (const row of rows) { const value = String(row[key] ?? ""); if (value in counts) counts[value] += 1; }
   return counts;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** True when the row was added within the last 24 hours. */
+export function isNew(row: Row, now = Date.now()): boolean {
+  const created = Date.parse(String(row.createdAt ?? ""));
+  return Number.isFinite(created) && now - created >= 0 && now - created < DAY_MS;
+}

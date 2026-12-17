@@ -17,3 +17,6 @@
 .backlog-chip-count { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .backlog-filters { display: flex; flex-direction: column; gap: var(--sp-2); margin-bottom: var(--sp-3); }
 .backlog-filters .filters { align-items: center; }
+
+/* "New" badge: a small accent pill beside titles added in the last day. */
+.backlog-new { display: inline-block; margin-left: var(--sp-15); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); vertical-align: middle; }

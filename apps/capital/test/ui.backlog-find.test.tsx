@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" } } }));
 import { BacklogView } from "../src/BacklogView";
-import { matchesQuery } from "../src/backlogFind";
+import { isNew, matchesQuery } from "../src/backlogFind";
 import { categories, type Row } from "../src/core";
 
 const host = document.body.appendChild(document.createElement("div"));
@@ -74,5 +74,18 @@ describe("Capital Backlog chip filters", () => {
     expect(chip("Category filter", categories[1])?.textContent).toBe(`${categories[1]}1`);
     await act(() => { chip("Energy filter", "High")?.click(); });
     expect(titles()).toHaveLength(3);
+  });
+});
+
+describe("Capital Backlog New badge", () => {
+  it("marks only rows added in the last day", async () => {
+    const now = Date.parse("2026-01-03T12:00:00Z");
+    expect(isNew(rows[2], now)).toBe(true);
+    expect(isNew(rows[1], now)).toBe(false);
+    expect(isNew({ id: "x" }, now)).toBe(false);
+    const fresh: Row = { ...rows[0], id: "b9", title: "Fresh", createdAt: new Date().toISOString() };
+    await act(() => render(<BacklogView backlog={[...rows, fresh]} act={async () => true} category={categories[0]} setCategory={noop}
+      energy="Medium" setEnergy={noop} expectedOutput="" setExpected={noop} setIntention={noop} setTab={noop} setPromotion={noop} />, host));
+    expect([...host.querySelectorAll(".backlog-new")].map(n => n.closest("article")?.querySelector("strong")?.textContent)).toEqual(["Fresh"]);
   });
 });
