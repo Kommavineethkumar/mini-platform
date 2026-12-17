@@ -1,0 +1,6 @@
+/* Reading progress: a thin line at the top of the Reader that follows the scroll. It takes no room in the layout. */
+.reader-progress { position: sticky; top: 0; grid-column: 1 / -1; height: 0; pointer-events: none; }
+.reader-progress-fill { height: 3px; width: 100%; transform-origin: left center; background: var(--accent); opacity: .85; transition: transform var(--dur-fast) var(--ease-linear); }
+.reader.dark .reader-progress-fill { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .reader-progress-fill { transition: none; } }
+@media (forced-colors: active) { .reader-progress-fill { background: Highlight; } }
