@@ -112,8 +112,11 @@ function ListingResults({ org, status, query, onOpen, bundle }: { org: string; s
     <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="box" title={status ? `No ${status} listings` : "No listings yet"} sub="Publish an app, or approve what members request, and it shows up here." />}>
       {(rows) => {
         const found = matchListings(rows, query, s.nameOf);
-        return found.length ? <ListingTable rows={found} onOpen={onOpen} bundle={bundle} />
-          : <EmptyState icon="search" title="No listings match" sub="Try an app name, a version or who asked for it." />;
+        if (!found.length) return <EmptyState icon="search" title="No listings match" sub="Try an app name, a version or who asked for it." />;
+        return <>
+          {query.trim() !== "" && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{found.length}</span> of {plural(rows.length, "listing")}</p>}
+          <ListingTable rows={found} onOpen={onOpen} bundle={bundle} />
+        </>;
       }}
     </Async>
   );
