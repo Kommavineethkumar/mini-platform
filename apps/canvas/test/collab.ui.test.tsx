@@ -5842,6 +5842,41 @@ describe("Comments on frames", () => {
     expect(document.activeElement).toBe(next);
   });
 
+  it.each([false, true])("keeps the numeric editor usable after adopting a teammate's width (outside focus: %s)", async outside => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const id = "asha1:3";
+    const shape = rect({ w: 100, text: "Review this shape", parent: { id: "asha1:1", pos: "V" }, x: 30, y: 30 });
+    await asha.update(id, shape);
+    await mount(teamScope("member"));
+    await click(await reachButton("Layers"));
+    const row = must([...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent?.includes("Review this shape")));
+    await click(row);
+    await click(await reachButton("Inspect"));
+    const field = () => host.querySelector<HTMLInputElement>('.review input[aria-label="Width in pixels"]');
+    await waitFor(() => expect(field()?.value).toBe("100"));
+    const numeric = must(field());
+    numeric.focus();
+    await act(() => { numeric.value = "245"; numeric.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { await asha.update(id, { ...shape, w: 160 }); });
+    await waitFor(() => expect(button("Use board width")).toBeTruthy());
+    const choice = must(button("Use board width"));
+    choice.focus();
+    const next = outside ? canvas() : numeric;
+    if (outside) next.focus();
+    expect(document.hasFocus()).toBe(true);
+    expect(document.activeElement).toBe(outside ? next : choice);
+    const writes = net.log.length;
+    await click(choice);
+    expect(choice.isConnected).toBe(false);
+    expect(field()).toBe(numeric);
+    expect(numeric.value).toBe("160");
+    expect(net.log).toHaveLength(writes);
+    expect(asha.get(id)?.value).toMatchObject({ w: 160 });
+    expect(document.activeElement).toBe(next);
+  });
+
   it.each([true, false])("deliberately clears an empty Inspect label only after a press (teammate edit: %s)", async teammateEdited => {
     mocks.settings = { labsReviewRound: true };
     const asha = await teammate();

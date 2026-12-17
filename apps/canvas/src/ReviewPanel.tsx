@@ -321,8 +321,16 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
       {!waiting && unconfirmed && !conflict && <p class="review-hint" role="status">Mini could not confirm this edit. Your edit was kept.</p>}
       {!waiting && conflict && <div>
         <p class="review-hint" id={conflictId} role="status">{p.label} changed on the board to {p.value}{p.unit}. Your edit was kept.</p>
-        <Button size="sm" kind="ghost" onClick={() => {
-          if (live.current && boardNow.current === p.value && draft === draftNow.current) { reset(); p.onCancel(); }
+        <Button size="sm" kind="ghost" onClick={event => {
+          if (!live.current || boardNow.current !== p.value || draft !== draftNow.current) return;
+          const source = event.currentTarget;
+          reset();
+          p.onCancel();
+          if (!(source instanceof HTMLButtonElement)) return;
+          const doc = source.ownerDocument, target = field.current;
+          // Keep typing in the same number field when its deliberate choice removes the focused button.
+          if (target?.isConnected && !target.disabled && target.ownerDocument === doc &&
+              doc.hasFocus() && !frameHidden(doc) && doc.activeElement === source) target.focus({ preventScroll: true });
         }}>Use board {p.label.toLowerCase()}</Button>
         <Button size="sm" disabled={p.disabled} onClick={() => {
           if (draft && draft === draftNow.current && field.current) commit(field.current, true, draft);
