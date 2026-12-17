@@ -1605,3 +1605,28 @@ it("shows Mail recipient suggestions again on a focused edit after Escape", asyn
   expect(dialog.isConnected).toBe(false);
   expect(world.calls.some(([k]) => k === "send" || k === "mail.send" || k === "create")).toBe(false);
 });
+
+it("uses plain Enter in a Mail reply subject to edit the body without submitting", async () => {
+  await mount();
+  await open(/^Mail: Launch notes/);
+  const subject = must(root.querySelector<HTMLInputElement>('input[aria-label="Subject"]'));
+  const message = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+  const sends = () => world.calls.filter(([method]) => method === "send");
+  await type(message, "Keep this unfinished reply");
+  await type(subject, "Re: Planning");
+  subject.focus();
+  await key(subject, "Enter", { isComposing: true });
+  expect(document.activeElement).toBe(subject);
+  expect(sends()).toEqual([]);
+  await key(subject, "Enter", { repeat: true });
+  expect(document.activeElement).toBe(subject);
+  await key(subject, "Enter");
+  expect(document.activeElement).toBe(message);
+  expect(subject.value).toBe("Re: Planning");
+  expect(message.value).toBe("Keep this unfinished reply");
+  expect(sends()).toEqual([]);
+  const send = button(/^Send$/);
+  send.focus();
+  await act(() => send.click());
+  expect(sends()).toEqual([["send", "c3", { subject: "Re: Planning", body: "Keep this unfinished reply" }]]);
+});

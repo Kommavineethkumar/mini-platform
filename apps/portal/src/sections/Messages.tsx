@@ -894,7 +894,15 @@ function Composer({ kind, subject: thread, people, onSend, receiptScope }: {
         else edit({ subject: field.value });
       }}>
       <span id="msg-compose-keys" class="sr-only">Enter sends. Shift+Enter starts a new line.</span>
-      {kind === "mail" && <input class="inp msg-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={(e) => edit({ subject: e.currentTarget.value })} />}
+      {kind === "mail" && <input class="inp msg-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={(e) => edit({ subject: e.currentTarget.value })}
+        onKeyDown={e => {
+          if (e.key !== "Enter" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || composing.current ||
+              e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+          // A plain Enter here advances the reply, rather than implicitly submitting its already-entered body.
+          e.preventDefault();
+          const doc = e.currentTarget.ownerDocument;
+          if (!e.repeat && doc.hasFocus() && doc.activeElement === e.currentTarget) input.current?.focus();
+        }} />}
       <div class="msg-compose-row">
         <div class="msg-input">
           <textarea ref={input} class="inp" rows={2} aria-label="Message" aria-describedby="msg-compose-keys" placeholder="Message, @ to mention" value={draft}
