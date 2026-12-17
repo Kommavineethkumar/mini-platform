@@ -44,6 +44,8 @@ import type { HostModel, ModelStatus } from "../core/app/model";
 import { StartScreen, hasRecentWork } from "./StartScreen";
 import { Thread, type ThreadRun } from "./Thread";
 import { FeedbackHome, useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
+import { BoardInStep, useBoardInStep } from "./BoardInStep";
+import { outlineNow } from "../core/inStep";
 import { changeRequest, type HomeNote } from "../core/feedback";
 import { canGoForwardTo, canGoTo, canRedo, canUndo, commit, goForwardTo, goTo, redo, undo, withApp } from "../core/app/history";
 import { BuildStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
@@ -956,6 +958,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const sent = await sendTo(back.app, back.params, { request: host.request ?? (async () => null), openView: (o) => open(o) });
     if (!sent.ok) say(sent.message);
   };
+  // Keeping the board in step (Labs, Trail; core/inStep.ts): what the app would put on a board now, against what it last did.
+  const appHtml0 = draft.app?.html, appName0 = draft.name.trim() || draft.app?.header.name || "";
+  const outline = useMemo(() => (trailLab && appHtml0 !== undefined ? outlineNow({ name: appName0, parts: partsOf(appHtml0) }) : null), [trailLab, appHtml0, appName0]);
+  const boardInStep = useBoardInStep(working && !atStart ? draft.projectId : null, trailLab, outline, host.feedback);
   // Get feedback in a session, Put on a board: the open app's name, the person's first ask and its headings, buttons and
   // fields, to Creative or Canvas. Its code, data and later turns stay here.
   const sendApp = async (to: "creative" | "canvas") => {
@@ -971,6 +977,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       openView: (o) => open(trailLabNow.current ? o : { ...o, params: { ...made } }),
     });
     setSendNote(sent.ok ? null : sent.message);
+    if (sent.ok && to === "canvas") boardInStep.sent(d.projectId, outlineNow(summary));
   };
   const renameApp = async (id: string, name: string) => {
     setAppsNotice(undefined);
@@ -1112,6 +1119,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           after={feedbackHome.after} onUndo={feedbackHome.undo} onHold={feedbackHome.hold}
           onChange={(n) => fillFrom("trail", changeRequest(n))}
           {...(view ? { onOpen: (n: HomeNote) => { const b = n.place.back; if (b) void openBack(b, setSendNote); } } : {})} />
+        {/* Keeping the board in step (Labs, Trail): the board shows an older version of this app; one line, one button. */}
+        {trailLab && <BoardInStep behind={boardInStep.behind} said={boardInStep.said} busy={boardInStep.busy} onUpdate={() => { void boardInStep.update(); }} />}
         {/* One banner at a time: model access first, then an ask that came to nothing. */}
         {access === "none" ? (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."

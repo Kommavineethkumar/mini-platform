@@ -399,6 +399,57 @@ describe("Closing the loop on the working screen (Labs, Trail)", () => {
     expect(document.activeElement).toBe(button("Change this", root.querySelector('[data-note="canvas:n1"]') ?? root));
   });
 
+  it.each(["canvas:n1", "creative:n9"])("keeps a quick Undo last even when the provider applies Done late: %s", async (key) => {
+    let release!: () => void;
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    const applied: boolean[] = [];
+    const answered = vi.fn<Answer>(async (_project, _app, _id, done) => {
+      if (done) await slow;
+      applied.push(done);
+      return true;
+    });
+    await mount(fakeHost(undefined, BACK, undefined, answered));
+    await openList();
+    const row = root.querySelector(`[data-note="${key}"]`);
+    if (!row) throw new Error("Missing feedback note");
+    await act(async () => { button("Done", row)?.click(); });
+    expect(answered).toHaveBeenCalledOnce();
+    await act(async () => { button("Undo", leftLine() ?? root)?.click(); });
+    expect(line()?.textContent).toContain("3 notes came back");
+    await act(async () => { release(); await slow; });
+    await settle();
+    expect(applied).toEqual([true, false]);
+    expect(answered.mock.calls).toEqual([true, false].map((done) => [PROJECT, ...key.split(":"), done]));
+    expect(leftLine()?.textContent).toBe("");
+  });
+
+  it("lets another note through and never reopens a closed feedback link for a queued Undo", async () => {
+    let release!: () => void;
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    const answered = vi.fn<Answer>(async (_project, _app, id) => {
+      if (id === "n1") await slow;
+      return true;
+    });
+    const f = fakeHost(undefined, BACK, undefined, answered);
+    let settings!: (s: Record<string, unknown>) => void;
+    f.host.onSettings = (cb) => { settings = cb; };
+    await mount(f);
+    await openList();
+    await act(async () => { button("Done")?.click(); });
+    await act(async () => { button("Undo", leftLine() ?? root)?.click(); });
+    const other = root.querySelector('[data-note="creative:n9"]');
+    if (!other) throw new Error("Missing review note");
+    await act(async () => { button("Done", other)?.click(); });
+    await settle();
+    expect(leftLine()?.textContent).toContain("Creative will show it was changed.");
+    await act(async () => { settings({ labsTrail: false }); });
+    expect(f.rest).toHaveBeenCalled();
+    await act(async () => { release(); await slow; });
+    await settle();
+    expect(answered.mock.calls).toEqual([[PROJECT, "canvas", "n1", true], [PROJECT, "creative", "n9", true]]);
+    expect(line()).toBeNull();
+  });
+
   it("keeps Undo after a slow Done write and leaves a newly focused composer alone", async () => {
     const prior = markDone(markDone([], "other", "canvas:old"), PROJECT, "canvas:n2");
     const f = fakeHost(undefined, BACK, storedDone(prior));

@@ -11,11 +11,15 @@
 // "Changed in Builder" in the comments room, where everyone on the board sees it; done: false takes the mark off. The mark is
 // one field on the thread (as resolved is), holding when and the Builder app's name, never who. It does not resolve the thread:
 // the people who wrote it decide that.
+//
+// Keeping the board in step (1.2, `update`): Builder sends the app as it is now, and the board this pane has open brings that
+// project's newest arrival up to date in place (boardInStep.ts, done by App.tsx, which holds the board's edits). Only the
+// shared board that is open and editable here can be updated; anything else is answered "not done".
 import { useEffect, useRef } from "preact/hooks";
 import type { TrailEntry } from "@mini/kit";
 import {
   feedbackNoteId, fitFeedback, mini, serveWorkFeedback, type FeedbackAnswer, type FeedbackNote, type Kv, type LinkProvider, type MiniCollab, type MiniLink,
-  type WorkFeedback,
+  type WorkFeedback, type WorkOutlineUpdate, type WorkUpdateCounts,
 } from "@mini/sdk";
 import { FEEDBACK_ROOM, MAX_CHANGED_APP, validNote, type Note, type Thread, type ThreadId } from "./feedback";
 import { LINK_RULES } from "./links";
@@ -99,6 +103,8 @@ export interface BoardFeedbackPane {
   feedbackRoom: FeedbackRoom | null;
   /** The shared board's shapes when it is the board open here, else null. */
   doc: Doc | null;
+  /** Keeping the board in step: bring that project's arrival on the board open here up to date; null when it would not. */
+  update?: (u: WorkOutlineUpdate, until: number) => Promise<WorkUpdateCounts | null>;
 }
 
 /**
@@ -202,6 +208,7 @@ export function useServeBoardFeedback(on: boolean, pane: () => BoardFeedbackPane
       served = serveWorkFeedback(link, "canvas", {
         notes: (project) => readBoardFeedback(project, now.current()),
         answered: (a) => markBoardNote(a, now.current()),
+        update: (u, until) => now.current().update?.(u, until) ?? null,
       });
     } catch { return; }
     return () => served?.close();

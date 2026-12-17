@@ -9,7 +9,7 @@
 // says "Marked done." (and "Canvas will show it was changed." once Canvas said so) and offers Undo for a few seconds.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, frameHidden, Icon, motionLevel, TRAIL_APP_ICON, TRAIL_APP_NAME } from "@mini/kit";
-import { WORK_FEEDBACK_POLL_MS, type WorkFeedbackApp, type WorkFeedbackBack } from "@mini/sdk";
+import { WORK_FEEDBACK_POLL_MS, type WorkBoardUpdate, type WorkFeedbackApp, type WorkFeedbackBack, type WorkOutline } from "@mini/sdk";
 import {
   DONE_UNDO_MS, doneFor, doneLine, feedbackLine, homeNotes, markDone, noteOf, readDoneBook, storedDone, unmarkDone, type DoneBook, type FeedbackFrom,
   type HomeNote,
@@ -21,10 +21,14 @@ export interface FeedbackHost {
     ask(project: string): Promise<WorkFeedbackBack>;
     /** Closing the loop: tell the app a note came from that it was dealt with (or not after all); true when it marked it. */
     answer?(project: string, app: WorkFeedbackApp, id: string, done: boolean): Promise<boolean>;
+    /** Keeping the board in step (ui/BoardInStep.tsx): bring the board this app was put on up to date. */
+    update?(project: string, outline: WorkOutline): Promise<WorkBoardUpdate>;
     rest(): void;
   } | null;
   onActive?: (cb: (active: boolean) => void) => () => void;
   done?: { get(): Promise<unknown>; set(value: unknown): Promise<void> };
+  /** Keeping the board in step: what was last put on a board, per app, kept on this device. */
+  boards?: { get(): Promise<unknown>; set(value: unknown): Promise<void> };
 }
 
 /** The line Done leaves: which note, the app it came from, and whether that app said it marked it. */
@@ -58,6 +62,7 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
   }, []);
   const live = on && !!project && !!host;
   const source = useMemo(() => (live ? host?.source() ?? null : null), [live, host]);
+  const marks = useRef(new Map<string, Promise<boolean>>());
 
   useEffect(() => {
     const storage = host?.done;
@@ -83,8 +88,13 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
     const timer = setInterval(() => { if (focused()) ask(); }, WORK_FEEDBACK_POLL_MS);
     const onFocus = () => ask();
     window.addEventListener("focus", onFocus);
-    const offActive = host?.onActive?.((a) => { active = a; if (a) ask(); else source.rest(); });
-    return () => { alive = false; clearInterval(timer); window.removeEventListener("focus", onFocus); offActive?.(); source.rest(); };
+    const rest = () => {
+      // A queued mark must not reopen links after leaving this app, hiding Builder or switching Trail off.
+      marks.current = new Map();
+      source.rest();
+    };
+    const offActive = host?.onActive?.((a) => { active = a; if (a) ask(); else rest(); });
+    return () => { alive = false; clearInterval(timer); window.removeEventListener("focus", onFocus); offActive?.(); rest(); };
   }, [source, project, host]);
 
   const hidden = useMemo(() => new Set([...doneFor(book, project), ...later]), [book, project, later]);
@@ -104,7 +114,14 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
   const tell = (key: string, done: boolean): Promise<boolean> => {
     const n = noteOf(key);
     if (!project || !n || !source?.answer) return Promise.resolve(false);
-    return source.answer(project, n.from, n.id, done).then((ok) => ok === true, () => false);
+    // Keep Done and Undo for one note in click order without making other notes wait.
+    const pending = marks.current;
+    const send = async () => pending === marks.current && await source.answer?.(project, n.from, n.id, done) === true;
+    const prior = pending.get(key);
+    const task = (prior ? prior.then(send) : send()).catch(() => false);
+    pending.set(key, task);
+    void task.then(() => { if (pending.get(key) === task) pending.delete(key); });
+    return task;
   };
   // The line leaves on its own after a few seconds (counted again once nobody is on it); a newer Done or an Undo replaces it.
   useEffect(() => {

@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown, readOnly: false, params: {} as Record<string, unknown>, setTitle: (() => {}) as (...a: unknown[]) => void }));
+const settings = vi.hoisted(() => new Set<(s: Record<string, boolean>) => void>());
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
@@ -14,7 +15,10 @@ vi.mock("@mini/sdk", async (actual) => {
     ...real,
     mini: {
       get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, get settings() { return { labsBorrow: true, labsSprout: true }; },
-      view: { get params() { return mocks.params; } }, on: () => () => {}, handle, duplicate: real.makeDuplicate(handle),
+      view: { get params() { return mocks.params; } }, on: (name: string, fn: (s: Record<string, boolean>) => void) => {
+        if (name === "settings") settings.add(fn);
+        return () => { settings.delete(fn); };
+      }, handle, duplicate: real.makeDuplicate(handle),
       ui: { setTitle: (...a: unknown[]) => mocks.setTitle(...a), toast: vi.fn() },
       activeInterval: () => () => {},
     },
@@ -91,7 +95,7 @@ beforeEach(async () => {
   await shared.batch([{ op: "set", id: "me1:1", value: rect() }, { op: "set", id: "me1:2", value: rect({ x: 120, fill: "danger", stroke: "progress", parent: { id: "root", pos: "b" } }) }]);
   shared.close();
 });
-afterEach(() => { render(null, el); handlers.clear(); mocks.readOnly = false; });
+afterEach(() => { render(null, el); handlers.clear(); settings.clear(); mocks.readOnly = false; });
 
 describe("Borrow a look beside Sprout controls", () => {
   it("borrows only the style under a Sprout control, keeps the original selection, and needs only one Undo", async () => {
@@ -138,6 +142,36 @@ describe("Borrow a look beside Sprout controls", () => {
     await act(async () => { window.dispatchEvent(new Event("blur")); });
     await tick();
     expect({ cursor: canvas().style.cursor, borrow: lenderRing() }).toEqual({ cursor: "", borrow: false });
+    expect(await stored()).toEqual(before);
+  });
+
+  it("clears the cursor on leaving the board and ignores Alt until the pointer returns", async () => {
+    await mount();
+    const before = await stored();
+    await click(50, 50);
+    await move(...overlap, true);
+    expect(canvas().style.cursor).toBe("copy");
+    await pointer("pointerleave", -50, 50, true);
+    await alt("keyup");
+    await alt("keydown");
+    expect({ cursor: canvas().style.cursor, borrow: lenderRing(), sprout: sproutGhost() }).toEqual({ cursor: "", borrow: false, sprout: false });
+    expect(await stored()).toEqual(before);
+  });
+
+  it("refreshes stationary hover when Borrow and Sprout are switched off", async () => {
+    await mount();
+    const before = await stored();
+    await click(50, 50);
+    await move(...overlap, true);
+    expect(canvas().style.cursor).toBe("copy");
+    const switchLabs = async (labsSprout: boolean) => {
+      await act(async () => { for (const fn of settings) fn({ labsBorrow: false, labsSprout }); });
+      await tick();
+    };
+    await switchLabs(true);
+    expect({ cursor: canvas().style.cursor, borrow: lenderRing(), sprout: sproutGhost() }).toEqual({ cursor: "pointer", borrow: false, sprout: true });
+    await switchLabs(false);
+    expect({ cursor: canvas().style.cursor, borrow: lenderRing(), sprout: sproutGhost() }).toEqual({ cursor: "", borrow: false, sprout: false });
     expect(await stored()).toEqual(before);
   });
 

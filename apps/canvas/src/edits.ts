@@ -23,7 +23,8 @@ interface Board {
  * Independent shapes at the same depth still share a batch and the normal SDK request limit. */
 function stages(writes: CanvasWrite[], before: Doc, after: Doc): CanvasWrite[][] {
   const deleting = writes.every((op) => op.op === "del");
-  if (writes.length < 2 || (!deleting && !writes.every((op) => op.op === "set" && op.ifSeq === 0))) return [writes];
+  if (writes.length < 2) return [writes];
+  if (!deleting && !writes.every((op) => op.op === "set" && op.ifSeq === 0)) return mixedStages(writes, before, after);
   const tree = buildTree(deleting ? before : after);
   const ids = new Set<string>(writes.map((op) => op.id));
   const depth = new Map<string, number>();
@@ -39,6 +40,43 @@ function stages(writes: CanvasWrite[], before: Doc, after: Doc): CanvasWrite[][]
     groups[level].push(op);
   }
   return deleting ? groups.reverse() : groups;
+}
+
+/** A step that both adds a frame with contents and changes other shapes (Trail's board update) would
+ * otherwise go as one batch, which can't restore a child with its new frame or remove a frame before
+ * its child. Only those steps are split: parents first, then changes, then children before frames. */
+function mixedStages(writes: CanvasWrite[], before: Doc, after: Doc): CanvasWrite[][] {
+  const made = new Set(writes.filter((op) => op.op === "set" && op.ifSeq === 0).map((op) => op.id));
+  const gone = new Set(writes.filter((op) => op.op === "del").map((op) => op.id));
+  const nested = (ids: Set<string>, doc: Doc) => [...ids].some((id) => {
+    const parent = doc.get(id as ShapeId)?.parent.id;
+    return parent !== undefined && ids.has(parent);
+  });
+  if (!nested(made, after) && !nested(gone, before)) return [writes];
+  const levels = (ids: Set<string>, doc: Doc) => {
+    const tree = buildTree(doc), depth = new Map<string, number>();
+    for (const id of tree.order) {
+      if (!ids.has(id)) continue;
+      const parent = tree.parents.get(id) ?? "root";
+      depth.set(id, (depth.get(parent) ?? -1) + 1);
+    }
+    return depth;
+  };
+  const up = levels(made, after), down = levels(gone, before);
+  const adds: CanvasWrite[][] = [], removes: CanvasWrite[][] = [], changes: CanvasWrite[] = [];
+  for (const op of writes) {
+    const into = made.has(op.id) ? adds : gone.has(op.id) ? removes : null;
+    if (!into) { changes.push(op); continue; }
+    const level = (into === adds ? up : down).get(op.id) ?? 0;
+    into[level] ??= [];
+    into[level].push(op);
+  }
+  const parts = adds.filter(Boolean);
+  if (changes.length) {
+    if (parts.length) parts[parts.length - 1]?.push(...changes);
+    else parts.push(changes);
+  }
+  return [...parts, ...removes.filter(Boolean).reverse()];
 }
 
 function historyValue<T>(value: T | undefined): T {

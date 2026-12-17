@@ -136,6 +136,8 @@ export interface PointerApi {
   local(e: MouseEvent): Pt;
   /** My cursor in board coordinates, for teammates; `null` when it has left the canvas. */
   sendCursor(cursor: { x: number; y: number } | null): void;
+  /** Re-evaluate the idle pointer after its available actions change. */
+  refreshHover(): void;
   /** The presentation I am running, or `null` once it ends. */
   present(state: PresentState | null): void;
   onPointerDown(e: PointerEvent): void;
@@ -397,7 +399,10 @@ export function usePointerInput(host: PointerHost): PointerApi {
       ct.room = room;
     }
     // The pointer left the board: no handle is under it any more.
-    if (cursor === null) hover(null);
+    if (cursor === null) {
+      hover(null);
+      if (hostRef.current.mode.current.kind === "idle") showCursor("");
+    }
     if (cursor === null || !room) { room?.setPresence({ cursor: null }); return; }
     const now = performance.now();
     const wait = CURSOR_THROTTLE_MS - (now - ct.last);
@@ -578,7 +583,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (activePointer.current === e.pointerId) lastPoint.current = { at, screen };
     if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, ...(m.kind === "connecting" ? aimAt(store.current, at, startOf(store.current, m)) : { over: null }), shift: e.shiftKey });
     const wide = e.pointerType === "touch" || e.pointerType === "pen";
-    hoverAt.current = { at, wide };
+    hoverAt.current = { at, wide, alt: e.altKey };
     pointerHints(at, wide, e.altKey);
   };
   const showCursor = (cursor: string) => {
@@ -626,11 +631,17 @@ export function usePointerInput(host: PointerHost): PointerApi {
     invalidate();
   };
   /** Where the pointer last hovered on the board: pressing or letting go of Alt there starts or ends a borrow at once. */
-  const hoverAt = useRef<{ at: Pt; wide: boolean } | null>(null);
+  const hoverAt = useRef<{ at: Pt; wide: boolean; alt: boolean } | null>(null);
+  const refreshHover = () => {
+    const point = hoverAt.current;
+    if (point && hostRef.current.mode.current.kind === "idle") pointerHints(point.at, point.wide, point.alt);
+  };
   useEffect(() => {
     const onAlt = (e: KeyboardEvent) => {
       const point = hoverAt.current;
-      if (e.key === "Alt" && point && hostRef.current.mode.current.kind === "idle") pointerHints(point.at, point.wide, e.type === "keydown");
+      if (e.key !== "Alt" || !point) return;
+      point.alt = e.type === "keydown";
+      refreshHover();
     };
     const off = () => {
       hoverAt.current = null;
@@ -699,5 +710,5 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (hit && isKnown(s) && s.kind !== "frame") { aimCaret(hit, at); dispatch({ type: "edit", id: hit }); }
   };
 
-  return { dispatch, finishText, keepRemovedText, local, sendCursor, present, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
+  return { dispatch, finishText, keepRemovedText, local, sendCursor, refreshHover, present, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
 }
