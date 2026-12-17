@@ -1072,6 +1072,16 @@ Quick reactions is a Labs feature and is off by default. Turn it on in Settings 
 - Screen readers hear who reacted and with what. With reduced motion, a reaction fades where it is instead of rising.
 - A personal board has no one else to see it, so the key does nothing there.
 
+## Board peek
+
+Board peek is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Board peek`; the Canvas also lists it under its own settings as `Labs: Board peek`.
+
+- Hold `Z` with the focus on the board. The view draws back to show the whole board, and a box the size of your screen follows your pointer to show where you would land.
+- Over a frame, the box takes the frame's shape and its name, and landing fits that frame to your screen.
+- Let go of `Z`, or click, to go there at the zoom you had. `Escape` puts you back where you were, and so does a quick tap of `Z` or leaving the window.
+- While it is up, the board's other keys wait, so nothing is drawn or changed out of sight. It works on a board you can only read, because it changes nothing.
+- It does nothing while presenting, or when the whole board already fits on your screen. With reduced motion the view moves without easing.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.

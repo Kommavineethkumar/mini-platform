@@ -9603,6 +9603,13 @@
           "default": false
         },
         {
+          "key": "labsPeek",
+          "type": "boolean",
+          "title": "Labs: Board peek",
+          "description": "Hold Z on the board to see all of it. A box follows your pointer to show where you will land, and over a frame it takes the frame's shape. Let go, or click, to dive in there; a quick tap or Escape puts you back. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTurn",
           "type": "boolean",
           "title": "Labs: Turn by a corner",

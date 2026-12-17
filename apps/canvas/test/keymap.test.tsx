@@ -50,7 +50,7 @@ const did = (): string[] => called().filter((c) => !c.startsWith("mindKey(") && 
 beforeEach(() => {
   acts = {
     dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
-    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), zoom: vi.fn(), mindKey: vi.fn(() => false),
+    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), mindKey: vi.fn(() => false),
   };
   const store = new Layout();
   store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })]]) as Doc);
@@ -153,6 +153,15 @@ describe("the board's keys", () => {
     expect(press({ key: "e" })).toBe(true);
     expect(press({ key: "e", mod: true })).toBe(false);
     expect(did()).toEqual(["cheerKey()", "cheerKey()"]);
+  });
+  it("Z held opens Board peek on the board when it is on, and is left alone otherwise", () => {
+    expect(press({ key: "z", code: "KeyZ" })).toBe(false);
+    expect(did()).toEqual(["peekKey()"]);
+    acts.peekKey.mockReturnValue(true);
+    expect(press({ key: "z", code: "KeyZ" })).toBe(true);
+    press({ key: "z", code: "KeyZ", mod: true });
+    expect(acts.peekKey).toHaveBeenCalledTimes(2);
+    expect(acts.travel).toHaveBeenCalledWith("undo");
   });
   it("K turns the Laser on and off when it is on, and Escape puts it down before it clears the selection", () => {
     expect(press({ key: "k" })).toBe(false);
