@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { CAPABILITY_GUIDE, PLATFORM_APP_ID } from "@mini/types";
 import { api } from "../../api/client";
 import { apps } from "../../state";
+import { appInventoryRefresh, contexts } from "../../state/store";
 import type { PageProps } from "../common/shell";
 import { Agents } from "./Agents";
 import { platformAbilities } from "./platformToolsModel";
@@ -92,4 +93,37 @@ describe("Platform tools not installed", () => {
     await click(button("Turn on Platform tools"));
     expect(navigate).toHaveBeenCalledWith("library", { appId: PLATFORM_APP_ID });
   });
+});
+
+it("labels only the current unconfirmed Platform tools inventory as checking or unavailable", async () => {
+  const priorContexts = contexts.peek(), priorInventory = appInventoryRefresh.peek();
+  const here = { workspace: "local:platform-test" };
+  const away = { workspace: "local:other-test" };
+  const status = () => card().querySelector('[data-setting="platform-tools"] [role="status"]')?.textContent;
+  try {
+    contexts.value = { active: here, accounts: [], local: [{ id: here.workspace, name: "Current" }, { id: away.workspace, name: "Other" }] };
+    appInventoryRefresh.value = { context: { ...here }, kind: "checking" };
+    const { navigate } = await mount([]);
+    expect(status()).toContain("Checking whether Platform tools is installed");
+    expect(button("Add Platform tools")).toBeUndefined();
+    expect(card().textContent).not.toContain("not added");
+    await act(() => { appInventoryRefresh.value = { context: { ...here }, kind: "unavailable" }; });
+    expect(status()).toContain("could not confirm whether Platform tools is installed");
+    expect(button("Add Platform tools")).toBeUndefined();
+
+    // A failed read is also not confirmation that a cached enabled entry is still installed.
+    await act(() => { apps.value = [app(PLATFORM_APP_ID)]; });
+    expect(card().textContent).not.toContain("Platform tools is on");
+    expect(status()).toContain("could not confirm");
+    expect(button("Open rules")).toBeUndefined();
+
+    await act(() => { appInventoryRefresh.value = { context: away, kind: "checking" }; });
+    expect(status()).toBeUndefined();
+    expect(card().textContent).toContain("Platform tools is on");
+    expect(button("Open rules")).toBeDefined();
+    expect(navigate).not.toHaveBeenCalled();
+  } finally {
+    contexts.value = priorContexts;
+    appInventoryRefresh.value = priorInventory;
+  }
 });
