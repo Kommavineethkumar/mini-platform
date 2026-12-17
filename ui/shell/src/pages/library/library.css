@@ -346,3 +346,16 @@
 .lib-meta { display: flex; align-items: center; gap: var(--sp-25); min-height: var(--hit-sm); font-size: var(--fs-sm); }
 .lib-count { font-variant-numeric: tabular-nums; }
 .lib-sort { display: inline-flex; align-items: center; gap: var(--sp-2); }
+
+/* Recently viewed (index.tsx): the last few apps whose details were opened, as small pills. */
+.lib-recent { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; min-width: 0; }
+.lib-recent-h { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.lib-recent-row { display: flex; gap: var(--sp-15); flex-wrap: wrap; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.lib-recent-chip {
+  display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); box-sizing: border-box;
+  max-width: 220px; padding: 2px 10px 2px 4px; border: 1px solid var(--hair); border-radius: var(--r-pill);
+  background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: default;
+}
+.lib-recent-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-recent-chip:hover { background: var(--hover); }
+.lib-recent-chip:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }

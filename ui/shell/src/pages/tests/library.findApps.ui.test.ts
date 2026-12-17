@@ -92,3 +92,23 @@ describe("nothing found", () => {
     expect(document.activeElement).toBe(search());
   });
 });
+
+describe("recently viewed", () => {
+  it("keeps the apps whose details were opened, newest first, until cleared", async () => {
+    await show();
+    expect(root.querySelector(".lib-recent")).toBeNull();
+    const open = (name: string) => act(() => { [...root.querySelectorAll<HTMLButtonElement>(".lib-open")].find((b) => b.textContent === name)!.click(); });
+    open("Timer");
+    open("Notes");
+    const recent = () => [...root.querySelectorAll(".lib-recent-chip")].map((b) => b.textContent);
+    expect(recent()).toEqual(["Notes", "Timer"]);
+    expect(JSON.parse(localStorage.getItem("mini.library.recentViewed") ?? "[]")).toHaveLength(2);
+    // A search hides the row; clearing it brings the row back.
+    type("wea");
+    expect(root.querySelector(".lib-recent")).toBeNull();
+    type("");
+    act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="Clear recently viewed"]')!.click(); });
+    expect(root.querySelector(".lib-recent")).toBeNull();
+    expect(localStorage.getItem("mini.library.recentViewed")).toBeNull();
+  });
+});
