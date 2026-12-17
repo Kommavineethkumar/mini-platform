@@ -245,3 +245,36 @@ it.each(["owned activation", "newly edited search", "search owns focus", "parked
     expect(room.remove).not.toHaveBeenCalled();
   } finally { vi.useRealTimers(); }
 });
+
+it.each(["all", "escape"])("keeps an active kind clearable as teammates shorten the list (%s)", async clear => {
+  const rows = many(SEARCH_FROM - 1);
+  await show(rows);
+  const review = root.querySelector<HTMLButtonElement>('.filter-chip[data-kind="review"]');
+  if (!review) throw new Error("Missing Review filter");
+  review.focus();
+  await act(() => review.click());
+  expect(review.getAttribute("aria-pressed")).toBe("true");
+  expect(titles("Coming up")).toEqual(["Design review"]);
+  const short = rows.slice(0, -1);
+  await show(short);
+  expect(short).toHaveLength(SEARCH_FROM);
+  expect(root.querySelector('.filter-chip[data-kind="review"]')).toBe(review);
+  expect(document.activeElement).toBe(review);
+  expect(root.querySelector("search [aria-live]")?.textContent).toBe("1 of 8 sessions match");
+  expect(root.querySelector('section[aria-label="Earlier"]')).toBeNull();
+
+  if (clear === "escape") await key("Escape", review);
+  else {
+    const all = root.querySelector<HTMLButtonElement>('.filter-chip:not([data-kind])');
+    if (!all) throw new Error("Missing All filter");
+    all.focus();
+    await act(() => all.click());
+  }
+  expect(search()).toBeNull();
+  expect(titles("On now")).toEqual(["Design standup"]);
+  expect(titles("Coming up")).toEqual(["Design review"]);
+  expect(titles("Earlier")).toHaveLength(SEARCH_FROM - 2);
+  expect(document.activeElement).toBe(root.querySelector('[data-session="live"] .session-open'));
+  expect(room.update).not.toHaveBeenCalled();
+  expect(room.remove).not.toHaveBeenCalled();
+});

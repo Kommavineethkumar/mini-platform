@@ -220,10 +220,10 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
   const all = useMemo(() => listSessions(rs.entries, now), [rs.entries, now]);
   const count = sessionCount(all);
   const [query, setQuery] = useState("");
-  // The search field shows on a long list, and stays while it holds words so the person can still clear them.
-  const searchable = count > SEARCH_FROM || query !== "";
   /** The one kind the list is narrowed to by its chips, or null for every kind. */
   const [only, setOnly] = useState<Kind | null>(null);
+  // Keep a way to clear either filter even when another person makes the list shorter.
+  const searchable = count > SEARCH_FROM || query !== "" || only !== null;
   const kindCounts = useMemo(() => countKinds(all), [all]);
   // The chips show beside the search when the list holds more than one kind, and stay while one is chosen.
   const chips = searchable && (KINDS.filter((k) => kindCounts[k] > 0).length > 1 || only !== null);
