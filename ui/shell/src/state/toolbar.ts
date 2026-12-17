@@ -238,6 +238,23 @@ export async function toolbarCall<T = unknown>(itemId: string, name: string, arg
   return (r.output ?? null) as T | null;
 }
 
+/** Most characters Paste and go sends (keep equal to `PASTE_MAX` in apps/browser/src/core/omnibox.ts, which checks it again: a copy of a whole page is not an address). */
+export const PASTE_MAX_SHELL = 32768;
+
+/**
+ * Paste and go from the address bar's menu: the clipboard is read here, once, on the person's press (the app's iframe has no way to
+ * ask), and the text goes to the app, which opens it as if it had been typed and sent with Return. Nothing is sent when there is
+ * nothing to send; the person is told why instead. Call it straight from the press, before any other await.
+ */
+export async function pasteIntoBar(itemId: string, tabId?: string | null): Promise<void> {
+  let text: string | undefined;
+  try { text = await navigator.clipboard?.readText(); } catch { text = undefined; }
+  if (typeof text !== "string") { toast("Mini could not read the clipboard. Paste into the address field yourself.", { quiet: true }); return; }
+  if (text.length > PASTE_MAX_SHELL) { toast("The clipboard has too much text to open or search.", { quiet: true }); return; }
+  if (!text.trim()) { toast("The clipboard has no text to open.", { quiet: true }); return; }
+  await toolbarCall(itemId, "toolbar.paste", { text, ...(tabId !== undefined ? { tabId } : {}) });
+}
+
 // ---------------------------------------------------------------- the person's choices
 
 async function save(key: string, value: unknown): Promise<void> {
