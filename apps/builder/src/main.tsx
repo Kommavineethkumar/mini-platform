@@ -7,6 +7,8 @@ import { HANDOFF_SEEN_KEY } from "./core/handoff";
 import { connect } from "./core/connect";
 import { Store, type KvLike } from "./core/persist";
 import { App, paneFrom, type Host } from "./ui/App";
+import type { FanOutStart } from "./ui/FanOut";
+import { FAN_OUT_INTENT, handOffOf } from "./core/fanOut";
 import { hostModel } from "./core/app/model";
 import type { FsState } from "./ui/Ship";
 import "./styles.css";
@@ -73,6 +75,12 @@ function openParam(inside: boolean): ReturnType<typeof paneFrom> {
   return paneFrom(fromView) ?? paneFrom(new URLSearchParams(location.search).get("open"));
 }
 
+/** A `builder.fanout` hand-off, checked; anything else is not one. */
+function fanOutStart(i: { intent?: unknown; data?: unknown } | null | undefined): FanOutStart | null {
+  if (!i || i.intent !== FAN_OUT_INTENT) return null;
+  return handOffOf(i.data);
+}
+
 async function boot() {
   const inside = await connect({ ready: () => mini.ready(), framed: inShell(), timeoutMs: 1500 });
   // Framed but unanswered: running standalone would silently keep drafts in memory only, so say so instead.
@@ -123,6 +131,9 @@ async function boot() {
     settings: () => (inside ? mini.settings : null),
     onSettings: (f) => { if (inside) mini.on("settings", (s) => f(s as Record<string, unknown>)); },
     prefill: inside ? sentencePrefill(mini.view.params) : "",
+    // Lines another app sent to fan out (intent `builder.fanout`): as Builder was opened, and while it is open.
+    fanOut: inside ? fanOutStart(mini.intents.initial()) : null,
+    onFanOut: (f) => { if (inside) mini.on("intent", (i) => { const start = fanOutStart(i); if (start) f(start); }); },
     // What it can touch (core/accessTaken.ts): the shell's word that the person took the workspace folder back, or put it back.
     ...(inside ? {
       onAccess: (f: (c: AccessWord) => void) => mini.on("access", f),
