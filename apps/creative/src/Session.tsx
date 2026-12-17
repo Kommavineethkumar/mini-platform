@@ -348,7 +348,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     else if (back && e.animationName === "creative-back") setBack(false);
   };
   const onEditKey = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     e.preventDefault();
     stopEdit();
   };
@@ -559,7 +559,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   };
   // Escape clears what is typed; pressed again on an empty field, it lets go of the field.
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.target !== field()) return;
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.target !== field()) return;
     e.preventDefault();
     setOffer(null);
     if (text !== "") setText("");

@@ -248,6 +248,21 @@ describe("the plant", () => {
     expect(layout.value).toBe(oneEditor);
   });
 
+  it.each(["r2", "gone"])("opens only the run named by a pending question while sidebar rows are still loading (%s)", async (runId) => {
+    sb.entries.value = [run("r1", true), run("r2", true)];
+    pendingRequests.value = [{ id: "q1", actor: { kind: "agent", appId: AGENT_APP, runId }, status: "pending" } as never];
+    renderDesk();
+    expect(plant()?.dataset.mood).toBe("waiting");
+    await act(async () => { plant()?.click(); await flush(); });
+    if (runId === "r2") {
+      expect(sb.command.mock.calls).toEqual([[expect.objectContaining({ id: "run:r2" }), "activate"]]);
+    } else {
+      expect(sb.command).not.toHaveBeenCalled();
+      expect(layout.value.items.find((i) => i.appId === AGENT_APP)?.viewId).toBe("main");
+    }
+    expect(pendingRequests.value[0]).toMatchObject({ status: "pending" });
+  });
+
   it("waits on you when the Agent asked something, and answers nothing itself", () => {
     pendingRequests.value = [{ id: "q1", actor: { kind: "agent", appId: AGENT_APP }, status: "pending" } as never];
     renderDesk();

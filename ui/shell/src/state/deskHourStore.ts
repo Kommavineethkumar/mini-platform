@@ -108,9 +108,13 @@ function deskAgent(): DeskAgent | null {
   if (!a || a.enabled === false) return null;
   const runs = runsFrom(entries.value).filter((r) => r.appId === AGENT_APP);
   const waitingRun = runs.find((r) => r.waiting);
-  const asked = pendingRequests.value.some((r) => r.actor.kind === "agent" && (!r.status || r.status === "pending"));
   if (waitingRun) return { mood: "waiting", runId: waitingRun.runId };
-  if (asked) return runs[0] ? { mood: "waiting", runId: runs[0].runId } : { mood: "waiting" };
+  // A question can arrive before its sidebar row stops showing work. Never substitute an unrelated running row.
+  const asked = pendingRequests.value.filter((r) => r.actor.kind === "agent" && r.actor.appId === AGENT_APP && (!r.status || r.status === "pending"));
+  if (asked.length) {
+    const match = runs.find((run) => asked.some(({ actor }) => actor.kind === "agent" && actor.runId === run.runId));
+    return match ? { mood: "waiting", runId: match.runId } : { mood: "waiting" };
+  }
   if (runs[0]) return { mood: "working", runId: runs[0].runId };
   return { mood: "idle" };
 }

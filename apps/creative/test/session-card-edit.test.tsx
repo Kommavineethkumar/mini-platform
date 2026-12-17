@@ -143,3 +143,19 @@ it("eases the field in without animating height, and is still under reduced moti
   expect(reduced).toContain(".creative-app .card-edit, .creative-app .saved-mark { transition: none; animation: none; }");
   expect(css).toContain(':root[data-motion="reduced"] .creative-app .card-edit, :root[data-motion="reduced"] .creative-app .saved-mark { transition: none; animation: none; }');
 });
+
+it.each(["add", "edit"])("leaves IME Escape to the keyboard in the %s field", async (mode) => {
+  const room = await open();
+  if (mode === "edit") await edit("c1");
+  const input = mode === "edit" ? field() : root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Add an idea"]');
+  if (!input) throw new Error("Missing card field");
+  input.focus();
+  await type(input, "Half a thought");
+  // Some keyboards report only the IME key code, without isComposing.
+  const esc = new KeyboardEvent("keydown", { key: "Escape", keyCode: 229, bubbles: true, cancelable: true });
+  await act(() => { input.dispatchEvent(esc); });
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe("Half a thought");
+  expect(esc.defaultPrevented).toBe(false);
+  expect(room.patch).not.toHaveBeenCalled();
+});

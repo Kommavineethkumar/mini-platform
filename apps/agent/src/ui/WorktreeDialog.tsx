@@ -66,6 +66,8 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
   const plan = shownPreview?.plan;
   const [run, setRun] = useState(false);
   const runSetup = useRef(false);
+  // A trusted default must not undo an explicit opt-out when folder access returns in this dialog.
+  const declinedSetup = useRef(false);
   const chooseRun = (on: boolean) => { runSetup.current = on; setRun(on); };
   // The file's section, and the first field: where the keyboard goes when what it was on is dropped.
   const seedBox = useRef<HTMLElement>(null);
@@ -83,6 +85,7 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
   useEffect(() => c.watchFolder?.((word) => {
     if (word.moved) {
       holdFocus();
+      declinedSetup.current = false;
       if (pickedBase.current) edit("base", "");
       setBranchList({ at: "loading" });
       retryBranches(++branchRead.current);
@@ -112,7 +115,7 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
         const found = await c.worktreeSeedPlan();
         if (!fresh()) return;
         holdFocus();
-        chooseRun(!retrying && !!found?.setup?.trusted);
+        chooseRun(!retrying && !declinedSetup.current && !!found?.setup?.trusted);
         setPreview(found ? { ...target, plan: found, ...(found.retryableRead ? { retry } : {}) } : target);
       } catch {
         if (!fresh()) return;
@@ -208,7 +211,7 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
               {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
               {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the name tells a screen reader what the focused block holds. */}
               <pre class="ag-wt-script" tabIndex={0} aria-label="Setup script">{plan.setup.script}</pre>
-              <Checkbox checked={run} disabled={busy} onChange={chooseRun} label="Run this after the folder is made" />
+              <Checkbox checked={run} disabled={busy} onChange={(on) => { declinedSetup.current = !on; chooseRun(on); }} label="Run this after the folder is made" />
               <div class="muted">Approves this command line. Files it runs are not checked.{plan.setup.trusted ? "" : " You have not run this version before. Read it first."}</div>
             </>}
           </section>
