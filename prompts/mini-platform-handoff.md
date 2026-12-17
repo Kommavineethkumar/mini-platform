@@ -29094,3 +29094,13 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Task:** Keep the current thread and composer mounted across presentation-only changes, preferably with stable list/thread containers instead of a new draft store. Preserve the exact subject, body, selection and focus while the same editor is active. Do not retain a composer across changes in conversation, actor, account, organization or permission. Do not change send, Back, Leave, re-admission, queuing or persistence.
 
 **Acceptance:** With same-title synthetic Mail threads, type in both fields and cross the viewport threshold in both directions. Keep exact drafts, selection and focus without restarting the current thread’s metadata/history reads. Verify a normal refresh, within-mode resize, an unrelated participant’s draft, and deliberate Back/reopen and Leave separately. No early read, revival of a retired draft, broadened permissions or real sends. Report synthetic and installed/native evidence separately.
+
+## Prompt 3457: Keep a Capital close-out draft bound to its own planned hour
+
+**Status:** Proposed, not implemented. Use the normal cross-app and saved-state gate.
+
+**Why:** On `a7465073`, two completed Focus sessions gave warm Capital the correct distinct planned-hour IDs. Reopening A kept its unsent text correctly. After the handoff selected B, Capital still showed A’s line in the close-out form. Neither draft was saved. P637 and P991 cover the Focus sender’s checks, not the receiving form.
+
+**Task:** Bind each in-progress close-out to the exact workspace and planned hour. Preserve same-hour reopen. On a different hour, show only that hour’s draft and keep the earlier in-memory draft separate, or explicitly ask before replacing it. Never submit in response to a handoff. Keep existing permissions, Focus boundaries, stored format and text handling.
+
+**Acceptance:** In actual app renderers with inert data, test same-hour reopen, A→B→A, unavailable or already-closed hours, and a delayed old Save response. An hour’s draft must not move to another hour or be cleared by that hour’s response. One explicit synthetic Save must address the exact reviewed hour once. A scope change cannot reveal the old draft. No real persistence, timer control or provider calls.
