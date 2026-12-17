@@ -29114,3 +29114,13 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Task:** Keep the existing authorized notebook transfer, preserving user-provided cell text exactly. Templates may format their own separators, not normalize injected content. Preserve normal Notes title/body behavior and compatibility with older receivers. No new grant, capability, automatic copy, script execution or extra payload. Hold broader mapper edits if compatibility cannot be proven.
 
 **Acceptance:** Use the actual Rust mapper with the exact Notes manifest and inert multiline cell. Verify exact parsed body, ordinary single-line cells, plain-note title/body behavior, untitled notebooks and older receivers. Then verify actual Moldable→Notes renderer/worker handoff with inert storage and no execution. Separate modeled, Rust and packaged evidence.
+
+## Prompt 3459: Build a local no-code form with one conditional field
+
+**Status:** Proposed, not implemented. Start with a generated Visual form in offline preview. Keep the existing saved-draft, preview and installed output compatibility gate.
+
+**Why:** Builder’s generated Form renders one required text input. Its existing Condition checks text during workflow simulation; it does not show or hide a question. Teams need to ask a follow-up only when it applies, such as an equipment detail after choosing Equipment.
+
+**Task:** Prototype one local enumerated answer and one additional field whose visibility depends on equality with one answer. Use stable local field IDs, accessible labels and local preview values. Preserve ordinary forms and Code mode. Never run a model, action or submit on a branch switch. Show an inert would-submit preview that excludes any hidden value. Do not introduce remote lookups or broaden permissions.
+
+**Acceptance:** Author the example without code, switch both branches by keyboard at narrow and wide widths, and verify only the active field is exposed and required. The hidden value never appears in the reviewed payload. Test invalid rules, removing a field, undo and reloading older drafts. Prove zero dispatches and compatibility of existing generated and installed forms separately.
