@@ -161,9 +161,13 @@ at most three presence colours and never a name or id. No provider, `down`, an e
 Status: v1, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
 shapes and parsers are `@mini/sdk` `workFeedback.ts`. Canvas provides `work.feedback.canvas`, Creative `work.feedback.creative`
 (one id per provider, as for `work.here`); Builder consumes both, `optional`. One call, `notes` with `{ project }`; the answer is
-`{ notes: [{ id, text, part?, at, resolved? }], place: { title, back } }`, text only, at most 50 notes and 8 KB. Providers read
-their own stored rooms with presence off, so nobody is put in a room to be asked; a slow read answers with the last answer.
-No provider, `down`, an error or a timeout all read as nothing came back.
+`{ notes: [{ id, text, part?, at, resolved?, answered? }], place: { title, back } }`, text only, at most 50 notes and 8 KB.
+Providers read their own stored rooms with presence off, so nobody is put in a room to be asked; a slow read answers with the
+last answer. No provider, `down`, an error or a timeout all read as nothing came back.
+1.1 (feature `answered`) adds a second call, `answered` with exactly `{ project, id, done }` (`parseWorkFeedbackAnswer`): Builder's
+Done on a note marks that comment or card "Changed in Builder" where it was written, and `done: false` takes the mark back. The
+answer is `{ ok }` and nothing else; a note that carries the mark comes back with `answered: true`. The consumer keeps `^1.0.0`:
+a 1.0 provider answers the unknown call with nothing, which reads as not marked, and Builder's own Done still holds.
 `ui/shell/src/state/workFeedbackMixed.test.ts` runs the real broker with the real provider helper and parser.
 
 ## Adding an integration

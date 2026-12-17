@@ -35,6 +35,7 @@ import { NotesDialog } from "./NotesDialog";
 import { waysOn } from "../core/ways";
 import { versionsOf, versionsOn } from "../core/versions";
 import { type Asked, askAbout, askOn } from "../core/askabout";
+import { sizesOn } from "../core/sizes";
 import { Versions } from "./Versions";
 import { type AppPicture, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
@@ -313,6 +314,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Labs: Ask without changing. Off unless the Builder setting `labsAskAbout` is on. Questions and answers live only while the app
   // is open; nothing in the app changes.
   const [askLab, setAskLab] = useState(() => { try { return askOn(host.settings?.()); } catch { return false; } });
+  // Labs: Every size at once. Off unless the Builder setting `labsAllSizes` is on: the Device size switch gains All.
+  const [sizesLab, setSizesLab] = useState(() => { try { return sizesOn(host.settings?.()); } catch { return false; } });
   const [asked, setAsked] = useState<(Asked & { after: number })[]>([]);
   const [answering, setAnswering] = useState<{ q: string; soFar: string } | undefined>(undefined);
   const [askProblem, setAskProblem] = useState<string | undefined>(undefined);
@@ -358,6 +361,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setWaysLab(waysOn(s));
     setVersionsLab(versionsOn(s));
     setAskLab(askOn(s));
+    setSizesLab(sizesOn(s));
     const appNotes = notesOn(s); setNotesLab(appNotes); if (!appNotes) setNotesOpen(false);
   }); }, []);
   // Lines that waited while the switch was off open as soon as it is turned on.
@@ -1077,6 +1081,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {keptTrail.length > 0 && <div class="bd-trail-line">{trailView(keptTrail, activeTitle, shownHere)}</div>}
         {/* Feedback comes home (Labs, Trail): what came back from the board or the review session, one quiet line. */}
         <FeedbackHome notes={feedbackHome.notes} onDone={feedbackHome.done} onLater={feedbackHome.later}
+          after={feedbackHome.after} onUndo={feedbackHome.undo} onHold={feedbackHome.hold}
           onChange={(n) => setFillAsk((f) => ({ ask: changeRequest(n), key: (f?.key ?? 0) + 1 }))}
           {...(view ? { onOpen: (n: HomeNote) => { const b = n.place.back; if (b) void openBack(b, setSendNote); } } : {})} />
         {/* One banner at a time: model access first, then an ask that came to nothing. */}
@@ -1126,6 +1131,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                 ? <previewMod.AppStage draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
                     onWidth={setStageWidth} sample={sample}
                     {...(compareLab ? { compare: { before: beforeOf(draft.app) } } : {})}
+                    {...(sizesLab ? { sizes: { onFix: (ask: string) => setFillAsk((f) => ({ ask, key: (f?.key ?? 0) + 1 })) } } : {})}
                     {...(wordsLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}
                     {...(lookLab ? { look: { onKeep: (l: Look) => { void lookApp(l); }, busy: Boolean(running) } } : {})}
                     {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => setPins((now) => pinNext(now, p, add)) } } : {})}

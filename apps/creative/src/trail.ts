@@ -66,6 +66,15 @@ export function openRoomEntries(session: string): { id: string; value: unknown }
 }
 
 /**
+ * The room of a session a session screen here has open, for Closing the loop to mark a card in it rather than open the room a
+ * second time. Undefined otherwise, or while it is still loading.
+ */
+export function openRoomOf(session: string): HereRoom | undefined {
+  const r = openRooms.get(session);
+  return !r || r.status === "loading" || r.status === "closed" || r.status === "access-removed" ? undefined : r;
+}
+
+/**
  * Who else is in this stop's session now (`work.here.creative`), from the presence of the session's room when this Creative
  * has it open. The way back is read again by Creative's own rule first. Null (nobody, as far as anyone asking can tell) for a
  * way back Creative would not open and for a session not open here: Creative never opens a room just to look, which would put

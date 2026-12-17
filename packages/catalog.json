@@ -9224,6 +9224,13 @@
           "title": "Labs: Ask without changing",
           "description": "Beside Send in the chat, Ask sends your words as a question about the app. The answer is short and plain, and nothing in the app changes.",
           "default": false
+        },
+        {
+          "key": "labsAllSizes",
+          "type": "boolean",
+          "title": "Labs: Every size at once",
+          "description": "The Device size switch above your app gains All: your app on a phone, a tablet and a wide screen side by side, with what does not fit marked and one press to ask for a fix.",
+          "default": false
         }
       ],
       "intents": [
@@ -9804,6 +9811,13 @@
           "default": false
         },
         {
+          "key": "labsBorrow",
+          "type": "boolean",
+          "title": "Labs: Borrow a look",
+          "description": "With shapes selected, hold Alt (Option on a Mac) and point at another shape: the selection shows wearing that shape's look, and the shape lending it is ringed. Click to keep the look, or let go of Alt to leave things as they were. A box lends its fill and outline, a line its colour, route, arrowheads and dashes; between a box and a line only the colour carries. Copy look and Paste look in the command menu (Mod+Alt+C, Mod+Alt+V) carry a look to shapes far apart. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTurn",
           "type": "boolean",
           "title": "Labs: Turn by a corner",
@@ -9893,7 +9907,10 @@
         },
         {
           "id": "work.feedback.canvas",
-          "version": "1.0.0"
+          "version": "1.1.0",
+          "features": [
+            "answered"
+          ]
         }
       ],
       "consumes": [
@@ -11228,7 +11245,10 @@
         },
         {
           "id": "work.feedback.creative",
-          "version": "1.0.0"
+          "version": "1.1.0",
+          "features": [
+            "answered"
+          ]
         }
       ],
       "consumes": [
