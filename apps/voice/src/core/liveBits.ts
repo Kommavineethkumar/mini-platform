@@ -70,3 +70,11 @@ export async function copyWords(heard: string): Promise<boolean> {
   document.body.append(area); area.select();
   try { return document.execCommand("copy"); } catch { return false; } finally { area.remove(); }
 }
+
+// ---------------------------------------------------------------- word count
+
+/** "1 word", "12 words", or "" when nothing was heard. Pure. */
+export function wordsLabel(text: string): string {
+  const n = text.trim() ? text.trim().split(/\s+/).length : 0;
+  return n === 0 ? "" : n === 1 ? "1 word" : `${n} words`;
+}

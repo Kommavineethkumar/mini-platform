@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, ago } from "@mini/kit";
 import { closingSeconds, type VoiceCall, type VoiceSessionState } from "@mini/sdk/voice-session";
-import { CLOSING_WARN_MS, COPIED, COPY_FAILED, COPY_LABEL, KEEP_LABEL, closingAnnouncement, historyId, replayMessage, talkClock } from "../core/liveBits";
+import { CLOSING_WARN_MS, COPIED, COPY_FAILED, COPY_LABEL, KEEP_LABEL, closingAnnouncement, historyId, replayMessage, talkClock, wordsLabel } from "../core/liveBits";
 import "./history.css";
 
 type Call = (name: VoiceCall, args?: unknown) => Promise<unknown>;
@@ -98,7 +98,7 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy }: { s:
               <div class="q">{h.text}</div>
               {h.reply && <div class="a faint">{h.reply}</div>}
               <div class="meta">
-                {pill(h.agent)}<span class="faint num">{ago(h.at)}</span><span style={{ flex: 1 }} />
+                {pill(h.agent)}<span class="faint num">{ago(h.at)}</span>{wordsLabel(h.text) && <span class="faint num hist-words">· {wordsLabel(h.text)}</span>}<span style={{ flex: 1 }} />
                 {(h.reply || keep || copyIt || open) && (
                   <span class="hist-more" data-open={shown ? "" : undefined}>
                     <IconButton icon="more" label={`More for “${h.text}”`} haspopup="menu" expanded={shown}
