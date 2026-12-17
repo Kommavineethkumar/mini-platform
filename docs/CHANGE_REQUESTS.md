@@ -291,7 +291,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 
 - **From:** sdk-apps (Notes kinds).
 - **Needs:** Integrator: review and record an additive change to `storage.docs`, applied on branch `claude/notes-shelf` across `crates/mini-contract`, `crates/mini-store`, `crates/mini-host`, `crates/mini-caps`, `sdk/js` and `docs/HOST_API.md` (the paragraph after `storage.docs/list`). Why: a kind-filtered `notes.list.v1` / `notes.search.v1` could not use the index, which held no kind, and scanned the library on every call. What: `storage.docs/search` and `storage.docs/list` accept `facet: {is: string} | {not: [string, …]}` for the `notes` collection; the index keeps the stored `$.kind` string per note (`docs.kind`); a reply to a call with a facet adds `facet: true`. Signatures: `mini_contract::DocumentFacet { Is(String), Not(Vec<String>) }`; `HostEnv::document_search(namespace, collection, term, facet: Option<&DocumentFacet>)`; `HostEnv::document_list(namespace, order, limit, facet: Option<&DocumentFacet>)`; `Store::docs_candidates_within(namespace, terms, facet)`; `Store::docs_list(namespace, order, limit, facet)`; SDK `indexedSearchKeys(caller, collection, terms, expectedWorkspace?, facet?)`, `indexedDocumentList(caller, order, limit, facet?)`, type `DocumentFacet`. No contract version bump: the argument and the reply field are optional, calls without a facet are unchanged, and the index is in memory and rebuilt per process, so nothing stored migrates. Not done: Trash is still listed by scan (the index keeps no `trashedAt` order), with or without a kind.
-- **Status:** open (code and HOST_API text are in the tree; the integrator confirms the contract wording)
+- **Status:** done (HOST_API text is in the tree; CONTRACT does not list `storage.docs` ops, so nothing to add there)
 
 ## notes-capture-NC1 — a view that can close itself (a sheet another app opens)
 
@@ -303,7 +303,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 
 - **From:** sdk-apps (Notes "Kept about this" as the `kept.items` consumer, branch `claude/notes-shelf-kept-core`).
 - **Needs:** Integrator: review and record an additive change to the `actions.invoke` capability, applied on that branch in `crates/mini-contract` (new `invoke_scope` module, `Manifest::validate`, `schema.rs` and `sdk/types/manifest.schema.json`), `crates/mini-host` (`dispatch::check_invoke_scope` on the app-to-app path of `invoke_via`, `apps::capability_label`, `updates::permissions_added`), `sdk/types/capabilities.ts`, `docs/HOST_API.md` (`actions.invoke/invoke`) and `developer/capabilities.md`. Why: to read other apps' `kept.items` (docs/INTEGRATION.md), Notes needs `actions.invoke`, which until now reached every action of every app with Notes as the actor (and, with no rule, ran it). Notes renders untrusted text; a flaw in it should not be a way to call `files.*` or `mail.*`. What: a declaration may carry `actions`: 1 to 16 patterns, each an exact action id or `*.` and an id's tail of at least two segments ending in a version (`*.kept.list.v1`). Then a call to another app's action must match a pattern of the manifest's declaration AND of the grant (an older open grant does not widen a narrowed manifest, and a manifest that drops the list does not widen a narrowed grant); otherwise `forbidden`, `detail.reason: "action_not_declared"`, `detail.action`. Not narrowed: the app's own actions, intents it sends, `actions.invoke/list` and the other ops, and the reads that holding `actions.invoke` unlocks (`GET /apps` slim, `/sessions`, `/widgets`, `/skills`). Install review: "Can use only these actions of other apps: …"; an update that drops the list or adds a pattern no old one covers is a wider permission, narrowing needs no review. An older host ignores the key (the capability is then unnarrowed). Tests: `mini_contract::invoke_scope` unit tests, `crates/mini-host/src/invoke_scope_tests.rs` (through `caps::call`), `updates::tests::a_narrowed_actions_invoke_is_wider_only_when_it_reaches_further`, `sdk/js/test/capabilityTable.test.ts`.
-- **Status:** open (code, tests and HOST_API text are in the tree; the integrator confirms the contract wording and whether CONTRACT § 3's capability table should name the key)
+- **Status:** done (wave 8 open-items pass: the `actions.invoke` row in CONTRACT § 3 now names `actions` patterns; HOST_API, `developer/capabilities.md` and INTEGRATION already had it)
 - **Added at verification:** a `*.` tail reaches only actions with `sideEffect: none` (`invoke_scope::allows_call`); an action that changes something must be named by its exact id. Before this, any app's `*.kept.item.v1` could be declared `local` and Notes' grant reached it.
 
 ## kept-items-KI2 — Notes' installed copy needs a version bump to pick up `actions.invoke`
@@ -352,7 +352,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 
 - **From:** sdk-apps (branch `claude/notes-shelf-s4-runs`).
 - **Needs:** Integrator: regenerate `packages/catalog.json`, and bump versions. Notes (1.5.0) adds six exact ids to `actions.invoke` (a wider permission: an existing install keeps the old manifest until a new version is reviewed, KI2) and maps `kind` in its `create.note` intent. Recipes (1.3.2) adds four actions and `provides: kept.items`; Moldable (0.2.0) adds four actions and `provides: kept.items`.
-- **Status:** open
+- **Status:** done (catalog regenerated in ed883ec97; Notes 1.7.0, Recipes 1.5.0 and Moldable 0.3.2 match their manifests, one bump over main)
 
 ## notes-capture-NC2 — pictures in Notes (what a lassoed region's image would need)
 
@@ -498,14 +498,14 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** shell (branch `host/mcp-presets-docs`).
 - **Why:** Settings › Tools for the agent › Add server now has a "Start from" picker (By hand, Slack, Figma). A preset fills a stdio server with a pinned package version and the name of the environment variable that carries the token; the person picks the token from their Vault by title, and the shell writes `NAME=vault:<item id>`. The form also stops accepting a literal `vault:` or `vault:<item id>` for a secret-looking name, because the host (`crates/mini-host/src/mcp_client.rs`) resolves only `vault:<id>` as a whole value or `${vault:<id>}` inside one, with no whitespace in the id.
 - **Needs:** Integrator (`docs/CONTRACT.md` § 3.10): add one sentence after the `mcp.json` example: "Settings offers Slack and Figma as starting points; each pins an exact package version and takes its token from a Vault item by reference, never as a value." No host change is needed.
-- **Status:** open
+- **Status:** done (wave 8 open-items pass: one bullet in `docs/CONTRACT.md` § 3.10)
 
 ## inline-tool-connect-DOCS — § 3.10 reserves `mini_connect` and the `connect` flag on the action list
 
 - **From:** agent (branch `agent/inline-tool-connect`).
 - **Why:** Chat can now connect a tool that is set up in Settings but not started. For each enabled server with no cached tools the host offers one action, `mcp.<server>.mini_connect` (side effect `none`; calling it makes the host ask the person once, in the same words as Settings, then starts the server). It is listed only when the caller asks for it, so the palette, rules and external agents never see it. A real server tool with the name `mini_connect` is skipped, so the name cannot be shadowed. Both are new surface that § 3.10 does not mention.
 - **Needs:** Integrator (`docs/CONTRACT.md` § 3.10, after "Tool lists stay current"): add one clause: "A server that is set up but has no cached tools offers one reserved action, `mcp.<server>.mini_connect`, to a caller that lists with `actions.invoke` `list` `{connect: true}` (the Agent app does); no other listing has it. Calling it raises the same one-time start request as any first tool call, starts the server on Allow, and answers with how many tools are ready; a server tool named `mini_connect` is not listed."
-- **Status:** open
+- **Status:** done (wave 8 open-items pass: same bullet in § 3.10)
 
 ## raycast-focus-DOCS — Links from outside Mini: the Browser's tabs are opted in too
 
@@ -520,7 +520,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Why:** A Browser tab whose page shares the screen (a live `getDisplayMedia` video track) now publishes `state.sharing: true` on its sidebar entry, so the tab strip, the sidebar rows and the rail can show one clear mark. The host (`crates/mini-host/src/sidebar.rs`) already keeps the flag and the engine sends a `sharing` page event beside `audible`. The shared contract does not know the flag yet, so a locked or redacted entry would still drop it and the types would not list it.
 - **Needs:** Integrator: (1) `sharing?: boolean` in `state` in `sdk/types/sidebar.ts`, `docs/CONTRACT.md` § 3.1 (the `state?` line near 521) and `developer/sdk-reference.md` (near 507); (2) `sharing` added to the kept flags next to `audible` in `crates/mini-contract/src/sidebar_privacy.rs` (line 91) and `sdk/types/sidebarPrivacy.ts` (line 49), and a case in `sdk/js/contract/sidebar-privacy.cases.json` (the three change together; a locked private tab keeps `sharing` and nothing else new); (3) one bullet in `docs/CONTRACT.md` § 3.1.1: the `webview.event` kind `sharing { sharing: bool }`, latest wins, sent by the Chromium engine only when the state changes. Until then a locked row loses the mark, which is the safe direction.
 - **Status:** open
-- **Status:** done (wave 7 open-items pass): `sharing` is in the contract types, the kept flags (Rust and TS, one shared case) and `CONTRACT.md` § 3.1 and § 3.1.1; a locked private tab keeps the mark.
+- **Status:** done (wave 7 open-items pass; commit e5b1aa1c7)
 ## closed-window-and-split-context-DOCS — the Agent's chips from the split carry a note id and `updatedAt`
 
 - **From:** agent (branch `agent/closed-window-and-split-context`).
@@ -561,7 +561,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** skill-editing (branch `agent/skill-editing`).
 - **Why:** The `skills.write` capability gains two ops, `update` and `reset`, beside `check` and `save`. They have the same caller rules as `save` (only the first-party Agent, in its own window, on this computer, with no org context) and the same file checks. `update {name, description, body}` rewrites a saved profile skill in place and answers `{id, name, copied: false}`; for a name that only a starter skill of the Agent has, it saves the person's own profile copy (which wins the name) and answers `copied: true`; anything else answers `not_found`. `reset {name}` removes the person's copy of a starter skill and answers `{name, reset: true}` (`reset: false` when there was no copy); it is refused with reason `no_original` when no starter skill has that name and `has_other_files` when the folder holds anything besides `SKILL.md`. Other refusal reasons are `elsewhere`, `other_settings` and `limit_reached`. The Agent's Skills sheet gets an Edit button per row and the offer card's steps become editable.
 - **Needs:** Integrator: (a) `docs/CONTRACT.md` § 3.9: the "Saving" bullet and the capability table row list the ops `check`, `save`, `update`, `reset` and the reasons above. (b) `developer/capabilities.md`: the same four ops under `skills.write`. (c) `docs/PARITY_PLAN.md`: tick the Dia "edit a skill's steps" row. (d) `sdk/types/capabilities.ts` (~line 78): the consent sentence is unchanged here; suggested wording is "Save and change skills in your skills folder after you approve it." (e) Agent version: bump at merge time (the spec says main's 1.19.3 to 1.20.0, integration already shows 1.21.0); `packages/catalog.json` is not regenerated here.
-- **Status:** open.
+- **Status:** done (wave 8 open-items pass: CONTRACT § 3.9, `developer/capabilities.md`, PARITY_PLAN H10, and the consent sentence in `sdk/types/capabilities.ts` and `crates/mini-host/src/apps.rs`; the version bump was settled earlier)
 
 ## tidy-offer-SETTING — a "Offer to tidy untouched tabs" row under the sidebar's Advanced options
 
