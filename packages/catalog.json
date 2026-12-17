@@ -5058,6 +5058,13 @@
           "default": 4
         },
         {
+          "key": "labsCostSplit",
+          "type": "boolean",
+          "title": "Labs: Where the money went",
+          "description": "In a run's details, a small chart of the run's cost call by call, split into reading, reading from the cache, writing and helpers, with a sentence on where it went and what the cache saved. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsPlanActual",
           "type": "boolean",
           "title": "Labs: How the plan went",
