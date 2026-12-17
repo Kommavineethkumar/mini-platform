@@ -309,7 +309,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       <summary>Technical details</summary>
       <section class="card" aria-label="Processes">
         <header class="card-h">
-          <div><h2>Processes <span class="muted num" title="Processes Mini runs right now">{snap.totals.processes}</span></h2><p class="muted">What you run inside a terminal is summed, not named.</p></div>
+          <div><h2>Processes <span class="muted num" title={procQ.trim() ? "Matching processes of all Mini runs right now" : "Processes Mini runs right now"}>{procQ.trim() ? `${procGroups.reduce((n, g) => n + g.processes, 0)} of ${snap.totals.processes}` : snap.totals.processes}</span></h2><p class="muted">What you run inside a terminal is summed, not named.</p></div>
           <div ref={filterBox} class="sm-filter" title="Filter processes (/)" onKeyDown={(e) => { if (e.key === "Escape" && procQ) { e.preventDefault(); setProcQ(""); } }}>
             <Field value={procQ} onInput={setProcQ} placeholder="Filter processes" ariaLabel="Filter processes" icon="search"
               trailing={procQ ? undefined : <span aria-hidden="true"><Kbd>/</Kbd></span>} />

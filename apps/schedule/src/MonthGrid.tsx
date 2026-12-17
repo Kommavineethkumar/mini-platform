@@ -73,7 +73,7 @@ export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen
                       );
                     })}
                   </ul>}
-                  {total > rows.length && <button type="button" class="month-more" aria-label={`${total - rows.length} more on ${said}`} onClick={() => onOpenDay(day)}>{total - rows.length} more</button>}
+                  {total > rows.length && <button type="button" class="month-more" aria-label={`${total - rows.length} more on ${said}`} title={`See all ${total} events on ${said}`} onClick={() => onOpenDay(day)}>{total - rows.length} more</button>}
                 </div>
               );
             })}
