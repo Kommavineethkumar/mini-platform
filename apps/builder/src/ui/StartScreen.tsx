@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Skeleton, TextArea, ago } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
 import { STARTERS } from "../core/examples";
@@ -148,6 +148,20 @@ export function matchApps(apps: readonly ProjectInfo[], query: string): ProjectI
   return apps.filter((a) => { const n = appName(a).toLowerCase(); return words.every((w) => n.includes(w)); });
 }
 
+export type AppsOrder = "recent" | "name";
+const ORDER_KEY = "builder:apps-order";
+/** The order the person last picked for "Your apps", kept on this device; most recent first until they pick. */
+function savedOrder(): AppsOrder {
+  try { return localStorage.getItem(ORDER_KEY) === "name" ? "name" : "recent"; } catch { return "recent"; }
+}
+
+/** The apps in the order the person picked: last changed first, or by name from A to Z. */
+export function orderApps(apps: readonly ProjectInfo[], order: AppsOrder): ProjectInfo[] {
+  return order === "name"
+    ? [...apps].sort((a, b) => appName(a).localeCompare(appName(b), undefined, { sensitivity: "base", numeric: true }))
+    : [...apps].sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
 /** Whether a key press happened in a place that takes typing, where "/" is a character and not a shortcut. */
 const typingIn = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
@@ -190,7 +204,12 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, p
   const [query, setQuery] = useState("");
   const all = apps ?? null;
   const searchable = (all?.length ?? 0) >= APPS_SEARCH_FROM;
-  const list = all && searchable ? matchApps(all, query) : all;
+  const [order, setOrderState] = useState<AppsOrder>(savedOrder);
+  const setOrder = (o: AppsOrder) => {
+    setOrderState(o);
+    try { localStorage.setItem(ORDER_KEY, o); } catch { /* the order still holds until Start closes */ }
+  };
+  const list = all && searchable ? orderApps(matchApps(all, query), order) : all;
   // One app's name (or, for another way of an app, its short label), when it was changed, and its More menu.
   const appBody = (a: ProjectInfo, label?: string) => (
     <>
@@ -221,7 +240,13 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, p
     <section class="bd-apps" aria-labelledby="bd-apps-h">
       <div class="bd-apps-head">
         <h2 id="bd-apps-h" class="bd-apps-h">Your apps</h2>
-        {searchable && <AppsSearch value={query} onInput={setQuery} />}
+        {searchable && (
+          <>
+            <Segmented label="Sort apps" value={order} onChange={setOrder}
+              items={[{ value: "recent", label: "Recent" }, { value: "name", label: "A–Z" }]} />
+            <AppsSearch value={query} onInput={setQuery} />
+          </>
+        )}
       </div>
       {notice && <Banner tone="warn" role="status" title={notice} />}
       {list === null ? (
