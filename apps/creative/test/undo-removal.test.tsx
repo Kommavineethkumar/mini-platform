@@ -191,7 +191,8 @@ describe("a deleted card", () => {
     await click([...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(i => i.textContent?.trim() === "Delete"));
     await flush();
   };
-  const cardTexts = () => [...root.querySelectorAll(".card .card-text")].map(c => c.textContent);
+  // Real cards only, not the picture of a deleted card while it fades (cardLeave.ts).
+  const cardTexts = () => [...root.querySelectorAll(".card[data-card] .card-text")].map(c => c.textContent);
 
   it("comes back with the same id, text and votes", async () => {
     const amy = { id: "amy", name: "Amy" };

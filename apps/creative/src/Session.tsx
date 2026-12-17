@@ -33,6 +33,7 @@ import { NoticeSlot, UndoNotice, useUndo } from "./undo";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
 import { cardPrefill, handoffId, sendTo, sessionPrefill, toBuilder, toCanvas, type SendHost } from "./handoff";
+import { useCardLeave } from "./cardLeave";
 
 import { DIM_LABEL, DIM_OFF_SAID, DIM_ON_SAID, heatOf, huesByName, lightUpLab, mostVotes, stickersOf } from "./lightUp";
 import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, markSeen, markText, stepLabel, type CatchUp } from "./catchUp";
@@ -277,6 +278,7 @@ interface CardProps {
 }
 const NO_HUES: ReadonlyMap<string, number> = new Map();
 const NO_REACTS: readonly ReactionView[] = [];
+const ON_BOARD = () => true;
 /** Light up: a flick or a sticker that has played is marked, so a move in the page (votes reordering the lane) does not
     play it again (the browser restarts a moved element's animations). */
 const settled = (e: AnimationEvent) => { (e.target as HTMLElement).dataset.in = ""; };
@@ -626,6 +628,8 @@ interface LaneProps {
   /** Card reactions (Labs): each card's reactions, by card id; left out while the lab is off. */
   reacts?: ReadonlyMap<string, readonly ReactionView[]>;
   meId?: string;
+  /** Whether a card is still somewhere on the board: one that left this lane for another does not fold away here. */
+  onTheBoard?: (id: string) => boolean;
   pulse?: { id: string; n: number } | null;
 }
 const NO_AWAY: ReadonlyMap<string, string> = new Map();
@@ -639,7 +643,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY, veiled = false, spent, revealing = false, most, hues, marks, pulse, reacts, meId, onTheBoard = ON_BOARD }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const { lane, cards } = view;
@@ -750,6 +754,8 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   const flipKeys = useMemo(() => (hidden ? NO_KEYS : visibleCards.map((c) => c.id)), [visibleCards, hidden]);
   const unseen = useRef<HTMLUListElement>(null);
   useFlipSettled(flipKeys, hidden ? unseen : list, { selector: ".card[data-flip-key]" });
+  // A card that leaves the board folds away where it stood while the others close up (cardLeave.ts).
+  useCardLeave(list, flipKeys, onTheBoard, hidden);
   // The lane under a dragged card draws a line where the card will go; it glides (transform only) if that place moves.
   const lineAt = takes && over && dropAt !== undefined && visibleCards.length > 0 ? dropAt : null;
   const [lineY, setLineY] = useState<number | null>(null);
@@ -1625,6 +1631,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   }, [rs.entries, kind, me.id, byVotes, veiled]);
   lastBoard.current = board;
   const cards = useMemo(() => new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, c] as const))), [board]);
+  // One function for every lane, so a change on the board does not draw lanes it did not touch; it reads the board of
+  // the commit under way.
+  const cardsNow = useRef(cards);
+  cardsNow.current = cards;
+  const onTheBoard = useCallback((id: string) => cardsNow.current.has(id), []);
   // The lane can optimistically show my edit, but that view is not what teammates have on their stage.
   const shown = spot !== null && cards.has(spot) ? room?.get(spot) : undefined;
   const shownCard = shown?.value.t === "card" ? shown.value : undefined;
@@ -2518,7 +2529,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
                 drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away} most={most} hues={hues}
-                marks={marks} pulse={pulse} reacts={reacts} meId={me.id}
+                marks={marks} pulse={pulse} reacts={reacts} meId={me.id} onTheBoard={onTheBoard}
                 veiled={veiled} spent={spent} revealing={revealing}
               />
             ))}

@@ -857,3 +857,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .react-pill[aria-pressed="true"], .creative-app .react-choice[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 @media (pointer: coarse) { .creative-app .react-pill { min-height: 44px; min-width: 44px; justify-content: center; } .creative-app .react-choice { width: 44px; height: 44px; } }
+
+/* A card that left the board folds away where it stood (cardLeave.ts): a picture only, out of the flow, while the lane
+   closes up under it. Under reduced motion the hook draws none. */
+.creative-app .card-gone { position: absolute; z-index: 0; margin: 0; pointer-events: none; transform-origin: 50% 50%; animation: creative-card-gone var(--dur-slow) var(--ease-exit) forwards; }
+@keyframes creative-card-gone { from { opacity: 1; transform: none; filter: none; } to { opacity: 0; transform: scale(.94); filter: blur(1px); } }
+@media (prefers-reduced-motion: reduce) { .creative-app .card-gone { display: none; animation: none; } }
+:root[data-motion="reduced"] .creative-app .card-gone, :root[data-motion-off] .creative-app .card-gone { display: none; animation: none; }
+@media (forced-colors: active) { .creative-app .card-gone { display: none; } }
