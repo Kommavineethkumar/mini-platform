@@ -371,7 +371,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
     const hidden = rows.length - shown.length;
     return (
       <section class="sessions" aria-label={label}>
-        <h2>{label}</h2>
+        <h2>{label}<span class="section-count" aria-hidden="true">{rows.length}</span></h2>
         <ul>
           {shown.map((row) => (
             <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
@@ -429,7 +429,8 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
         <search ref={searchBox} class="session-search"
           onKeyDown={(e) => { if (e.key === "Escape" && query !== "") { e.preventDefault(); e.stopPropagation(); setQuery(""); } }}>
           <Field ariaLabel="Search sessions" placeholder="Search sessions" icon="search" value={query} onInput={(v) => setQuery(v.slice(0, LIMITS.title))}
-            trailing={query !== "" && <IconButton icon="x" label="Clear search" size={14} onClick={clearSearch} />} />
+            trailing={query !== "" ? <IconButton icon="x" label="Clear search" size={14} onClick={clearSearch} />
+              : <span class="kbd key-hint search-key" aria-hidden="true" title="Press / to search">/</span>} />
           <p class="sr-only" aria-live="polite">{searching ? (found === 1 ? "1 session matches" : found === 0 ? "No sessions match" : `${found} sessions match`) : ""}</p>
         </search>
       )}

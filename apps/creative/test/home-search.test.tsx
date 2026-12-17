@@ -151,3 +151,12 @@ it("plays the arrival only for rows new to the list, not for rows a search bring
   const arrived = [...root.querySelectorAll(".session-row.arrive .t")].map((t) => t.textContent);
   expect(arrived).toEqual(["Fresh idea"]);
 });
+
+it("shows a / key hint in the empty search, and each section's count beside its name", async () => {
+  await show(many());
+  expect(root.querySelector("search .search-key")?.textContent).toBe("/");
+  expect(root.querySelector('section[aria-label="Earlier"] .section-count')?.textContent).toBe("20");
+  await type("session 1");
+  expect(root.querySelector("search .search-key")).toBeNull();
+  expect(root.querySelector('section[aria-label="Earlier"] .section-count')?.textContent).toBe("11");
+});
