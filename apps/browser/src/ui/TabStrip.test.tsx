@@ -739,3 +739,34 @@ it.each([
   await vi.waitFor(() => expect(document.activeElement).toBe(chip("a")));
   expect(activate).not.toHaveBeenCalled();
 });
+
+
+it("does not reclaim focus when a different pane owns it by the time Close finishes", async () => {
+  const a = tab("a"), b = tab("b");
+  tabs.value = { tabs: [a, b], groups: [] };
+  activeTab.value = a;
+  await show();
+  const close = must(chip("b").querySelector<HTMLButtonElement>('button[aria-label="Close B"]'), "close B");
+  const otherFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const restore = vi.spyOn(chip("a"), "focus");
+  let settle: ((value: boolean) => void) | undefined;
+  const pending = new Promise<boolean>(resolve => { settle = resolve; });
+  closeTabWithUndo.mockReturnValueOnce(pending);
+  try {
+    await act(() => { close.focus(); close.click(); });
+    expect(closeTabWithUndo).toHaveBeenCalledExactlyOnceWith("b");
+    // A sibling iframe owns focus. In this document the detached close button leaves BODY.
+    await act(() => { otherFocus.mockReturnValue(false); close.blur(); });
+    await act(() => { tabs.value = { tabs: [a], groups: [] }; });
+    expect(close.isConnected).toBe(false);
+    expect(document.activeElement).toBe(document.body);
+    expect(restore).not.toHaveBeenCalled();
+    await act(async () => { must(settle, "close receipt")(true); await pending; });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(restore).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
+  } finally {
+    otherFocus.mockRestore();
+    restore.mockRestore();
+  }
+});

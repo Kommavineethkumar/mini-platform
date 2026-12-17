@@ -62,8 +62,10 @@ function closeStripTab(id: string, trigger?: HTMLElement) {
     if (!strip) return;
     setTimeout(() => {
       // Private, agent and blank tabs can close without offering Undo.
+      const doc = strip.ownerDocument;
+      // An inactive pane can also report BODY after the button disappears. Leave its sibling's focus alone.
       if (findTab(tabs.peek().tabs, id) || !strip.isConnected || trigger?.isConnected ||
-        document.activeElement !== document.body) return;
+        !doc.hasFocus() || doc.activeElement !== doc.body) return;
       (strip.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
         ?? strip.querySelector<HTMLElement>('[role="tab"]')
         ?? strip.querySelector<HTMLElement>('button[aria-label="New tab"]'))?.focus();
