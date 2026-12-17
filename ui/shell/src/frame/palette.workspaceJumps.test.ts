@@ -9,9 +9,10 @@ describe("palette: Workspace 1..9", () => {
     for (let i = 1; i <= WORKSPACE_JUMPS; i++) {
       const rows = paletteCommands().filter((c) => c.name === workspaceGoCommand(i));
       expect(rows.length).toBe(1);
-      expect(rows[0]!.title).toBe(`Workspace ${i}`);
-      expect(rows[0]!.keywords).toContain(String(i));
-      expect(rows[0]!.keywords).toContain("workspace");
+      const [row] = rows;
+      expect(row?.title).toBe(`Workspace ${i}`);
+      expect(row?.keywords).toContain(String(i));
+      expect(row?.keywords).toContain("workspace");
     }
   });
 });

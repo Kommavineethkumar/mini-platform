@@ -81,7 +81,7 @@
   // desktop accepts only this platform's own and drops the rest. A page that takes the key keeps it; AltGr (Ctrl and Alt together) never matches.
   const runKeyOf = (e) => {
     const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
-    if (e.altKey && e.getModifierState && e.getModifierState('AltGraph')) return null;
+    if (e.altKey && e.getModifierState?.('AltGraph')) return null;
     if (digit && !e.shiftKey && !e.metaKey && e.ctrlKey !== e.altKey) return e.ctrlKey ? `Ctrl+${digit}` : `Alt+${digit}`;
     if (e.code === 'KeyN' && e.ctrlKey && e.metaKey && !e.altKey && !e.shiftKey) return 'Ctrl+Mod+N';
     if (e.code === 'KeyS' && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey) return 'Mod+Shift+S';
