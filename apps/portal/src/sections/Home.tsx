@@ -9,6 +9,7 @@ import { bare, firstName, greeting } from "../util";
 import { ago } from "@mini/kit";
 import type { AuditRow } from "../types";
 import { scopeLabel } from "./common";
+import { evidenceIsCurrent } from "../projectHome";
 import { dueText, isOverdue, isoDay, myWork } from "../projects";
 import { memberNews, snapshotIcon, snapshotLabel, snapshotWhere } from "../collab";
 import { AccessNotices } from "./AccessNotices";
@@ -99,6 +100,17 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const checkingSkills = skills.loading && skillAttempt.pending;
   const tasks = useResource(() => api.orgTasks(org, { assignee: "me" }), [org], false, ["tasks"]);
   const shared = useResource(() => api.snapshots(org, { limit: 5 }), [org], false, ["snapshots"]);
+  const [expiryTick, checkExpiry] = useState(0);
+  const recent = useMemo(() => {
+    const now = Date.now();
+    return shared.data?.filter(item => evidenceIsCurrent(item, now));
+  }, [shared.data, expiryTick]);
+  const nextExpiry = recent?.reduce((soonest, item) => Math.min(soonest, item.expiresAt ?? Infinity), Infinity) ?? Infinity;
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    const timer = setTimeout(() => checkExpiry(n => n + 1), Math.min(2_147_483_647, Math.max(0, nextExpiry - Date.now())));
+    return () => clearTimeout(timer);
+  }, [nextExpiry, expiryTick]);
   // People and approvals are counted only where the role may see them: a member without a directory or an Approvals section sees neither number.
   const headcount = useResource(async () => (await api.people(org).catch(() => null))?.length, [org], false, ["tree"]);
   const canApprove = canOpenSection("approvals", s.role, s.isOperator);
@@ -137,7 +149,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
     headcount.data ? `${headcount.data} ${headcount.data === 1 ? "person" : "people"}` : "",
     `${wsList.length} ${wsList.length === 1 ? "workspace" : "workspaces"}`,
   ].filter(Boolean).join(" · ");
-  const hasShared = (shared.data?.length ?? 0) > 0 || !!shared.error;
+  const hasShared = (recent?.length ?? 0) > 0 || !!shared.error;
   // With several workspaces the panel stays, so an empty one can be swapped for another from Your workspaces and
   // projects; with one, an empty panel is hidden.
   const checkingWorkspaceApps = wsList.length === 1 && effective.loading && effective.data === undefined;
@@ -221,12 +233,12 @@ function HomeContent({ needs }: InboxLayoutProps) {
           <div class={hasShared && hasApps ? "portal-home-columns" : undefined}>
             {hasShared && (
               <Section title="Shared with you" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared")}>See all</Button>}>
-                <Async res={shared} rows={2}>
+                <Async res={{ ...shared, data: recent }} rows={2}>
                   {(items) => (
                     <ul class="portal-list" aria-label="Recently shared">
                       {items.map((m) => (
                         <li key={m.id} class="portal-row">
-                          <button type="button" class="portal-rowbtn" onClick={() => s.go("shared", { tab: "snapshots", snapshot: m.id })}>
+                          <button type="button" class="portal-rowbtn" onClick={() => { if (evidenceIsCurrent(m)) s.go("shared", { tab: "snapshots", snapshot: m.id }); }}>
                             <Tile icon={snapshotIcon(m.kind)} size={26} />
                             <span style={{ flex: 1, minWidth: 0 }}>
                               <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{m.title}</span>

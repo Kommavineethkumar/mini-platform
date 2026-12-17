@@ -51,6 +51,37 @@ const titled = (title: string) => [...root.querySelectorAll("section")].find((el
 beforeEach(() => { forgetFolds(); fx.role = "admin"; document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); vi.clearAllMocks(); });
 
+it("retires a shared Home row at its deadline without a late open or another fetch", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  const now = Date.now(), expires = now + 5_000;
+  const item = (id: string, title: string, expiresAt?: number) => ({ id, kind: "board", title, authorName: "Bo", createdAt: now, expiresAt });
+  fx.snapshots.mockResolvedValueOnce([
+    item("past", "Already ended", now - 1), item("soon", "Launch review", expires), item("available", "Design review"),
+  ]);
+  const button = (title: string) => [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Recently shared"] button')]
+    .find(b => b.textContent?.includes(title));
+  try {
+    await act(async () => render(h(Home, {}), root));
+    await vi.waitFor(() => expect(button("Launch review")).toBeDefined());
+    expect.soft(button("Already ended")).toBeUndefined();
+    await act(() => head()?.click());
+    const old = button("Launch review");
+    if (!old) throw new Error("Missing initial shared item");
+    await act(() => { vi.setSystemTime(expires); old.click(); });
+    expect.soft(fx.go).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect.soft(button("Launch review")).toBeUndefined();
+    const available = button("Design review");
+    if (!available) throw new Error("Missing share without a deadline");
+    await act(() => available.click());
+    expect(fx.go.mock.calls).toEqual([["shared", { tab: "snapshots", snapshot: "available" }]]);
+    expect(fx.snapshots).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(() => render(null, root));
+    vi.useRealTimers();
+  }
+});
+
 it("says who manages the organisation in the facts line, with no role pill per workspace but Workspace admin", async () => {
   await paint();
   expect(root.querySelector("h1")?.nextElementSibling?.textContent).toContain("You manage Halcyon Works");
