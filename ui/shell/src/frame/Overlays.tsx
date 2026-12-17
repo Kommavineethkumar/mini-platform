@@ -37,7 +37,7 @@ import { glanceAudience } from "../state/glanceSafeStore";
 import { glanceNotice, glanceRequest } from "../state/glanceSafe";
 import { stainLabOn } from "../state/stainLab";
 import { StainHint } from "../pages/common/StainHint";
-import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
+import { CLICK_GUARD_MS, kindLabel, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
 import { summaryShown } from "../state/summaryShown";
 import { redactSecrets } from "../pages/common/redact";
 import { activeBindings, shortcutOs } from "../state/shortcuts";
@@ -619,7 +619,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const raw = r.detail && (typeof r.detail === "string" ? linesMasked(r.detail) : JSON.stringify(detailMasked(redactSecrets(r.detail)), null, 2));
   const hasPage = getPages().some((p) => p.id === "requests");
   return (
-    <Dialog title={card.title} sub={`${KIND_TITLE[card.kind]} · asked by ${actorName(r.actor)}`} label={`Review: ${card.title}`} width={600} onClose={close} class={phone ? "ac-phone-sheet" : undefined}
+    <Dialog title={card.title} sub={`${kindLabel(card)} · asked by ${actorName(r.actor)}`} label={`Review: ${card.title}`} width={600} onClose={close} class={phone ? "ac-phone-sheet" : undefined}
       footer={<>
         {hasPage && <Button kind="ghost" size="sm" onClick={() => { close(); navigate("requests"); }}>All requests</Button>}
         <span style={{ flex: 1 }} />

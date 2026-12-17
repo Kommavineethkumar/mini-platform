@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import {
-  alwaysLimits, bindOf, cardFor, guestBadge, guestWaiting, waitLeft, cardFromLegacy, commandRisk, decideRefusal, displayedRisk, expiryFor, kindOf, narrowForRefusal, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
+  alwaysLimits, bindOf, cardFor, guestBadge, guestWaiting, waitLeft, cardFromLegacy, commandRisk, decideRefusal, displayedRisk, expiryFor, kindLabel, kindOf, narrowForRefusal, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
   offersFor, placeChoices, placeIsSite, riskForKind, safeText, sentenceFor, spokenCells, stainNote, stainOf, stainSwapsOf, stainValueLines, stainValueRows, statusOf, ownAddressesOf, swapRefusalText, swapsOnMiniCard, visibleControls, type ActionKind, type ApprovalCard,
   type Offer, type OfferOpts,
 } from "./trustModel";
@@ -156,6 +156,17 @@ describe("the card", () => {
     expect(c.where.text).toBe("Mail · accounts@northwind.example +1 others");
     expect(c.undo).toMatchObject({ state: "no", sub: "It leaves your Mac" });
     expect(c.offers.map((o) => o.id)).toEqual(["deny", "once"]);
+  });
+
+  it("shows a web search as a search, not a site that is missing", () => {
+    const c = cardFor(req({ action: "browser.search.v1", summary: "Search the web", detail: { input: { query: "node lts" } } }));
+    expect(c.kind).toBe("site");
+    expect(c.where).toMatchObject({ text: "Browser · your search engine" });
+    expect(c.where.unknown).toBeFalsy();
+    expect(kindLabel(c)).toBe("Search the web");
+    const nav = cardFor(req({ action: "browser.navigate.v1" }));
+    expect(nav.where.text).toBe("Browser · site not shown");
+    expect(kindLabel(nav)).toBe("Open site");
   });
 
   it("binds a site's task yes to the site the host names", () => {
