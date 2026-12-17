@@ -57,3 +57,22 @@ describe("Capital Backlog search", () => {
     expect(document.activeElement).toBe(title);
   });
 });
+
+describe("Capital Backlog chip filters", () => {
+  const chip = (group: string, name: string) => [...host.querySelectorAll<HTMLButtonElement>(`fieldset[aria-label="${group}"] button`)].find(b => b.textContent?.startsWith(name));
+  it("counts each chip, toggles with aria-pressed and narrows the list", async () => {
+    await act(() => render(view(), host));
+    expect(chip("Category filter", categories[1])?.textContent).toBe(`${categories[1]}2`);
+    expect(chip("Category filter", categories[2])).toBeUndefined();
+    const high = chip("Energy filter", "High");
+    if (!high) throw new Error("Expected the High chip");
+    expect(high.getAttribute("aria-pressed")).toBe("false");
+    await act(() => { high.click(); });
+    expect(chip("Energy filter", "High")?.getAttribute("aria-pressed")).toBe("true");
+    expect(titles()).toEqual(["Read paper"]);
+    expect(count()).toBe("1 of 3");
+    expect(chip("Category filter", categories[1])?.textContent).toBe(`${categories[1]}1`);
+    await act(() => { chip("Energy filter", "High")?.click(); });
+    expect(titles()).toHaveLength(3);
+  });
+});

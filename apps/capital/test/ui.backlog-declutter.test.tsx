@@ -16,6 +16,7 @@ function view(props: { backlog?: Row[]; category?: string; act?: (action: string
     energy="Medium" setEnergy={noop} expectedOutput="" setExpected={noop} setIntention={noop} setTab={noop} setPromotion={props.setPromotion ?? noop} />;
 }
 const labelled = (text: string) => [...host.querySelectorAll("label")].find(l => l.textContent?.startsWith(text));
+const group = (name: string) => host.querySelector(`fieldset[aria-label="${name}"]`) ?? undefined;
 const menuItem = (text: string) => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === text);
 async function openMore() {
   const more = host.querySelector<HTMLButtonElement>('[aria-label="More for Ship"]');
@@ -29,21 +30,21 @@ describe("Capital Backlog, decluttered", () => {
   it("shows the filters only when there is something to filter, and says so when the list is empty", async () => {
     await act(() => render(view(), host));
     expect(labelled("Duration filter")).toBeUndefined();
-    expect(labelled("Energy filter")).toBeUndefined();
+    expect(group("Energy filter")).toBeUndefined();
     expect(host.textContent).toContain("Nothing in your backlog yet.");
     await act(() => render(view({ backlog: [ship] }), host));
     expect(labelled("Duration filter")?.closest(".filters")).not.toBeNull();
-    expect(labelled("Energy filter")?.closest(".filters")).not.toBeNull();
+    expect(group("Energy filter")?.closest(".filters")).not.toBeNull();
     expect(host.textContent).not.toContain("Nothing in your backlog yet.");
   });
 
   it("keeps the filters while one hides every row, and says nothing matches", async () => {
     await act(() => render(view({ backlog: [ship] }), host));
-    const energy = labelled("Energy filter")?.querySelector("select");
-    if (!energy) throw new Error("Expected the energy filter");
-    await act(() => { energy.value = "High"; energy.dispatchEvent(new Event("change", { bubbles: true })); });
+    const duration = labelled("Duration filter")?.querySelector("select");
+    if (!duration) throw new Error("Expected the duration filter");
+    await act(() => { duration.value = "15"; duration.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(host.querySelector("article")).toBeNull();
-    expect(labelled("Energy filter")).toBeDefined();
+    expect(labelled("Duration filter")).toBeDefined();
     expect(host.textContent).toContain("Nothing matches these filters.");
   });
 

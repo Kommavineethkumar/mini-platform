@@ -14,3 +14,12 @@ export function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
+
+export const ENERGIES = ["Low", "Medium", "High"] as const;
+
+/** How many rows carry each value of `key`, in the order given. */
+export function countBy(rows: Row[], key: string, values: readonly string[]): Record<string, number> {
+  const counts: Record<string, number> = Object.fromEntries(values.map(value => [value, 0]));
+  for (const row of rows) { const value = String(row[key] ?? ""); if (value in counts) counts[value] += 1; }
+  return counts;
+}
