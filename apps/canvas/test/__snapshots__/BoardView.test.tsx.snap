@@ -195,7 +195,11 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </div>
 <div class="layers-pane">
 <header class="layers-head chat-head">
-<h2 class="chat-title">Layers</h2>
+<h2 class="chat-title">Layers<span class="layers-total">
+<span class="sr-only">, </span>
+<span class="num mini-badge" style="font-size: var(--fs-meta); line-height: 1; padding: 3px var(--sp-15); flex-grow: 0; flex-shrink: 0; flex-basis: auto;">2</span>
+</span>
+</h2>
 <button type="button" class="ib mini-ib" aria-label="Close layers" title="Close layers">
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
 <path d="M18 6 6 18">

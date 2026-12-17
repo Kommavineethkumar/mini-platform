@@ -832,7 +832,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             e.stopPropagation();
             closeLayers(e);
           }}>
-            <header class="layers-head chat-head"><h2 class="chat-title">Layers</h2><IconButton icon="x" label="Close layers" onClick={closeLayers} /></header>
+            <header class="layers-head chat-head"><h2 class="chat-title">Layers{order.length > 0 && <span class="layers-total"><span class="sr-only">, </span><Badge>{order.length}</Badge></span>}</h2><IconButton icon="x" label="Close layers" onClick={closeLayers} /></header>
             {order.length === 0 && <div class="panel-empty"><EmptyState icon="layers" title="No shapes yet" sub="Every shape you add is listed here, front first." /></div>}
             <LayersList boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} selectLayer={p.selectLayer} />
           </div>
