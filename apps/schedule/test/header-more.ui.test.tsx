@@ -229,3 +229,16 @@ it("steps weeks with the arrow keys and comes back with T", async () => {
   await press("ArrowLeft");
   expect(button("Today")).toBeTruthy();
 });
+
+it("shows each event's length in Agenda and counts down to the next one only", async () => {
+  mock.shared = [
+    { id: "plan", seq: 1, value: ev({ title: "Planning", start: at(11, 30), end: at(12) }) },
+    { id: "review", seq: 2, value: ev({ title: "Review", start: at(14), end: at(15, 30) }) },
+  ];
+  await start();
+  await act(() => need(button("Agenda"), "Agenda").click());
+  await vi.waitFor(() => expect(root.querySelectorAll(".agenda .row-len")).toHaveLength(2));
+  expect([...root.querySelectorAll(".agenda .row-len")].map((e) => e.textContent)).toEqual(["30 min", "1 hr 30 min"]);
+  expect(root.querySelector(".agenda")?.textContent).toContain("In 2 hr");
+  expect(root.querySelector(".agenda")?.textContent).not.toContain("In 4 hr");
+});

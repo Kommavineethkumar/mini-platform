@@ -125,6 +125,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .row-open:hover { background: var(--row, var(--sel)); }
 .schedule-app .row-time { flex: none; width: 150px; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .schedule-app .row-title { flex: 1; }
+/* How long the event lasts: a quiet note beside its title. */
+.schedule-app .row-len { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .schedule-app .row-who { flex: none; color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- dialog (rendered inside .schedule-app) */
