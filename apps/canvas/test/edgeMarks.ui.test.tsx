@@ -33,12 +33,26 @@ describe("where a tab goes", () => {
     expect(corner?.angle).toBeCloseTo((Math.atan2(-2150, 1800) * 180) / Math.PI);
   });
 
-  it("moves tabs that would overlap apart along their edge", () => {
-    const right = 400 - EDGE_INSET;
-    const out = spread([{ x: right, y: 100 }, { x: right, y: 105 }, { x: 200, y: EDGE_INSET }, { x: 205, y: EDGE_INSET }], 400, 300);
-    expect(out[1]).toEqual({ x: right, y: 100 + EDGE_GAP + 5 });
-    expect(out[3]?.x).toBe(205 + EDGE_GAP);
-    expect(out[3]?.y).toBe(EDGE_INSET);
+  it("uses the nearest free slot on the same edge and leaves a clear mid-edge spot alone", () => {
+    const right = 400 - EDGE_INSET, top = EDGE_INSET;
+    const clear = { x: right, y: 170 };
+    const out = spread([{ x: right, y: 100 }, { x: right, y: 105 }, { x: 200, y: top }, { x: 205, y: top }, clear], 400, 300);
+    expect(out).toEqual([{ x: right, y: 100 }, { x: right, y: 100 + EDGE_GAP },
+      { x: 200, y: top }, { x: 200 + EDGE_GAP, y: top }, clear]);
+  });
+
+  it("keeps each tab on its own edge when two edges meet", () => {
+    const right = 400 - EDGE_INSET, bottom = 300 - EDGE_INSET;
+    const [one, two] = spread([{ x: 370, y: bottom }, { x: right, y: 273 }], 400, 300);
+    expect(one).toEqual({ x: 370, y: bottom });
+    expect(two?.x).toBe(right);
+    expect(Math.hypot((two?.x ?? 0) - 370, (two?.y ?? 0) - bottom)).toBeCloseTo(EDGE_GAP);
+  });
+
+  it("keeps all targets in order at their true positions when the edge has no free slot", () => {
+    const right = 400 - EDGE_INSET, bottom = 60 - EDGE_INSET;
+    const spots = [{ x: right, y: bottom, peer: "a" }, { x: right, y: bottom, peer: "b" }];
+    expect(spread(spots, 400, 60)).toEqual(spots);
   });
 });
 
@@ -80,6 +94,25 @@ describe("the tabs", () => {
     expect(tab.textContent).toBe("A");
     act(() => { tab.click(); });
     expect(go).toHaveBeenCalledWith({ x: 2000, y: 100 });
+  });
+
+  it("separates two corner targets without changing the exact board point each opens", () => {
+    const go = vi.fn();
+    const corner = [peers[0], peers[1]].map((peer, i) => ({ ...peer, cursor: i === 0 ? { x: 1100, y: 800 } : { x: 1280, y: 930 } }));
+    act(() => { render(<EdgeMarks peers={corner} vp={{ x: 0, y: 0, zoom: 1 }} w={400} h={300} go={go} />, host); });
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>("button.edge-mark")];
+    expect(tabs.map((tab) => tab.getAttribute("aria-label"))).toEqual(["Go to Asha", "Go to Ben"]);
+    expect(tabs.map((tab) => tab.style.transform)).toEqual([
+      "translate(380px, 280px) translate(-50%, -50%)",
+      "translate(380px, 252px) translate(-50%, -50%)",
+    ]);
+    expect(go).not.toHaveBeenCalled();
+    for (const tab of tabs) {
+      tab.focus();
+      expect(document.activeElement).toBe(tab);
+      act(() => { tab.click(); });
+    }
+    expect(go.mock.calls).toEqual([[{ x: 1100, y: 800 }], [{ x: 1280, y: 930 }]]);
   });
 
   it("shows nothing when everyone is in view", () => {

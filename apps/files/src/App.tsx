@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, Kbd, RewindScrubber, Sheet, Spinner, formatShortcut, useScrollEdges, useSettle, SETTLE_SM } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
-import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isSortBy, previewOf, SORT_CHOICES, SORT_KEY, sortEntries, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview, type SortBy } from "./core";
+import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isSortBy, previewOf, relativeTime, SORT_CHOICES, SORT_KEY, sortEntries, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview, type SortBy } from "./core";
 import { FolderPicker } from "./FolderPicker";
 import { TrashSheet } from "./TrashSheet";
 import { followFolder } from "./followFolder";
@@ -1519,6 +1519,13 @@ export function App() {
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (composingSearch.current || composingName.current || event.isComposing || event.keyCode === 229) return;
+      // "/" jumps to the filter from anywhere in Files, except while typing in a field.
+      if (event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.defaultPrevented &&
+          !(event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")) && canFind()) {
+        event.preventDefault();
+        void findFile();
+        return;
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "p") {
         if (event.defaultPrevented || !canFind()) return;
         event.preventDefault();
@@ -1654,7 +1661,7 @@ export function App() {
     const button = e.currentTarget as HTMLElement;
     if (!parent(path) && button.ownerDocument.activeElement === button) workspaceCrumb.current?.focus({ preventScroll: true });
     goBack();
-  }} />}<nav aria-label="Breadcrumbs"> <button ref={workspaceCrumb} onClick={() => void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span key={to} class="crumb"><span aria-hidden="true">/</span><button onClick={() => void loadFolder(to)}>{part}</button></span>; })}</nav></>;
+  }} />}<nav aria-label="Breadcrumbs"> <button type="button" ref={workspaceCrumb} onClick={() => void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span key={to} class="crumb"><span aria-hidden="true">/</span><button type="button" onClick={() => void loadFolder(to)}>{part}</button></span>; })}</nav></>;
   const folderConfirmed = renderedListing?.entries === entries && !renderedListing.partial && renderedListing.workspace === mini.context?.workspace;
   const countUnconfirmed = searching ? result?.rows === undefined : !folderConfirmed || (showingRecent && !recentReady);
   const count = countUnconfirmed ? null : <span class="location-count">{itemCount(shown.length)}</span>;
@@ -1710,7 +1717,7 @@ export function App() {
         <label class="search-row" data-mini-region="file-column/search" data-mini-region-label="Filter"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => setQuery(e.currentTarget.value)}
           onCompositionStart={() => { composingSearch.current = true; setSearchComposing(true); }}
           onCompositionEnd={(e) => { composingSearch.current = false; setSearchComposing(false); setQuery(e.currentTarget.value); }}
-          onKeyDown={onListKey} placeholder="Filter files…" aria-label="Filter and search workspace files"/><Kbd>{formatShortcut("Mod+P")}</Kbd></label>
+          onKeyDown={onListKey} placeholder="Filter files…" aria-label="Filter and search workspace files" aria-keyshortcuts="/"/>{!query && <span class="search-key" title={`Press / or ${formatShortcut("Mod+P")} to filter files`} aria-hidden="true"><Kbd>/</Kbd></span>}</label>
         <div class="quick-filters" role="group" aria-label="Quick filters" data-mini-region="file-column/filters" data-mini-region-label="Quick filters">{(["all", "files", "folders", "recent", "blocked"] as Filter[]).filter((f) => filter === f || (f === "recent" ? recentCount > 0 || recentUnavailable : f === "blocked" ? blockedCount > 0 : true)).map((f) => <Chip key={f} pressed={filter === f} onClick={() => { setFilter(f); setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}</Chip>)}</div>
         {(bannersOpen ? banners : banners.slice(0, 1)).map((b) => <Fragment key={b.key}>{b.node}</Fragment>)}
         {banners.length > 1 && <button type="button" class="banner-more" aria-expanded={bannersOpen} onClick={() => setBannersOpen((v) => !v)}>{bannersOpen ? "Show fewer" : `${banners.length - 1} more`}</button>}
@@ -1721,8 +1728,10 @@ export function App() {
             const blocked = "blocked" in entry && entry.blocked;
             const selected = selectedRow === entry.path;
             const dry = dryMark && !dryMark.ghost && dryMark.path === entry.path ? dryMark : null;
-            return <button key={entry.path} id={rowId(index)} role="option" aria-selected={selected} class={`file-row ${selected ? "selected" : ""} ${blocked ? "blocked" : ""}${dry ? " dry-mark" : ""}`} data-dry-row={dry ? "touched" : undefined} onClick={() => { pointAtRow(); selectEntry(entry); }} title={blocked ? (entry as FileEntry).blockReason : entry.path}>
-              <span class={`ficon tone-${blocked ? "blocked" : fileTone({ kind: entry.kind, name })}`} aria-hidden="true"><Icon name={blocked ? "lock" : fileIcon({ kind: entry.kind, name })} size={14}/></span><span class={`file-name${dry?.name ? " dry-old" : ""}`}>{name}</span>{dry?.name && <span class="dry-name" aria-hidden="true">{dry.name}</span>}{blocked ? <Badge kind="warn">Blocked</Badge> : entry.kind === "dir" ? <span class="row-meta">Folder</span> : <span class="row-meta mono">{formatBytes(entry.size)}</span>}
+            // A search result says where it lives and, for a text match, the words around the match, on a quiet second line.
+            const sub = searching ? [parent(entry.path) || "Workspace", "snippet" in entry ? entry.snippet?.trim() : undefined].filter(Boolean).join(" · ") : "";
+            return <button type="button" key={entry.path} id={rowId(index)} role="option" aria-selected={selected} class={`file-row ${selected ? "selected" : ""} ${blocked ? "blocked" : ""}${dry ? " dry-mark" : ""}${sub ? " with-sub" : ""}`} data-dry-row={dry ? "touched" : undefined} onClick={() => { pointAtRow(); selectEntry(entry); }} title={blocked ? (entry as FileEntry).blockReason : entry.path}>
+              <span class={`ficon tone-${blocked ? "blocked" : fileTone({ kind: entry.kind, name })}`} aria-hidden="true"><Icon name={blocked ? "lock" : fileIcon({ kind: entry.kind, name })} size={14}/></span>{sub ? <span class="file-text"><span class="file-name">{name}</span><span class="file-sub">{sub}</span></span> : <span class={`file-name${dry?.name ? " dry-old" : ""}`}>{name}</span>}{dry?.name && <span class="dry-name" aria-hidden="true">{dry.name}</span>}{blocked ? <Badge kind="warn">Blocked</Badge> : entry.kind === "dir" ? <span class="row-meta">Folder</span> : <>{"mtime" in entry && relativeTime(entry.mtime) && <span class="row-meta row-date" title={`Changed ${new Date(entry.mtime as number).toLocaleString()}`}>{relativeTime(entry.mtime)}</span>}<span class="row-meta mono">{formatBytes(entry.size)}</span></>}
             </button>;
           })}
           {searching && !result && <p class="muted" role="status">{searchComposing ? "Finish typing to search." : "Searching files…"}</p>}
@@ -1801,7 +1810,7 @@ export function App() {
     }}>Create checkpoint</Button> : undefined}>
       {restoreNotice}
       {timeline.length > 0 && <div class="rewind-wrap"><RewindScrubber items={timeline} value={inspectId} onChange={(id) => void inspectCheckpoint(id)} onRestore={askRestore} label={selection ? `Checkpoints of ${basename(selection)}` : "Workspace checkpoints"} restoreLabel="Restore" /></div>}
-      <div ref={checkpointListFocus} class="checkpoint-list" role="region" aria-label="Saved checkpoints" tabIndex={-1}>{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{checkpointNameShown(cp.label)}</strong><small>{selection ? "" : `${cp.path} · `}{formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" class="checkpoint-restore" onClick={() => askRestore(cp.id)}>Restore</Button></article>)}{checkpointList === "ready" && !checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>{selection ? "Files also saves one before each change." : "Choose a file to make one."}</span></div>}</div>
+      <div ref={checkpointListFocus} class="checkpoint-list" role="region" aria-label="Saved checkpoints" tabIndex={-1}>{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button type="button" class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{checkpointNameShown(cp.label)}</strong><small>{selection ? "" : `${cp.path} · `}{formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" class="checkpoint-restore" onClick={() => askRestore(cp.id)}>Restore</Button></article>)}{checkpointList === "ready" && !checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>{selection ? "Files also saves one before each change." : "Choose a file to make one."}</span></div>}</div>
       {checkpointList === "loading" && <p role="status">Reading checkpoints…</p>}
       {typeof checkpointList === "object" && <div class="error-note">
         <p role="alert">{checkpointList.error}</p>

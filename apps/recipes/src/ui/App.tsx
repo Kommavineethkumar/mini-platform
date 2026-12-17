@@ -1,5 +1,5 @@
 // A6 Recipes: gallery with categories, recipe detail (inputs, run), editor, routines with next run and history.
-import { Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, Popover, Segmented, Skeleton, Tabs, Toggle, inShell, useSettle, SETTLE_SM } from "@mini/kit";
+import { Badge, Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Popover, Segmented, Skeleton, Tabs, Toggle, inShell, useSettle, SETTLE_SM } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Mode, type Recipe, CATEGORIES, KEY, appInfo, isHeartbeat, describeSchedule, deviceTzOffset, deviceZone, formatWhen, isZoned, runFailure } from "../core";
@@ -11,6 +11,8 @@ import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { AppTiles, type CatalogueStatus, StatusPill, useData } from "./parts";
 import { RoutineSheet } from "./RoutineSheet";
 import { useSidebarRows } from "./sidebarRows";
+import { isSlashToFocus } from "./slash";
+import { isNewRecipe, lastRunLine } from "./fresh";
 
 type Tab = "recipes" | "routines";
 /** The label of the Undo button on the toast after a routine is deleted; the shell sends it back as `command toast.action`. */
@@ -96,6 +98,23 @@ export function App() {
       if (c?.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === UNDO) void undoRef.current();
     });
     return () => { ro.disconnect(); off(); };
+  }, []);
+
+  // "/" focuses the recipe search when nothing else is open and the person is not typing.
+  const barRef = useRef<HTMLDivElement>(null);
+  const slashReady = useRef(false);
+  slashReady.current = tab === "recipes" && panel.kind === "none" && headMenu === null;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!slashReady.current || !isSlashToFocus(e)) return;
+      const input = barRef.current?.querySelector<HTMLInputElement>("input");
+      if (!input) return;
+      e.preventDefault();
+      input.focus();
+      input.select();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, []);
 
   // A recipe's row in Mini's sidebar (flow TAB-30) opens it here, as "Open in Recipes" does.
@@ -199,17 +218,24 @@ export function App() {
           <div ref={tabPanel} class="rc-tab">
           {tab === "recipes" ? (
             <>
-              <div class="rc-bar" data-mini-region="toolbar" data-mini-region-label="Category and search">
+              <div ref={barRef} class="rc-bar" data-mini-region="toolbar" data-mini-region-label="Category and search">
                 {filters.length > 0 && <Segmented label="Category" value={cat} onChange={setCat} items={filters.map((c) => ({ value: c.value, label: c.label }))} />}
                 <span class="grow" />
-                <Field value={q} onInput={setQ} placeholder="Search recipes" icon="search" width={compact ? "100%" : 220} />
+                <div class="rc-search" title="Press / to search">
+                  <Field value={q} onInput={setQ} placeholder="Search recipes" icon="search" width={compact ? "100%" : 220}
+                    trailing={q ? <IconButton icon="x" size={12} label="Clear search" onClick={() => setQ("")} /> : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
+                </div>
               </div>
               {d.error && <ErrorNote error={d.error} />}
               {d.recipes === null ? (
                 <div class="rc-grid" aria-busy="true" aria-label="Loading recipes">{[0, 1, 2, 3].map((i) => <Card key={i}><Skeleton width="40%" height={12} /><div style={{ height: 10 }} /><Skeleton height={9} /><div style={{ height: 6 }} /><Skeleton width="70%" height={9} /></Card>)}</div>
               ) : shown.length === 0 ? (
-                <Empty icon={q ? "search" : "wand"} title={q ? "No matches" : cat === "mine" ? "No recipes of your own yet" : "Nothing here"} sub={q ? `No recipe mentions “${q.trim()}”.` : "Make one from a task you repeat: give it inputs, steps and a prompt."}
-                  action={<Button icon="plus" onClick={() => setPanel({ kind: "edit" })}>New recipe</Button>} />
+                <Empty icon={q ? "search" : "wand"} title={q ? "No matches" : cat === "mine" ? "No recipes of your own yet" : "Nothing here"}
+                  sub={q ? `No recipe${cat === "all" ? "" : " in this category"} mentions “${q.trim()}”.` : "Make one from a task you repeat: give it inputs, steps and a prompt."}
+                  action={q && cat !== "all" && (d.recipes ?? []).some((r) => `${r.title} ${r.description}`.toLowerCase().includes(q.trim().toLowerCase()))
+                    ? <Button icon="search" onClick={() => setCat("all")}>Search all recipes</Button>
+                    : q ? <Button icon="x" onClick={() => setQ("")}>Clear search</Button>
+                    : <Button icon="plus" onClick={() => setPanel({ kind: "edit" })}>New recipe</Button>} />
               ) : (
                 <div class="rc-grid" data-mini-region="recipe-grid" data-mini-region-label="Recipes">
                   {shown.map((r) => <RecipeCard key={r.id} r={r} routines={routinesByRecipe.get(r.id) ?? []} installed={d.installed} catalogue={d.catalogue} tz={tz} dry={dryRecipe === r.id}
@@ -257,11 +283,14 @@ export function App() {
 
 function RecipeCard({ r, routines, installed, catalogue, tz, dry, onOpen }: { r: Recipe; routines: RoutineRow[]; installed: Set<string>; catalogue?: CatalogueStatus; tz: number; dry?: boolean; onOpen: () => void }) {
   const active = routines.find((x) => x.enabled);
+  const fresh = isNewRecipe(r, Date.now());
+  const lastRun = lastRunLine(routines, Date.now());
   return (
-    <div class={`card rc-card${dry ? " dry-mark" : ""}`} role="button" tabIndex={0} aria-label={`${r.title}. ${r.description}`} onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
+    <div class={`card rc-card${dry ? " dry-mark" : ""}`} role="button" tabIndex={0} aria-label={`${r.title}${fresh ? " (new)" : ""}. ${r.description}`} onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
       <div class="top">
         <AppTiles recipe={r} installed={installed} catalogue={catalogue} />
         <span style={{ flex: 1 }} />
+        {fresh && <span class="rc-new"><Badge kind="progress">New</Badge></span>}
         {active && <span class="rc-kind routine">Routine</span>}
       </div>
       <div class="title">{r.title}</div>
@@ -271,6 +300,7 @@ function RecipeCard({ r, routines, installed, catalogue, tz, dry, onOpen }: { r:
         {active && <span><Icon name="clock" size={11} />{active.host?.nextAt ? `Next ${formatWhen(active.host.nextAt, tz, Date.now())}` : describeSchedule(active.schedule)}</span>}
         {r.mode === "full" && <span><Icon name="shield" size={11} />Full mode</span>}
         {r.steps.length > 0 && <span><Icon name="list" size={11} />{r.steps.length} {r.steps.length === 1 ? "step" : "steps"}</span>}
+        {lastRun && <span title={new Date(lastRun.at).toLocaleString()}>{lastRun.text}</span>}
       </div>
     </div>
   );

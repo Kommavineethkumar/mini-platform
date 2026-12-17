@@ -32,16 +32,41 @@ export function edgeSpot(p: Pt, w: number, h: number, inset = EDGE_INSET): { x: 
   return { x: cx + dx * ty, y: dy > 0 ? h - inset : inset, angle };
 }
 
-/** Moves tabs that would sit on top of each other apart, in order, so each can still be seen and pressed. */
+/** Find the nearest boundary of the blocked interval containing the preferred position. */
+function nearestSlot(at: number, min: number, max: number, blocked: [number, number][]): number {
+  if (!blocked.some(([a, b]) => a < at && at < b)) return at;
+  let lo = -Infinity, hi = -Infinity;
+  for (const [a, b] of blocked.sort(([x], [y]) => x - y)) {
+    if (a >= hi) {
+      if (lo < at && at < hi) break;
+      lo = a;
+      hi = b;
+    } else {
+      hi = Math.max(hi, b);
+    }
+  }
+  // If the edge is saturated, keep the true position and its keyboard target rather than move to another edge.
+  if (lo < min && hi > max) return at;
+  if (lo < min) return hi;
+  if (hi > max) return lo;
+  return at - lo < hi - at ? lo : hi;
+}
+
+/** Moves tabs along the same edge to the closest free slot, in input order. */
 export function spread<T extends { x: number; y: number }>(spots: T[], w: number, h: number, gap = EDGE_GAP): T[] {
   const placed: T[] = [];
   for (const s of spots) {
-    let { x, y } = s;
-    const onSide = x <= EDGE_INSET + 1 || x >= w - EDGE_INSET - 1;
-    for (let tries = 0; tries < 8 && placed.some((o) => Math.hypot(o.x - x, o.y - y) < gap); tries++) {
-      if (onSide) y = Math.min(h - EDGE_INSET, y + gap); else x = Math.min(w - EDGE_INSET, x + gap);
+    const onSide = s.x <= EDGE_INSET + 1 || s.x >= w - EDGE_INSET - 1;
+    const at = onSide ? s.y : s.x;
+    const blocked: [number, number][] = [];
+    for (const p of placed) {
+      const across = Math.abs(onSide ? p.x - s.x : p.y - s.y);
+      if (across >= gap) continue;
+      const along = onSide ? p.y : p.x, radius = Math.sqrt(gap * gap - across * across);
+      blocked.push([along - radius, along + radius]);
     }
-    placed.push({ ...s, x, y });
+    const next = nearestSlot(at, EDGE_INSET, (onSide ? h : w) - EDGE_INSET, blocked);
+    placed.push(onSide ? { ...s, y: next } : { ...s, x: next });
   }
   return placed;
 }

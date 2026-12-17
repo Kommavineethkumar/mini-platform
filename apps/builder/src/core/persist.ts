@@ -14,6 +14,8 @@ export interface ProjectInfo {
   name: string;
   blueprint: string;
   updatedAt: number;
+  /** When it was first kept, for the "New" mark on Start. Absent on apps kept before Builder noted it. */
+  createdAt?: number;
   /** The project this one was copied from with Try another way (core/another.ts), when it is a copy. */
   copyOf?: string;
 }
@@ -175,6 +177,10 @@ export class Store {
     return this.enqueue(() => this.saveDraft(d));
   }
   private rememberProject(entry: ProjectInfo): void {
+    // The first time a project is kept is when it was made; later saves carry that time along, and old entries stay without one.
+    const known = this.knownProject(entry.id);
+    const createdAt = known ? known.createdAt : entry.updatedAt;
+    if (typeof createdAt === "number") entry = { ...entry, createdAt };
     this.pendingProjects.delete(entry.id);
     this.pendingProjects.set(entry.id, entry);
   }

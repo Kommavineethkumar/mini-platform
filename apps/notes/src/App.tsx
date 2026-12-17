@@ -13,6 +13,7 @@ import { KIN_OPEN_WORDS, KIN_THERE_ACTION, KinThereRefusal, kinOpenRefusal, kinS
 import { rewindLookOf, type RewindLook } from "./rewindLook";
 import { stainLab, stainLine, stainsIn } from "./stainMarks";
 import { kindFilters, kindParam } from "./kinds";
+import { matchesQuick, quickCounts, type QuickFilter } from "./quickFilters";
 import { premendedOn, usePremended } from "./premended";
 import { noteSaveFailureCard, type NoteSaveFailureCard } from "./saveFailure";
 
@@ -85,6 +86,18 @@ function legacyCopy(ta: HTMLTextAreaElement | null): Promise<void> {
   return document.execCommand("copy") ? Promise.resolve() : Promise.reject(new Error("copy blocked"));
 }
 
+
+/** Whether a key press lands in something that takes text, so a plain-letter shortcut must leave it alone. */
+export function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag !== "INPUT") return false;
+  const type = (target as HTMLInputElement).type;
+  return !["button", "checkbox", "radio", "submit", "reset", "range", "color", "file"].includes(type);
+}
+
 export function App() {
   const [notes, setNotes] = useState<NoteView[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -114,6 +127,8 @@ export function App() {
   const [tag, setTag] = useState<string | null>(null);
   /** The kind filter of the list: only notes of this kind, or every kind. It applies with the #tag filter and the search. */
   const [kind, setKind] = useState<NoteKind | null>(null);
+  /** A quick filter of the list: only pinned notes, or only notes with a task still to do. */
+  const [quick, setQuick] = useState<QuickFilter | null>(null);
   const [viewScope, setViewScope] = useState<"notes" | "trash">("notes");
   const [trash, setTrash] = useState<NoteView[] | null>(null);
   const [trashError, setTrashError] = useState<string | null>(null);
@@ -1029,6 +1044,8 @@ export function App() {
     const h = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "n") { e.preventDefault(); void keyActs.current.startNew(); }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void keyActs.current.flush(); }
+      // "/" jumps to search, unless the person is typing somewhere.
+      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.defaultPrevented && !isTyping(e.target)) { e.preventDefault(); acts.current.focusSearch(); }
       const k = selRef.current.kind;
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "e" && (k === "note" || k === "new")) { e.preventDefault(); keyActs.current.setMode((m) => (m === "write" ? "preview" : "write")); }
     };
@@ -1044,9 +1061,10 @@ export function App() {
   const shown: (NoteView & { snippet?: string })[] | null = useMemo(() => {
     const base: (NoteView & { snippet?: string })[] | null = inTrash ? trash : query.trim() ? (hits?.query === query && hits.kind === kind ? hits.list : null) : notes;
     // Trash is not filtered. In the notes, the #tag and the kind apply together, to the search's answer as to the list.
-    if (!base || inTrash || (!tag && !kind)) return base;
-    return base.filter((n) => (!tag || hasTag(n, tag)) && (!kind || kindOf(n) === kind));
-  }, [inTrash, trash, query, hits, notes, tag, kind]);
+    if (!base || inTrash || (!tag && !kind && !quick)) return base;
+    return base.filter((n) => (!tag || hasTag(n, tag)) && (!kind || kindOf(n) === kind) && matchesQuick(n, quick));
+  }, [inTrash, trash, query, hits, notes, tag, kind, quick]);
+  const quickCount = useMemo(() => quickCounts(notes ?? []), [notes]);
   const kinds = useMemo(() => kindFilters(notes ?? [], kind), [notes, kind]);
   // The bar knows the pane: what one of Notes' actions would do, drawn here while the command bar is open over Notes.
   // Taking a note out of Trash and putting back a version draw from the Trash list and the open note's History, as held.
@@ -1183,7 +1201,7 @@ export function App() {
   // Notes as files: importing writes to this device's own notes, so it is not offered in a shared space or a view-only one.
   const files = useNoteFiles({ current, draft, canImport: !room && !readOnly, load, workspace, announce });
   const list: NoteListProps = {
-    inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind,
+    inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
     sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, pickRow, railOn,
   };

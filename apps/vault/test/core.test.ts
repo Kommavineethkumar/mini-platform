@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { webcrypto } from "node:crypto";
 import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
-import { entropy, filterItems, generatePassword, generatePassphrase, groups, kindLabel, passphraseEntropy, strength, visibleFilters, type Item } from "../src/core";
+import { entropy, filterItems, noMatchTitle, generatePassword, generatePassphrase, groups, kindLabel, passphraseEntropy, strength, visibleFilters, type Item } from "../src/core";
 
 Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
 const items: Item[] = [
@@ -57,4 +57,14 @@ it("declares a valid manifest with supported capability and view", () => {
   expect(checkManifest(manifest)).toEqual([]);
   expect(manifest).toMatchObject({ id: "dev.mini.vault", category: "productivity", entry: { ui: "ui/index.html" } });
   expect(manifest.capabilities.map(c => c.id)).toEqual(["vault"]);
+});
+
+describe("noMatchTitle", () => {
+  it("says what was looked for in plain words", () => {
+    expect(noMatchTitle(" bank ", "")).toBe("Nothing matches “bank”");
+    expect(noMatchTitle("bank", "API keys")).toBe("No API keys match “bank”");
+    expect(noMatchTitle("bank", "Logins")).toBe("No logins match “bank”");
+    expect(noMatchTitle("", "2FA")).toBe("No 2FA items here");
+    expect(noMatchTitle("", "")).toBe("No matches found");
+  });
 });

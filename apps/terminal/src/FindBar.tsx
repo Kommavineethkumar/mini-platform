@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { IconButton } from "@mini/kit";
+import { Icon, IconButton, Kbd } from "@mini/kit";
 import { invalidFindRegex } from "./live";
 
 export interface FindState { open: boolean; query: string; caseSensitive: boolean; regex: boolean; index: number; count: number }
@@ -61,6 +61,8 @@ export function FindBar(props: {
       e.stopPropagation();
       close();
     }}>
+      <span class="findfield">
+      <span class="findicon" aria-hidden="true"><Icon name="search" size={13} /></span>
       <input
         ref={input}
         class="inp findq"
@@ -87,6 +89,9 @@ export function FindBar(props: {
           if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) step(e.shiftKey ? -1 : 1); }
         }}
       />
+      {/* A quiet keycap says how to leave (empty) or how to step through matches (typed). */}
+      <span class="findkey" aria-hidden="true">{(composition ?? f.query) ? <Kbd>Enter</Kbd> : <Kbd>Esc</Kbd>}</span>
+      </span>
       <span class="findn" aria-live="polite" data-empty={f.count === 0 && !!f.query}>{label}</span>
       <button type="button" class="fbtn" aria-pressed={f.caseSensitive} title="Match case" onClick={() => toggle("caseSensitive")}>Aa</button>
       <button type="button" class="fbtn" aria-pressed={f.regex} title="Regular expression" onClick={() => toggle("regex")}>.*</button>

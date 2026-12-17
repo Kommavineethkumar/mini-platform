@@ -40,7 +40,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-card .top { display: flex; align-items: center; gap: var(--sp-15); }
 .rc-card .title { font-weight: var(--fw-semibold); font-size: calc(13.5px * var(--text-scale)); letter-spacing: -.01em; color: var(--ink); }
 .rc-card .desc { color: var(--muted); font-size: calc(12.5px * var(--text-scale)); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.rc-card .meta { display: flex; gap: var(--sp-3); align-items: center; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); margin-top: auto; font-variant-numeric: tabular-nums; }
+.rc-card .meta { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); align-items: center; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); margin-top: auto; font-variant-numeric: tabular-nums; }
 .rc-card .meta span { display: inline-flex; align-items: center; gap: var(--sp-1); }
 
 .rc-tiles { display: inline-flex; gap: var(--sp-1); align-items: center; }
@@ -300,3 +300,10 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-more[open] > summary::before { transform: rotate(45deg); }
 .rc-more > summary:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
 .rc-more-body { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-2); }
+
+/* The recipe search: a pill with the magnifier on the left and a "/" keycap (or Clear) on the right. */
+.rc-search .inp { border-radius: var(--r-round); padding-right: calc(var(--sp-6) + var(--sp-15)); }
+.rc.compact .rc-search { width: 100%; }
+
+/* "New" on a recipe added in the last week: a small rounded badge in the accent wash. */
+.rc-new .mini-badge { border-radius: var(--r-round); font-weight: var(--fw-medium); }

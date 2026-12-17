@@ -180,3 +180,21 @@ export function sortEntries<T extends Pick<FileEntry, "name" | "kind" | "size" |
     return name(a, b);
   });
 }
+
+/** "just now", "5 minutes ago", "2 hours ago", "yesterday", "3 days ago", then a short date. Empty when the time is unknown. */
+export function relativeTime(at: number | null | undefined, now = Date.now()): string {
+  if (typeof at !== "number" || !Number.isFinite(at) || at <= 0) return "";
+  const seconds = Math.max(0, Math.round((now - at) / 1000));
+  const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+  if (seconds < 60) return "just now";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return plural(minutes, "minute");
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return plural(hours, "hour");
+  const days = Math.floor(hours / 24);
+  if (days === 1) return "yesterday";
+  if (days < 7) return plural(days, "day");
+  const date = new Date(at);
+  return date.toLocaleDateString(undefined, new Date(now).getFullYear() === date.getFullYear()
+    ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" });
+}

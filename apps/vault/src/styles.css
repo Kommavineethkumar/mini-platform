@@ -129,7 +129,7 @@ h1, h2, h3, p { margin: 0; }
   align-items: center;
   gap: var(--sp-2);
   padding: 0 var(--sp-25);
-  border-radius: var(--c-field-r, var(--r-md));
+  border-radius: var(--r-pill);
   color: var(--faint);
   background: var(--field);
   box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
@@ -147,6 +147,8 @@ h1, h2, h3, p { margin: 0; }
   outline: none;
 }
 .search input::placeholder { color: var(--muted); opacity: 1; }
+.search-key { display: inline-flex; flex: none; }
+.search:focus-within .search-key { display: none; }
 
 
 /* Segmented controls */

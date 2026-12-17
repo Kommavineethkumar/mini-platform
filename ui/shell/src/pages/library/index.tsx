@@ -31,6 +31,7 @@ import { OfflineNote, useOnline } from "./OfflineNote";
 import { ProbationNotes } from "./ProbationNotes";
 import { CatalogSources, CatalogSourcesDialog } from "./CatalogSources";
 import { LibraryMenu } from "./LibraryMenu";
+import { SORT_OPTIONS, countLine, readSort, saveSort, sortCatalog, type CatalogSort } from "./catalogSort";
 import { cardSources, contextKey, mergeSave, offlineSources, readSaved, sourceLabel, sourceRows, sourcesByPackage, withSaved, writeSaved, type WithSaved } from "./savedCatalog";
 import { activeContext, appInventoryRefresh, contexts, relaySessionId } from "../../state/store";
 import { InstallFlow, type InstallTarget } from "./InstallFlow";
@@ -194,6 +195,8 @@ export function LibraryPage(props: PageProps) {
   const [scope, setScope] = useState("all");
   const [kind, setKind] = useState<KindFilter>("all");
   const [query, setQuery] = useState("");
+  const [sort, setSortState] = useState<CatalogSort>(readSort);
+  const setSort = (v: CatalogSort) => { setSortState(v); saveSort(v); };
   const [selected, setSelected] = useState<string | undefined>();
   const [flow, setFlow] = useState<InstallTarget | undefined>();
   const [fileDlg, setFileDlg] = useState(false);
@@ -210,6 +213,22 @@ export function LibraryPage(props: PageProps) {
   const [streetMode, setStreetModeState] = useState<StreetMode>(readStreetView);
   const setStreetMode = (v: StreetMode) => { setStreetModeState(v); saveStreetView(v); };
   const panel = useRef<HTMLDivElement>(null);
+  const searchBox = useRef<HTMLDivElement>(null);
+  // "/" moves to the search box, unless the person is already typing somewhere or a dialog is open.
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== "/" || ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      const t = ev.target as HTMLElement | null;
+      if (t && (t.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='dialog']"))) return;
+      const input = searchBox.current?.querySelector("input");
+      if (!input) return;
+      ev.preventDefault();
+      input.focus();
+      input.select();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   useSettleSm(panel, tab === "apps" ? `apps|${streetMode}` : tab);
   // Apps that grow reads the host's own app counters too (opens in its last few days), to size a tile it has not seen opened yet.
   // Library › Installed reads them too, for each row's "Opened N× in the last 7 days" (LIB-11).
@@ -280,6 +299,11 @@ export function LibraryPage(props: PageProps) {
   const kindChips = KIND_CHIPS.filter((c) => c.value === "all" || counts[c.value] > 0 || kind === c.value);
   const tabEntries = tab === "updates" ? updates : entries;
   const shown = useMemo(() => filterCatalog(tabEntries, { tab: tab === "installed" ? "apps" : tab, scope, query, kind, tree: tree.data }) as RichEntry[], [tabEntries, tab, scope, query, kind, tree.data]);
+  // Library › Apps: the order the person chose (kept on this device), and how many show out of how many.
+  useEffect(() => { if (sort === "used") void loadUsage(); }, [sort]);
+  const opens = useMemo(() => new Map((usageInfo.value?.apps ?? []).map((u) => [u.app, u.opens])), [usageInfo.value]); // eslint-disable-line react-hooks/exhaustive-deps
+  const listed = useMemo(() => (tab === "apps" ? sortCatalog(shown, sort, opens) : shown), [shown, sort, opens, tab]);
+  const appsTotal = useMemo(() => filterCatalog(entries, { tab: "apps", scope: "all", query: "", kind: "all", tree: tree.data }).length, [entries, tree.data]);
   const entry = tab === "updates" && selected === catalogKey({ packageId: BROWSER_ID, source: "local" })
     ? browserUpdate : entries.find(e => catalogKey(e) === selected);
 
@@ -395,11 +419,11 @@ export function LibraryPage(props: PageProps) {
         onDone={refresh} toast={props.toast} batchContext={batchContext} mayStartUpdate={mayStartUpdate} />;
     }
     // LIB-16: the Themes chip shows the theme packs as a shelf with previews in their own colours.
-    if (tab === "apps" && kind === "theme") return <ThemeShelf entries={shown} onGet={get} onDetails={(e) => setSelected(catalogKey(e))} toast={props.toast} />;
+    if (tab === "apps" && kind === "theme") return <ThemeShelf entries={listed} onGet={get} onDetails={(e) => setSelected(catalogKey(e))} toast={props.toast} />;
     if (streetOn && tab === "apps" && streetMode === "street") {
-      return <StreetView entries={shown} tree={tree.data} onGet={get} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onSettings={openSettings} />;
+      return <StreetView entries={listed} tree={tree.data} onGet={get} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onSettings={openSettings} />;
     }
-    return <CatalogGrid entries={shown} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
+    return <CatalogGrid entries={listed} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
   };
 
   return (
@@ -417,7 +441,12 @@ export function LibraryPage(props: PageProps) {
           {/* Everywhere and Global are always there; the select is a choice only once an organisation adds its own row (or one was chosen). */}
           {tab !== "installed" && (scopeOptions.length > 2 || scope !== "all") && <Select width={190} ariaLabel="Library scope" value={scope} onChange={setScope}
             options={scopeUnavailable ? [...scopeOptions, { value: scope, label: "Organization unavailable" }] : scopeOptions} />}
-          <Field width={240} icon="search" value={query} onInput={setQuery} placeholder="Search library" />
+          {/* A pill search: "/" jumps to it from anywhere on the page, Esc or the × clears it (the box keeps focus). */}
+          <div ref={searchBox} class="lib-search" onKeyDown={(ev) => { if (ev.key === "Escape" && query) { ev.preventDefault(); ev.stopPropagation(); setQuery(""); } }}>
+            <Field width={240} icon="search" value={query} onInput={setQuery} placeholder="Search library" ariaLabel="Search library"
+              trailing={query ? <button type="button" class="lib-search-x" aria-label="Clear search" title="Clear search (Esc)" onClick={() => { setQuery(""); searchBox.current?.querySelector("input")?.focus(); }}><Icon name="x" size={13} /></button>
+                : <kbd class="lib-search-key" aria-hidden="true" title="Press / to search">/</kbd>} />
+          </div>
           <LibraryMenu installFile={() => setFileDlg(true)} publish={() => setPublishDlg(true)} sources={() => setSourcesDlg(true)}
             listings={() => setListings({})} developer={() => props.navigate("settings", { section: "developer" })} />
         </div>
@@ -461,6 +490,13 @@ export function LibraryPage(props: PageProps) {
         )}
         {/* Another tab (or the street/list view) replaces the panel below the bar: it settles into place. The search box and the
             kind chips narrow it without moving it (no settle while typing). */}
+        {tab === "apps" && shown.length > 0 && (
+          <div class="lib-meta">
+            <span class="lib-count muted" role="status" data-testid="lib-count">{countLine(shown.length, appsTotal, filtersActive)}</span>
+            <span style={{ flex: 1 }} />
+            <span class="lib-sort"><span class="muted" aria-hidden="true">Sort</span><Select<CatalogSort> width={140} ariaLabel="Sort apps" value={sort} onChange={setSort} options={SORT_OPTIONS} /></span>
+          </div>
+        )}
         <div ref={panel} class="lib-panel">{body()}</div>
       </Body>
 

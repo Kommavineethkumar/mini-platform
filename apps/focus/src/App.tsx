@@ -12,10 +12,12 @@ type Preset = { title: string; minutes: number };
 type Digest = { id: string; title: string; category?: string; completedAt: string; focusedMin: number; summary: string };
 type Status = { status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; status: string; durationMin?: number; startedAt?: string; endsAt?: string; remainingMs?: number; completedAt?: string }; lastDigest?: Digest };
 
-/** What the shell's title band shows for the current timer state. */
-export function focusTitle(state: Status | undefined): string {
-  if (state?.status === "active") return state.session?.title || "Focus block";
-  if (state?.status === "paused") return `${state.session?.title || "Focus block"} · Paused`;
+/** What the shell's title band shows for the current timer state. While a block runs, pass the seconds left and the
+ *  title leads with them ("12:04 · Write spec"), so the time stays in sight from any other window. */
+export function focusTitle(state: Status | undefined, seconds?: number): string {
+  const left = (base: string) => (seconds === undefined ? base : `${clock(seconds)} · ${base}`);
+  if (state?.status === "active") return left(state.session?.title || "Focus block");
+  if (state?.status === "paused") return left(`${state.session?.title || "Focus block"} · Paused`);
   if (state?.session?.status === "completed") return "Block complete";
   return "Start a block";
 }
@@ -80,6 +82,7 @@ function TimerDial(props: {
   remainingSeconds: number;
   durationMin: number | undefined;
   baseProgress: number;
+  state: Status | undefined;
   onExpire: () => void;
 }) {
   const [now, setNow] = useState(() => props.syncedAt);
@@ -95,12 +98,45 @@ function TimerDial(props: {
   }, [props.paused, props.deadline]);
   const effectiveNow = Math.max(now, props.syncedAt);
   const seconds = !props.paused && props.deadline !== undefined ? Math.max(0, Math.ceil((props.deadline - effectiveNow) / 1000)) : props.remainingSeconds;
+  const windowTitle = focusTitle(props.state, seconds);
+  useEffect(() => { setTitle(windowTitle); }, [windowTitle]);
   const progress = !props.paused && props.durationMin ? Math.min(1, Math.max(0, 1 - seconds / (props.durationMin * 60))) : props.baseProgress;
   return <>
     <Dial state={props.paused ? "paused" : "active"} fraction={1 - progress} time={clock(seconds)} caption={props.paused ? "Paused" : "Remaining"}
       title={props.durationMin ? `${props.durationMin} min block` : undefined} />
     <progress class="sr-only" aria-label="Focus progress" value={progress} max={1} />
   </>;
+}
+
+type DaySummary = { recent?: Digest[]; days?: { date: string; completed: number; focusedMinutes: number }[]; streakDays?: number };
+
+/** Today's focused minutes (the last day of the summary) and the run of days with a finished block. */
+export function dayStatsOf(r: DaySummary | undefined): { minutesToday: number; streak: number } {
+  const last = Array.isArray(r?.days) ? r.days[r.days.length - 1] : undefined;
+  const minutesToday = typeof last?.focusedMinutes === "number" ? last.focusedMinutes : 0;
+  return { minutesToday, streak: typeof r?.streakDays === "number" ? r.streakDays : 0 };
+}
+
+/** "45 min" under an hour, else "1 h 30 min". */
+export function minutesShort(min: number): string {
+  const h = Math.floor(min / 60), m = min % 60;
+  return h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`;
+}
+
+export const BREAK_MIN = 5;
+
+/** A short break after a block: the dial counts down on this screen only, and the window title shows the time left. */
+function BreakDial(props: { until: number; onEnd: () => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const stopTick = mini.activeInterval(() => setNow(Date.now()), 1000);
+    const end = setTimeout(props.onEnd, Math.max(0, props.until - Date.now()));
+    return () => { stopTick(); clearTimeout(end); };
+  }, [props.until]);
+  const seconds = Math.max(0, Math.ceil((props.until - now) / 1000));
+  const title = `${clock(seconds)} · Break`;
+  useEffect(() => { setTitle(title); }, [title]);
+  return <Dial state="idle" fraction={seconds / (BREAK_MIN * 60)} time={clock(seconds)} caption="Break" />;
 }
 
 type SetupDraft = { title: string; presetTitle: string; presetMinutes: string; chosen?: Preset };
@@ -123,6 +159,8 @@ export function App() {
   const [drafts, setDrafts] = useState(() => new Map<string | undefined, SetupDraft>());
   const currentDrafts = useRef(drafts);
   const [recent, setRecent] = useState<Digest[]>([]), [celebration, setCelebration] = useState("");
+  const [dayStats, setDayStats] = useState({ minutesToday: 0, streak: 0 });
+  const [breakUntil, setBreakUntil] = useState<number>();
   const workspace = useRef(mini.context?.workspace);
   const [draftWorkspace, setDraftWorkspace] = useState(workspace.current);
   const { title, presetTitle, presetMinutes, chosen } = drafts.get(draftWorkspace) ?? emptySetup;
@@ -160,9 +198,11 @@ export function App() {
     if (!current()) return;
     setCheckingDigest(true);
     try {
-      const r = await mini.call<{ digests?: Digest[] }>("focus.digest.list.v1", { sinceDays: 7, limit: 5 });
+      // The summary carries the recent blocks too, so one read fills the list, today's minutes and the streak.
+      const r = await mini.call<DaySummary>("focus.session.digest.v1", { days: 60 });
       if (!current()) return;
-      setRecent(Array.isArray(r?.digests) ? r.digests : []);
+      setRecent(Array.isArray(r?.recent) ? r.recent : []);
+      setDayStats(dayStatsOf(r));
       setDigestError("");
     } catch (e) {
       if (current()) setDigestError(errorText(e) || "Recent focus is unavailable.");
@@ -262,7 +302,7 @@ export function App() {
       // with the same input the action takes (never the workspace guard). The shell keeps it only while recording; it runs nothing.
       if (name === "start") mini.actions?.did?.("focus.session.start.v1", { ...input });
       setError("");
-      if (name === "start") setCelebration("");
+      if (name === "start") { setCelebration(""); setBreakUntil(undefined); }
       setAnnouncement(name === "start" ? "Focus block started." : `Focus block ${name === "complete" ? "complete" : name === "pause" ? "paused" : name === "resume" ? "resumed" : "cancelled"}.`);
       invalidate.current();
     } catch (e) {
@@ -326,7 +366,7 @@ export function App() {
       if (workspace.current !== mini.context?.workspace) {
         workspace.current = mini.context?.workspace; generation.current++;
         setDraftWorkspace(workspace.current);
-        setState(undefined); setDeadline(undefined); setRecent([]); setPresets([]); setPresetStatus("loading");
+        setState(undefined); setDeadline(undefined); setRecent([]); setDayStats({ minutesToday: 0, streak: 0 }); setBreakUntil(undefined); setPresets([]); setPresetStatus("loading");
         setAnnouncement(""); setCelebration(""); setError(""); setPresetError(""); setStatusError(""); setDigestError(""); setCheckingDigest(false); request();
       }
     });
@@ -343,9 +383,11 @@ export function App() {
     return () => { alive.current = false; invalidate.current = () => {}; refreshPresets.current = () => {}; refreshStatus.current = () => {}; refreshDigests.current = () => {}; offStorage(); offHello(); offLag(); offVis(); offContext(); document.removeEventListener("visibilitychange", onVisibility); stopFallback(); clearTimeout(midnight); };
   }, []);
   const heading = focusTitle(state);
-  useEffect(() => { setTitle(heading); }, [heading]);
-
   const paused = state?.status === "paused", active = state?.status === "active" || paused;
+  // While a block runs, the timer keeps the window title (with the time left); otherwise the heading does.
+  useEffect(() => { if (!active && breakUntil === undefined) setTitle(heading); }, [heading, active, breakUntil]);
+  const startBreak = () => { setBreakUntil(Date.now() + BREAK_MIN * 60_000); setAnnouncement(`Break started: ${BREAK_MIN} minutes.`); };
+  const endBreak = (announce: string) => { setBreakUntil(undefined); setAnnouncement(announce); };
   const preferred = presets.findIndex(p => p.minutes === 25);
   const indexFor = (choice?: Preset) => {
     const selected = choice ? presets.findIndex(p => p.title === choice.title && p.minutes === choice.minutes) : -1;
@@ -448,6 +490,7 @@ export function App() {
         remainingSeconds={state?.remainingSeconds ?? 0}
         durationMin={state?.session?.durationMin}
         baseProgress={state?.progress ?? 0}
+        state={state}
         onExpire={() => invalidate.current()}
       />
       <div class="actions">
@@ -460,6 +503,7 @@ export function App() {
       <h2 id="focus-setup-h" class="sr-only">Start a block</h2>
       {dryStart
         ? <Dial state="idle" fraction={Math.min(1, dryStart.minutes / 60)} time={clock(dryStart.minutes * 60)} caption="Preview" />
+        : breakUntil !== undefined ? <BreakDial until={breakUntil} onEnd={() => endBreak("Break is over. Ready for the next block.")} />
         : <Dial state="idle" fraction={Math.min(1, minutes / 60)} time={clock(minutes * 60)} caption={completed ? "Block complete" : preset?.title || "Ready"} />}
       <label class="intention">
         <span class="sr-only">Intention (optional)</span>
@@ -476,7 +520,7 @@ export function App() {
           onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && composingIntentionAt.current !== generation.current) { e.preventDefault(); if (!e.repeat) start(); } }} />
       </label>
       {presets.length > 0 && <Durations presets={presets} index={index} disabled={starting} onChoose={p => { presetChoiceRevision.current++; updateDraft({ chosen: p }); }} />}
-      <button type="button" class="cta" onClick={start} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : `Start ${minutes}m focus`}</button>
+      <button type="button" class="cta" onClick={start} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : completed ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>
       <details class="custom" open={customOpen} onToggle={e => setCustomOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary><Icon name="plus" size={12} />Custom preset</summary>
         <div class="custom-row">
@@ -502,11 +546,21 @@ export function App() {
             <button type="button" class="sec-btn" onClick={() => refreshPresets.current()}>Try again</button>
           </div>)}
       </details>
-      {completed && <p class="done" role="status">{celebration || state?.lastDigest?.summary || "Block complete."} Take a breath.</p>}
+      {breakUntil !== undefined
+        ? <div class="done-row">
+          <p class="done" role="status">On a break until {timeOfDay(breakUntil)}.</p>
+          <button type="button" class="sec-btn quiet" onClick={() => endBreak("Break ended.")}><Icon name="x" size={13} />End break</button>
+        </div>
+        : completed && <div class="done-row">
+          <p class="done" role="status">{celebration || state?.lastDigest?.summary || "Block complete."} Take a breath.</p>
+          <button type="button" class="sec-btn" onClick={startBreak} disabled={starting}><Icon name="clock" size={13} />Take a {BREAK_MIN} min break</button>
+        </div>}
       {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={13} />Close out hour in Capital</button>}
     </section>}
-    {today > 0 && <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
-      <span class="stat"><b>{today}</b> {today === 1 ? "block" : "blocks"} completed today</span>
+    {(today > 0 || dayStats.streak > 1) && <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
+      {today > 0 && <span class="stat"><b>{today}</b> {today === 1 ? "block" : "blocks"} completed today</span>}
+      {today > 0 && dayStats.minutesToday > 0 && <span class="stat"><b>{minutesShort(dayStats.minutesToday)}</b> focused</span>}
+      {dayStats.streak > 1 && <span class="stat streak"><b>{dayStats.streak}</b> days in a row</span>}
     </p>}
     {(recent.length > 0 || problem === "history") && <section class="recent" aria-labelledby="recent-h" data-mini-region="recent" data-mini-region-label="Recent focus">
       <h2 id="recent-h">Recent focus</h2>

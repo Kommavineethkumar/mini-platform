@@ -311,6 +311,13 @@ body {
   background: var(--raised);
   box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
 }
+.done-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--sp-2);
+}
 .done { margin: 0; color: var(--ok-ink); font-size: calc(12.5px * var(--text-scale)); }
 
 /* Quiet inline stats */
@@ -321,6 +328,11 @@ body {
   gap: var(--sp-2);
   margin: 0;
   font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.stat + .stat::before {
+  content: "·";
+  margin-inline-end: var(--sp-2);
   color: var(--muted);
 }
 .stat b {

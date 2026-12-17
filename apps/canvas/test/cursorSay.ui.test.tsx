@@ -103,6 +103,34 @@ describe("Cursor chat: on the stage", () => {
     expect(host.querySelector(".say-bubble")).toBeNull();
   });
 
+  it("discloses live sharing before typing and describes Escape and the deliberate sticky shortcut", () => {
+    const { handle, send, keep } = mount();
+    const cue = () => host.querySelector<HTMLElement>(".say-draft-cue");
+    expect(cue()).toBeNull();
+    act(() => { must(handle.current, "handle").open(); });
+    const input = must(field(), "field");
+    const [noticeId, keysId] = (input.getAttribute("aria-describedby") ?? "").split(" ");
+    expect(noticeId && keysId).toBeTruthy();
+    expect(cue()?.textContent).toBe("Shared as you type");
+    expect(cue()?.id).toBe(noticeId);
+    expect(document.getElementById(must(keysId, "keys ID"))?.textContent).toBe(
+      "Escape hides the bubble but does not take back words already seen. Ctrl+Enter or Command+Enter tries to keep a sticky note.",
+    );
+    expect(host.querySelector("[aria-live]")).toBeNull();
+    expect(document.activeElement).toBe(input);
+    expect(send).not.toHaveBeenCalled();
+    expect(keep).not.toHaveBeenCalled();
+
+    type("draft");
+    expect(cue()?.id).toBe(noticeId);
+    expect(send).toHaveBeenLastCalledWith({ text: "draft", done: false });
+    key("Escape");
+    expect(cue()).toBeNull();
+    expect(send).toHaveBeenLastCalledWith(null);
+    expect(keep).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(canvas);
+  });
+
   it("Escape and an empty Enter take it down; clearing the words withdraws them", () => {
     const { handle, send } = mount();
     act(() => { must(handle.current, "handle").open(); });

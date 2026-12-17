@@ -1,3 +1,4 @@
+import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, Icon, IconButton, useAutoChunk } from "@mini/kit";
 import { canOpenInReader, canRetry, inProgress, statusLine, type Download } from "../core/downloads";
@@ -11,11 +12,36 @@ import { Popup } from "./common";
 import { downloadsLandOn, openShelf } from "../landing";
 import { downloadOriginOf } from "../askWhere";
 import { downloadOriginLine } from "../core/askDownload";
+import { fileSize, groupByDay } from "../core/downloadDays";
+import { DOWNLOAD_FILTERS, downloadFilterCounts, emptyFilterTitle, filterDownloads, type DownloadFilter } from "../core/downloadKinds";
+
+/** The search and kind chips show once the list is long enough to need them. */
+const FILTERS_FROM = 4;
 
 export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onClose(): void }) {
   const list = downloads.value;
-  const chunk = useAutoChunk(list.length, { initial: 40, step: 40 });
-  const visible = chunk.shown < list.length ? list.slice(0, chunk.shown) : list;
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<DownloadFilter>("all");
+  const searchBox = useRef<HTMLInputElement>(null);
+  const filtering = list.length >= FILTERS_FROM;
+  const counts = downloadFilterCounts(list, filtering ? query : "");
+  const shown = filtering ? filterDownloads(list, kind, query) : list;
+  const chips = DOWNLOAD_FILTERS.filter(f => f.id === "all" || f.id === kind || counts[f.id] > 0);
+  const chunk = useAutoChunk(shown.length, { initial: 40, step: 40 });
+  const visible = chunk.shown < shown.length ? shown.slice(0, chunk.shown) : shown;
+  useEffect(() => {
+    if (!filtering) return;
+    // "/" jumps to the search, as on most lists, unless the person is already typing somewhere.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.isContentEditable || t.matches("input, textarea, select"))) return;
+      e.preventDefault();
+      searchBox.current?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [filtering]);
   const finished = list.filter(d => d.state !== "started");
   const cancelling = cancellingDownloads.value;
   const opening = openingDownloads.value;
@@ -175,6 +201,9 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     }
   };
   const now = Date.now();
+  // Day headings ("Today", "Yesterday", a date) only once the list spans more than one day.
+  const days = groupByDay(visible, now);
+  const dayOf = new Map(days.length > 1 ? days.map(g => [g.rows[0]?.id, g.day] as const) : []);
   return (
     <Popup label="Downloads" x={x} y={y} width={340} onClose={close}>
       <div class="dl-head">
@@ -189,6 +218,18 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         <EmptyPanel size="compact" kind="error" title="Saved downloads couldn’t be loaded"
           action={{ label: "Retry downloads", icon: "refresh", onClick: () => void readHistory(retryButton()) }} />
       </div>}
+      {filtering && <div class="dl-filter">
+        <input ref={searchBox} type="search" class="dl-search" placeholder="Search downloads  /" aria-label="Search downloads by file name or site"
+          value={query} onInput={(e) => setQuery(e.currentTarget.value)}
+          onKeyDown={(e) => { if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} />
+        {chips.length > 2 && <fieldset class="dl-chips" aria-label="Show downloads of one kind">
+          {chips.map(f => <button type="button" key={f.id} class="dl-chip" aria-pressed={kind === f.id} onClick={() => setKind(f.id)}>
+            {f.label}<span class="dl-chip-n">{counts[f.id]}</span>
+          </button>)}
+        </fieldset>}
+      </div>}
+      {filtering && shown.length === 0 && <EmptyPanel size="compact" icon="search" title={emptyFilterTitle(kind, query)}
+        action={{ label: "Show all downloads", onClick: () => { setQuery(""); setKind("all"); } }} />}
       {history === "ready" && list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}
       {visible.map((d) => {
         // Labs, Ask from where it asked, round sixty (core/askDownload.ts): where this download came from, while the row is listed.
@@ -196,8 +237,12 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           ? Math.max(0, Math.min(100, Math.floor(100 * d.receivedBytes / d.totalBytes))) : undefined;
         const origin = d.private ? undefined : downloadOriginOf(d.id);
         const retryable = d.state === "failed" && canRetry(d, tabs.value.tabs.find(t => t.id === d.tabId), d.tabId ? pages.value[d.tabId] : undefined) && !blockFor(d.url);
+        const day = dayOf.get(d.id);
+        const size = d.state === "completed" && !d.blocked ? fileSize(d.totalBytes) : undefined;
         return (
-        <fieldset class="dl-row" key={d.id} tabIndex={-1} aria-label={d.name}
+        <Fragment key={d.id}>
+        {day && <h3 class="dl-day">{day}</h3>}
+        <fieldset class="dl-row" tabIndex={-1} aria-label={d.name}
           onFocusCapture={(e) => {
             const trigger = e.target;
             if (d.state === "started" && trigger instanceof HTMLButtonElement && trigger.classList.contains("dl-cancel")) {
@@ -212,7 +257,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           <span class="dl-file" aria-hidden="true"><Icon name={d.state === "failed" ? "warn" : "file"} size={16} /></span>
           <div class="dl-main">
             <div class="dl-name" title={d.name}>{d.name}</div>
-            <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{statusLine(d, now)}{d.private ? " · Private" : ""}</div>
+            <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{statusLine(d, now)}{size ? ` · ${size}` : ""}{d.private ? " · Private" : ""}</div>
             {origin && <div class="dl-sub dl-from" data-download-from="">{downloadOriginLine(origin)}</div>}
             {canOpenInReader(d) && <Button size="sm" kind="ghost" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
             {retryable && <Button size="sm" kind="ghost" disabled={retrying.has(d.id) || (!!d.wvId && retryingViews.has(d.wvId))} onClick={(e) => retryFrom(d, e)}>{retrying.has(d.id) ? "Trying again…" : "Try again"}</Button>}
@@ -231,6 +276,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           <IconButton icon="x" disabled={cancelling.includes(d.id)} label={`${d.state === "started" ? "Cancel and remove" : "Remove"} ${d.name} from the list`} size={13} onClick={(e) => removeFrom(d, e)} />
           </span>
         </fieldset>
+        </Fragment>
         );
       })}
       {chunk.hasMore && <div ref={chunk.sentinelRef} aria-hidden="true" data-auto-chunk-sentinel="" style={{ height: 1, width: "100%", pointerEvents: "none" }} />}
