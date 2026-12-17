@@ -263,3 +263,25 @@ it("reuses complete distinct workspace short names in mention labels", async () 
   expect([...root.querySelectorAll(".pt-need .pt-need-due")].map(row => row.textContent)).toEqual(["Studio (studio-west)", "Studio (studio-east)"]);
   expect(world.request.mock.calls).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
 });
+
+it("names each message notice action by its visible sender and conversation without reading it", async () => {
+  world.request.mockResolvedValue({ notifications: [
+    mention("first", "#design", { sender: "Marcus Lee", body: "Body is not a control label", readAt: 3, createdAt: 8 }),
+    mention("second", "#design", { sender: "Ada Lin", readAt: 3, createdAt: 7 }),
+    mention("direct", "#unused", { sender: "Ada Lin", title: null, readAt: 3, createdAt: 6, workspaceId: null, projectId: null }),
+    mention("fallback", "#support", { sender: "", readAt: 3, createdAt: 5, workspaceId: null, projectId: null }),
+    { ...handoff("task"), readAt: 3 },
+  ] });
+  await mount([{ id: "alpha/w", name: "Studio", role: "member", projects: [{ id: "alpha/p", name: "Roadmap", role: "member" }] }]);
+  const actions = [...root.querySelectorAll<HTMLButtonElement>(".pt-need button")];
+  expect(actions.map(button => button.textContent)).toEqual(["Open message", "Open message", "Open message", "Open message", "Open in Team Board"]);
+  expect(actions.map(button => button.getAttribute("aria-label"))).toEqual([
+    "Open message from Marcus Lee in #design", "Open message from Ada Lin in #design",
+    "Open message from Ada Lin", "Open message in #support", null,
+  ]);
+  expect(actions.slice(0, 4).map(button => document.getElementById(button.getAttribute("aria-describedby") ?? "")?.textContent)).toEqual([
+    "Studio › Roadmap", "Studio › Roadmap", undefined, undefined,
+  ]);
+  expect(go).not.toHaveBeenCalled();
+  expect(world.request.mock.calls).toEqual([["alpha", "GET", "/orgs/one/notifications", undefined]]);
+});

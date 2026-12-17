@@ -185,6 +185,11 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
     const destinationId = destination ? `${destinationPrefix}-${item.id}` : undefined;
     const opensTask = item.kind === "task_assigned" || item.kind === "task_work" || item.kind === "review_requested";
     const openLabel = item.kind === "message" ? "Open message" : opensTask ? "Open in Team Board" : "Open thread";
+    const sender = item.kind === "message" && typeof words.who === "string" ? words.who.trim() : "";
+    const conversation = item.kind === "message" && typeof item.title === "string" ? item.title.trim() : "";
+    const messageLabel = sender || conversation
+      ? `${openLabel}${sender ? ` from ${sender}` : ""}${conversation ? ` in ${conversation}` : ""}`
+      : undefined;
     return (
       <li key={it.key} class="portal-row pt-need" data-need={it.kind}>
         <Pill kind={KIND_PILL[it.kind].tone}>{KIND_PILL[it.kind].label}</Pill>
@@ -203,7 +208,7 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
           !item.readAt && <Button size="sm" disabled={reading.has(item.id)} onClick={() => {
             if (mark(item.id, "Could not mark this item as read. Try again.", it.also)) setReadError("");
           }}>Mark as read</Button>
-        ) : <Button size="sm" {...(destinationId ? { describedBy: destinationId } : {})} disabled={reading.has(item.id)} onClick={() => { openRow(item, it.also); }}>
+        ) : <Button size="sm" {...(messageLabel ? { label: messageLabel } : {})} {...(destinationId ? { describedBy: destinationId } : {})} disabled={reading.has(item.id)} onClick={() => { openRow(item, it.also); }}>
           {openLabel}
         </Button>}
         {!item.readAt && <span role="img" aria-label="Unread" class="pt-need-dot">●</span>}
