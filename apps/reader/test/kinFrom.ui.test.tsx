@@ -380,3 +380,18 @@ it("Save PDF to Notes and Notes about this PDF open Notes' own views for the ope
   ]);
   expect(fx.sent).toEqual([]);
 });
+
+it("Copy file path puts the open PDF's workspace path on the clipboard", async () => {
+  await open("papers/paper.pdf");
+  const oldClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const writeText = vi.fn(async (_text: string) => {});
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  try {
+    await press("Copy file path");
+    expect(writeText.mock.calls).toEqual([["papers/paper.pdf"]]);
+    expect(fx.toasts).toContain("File path copied");
+  } finally {
+    if (oldClipboard) Object.defineProperty(navigator, "clipboard", oldClipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
