@@ -240,6 +240,43 @@
       }
     },
     {
+      "id": "notes.get.v1",
+      "title": "Read a note",
+      "description": "Reads one note by its id: its text and when it last changed. A note in Trash is not read.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the read if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "note"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Reads note {id}. Changes nothing."
+      }
+    },
+    {
       "id": "notes.update.v1",
       "title": "Update a note",
       "description": "Changes a note's text, pinned state and/or kind.",
