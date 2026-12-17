@@ -43,6 +43,13 @@ export function duplicateName(name: string, taken: readonly string[] = []): stri
   }
 }
 
+/** The full time an app was last changed, for the tooltip on "Edited 5 min ago": "Last edited Thursday, 17 December 2026 at 14:32". */
+export function editedOn(at: number): string {
+  try {
+    return `Last edited ${new Date(at).toLocaleString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" })}`;
+  } catch { return "Last edited"; }
+}
+
 export interface StartScreenProps {
   /** What is in the box when Start opens (a suggestion Builder was opened with). */
   initial?: string;
@@ -272,7 +279,7 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDuplicateApp, onDele
                 : appName(a))}</span>
               {isNewApp(a) && <span class="bd-app-new">New</span>}
             </span>
-            <span class="bd-app-when muted small">{editedAgo(a.updatedAt)}</span>
+            <span class="bd-app-when muted small" title={editedOn(a.updatedAt)}>{editedAgo(a.updatedAt)}</span>
           </span>
         </button>
       )}

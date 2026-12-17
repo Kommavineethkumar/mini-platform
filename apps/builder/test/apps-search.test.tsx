@@ -156,3 +156,11 @@ describe("Search keys", () => {
     expect(document.activeElement?.classList.contains("bd-app-open")).toBe(true);
   });
 });
+
+describe("Edited time", () => {
+  it("the full time is in the tooltip beside the short one", async () => {
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: [app("a", "Tally", Date.UTC(2026, 11, 17, 12))] }), root); });
+    const when = root.querySelector<HTMLElement>(".bd-app-when")!;
+    expect(when.title).toMatch(/^Last edited .*2026/);
+  });
+});
