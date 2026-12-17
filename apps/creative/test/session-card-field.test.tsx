@@ -184,6 +184,24 @@ it("offers to add a pasted list of 2 to 10 lines as one card each", async () => 
   expect(document.activeElement).toBe(field);
 });
 
+it("splits pasted cards without saving half an emoji at the text limit", async () => {
+  const room = await open();
+  const field = addField();
+  const split = "a".repeat(LIMITS.text - 1);
+  const exact = `${"b".repeat(LIMITS.text - 2)}😀`;
+  const ascii = "c".repeat(LIMITS.text);
+  const clipboard = [`${split}😀`, exact, `${ascii}z`].join("\n");
+  field.focus();
+  await paste(field, clipboard);
+  const offer = button(lane("Ideas"), "Add 3 cards");
+  if (!offer) throw new Error("Missing Add 3 cards button");
+  expect(room.update).not.toHaveBeenCalled();
+  await act(() => { offer.click(); });
+  expect((room.update.mock.calls as unknown as [string, { text: string }][]).map((c) => c[1].text)).toEqual([split, exact, ascii]);
+  expect(pastedCards(clipboard)).toEqual([split, exact, ascii]);
+  expect(document.activeElement).toBe(field);
+});
+
 it.each([[10, 10, "Left rightOne\nTwo"], [4, 5, "LeftOne\nTworight"]] as const)(
   "keeps the existing draft when a multiline paste only replaces selection %s–%s",
   async (start, end, combined) => {

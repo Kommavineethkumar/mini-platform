@@ -20,7 +20,12 @@ export const PASTE_CARDS = { min: 2, max: 10 } as const;
 
 /** The cards a pasted text would make: one per line that is not blank, each kept within a card's limit. */
 export function pastedCards(text: string): string[] {
-  return text.split(/\r\n|\r|\n/).map((l) => l.trim()).filter((l) => l !== "").map((l) => l.slice(0, LIMITS.text));
+  return text.split(/\r\n|\r|\n/).map((l) => l.trim()).filter((l) => l !== "").map((l) => {
+    // Keep the existing UTF-16 limit without cutting an emoji in the middle.
+    const high = l.charCodeAt(LIMITS.text - 1), low = l.charCodeAt(LIMITS.text);
+    const splitsPair = high >= 0xd800 && high <= 0xdbff && low >= 0xdc00 && low <= 0xdfff;
+    return l.slice(0, splitsPair ? LIMITS.text - 1 : LIMITS.text);
+  });
 }
 
 /** What the counter says, or null while the card is not near its limit. */
