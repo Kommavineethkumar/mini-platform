@@ -131,4 +131,35 @@ describe("card reactions", () => {
     expect(pills(card("Hack week")).every((b) => b.disabled)).toBe(true);
     expect(reactButton(card("Hack week"))).toBeNull();
   });
+
+  it("names each reaction's favourite in the recap, and copies them, once the votes can be seen", async () => {
+    const writeText = vi.fn(async (_t: string) => {});
+    const had = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      await open({ labsReactions: true });
+      await act(() => { root.querySelector<HTMLButtonElement>(".recap-toggle")?.click(); });
+      const rows = [...root.querySelectorAll<HTMLElement>(".recap-award")];
+      expect(rows.map((r) => r.querySelector(".recap-award-body")?.textContent)).toEqual(["Most agreed withHack week1 person", "Most lovedHack week2 people"]);
+      expect(rows.every((r) => r.querySelector(".recap-award-mark")?.getAttribute("aria-hidden") === "true")).toBe(true);
+      await act(async () => {
+        [...root.querySelectorAll<HTMLButtonElement>(".recap button")].find((b) => b.textContent === "Copy summary")?.click();
+        await Promise.resolve(); await Promise.resolve();
+      });
+      expect(writeText.mock.calls[0]?.[0]).toContain("## Reactions\n\n- Most agreed with: Hack week (1 person)\n- Most loved: Hack week (2 people)\n");
+    } finally {
+      if (had) Object.defineProperty(navigator, "clipboard", had); else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  it("keeps the recap's awards out while the votes are hidden, and while the switch is off", async () => {
+    await open({ labsReactions: true }, [{ id: RULES_ID, value: { t: "rules", votes: 0, hidden: true, by, at: 1 } }]);
+    await act(() => { root.querySelector<HTMLButtonElement>(".recap-toggle")?.click(); });
+    expect(root.querySelector(".recap-awards")).toBeNull();
+    await act(() => render(null, root));
+    await open({});
+    await act(() => { root.querySelector<HTMLButtonElement>(".recap-toggle")?.click(); });
+    expect(root.querySelector(".recap")).toBeTruthy();
+    expect(root.querySelector(".recap-awards")).toBeNull();
+  });
 });

@@ -19,7 +19,7 @@ import {
   cardCount, voteCount, votedBy, reactId, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
 } from "./model";
 import { KEYS, SESSION_SHORTCUTS } from "./shortcuts";
-import { reactionsLab, reactWho, REACT_WIDTH, REACT_LABEL } from "./reactions";
+import { AWARD_TITLE, awardsOf, awardsText, peopleCount, reactionsLab, reactWho, REACT_WIDTH, REACT_LABEL, type Award } from "./reactions";
 import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { recapFileName, saveText } from "./saveFile";
 import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
@@ -1356,10 +1356,14 @@ function RecapLine({ c, lane = false, veiled = false }: { c: RecapCard; lane?: b
 export const SAVED_FILE = "Sent to your downloads";
 export const SAVE_FAILED = "Could not save a file here. Copy the summary instead.";
 
-const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, onBoard, onApp, ended = false, session, arrive = false, veiled = false }: {
+const NO_AWARDS: readonly Award[] = [];
+
+const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, onBoard, onApp, ended = false, session, arrive = false, veiled = false, awards = NO_AWARDS }: {
   recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>; onSave?: () => boolean; ended?: boolean; session: string; arrive?: boolean; veiled?: boolean;
   /** Put on a board (Canvas) and Make an app from this (Builder): the session's cards to another app (handoff.ts). */
   onBoard?: () => void; onApp?: () => void;
+  /** Card reactions (Labs): each reaction's clear favourite, as small awards under the votes. None while votes are hidden. */
+  awards?: readonly Award[];
 }) {
   const [open, setOpen] = useState(false);
   const [arriving, setArriving] = useState(() => arrive && motionLevel() === "full");
@@ -1435,6 +1439,21 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
                     {recap.top.map((c) => <li key={c.id} style={rowIn(row++)}><RecapLine c={c} lane /></li>)}
                   </ol>
                 )}
+                {!veiled && awards.length > 0 && <>
+                  <h3 class="recap-awards-head">Reactions</h3>
+                  <ul class="recap-awards">
+                    {awards.map((a) => (
+                      <li key={a.kind} class="recap-award" style={rowIn(row++)}>
+                        <span class="recap-award-mark" aria-hidden="true">{LIVE_REACTION_MARKS[a.kind].glyph}</span>
+                        <span class="recap-award-body">
+                          <span class="recap-award-title">{AWARD_TITLE[a.kind]}</span>
+                          <span class="recap-text">{a.text}</span>
+                          <span class="recap-award-n muted">{peopleCount(a.count)}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>}
               </div>
               <div class="recap-lanes-wrap">
                 <h3>By lane</h3>
@@ -2033,8 +2052,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // The summary, as Copy summary and Save as file give it: hidden votes stay hidden in it too.
   const summaryText = () => {
     const read = boardOf(rs.entries, kind, me.id);
-    return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now()));
+    // Card reactions (Labs) add their awards after the lanes; never while the votes are hidden.
+    return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now())) + (awardsNow.current ? awardsText(awardsNow.current) : "");
   };
+  const awardsNow = useRef<readonly Award[] | undefined>(undefined);
   const saveRecapNow = useRef<() => boolean>(() => false);
   saveRecapNow.current = () => room !== null && canCopy() && saveText(recapFileName(opening.title), summaryText());
   const onRecapSave = useCallback(() => saveRecapNow.current(), []);
@@ -2173,6 +2194,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     lastReacts.current = out;
     return out;
   }, [reactOn, rs.entries, me.id, veiled]);
+  // The recap's small awards: the card with the most of each reaction, once the votes can be seen.
+  const awards = useMemo(() => (reacts && !veiled ? awardsOf(reacts, (id) => cards.get(id)?.card.text) : undefined), [reacts, veiled, cards]);
+  awardsNow.current = awards;
 
   // Catch up (Labs): the first time the board has loaded on this visit, what came in from other people since this
   // person was last here (on this device) is read once and kept for the visit; things that come in while the session
@@ -2544,7 +2568,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
         </div>
       )}
-      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} veiled={veiled} />}
+      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onSave={onRecapSave} onBoard={onRecapBoard} onApp={onRecapApp} ended={ended} session={opening.session} arrive={wasEmpty.current} veiled={veiled} awards={awards} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
