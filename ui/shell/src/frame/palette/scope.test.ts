@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { PaletteItem } from "../../state/rank";
 import { OWN_GROUP_KEY, type PaletteGroup } from "./bar";
-import { SKILLS_GROUP_KEY, isSkillRow, parseSkills, placeSkills, skillRows, skillSub, type PaneSkill } from "./agentSkills";
+import { BROWSE_ROW_ID, SKILLS_GROUP_KEY, browseRow, isSkillRow, parseSkills, pickAgentFrame, placeSkills, skillRows, skillSub, type PaneSkill, type SkillRowData } from "./agentSkills";
 import { groupByApp, isScopeGroup, scopeGroupLabel, scopedEmpty, scopedLabel } from "./scope";
 
 const hit = (id: string, kind: PaletteItem["kind"], appId: string): PaletteItem => ({ id, kind, title: id, data: { id, kind, title: id, appId } });
@@ -78,5 +78,65 @@ describe("the Agent's skills as rows", () => {
     expect(keys(placeSkills([g("action", OWN_GROUP_KEY), g("app")], skills, "tri"))).toEqual([OWN_GROUP_KEY, SKILLS_GROUP_KEY, "app"]);
     expect(keys(placeSkills([g("action"), g("chat"), g("verb"), g("agent")], skills, "inbox"))).toEqual(["action", "chat", SKILLS_GROUP_KEY, "verb", "agent"]);
     expect(keys(placeSkills([g("action")], skills, "inbox"))).toEqual(["action", SKILLS_GROUP_KEY]);
+  });
+});
+
+describe("run a skill by typing its name (skills in the command bar)", () => {
+  const SK: PaneSkill[] = [
+    { name: "triage", description: "Sort the inbox", source: "" },
+    { name: "triage-later", description: "Sort it tomorrow", source: "" },
+  ];
+  const run = (q: string) => skillRows(SK, q, "p").map((r) => [r.title, (r.data as SkillRowData).run]);
+
+  it("marks a row to run only when what was typed is exactly the skill's name, with or without a leading slash, in any case", () => {
+    expect(run("triage")).toEqual([["/triage", true], ["/triage-later", false]]);
+    expect(run("/triage")).toEqual([["/triage", true], ["/triage-later", false]]);
+    expect(run("  TRIAGE ")).toEqual([["/triage", true], ["/triage-later", false]]);
+  });
+
+  it("fills the box instead for a partial name, a name followed by words, or nothing typed", () => {
+    expect(run("tria").every(([, r]) => r === false)).toBe(true);
+    expect(run("triage the inbox").every(([, r]) => r === false)).toBe(true);
+    expect(run("").every(([, r]) => r === false)).toBe(true);
+    expect(run("//triage").every(([, r]) => r === false)).toBe(true);
+  });
+
+  it("says Press Return to run it on a run row only", () => {
+    expect(skillSub(SK[0] as PaneSkill, true)).toBe("Press Return to run it · Sort the inbox");
+    expect(skillSub({ name: "x", description: "", source: "" }, true)).toBe("Press Return to run it");
+    expect(skillSub(SK[0] as PaneSkill, false)).toBe("Sort the inbox");
+    const rows = skillRows(SK, "triage", "p");
+    expect(rows[0]?.sub).toBe("Press Return to run it · Sort the inbox");
+    expect(rows[1]?.sub).toBe("Sort it tomorrow");
+  });
+});
+
+describe("the Agent view the bar asks for skills", () => {
+  const f = (itemId: string, ready = true) => ({ itemId, ready });
+
+  it("takes the focused Agent view first, else the first ready Agent view, else none", () => {
+    expect(pickAgentFrame([f("a"), f("b")], "b")).toBe("b");
+    expect(pickAgentFrame([f("a"), f("b")], "zzz")).toBe("a");
+    expect(pickAgentFrame([f("a", false), f("b")], null)).toBe("b");
+    expect(pickAgentFrame([f("a"), f("b", false)], "b")).toBe("a");
+    expect(pickAgentFrame([f("a", false)], "a")).toBeNull();
+    expect(pickAgentFrame([], "a")).toBeNull();
+  });
+});
+
+describe("the Browse skills row", () => {
+  it("is found by typing skills, skill, browse or try, and only when an Agent can open", () => {
+    for (const q of ["skills", "Skill", "browse", "try", "bro", "browse skills"]) expect(browseRow(q, true)?.id).toBe(BROWSE_ROW_ID);
+    expect(browseRow("skills", false)).toBeNull();
+  });
+
+  it("stays out of the way of anything else", () => {
+    for (const q of ["", "  ", "triage", "tr", "s", "skills of mine", "release notes"]) expect(browseRow(q, true)).toBeNull();
+  });
+
+  it("is plain words with the wand icon, and is not a skill row", () => {
+    const row = browseRow("skills", true);
+    expect(row).toMatchObject({ kind: "agent", title: "Browse skills", sub: "Try a skill on the page you're viewing", icon: "wand" });
+    expect(isSkillRow(row ?? undefined)).toBe(false);
   });
 });

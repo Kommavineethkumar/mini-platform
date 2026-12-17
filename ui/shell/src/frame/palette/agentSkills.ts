@@ -2,9 +2,12 @@
 // the palette asks that pane for the skills its "/" menu lists (`palette.skills`) and shows each as a row: its name, its
 // one-line description and where it comes from. Choosing one asks the same pane to start it (`palette.skill {name}`),
 // which puts `/name ` at the start of its message box, as picking it from "/" does. Nothing is sent: the person adds
-// their words and presses Return there.
+// their words and presses Return there. The one exception is a name typed in full: that row says "Press Return to run
+// it" and the shell sends `run: true`, so the Agent starts the skill right away (it still fills the box when its own
+// message box, a running task or a missing model would make that a surprise). Any open Agent view answers, not only a
+// focused one. `palette.skills.browse` opens the Agent's Skills sheet.
 //
-// Both are shell → app commands (CONTRACT § 5) the Agent answers with `mini.handle`; they are not catalog actions, so no
+// These are shell → app commands (CONTRACT § 5) the Agent answers with `mini.handle`; they are not catalog actions, so no
 // agent and no other app can call them. The list never leaves the device and the model sees nothing new.
 import type { PaletteItem } from "../../state/rank";
 import { matches } from "../../state/crossSearch";
@@ -15,6 +18,8 @@ import { UNDO_GROUP_KEY } from "./barUndo";
 
 export const SKILLS_COMMAND = "palette.skills";
 export const SKILL_START_COMMAND = "palette.skill";
+export const BROWSE_SKILLS_COMMAND = "palette.skills.browse";
+export const BROWSE_ROW_ID = "skills:browse";
 export const SKILLS_GROUP_KEY = "bar:skills";
 export const SKILL_ROW_PREFIX = "skill:";
 /** How long the palette waits for the pane's list; a pane that is slower just shows no skill rows. */
@@ -27,7 +32,7 @@ const MAX_SKILLS = 200;
 /** One skill, as the Agent describes it. */
 export interface PaneSkill { name: string; description: string; source: string }
 /** What a skill row carries: the skill and the pane that listed it. */
-export interface SkillRowData { skill: PaneSkill; itemId: string }
+export interface SkillRowData { skill: PaneSkill; itemId: string; run: boolean }
 
 const line = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
 
@@ -50,8 +55,11 @@ export function parseSkills(out: unknown): PaneSkill[] {
   return res;
 }
 
-/** The row's second line: the description, then where the skill comes from. */
-export const skillSub = (s: PaneSkill): string => [s.description, s.source && `from ${s.source}`].filter(Boolean).join(" · ") || "Skill";
+/** The row's second line: the description, then where the skill comes from; a row that runs on Return says so first. */
+export const skillSub = (s: PaneSkill, run = false): string => {
+  const about = [s.description, s.source && `from ${s.source}`].filter(Boolean).join(" · ");
+  return run ? ["Press Return to run it", about].filter(Boolean).join(" · ") : about || "Skill";
+};
 
 /** Rows for the skills `query` finds (all words in the name or description); with nothing typed, the first few. */
 export function skillRows(skills: readonly PaneSkill[], query: string, itemId: string): PaletteItem[] {
@@ -60,10 +68,34 @@ export function skillRows(skills: readonly PaneSkill[], query: string, itemId: s
   // A name that starts with what was typed comes first.
   const first = q.toLowerCase().split(/\s+/)[0] ?? "";
   const sorted = q ? [...found.filter((s) => s.name.toLowerCase().startsWith(first)), ...found.filter((s) => !s.name.toLowerCase().startsWith(first))] : found;
-  return sorted.slice(0, q ? SKILLS_TYPED_CAP : SKILLS_IDLE_CAP).map((skill) => ({
-    id: `${SKILL_ROW_PREFIX}${skill.name}`, kind: "agent", title: `/${skill.name}`, sub: skillSub(skill), icon: "wand",
-    keywords: ["skill"], data: { skill, itemId } satisfies SkillRowData,
-  }));
+  // The rule is what the person typed: exactly one skill's name (one optional "/", any case) runs it; anything more fills the box.
+  const typed = query.trim().toLowerCase().replace(/^\//, "");
+  return sorted.slice(0, q ? SKILLS_TYPED_CAP : SKILLS_IDLE_CAP).map((skill) => {
+    const run = !!typed && skill.name.toLowerCase() === typed;
+    return {
+      id: `${SKILL_ROW_PREFIX}${skill.name}`, kind: "agent", title: `/${skill.name}`, sub: skillSub(skill, run), icon: "wand",
+      keywords: ["skill"], data: { skill, itemId, run } satisfies SkillRowData,
+    };
+  });
+}
+
+/** The words that find the Browse skills row (each typed word must start one of them). */
+const BROWSE_WORDS = ["skills", "skill", "browse", "try"];
+
+/**
+ * The "Browse skills" row: it opens the Agent's Skills sheet. Offered when an Agent can open (`ready`) and the person
+ * typed only words that start "skills", "browse" or "try" (three letters or more, so a single letter finds nothing).
+ */
+export function browseRow(query: string, ready: boolean): PaletteItem | null {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!ready || !words.length || words.length > 2 || !words.every((w) => w.length >= 3 && BROWSE_WORDS.some((k) => k.startsWith(w)))) return null;
+  return { id: BROWSE_ROW_ID, kind: "agent", title: "Browse skills", sub: "Try a skill on the page you're viewing", icon: "wand" };
+}
+
+/** The Agent view to ask: the focused one when it is ready, else the first ready Agent view, else none. */
+export function pickAgentFrame(frames: readonly { itemId: string; ready: boolean }[], focusedId: string | null): string | null {
+  const ready = frames.filter((f) => f.ready);
+  return ready.find((f) => f.itemId === focusedId)?.itemId ?? ready[0]?.itemId ?? null;
 }
 
 /** Kinds that always lead (the calculation, quicklinks), and the rows that close the list (quick verbs, the ask, the web). */
@@ -105,21 +137,37 @@ export async function loadPaneSkills(itemId: string): Promise<PaneSkill[]> {
 }
 
 /** Why a skill did not start, in the words the toast uses; null when it started. */
-export type SkillStartResult = { ok: true } | { ok: false; message: string };
+export type SkillStartResult = { ok: true; note?: string } | { ok: false; message: string };
 
-/** Ask the pane `itemId` to start the skill `name` in its message box, and give the keyboard back to that pane. */
-export async function startPaneSkill(itemId: string, name: string): Promise<SkillStartResult> {
+/**
+ * Ask the pane `itemId` to start the skill `name`: with `run` it is sent at once when the Agent can (empty message box,
+ * nothing running, a model ready); otherwise, or when it cannot, `/name ` goes in the message box and `note` says why.
+ */
+export async function startPaneSkill(itemId: string, name: string, run = false): Promise<SkillStartResult> {
   const ctx = frameById(itemId);
   if (!ctx?.ready) return { ok: false, message: "The Agent is not ready yet. Try again in a moment." };
   try {
-    const reply = await callFrame(ctx, SKILL_START_COMMAND, { name }, 4000);
-    const out = reply.output as { ok?: unknown; reason?: unknown } | undefined;
+    const reply = await callFrame(ctx, SKILL_START_COMMAND, run ? { name, run: true } : { name }, 4000);
+    const out = reply.output as { ok?: unknown; reason?: unknown; note?: unknown } | undefined;
     if (reply.error || out?.ok !== true) {
       const why = typeof out?.reason === "string" && out.reason ? out.reason.slice(0, 200) : reply.error?.message;
       return { ok: false, message: why || `The Agent could not start /${name}.` };
     }
-    return { ok: true };
+    const note = typeof out.note === "string" ? line(out.note, 200) : "";
+    return note ? { ok: true, note } : { ok: true };
   } catch {
     return { ok: false, message: `The Agent could not start /${name}.` };
+  }
+}
+
+/** Ask the pane `itemId` to open its Skills sheet. */
+export async function browsePaneSkills(itemId: string): Promise<SkillStartResult> {
+  const ctx = frameById(itemId);
+  if (!ctx?.ready) return { ok: false, message: "The Agent is not ready yet. Try again in a moment." };
+  try {
+    const reply = await callFrame(ctx, BROWSE_SKILLS_COMMAND, {}, 4000);
+    return reply.error || (reply.output as { ok?: unknown } | undefined)?.ok !== true ? { ok: false, message: "The Agent could not open its skills." } : { ok: true };
+  } catch {
+    return { ok: false, message: "The Agent could not open its skills." };
   }
 }

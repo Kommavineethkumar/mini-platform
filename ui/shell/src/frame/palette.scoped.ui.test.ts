@@ -30,11 +30,18 @@ const skills = vi.hoisted(() => ({
     { name: "triage", description: "Sort the inbox", source: "your skills folder" },
     { name: "summarize", description: "Summarize a note", source: "the app dev.mini.notes" },
   ]),
-  start: vi.fn(async (_itemId: string, _name: string) => ({ ok: true }) as { ok: true } | { ok: false; message: string }),
+  start: vi.fn(async (_itemId: string, _name: string, _run?: boolean) => ({ ok: true }) as { ok: true; note?: string } | { ok: false; message: string }),
+  browse: vi.fn(async (_itemId: string) => ({ ok: true }) as { ok: true } | { ok: false; message: string }),
+  /** The Agent views the bridge knows (ready or not). */
+  frames: [] as { itemId: string; appId: string; ready: boolean }[],
 }));
+vi.mock("./bridge", async (orig) => {
+  const m = await orig<typeof import("./bridge")>();
+  return { ...m, framesOf: (appId: string) => skills.frames.filter((f) => f.appId === appId) as never };
+});
 vi.mock("./palette/agentSkills", async (orig) => {
   const m = await orig<typeof import("./palette/agentSkills")>();
-  return { ...m, loadPaneSkills: (id: string) => skills.load(id), startPaneSkill: (id: string, name: string) => skills.start(id, name) };
+  return { ...m, loadPaneSkills: (id: string) => skills.load(id), startPaneSkill: (id: string, name: string, run?: boolean) => skills.start(id, name, run), browsePaneSkills: (id: string) => skills.browse(id) };
 });
 
 const app = (id: string, name: string, category = "productivity") => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category, capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }] } }) as never;
@@ -56,6 +63,7 @@ async function open(query?: string) {
 }
 
 beforeEach(() => {
+  skills.frames = [];
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   apps.value = [app("dev.mini.browser", "Browser", "browser"), app("dev.mini.editor", "Editor", "developer"), app("dev.mini.agent", "Agent", "agent")];
   contexts.value = { local: [{ id: "ws-a", name: "Design" }], accounts: [], active: { workspace: "ws-a" } } as never;
@@ -129,7 +137,7 @@ describe("the Agent's skills as palette rows (SRC-21)", () => {
     expect(option("/triage")).toBeUndefined();
     await act(async () => { must(option("/summarize")).click(); });
     await flush();
-    expect(skills.start).toHaveBeenCalledWith("ag1", "summarize");
+    expect(skills.start).toHaveBeenCalledWith("ag1", "summarize", false);
     expect(paletteOpen.value).toBe(false);
     expect(toasts.value).toEqual([]);
   });
@@ -141,6 +149,79 @@ describe("the Agent's skills as palette rows (SRC-21)", () => {
     await act(async () => { must(option("/triage")).click(); });
     await flush();
     expect(toasts.value.at(-1)?.text).toBe("There is no skill called /triage in this chat.");
+  });
+
+  it("runs the skill when its whole name is typed and Return is pressed, and says so on the row and in the footer", async () => {
+    focusAgent();
+    await open("triage");
+    expect(option("/triage")?.textContent).toContain("Press Return to run it · Sort the inbox");
+    expect(root.textContent).toContain("Runs /triage in the Agent now. Nothing else is sent.");
+    await act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await flush();
+    expect(skills.start).toHaveBeenCalledWith("ag1", "triage", true);
+    expect(paletteOpen.value).toBe(false);
+    expect(toasts.value).toEqual([]);
+  });
+
+  it("only fills the box for a partial name, and the row does not promise a run", async () => {
+    focusAgent();
+    await open("tria");
+    expect(option("/triage")?.textContent).not.toContain("Press Return");
+    expect(root.textContent).toContain("Puts /triage at the start of the Agent's message box");
+    await act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await flush();
+    expect(skills.start).toHaveBeenCalledWith("ag1", "triage", false);
+  });
+
+  it("shows the Agent's note when it only filled the box instead of running", async () => {
+    skills.start.mockResolvedValueOnce({ ok: true, note: "Your message is still in the box, so /triage was added to it." });
+    focusAgent();
+    await open("/Triage");
+    await act(async () => { must(option("/triage")).click(); });
+    await flush();
+    expect(skills.start).toHaveBeenCalledWith("ag1", "triage", true);
+    expect(toasts.value.at(-1)?.text).toBe("Your message is still in the box, so /triage was added to it.");
+  });
+
+  it("lists the skills of an open Agent view when another app's pane is focused", async () => {
+    skills.frames = [{ itemId: "ag2", appId: "dev.mini.agent", ready: true }];
+    layout.value = { mode: 1, items: [{ id: "ed1", appId: "dev.mini.editor", viewId: "main", slot: "pane" }] } as never; focusedId.value = "ed1";
+    await open("triage");
+    expect(skills.load).toHaveBeenCalledWith("ag2");
+    expect(groups()).toContain("Skills in Agent");
+    await act(async () => { must(option("/triage")).click(); });
+    await flush();
+    expect(skills.start).toHaveBeenCalledWith("ag2", "triage", true);
+  });
+
+  it("offers Browse skills when you type skills, and opens the Agent's skills in the Agent view that is open", async () => {
+    skills.frames = [{ itemId: "ag2", appId: "dev.mini.agent", ready: true }];
+    await open("skills");
+    expect(option("Browse skills")?.textContent).toContain("Try a skill on the page you're viewing");
+    expect(root.textContent).toContain("Opens the Agent's skills so you can try one.");
+    await act(async () => { must(option("Browse skills")).click(); });
+    await flush();
+    expect(skills.browse).toHaveBeenCalledWith("ag2");
+    expect(paletteOpen.value).toBe(false);
+  });
+
+  it("opens an Agent beside the current view with the skills sheet when none is open", async () => {
+    await open("browse");
+    await act(async () => { must(option("Browse skills")).click(); });
+    await flush();
+    expect(skills.browse).not.toHaveBeenCalled();
+    const agentItem = layout.value.items.find((i) => i.appId === "dev.mini.agent");
+    expect(agentItem?.params).toEqual({ skills: true });
+  });
+
+  it("keeps Browse skills out of ordinary searches and last in the idle skills list", async () => {
+    focusAgent();
+    await open("release");
+    expect(option("Browse skills")).toBeUndefined();
+    await act(async () => { await type(""); });
+    await flush(240);
+    const titles = options().map((o) => o.textContent ?? "");
+    expect(titles.findIndex((t) => t.includes("Browse skills"))).toBeGreaterThan(titles.findIndex((t) => t.includes("/summarize")));
   });
 
   it("asks nothing and shows no skills when another app's pane is focused, or in the scoped search", async () => {
