@@ -8,6 +8,7 @@ import { designDraft, designPicking, discardDesignDraft, noteDesignPart, pointOu
 import { quietToast } from "../live";
 import { mini } from "../mini";
 import { useOcclusion } from "../tabActions";
+import { DesignPickSummary } from "./DesignPickSummary";
 
 /** How close to the limit a note gets before its count is shown. */
 const COUNT_FROM = DESIGN_LIMITS.note - 200;
@@ -132,6 +133,7 @@ function DraftDialog(props: { tabId: string }) {
       </>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: catches ⌘/Ctrl+Enter from the notes inside; the Ask the Agent button does the same */}
       <div ref={body} onKeyDown={onKey} style={{ display: "grid", gap: "var(--sp-3)" }}>
+        <DesignPickSummary count={count} noted={parts.filter((p) => p.note.trim() !== "").length} limit={DESIGN_LIMITS.parts} />
         <ul style={{ margin: 0, padding: 0, display: "grid", gap: "var(--sp-3)" }}>
           {parts.map((p) => (
             <PartRow key={p.id} part={p} busy={busy} dropped={ask.dropped.includes(p.n)} onNote={(note) => { discardReviewed.value = null; noteDesignPart(p.id, note); }} onRemove={() => removeDesignPart(p.id)}
