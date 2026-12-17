@@ -29004,3 +29004,23 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Task:** On first-workspace Review, distinguish exact artifact already present, known target-platform download size, and unknown size for an engine and a small set of optional packages. Sum only known downloads and say when others are unknown. Reuse existing supported deferral and keep required choices unchanged. Distinguish archive bytes, unpacked logical bytes, observed installed usage and unknown staging requirements. Do not auto-install, clean caches, probe new volumes, or say an install will fit based on estimates.
 
 **Acceptance:** Use same-name wrong-build or wrong-architecture packages, already verified matching artifact, duplicate dependency, and a known engine with an unknown app. Switch the active profile/selection while a read is held. Confirm true wording, one known subtotal, intact selection, ordinary required behavior, and zero installs/downloads/cleanup on inspect or defer. Test narrow/wide keyboard; a future true staging-space claim needs separate mounted-volume verification.
+
+## Prompt 3448: Prevent uninstalling one Mini app copy from erasing another copy's data
+
+**Status:** Proposed, not implemented. Use synthetic installs and inert rows only. Existing guarded uninstall and no-legacy-fallback behavior remain required.
+
+**Why:** The Host verifies the selected package and installation scope, but Remove data can clear app-ID-wide storage, settings and schedules. Another installed copy of the same app can still depend on them. Prompts 377–379 address the review and exact installation guard, not the wider reach of the purge.
+
+**Task:** Keep ordinary Keep data uninstall scoped to the exact reviewed copy. If another installed copy of the same app ID remains, even if disabled, refuse app-wide Remove data under the existing Host app lock before stopping work or deleting anything. Explain that consequence in Library without exposing the other copy’s data or falling back to legacy removal. Recheck for a sibling at execution rather than trusting the preview. Do not change ordinary uninstall, grants, required-app behavior, or last-copy acquisition of explicit consent.
+
+**Acceptance:** In disposable fixtures, cover personal and team copies, a disabled sibling, a sibling arriving after preview, a stale package or scope, and a same-title different-ID control. Known refusals stop nothing and write nothing. Keep data affects only the selected installation and its grants; sibling-owned data, settings, schedules and eligible work remain intact. Test last-copy purge separately with explicit opted-in disposable data. A compatible reinstall only counts as recovery after the app reads back exact records, never from the install receipt alone.
+
+## Prompt 3449: Check rollback eligibility before interrupting app-owned work
+
+**Status:** Proposed, not implemented. Requires the normal Host migration and rollback gates.
+
+**Why:** The Host currently stops app-owned work before checking some known data-version, migration-digest and sibling-use refusals. A rollback can be refused without changing which version is installed, yet still interrupt work that was running. This is separate from install proof and rollback history.
+
+**Task:** Run the existing exact package and data-eligibility checks before stopping work when they can already decide a refusal using current app and migration locking. Keep or repeat the guarded checks at the destructive boundary. Do not relax grants, required-app rules, stop failures, migration journaling, or rollback success handling. Make no promise about avoiding a stop if the conflicting change is only detectable after that boundary.
+
+**Acceptance:** Use inert synthetic stores and a stop spy. Pre-known newer/incompatible data, changed migration digest and sibling in-use refusals must produce no stop, worker call or write. A valid rollback still stops work exactly once. Concurrent data or sibling changes must not be overwritten. Verify current-version readback, existing required-app and failure cases, and no real rollback or deployment during this proof.
