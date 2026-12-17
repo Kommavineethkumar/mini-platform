@@ -579,7 +579,9 @@ describe("browser.tabs.list.v1 and export with project profiles", () => {
 describe("browser.icons.v1", () => {
   const PNG = "data:image/png;base64,AAAA";
   const icons = { "example.com": PNG, "private-only.test": "https://not-an-image.test/x.png" };
-  const run = (input: unknown, c = ctx({ [KV.icons]: icons })) => (worker as unknown as Record<string, (i: unknown, c: unknown) => Promise<unknown>>)["browser.icons.v1"](input, c);
+  const asAgentApp = { actor: { kind: "app", appId: "dev.mini.agent" } };
+  const run = (input: unknown, c: unknown = { ...ctx({ [KV.icons]: icons }), ...asAgentApp }) => (worker as unknown as Record<string, (i: unknown, c: unknown) => Promise<unknown>>)["browser.icons.v1"](input, c);
+  const as = (actor: unknown, extra: object = {}) => ({ ...ctx({ [KV.icons]: icons }), actor, ...extra });
 
   it("answers the icons for the listed addresses", async () => {
     const out = await run({ urls: ["https://www.example.com/a?b=1", "https://nothing.test/", "mailto:a@example.com", "https://private-only.test/"] });
@@ -587,8 +589,38 @@ describe("browser.icons.v1", () => {
   });
 
   it("answers nothing to an agent run (ctx.task)", async () => {
-    const out = await run({ urls: ["https://example.com/"] }, { ...ctx({ [KV.icons]: icons }), task: "run-1" } as never);
+    const out = await run({ urls: ["https://example.com/"] }, { ...ctx({ [KV.icons]: icons }), ...asAgentApp, task: "run-1" } as never);
     expect(out).toEqual({ icons: {} });
+  });
+
+  // Which sites have an icon is which sites the person visited, the same as the history the person has to approve for any
+  // caller but their own screens. So only the person and the screens that show icons are answered.
+  it.each([
+    ["the person", { kind: "user" }],
+    ["the Browser itself", { kind: "app", appId: "dev.mini.browser" }],
+    ["the Agent's own screen", { kind: "app", appId: "dev.mini.agent" }],
+  ])("answers %s", async (_who, actor) => {
+    expect(await run({ urls: ["https://example.com/"] }, as(actor))).toEqual({ icons: { "https://example.com/": PNG } });
+  });
+
+  it.each([
+    ["an agent running a task", { kind: "agent", appId: "dev.mini.agent" }, {}],
+    ["an agent that passes no task", { kind: "agent" }, {}],
+    ["an external agent", { kind: "external" }, {}],
+    ["another app", { kind: "app", appId: "dev.example.other" }, {}],
+    ["a caller the host did not name", undefined, {}],
+    ["the system", { kind: "system" }, {}],
+    ["the Agent's screen inside a run", { kind: "app", appId: "dev.mini.agent" }, { task: "run-1" }],
+  ])("does not say which sites were visited to %s", async (_who, actor, extra) => {
+    expect(await run({ urls: ["https://example.com/", "https://www.example.com/x"] }, as(actor, extra))).toEqual({ icons: {} });
+  });
+
+  it("reads nothing from storage for a caller it will not answer", async () => {
+    const base = ctx({ [KV.icons]: icons });
+    const read: string[] = [];
+    const spy = { ...base, actor: { kind: "external" }, cap: async (cap: string, op: string, args: { key?: string }) => { read.push(`${op}:${args?.key}`); return base.cap(cap, op, args); } };
+    await run({ urls: ["https://example.com/"] }, spy as never);
+    expect(read).toEqual([]);
   });
 
   it("rejects an empty list, more than 20 addresses and a non-string", async () => {
@@ -602,14 +634,14 @@ describe("browser.icons.v1", () => {
   });
 
   it("answers an empty set when the stored icons cannot be read", async () => {
-    const broken = { cap: async () => { throw new Error("storage is down"); } };
+    const broken = { ...asAgentApp, cap: async () => { throw new Error("storage is down"); } };
     expect(await run({ urls: ["https://example.com/"] }, broken as never)).toEqual({ icons: {} });
   });
 
   it("never reads anything but the icon store", async () => {
     const base = ctx({ [KV.icons]: icons, [KV.history]: [{ url: "https://example.com/", title: "T", visitedAt: 1 }], [KV.tabs]: tabsState });
     const read: string[] = [];
-    const spy = { ...base, cap: async (cap: string, op: string, args: { key?: string }) => { read.push(`${op}:${args?.key}`); return base.cap(cap, op, args); } };
+    const spy = { ...base, ...asAgentApp, cap: async (cap: string, op: string, args: { key?: string }) => { read.push(`${op}:${args?.key}`); return base.cap(cap, op, args); } };
     await run({ urls: ["https://example.com/"] }, spy as never);
     expect(read).toEqual([`get:${KV.icons}`]);
   });

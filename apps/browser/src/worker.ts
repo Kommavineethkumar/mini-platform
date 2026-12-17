@@ -121,6 +121,15 @@ const id = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toStri
 /** Apps that may be shown highlight text through `kept.items`: Notes (the shelf) and the Browser itself. */
 const KEPT_HIGHLIGHT_APPS = new Set(["dev.mini.notes", "dev.mini.browser"]);
 
+/** The apps whose own screens draw site icons (the Agent next to the links of an answer). */
+const ICON_SCREEN_APPS = new Set(["dev.mini.browser", "dev.mini.agent"]);
+
+/** Whether the caller is the person or one of the screens in `ICON_SCREEN_APPS`, with no agent run behind the call. */
+function mayReadIcons(ctx: Ctx): boolean {
+  const a = ctx.actor;
+  return !ctx.task && (a?.kind === "user" || (a?.kind === "app" && ICON_SCREEN_APPS.has(a.appId ?? "")));
+}
+
 /**
  * Whether a bookmark made in a private tab (`Bookmark.private`) may be listed to this caller: only to the person and to the
  * Browser itself, with no agent run behind the call. An agent, a guest agent, another app (Notes included) and Mini's own
@@ -341,13 +350,15 @@ export default {
 
   /**
    * The small icons of sites the person already opened in normal tabs, for a list of addresses (Agent answers show them next to
-   * links). Reads only the icon store; never fetches. An agent run gets nothing: it has no use for image bytes.
+   * links). Reads only the icon store; never fetches. Only the person and the screens that draw the icons are answered: a site
+   * having an icon says the person visited it, which no agent, external client or other app may learn this way (history search
+   * is held behind the person's approval for them).
    */
   async "browser.icons.v1"(input: { urls?: unknown } | undefined, ctx: Ctx) {
     const urls = input?.urls;
     if (!Array.isArray(urls) || urls.length < 1 || urls.length > ICON_URLS_MAX) throw new InvalidInput(`Give between 1 and ${ICON_URLS_MAX} addresses in urls.`);
     if (urls.some((u) => typeof u !== "string" || u.length > ICON_URL_CHARS)) throw new InvalidInput(`Each address must be text of at most ${ICON_URL_CHARS} characters.`);
-    if (ctx.task) return { icons: {} };
+    if (!mayReadIcons(ctx)) return { icons: {} };
     const stored = await get<Record<string, unknown>>(ctx, KV.icons).catch(() => undefined);
     return { icons: iconsForUrls(urls as string[], stored) };
   },
