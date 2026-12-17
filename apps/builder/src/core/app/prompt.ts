@@ -6,6 +6,7 @@
 import { type EditFailure, FULL_DOCUMENT_WINS_BYTES } from "./edits";
 import type { AppHeader } from "./format";
 import { notesText } from "../appnotes";
+import { platformPromptLines } from "./platform";
 
 /** One chat message, the shape `mini.models` takes. */
 export interface PromptMessage {
@@ -114,8 +115,7 @@ HOW TO WORK (think it through silently; write only the brief)
 
 WHAT MINI GIVES THE APP (the builder can use only this)
 - Shape: one HTML file with one inline <style> and one inline <script>, plain JavaScript, no libraries. It runs offline inside a Mini pane or window, 360px to 1200px wide. Mini sets light and dark itself.
-- Saving: localStorage, with keys that start with "app:" and JSON values. Mini keeps it in the app's own private storage, so data is still there next time (permission "storage.kv"). Nothing else saves: no cookies, no indexedDB, no files.
-- Notifications: mini.notify("short text") shows a Mini notification (permission "notify"). Call it as: if (typeof mini !== "undefined" && mini.notify) mini.notify(text). It works only while the app is open, so timers and reminders use setTimeout/setInterval and check for anything due when the app starts.
+${platformPromptLines().join("\n")}
 - Built into the page and fine to use: dates and times (Date, Intl), number and money formatting, inputs of type date, time, number, range and color, <dialog>, drag and drop, keyboard shortcuts, CSS animation, and charts or pictures drawn by hand with inline SVG or <canvas>.
 - Not there: the internet (no fetch, no APIs, no live data such as weather, prices, maps or news), links to websites, accounts, sign-in, several people or devices, sharing and sync, files on disk, camera and microphone, AI or model calls, other apps' data, work in the background while the app is closed, emoji, pictures or fonts from a URL.
 - Usual swaps: live or looked-up data -> the person types the values in; sign-in or a team -> a list of names kept on this computer; AI suggestions -> rules, templates and ready-made lists written into the app; email, export or share -> the text shown in a box, ready to copy; photos -> inline SVG shapes, initials or colour tags; reminders while closed -> shown as due the next time the app opens, plus mini.notify while it is open.

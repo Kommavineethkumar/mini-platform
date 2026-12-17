@@ -7,6 +7,7 @@
 // code uses, and engine v1 still fails `html.network`, so nothing here produces it today.
 // Pure: no DOM, no Preact.
 import type { AppPermission } from "./format";
+import { PLATFORM } from "./platform";
 
 export interface DerivedCaps {
   /** Every capability the app needs, in a fixed order. */
@@ -15,11 +16,8 @@ export interface DerivedCaps {
   added: AppPermission[];
 }
 
-/** Each capability and the script uses that need it. Order here is the order of `caps`. */
-const USES: ReadonlyArray<readonly [AppPermission, RegExp]> = [
-  ["storage.kv", /(?<![\w$])(?:localStorage|sessionStorage)(?![\w$])/],
-  ["notify", /(?<![\w$])Notification(?![\w$])|(?<![\w$.])mini\s*\.\s*notify(?![\w$])/],
-];
+/** Each capability and the script uses that need it (the platform table). Order here is the order of `caps`. */
+const USES: ReadonlyArray<readonly [AppPermission, RegExp]> = PLATFORM.map((c) => [c.id, c.use] as const);
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 const TYPE_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
