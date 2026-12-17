@@ -63,6 +63,13 @@
       "title": "Labs: Fan out in Builder",
       "description": "In a build session, More › Fan out in Builder sends the cards in To build to Builder, which makes an app for each one side by side; the cards then move to Building. Builder's own Fan out switch has to be on too. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsReactions",
+      "type": "boolean",
+      "title": "Labs: Card reactions",
+      "description": "Each card can take a quick reaction, apart from the votes: the same five marks as a live session's reactions (Agree, Applause, Love, Laugh, Not sure), counted on small pills under the card that say who reacted. Press a pill to add yours or take it back. While the votes are hidden, you see only your own reactions until they are shown. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

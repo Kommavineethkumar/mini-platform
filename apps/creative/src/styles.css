@@ -826,3 +826,34 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .catch-pulse { outline-color: Highlight; }
 }
 @media (pointer: coarse) { .creative-app .catch-actions .btn { min-height: 44px; } }
+
+/* ---------------------------------------------------------------- card reactions (Labs, reactions.ts) */
+/* A row of small pills under the card's text: the mark and how many. Yours is on the session's own wash and pressed,
+   so it is said in words to a screen reader and not by colour alone. A new pill pops in once. */
+.creative-app .card-reacts { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; }
+.creative-app .react-pill { display: inline-flex; align-items: center; gap: var(--sp-05); min-height: 24px; padding: 0 var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-pill); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; line-height: var(--lh-flat); cursor: pointer; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.creative-app .react-pill:not([data-in]) { animation: creative-pop var(--dur-enter) var(--ease-pop, var(--ease)); }
+.creative-app .react-pill:hover:not(:disabled) { border-color: var(--muted); color: var(--ink); }
+.creative-app .react-pill[aria-pressed="true"] { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); font-weight: var(--fw-semibold); }
+.creative-app .react-pill:disabled { cursor: default; }
+.creative-app .react-pill:focus-visible, .creative-app .react-choice:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.creative-app .react-glyph { font-size: var(--fs-body); }
+.creative-app .react-n { display: inline-block; }
+.creative-app .react-n { animation: creative-tick-up var(--dur-enter) var(--ease, ease-out); }
+/* The React button shows with the card's menu: under the pointer, with the keyboard in the card, and always on touch. */
+.creative-app .card-react { display: inline-flex; opacity: 0; transition: opacity var(--dur-fast, 120ms) var(--ease, ease); }
+.creative-app .card:hover .card-react, .creative-app .card:focus-within .card-react, .creative-app .card:has(.react-pick) .card-react { opacity: 1; }
+@media (hover: none) { .creative-app .card-react { opacity: 1; } }
+/* The reactions to pick from, in one row. */
+.creative-app .react-pick { display: flex; justify-content: space-between; gap: var(--sp-05); padding: var(--sp-05); }
+.creative-app .react-choice { display: inline-grid; place-items: center; width: 36px; height: 36px; border: 1px solid transparent; border-radius: var(--r-md); background: none; font: inherit; font-size: var(--fs-lg); line-height: var(--lh-flat); cursor: pointer; transition: transform var(--dur-fast) var(--ease-pop, var(--ease)), background-color var(--dur-fast) var(--ease); }
+.creative-app .react-choice:hover { background: var(--k-wash); transform: translateY(-2px) scale(1.12); }
+.creative-app .react-choice[aria-checked="true"] { border-color: var(--k); background: var(--k-wash); }
+@media (prefers-reduced-motion: reduce) { .creative-app .react-pill, .creative-app .react-n { animation: none; } .creative-app .react-choice, .creative-app .card-react { transition: none; } .creative-app .react-choice:hover { transform: none; } }
+:root[data-motion="reduced"] :is(.creative-app .react-pill, .creative-app .react-n) { animation: none; }
+:root[data-motion="reduced"] :is(.creative-app .react-choice, .creative-app .card-react) { transition: none; }
+:root[data-motion="reduced"] .creative-app .react-choice:hover { transform: none; }
+@media (forced-colors: active) {
+  .creative-app .react-pill[aria-pressed="true"], .creative-app .react-choice[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+@media (pointer: coarse) { .creative-app .react-pill { min-height: 44px; min-width: 44px; justify-content: center; } .creative-app .react-choice { width: 44px; height: 44px; } }
