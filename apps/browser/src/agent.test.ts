@@ -530,7 +530,7 @@ describe("browser.search.v1", () => {
     reads(page([], "No results found for your words"));
     const r = await call("browser.search.v1", { query: "zzzz" });
     expect(r).toMatchObject({ ok: false, reason: "no_results", query: "zzzz", engine: "DuckDuckGo", tabId: agentTab()?.id, injection: { flagged: false } });
-    expect(r.hint).toBe("The engine found nothing for these words. Try different words.");
+    expect(r.hint).toBe("Mini found no results it could read. Try different words, or use browser.read.v1 on the open page.");
     expect(r.results).toBeUndefined();
   }, 20000);
 

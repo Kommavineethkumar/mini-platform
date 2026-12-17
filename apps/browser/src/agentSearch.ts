@@ -23,7 +23,7 @@ const POLL_MS = 250;
 
 const HINTS: Record<SearchFailure, string> = {
   blocked: "The search site asked to check that this is a person. The page is open in the agent's tab: tell the person, or try browser.read.v1.",
-  no_results: "The engine found nothing for these words. Try different words.",
+  no_results: "Mini found no results it could read. Try different words, or use browser.read.v1 on the open page.",
   unreadable: "Mini could not read the results. Use browser.read.v1 on the open page.",
 };
 
