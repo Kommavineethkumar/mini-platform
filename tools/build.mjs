@@ -551,8 +551,14 @@ export function invalidateCrateFingerprints(profileTargetDir, dirtyCrates, { inc
     if (!includeBuildScriptCompile && existsSync(join(sub, "build-script-build-script-build"))) {
       continue;
     }
-    rmSync(sub, { recursive: true, force: true });
-    removed++;
+    // Cargo may be compiling this crate in another launch. Invalidate only its freshness
+    // markers: deleting the directory breaks Cargo's later dep-info write.
+    for (const file of readdirSync(sub)) {
+      if (/^(?:lib-|bin-|run-build-script-|build-script-)/.test(file) && !file.endsWith(".json")) {
+        rmSync(join(sub, file), { force: true });
+        removed++;
+      }
+    }
   }
   return removed;
 }

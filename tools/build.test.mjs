@@ -72,14 +72,19 @@ test("invalidateCrateFingerprints removes exact hyphen and underscore Cargo fing
     mkdirSync(join(fp, "mini-host-3333444455556666"), { recursive: true });
     mkdirSync(join(fp, "tokio-4444555566667777"), { recursive: true });
 
+    for (const entry of ["mini-0123456789abcdef", "mini-assets-1111222233334444", "mini_assets-2222333344445555", "mini-host-3333444455556666"]) {
+      writeFileSync(join(fp, entry, "lib-mini"), "fresh");
+    }
     const removed = invalidateCrateFingerprints(dir, new Set(["mini", "mini-assets"]));
     assert.equal(removed, 3);
-    assert.equal(existsSync(join(fp, "mini-0123456789abcdef")), false);
+    assert.equal(existsSync(join(fp, "mini-0123456789abcdef", "lib-mini")), false);
+    // A concurrent Cargo process must still be able to finish writing dep-info.
+    writeFileSync(join(fp, "mini-0123456789abcdef", "dep-lib-mini"), "deps");
     // Compiled build.rs binary fingerprint is preserved so Cargo only re-runs build.rs instead of recompiling it.
     assert.equal(existsSync(join(fp, "mini-9999888877776666")), true);
-    assert.equal(existsSync(join(fp, "mini-assets-1111222233334444")), false);
-    assert.equal(existsSync(join(fp, "mini_assets-2222333344445555")), false);
-    assert.equal(existsSync(join(fp, "mini-host-3333444455556666")), true);
+    assert.equal(existsSync(join(fp, "mini-assets-1111222233334444", "lib-mini")), false);
+    assert.equal(existsSync(join(fp, "mini_assets-2222333344445555", "lib-mini")), false);
+    assert.equal(existsSync(join(fp, "mini-host-3333444455556666", "lib-mini")), true);
     assert.equal(existsSync(join(fp, "tokio-4444555566667777")), true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -309,12 +314,14 @@ test("every build consults Cargo and signs only a reported rebuild or a matching
   assert.equal(readFileSync(bin, "utf8"), "signed");
   const fp = join(target, "release/.fingerprint/mini-0123456789abcdef");
   mkdirSync(fp, { recursive: true });
+  const marker = join(fp, "bin-mini");
+  writeFileSync(marker, "fresh");
   assert.equal(run(true).status, 0);
-  assert.equal(existsSync(fp), false, "a configured build requests a relink even after a signed build");
+  assert.equal(existsSync(marker), false, "a configured build requests a relink even after a signed build");
   assert.equal(readFileSync(join(root, "calls"), "utf8"), "cargo\ncargo\n");
-  mkdirSync(fp);
+  writeFileSync(marker, "fresh");
   assert.equal(run(true, "").status, 1);
-  assert.equal(existsSync(fp), false, "disabling local signing requests a relink");
+  assert.equal(existsSync(marker), false, "disabling local signing requests a relink");
   writeFileSync(bin, "substituted");
   assert.equal(run(true).status, 1);
   assert.equal(run(false, "configured", null).status, 1);
@@ -323,9 +330,9 @@ test("every build consults Cargo and signs only a reported rebuild or a matching
   assert.equal(run(false, "configured", other).status, 1);
   assert.equal(readFileSync(other, "utf8"), "other");
   assert.equal(readFileSync(bin, "utf8"), "substituted");
-  mkdirSync(fp);
+  writeFileSync(marker, "fresh");
   assert.equal(run(true, "").status, 0);
-  assert.equal(existsSync(fp), true, "unsigned builds keep normal Cargo caching");
+  assert.equal(existsSync(marker), true, "unsigned builds keep normal Cargo caching");
 });
 
 test("cargo-gc keeps target disk usage strictly O(1) bounded across 1,000 incremental builds", async (t) => {
