@@ -481,6 +481,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .fb-pin[data-arrive], .canvas-app .fb-pin[data-pulse]::after, .canvas-app .fb-count[data-pop] { animation: none; }
   .canvas-app .chat-log ol { scroll-behavior: auto; }
   .canvas-app .chat-new { animation: none; transition: none; }
+  .canvas-app .say-bubble { transition: none; animation-name: none; }
 }
 /* Forced colours (Windows contrast themes): washes and shadows are dropped there, so the newer pieces keep an edge or a
    state with system colours, as the kit does (tokens.css). The colour chips all look alike there; each keeps its name
@@ -503,3 +504,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   /* The notice at the bottom ("Saved as …", "Deleted … · Undo") keeps its edge over the board. */
   .canvas-app .toast-wrap .mini-toast { border: 1px solid CanvasText; }
 }
+
+/* Cursor chat (Labs, SayBubble.tsx): a bubble in the writer's colour just below their pointer's name tag. It takes no
+   pointer, so the board under it stays in reach; my own, while I type, is a field. Sent, it lingers, then fades. */
+.canvas-app .say-bubble { position: absolute; left: 0; top: 0; z-index: 6; max-width: 22em; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-2xs) var(--r-xl) var(--r-xl) var(--r-xl); background: var(--peer, var(--accent)); color: var(--on-peer, var(--on-accent)); font: inherit; font-size: var(--fs-sm); line-height: 1.3; overflow-wrap: anywhere; box-shadow: var(--pop-shadow); pointer-events: none; will-change: transform; transition: transform var(--dur-fast) var(--ease-linear); animation: canvas-say-in var(--dur-fast) var(--ease); } /* style-ok: z-index 6 sits just over the peer cursors (5), below the toasts (10) */
+.canvas-app .say-bubble[data-done] { animation-name: canvas-say-out; animation-fill-mode: both; animation-timing-function: var(--ease); }
+.canvas-app input.say-input { pointer-events: auto; width: 16em; border: 0; outline: none; }
+.canvas-app input.say-input::placeholder { color: inherit; opacity: .7; }
+.canvas-app input.say-input:focus-visible { box-shadow: var(--pop-shadow), var(--focus-ring); }
+@keyframes canvas-say-in { from { opacity: 0; scale: .9; } to { opacity: 1; scale: 1; } }
+@keyframes canvas-say-out { from { opacity: 1; } to { opacity: 0; } }
+:root[data-motion="reduced"] .canvas-app .say-bubble { transition: none; animation-name: none; }

@@ -143,6 +143,13 @@
       "default": false
     },
     {
+      "key": "labsCursorChat",
+      "type": "boolean",
+      "title": "Labs: Cursor chat",
+      "description": "On a shared board, press ' (the apostrophe key) or choose Say something to the board in the command menu to open a small bubble beside your pointer. Everyone on the board sees your words as you type them, in your colour, and the bubble follows your pointer. Enter leaves it up a few seconds and then lets it fade; Escape closes it at once. Mod+Enter turns the words into a sticky note where the bubble is. Nothing is kept: the words travel with your pointer and are gone when the bubble closes. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTurn",
       "type": "boolean",
       "title": "Labs: Turn by a corner",

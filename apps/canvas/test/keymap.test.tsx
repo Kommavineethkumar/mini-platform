@@ -49,7 +49,7 @@ const did = (): string[] => called().filter((c) => !c.startsWith("mindKey("));
 beforeEach(() => {
   acts = {
     dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
-    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), borrowKey: vi.fn(() => false), mindKey: vi.fn(() => false),
+    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), mindKey: vi.fn(() => false),
   };
   const store = new Layout();
   store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })]]) as Doc);
@@ -137,6 +137,14 @@ describe("the board's keys", () => {
     expect(did()).toEqual([`setSelection(${JSON.stringify([A, B])})`]);
   });
 
+  it("' opens Cursor chat on the board when it is on, and is left alone otherwise", () => {
+    expect(press({ key: "'" })).toBe(false);
+    expect(did()).toEqual(["sayKey()"]);
+    acts.sayKey.mockReturnValue(true);
+    expect(press({ key: "'" })).toBe(true);
+    expect(press({ key: "'", mod: true })).toBe(false);
+    expect(did()).toEqual(["sayKey()", "sayKey()"]);
+  });
   it("Mod+Alt+C and Mod+Alt+V copy and paste a look by the key's place, and only stop the key when Borrow a look takes it", () => {
     // Option on a Mac types another letter: the key's place is what counts.
     expect(press({ key: "ç", code: "KeyC", mod: true, alt: true })).toBe(false);
