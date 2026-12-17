@@ -43,14 +43,14 @@ const press = (c: Chord, target: EventTarget = canvas, type: "keydown" | "keyup"
 /** Every act called, as `name(args)`, in order; not the Laser's look at Escape (whether it is in hand), which acts only when it says so. */
 const called = (): string[] =>
   (Object.keys(acts) as ActName[]).flatMap((name) => acts[name].mock.calls.map((args) => `${name}(${args.filter((a) => !(a instanceof KeyboardEvent)).map((a) => JSON.stringify(a)).join(",")})`))
-    .filter((c) => c !== 'laserKey("off")');
-/** The same, without the mind map's first look at each key. */
-const did = (): string[] => called().filter((c) => !c.startsWith("mindKey("));
+    .filter((c) => c !== 'laserKey("off")' && !c.startsWith("hopKey("));
+/** The same, without the first looks at each key: the mind map's, and Frame hop's (Labs) whether an offer is up. */
+const did = (): string[] => called().filter((c) => !c.startsWith("mindKey(") && !c.startsWith("hopKey("));
 
 beforeEach(() => {
   acts = {
     dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
-    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), zoom: vi.fn(), mindKey: vi.fn(() => false),
+    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), zoom: vi.fn(), mindKey: vi.fn(() => false),
   };
   const store = new Layout();
   store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })]]) as Doc);
@@ -375,5 +375,21 @@ describe("find a layer", () => {
     expect(filterLayers([A, B], "", get)).toEqual([A, B]);
     expect(filterLayers([A, B], "PLAN launch", get)).toEqual([A]);
     expect(filterLayers([A, B], "nothing", get)).toEqual([]);
+  });
+});
+
+describe("Frame hop (Labs) keys", () => {
+  it("lets the hop take Enter and Escape while its offer is up, and stops the page's own handling of Enter", () => {
+    acts.hopKey.mockImplementation((e: KeyboardEvent) => e.key === "Enter" || e.key === "Escape");
+    expect(press({ key: "Enter" })).toBe(true);
+    press({ key: "Escape" });
+    expect(did()).toEqual([]);
+    expect(acts.hopKey.mock.calls.map((c) => (c[0] as KeyboardEvent).key)).toEqual(["Enter", "Escape"]);
+    acts.hopKey.mockReturnValue(false);
+  });
+  it("never sees a key with Mod or Alt", () => {
+    press({ key: "Enter", mod: true });
+    press({ key: "ArrowUp", alt: true });
+    expect(acts.hopKey).not.toHaveBeenCalled();
   });
 });
