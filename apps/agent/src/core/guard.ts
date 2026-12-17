@@ -88,11 +88,11 @@ export function scanText(text: string): Injection {
   return { flagged: reasons.length > 0, reasons };
 }
 
-function stringsOf(v: unknown, out: string[], depth = 0): void {
-  if (out.length > 400 || depth > 4) return;
+function stringsOf(v: unknown, out: string[], depth = 0, max = 400): void {
+  if (out.length > max || depth > 4) return;
   if (typeof v === "string") out.push(v);
-  else if (Array.isArray(v)) for (const x of v.slice(0, 200)) stringsOf(x, out, depth + 1);
-  else if (isRecord(v)) for (const [k, x] of Object.entries(v)) if (k !== "untrusted" && k !== "injection") stringsOf(x, out, depth + 1);
+  else if (Array.isArray(v)) for (const x of v.slice(0, 200)) stringsOf(x, out, depth + 1, max);
+  else if (isRecord(v)) for (const [k, x] of Object.entries(v)) if (k !== "untrusted" && k !== "injection") stringsOf(x, out, depth + 1, max);
 }
 
 /** What the page chose in the prompts a browser result lists (dialog text, origins, realms …): untrusted like any page content. */
@@ -124,7 +124,8 @@ export function inspectResult(actionId: string, output: unknown): WebCheck {
     const words = promptWords(output);
     // An app that cannot run the scanner (Schedule: event notes written by other people) sends the envelope with no verdict.
     // Its text is scanned here, the same as web text. A result that carries a verdict keeps it.
-    if (!isRecord(output.injection)) stringsOf(output, words);
+    // A full list holds well over 400 strings, so the cap is raised: a hostile note must not hide at the end of it.
+    if (!isRecord(output.injection)) stringsOf(output, words, 0, 5000);
     const own = words.length ? scanText(words.join("\n")) : { flagged: false, reasons: [] };
     for (const r of own.reasons) if (!reasons.includes(r) && reasons.length < 5) reasons.push(r);
     return {
