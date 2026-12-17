@@ -1348,7 +1348,12 @@ export function App() {
   const pill = run ? cmdPill(run, Math.max(clock, run.since)) : null;
   const actions = (
     <>
-      {pill && <span class="cmdpill" role="status" title={pill.tip} aria-label={pill.tip}><Pill kind={pill.kind} dot={pill.kind === "progress"}>{pill.text}</Pill></span>}
+      {pill && (
+        <button type="button" class="cmdpill" title={`${pill.tip}. Show where it started.`} aria-label={`${pill.tip}. Show where it started`}
+          onClick={() => { const l = activeLive(); if (l && !l.showLastCommand()) mini.ui.toast("That command has scrolled out of the terminal"); l?.focus(); }}>
+          <Pill kind={pill.kind} dot={pill.kind === "progress"}>{pill.text}</Pill>
+        </button>
+      )}
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       {copyCall && selCall && <IconButton icon="term" label="Open in Mini's bar" title="Nothing runs until you confirm there" onClick={openSelectedCall} />}
       {activeId && <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} />}

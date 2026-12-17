@@ -387,4 +387,6 @@ body { overflow: hidden; }
 .term .askpill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 /* The focused session's command status pill (running clock, or how the last command ended). */
-.cmdpill { display: inline-flex; align-items: center; margin-inline-end: var(--sp-1); font-variant-numeric: tabular-nums; }
+.cmdpill { display: inline-flex; align-items: center; margin-inline-end: var(--sp-1); padding: 0; border: 0; background: none; border-radius: var(--r-pill); cursor: pointer; font: inherit; font-variant-numeric: tabular-nums; }
+.cmdpill:hover { filter: brightness(1.08); }
+.cmdpill:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); }

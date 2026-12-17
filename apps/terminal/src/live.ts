@@ -472,6 +472,14 @@ export class LiveSession {
     return true;
   }
 
+  /** Scroll to where the running or last command's output starts (the line before it is the command itself). */
+  showLastCommand(): boolean {
+    const a = this.outStart;
+    if (!a || a.isDisposed || a.line < 0) return false;
+    this.term.scrollToLine(Math.max(0, a.line - 1));
+    return true;
+  }
+
   /** Has the shell sent OSC 133 marks (so prompt jumps work)? */
   get integrated(): boolean { return this.prompts.length > 0; }
 
