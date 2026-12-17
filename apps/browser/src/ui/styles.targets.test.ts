@@ -42,3 +42,13 @@ describe("list row controls rest hidden", () => {
     expect(css).toMatch(/@media \(hover: none\) \{ \.row-acts \{ opacity: 1; \} \}/);
   });
 });
+
+describe("Bookmarks in a narrow pane", () => {
+  it("gives the results the full pane and lets the folder toolbar wrap without hiding controls", () => {
+    expect(css).toMatch(/^\.bm-manager \{[^}]*container: bookmark-manager \/ inline-size/m);
+    const narrow = present(/@container bookmark-manager \(max-width: 640px\) \{([\s\S]*?)^\}/m.exec(css))[1];
+    expect(narrow).toMatch(/\.bm-layout \{[^}]*flex-direction: column/);
+    expect(narrow).toMatch(/\.bm-tools \{[^}]*flex-wrap: wrap/);
+    expect(narrow).not.toMatch(/display: none|visibility: hidden/);
+  });
+});

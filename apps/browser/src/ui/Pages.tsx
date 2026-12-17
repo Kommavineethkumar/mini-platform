@@ -1160,15 +1160,15 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
   };
   const now = Date.now();
   return (
-    <div class="int"><div class="int-in" style={{ maxWidth: 960 }}>
+    <div class="int"><div class="int-in bm-manager" style={{ maxWidth: 960 }}>
       <PageHead icon="bookmark" title={<span ref={bookmarksHeading} tabIndex={-1}>Bookmarks</span>} count={showCounts ? b.items.length : undefined} right={<ImportBookmarksButton />} />
       {readStatus === "loading" && <p role="status">Loading saved bookmarks…</p>}
       {readStatus === "unavailable" && <div>
         <p role="alert">Couldn’t load saved bookmarks.</p>
         <Button size="sm" onClick={retryBookmarks}>Retry bookmarks</Button>
       </div>}
-      <div style={{ display: "flex", gap: "var(--sp-6)", alignItems: "flex-start" }}>
-        <nav aria-label="Folders" style={{ width: 200, flex: "none", display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
+      <div class="bm-layout">
+        <nav aria-label="Folders" class="bm-folders">
           {nav("all", "All bookmarks", b.items.length)}
           {nav("none", "Unfiled", folderCounts.unfiled)}
           {b.folders.map((f) => (
@@ -1193,8 +1193,8 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
           </div>
         </nav>
         <div ref={bookmarkList} style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", marginBottom: "var(--sp-2)" }}>
-            <div style={{ maxWidth: 320, flex: 1, minWidth: 0 }}><Field icon="search" value={search} onInput={setSearch} placeholder="Search bookmarks" /></div>
+          <div class="bm-tools">
+            <div class="bm-search"><Field icon="search" value={search} onInput={setSearch} placeholder="Search bookmarks" /></div>
             {b.items.length > 1 && <div style={{ width: 150 }}><Select ariaLabel="Sort bookmarks" value={order} onChange={(v) => setBookmarkOrder(readBookmarkOrder(v))} options={BOOKMARK_ORDER_OPTIONS} /></div>}
             {folderRecord && openAllUrls.length > 0 && (
               <Button size="sm" disabled={opening || !!openAllAsk} onClick={() => {
