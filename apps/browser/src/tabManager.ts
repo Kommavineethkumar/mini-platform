@@ -191,11 +191,11 @@ export function recentPages(v: LifeView, n: number): ReadonlySet<string> {
   const top: Tab[] = [];
   const offer = (t: Tab) => {
     if (t.id === activeId || t.sleeping || !v.hasPage(t.id)) return;
-    if (top.length === n && t.lastActive <= top[n - 1]!.lastActive) return;
-    let i = top.length < n ? top.length : n - 1;
-    if (top.length < n) top.push(t);
-    while (i > 0 && top[i - 1]!.lastActive < t.lastActive) { top[i] = top[i - 1]!; i--; }
-    top[i] = t;
+    let at = top.length;
+    while (at > 0 && (top[at - 1]?.lastActive ?? Infinity) < t.lastActive) at--;
+    if (at >= n) return;
+    top.splice(at, 0, t);
+    if (top.length > n) top.pop();
   };
   if (v.openIds) {
     for (const id of v.openIds) {
@@ -203,7 +203,7 @@ export function recentPages(v: LifeView, n: number): ReadonlySet<string> {
       if (t) offer(t);
     }
   } else {
-    for (let i = 0; i < src.length; i++) offer(src[i]!);
+    for (const t of src) offer(t);
   }
   return new Set(top.map((t) => t.id));
 }

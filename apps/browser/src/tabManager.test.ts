@@ -462,7 +462,7 @@ describe("recent tabs guard", () => {
   describe("discardable", () => {
     it("refuses a tab that is among the recent pages and allows an older one", () => {
       const { state, view } = crowd(12);
-      const t = (id: string) => state.tabs.tabs.find((x) => x.id === id)!;
+      const t = (id: string) => state.tabs.tabs.find((x) => x.id === id) as Tab;
       expect(discardable(t("t11"), view(), "idle", 10)).toBe(false);
       expect(discardable(t("t2"), view(), "idle", 10)).toBe(false);
       expect(discardable(t("t1"), view(), "idle", 10)).toBe(true);
