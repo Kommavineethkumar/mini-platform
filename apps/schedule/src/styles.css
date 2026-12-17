@@ -19,6 +19,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    bar fits one row rather than leaving the button alone on a second. */
 .schedule-app { container: sched-app / inline-size; }
 .schedule-app .bar-search { width: 170px; }
+/* A pill-shaped search with the "/" key that jumps to it shown at its end while it is empty. */
+.schedule-app .bar-search .inp { border-radius: var(--r-round); padding-right: var(--sp-35); }
+.schedule-app .bar-search .kbd { pointer-events: none; }
 @container sched-app (max-width: 900px) {
   .schedule-app .bar { column-gap: var(--sp-15); }
   .schedule-app .bar-search { width: 112px; }

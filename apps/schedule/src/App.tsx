@@ -6,10 +6,11 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
-import { Banner, Button, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, Segmented, Spinner, useCollabRoom } from "@mini/kit";
+import { Banner, Button, Kbd, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, Segmented, Spinner, useCollabRoom } from "@mini/kit";
 import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
+import { shortcutFor, type Shortcut } from "./keys";
 import { River } from "./RiverView";
 import { ImportDialog } from "./ImportDialog";
 import { MonthGrid } from "./MonthGrid";
@@ -554,6 +555,18 @@ export function App() {
     bindJoiner((id) => (joiner.current ? joiner.current(id) : Promise.resolve(null)));
     return () => bindJoiner(null);
   }, []);
+  // Header shortcuts (keys.ts): read through a ref so the listener stays put while the handler sees this render's state.
+  const onShortcut = useRef<((s: Shortcut) => void) | null>(null);
+  useEffect(() => {
+    const listen = (e: KeyboardEvent) => {
+      const s = shortcutFor(e);
+      if (!s || !onShortcut.current) return;
+      e.preventDefault();
+      onShortcut.current(s);
+    };
+    window.addEventListener("keydown", listen);
+    return () => window.removeEventListener("keydown", listen);
+  }, []);
 
   if (openFailure && !room) return <main class="schedule-app"><div class="boot">
     <ErrorNote error={openFailure.message} />
@@ -583,6 +596,9 @@ export function App() {
   const stepBy = (direction: 1 | -1) => {
     portfolio.close();
     setAnchor((current) => (view === "month" ? addMonths(current, direction) : addDays(startOfDay(current), direction * (oneDay ? 1 : 7))));
+  };
+  onShortcut.current = open || importReview ? null : (s) => {
+    if (s === "search") searchRegion.current?.querySelector("input")?.focus();
   };
   const viewingRoom = open?.mode === "edit" ? roomFor(open.reviewed.private) : null;
   // The SDK temporarily hides a row while deletion awaits its reply. Keep the reviewed dialog to show any refusal.
@@ -1037,7 +1053,8 @@ export function App() {
         <h1 class="range" aria-live="polite">{view === "month" ? new Date(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : rangeTitle(days)}</h1>
         <span class="grow" />
         {/* River needs the full timeline to show actual free time, so typing a search there shows the results in Agenda. */}
-        <div ref={searchRegion} class="bar-search"><Field ariaLabel="Search events" value={query} placeholder="Search" icon="search" width="100%" onInput={(value) => {
+        <div ref={searchRegion} class="bar-search"><Field ariaLabel="Search events" value={query} placeholder="Search" icon="search" width="100%"
+          trailing={query ? undefined : <Kbd>/</Kbd>} onInput={(value) => {
           setQuery(value);
           if (view === "river" && value.trim()) { focusAgendaSearch.current = true; chooseView("agenda"); }
         }} /></div>

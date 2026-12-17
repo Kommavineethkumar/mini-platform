@@ -210,3 +210,11 @@ it("shows Up next only for what is live or starts soon, and never in Agenda", as
   await act(() => need(button("Agenda"), "Agenda").click());
   expect(root.querySelector(".next")).toBeNull();
 });
+
+it("moves to Search when / is pressed and shows the / key while Search is empty", async () => {
+  await start();
+  const search = need(root.querySelector<HTMLInputElement>('input[aria-label="Search events"]'), "Search");
+  expect(root.querySelector(".bar-search .kbd")?.textContent).toBe("/");
+  await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", cancelable: true })); });
+  expect(document.activeElement).toBe(search);
+});
