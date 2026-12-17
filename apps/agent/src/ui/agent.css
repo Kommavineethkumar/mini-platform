@@ -424,6 +424,8 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .nb { display: flex; flex-direction: column; gap: var(--sp-2); }
 .nb-tools { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding-top: var(--sp-1); }
 .ag-find-kbd { padding: 0 var(--sp-15); border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); font: inherit; font-size: var(--fs-micro); line-height: 1.6; }
+.tasks-count { min-width: 18px; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font-size: var(--fs-micro); text-align: center; line-height: 1.6; }
+.tasks-picks { display: inline-flex; gap: var(--sp-1); margin-left: auto; flex-wrap: wrap; }
 .pb-find { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
 .pb-find > :first-child { flex: 1 1 12rem; }
 .nb-find { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
