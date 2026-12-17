@@ -7,7 +7,8 @@ import { appName, ago, bytes, clock, cpu as pct, duration, plural } from "../cor
 import { groupName, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
 import { focusGroups, focusNote, type AddOnFocus } from "../core/addOns";
-import { Banner, EmptyPanel, Segmented } from "@mini/kit";
+import { Banner, Chip, ChipGroup, EmptyPanel, Field, Kbd, Segmented } from "@mini/kit";
+import { filterGroups, isFilterSlash, sortGroups, type ProcSort } from "../core/processes";
 import type { Live } from "../live";
 import { Bars, type BarRow } from "./Bars";
 import { Legend, LineChart } from "./LineChart";
@@ -135,6 +136,29 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
     return () => clearTimeout(t);
   }, [said]);
   const [manual, setManual] = useState<string | null>(null);
+  // The Processes filter. "/" anywhere on Numbers opens Technical details and jumps to it.
+  const [procQ, setProcQ] = useState("");
+  // The Processes order: none (as Mini reports it) until a chip is pressed; pressing it again goes back.
+  const [procSort, setProcSort] = useState<ProcSort>(null);
+  const filterBox = useRef<HTMLDivElement>(null);
+  const [wantFilter, setWantFilter] = useState(false);
+  useEffect(() => {
+    if (shown !== "numbers") return;
+    const k = (e: KeyboardEvent) => {
+      if (!isFilterSlash(e)) return;
+      e.preventDefault();
+      if (!techNow.current) setTechOpen(true);
+      setWantFilter(true);
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [shown]);
+  useEffect(() => {
+    if (!wantFilter || !techOpen) return;
+    const inp = filterBox.current?.querySelector("input");
+    inp?.focus(); inp?.select();
+    setWantFilter(false);
+  });
   const [tables, setTables] = useState(false);
   const hist = live.hist;
   const derived = useMemo(() => {
@@ -176,6 +200,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   const caches = disk.categories.find((c) => c.id === "caches");
   // While Mini's resource use is not allowed, what would ask for it (Measure disk again, Open cache folder, Clear cache) is not offered.
   const taken = live.taken !== null;
+  const procGroups = sortGroups(filterGroups(snap.groups, procQ, nameOf), procSort, nameOf);
   const connections = snap.health.websockets.events + snap.health.websockets.terminals + snap.health.websockets.helpers;
 
   const run = async (f: () => Promise<string>) => {
@@ -280,18 +305,32 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       }}>
       <summary>Technical details</summary>
       <section class="card" aria-label="Processes">
-        <header class="card-h"><div><h2>Processes</h2><p class="muted">What you run inside a terminal is summed, not named.</p></div></header>
-        <div class="tbl-wrap">
+        <header class="card-h">
+          <div><h2>Processes</h2><p class="muted">What you run inside a terminal is summed, not named.</p></div>
+          <div ref={filterBox} class="sm-filter" title="Filter processes (/)" onKeyDown={(e) => { if (e.key === "Escape" && procQ) { e.preventDefault(); setProcQ(""); } }}>
+            <Field value={procQ} onInput={setProcQ} placeholder="Filter processes" ariaLabel="Filter processes" icon="search"
+              trailing={procQ ? undefined : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
+          </div>
+        </header>
+        <ChipGroup label="Sort by">
+          {([["cpu", "Processor"], ["memory", "Memory"], ["name", "Name"]] as const).map(([by, label]) => (
+            <Chip key={by} pressed={procSort === by} onClick={() => setProcSort(procSort === by ? null : by)}>{label}</Chip>
+          ))}
+        </ChipGroup>
+        {procGroups.length === 0 ? (
+          <EmptyPanel size="compact" icon={null} announce title={`Nothing matches "${procQ.trim()}".`} body="Try part of a name, like a browser or terminal." secondary={{ label: "Show all processes", onClick: () => setProcQ("") }} />
+        ) : <div class="tbl-wrap">
           <table class="tbl">
             <thead><tr><th scope="col">Part of Mini</th><th scope="col">Process</th><th scope="col" class="r">Processor</th><th scope="col" class="r">Memory</th></tr></thead>
             <tbody>
-              {snap.groups.flatMap((g) => [
+              {procGroups.flatMap((g) => [
                 <tr class={marked.has(g.id) ? "grp addon-mark" : "grp"} key={g.id} data-group={g.id} data-addon-mark={marked.has(g.id) ? "" : undefined}><th scope="row" tabIndex={-1}>{nameOf(g)}{marked.has(g.id) && <span class="muted"> · add-on in {focus?.hostName}</span>}</th><td class="muted">{plural(g.processes, "process", "processes")}</td><td class="r num">{pct(g.cpu)}</td><td class="r num">{bytes(g.rssBytes)}</td></tr>,
                 ...g.procs.map((p, i) => <tr key={`${g.id}/${p.pid}/${i}`}><td /><td>{p.name}<span class="muted"> · {p.role}</span></td><td class="r num">{pct(p.cpu)}</td><td class="r num">{bytes(p.rssBytes)}</td></tr>),
               ])}
             </tbody>
           </table>
-        </div>
+        </div>}
+        {procQ.trim() && procGroups.length > 0 && <p class="muted note" role="status">Showing {plural(procGroups.length, "part")} of Mini that match.</p>}
         {snap.notes.map((n) => <p class="muted note" key={n}>{n}</p>)}
       </section>
 

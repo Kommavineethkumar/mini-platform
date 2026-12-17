@@ -1,0 +1,59 @@
+// @vitest-environment happy-dom
+// "Your apps" search: a pill that "/" jumps to, which narrows the list by name.
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ProjectInfo } from "../src/core/persist";
+import { StartScreen, matchApps } from "../src/ui/StartScreen";
+
+let root: HTMLElement;
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+afterEach(() => { render(null, root); root.remove(); });
+
+const app = (id: string, name: string, updatedAt = 1): ProjectInfo => ({ id, name, blueprint: "quick", updatedAt });
+const APPS = [app("a", "Habit tracker", 4), app("b", "Recipe box", 3), app("c", "Budget planner", 2), app("d", "Habit coach", 1)];
+const names = () => [...root.querySelectorAll(".bd-app-name")].map((n) => n.textContent);
+const search = () => root.querySelector<HTMLInputElement>('input[aria-label="Search your apps"]');
+
+describe("Your apps search", () => {
+  it("matches every word, in any case", () => {
+    expect(matchApps(APPS, "HABIT").map((a) => a.id)).toEqual(["a", "d"]);
+    expect(matchApps(APPS, "habit coach").map((a) => a.id)).toEqual(["d"]);
+    expect(matchApps(APPS, "  ")).toHaveLength(4);
+  });
+
+  it("is offered once there are enough apps, filters, and / jumps to it", async () => {
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
+    const field = search();
+    expect(field).toBeTruthy();
+    // "/" from the describe box is a character, not the shortcut.
+    (document.activeElement as HTMLElement | null)?.blur();
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(field);
+    await act(async () => { field!.value = "habit"; field!.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(names()).toEqual(["Habit tracker", "Habit coach"]);
+    await act(async () => { field!.value = "zzz"; field!.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.textContent).toContain("No apps match “zzz”.");
+    await act(async () => { field!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(names()).toHaveLength(4);
+  });
+
+  it("stays out of the way with only a few apps", async () => {
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS.slice(0, 2) }), root); });
+    expect(search()).toBeNull();
+  });
+});
+
+describe("Your apps order", () => {
+  it("sorts by name or by last change, and remembers the pick", async () => {
+    const { orderApps } = await import("../src/ui/StartScreen");
+    expect(orderApps(APPS, "name").map((a) => a.name)).toEqual(["Budget planner", "Habit coach", "Habit tracker", "Recipe box"]);
+    expect(orderApps(APPS, "recent").map((a) => a.id)).toEqual(["a", "b", "c", "d"]);
+    localStorage.removeItem("builder:apps-order");
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
+    const az = [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Sort apps"] button')].find((b) => b.textContent === "A–Z")!;
+    await act(async () => { az.click(); });
+    expect(names()).toEqual(["Budget planner", "Habit coach", "Habit tracker", "Recipe box"]);
+    expect(localStorage.getItem("builder:apps-order")).toBe("name");
+  });
+});

@@ -115,6 +115,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .creative-app .kind-seg.ready .kind-thumb, :root[data-motion="reduced"] .creative-app .kind-pick-hint > span { transition: none; }
 .creative-app .sessions { margin: var(--sp-1) var(--sp-3) var(--sp-3); }
 .creative-app .sessions h2 { margin: var(--sp-2) 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.creative-app .sessions h2 { display: flex; align-items: center; gap: var(--sp-15); }
+.creative-app .section-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; line-height: 18px; }
+.creative-app .session-search:focus-within .search-key { opacity: 0; }
 .creative-app .sessions ul { display: flex; flex-direction: column; gap: var(--sp-15); }
 .creative-app .session-row { display: flex; align-items: center; gap: var(--sp-15); padding-inline-end: var(--sp-15); border: 1px solid var(--hair); border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
 .creative-app .session-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; border-radius: var(--c-row-r, var(--r-sm)); }
@@ -311,7 +314,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The card field: one line at rest, growing with the text to about six lines, then scrolling. */
 .creative-app .card-field { min-width: 0; }
 .creative-app .card-field-box { position: relative; }
-.creative-app .card-input { display: block; height: auto; min-height: var(--field-h); padding: var(--sp-15) var(--sp-25); line-height: var(--lh, 1.4); font: inherit; font-size: var(--field-fs); resize: none; overflow-y: hidden; white-space: pre-wrap; overflow-wrap: anywhere; transition: height var(--dur-fast) var(--ease); }
+.creative-app .card-input { display: block; height: auto; min-height: var(--field-h); padding: var(--sp-15) var(--sp-25); font: inherit; line-height: var(--lh, 1.4); font-size: var(--field-fs); resize: none; overflow-y: hidden; white-space: pre-wrap; overflow-wrap: anywhere; transition: height var(--dur-fast) var(--ease); }
 /* A lane's hint ("Add to the shortlist") stays on the field's one line in a narrow lane, ending in "…" rather than cut in half. */
 .creative-app .card-input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Shown only while the field is empty (one line), so it spans the field's height and stays centred on that line at any text size. */

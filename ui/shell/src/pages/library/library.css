@@ -324,3 +324,20 @@
 .app-areas-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-bottom: var(--sp-25); font-size: var(--fs-sm); }
 .app-areas-note p { flex: 1 1 100%; margin: 0; }
 .app-areas-stopped { flex: 1 1 100%; }
+
+/* The search box as a pill (index.tsx): "/" jumps to it, the × or Esc clears it. */
+.lib-search .inp { border-radius: var(--r-pill); padding-right: calc(var(--sp-5) + var(--sp-1)); }
+.lib-search-key {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; padding: 0 var(--sp-1); box-sizing: border-box;
+  border: 1px solid var(--hair); border-radius: var(--r-xs);
+  color: var(--faint); font: inherit; font-size: var(--fs-meta); line-height: 1;
+  pointer-events: none;
+}
+.lib-search-x {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-pill);
+  background: transparent; color: var(--faint); cursor: default;
+}
+.lib-search-x:hover { background: var(--hover); color: var(--ink); }
+.lib-search-x:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }

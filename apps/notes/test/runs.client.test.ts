@@ -42,7 +42,7 @@ describe("failureOf", () => {
     expect(failureOf("recipe", { code: "timeout" }).reason).toBe("timeout");
     expect(failureOf("recipe", { code: "worker_error", message: "worker_error: Line 9: a step needs an action" })).toEqual({ reason: "invalid", message: "Line 9: a step needs an action" });
     expect(failureOf("recipe", new Error("boom"))).toEqual({ reason: "error", message: "boom" });
-    expect(failureOf("recipe", undefined).message).toBe("Something went wrong.");
+    expect(failureOf("recipe", undefined).message).toBe("Something went wrong. Try again.");
     expect(failureOf("recipe", { code: "x", message: "m".repeat(5000) }).message).toHaveLength(400);
   });
 });

@@ -1212,3 +1212,11 @@ it("marks only off-track and at-risk check-ins with a pill", async () => {
   expect(shaky!.textContent).toMatch(/at risk/i);
   expect(shaky!.innerHTML).toContain("--r-pill");
 });
+
+it("shows how many days in a row someone has checked in", async () => {
+  const day = 24 * 3_600_000, now = Date.now();
+  mocks.store.set(key({ workspace: "local:one" }, "updates"), [0, 1, 2].map(n => ({ id: `d${n}`, body: `Day ${n}`, health: "on_track", createdAt: now - n * day })));
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Day 2"));
+  expect(host.querySelector(".streak")?.textContent).toBe("3 days in a row");
+});

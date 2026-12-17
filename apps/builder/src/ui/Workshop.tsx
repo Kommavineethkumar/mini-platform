@@ -143,7 +143,7 @@ export function Workshop({ store, onInstall, firstLook = false }: { store: Works
               )}
               {r.status === "rejected" && <Banner class="note" tone="warn" role="note">Rejected: {r.reason || "no reason was given"}</Banner>}
               {r.status === "pending" && canAuthor && (
-                <button class="btn sm" disabled={busy} aria-label={`Withdraw ${r.name} ${r.version}`} onClick={() => run(() => store.withdraw(r.id))}>Withdraw</button>
+                <button type="button" class="btn sm" disabled={busy} aria-label={`Withdraw ${r.name} ${r.version}`} onClick={() => run(() => store.withdraw(r.id))}>Withdraw</button>
               )}
             </li>
           ))}
@@ -177,7 +177,7 @@ export function Workshop({ store, onInstall, firstLook = false }: { store: Works
             {pending.map((r) => (
               <li key={r.id}>
                 <span><strong>{r.name}</strong> <span class="mono">{r.version}</span> by {r.authorName}</span>
-                <button class="btn sm" aria-label={`Review ${r.name} ${r.version}`} aria-pressed={reviewing?.id === r.id} onClick={() => { setReviewing(r); setError(null); }}>Review</button>
+                <button type="button" class="btn sm" aria-label={`Review ${r.name} ${r.version}`} aria-pressed={reviewing?.id === r.id} onClick={() => { setReviewing(r); setError(null); }}>Review</button>
               </li>
             ))}
           </ul>
@@ -203,7 +203,7 @@ export function Workshop({ store, onInstall, firstLook = false }: { store: Works
               <span><strong>{c.name}</strong> <span class="mono">{c.version}</span> · approved by {c.approvedBy}</span>
               <span class="muted">Permissions: {c.capabilities.map((x) => x.id).join(", ") || "none"}</span>
               {canAuthor && (
-                <button class="btn sm primary" disabled={busy} aria-label={`Install ${c.name} ${c.version}`} onClick={() => run(async () => {
+                <button type="button" class="btn sm primary" disabled={busy} aria-label={`Install ${c.name} ${c.version}`} onClick={() => run(async () => {
                   const r = await store.install(c.appId);
                   (onInstall ?? ((m) => parent.postMessage(m, "*")))(r.message);
                   setNotice(`Sent ${c.name} ${r.version} to Mini to install.`);
@@ -271,7 +271,7 @@ function Author({ store, busy, onSubmit, firstLook = false }: { store: WorkshopS
       {firstLook && <FirstLookEditor draft={draft} set={(next: Draft) => { setIntro(next.intro); reset(); }} />}
       <div class="row-gap">
         <button type="button" class="btn" disabled={working || busy} onClick={go}>Run on fixture data</button>
-        <button class="btn primary" disabled={!frozen || busy || working} onClick={() => frozen && onSubmit(frozen)}>Submit for review</button>
+        <button type="button" class="btn primary" disabled={!frozen || busy || working} onClick={() => frozen && onSubmit(frozen)}>Submit for review</button>
       </div>
       <ErrorNote error={error} />
       {run && <Steps run={run} label="Fixture run" />}
@@ -346,8 +346,8 @@ function ReviewPanel({ store, row, own, onError, onDecided }: {
         <label class="lbl" for="ws-reason">Reason for rejecting</label>
         <textarea id="ws-reason" class="inp" rows={2} value={reason} disabled={own} onInput={(e) => setReason((e.target as HTMLTextAreaElement).value)} />
         <div class="row-gap">
-          <button class="btn primary" disabled={own || busy || !allAcked} onClick={() => decide({ decision: "approve", acknowledged: [...acked] }, `${view.name} ${view.version} is in the catalog.`)}>Approve</button>
-          <button class="btn" disabled={own || busy || !reason.trim()} onClick={() => decide({ decision: "reject", reason }, `${view.name} ${view.version} was rejected.`)}>Reject</button>
+          <button type="button" class="btn primary" disabled={own || busy || !allAcked} onClick={() => decide({ decision: "approve", acknowledged: [...acked] }, `${view.name} ${view.version} is in the catalog.`)}>Approve</button>
+          <button type="button" class="btn" disabled={own || busy || !reason.trim()} onClick={() => decide({ decision: "reject", reason }, `${view.name} ${view.version} was rejected.`)}>Reject</button>
         </div>
       </div>
     </section>

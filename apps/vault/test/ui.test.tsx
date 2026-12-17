@@ -448,3 +448,36 @@ it("shows one banner at a time and lets the person dismiss a failure", async () 
   await act(async () => { allow({ items: mock.items, locked: false }); await Promise.resolve(); await Promise.resolve(); });
   expect(host.querySelector(".mini-banner")).toBeNull();
 });
+
+it("jumps to the search on /, shows the key while the search is empty, and Escape clears it", async () => {
+  mock.items = [{ id: "a", kind: "login", name: "Bank", site: "https://bank.example", hasTotp: false }, { id: "b", kind: "note", name: "Wifi", hasTotp: false }];
+  await act(async () => render(<App />, host)); await flush();
+  const search = found("search box", host.querySelector<HTMLInputElement>("input[type=search]"));
+  expect(host.querySelector(".search .kbd")?.textContent).toBe("/");
+  const slash = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+  await act(() => { document.body.dispatchEvent(slash); });
+  expect(slash.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(search);
+  await act(() => { search.value = "ban"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(host.querySelector(".search .kbd")).toBeNull();
+  // In a text box "/" is just a character.
+  const typed = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+  await act(() => { search.dispatchEvent(typed); });
+  expect(typed.defaultPrevented).toBe(false);
+  await act(() => { escapeFrom(search); });
+  expect(search.value).toBe("");
+  expect(host.textContent).toContain("Wifi");
+});
+
+it("names the search that found nothing and offers one button to clear it", async () => {
+  mock.items = [{ id: "a", kind: "login", name: "Bank", site: "https://bank.example", hasTotp: false }, { id: "b", kind: "api_key", name: "Deploy", hasTotp: false }];
+  await act(async () => render(<App />, host)); await flush();
+  const search = found("search box", host.querySelector<HTMLInputElement>("input[type=search]"));
+  await act(() => { search.value = "zebra"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(host.textContent).toContain("Nothing matches “zebra”");
+  expect(host.textContent).toContain("2 items are saved");
+  await act(() => press("Clear search"));
+  expect(search.value).toBe("");
+  expect(host.textContent).toContain("Bank");
+  expect(host.textContent).toContain("Deploy");
+});
