@@ -99,7 +99,7 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-members li .ib { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
 .msg-member-name, .msg-members code { grid-column: 1; min-width: 0; }
 .msg-member-name { font-size: var(--fs-body); }
-.msg-members code { font-size: var(--fs-meta); }
+.msg-members code { font-size: var(--fs-meta); white-space: normal; overflow-wrap: anywhere; }
 .msg-members-add { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-3); }
 
 @media (pointer: coarse) {

@@ -65,3 +65,10 @@ it("keeps the narrow message field full width when send feedback appears", () =>
   expect(row).toContain("align-items: stretch");
   expect(actions).toContain("justify-content: flex-end");
 });
+
+it("keeps the complete canonical address readable in the Mail members sheet", () => {
+  const messages = readFileSync(new URL("./sections/messages.css", import.meta.url), "utf8");
+  const address = messages.match(/^\.msg-members code\s*\{([^}]*)\}/m)?.[1] ?? "";
+  expect(address).toContain("white-space: normal");
+  expect(address).toContain("overflow-wrap: anywhere");
+});
