@@ -377,6 +377,7 @@ if (sent === 0) showHint("Connect a chat in Settings › Channels to get this on
 | `mini.pty.rename(id: string, name: string \| null): Promise<PtySession>` | Name a session (`null` or "" clears it). |
 | `mini.pty.update(id: string, meta: { cwd?: string; title?: string; agentPatterns?: PtyAgentPattern[]; }): Promise<PtySession>` | Report the folder or title from the view's own shell-integration parsing, or replace the session's agent patterns. |
 | `mini.pty.snapshot(id: string, maxBytes?: number): Promise<PtySnapshot>` | Recent scrollback as plain text (ANSI stripped), for export or search. |
+| `mini.pty.transcript(id: string): Promise<PtyTranscript \| null>` | The conversation Claude Code keeps for its run in this terminal: the newest part of its file (up to 1 MiB, whole lines of JSON, one entry per line). `null` when no Claude Code runs there or it has written nothing yet. |
 | `mini.pty.keep(): Promise<PtyKeep>` | Whether shells outlive Mini quitting, per profile. |
 | `mini.pty.setKeep(mode: PtyKeepMode): Promise<PtyKeep>` | Change it for shells opened from now on: `off` ends them with Mini, `on` keeps them running in the background, `ask` keeps them and asks at each quit. An agent cannot change it (the call is refused). Fails where there is no terminal host (Windows, or a build without one). |
 | `mini.pty.connect(id: string): PtyConnection` | Open the data socket of a terminal: write input, receive output, resize. |

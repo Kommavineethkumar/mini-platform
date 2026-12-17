@@ -54,7 +54,7 @@ import { PEEK_DELAY_MS } from "../state/sidebarPeekModel";
 import { effect } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import { Button, useExit } from "@mini/kit";
-import { columns } from "../state/layout";
+import { columns, sidePanelOf } from "../state/layout";
 import {
   apps, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, paletteOpen,
   setMode, shortcutsOpen, sidebarHidden, sidebarSheet, sidebarTint, sidebarToggleStyle, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice, firstRunFocusAgent,
@@ -90,6 +90,9 @@ import { trafficLights, trafficRoom } from "./frames/actions";
 import { packFrame } from "../state/themePack";
 import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
+import { ToolsPanel, toolsWidthNow } from "./ToolsPanel";
+import { registerToolsEnv, setToolsOpen, toolsOpen, toolsPlace, toolsResizing } from "../state/toolsPanel";
+import { isRuntimeWindow as toolsRuntimeWindow, phoneMode as toolsPhone, winW as toolsWinW } from "../state/store";
 import { wireNarrowSheet } from "./narrowSheet";
 import { frontPane, giveFocus, installFocusKeeper } from "./focusKeeper";
 import { focusFrontView, holdFocus } from "./focusReturn";
@@ -266,6 +269,12 @@ function useGlobalKeys() {
       if (e.code === "Backslash" && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && (e.shiftKey !== e.altKey) && !e.repeat && !e.isComposing && !e.defaultPrevented) {
         e.preventDefault(); e.stopPropagation();
         if (e.shiftKey) runCommandSoon("focusMode"); else { runCommandSoon("peekSidebar"); fastUse("sidebar"); }
+        return;
+      }
+      // The side panel (⌘⌥B) and hiding both side panels (⌘⌥.): by code, as Alt changes what the keys type. Not AltGr, which types.
+      if ((e.code === "KeyB" || e.code === "Period") && e.altKey && !e.shiftKey && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.repeat && !e.isComposing && !e.defaultPrevented && !e.getModifierState?.("AltGraph")) {
+        e.preventDefault(); e.stopPropagation();
+        runCommandSoon(e.code === "KeyB" ? "toggleToolsPanel" : "toggleSidePanels");
         return;
       }
       // Pane arrangement by keyboard (collaborative-sdk-and-accessibility.md § 6.2): Ctrl+Alt on every platform. AltGr
@@ -457,14 +466,16 @@ export function Frame() {
   }), []);
 
   const sliding = sidebarSliding.value;
+  // The right column takes its room from the stage only while it is drawn there and holds a view.
+  const tools = !def && toolsPlace.value === "right" && !!sidePanelOf(layoutState.value);
   // Retarget an in-flight expansion when the preference changes. Outside a
   // slide, grip drags still update the CSS variable without rendering Frame.
   useSidebarSlide(shell, mode, sliding ? sidebarWidth.value : sidebarWidth.peek(), sidebarResizing.peek(), !def && lm === "shell");
   const slideW = sliding ? currentSlideW() : null;
   return (
-    <div ref={shell} class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${(interacting && !dragging.value) || bandDockResizing.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${sliding ? " sb-anim sb-live sb-sliding" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}${themesCover ? " is-covered" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
+    <div ref={shell} class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${(interacting && !dragging.value) || bandDockResizing.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${sliding ? " sb-anim sb-live sb-sliding" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}${themesCover ? " is-covered" : ""}${tools ? " has-tools" : ""}${toolsResizing.value ? " is-resizing" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
       data-chrome={!def && bandSettled.value ? "seam" : undefined}
-      style={def ? undefined : { "--sbw": slideW !== null ? `${slideW}px` : mode === "full" ? sidebarWidthPx() : mode === "rail" ? "68px" : "0px" }}>
+      style={def ? undefined : { "--sbw": slideW !== null ? `${slideW}px` : mode === "full" ? sidebarWidthPx() : mode === "rail" ? "68px" : "0px", "--rpw": tools ? `${toolsWidthNow()}px` : "0px" }}>
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; giveFocus((id ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`) : null) ?? frontPane()); }}>Skip to content</a>
       {def ? <><def.Chrome /><FrameInbox /></> : (
         <>
@@ -476,6 +487,8 @@ export function Frame() {
       {/* Chrome on demand (labs.chromeond): the seam the band settles into, and its ways back. */}
       <ChromeSeam band={!def} traffic={trafficRoom()} />
       <main id="main" class={`main${resumeShown.value ? " has-resume" : ""}${bandDockHeight() ? " has-banddock" : ""}`} style={bandDockHeight() ? { "--bdock-h": `${bandDockHeight()}px` } : undefined} data-glass="" data-glass-id="stage" data-glass-tint="content"><ResumeStrip /><BandDock /><Panes />{firstRunChoice.value && <FirstRunChoice />}</main>
+      {/* The side panel as the right column (state/toolsPanel.ts): a view kept beside the work, or the tab that reopens it. */}
+      {!def && <ToolsPanel />}
       {/* Every app iframe of the window: placed over the slots above, never re-parented (frame/layer/). */}
       <MemoFrameLayer />
       {!def && sidebarToggleStyle.value === "overlay" && mode === "hidden" && sidebarHidden.value && !peek ? (
@@ -493,6 +506,25 @@ export function Frame() {
     </div>
   );
 }
+
+// What decides where the side panel is drawn (state/toolsPanel.ts): a themed frame draws its own side surfaces, so the
+// right column belongs to the Classic frame, the ordinary shell and the full stage, in a window with room for it.
+registerToolsEnv(() => ({
+  shell: layoutMode.value === "shell" && !frameDef(packFrame.value),
+  fullStage: shellStageMode.value === "full-shell",
+  phone: toolsPhone.value,
+  runtimeWindow: toolsRuntimeWindow,
+  winW: toolsWinW.value,
+}));
+
+// A view newly put in the side panel is shown: a closed column opens for it, so "Move to side panel" never looks like
+// the view vanished. Closing the column by hand stays closed for the view already in it.
+let toolsItemSeen: string | undefined = sidePanelOf(layoutState.peek())?.id;
+effect(() => {
+  const id = sidePanelOf(layoutState.value)?.id;
+  if (id && id !== toolsItemSeen && !toolsOpen.peek()) setToolsOpen(true);
+  toolsItemSeen = id;
+});
 
 const MemoFrameLayer = memo(FrameLayer);
 const MemoSheetSidebar = memo(function MemoSheetSidebar({ onPeekEnter, onPeekLeave, onPeekBlur }: { onPeekEnter: () => void; onPeekLeave: (e: MouseEvent, menuFocused?: boolean) => void; onPeekBlur: (e: FocusEvent) => void }) {

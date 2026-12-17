@@ -97,7 +97,7 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
   return (
     <article ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} aria-label={article.title}
       onScroll={position ? e => { position.top = e.currentTarget.scrollTop; } : undefined}>
-      <ReaderProgress target={scroller} />
+      <ReaderProgress target={scroller} minutes={article.minutes} />
       <div ref={inEl} class="reader-in" style={{ fontSize: prefs.size }}>
         <h1 class="rt">{article.title}</h1>
         <div class="rm">{[article.byline, article.siteName, `${article.minutes} min read`, wordCount(article.words)].filter(Boolean).join(" · ")}</div>

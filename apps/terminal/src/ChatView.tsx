@@ -6,18 +6,27 @@ import { Button, Icon, IconButton } from "@mini/kit";
 import type { AgentInfo } from "./agents";
 import { statusText } from "./agents";
 import { composeInput, parseTranscript, type ChatItem } from "./chatView";
+import { parseClaudeJsonl } from "./chatTranscript";
+import { choiceQuestion, parseChoices, type Choice } from "./chatChoices";
+import { Markdown } from "./chatMarkdown";
 
 export interface ChatSource {
   /** The pane's recent scrollback as plain text. */
   read: () => string;
   /** Type into the pane's shell. */
   type: (data: string) => void;
+  /** The agent's own record of the conversation (Claude Code's file), when the host can give it; `null` when it cannot. */
+  transcript?: () => Promise<string | null>;
 }
 
 const sameItems = (a: ChatItem[], b: ChatItem[]) => a.length === b.length && a.every((x, i) => x.kind === b[i].kind && x.text === b[i].text && x.detail === b[i].detail);
 
 export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended: boolean; style: Record<string, string | number>; onTerminal: () => void }) {
-  const [items, setItems] = useState<ChatItem[]>(() => parseTranscript(p.source.read()));
+  const [screen, setScreen] = useState<ChatItem[]>(() => parseTranscript(p.source.read()));
+  // The agent's own record is exact and complete; the screen is the fallback (an older host, another agent, no file yet).
+  const [record, setRecord] = useState<ChatItem[] | null>(null);
+  const [choices, setChoices] = useState<{ list: Choice[]; question: string | null }>({ list: [], question: null });
+  const items = record?.length ? record : screen;
   const [draft, setDraft] = useState("");
   const list = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -26,10 +35,26 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
   source.current = p.source;
 
   useEffect(() => {
-    const tick = () => { const next = parseTranscript(source.current.read()); setItems((prev) => (sameItems(prev, next) ? prev : next)); };
+    let dead = false, asking = false, n = 0;
+    const tick = () => {
+      const text = source.current.read();
+      const next = parseTranscript(text);
+      setScreen((prev) => (sameItems(prev, next) ? prev : next));
+      const tail = text.split("\n").slice(-40).join("\n");
+      const list = parseChoices(tail);
+      setChoices((prev) => (prev.list.length === list.length && prev.list.every((c, i) => c.key === list[i].key && c.label === list[i].label && c.selected === list[i].selected) ? prev : { list, question: list.length ? choiceQuestion(tail) : null }));
+      const ask = source.current.transcript;
+      if (!ask || asking || n++ % 3) return;
+      asking = true;
+      ask().then((lines) => {
+        if (dead) return;
+        const got = lines ? parseClaudeJsonl(lines) : null;
+        setRecord((prev) => (got && prev && sameItems(prev, got) ? prev : got));
+      }, () => { if (!dead) setRecord(null); }).finally(() => { asking = false; });
+    };
     tick();
     const t = setInterval(tick, 600);
-    return () => clearInterval(t);
+    return () => { dead = true; clearInterval(t); };
   }, []);
   // Follow new messages unless the person scrolled up to read.
   useLayoutEffect(() => { const el = list.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [items]);
@@ -46,7 +71,10 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
   };
   const name = p.agent?.label ?? "the agent";
   const working = p.agent?.status === "working";
-  const asks = p.agent?.status === "waiting" && p.agent.reason === "permission";
+  const waiting = p.agent?.status === "waiting";
+  // The agent's own numbered choices, read off the screen; without them, a plain yes or no for a permission question.
+  const options = waiting ? choices.list : [];
+  const asks = waiting && (options.length > 0 || p.agent?.reason === "permission");
 
   return (
     <section class="chatview" style={p.style} aria-label={`Chat with ${name}`} data-chat-view>
@@ -69,7 +97,9 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
                   {it.detail && <pre>{it.detail}</pre>}
                 </details>
               )
-              : <div key={i} class={`chat-msg ${it.kind}`}><div class="chat-text">{it.text}</div></div>)}
+              : it.kind === "assistant"
+                ? <div key={i} class="chat-msg assistant"><div class="chat-text"><Markdown text={it.text} /></div></div>
+                : <div key={i} class={`chat-msg ${it.kind}`}><div class="chat-text">{it.text}</div></div>)}
           {p.agent && (working || p.agent.status === "waiting" || p.agent.status === "failed") && (
             <div class={`chat-status ${p.agent.status}`} role="status">
               {working && <span class="chat-dots" aria-hidden="true"><i /><i /><i /></span>}
@@ -77,9 +107,14 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
             </div>
           )}
           {asks && (
-            <div class="chat-ask">
-              <Button kind="primary" size="sm" onClick={() => p.source.type("\r")}>Allow</Button>
-              <Button size="sm" onClick={() => p.source.type("\x1b")}>Don’t allow</Button>
+            <div class="chat-ask" role="group" aria-label={choices.question ?? "The agent is asking"}>
+              {options.length > 0 && choices.question && <p class="chat-q">{choices.question}</p>}
+              {options.length > 0
+                ? options.map((c, i) => <Button key={c.key} kind={i === 0 ? "primary" : undefined} size="sm" title={`Press ${c.key} in the terminal`} onClick={() => p.source.type(c.key)}>{c.label}</Button>)
+                : <>
+                    <Button kind="primary" size="sm" onClick={() => p.source.type("\r")}>Allow</Button>
+                    <Button size="sm" onClick={() => p.source.type("\x1b")}>Don’t allow</Button>
+                  </>}
               <Button size="sm" onClick={p.onTerminal}>See it in the terminal</Button>
             </div>
           )}

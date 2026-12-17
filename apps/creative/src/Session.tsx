@@ -1370,7 +1370,7 @@ function FocusView({ view, card, pending, readonly, onVote, onClose, veiled = fa
           <button
             type="button" class={`vote focus-vote${held ? " spent" : ""}`} aria-pressed={card.mine} disabled={readonly} aria-disabled={held ? "true" : undefined}
             aria-label={`${card.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
-            title={held ? spent : card.voters.length ? `Voted by ${card.voters.join(", ")}` : readonly ? "No votes yet" : "Vote for this card"}
+            title={held ? spent : veiled ? (card.mine ? "You voted for this card. Votes are hidden until they are shown." : "Votes are hidden until they are shown") : card.voters.length ? `Voted by ${card.voters.join(", ")}` : readonly ? "No votes yet" : "Vote for this card"}
             aria-description={held ? spent : votedBy(card.voters) || undefined}
             onClick={() => onVote(card)}
           >

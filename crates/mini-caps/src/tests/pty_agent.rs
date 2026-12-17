@@ -429,3 +429,43 @@ async fn the_capability_takes_shell_integration_and_agent_patterns() {
     assert_eq!(all[2]["id"], "claude");
     call("kill", json!({"id": id})).await.unwrap();
 }
+
+#[tokio::test]
+async fn transcript_answers_only_for_a_claude_code_run_the_caller_owns() {
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = tempfile::tempdir().unwrap();
+    let ws = tmp.path().canonicalize().unwrap().join("ws");
+    std::fs::create_dir_all(&ws).unwrap();
+    let env = FakeEnv::new(tmp.path().join("profile"), Some(ws.clone()));
+    let cons = json!({"roots": ["${workspace}"]});
+    let call = |app: &'static str, op: &'static str, args: Value| {
+        let (env, cons) = (env.clone(), cons.clone());
+        async move { call_cap(&env, &PtyCap, Some(app), "local:ws_1", op, args, cons).await }
+    };
+    let script = format!("read x; printf '\\033]7771;cmd;{}\\007\\033]133;C\\007'; echo GO; read x", b64("claude"));
+    let s = call("dev.term", "spawn", json!({ "shell": "/bin/sh", "args": ["-c", script], "shellIntegration": true, "cwd": ws })).await.unwrap();
+    let id = s["id"].as_str().unwrap().to_string();
+
+    assert_eq!(call("dev.term", "transcript", json!({ "id": "nope" })).await.unwrap_err().code, mini_contract::ErrorCode::NotFound);
+    assert_eq!(call("dev.other", "transcript", json!({ "id": id })).await.unwrap_err().code, mini_contract::ErrorCode::Forbidden);
+    // A plain shell has no conversation to show: null, not an error.
+    assert_eq!(call("dev.term", "transcript", json!({ "id": id })).await.unwrap(), Value::Null);
+    let mgr = PtyManager::global();
+    assert_eq!(mgr.claude_run(&id).unwrap(), None);
+
+    call("dev.term", "write", json!({ "id": id, "data": "\n" })).await.unwrap();
+    let seen = agent_events(&env, 1, Duration::from_secs(10));
+    assert_eq!(seen[0]["id"], "claude", "{seen:?}");
+    let (cwd, started) = mgr.claude_run(&id).unwrap().expect("a Claude Code run");
+    assert_eq!(cwd, ws.to_string_lossy());
+    assert_eq!(started, seen[0]["startedAt"].as_i64().unwrap());
+
+    // The file Claude Code would write for this folder, found from what the session knows.
+    let root = tmp.path().join("projects");
+    let dir = root.join(crate::pty_transcript::project_slug(&cwd));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("abc.jsonl"), "{\"type\":\"user\"}\n").unwrap();
+    let got = crate::pty_transcript::claude_transcript(&root, &cwd, Some(started));
+    assert_eq!(got, json!({ "agent": "claude", "path": "abc.jsonl", "lines": "{\"type\":\"user\"}\n" }));
+    call("dev.term", "kill", json!({ "id": id })).await.unwrap();
+}

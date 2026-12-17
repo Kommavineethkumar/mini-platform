@@ -1,7 +1,7 @@
 // Needs You: approvals and questions, decided from Remote. On a phone the card is stacked, 2 x 2, and offers Don't allow and
 // Allow once only (TRUST-SPEC.md 5.11, safety rule 7); Allow once asks for Face ID or a fingerprint first, Don't allow never.
 import { useState } from "preact/hooks";
-import { Badge, Button, Chip, EmptyPanel, Icon } from "@mini/kit";
+import { Badge, Button, Chip, ChipGroup, EmptyPanel, Icon } from "@mini/kit";
 import type { RemoteCommandResult, RemotePendingRequest, RemoteRequestDecision } from "../protocol";
 import { fmtCountdown } from "../model";
 import { OFFER_LABEL, needsPresence, phoneForm, presenceReason, type PhoneForm } from "../approval";
@@ -167,9 +167,27 @@ export function RequestCard({ ctl, req, compact }: { ctl: RemoteCtl; req: Remote
 }
 
 export function NeedsList({ ctl, empty = true }: { ctl: RemoteCtl; empty?: boolean }) {
+  const [kind, setKind] = useState<"all" | "approvals" | "questions">("all");
   const reqs = ctl.snapshot.requests;
   if (!reqs.length) return empty ? <EmptyPanel size="inline" icon="check" title="Nothing needs you right now." /> : null;
   const focused = ctl.target.app?.id;
-  const sorted = [...reqs].sort((a, b) => Number(b.appId === focused) - Number(a.appId === focused) || a.createdAt - b.createdAt);
-  return <div class="req-list">{sorted.map((r) => <RequestCard key={r.id} ctl={ctl} req={r} />)}</div>;
+  const questions = reqs.filter((r) => r.kind === "question").length;
+  const approvals = reqs.length - questions;
+  // Chips only help when both kinds are waiting; a filter left on a kind that has since emptied falls back to all.
+  const both = questions > 0 && approvals > 0;
+  const active = both ? kind : "all";
+  const shown = reqs.filter((r) => active === "all" || (active === "questions") === (r.kind === "question"));
+  const sorted = [...shown].sort((a, b) => Number(b.appId === focused) - Number(a.appId === focused) || a.createdAt - b.createdAt);
+  return (
+    <>
+      {both && (
+        <ChipGroup label="Show requests" class="req-filter">
+          <Chip size="sm" pressed={active === "all"} count={reqs.length} onClick={() => setKind("all")}>All</Chip>
+          <Chip size="sm" pressed={active === "approvals"} count={approvals} onClick={() => setKind("approvals")}>Approvals</Chip>
+          <Chip size="sm" pressed={active === "questions"} count={questions} onClick={() => setKind("questions")}>Questions</Chip>
+        </ChipGroup>
+      )}
+      <div class="req-list">{sorted.map((r) => <RequestCard key={r.id} ctl={ctl} req={r} />)}</div>
+    </>
+  );
 }

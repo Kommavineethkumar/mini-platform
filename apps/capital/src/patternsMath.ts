@@ -61,3 +61,13 @@ export function bestTimeOfDay(bands: { morning: number; afternoon: number; eveni
   for (const p of parts) if (p[1] > 0 && (!best || p[1] > best[1])) best = p;
   return best ? best[0] : null;
 }
+
+/** The week as plain text for the clipboard: closed hours, the vs-last-week line when known, top categories, streak. */
+export function weekSummaryText(w: { count: number; prev: number | null; shares: readonly CategoryShare[]; streak: number; seen: number }): string {
+  const lines = [`7-day patterns`, `Closed hours this week: ${w.count}`];
+  if (w.prev !== null) lines.push(vsLastWeekLabel(w.count, w.prev));
+  const top = w.shares.filter((s) => s.hours > 0).slice(0, 3);
+  if (top.length) lines.push(`Top categories: ${top.map((s) => `${s.name} ${s.hours} h`).join(", ")}`);
+  if (w.streak > 0) lines.push(`Streak: ${streakLabel(w.streak, w.seen)}`);
+  return lines.join("\n");
+}

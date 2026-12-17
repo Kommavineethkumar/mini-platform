@@ -23,3 +23,10 @@ export function topSites(pages: readonly { url: string; items: readonly unknown[
 }
 
 export const countWords = (n: number) => `${n} highlight${n === 1 ? "" : "s"}`;
+
+/** The note title "Send these highlights to Notes" gives gathered highlights: the chosen site and the search words, when there are any. */
+export function readingNoteTitle(search: string, site?: string): string {
+  const q = search.trim();
+  if (site) return q ? `Highlights from ${site}: ${q}` : `Highlights from ${site}`;
+  return q ? `Highlights: ${q}` : "Highlights from my reading";
+}

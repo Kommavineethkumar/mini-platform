@@ -27,6 +27,7 @@ pub mod pty_host;
 #[cfg(unix)]
 pub mod pty_remote;
 pub mod pty_stream;
+pub mod pty_transcript;
 pub mod shell_integration;
 pub mod speech;
 pub mod vault;

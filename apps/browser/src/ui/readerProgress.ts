@@ -5,6 +5,12 @@ export function readProgress(top: number, scrollHeight: number, clientHeight: nu
   return Math.min(1, Math.max(0, top / room));
 }
 
+/** Whole minutes still to read, from how far through the article the reader is and its total reading time. 0 when done. */
+export function minutesLeft(progress: number, minutes: number | undefined): number {
+  if (!minutes || !(minutes > 0) || !(progress < 1)) return 0;
+  return Math.ceil((1 - Math.max(0, progress)) * minutes);
+}
+
 /** "1 word", "1,240 words": the article's length for the line under its title. Empty when the count isn't known. */
 export function wordCount(words: number | undefined): string {
   if (!words || words < 1) return "";

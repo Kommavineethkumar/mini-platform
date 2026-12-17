@@ -455,7 +455,7 @@ export function LibraryPage(props: PageProps) {
             options={scopeUnavailable ? [...scopeOptions, { value: scope, label: "Organization unavailable" }] : scopeOptions} />}
           {/* A pill search: "/" jumps to it from anywhere on the page, Esc or the × clears it (the box keeps focus). */}
           <div ref={searchBox} class="lib-search" onKeyDown={(ev) => { if (ev.key === "Escape" && query) { ev.preventDefault(); ev.stopPropagation(); setQuery(""); } }}>
-            <Field width={240} icon="search" value={query} onInput={setQuery} placeholder="Search library" ariaLabel="Search library"
+            <Field width={240} icon="search" value={query} onInput={setQuery} placeholder={tab === "apps" && appsTotal > 1 ? `Search ${appsTotal} apps` : "Search library"} ariaLabel="Search library"
               trailing={query ? <button type="button" class="lib-search-x" aria-label="Clear search" title="Clear search (Esc)" onClick={() => { setQuery(""); searchBox.current?.querySelector("input")?.focus(); }}><Icon name="x" size={13} /></button>
                 : <kbd class="lib-search-key" aria-hidden="true" title="Press / to search">/</kbd>} />
           </div>
@@ -536,6 +536,12 @@ export function LibraryPage(props: PageProps) {
           </div>
         )}
         <div ref={panel} class="lib-panel">{body()}</div>
+        {/* A long catalogue ends with a way back up to the search, so nobody scrolls all the way back by hand. */}
+        {tab === "apps" && shown.length > 24 && (
+          <div class="lib-backtop">
+            <Button size="sm" kind="ghost" onClick={() => { const input = searchBox.current?.querySelector("input"); searchBox.current?.scrollIntoView({ block: "start", behavior: "smooth" }); input?.focus({ preventScroll: true }); }}>Back to top</Button>
+          </div>
+        )}
       </Body>
 
       {entry && <AppDetail entry={entry} engine={enginePackView(entry, engineRows.data)} all={entries} tree={tree.data} onClose={() => setSelected(undefined)} onGet={() => { setSelected(undefined); get(entry); }} onUpdate={() => { setSelected(undefined); update(entry); }} onSettings={() => openSettings(entry.packageId)}

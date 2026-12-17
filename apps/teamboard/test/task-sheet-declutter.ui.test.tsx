@@ -32,7 +32,7 @@ const sdk = vi.hoisted(() => {
     },
   };
   return { values, device, mini: { on: () => () => {}, portal: { request: vi.fn() }, kv,
-    context: { account: "a", org: "a/o", project: "a/p1", workspace: "a/w1" }, ui: { openView: vi.fn() } } };
+    context: { account: "a", org: "a/o", project: "a/p1", workspace: "a/w1" }, ui: { openView: vi.fn(), toast: vi.fn() } } };
 });
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.mini }));
 const task: Task = {
@@ -65,7 +65,7 @@ async function show(initial: Task, can: Partial<BoardData["can"]> = {}) {
 }
 const details = (summary: string) => [...root.querySelectorAll("details")].find(d => d.querySelector(":scope > summary")?.textContent?.trim() === summary);
 
-it("keeps a quiet task calm: empty optional fields and blockers folded, no More menu until there is something in it", async () => {
+it("keeps a quiet task calm: empty optional fields and blockers folded, the More menu holds only Copy title", async () => {
   await show(task);
   const more = must(details("More details"), "More details fold");
   expect(more.open).toBe(false);
@@ -79,8 +79,18 @@ it("keeps a quiet task calm: empty optional fields and blockers folded, no More 
   expect(root.querySelector('[aria-label="Blocked by"] .cap')).toBeNull();
   expect(button("Insert decision template")).toBeUndefined();
   expect(button("Mark as decision")).toBeDefined();
-  expect(root.querySelector('button[aria-label="More task actions"]')).toBeNull();
+  expect(root.querySelector('button[aria-label="More task actions"]')).not.toBeNull();
   expect(root.querySelectorAll(".mini-sheet .btn.primary, .btn.primary").length).toBeLessThanOrEqual(1);
+});
+
+it("copies the task title from the More menu", async () => {
+  await show(task);
+  const writeText = vi.fn(() => Promise.resolve());
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  await act(async () => must(root.querySelector<HTMLButtonElement>('button[aria-label="More task actions"]'), "More task actions").click());
+  await act(async () => must(menuRow("Copy title")).click());
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(task.title);
+  expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Task title copied");
 });
 
 it("keeps the same blocker search and draft while its native disclosure opens and closes", async () => {

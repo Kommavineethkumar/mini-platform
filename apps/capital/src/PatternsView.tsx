@@ -1,7 +1,7 @@
 import { Segmented } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Row, Weekly } from "./core";
-import { bestTimeOfDay, categoryShares, lastWeekCount, streakDays, streakLabel, vsLastWeekLabel } from "./patternsMath";
+import { bestTimeOfDay, categoryShares, lastWeekCount, streakDays, streakLabel, vsLastWeekLabel, weekSummaryText } from "./patternsMath";
 import "./patterns-compare.css";
 import "./patterns.css";
 import { PlainSentences } from "./PlainSentences";
@@ -34,6 +34,18 @@ export function PatternsView({weekly, sentences, hours}: {weekly: Weekly; senten
   const best = bestTimeOfDay(weekly.timeBands);
   const shares = categoryShares(weekly.categoryCounts);
   const streak = streakDays(weekly.days);
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
+  const copySummary = () => {
+    const text = weekSummaryText({ count: weekly.count, prev, shares, streak, seen: weekly.days.length });
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopied(true);
+      clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopied(false), 1500);
+    }, () => {});
+  };
+  const copyButton = <button type="button" class="pt-copy" onClick={copySummary} aria-live="polite">{copied ? "Copied" : "Copy week summary"}</button>;
   const dayMax = Math.max(1, ...weekly.days.map((d) => d.hours));
   // Capital in plain sentences: the rows lit by a pressed number (one) or a selected sentence (all it was built from).
   const [lit, setLit] = useState<string[]>([]);
@@ -125,8 +137,8 @@ export function PatternsView({weekly, sentences, hours}: {weekly: Weekly; senten
   </>;
   return <section class={`patterns${words && narrow ? " cw-narrow" : ""}`} ref={root}>
     {words
-      ? <div class="cw-top"><h2>7-day patterns</h2><div class="cw-view"><Segmented<WordsView> label="Show" items={WORDS_VIEWS} value={view} onChange={setView} /></div></div>
-      : <h2>7-day patterns</h2>}
+      ? <div class="cw-top"><h2>7-day patterns</h2><div class="cw-view">{copyButton}<Segmented<WordsView> label="Show" items={WORDS_VIEWS} value={view} onChange={setView} /></div></div>
+      : <div class="cw-top"><h2>7-day patterns</h2>{copyButton}</div>}
     {words && sentences && layout.sentences && <PlainSentences sentences={sentences} onShow={onShow}
       selected={selected} onSelect={layout.rowsReachable ? onSelect : undefined} />}
     {layout.numbers === "shown" && numbers}

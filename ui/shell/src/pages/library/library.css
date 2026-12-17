@@ -369,3 +369,6 @@
 /* Once the box has focus the "/" hint has done its job: it steps back so the typed text has the room. */
 .lib-search:focus-within .lib-search-key { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) { .lib-search-key { transition: opacity var(--dur-fast, 120ms) ease; } }
+
+/* The Back to top button under a long catalogue, centred and quiet. */
+.lib-backtop { display: flex; justify-content: center; padding: var(--sp-25) 0; }
