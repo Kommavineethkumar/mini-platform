@@ -939,6 +939,17 @@ function RecipientPicker({ r, label, id, hint, onEdit }: { r: Recipients; label:
   const input = useRef<HTMLInputElement>(null);
   const current = () => input.current?.value === r.text;
   const edit = (action: () => void) => { onEdit?.(); action(); };
+  const remove = (event: MouseEvent, address: Address) => {
+    const field = input.current, button = event.currentTarget;
+    const doc = field?.ownerDocument;
+    if (event.detail === 0 && field?.isConnected && doc?.activeElement === button && doc.hasFocus()) {
+      field.focus({ preventScroll: true });
+    }
+    edit(() => r.remove(address));
+  };
+  const labelCounts = new Map<string, number>();
+  for (const chip of r.chips) labelCounts.set(chip.label, (labelCounts.get(chip.label) ?? 0) + 1);
+
   const [highlight, renderHighlight] = useState(0);
   const selection = useRef(0);
   const picked = useRef(false);
@@ -977,12 +988,17 @@ function RecipientPicker({ r, label, id, hint, onEdit }: { r: Recipients; label:
     <div class="msg-field">
       <label class="lbl" for={id}>{label}</label>
       <div class="msg-chips inp" data-error={r.error ? "" : undefined}>
-        {r.chips.map((c) => (
-          <span key={c.address} class="msg-chip" title={c.address}>
-            {c.label}{addressParts(c.address)?.host ? <span class="muted">@{addressParts(c.address)!.host}</span> : null}
-            <button type="button" class="msg-chip-x" aria-label={`Remove ${c.label}`} onClick={() => edit(() => r.remove(c.address))}><Icon name="x" size={11} /></button>
-          </span>
-        ))}
+        {r.chips.map((c) => {
+          const address = addressParts(c.address);
+          // Only repeat the canonical recipient address already shown in this chip's tooltip.
+          const identity = address && (labelCounts.get(c.label) ?? 0) > 1 ? c.address : undefined;
+          const host = address?.host;
+          return <span key={c.address} class="msg-chip" title={c.address}>
+            {c.label}{identity ? <span class="muted ell">· {identity}</span> : host ? <span class="muted">@{host}</span> : null}
+            <button type="button" class="msg-chip-x" aria-label={`Remove ${c.label}${identity ? ` (${identity})` : ""}`}
+              onClick={e => remove(e, c.address)}><Icon name="x" size={11} /></button>
+          </span>;
+        })}
         <input ref={input} id={id} value={r.text} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}
           aria-activedescendant={options.length ? `${listId}-${active}` : undefined} aria-invalid={r.error ? true : undefined} aria-describedby={`${id}-hint`}
           placeholder={r.chips.length && r.o.single ? "" : "Name, email or address"}

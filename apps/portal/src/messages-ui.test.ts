@@ -20,6 +20,7 @@ const world = vi.hoisted(() => ({
   listeners: new Map<string, Set<(e: any) => void>>(),
   outside: false,
   similarNames: false,
+  equalNames: false,
   target: null as unknown,
   sendResult: null as null | ((body: any) => unknown),
   linkHistoryGate: null as Promise<void> | null,
@@ -41,6 +42,8 @@ vi.mock("./portal", async (orig) => ({
     { userId: "bea", name: "Bea Lund", email: "bea@acme.test" },
     { userId: "cal", name: "Cal", email: "cal@acme.test" },
     ...(world.similarNames ? [{ userId: "cameron", name: "Cameron", email: "cameron@acme.test" }] : []),
+    ...(world.equalNames ? [{ userId: "dana-first", name: "Dana", email: "dana.first@acme.test" },
+      { userId: "dana-second", name: "Dana", email: "dana.second@acme.test" }] : []),
   ],
   orgFederation: async () => ({ portal: { enabled: world.outside, host: "acme.example" }, policy: { enabled: world.outside, allow: world.outside ? ["*"] : [], deny: [] }, canEdit: false }),
 }));
@@ -128,6 +131,7 @@ const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Me
 
 function reset() {
   world.similarNames = false;
+  world.equalNames = false;
   world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.linkHistoryFailure = false; world.listError = null; world.blockedList = null; world.previewGate = null; world.nextPreview = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
@@ -1208,6 +1212,43 @@ describe("sending outside (PTL-03)", () => {
     await open(/^Mail: Launch notes/);
     const line = [...root.querySelectorAll('[role="note"]')].find((e) => e.textContent?.includes("Outside Acme"));
     expect(line?.textContent).toContain("Goes from Your portal to other.example, signed by your portal.");
+  });
+
+  it.each(["keyboard", "pointer", "unfocused", "background"] as const)(
+    "distinguishes selected recipients with the same label without stealing focus on %s removal", async mode => {
+    world.equalNames = true;
+    const owned = vi.spyOn(document, "hasFocus").mockReturnValue(mode !== "background");
+    try {
+      await mount();
+      await act(() => button(/^New$/).click());
+      const dialog = must(root.querySelector('[role="dialog"]'));
+      const mail = must([...dialog.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(el => el.textContent === "Mail"));
+      await act(() => mail.click());
+      const to = must(dialog.querySelector<HTMLInputElement>("#msg-new-to"));
+      to.focus();
+      for (const email of ["dana.first@acme.test", "dana.second@acme.test"]) {
+        await type(to, "Dana");
+        expect([...dialog.querySelectorAll('[role="option"]')].some(o => o.textContent?.includes(email))).toBe(true);
+        await key(to, "Enter");
+      }
+      const chips = () => [...dialog.querySelectorAll(".msg-chip")];
+      expect(chips().map(c => c.textContent)).toEqual(["Dana· user:dana-first", "Dana· user:dana-second"]);
+      const second = must(button(/^Remove Dana \(user:dana-second\)$/));
+      const subject = must(dialog.querySelector<HTMLInputElement>('input[id]:not(#msg-new-to)'));
+      if (mode === "unfocused") subject.focus();
+      else second.focus();
+      await act(() => { second.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: mode === "pointer" ? 1 : 0 })); });
+      expect(chips().map(c => c.getAttribute("title"))).toEqual(["user:dana-first"]);
+      expect(chips()[0]?.textContent).toBe("Dana");
+      expect(chips()[0]?.querySelector("button")?.getAttribute("aria-label")).toBe("Remove Dana");
+      if (mode === "keyboard") expect(document.activeElement).toBe(to);
+      else expect(document.activeElement).not.toBe(to);
+      if (mode === "unfocused") expect(document.activeElement).toBe(subject);
+      expect(to.value).toBe("");
+      expect(world.calls.some(([k]) => k === "send" || k === "mail.send" || k === "create")).toBe(false);
+    } finally {
+      owned.mockRestore();
+    }
   });
 
   it("names no other portal in a new message to someone inside the org", async () => {
