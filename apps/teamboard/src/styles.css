@@ -57,7 +57,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .task.dragging { opacity: .4; }
 .task.skel { cursor: default; }
 .task:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.t-title { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 1.35; letter-spacing: var(--track-body); color: var(--ink); overflow-wrap: anywhere; }
+.t-title { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 1.35; letter-spacing: var(--track-body); color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
 .t-labels { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .t-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
 .t-chips > .t-labels, .t-chips > .t-cf { display: contents; }
