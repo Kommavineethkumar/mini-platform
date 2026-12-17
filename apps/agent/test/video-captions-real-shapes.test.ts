@@ -3,11 +3,8 @@
 // sends it to a model, so the Agent's tests hold the bar: never throw, never let a caption carry markup, hidden characters or
 // timing that breaks the summary. No network: every body below is a fixture.
 //
-// Cases marked `it.fails` are defects in the Browser's parser that these fixtures found (the Browser's files are not this
-// stream's to edit; see the change request for the parser). They pass today by failing: when the Browser fixes one, the
-// case starts failing and the `.fails` goes.
 import { describe, expect, it } from "vitest";
-import { blocksOf, fitTranscript, parseCaptions, parseJson3, parseVtt } from "../../browser/src/core/transcript";
+import { blocksOf, CAPTION_BODY_MAX, CAPTION_PARSE_MS, fitTranscript, parseCaptions, parseJson3, parseVtt } from "../../browser/src/core/transcript";
 import { videoChipText } from "../src/ui/composerAdd";
 
 const json3 = (events: unknown[]) => JSON.stringify({ wireMagic: "pb3", pens: [{}], wsWinStyles: [{}, { mhModeHint: 2, juJustifCode: 0, sdScrollDir: 3 }], wpWinPositions: [{}, { apPoint: 6, ahHorPos: 20, avVerPos: 100, rcRows: 2, ccCols: 40 }], events });
@@ -60,9 +57,8 @@ describe("json3 as YouTube sends it", () => {
     expect(texts(parseJson3(body))).toEqual(["مرحبا بكم في القناة", "שלום לכולם"]);
   });
 
-  // The parser strips U+200B-U+200F with the characters that hide words from a scanner, and that takes the joiners a
-  // Persian word and an emoji family need.
-  it.fails("keeps the joiners Persian words and emoji sequences need", () => {
+  // The joiners a Persian word and an emoji family need stay, while the other invisible characters go.
+  it("keeps the joiners Persian words and emoji sequences need", () => {
     const body = json3([
       { tStartMs: 6000, segs: [{ utf8: "می\u200Cخواهم" }] },
       { tStartMs: 9000, segs: [{ utf8: "family \u{1F468}\u200D\u{1F469}\u200D\u{1F467}" }] },
@@ -94,9 +90,8 @@ describe("WebVTT as a track or YouTube sends it", () => {
     "",
   ].join("\n");
 
-  // YouTube writes a line holding one space between its cues. That is not a blank line, so the next cue's timing line and
-  // its words ended up inside the first cue.
-  it.fails("reads the header, cue settings and inline timing tags of a YouTube track", () => {
+  // YouTube writes a line holding one space between its cues: it ends a cue like an empty line does.
+  it("reads the header, cue settings and inline timing tags of a YouTube track", () => {
     expect(texts(parseVtt(youtube))).toEqual(["hello everyone and welcome", "hello everyone and welcome to the channel"]);
     expect(parseVtt(youtube)[0].start).toBeCloseTo(0.32);
   });
@@ -121,7 +116,7 @@ describe("WebVTT as a track or YouTube sends it", () => {
   });
 
   // `&lrm;` and `&rlm;` are two of the five escapes the WebVTT format defines; the parser leaves them as typed.
-  it.fails("keeps right-to-left cues whole and takes the direction marks out", () => {
+  it("keeps right-to-left cues whole and takes the direction marks out", () => {
     const body = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n\u202Bمرحبا\u202C بكم\u200F\n\n00:00:03.000 --> 00:00:04.000\nשלום &lrm;עולם\n";
     expect(texts(parseVtt(body))).toEqual(["مرحبا بكم", "שלום עולם"]);
   });
@@ -160,19 +155,50 @@ describe("a body nobody should trust", () => {
     expect(() => videoChipText({ text: fitted.text, truncated: fitted.truncated, coveredSeconds: fitted.coveredSeconds }, 4_000)).not.toThrow();
   });
 
-  // A time that is not a real moment (1e999 reads as infinity, a negative one is before the video starts) reaches the block
-  // stamp and the "how far it reaches" words.
-  it.fails("leaves out lines whose time is not a moment in the video", () => {
+  // A time that is not a real moment (1e999 reads as infinity, a negative one is before the video starts) gives no line.
+  it("leaves out lines whose time is not a moment in the video", () => {
     expect(parseJson3('{"events":[{"tStartMs":1e999,"segs":[{"utf8":"far"}]},{"tStartMs":-5000,"segs":[{"utf8":"before"}]},{"tStartMs":1000,"segs":[{"utf8":"ok"}]}]}').map((c) => c.text)).toEqual(["ok"]);
   });
 
-  // `/<[^>]*>/g` over a run of "<" with no ">" rescans to the end from every "<": a 2 MB caption file (the most the page script
-  // takes) would hold the Browser's worker for many minutes. A web page can serve any caption file it likes.
-  it.fails("reads a long run of '<' in linear time", () => {
+  // A web page can serve any caption file it likes, up to 2 MB: runs that could make a tag scan start over and over must
+  // read in linear time.
+  it("reads a long run of '<' in linear time", () => {
     const body = `WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n${"<".repeat(30_000)}\n`;
     const t0 = performance.now();
     parseVtt(body);
     expect(performance.now() - t0).toBeLessThan(100);
+  });
+
+  it.each([
+    ["a run of <", "<".repeat(1_900_000)],
+    ["a run of <a", "<a".repeat(950_000)],
+    ["a run of <a<", "<a<".repeat(600_000)],
+    ["tags that never close", "<b ".repeat(600_000)],
+    ["a run of &lt;", "&lt;".repeat(450_000)],
+    ["lines of one space", " \n".repeat(600_000)],
+  ])("reads %s of the largest size in well under a second", (_name, filler) => {
+    const bodies = [`WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n${filler}\n`, json3([{ tStartMs: 0, segs: [{ utf8: filler }] }])];
+    for (const body of bodies) {
+      expect(body.length).toBeLessThanOrEqual(2_000_000);
+      const t0 = performance.now();
+      parseCaptions(body);
+      expect(performance.now() - t0).toBeLessThan(1_000);
+    }
+  });
+
+  it("answers with no lines for a body over the size limit, in either format", () => {
+    const filler = "word ".repeat(CAPTION_BODY_MAX / 5 + 10);
+    expect(parseVtt(`WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n${filler}\n`)).toEqual([]);
+    expect(parseJson3(json3([{ tStartMs: 0, segs: [{ utf8: filler }] }]))).toEqual([]);
+    expect(parseCaptions(`${" ".repeat(CAPTION_BODY_MAX)}WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nhi\n`)).toEqual([]);
+  });
+
+  it("answers with no lines when parsing takes longer than its time", () => {
+    const cues = Array.from({ length: 20_000 }, (_, i) => `${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}.000 --> 99:00.000\nline ${i}\n`).join("\n");
+    const real = performance.now.bind(performance);
+    let calls = 0;
+    performance.now = () => real() + (calls++ > 0 ? CAPTION_PARSE_MS + 1 : 0);
+    try { expect(parseVtt(`WEBVTT\n\n${cues}`)).toEqual([]); } finally { performance.now = real; }
   });
 
   it("does not let a body change the prototype of what it parses into", () => {
@@ -187,8 +213,8 @@ describe("a body nobody should trust", () => {
     expect(line).not.toMatch(/<\s*\/?\s*[a-z!][^>]*>/i);
   });
 
-  // The entities are decoded after the tags are taken out, so an escaped tag comes out as a real-looking one, in either format.
-  it.fails("does not turn an escaped tag into a tag", () => {
+  // An escaped tag stays text and never comes out as a real-looking tag, in either format.
+  it("does not turn an escaped tag into a tag", () => {
     const vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n&lt;script&gt;x&lt;/script&gt; &lt;b&gt;bold&lt;/b&gt;\n";
     const j3 = json3([{ tStartMs: 0, segs: [{ utf8: "&lt;script&gt;x&lt;/script&gt; &lt;b&gt;bold&lt;/b&gt;" }] }]);
     for (const out of [parseVtt(vtt), parseJson3(j3)]) expect(out.map((c) => c.text).join(" ")).not.toMatch(/<\s*\/?\s*[a-z!][^>]*>/i);

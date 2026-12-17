@@ -57,7 +57,7 @@ describe("parseJson3", () => {
   it("turns events into timed lines and drops empty ones", () => {
     expect(parseJson3(body)).toEqual([
       { start: 0, text: "Hello world" },
-      { start: 2.5, text: "Tom & Jerry 's <b>" },
+      { start: 2.5, text: "Tom & Jerry 's" },
       { start: 9, text: "[Music]" },
     ]);
   });
