@@ -36,7 +36,9 @@ export function KeysDialog({ onClose }: { onClose: () => void }) {
  * What turn `index` of `app` changed: the ask, the reply, and the headings, buttons and fields it added or removed. "Go back to
  * this version" is offered when the history can truly go back to it (`onGoTo` is given only then).
  */
-export function ChangesSheet({ app, index, onClose, onGoTo }: { app: AppDraft; index: number; onClose: () => void; onGoTo?: () => void }) {
+export function ChangesSheet({ app, index, onClose, onGoTo, onAnother }: { app: AppDraft; index: number; onClose: () => void; onGoTo?: () => void;
+  /** Try another way (Labs): copy the app from this turn's version into a new project. */
+  onAnother?: () => void }) {
   const turn = app.turns[index];
   if (!turn) return null;
   const lines = changeLines(turnChanges(app, index));
@@ -45,6 +47,7 @@ export function ChangesSheet({ app, index, onClose, onGoTo }: { app: AppDraft; i
       footer={(
         <>
           {onGoTo && <Button onClick={onGoTo}>Go back to this version</Button>}
+          {onAnother && <Button onClick={onAnother}>Try another way from here</Button>}
           <Button onClick={onClose}>Close</Button>
         </>
       )}>

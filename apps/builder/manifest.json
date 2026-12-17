@@ -185,6 +185,13 @@
       "title": "Labs: Where work has been",
       "description": "An app made from a board or a session keeps the path it came by: a line of chips shows every app the work passed through, each opening that stop again, and Send to… carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsAnother",
+      "type": "boolean",
+      "title": "Labs: Try another way",
+      "description": "Make a copy of your app from any version to try a different direction, like calmer, bolder or simpler, and open it. The app you started from stays as it was. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "intents": [

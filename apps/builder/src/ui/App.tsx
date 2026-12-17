@@ -24,10 +24,12 @@ import { fanOutOn } from "../core/fanOut";
 import type { FanOutStart } from "./FanOut";
 import { setupTalkOn } from "../core/setupTalk";
 import { sentenceAppOn } from "../core/sentenceApp";
-import { pinNext, pointOn, pointedPaths, withPointed, type Pointed } from "../core/point";
+import { pinNext, pointOn, pointedPaths, splitPointed, withPointed, type Pointed } from "../core/point";
 import { beforeOf, compareOn } from "../core/compare";
 import { RETEXT_SAY, retext, retextAsk, retextPointed, wordsOn, type Retext } from "../core/words";
 import { ideasFor, ideasOn } from "../core/ideas";
+import { type Direction, anotherDraft, anotherOn, canBranch } from "../core/another";
+import { AnotherDialog } from "./AnotherDialog";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import type { HostModel, ModelStatus } from "../core/app/model";
@@ -280,6 +282,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [editingWords, setEditingWords] = useState(false);
   // Labs: Quick style. Off unless the Builder setting `labsLook` is on.
   const [lookLab, setLookLab] = useState(() => { try { return lookOn(host.settings?.()); } catch { return false; } });
+  // Labs: Try another way. Off unless the Builder setting `labsAnother` is on. `anotherAt` is the turn the copy would start from.
+  const [anotherLab, setAnotherLab] = useState(() => { try { return anotherOn(host.settings?.()); } catch { return false; } });
+  const [anotherAt, setAnotherAt] = useState<number | null>(null);
   const [pins, setPins] = useState<Pointed[]>([]);
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
@@ -312,6 +317,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const words = wordsOn(s); setWordsLab(words); if (!words) setEditingWords(false);
     setLookLab(lookOn(s));
     setTrailLab(trailOn(s));
+    const another = anotherOn(s); setAnotherLab(another); if (!another) setAnotherAt(null);
   }); }, []);
   // Lines that waited while the switch was off open as soon as it is turned on.
   useEffect(() => { if (fanOutLab && fanStart) setFanning(true); }, [fanOutLab]);
@@ -707,6 +713,34 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setProblem(undefined);
     setChangesAt(null);
   };
+  /**
+   * Try another way (Labs): copy the open app from turn `at` into a new project and open it, then send `ask` there when one was
+   * given. What was open is saved first and not changed. The copy keeps the turns up to `at`, so its own Undo still works.
+   */
+  const makeAnother = async (at: number, ask: string, direction?: Direction) => {
+    const from = currentDraft.current;
+    setAnotherAt(null);
+    setChangesAt(null);
+    if (!from?.app || running || !canBranch(from.app, at)) return;
+    const seq = ++switchSeq.current;
+    try {
+      cancelPendingSave();
+      await host.store.save(from);
+      const fresh = await host.store.create("", from.blueprint);
+      const copy = anotherDraft(from, fresh, at, direction);
+      if (!copy || switchSeq.current !== seq) return;
+      await host.store.save(copy);
+      if (switchSeq.current !== seq) return;
+      update(copy);
+      setProblem(undefined);
+      setUnsent(null);
+      setPins([]);
+      setSendNote(null);
+      if (ask) void runAsk(ask, copy);
+    } catch {
+      if (switchSeq.current === seq) setSendNote("Builder couldn't make the copy, so nothing changed. Try again in a moment.");
+    }
+  };
   // The header's Undo and Redo are off while a turn runs and at the ends of the history; the shortcuts follow them.
   const turnUndoable = !running && Boolean(draft.app && canUndo(draft.app));
   const turnRedoable = !running && Boolean(draft.app && canRedo(draft.app));
@@ -932,7 +966,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)) } : {})} onStop={stop} onUndo={undoTurn} onFix={() => send(fixAsk)}
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
             canGoTo={(i) => Boolean(draft.app && canGoTo(draft.app, i))} onGoTo={goToTurn}
-            onAllow={() => answer.current?.(true)} onNotNow={() => answer.current?.(false)} />
+            onAllow={() => answer.current?.(true)} onNotNow={() => answer.current?.(false)}
+            {...(anotherLab && draft.app && canBranch(draft.app) ? { onAnother: () => setAnotherAt(draft.app?.head ?? null) } : {})} />
           {!narrow && (
             // biome-ignore lint/a11y/useSemanticElements: a focusable, valued separator is the ARIA window-splitter pattern; <hr> cannot be one
             <div class="bd-work-split" role="separator" aria-orientation="vertical" aria-label="Chat width" tabIndex={0}
@@ -959,7 +994,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         </div>
         {changesAt !== null && draft.app?.turns[changesAt] && (
           <ChangesSheet app={draft.app} index={changesAt} onClose={() => setChangesAt(null)}
-            onGoTo={!running && canGoTo(draft.app, changesAt) ? () => goToTurn(changesAt) : undefined} />
+            onGoTo={!running && canGoTo(draft.app, changesAt) ? () => goToTurn(changesAt) : undefined}
+            {...(anotherLab && !running && canBranch(draft.app, changesAt) ? { onAnother: () => { setAnotherAt(changesAt); setChangesAt(null); } } : {})} />
+        )}
+        {anotherAt !== null && draft.app?.turns[anotherAt] && (
+          <AnotherDialog name={draft.name} busy={Boolean(running)}
+            {...(anotherAt !== draft.app.turns.length - 1 ? { from: splitPointed(draft.app.turns[anotherAt].ask).said } : {})}
+            onClose={() => setAnotherAt(null)} onMake={(ask, direction) => { void makeAnother(anotherAt, ask, direction); }} />
         )}
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
       </div>
