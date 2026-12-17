@@ -37,6 +37,8 @@ const dailyTabRow = (id: string, t: Tab, sounding: boolean) =>
 export const VIRTUAL_TAB_THRESHOLD = 60;
 const EST_TAB_WIDTH = 160;
 const VIRTUAL_OVERSCAN = 8;
+/** scrollLeft is negative away from the inline start of a right-to-left strip. */
+const scrollSign = (el: HTMLElement) => getComputedStyle(el).direction === "rtl" ? -1 : 1;
 
 function shownInStrip(tab: Tab, held: Owners, instance: string, current: string | null | undefined, now = Date.now()) {
   return !tab.peek && !tab.snoozedUntil && (tab.id === current || canPlace(held, tab.id, instance, now));
@@ -182,7 +184,7 @@ export const TabStrip = memo(function TabStrip() {
   const onStripScroll = useCallback(() => {
     const el = stripRef.current;
     if (!el || !virtualized) return;
-    const nextLeft = Math.floor(el.scrollLeft / EST_TAB_WIDTH) * EST_TAB_WIDTH;
+    const nextLeft = Math.max(0, Math.floor(el.scrollLeft * scrollSign(el) / EST_TAB_WIDTH) * EST_TAB_WIDTH);
     const nextWidth = el.clientWidth || 1200;
     setScrollWindow((prev) => (prev.left === nextLeft && prev.width === nextWidth ? prev : { left: nextLeft, width: nextWidth }));
   }, [virtualized]);
@@ -240,8 +242,10 @@ export const TabStrip = memo(function TabStrip() {
     if (virtualized && curIndex >= 0) {
       const targetLeft = curIndex * EST_TAB_WIDTH;
       const viewW = el.clientWidth || 1200;
-      if (targetLeft < el.scrollLeft || targetLeft + EST_TAB_WIDTH > el.scrollLeft + viewW) {
-        el.scrollLeft = Math.max(0, targetLeft - Math.floor(viewW / 2));
+      const sign = scrollSign(el);
+      const start = el.scrollLeft * sign;
+      if (targetLeft < start || targetLeft + EST_TAB_WIDTH > start + viewW) {
+        el.scrollLeft = sign * Math.max(0, targetLeft - Math.floor(viewW / 2));
         onStripScroll();
       }
     }

@@ -83,6 +83,26 @@ it.each([0, 79])("renders the scrolled compact tab window independently of selec
   expect(activate).toHaveBeenCalledExactlyOnceWith("tab-40");
 });
 
+it("maps right-to-left scrolling and a distant selection to the same compact tab window", async () => {
+  const rows = Array.from({ length: 100 }, (_, i) => tab(`tab-${i}`));
+  tabs.value = { tabs: rows, groups: [] };
+  activeTab.value = rows[0];
+  await show();
+  const strip = must(root.querySelector<HTMLDivElement>('[role="tablist"]'));
+  strip.style.direction = "rtl";
+  const mounted = (i: number) => strip.querySelector(`[data-tab-id="tab-${i}"]`);
+  await act(() => { strip.scrollLeft = -40 * 160; strip.dispatchEvent(new Event("scroll")); });
+  expect(mounted(40)).not.toBeNull();
+  expect(mounted(0)?.getAttribute("aria-selected")).toBe("true");
+  expect(mounted(20)).toBeNull();
+  expect(strip.querySelectorAll('[role="tab"]').length).toBeLessThan(40);
+  await act(() => { activeTab.value = rows[90]; });
+  expect(strip.scrollLeft).toBeLessThan(-40 * 160);
+  expect(mounted(90)?.getAttribute("aria-selected")).toBe("true");
+  expect(mounted(89)).not.toBeNull();
+  expect(activate).not.toHaveBeenCalled();
+});
+
 it("moves focus through this pane's tabs without activating them, and leaves modified arrows alone", async () => {
   tabs.value = { tabs: [tab("a"), tab("elsewhere"), tab("b")], groups: [] };
   activeTab.value = tabs.value.tabs[0];
