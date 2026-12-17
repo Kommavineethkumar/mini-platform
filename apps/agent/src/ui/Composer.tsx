@@ -954,6 +954,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const [mentionOff, setMentionOff] = useState(-1);
   /** The person's open tabs the "@" list offers, asked for once each time the list opens. */
   const [openTabs, setOpenTabs] = useState<OpenTab[]>([]);
+  const [pages, setPages] = useState<PagePick[]>([]);
   /** A picked tab is being read (the Browser may ask the person first), and for how long it has been. */
   const [tabRead, setTabRead] = useState(false);
   const [tabSlow, setTabSlow] = useState(false);
@@ -1358,6 +1359,18 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     c.openTabs().then((t) => { if (!stale) setOpenTabs(t); }, () => { if (!stale) setOpenTabs([]); });
     return () => { stale = true; };
   }, [mentionOpen, c, convId]);
+  // Visited and bookmarked pages are asked for only once the person has typed two letters (or `@history:`), after a short pause,
+  // and an answer to words that were since changed is dropped. Nothing is asked for a bare "@".
+  const queryTerm = at && at.start === mentionOpen ? at.query.trim() : "";
+  const wantPages = mentionOpen >= 0 && typeof c.recentPages === "function" && (at?.kind === "history" || queryTerm.length >= 2);
+  useEffect(() => {
+    if (!wantPages) { setPages((p) => (p.length ? [] : p)); return; }
+    let stale = false;
+    const t = setTimeout(() => {
+      c.recentPages(queryTerm).then((p) => { if (!stale) setPages(p); }, () => { if (!stale) setPages([]); });
+    }, 200);
+    return () => { stale = true; clearTimeout(t); };
+  }, [wantPages, queryTerm, c, convId]);
   const tabReading = tabRead && s.attaching === "page";
   useEffect(() => {
     setTabSlow(false);
@@ -1365,7 +1378,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const t = setTimeout(() => setTabSlow(true), 3000);
     return () => clearTimeout(t);
   }, [tabReading]);
-  const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources, openTabs) : [];
+  const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources, openTabs, pages) : [];
   const menuLen = slashOpen ? slash.length + (lastRun ? 1 : 0) : mentions.length;
   const unknown = slashOpen ? undefined : unknownSlash(text, s.skills ?? [], s.templates ?? []);
   // A lone skill name is still an ordinary message; this only offers the `/name` form on a button.
@@ -1405,6 +1418,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       const read = it.tabs ? c.attachTabGroup(src, it.tabs) : src && c.attach(src, undefined, { id: it.id, title: it.label });
       if (src) { setTabRead(true); void Promise.resolve(read).finally(() => setTabRead(false)); }
     }
+    // A visited or bookmarked page joins as a link: its title and address, with nothing read from the page.
+    else if (it.kind === "history") { if (it.page) c.attachLink(it.page); }
     // A skill is invoked by its name at the start of the message.
     else if (it.kind === "skill") next = `/${it.id} ${next.replace(/^\/\S+\s*/, "")}`;
     next = it.kind === "skill" ? next.replace(/\s+$/, " ") : next;

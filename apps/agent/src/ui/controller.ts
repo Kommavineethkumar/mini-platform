@@ -44,7 +44,7 @@ import { playbookRunOptions } from "../core/playbook-run";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview } from "../core/resilience";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
-import { fileMatchesFrom, fileNameOf, fileSearchQuery, fileSearchSource, openTabsFrom, openPdfError, openPdfName, pdfAttachText, pdfSource, tabReadError, tabReadErrors, tabReadRetryable, tabText, PAGE_SUMMARY_PROMPT, type FileMatch, type OpenTab, type TabFailure } from "./composerAdd";
+import { bookmarkPicksFrom, fileMatchesFrom, historyPicksFrom, linkChipText, pageMatches, fileNameOf, fileSearchQuery, fileSearchSource, openTabsFrom, openPdfError, openPdfName, pdfAttachText, pdfSource, tabReadError, tabReadErrors, tabReadRetryable, tabText, PAGE_SUMMARY_PROMPT, type FileMatch, type OpenTab, type TabFailure, type PagePick } from "./composerAdd";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
 import { claimCrossing } from "../core/customs-arrival";
 import { CABLE_SOURCE, cableText } from "../core/cable";
@@ -1622,6 +1622,45 @@ export class Controller {
         if (!this.attachmentReads.size) { this.attachmentErrors = []; this.tabFailures = []; }
       },
     };
+  }
+
+  /**
+   * The pages the person visited or bookmarked that the composer's "@" list can offer for what was typed: two read-only calls,
+   * the Browser's history search (asked for `q`) and its bookmark list (filtered here by the same words), each answering on its
+   * own. Nothing is opened or read. A source that is not installed, throws, is denied or waits for a decision gives no rows, and
+   * never an error: the list is only an offer.
+   */
+  async recentPages(q: string): Promise<PagePick[]> {
+    const find = (re: RegExp) => this.state.actions.filter((a) => re.test(a.id) && a.sideEffect === "none").sort((a, b) => b.id.localeCompare(a.id))[0];
+    const history = find(/^browser\.history\.search\.v\d+$/);
+    const bookmarks = find(/^browser\.bookmarks\.list\.v\d+$/);
+    const ask = async (a: { id: string } | undefined, input: Record<string, unknown>, read: (raw: unknown) => PagePick[]): Promise<PagePick[]> => {
+      if (!a) return [];
+      try {
+        const res = await this.mini.invoke(a.id, input);
+        return res.status === "ok" ? read(res.output) : [];
+      } catch {
+        return [];
+      }
+    };
+    const [seen, saved] = await Promise.all([ask(history, { q: q.trim(), limit: 30 }, historyPicksFrom), ask(bookmarks, {}, bookmarkPicksFrom)]);
+    return [...seen, ...saved.filter((p) => pageMatches(p, q))];
+  }
+
+  /**
+   * A page picked from history or bookmarks, as one `page` chip holding only its title and address. The page is not opened or
+   * read: reading takes a tab, and a suggestion must not navigate. The chip says so, and the model reads it as untrusted data
+   * like any page. Picking the same page again replaces its chip; a full message says so and keeps its chips.
+   */
+  attachLink(p: PagePick): void {
+    const refId = `link:${p.key}`;
+    const pages = this.state.attachments.filter((a) => a.kind === "page");
+    if (pages.length >= MAX_ATTACHMENTS && !pages.some((a) => a.refId === refId)) {
+      this.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} pages.` });
+      return;
+    }
+    const chip: ContextAttachment = { kind: "page", label: tabText(p.title, 40) || p.host, refId, text: linkChipText(p) };
+    this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "page" && a.refId === refId)), chip] });
   }
 
   /**
