@@ -7,6 +7,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { StepDiff } from "../core/types";
 import { copyText } from "./copy";
 import { digitsMasked, numbersMasked } from "../core/stain-number";
+import { wordMarks } from "./wordDiff";
 
 export type DiffRowKind = "hunk" | "add" | "del" | "ctx" | "meta";
 export interface DiffRow {
@@ -185,6 +186,8 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
   const deletions = typeof diff.deletions === "number" ? diff.deletions : rows.filter((r) => r.kind === "del").length;
   const long = rows.length > collapsedLines;
   const shown = long && !expanded ? textRows.slice(0, collapsedLines) : textRows;
+  // The words that changed inside a changed line, marked on top of the line's own colour (./wordDiff.ts).
+  const words = wordMarks(shown);
   const said = (t: string) => (maskNumbers ? numbersMasked(t) : t);
   const name = said(diff.title || diff.path || "Untitled");
   const path = diff.path ? said(diff.path) : diff.path;
@@ -234,7 +237,7 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
                     <td style={{ padding: "0 var(--sp-25) 0 var(--sp-1)", whiteSpace: "pre" }}>
                       <span aria-hidden="true" style={{ display: "inline-block", width: "1.6ch", userSelect: "none", fontWeight: "var(--fw-semibold)" }}>{SIGN[r.kind]}</span>
                       {SPOKEN[r.kind] && <span class="visually-hidden">{SPOKEN[r.kind]}</span>}
-                      {r.text}
+                      {words.get(i)?.map((p, k) => (p.changed ? <mark key={k} class="diff-word">{p.text}</mark> : p.text)) ?? r.text}
                     </td>
                   </tr>
                 ),
