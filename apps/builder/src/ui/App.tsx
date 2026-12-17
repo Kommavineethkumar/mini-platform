@@ -27,6 +27,7 @@ import { sentenceAppOn } from "../core/sentenceApp";
 import { pinNext, pointOn, pointedPaths, withPointed, type Pointed } from "../core/point";
 import { beforeOf, compareOn } from "../core/compare";
 import { RETEXT_SAY, retext, retextAsk, retextPointed, wordsOn, type Retext } from "../core/words";
+import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { StartScreen, hasRecentWork } from "./StartScreen";
@@ -272,6 +273,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Labs: Change the words. Off unless the Builder setting `labsWords` is on.
   const [wordsLab, setWordsLab] = useState(() => { try { return wordsOn(host.settings?.()); } catch { return false; } });
   const [editingWords, setEditingWords] = useState(false);
+  // Labs: Quick style. Off unless the Builder setting `labsLook` is on.
+  const [lookLab, setLookLab] = useState(() => { try { return lookOn(host.settings?.()); } catch { return false; } });
   const [pins, setPins] = useState<Pointed[]>([]);
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
@@ -288,6 +291,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setCompareLab(compareOn(s));
     const fan = fanOutOn(s); setFanOutLab(fan); if (!fan) { setFanning(false); setFanSaid(""); }
     const words = wordsOn(s); setWordsLab(words); if (!words) setEditingWords(false);
+    setLookLab(lookOn(s));
   }); }, []);
   // Lines that waited while the switch was off open as soon as it is turned on.
   useEffect(() => { if (fanOutLab && fanStart) setFanning(true); }, [fanOutLab]);
@@ -625,6 +629,22 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const sendPointed = (ask: string) => send(withPointed(ask, pointLab ? pinsRef.current : []));
   // Change the words: typed-over text is changed in the page itself and saved as its own step, with no model run. When the words
   // are not written once in the page (the script makes them, or they repeat), the model gets the change with the place clicked.
+  // Quick style: a kept accent or typeface is written into the page's own style as one step, with no model run. When the page
+  // keeps its colours or type some other way, the model gets the same change spelled out.
+  const lookApp = async (look: Look) => {
+    const base = currentDraft.current ?? draft;
+    if (!base.app || runCtl.current) return;
+    const got = applyLook(base.app.html, look);
+    if (!("html" in got)) { send(lookModelAsk(look)); return; }
+    try {
+      const app = await commit(base.app, { html: got.html, ask: lookAsk(look), say: LOOK_SAY, status: "done" });
+      if ((currentDraft.current ?? draft) !== base) return;
+      setProblem(undefined);
+      update(withApp(base, app));
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+    }
+  };
   const retextApp = async (r: Retext) => {
     const base = currentDraft.current ?? draft;
     if (!base.app || runCtl.current) return;
@@ -883,6 +903,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     onWidth={setStageWidth} sample={sample}
                     {...(compareLab ? { compare: { before: beforeOf(draft.app) } } : {})}
                     {...(wordsLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}
+                    {...(lookLab ? { look: { onKeep: (l: Look) => { void lookApp(l); }, busy: Boolean(running) } } : {})}
                     {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => setPins((now) => pinNext(now, p, add)) } } : {})}
                     busy={running && !running.approval ? <StageBusy step={running.step} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)

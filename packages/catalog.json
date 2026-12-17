@@ -8834,6 +8834,13 @@
           "title": "Labs: Edit text in place",
           "description": "Press Edit text above your app's preview, click any text in your app and type over it: Enter keeps it, Esc puts it back. The change is made in the app's page at once and saved as its own step, so Undo and Before and now treat it like any other change. When the words are not written once in the page, Builder asks the AI instead, pointing at the place you clicked. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsLook",
+          "type": "boolean",
+          "title": "Labs: Quick style",
+          "description": "Press Style above your app's preview to try another accent colour or typeface: each press shows on your app at once, Keep saves it as its own step (no wait for the AI), and Cancel puts it back. Light and dark themes both follow. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [

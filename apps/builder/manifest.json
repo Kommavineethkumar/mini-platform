@@ -164,6 +164,13 @@
       "title": "Labs: Pour in from the top",
       "description": "A small Add pill rests at the top of the visual studio and wakes as you near it (or press Alt+A). It opens a sheet of blocks to add, and the new block pours out of the pill onto the artboard. Drag a block onto the pill to keep a copy in its pocket, and pour it back out later. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsLook",
+      "type": "boolean",
+      "title": "Labs: Quick style",
+      "description": "Press Style above your app's preview to try another accent colour or typeface: each press shows on your app at once, Keep saves it as its own step (no wait for the AI), and Cancel puts it back. Light and dark themes both follow. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "intents": [
