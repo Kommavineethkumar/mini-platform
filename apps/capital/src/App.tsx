@@ -101,7 +101,7 @@ export function App() {
     {error && <p role="alert" class="error">{error}</p>}
     <div ref={page} class="section-page">
     {tab === "Today" && <TodayView dryMark={dryMark} closeHourId={closeHourId} hours={hours} act={act} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
-    {tab === "7-day patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} />}
+    {tab === "7-day patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} hours={hours} />}
     {tab === "Backlog" && <BacklogView dryMark={dryMark} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
     {tab === "Agent queue" && <AgentQueueView dryMark={dryMark} tasks={tasks} act={act} onError={setError} />}
     {tab === "History & backup" && <BackupView hours={hours} call={call} act={act} setError={setError} />}
