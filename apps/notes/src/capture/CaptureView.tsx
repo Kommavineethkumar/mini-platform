@@ -1,6 +1,6 @@
 // "Save to Notes": the capture sheet (manifest view `capture`). Another app hands over a page or some text; the person
 // chooses what is kept and where, and nothing is saved until they press Save. Logic in capture.ts and store.ts.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { Button, Field, Icon, ListRow, Radio, Spinner, ago, formatShortcut } from "@mini/kit";
@@ -42,13 +42,18 @@ const fromBrowser = (c: Capture) => c.fromApp === CAPTURE_SOURCE_APP || (!c.from
 /** Ask the shell to close the sheet (an older shell ignores it, and the sheet says what to do instead). */
 const closeSheet = () => { try { mini.ui.close?.(); } catch { /* not hosted */ } };
 
+const previewScope = () => {
+  const c = mini.context;
+  return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
+};
+
 type CaptureOffer = { capture: Capture; key: number };
 type HeldCapture = { capture: Capture | null; n: number; offer?: CaptureOffer };
 type CaptureHandoff = {
   offer?: CaptureOffer;
   typed(dirty: boolean): void;
   finish(): void;
-  choose(offer: CaptureOffer, replace: boolean): boolean;
+  choose(offer: CaptureOffer, replace: boolean, keyboardFrom?: HTMLButtonElement): boolean;
 };
 
 export function CaptureView() {
@@ -58,10 +63,29 @@ export function CaptureView() {
   const busy = useRef(false);
   const typed = useRef(false);
   const nextOffer = useRef(0);
+  const heading = useRef<HTMLElement>(null);
+  const switchFocus = useRef<{ n: number; from: HTMLButtonElement; scope: string }>();
   const capture = held.capture;
   const show = (next: HeldCapture) => { latest.current = next; setHeld(next); };
-  const replace = (next: Capture) => { typed.current = false; show({ capture: next, n: latest.current.n + 1 }); };
+  const replace = (next: Capture, keyboardFrom?: HTMLButtonElement) => {
+    typed.current = false;
+    const n = latest.current.n + 1;
+    switchFocus.current = keyboardFrom ? { n, from: keyboardFrom, scope: previewScope() } : undefined;
+    show({ capture: next, n });
+  };
   const owned = () => mounted.current && latest.current.n === held.n;
+
+  useLayoutEffect(() => {
+    const move = switchFocus.current;
+    switchFocus.current = undefined;
+    const target = heading.current;
+    const doc = target?.ownerDocument;
+    // Only the chosen preview can recover focus just lost from its own retired switch button.
+    if (move?.n === held.n && latest.current.n === held.n && move.scope === previewScope() && !move.from.isConnected &&
+        doc === move.from.ownerDocument && doc.hasFocus() && doc.activeElement === doc.body) {
+      target?.focus({ preventScroll: true });
+    }
+  }, [held.n]);
 
   useEffect(() => {
     try { mini.ui?.setTitle?.("Save to Notes", hostOf(capture?.url) || undefined); } catch { /* not hosted */ }
@@ -88,17 +112,20 @@ export function CaptureView() {
       typed.current = false;
       if (latest.current.offer) show({ capture, n: held.n });
     },
-    choose(offer, switchPreview) {
+    choose(offer, switchPreview, keyboardFrom) {
       if (!owned() || busy.current || latest.current.offer !== offer) return false;
-      if (switchPreview) replace(offer.capture);
+      if (switchPreview) replace(offer.capture, keyboardFrom);
       else show({ capture, n: held.n });
       return true;
     },
   };
-  return capture ? <Sheet key={held.n} capture={capture} busy={busy} handoff={handoff} /> : <Nothing />;
+  const setHeading = (element: HTMLElement | null) => { heading.current = element; };
+  return capture ? <Sheet key={held.n} capture={capture} busy={busy} handoff={handoff} setHeading={setHeading} /> : <Nothing />;
 }
 
-function Sheet({ capture, busy, handoff }: { capture: Capture; busy: { current: boolean }; handoff: CaptureHandoff }) {
+function Sheet({ capture, busy, handoff, setHeading }: {
+  capture: Capture; busy: { current: boolean }; handoff: CaptureHandoff; setHeading(element: HTMLElement | null): void;
+}) {
   const [mode, setMode] = useState<CaptureMode>(() => defaultMode(capture));
   const [line, setLine] = useState("");
   const inComposition = useRef(false);
@@ -247,9 +274,9 @@ function Sheet({ capture, busy, handoff }: { capture: Capture; busy: { current: 
   return (
     <div class="capture mini-root" ref={rootRef}>
       <header class="capture-head">
-        <h1>Save to Notes</h1>
+        <h1 ref={capture.title ? undefined : setHeading} tabIndex={capture.title ? undefined : -1}>Save to Notes</h1>
         {from && <div class="muted capture-sm capture-from">{from}</div>}
-        {capture.title && <div class="capture-title">{capture.title}</div>}
+        {capture.title && <h2 ref={setHeading} class="capture-title" tabIndex={-1}>{capture.title}</h2>}
       </header>
 
       {notice && <div class="capture-notice" role="status">{notice}</div>}
@@ -264,7 +291,12 @@ function Sheet({ capture, busy, handoff }: { capture: Capture; busy: { current: 
               && button.ownerDocument.activeElement === button;
             if (handoff.choose(offer, false) && ownsFocus) focusLine();
           }}>Keep editing</Button>
-          <Button kind="ghost" disabled={saving} onClick={() => handoff.choose(offer, true)}>Switch preview</Button>
+          <Button kind="ghost" disabled={saving} onClick={e => {
+            const button = e.currentTarget;
+            const keyboardFrom = e.detail === 0 && button instanceof HTMLButtonElement && button.ownerDocument.hasFocus()
+              && button.ownerDocument.activeElement === button ? button : undefined;
+            handoff.choose(offer, true, keyboardFrom);
+          }}>Switch preview</Button>
         </div>
       </section>}
 

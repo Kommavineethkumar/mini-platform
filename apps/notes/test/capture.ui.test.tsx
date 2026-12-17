@@ -325,6 +325,41 @@ describe("the sheet", () => {
     expect(sdk.openView).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { name: "keyboard", detail: 0, moveElsewhere: false, focusTitle: true },
+    { name: "pointer", detail: 1, moveElsewhere: false, focusTitle: false },
+    { name: "newer focus", detail: 0, moveElsewhere: true, focusTitle: false },
+  ])("moves focus only when $name owns the accepted Switch preview button", async ({ detail, moveElsewhere, focusTitle }) => {
+    await mount();
+    await dirtyCapture();
+    await deliver(later("Exact next preview", "next"));
+    const switcher = must(button("Switch preview"));
+    const outside = document.body.appendChild(document.createElement("button"));
+    try {
+      switcher.focus();
+      await act(() => {
+        switcher.dispatchEvent(new MouseEvent("click", { bubbles: true, detail }));
+        if (moveElsewhere) outside.focus();
+      });
+      await tick();
+
+      const title = must(host.querySelector<HTMLElement>(".capture-title"));
+      expect(title.textContent).toBe("Exact next preview");
+      expect(host.querySelector("blockquote.capture-preview")?.textContent).toBe("Synthetic excerpt: Exact next preview.");
+      expect(switcher.isConnected).toBe(false);
+      if (focusTitle) {
+        expect(title.tagName).toBe("H2");
+        expect(title.tabIndex).toBe(-1);
+      }
+      expect(document.activeElement).toBe(focusTitle ? title : moveElsewhere ? outside : document.body);
+      expect(lineField().value).toBe("");
+      expect(writes()).toEqual([]);
+      expect(sdk.openView).not.toHaveBeenCalled();
+    } finally {
+      outside.remove();
+    }
+  });
+
   it("still opens a later clean capture without asking, even when a previously typed line was cleared", async () => {
     await mount();
     const input = await dirtyCapture();
