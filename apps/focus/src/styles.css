@@ -246,6 +246,13 @@ body {
   align-items: center;
   gap: var(--sp-15);
 }
+/* When a running block ends, quiet under the dial. */
+.ends {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .hint {
   margin: 0;
   font-size: calc(11.5px * var(--text-scale));

@@ -196,6 +196,7 @@ it("counts down locally and settles at the deadline without per-second host call
   const initial = statusCalls();
   await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
   expect(host.querySelector(".time")?.textContent).toBe("0:06");
+  expect(host.querySelector(".ends")?.textContent).toBe(`Ends at ${timeOfDay(Date.parse("2026-01-01T12:00:10Z"))}`);
   expect(statusCalls()).toBe(initial);
   mocks.status = { status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1, session: { title: "Test", status: "completed" } };
   await act(async () => { await vi.advanceTimersByTimeAsync(6000); });

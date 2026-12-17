@@ -105,6 +105,7 @@ function TimerDial(props: {
     <Dial state={props.paused ? "paused" : "active"} fraction={1 - progress} time={clock(seconds)} caption={props.paused ? "Paused" : "Remaining"}
       title={props.durationMin ? `${props.durationMin} min block` : undefined} />
     <progress class="sr-only" aria-label="Focus progress" value={progress} max={1} />
+    {!props.paused && props.deadline !== undefined && <p class="ends">Ends at {timeOfDay(props.deadline)}</p>}
   </>;
 }
 
