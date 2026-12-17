@@ -29199,3 +29199,11 @@ These are additional checks for existing prompts, not new prompt IDs or implemen
 - **P2292, archived Mail non-delivery control:** In Board and Portal, a delayed notice can identify the affected recipient while two same-subject messages make its original unclear. In the synthetic archive the existing message reference already identifies the earlier exact row. If and only if that original is loaded and available in the current conversation, a deliberate Show original action should focus that row. If the exact original is not available here, don't substitute another message or automatically fetch, mark it read, retry, or send. Existing explicit older-history lookup stays separate.
 
 These were synthetic renderer checks. The addenda do not add prompt IDs or imply installed, live, or product-change verification.
+
+## Prompt 3466: Protect new unsent Portal Mail from passive dismissal
+
+**Status:** Proposed. Synthetic Chromium reproduced draft loss on Escape and header Close. Team Board's equivalent draft review passed under P3214. This is the new-Mail composer, not the existing-thread resize in P3456.
+
+**Task:** When the user passively dismisses a dirty new-Mail composer, ask whether to discard the draft. Keep editing returns to the same composer with its exact recipients, subject and body. Explicit Discard closes only that draft. Keep clean close, deliberate footer Cancel and existing send behavior unchanged. A recipient picker handles its own Escape first. Preserve the existing incoming-link review and ignore a stale action after a replacement or scope change. No draft persistence, new requests, accounts, or automatic sends or retries.
+
+**Acceptance:** With wide and narrow synthetic Portal views, type a subject and body, select a recipient, and use Escape or header Close. Confirm Keep editing preserves the same exact inputs and recipient and that a deliberate Discard clears only that visit. Test backdrop dismissal separately if it is supported. Keep clean close, explicit Cancel, active composition, picker Escape, held send, and an incoming link separate. No new reads, writes, or outgoing messages in dismissal tests. Do not claim backdrop, input-method handling or link overlap are already verified.
