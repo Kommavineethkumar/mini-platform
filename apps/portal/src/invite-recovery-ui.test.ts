@@ -332,6 +332,51 @@ it("uses the current Portal invitation role if Create is clicked before repaint"
   expect(posts()[0]?.[3]).toMatchObject({ email: "one@acme.test", role: "guest" });
 });
 
+it.each([false, true])("labels same-name invitation workspaces and project parents without changing their targets (reordered: %s)", async reversed => {
+  const research = { id: "internal-a", name: "Design", slug: "research", projects: [{ id: "pilot-a", name: "Pilot" }] };
+  const systems = { id: "internal-b", name: "Design", slug: "systems", projects: [{ id: "pilot-b", name: "Pilot" }] };
+  const rows = [research, systems, { id: "internal-c", name: "Writing", slug: "words", projects: [] }];
+  fx.workspaces = reversed ? [...rows].reverse() : rows;
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) => {
+    if (method === "POST" && body) return { invite: { ...invite("issued", body.email), workspaceIds: body.workspaceIds, projectIds: body.projectIds } };
+    return route === `/orgs/${fx.org}/workspaces` ? { workspaces: fx.workspaces } : fallback(route);
+  });
+  await act(() => render(el(), root));
+  const label = (name: string) => [...root.querySelectorAll("label")].find(node => node.textContent?.trim() === name);
+  const toggle = (name: string) => need(label(name)?.querySelector<HTMLInputElement>('input[type="checkbox"]'), name).click();
+  await text("Writing");
+  expect(label("Design (research)")).toBeDefined();
+  expect(label("Design (systems)")).toBeDefined();
+  expect(label("Writing")).toBeDefined();
+  expect(root.textContent).not.toContain("internal-");
+  expect(root.textContent).not.toContain("Some workspaces share a name.");
+  await act(() => { toggle("Design (research)"); toggle("Design (systems)"); });
+  await act(() => toggle("PilotDesign (systems)"));
+  await act(() => toggle("Design (research)"));
+  await fill("new@acme.test");
+  expect(posts()).toHaveLength(0);
+  await click("Create invite");
+  await text("Invitation status");
+  expect(posts()).toHaveLength(1);
+  expect(posts()[0]?.[3]).toMatchObject({ email: "new@acme.test", workspaceIds: ["internal-b"], projectIds: ["pilot-b"] });
+});
+
+it("does not invent a workspace short name when labels would expose an id or collide", async () => {
+  const rows = [
+    { id: "private-id", name: "Design", slug: "studio" }, { id: "other-id", name: "Design", slug: "private-id" },
+    { id: "a-id", name: "Build", slug: "shared" }, { id: "b-id", name: "Build", slug: "shared" },
+  ];
+  fx.request.mockImplementation(async (_account: string, _method: string, route: string) =>
+    route === `/orgs/${fx.org}/workspaces` ? { workspaces: rows } : fallback(route));
+  await act(() => render(el(), root));
+  await text("Some workspaces share a name.");
+  const labels = [...root.querySelectorAll("label")].filter(l => l.querySelector('input[type="checkbox"]')).map(l => l.textContent?.trim());
+  expect(labels).toEqual(["Design", "Design", "Build", "Build"]);
+  expect(root.textContent).not.toContain("private-id");
+  expect(root.textContent).not.toContain("(shared)");
+  expect(posts()).toHaveLength(0);
+});
+
 it("excludes an unticked workspace and its project if Create is clicked before repaint", async () => {
   fx.workspaces = [
     { id: "private", name: "Private workspace", projects: [{ id: "private-project", name: "Private project" }] },

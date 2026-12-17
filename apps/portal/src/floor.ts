@@ -12,7 +12,7 @@ import type { ControlOrder } from "./portal";
 import { canOpenSection, type SectionId } from "./perms";
 import { formatUsd } from "./gateway";
 import { botFace } from "./bots";
-import { bare, plural } from "./util";
+import { bare, plural, workspaceDisplayNames } from "./util";
 
 /** The Portal app's own Labs switch (manifest setting `labsFloor`, off by default; also in Settings › Labs). */
 export const FLOOR_SETTING = "labsFloor";
@@ -84,32 +84,6 @@ export interface FloorInput {
 export const LOBBY_ID = "__lobby";
 const NEAR = 0.8;
 
-/** Use the same complete-group rule as the Mine list, and only existing, valid workspace short names. */
-function roomDisplayNames(workspaces: FloorInput["workspaces"]): Map<string, string> {
-  const ids = new Set(workspaces.flatMap((w) => typeof w.id === "string" ? [w.id.toLowerCase(), bare(w.id).toLowerCase()] : []));
-  const groups = new Map<string, FloorInput["workspaces"]>();
-  const seen = new Set<string>();
-  for (const w of workspaces) {
-    const id = bare(w.id);
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    if (typeof w.name !== "string" || !w.name.trim()) continue;
-    const same = groups.get(w.name) ?? [];
-    same.push(w);
-    groups.set(w.name, same);
-  }
-  const labels = new Map<string, string>();
-  for (const [name, group] of groups) {
-    if (group.length < 2) continue;
-    const slugs = group.map((w) => typeof w.slug === "string" ? w.slug.trim() : "");
-    // Workspace slug grammar: 1–48 lowercase letters, digits and internal dashes.
-    if (slugs.some((slug) => !/^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/.test(slug) || ids.has(slug))
-      || new Set(slugs.map((slug) => slug.toLowerCase())).size !== group.length) continue;
-    for (const [i, w] of group.entries()) labels.set(w.id, `${name} (${slugs[i]})`);
-  }
-  return labels;
-}
-
 /** Build the plan. Every element is filtered by what the viewer's role may already see, and opens only where it may go. */
 export function buildFloor(input: FloorInput): Floor {
   const role = input.role;
@@ -130,7 +104,7 @@ export function buildFloor(input: FloorInput): Floor {
     }
     return r;
   };
-  const displayNames = roomDisplayNames(input.workspaces);
+  const displayNames = workspaceDisplayNames(input.workspaces);
   for (const w of input.workspaces) {
     const id = bare(w.id);
     if (!id || rooms.has(id)) continue;

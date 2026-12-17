@@ -7,6 +7,34 @@ export function bare(id: string | undefined | null): string {
   return i >= 0 ? id.slice(i + 1) : id;
 }
 
+type WorkspaceLabelInput = { id: string; name: string; slug?: string | undefined };
+
+/** Use the same complete-group rule as the Mine list, and only existing, valid workspace short names. */
+export function workspaceDisplayNames(workspaces: readonly WorkspaceLabelInput[]): Map<string, string> {
+  const ids = new Set(workspaces.flatMap((w) => typeof w.id === "string" ? [w.id.toLowerCase(), bare(w.id).toLowerCase()] : []));
+  const groups = new Map<string, WorkspaceLabelInput[]>();
+  const seen = new Set<string>();
+  for (const w of workspaces) {
+    const id = bare(w.id);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    if (typeof w.name !== "string" || !w.name.trim()) continue;
+    const same = groups.get(w.name) ?? [];
+    same.push(w);
+    groups.set(w.name, same);
+  }
+  const labels = new Map<string, string>();
+  for (const [name, group] of groups) {
+    if (group.length < 2) continue;
+    const slugs = group.map((w) => typeof w.slug === "string" ? w.slug.trim() : "");
+    // Workspace slug grammar: 1–48 lowercase letters, digits and internal dashes.
+    if (slugs.some((slug) => !/^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/.test(slug) || ids.has(slug))
+      || new Set(slugs.map((slug) => slug.toLowerCase())).size !== group.length) continue;
+    for (const [i, w] of group.entries()) labels.set(w.id, `${name} (${slugs[i]})`);
+  }
+  return labels;
+}
+
 export function isLocalContext(ctx: { account?: string; workspace?: string } | undefined | null): boolean {
   if (!ctx) return true;
   if (!ctx.account) return true;

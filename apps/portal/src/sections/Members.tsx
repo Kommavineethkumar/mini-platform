@@ -4,7 +4,7 @@ import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useDebounced, useResource, useWidth, PageHead, type PageHeadMoreItem } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, roleChangeReview, type OrgRole } from "../perms";
 import { useSession, type Session } from "../session";
-import { bare, fmtDate, inviteWhen, parseEmails, restoreRefusal } from "../util";
+import { bare, fmtDate, inviteWhen, parseEmails, restoreRefusal, workspaceDisplayNames } from "../util";
 import { mini, plainText, toPortalError } from "../host";
 import { OffboardSheet } from "./Offboarding";
 import { MemberPasswordResetDialog, canResetPasswords } from "./MemberPasswordReset";
@@ -339,7 +339,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   const [days, paintDays] = useState("7");
   const currentDays = useRef(days);
   const projectOptions = (ids: string[]) => checkOnly ? [] : s.org.workspaces
-    .filter(w => ids.includes(bare(w.id))).flatMap(w => w.projects.map(p => ({ id: bare(p.id), name: p.name, ws: w.name })));
+    .filter(w => ids.includes(bare(w.id))).flatMap(w => w.projects.map(p => ({ id: bare(p.id), name: p.name, ws: w.name, workspaceId: bare(w.id) })));
   const offered = projectOptions(wsIds);
   const chosen = projectIds.filter(id => offered.some(p => p.id === id));
   const [message, paintMessage] = useState("");
@@ -706,6 +706,9 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   }
 
   const wsList = wsRes.data ?? [];
+  const knownLabels = workspaceDisplayNames(wsList);
+  const labelsById = new Map(wsList.map(w => [bare(w.id), knownLabels.get(w.id) ?? w.name]));
+  const ambiguous = new Set(labelsById.values()).size < labelsById.size;
   const wsFailure = wsRes.error;
   const retryWorkspaces = () => {
     if (!wsFailure || retryWorkspaceError.current !== wsFailure || !isCurrent() || running.current) return;
@@ -779,13 +782,14 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
           <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{plainReason(wsFailure)}</div>
           <Button size="sm" disabled={busy} onClick={retryWorkspaces}>Retry workspaces</Button>
         </div> : wsList.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No workspaces yet. They join the organisation only.</div> : (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{wsList.map((w) => <Checkbox key={w.id} disabled={busy} checked={wsIds.includes(bare(w.id))} label={w.name} onChange={(on) => selectAccess("wsIds", bare(w.id), on)} />)}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{wsList.map((w) => <Checkbox key={w.id} disabled={busy} checked={wsIds.includes(bare(w.id))} label={labelsById.get(bare(w.id)) ?? w.name} onChange={(on) => selectAccess("wsIds", bare(w.id), on)} />)}</div>
         )}
       </div>
+      {ambiguous && !wsFailure && <p class="hint">Some workspaces share a name. Confirm which workspace you mean before including it in an invitation.</p>}
       {offered.length > 0 && (
         <div>
           <div class="lbl">Projects</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{offered.map((p) => <Checkbox key={p.id} disabled={busy} checked={chosen.includes(p.id)} label={p.name} sub={wsIds.length > 1 ? p.ws : undefined} onChange={(on) => selectAccess("projectIds", p.id, on)} />)}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{offered.map((p) => <Checkbox key={p.id} disabled={busy} checked={chosen.includes(p.id)} label={p.name} sub={wsIds.length > 1 ? labelsById.get(p.workspaceId) ?? p.ws : undefined} onChange={(on) => selectAccess("projectIds", p.id, on)} />)}</div>
           <div class="hint">They join the projects you tick as a member when they accept.</div>
         </div>
       )}
