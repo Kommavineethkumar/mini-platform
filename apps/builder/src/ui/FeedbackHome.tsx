@@ -9,7 +9,7 @@
 // says "Marked done." (and "Canvas will show it was changed." once Canvas said so) and offers Undo for a few seconds.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, frameHidden, Icon, motionLevel, TRAIL_APP_ICON, TRAIL_APP_NAME } from "@mini/kit";
-import { WORK_FEEDBACK_POLL_MS, type WorkFeedbackApp, type WorkFeedbackBack } from "@mini/sdk";
+import { WORK_FEEDBACK_POLL_MS, type WorkBoardUpdate, type WorkFeedbackApp, type WorkFeedbackBack, type WorkOutline } from "@mini/sdk";
 import {
   DONE_UNDO_MS, doneFor, doneLine, feedbackLine, homeNotes, markDone, noteOf, readDoneBook, storedDone, unmarkDone, type DoneBook, type FeedbackFrom,
   type HomeNote,
@@ -21,10 +21,14 @@ export interface FeedbackHost {
     ask(project: string): Promise<WorkFeedbackBack>;
     /** Closing the loop: tell the app a note came from that it was dealt with (or not after all); true when it marked it. */
     answer?(project: string, app: WorkFeedbackApp, id: string, done: boolean): Promise<boolean>;
+    /** Keeping the board in step (ui/BoardInStep.tsx): bring the board this app was put on up to date. */
+    update?(project: string, outline: WorkOutline): Promise<WorkBoardUpdate>;
     rest(): void;
   } | null;
   onActive?: (cb: (active: boolean) => void) => () => void;
   done?: { get(): Promise<unknown>; set(value: unknown): Promise<void> };
+  /** Keeping the board in step: what was last put on a board, per app, kept on this device. */
+  boards?: { get(): Promise<unknown>; set(value: unknown): Promise<void> };
 }
 
 /** The line Done leaves: which note, the app it came from, and whether that app said it marked it. */

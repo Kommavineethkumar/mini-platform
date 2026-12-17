@@ -111,7 +111,10 @@ also shows who is working there right now, as dots in their colours and a count 
 has that board or session open (`work.here`, "Who is there now" in [trail.md](trail.md)). And what people said about an app
 Builder sent out, the comments on its frames and the cards in its review session, comes back to that app's working screen
 (`work.feedback`, "Feedback comes home" in [trail.md](trail.md)). Done on a note there goes back too: the comment or card shows
-"Changed in Builder" to everyone who can see it ("Closing the loop" in [trail.md](trail.md)). See [trail.md](trail.md).
+"Changed in Builder" to everyone who can see it ("Closing the loop" in [trail.md](trail.md)). When the app changes after it was
+put on a board, its working screen offers "Update the board", which brings that board up to date in place: new parts added,
+parts no longer in the app dimmed rather than deleted ("Keeping the board in step" in [trail.md](trail.md)). See
+[trail.md](trail.md).
 
 ## What the script drives, and what stood in
 

@@ -9573,9 +9573,10 @@
         },
         {
           "id": "work.feedback.canvas",
-          "version": "1.1.0",
+          "version": "1.2.0",
           "features": [
-            "answered"
+            "answered",
+            "update"
           ]
         }
       ],
@@ -10900,7 +10901,7 @@
         },
         {
           "id": "work.feedback.creative",
-          "version": "1.1.0",
+          "version": "1.2.0",
           "features": [
             "answered"
           ]

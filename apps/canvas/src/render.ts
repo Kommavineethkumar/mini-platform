@@ -103,6 +103,8 @@ export interface Scene {
   sway?: number;
   /** Follow the flow (Labs, flow.ts): where the selection leads, drawn as moving dots and step numbers. Live board only. */
   flow?: FlowLook | null;
+  /** Keeping the board in step (Labs, boardInStep.ts): parts just brought in from the app, outlined in the accent as it fades (1 to 0). Live board only. */
+  lit?: ReadonlyMap<ShapeId, number>;
 }
 
 /** The flow from the selection as drawn this frame. */
@@ -373,6 +375,34 @@ export function hairline(css: number, zoom: number, dpr: number): number {
  * puts a soft shadow under its fill, deeper the higher it is lifted; below 0 (the default) it is drawn flat.
  */
 function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally) {
+  if (!s.notInApp) { drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally); return; }
+  // Keeping the board in step (Trail, Labs; boardInStep.ts): a part no longer in the app is dimmed and says so.
+  g.save();
+  g.globalAlpha = (typeof g.globalAlpha === "number" ? g.globalAlpha : 1) * NOT_IN_APP_ALPHA;
+  drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally);
+  g.restore();
+  drawNotInApp(g, s, m, pal, zoom);
+}
+
+/** How strongly a part no longer in the app is drawn, and the words it shows. */
+const NOT_IN_APP_ALPHA = 0.45;
+export const NOT_IN_APP_WORDS = "Not in the app now";
+const NOT_IN_APP_SIZE = 12;
+
+/** "Not in the app now", small and quiet along the bottom of the shape, where it is big enough to read. */
+function drawNotInApp(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number) {
+  if (NOT_IN_APP_SIZE * zoom < 8 || s.h * zoom < 40) return;
+  g.save();
+  g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+  g.beginPath(); g.rect(0, 0, s.w, s.h); g.clip();
+  g.fillStyle = pal.muted;
+  g.font = `${NOT_IN_APP_SIZE}px ${pal.font}`;
+  g.textBaseline = "bottom";
+  g.fillText(NOT_IN_APP_WORDS, 8, s.h - 6);
+  g.restore();
+}
+
+function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally) {
   const plain = isTranslation(m);
   const pxW = s.w * zoom, pxH = s.h * zoom, maxPx = Math.max(pxW, pxH);
   const { fill } = pal.fills[s.fill], { stroke } = pal.fills[s.stroke];
@@ -984,6 +1014,11 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     g.restore();
   }
   cutTo(NO_CLIP);
+  for (const [id, alpha] of scene.lit ?? []) {
+    const b = layout.hidden.has(id) ? undefined : boundsOf(id);
+    if (!b || !(alpha > 0)) continue;
+    g.save(); g.globalAlpha = Math.min(1, alpha); outline(g, { x: b.x - 3 / zoom, y: b.y - 3 / zoom, w: b.w + 6 / zoom, h: b.h + 6 / zoom }, pal.accent, zoom, false, dpr); g.restore();
+  }
   if (scene.flow) drawFlow(g, scene.flow, lineOf, (id) => (layout.hidden.has(id) ? undefined : boundsOf(id)), pal, zoom);
 
   for (const p of scene.peers) {

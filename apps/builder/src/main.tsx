@@ -5,6 +5,7 @@ import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
 import { sentencePrefill } from "./core/draftCreate";
 import { HANDOFF_SEEN_KEY } from "./core/handoff";
 import { FEEDBACK_DONE_KEY } from "./core/feedback";
+import { BOARDS_KEY } from "./core/inStep";
 import { TRAIL_BOOK_KEY } from "./core/trail";
 import { connect } from "./core/connect";
 import { Store, type KvLike } from "./core/persist";
@@ -154,6 +155,8 @@ async function boot() {
       feedback: {
         source: () => { const link = (mini as { link?: MiniLink }).link; return link ? workFeedbackSource(link) : null; }, onActive: mini.onActive,
         done: { get: () => mini.kv.get(FEEDBACK_DONE_KEY), set: (v: unknown) => mini.kv.set(FEEDBACK_DONE_KEY, v) },
+        // Keeping the board in step (Labs, core/inStep.ts): what was last put on a board, per app.
+        boards: { get: () => mini.kv.get(BOARDS_KEY), set: (v: unknown) => mini.kv.set(BOARDS_KEY, v) },
       },
       request: (method: string, path: string) => mini.request(method, path),
       // The shell's install review takes it from here (ui/shell/src/state/builderHook.ts); it does not answer Builder.
