@@ -53,3 +53,14 @@ describe("when Terminal tells the host", () => {
     expect(endedAlert(undefined, 1, T0, false)).toBeNull();
   });
 });
+
+describe("long command alerts", () => {
+  it("a failed command starts the failed alert, a clean one the quiet one", () => {
+    const acts = ta.activitiesOf(manifest);
+    const done = acts.find((a) => a.id === "command-finished")!, failed = acts.find((a) => a.id === "command-failed")!;
+    const ev = (exit: number) => ({ source: "app" as const, name: "command.finished", data: { title: "zsh", exit, took: "2m" } });
+    expect(ta.matches(done.triggers[0]!, ev(0))).toBe(true);
+    expect(ta.matches(failed.triggers[0]!, ev(0))).toBe(false);
+    expect(ta.matches(failed.triggers[0]!, ev(2))).toBe(true);
+  });
+});

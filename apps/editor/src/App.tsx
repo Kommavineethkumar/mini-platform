@@ -22,7 +22,7 @@ import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import { GHOST_REDRAW_MS, ghostDraw, ghostDrawnText } from "./rewindGhost";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
-import { RecentStore } from "./recent";
+import { type RecentFile, RecentStore } from "./recent";
 import { countSelection, selectionLabel, type SelectionCount } from "./counts";
 import { autosaveOn, wrapLinesOn } from "./settings";
 import { AUTOSAVE_PAUSE_MS, Autosaver, autosaveHold } from "./autosave";
@@ -113,6 +113,8 @@ const toMs = (t: number): number => (t > 0 && t < 1e11 ? t * 1000 : t);
 const clock = (at: number): string => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const wholeNumber = (v: unknown): number | undefined => { const n = typeof v === "string" ? Number(v) : v; return typeof n === "number" && Number.isFinite(n) && n >= 1 ? Math.floor(n) : undefined; };
 const WALK_TTL_MS = 30_000;
+/** How many recent files the welcome screen lists. */
+const WELCOME_RECENT = 5;
 /** Selections longer than this (in UTF-16 units) show their length only. */
 const SELECTION_COUNT_MAX = 500_000;
 /** Shown again after less than this, the folder listings are left as they are; the open files are checked either way. */
@@ -270,6 +272,8 @@ export function App() {
   const openTabs = useMemo(() => new SessionStore(mini.kv, browserStorage()), []);
   /** The files the person opens, per workspace, for the "Recent files" widget (recent.ts). Best effort: never fails an open. */
   const recentFiles = useMemo(() => new RecentStore(mini.kv), []);
+  /** The newest few recent files, for the welcome screen while no tab is open; tagged with the workspace they were read for. */
+  const [recentShown, setRecentShown] = useState<{ ws: string; files: RecentFile[] } | null>(null);
   const [restored, setRestored] = useState(0);
   /** True until this workspace's remembered tabs are back: the empty tab list in between must not overwrite them. */
   const restoring = useRef(true);
@@ -534,6 +538,16 @@ export function App() {
       setDirs((d) => { if (!d[a]?.entries) void loadDir(a); return d; });
     }
   }, [loadDir]);
+
+  // The welcome screen offers the last files opened here, read again whenever it comes back (no tab open, folder listed).
+  const storageTaken = taken.includes(STORAGE_CAP), rootEntries = dirs[""]?.entries;
+  useEffect(() => {
+    if (tabs.length || storageTaken || !rootEntries) return;
+    const ws = wsRef.current;
+    let live = true;
+    void recentFiles.list(ws).then((files) => { if (live && wsRef.current === ws) setRecentShown({ ws, files: files.slice(0, WELCOME_RECENT) }); });
+    return () => { live = false; };
+  }, [tabs.length, storageTaken, rootEntries, recentFiles]);
 
   // ------------------------------------------------------------------ files
   const openFile = useCallback(async (input: string, at?: Pos): Promise<string> => {
@@ -2047,6 +2061,16 @@ export function App() {
                 <div class="welcome-a">
                   <Button kind="primary" icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
                 </div>
+                {!tabs.length && !storageTaken && recentShown?.ws === wsRef.current && recentShown.files.length > 0 && (
+                  <nav class="welcome-recent" aria-label="Recent files">
+                    <h3 class="welcome-rh">Recent</h3>
+                    {recentShown.files.map((f) => (
+                      <Button key={f.path} kind="ghost" size="sm" icon="file" class="welcome-rf" title={f.path} onClick={() => void openFile(f.path).catch(() => {})}>
+                        <span class="welcome-rn">{basename(f.path)}</span>{dirname(f.path) && <span class="welcome-rd">{dirname(f.path)}</span>}
+                      </Button>
+                    ))}
+                  </nav>
+                )}
               </>}
             </div></div>
           )}

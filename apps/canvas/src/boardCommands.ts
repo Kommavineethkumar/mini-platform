@@ -62,9 +62,9 @@ export function boardCommands(act: () => BoardActions): Command[] {
     { id: "order.front", label: "Bring to front", shortcut: "]", keywords: ["reorder", "arrange"], enabled: (ctx) => idle(ctx) && needsEditableSelection(ctx), run: () => act().reorderSelection("front") },
     { id: "order.back", label: "Send to back", shortcut: "[", keywords: ["reorder", "arrange"], enabled: (ctx) => idle(ctx) && needsEditableSelection(ctx), run: () => act().reorderSelection("back") },
     { id: "edit.selectAll", label: "Select all", shortcut: "Mod+A", enabled: (ctx) => idle(ctx) && ctx.doc.size > 0, run: () => act().selectAll() },
-    { id: "view.fit", label: "Zoom to fit", keywords: ["whole board", "everything"], enabled: idle, run: () => act().fit() },
-    { id: "view.zoomIn", label: "Zoom in", keywords: ["bigger", "closer"], enabled: idle, run: () => act().zoomBy(1.25) },
-    { id: "view.zoomOut", label: "Zoom out", keywords: ["smaller", "further"], enabled: idle, run: () => act().zoomBy(1 / 1.25) },
+    { id: "view.fit", label: "Zoom to fit", shortcut: "Shift+1", keywords: ["whole board", "everything"], enabled: idle, run: () => act().fit() },
+    { id: "view.zoomIn", label: "Zoom in", shortcut: "Mod+=", keywords: ["bigger", "closer"], enabled: idle, run: () => act().zoomBy(1.25) },
+    { id: "view.zoomOut", label: "Zoom out", shortcut: "Mod+-", keywords: ["smaller", "further"], enabled: idle, run: () => act().zoomBy(1 / 1.25) },
     { id: "view.overview.show", label: "Show overview", keywords: ["mini-map", "minimap", "map", "where am I"], enabled: (ctx) => idle(ctx) && act().overview?.on === false, run: () => act().overview?.set(true) },
     { id: "view.overview.hide", label: "Hide overview", keywords: ["mini-map", "minimap", "map"], enabled: (ctx) => idle(ctx) && act().overview?.on === true, run: () => act().overview?.set(false) },
     ...a.panels.map((p): Command => ({

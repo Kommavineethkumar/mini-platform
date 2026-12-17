@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
-import { categoryCounts, dayLabel, filterHours, groupByDay, weekSummary } from "../src/history";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { categoryCounts, dayLabel, filterHours, groupByDay, highlight, weekSummary } from "../src/history";
 import { HistoryList } from "../src/HistoryList";
 import type { Row } from "../src/core";
 
@@ -28,6 +28,11 @@ describe("history helpers", () => {
     expect(filterHours(hours, "read notes", null).map(h => h.id)).toEqual(["b"]);
     expect(filterHours(hours, "", "Learning").map(h => h.id)).toEqual(["b", "c"]);
   });
+  it("marks every matched word, any case", () => {
+    expect(highlight("Read the Paper", "paper read")).toEqual([{ text: "Read", hit: true }, { text: " the ", hit: false }, { text: "Paper", hit: true }]);
+    expect(highlight("a+b", "+")).toEqual([{ text: "a", hit: false }, { text: "+", hit: true }, { text: "b", hit: false }]);
+    expect(highlight("Plan", "")).toEqual([{ text: "Plan", hit: false }]);
+  });
   it("counts categories, groups newest first and sums the week", () => {
     expect(categoryCounts(hours)[0]).toEqual({ category: "Learning", count: 2 });
     expect(groupByDay(hours, today).map(g => [g.label, g.hours.map(h => h.id)])).toEqual([["Today", ["b", "a"]], ["Yesterday", ["c"]], ["Mon 14 Dec", ["d"]]]);
@@ -46,6 +51,8 @@ describe("HistoryList", () => {
     expect(document.activeElement).toBe(input);
     await act(() => { input.value = "chapter"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(host.querySelectorAll("article")).toHaveLength(1);
+    expect(host.querySelector("mark")?.textContent).toBe("chapter");
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("1 of 4 hours");
     await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(input.value).toBe("");
     expect(host.querySelectorAll("article")).toHaveLength(4);
@@ -53,5 +60,18 @@ describe("HistoryList", () => {
     await act(() => { learning?.click(); });
     expect(learning?.getAttribute("aria-pressed")).toBe("true");
     expect(host.querySelectorAll("article")).toHaveLength(2);
+  });
+
+  it("exports only the hours a filter shows", async () => {
+    const onExport = vi.fn();
+    await act(() => render(<HistoryList hours={hours} today={today} onExport={onExport} />, host));
+    expect(host.textContent).not.toContain("Export these as CSV");
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Search hours"]');
+    if (!input) throw new Error("no search");
+    await act(() => { input.value = "read"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const button = [...host.querySelectorAll("button")].find(b => b.textContent === "Export these as CSV");
+    expect(button?.getAttribute("type")).toBe("button");
+    await act(() => { button?.click(); });
+    expect(onExport.mock.calls[0]?.[0].map((h: { id: string }) => h.id)).toEqual(["b", "c"]);
   });
 });

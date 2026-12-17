@@ -24,3 +24,4 @@
 .sc-find .inp { border-radius: var(--r-round); }
 .sc-slash { display: inline-flex; padding-right: var(--sp-05); color: var(--faint); pointer-events: none; }
 .sc-count { padding: var(--sp-1) var(--sp-05) 0; font-size: var(--fs-micro); min-height: calc(var(--fs-micro) * 1.4); }
+.sc-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: 0 0 var(--sp-15); }

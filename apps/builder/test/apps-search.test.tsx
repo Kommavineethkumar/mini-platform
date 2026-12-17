@@ -81,3 +81,86 @@ describe("New apps", () => {
     expect((await s.projects()).find((p) => p.id === d.projectId)?.createdAt).toBe(first?.createdAt);
   });
 });
+
+describe("Duplicate an app", () => {
+  it("names the copy so it never clashes", async () => {
+    const { duplicateName } = await import("../src/ui/StartScreen");
+    expect(duplicateName("Tally")).toBe("Tally copy");
+    expect(duplicateName("Tally", ["Tally copy"])).toBe("Tally copy 2");
+    expect(duplicateName("Tally copy", ["Tally copy", "tally copy 2"])).toBe("Tally copy 3");
+    expect(duplicateName("")).toBe("Untitled app copy");
+    expect(duplicateName("x".repeat(40)).length).toBeLessThanOrEqual(40);
+  });
+
+  it("offers Duplicate in an app's More menu", async () => {
+    const onDuplicateApp = vi.fn();
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: [app("a", "Tally")], onDuplicateApp }), root); });
+    await act(async () => { root.querySelector<HTMLButtonElement>('[aria-label="More for Tally"]')!.click(); });
+    const item = [...document.querySelectorAll<HTMLElement>("[role=menuitem], button")].find((b) => b.textContent?.trim() === "Duplicate");
+    expect(item).toBeTruthy();
+    await act(async () => { item!.click(); });
+    expect(onDuplicateApp).toHaveBeenCalledWith("a");
+  });
+});
+
+describe("Surprise me and Clear", () => {
+  it("fills a fresh idea, and Clear empties the box", async () => {
+    const { SURPRISES, surprise } = await import("../src/core/examples");
+    expect(surprise(SURPRISES[0]!, 0)).not.toBe(SURPRISES[0]);
+    expect(SURPRISES).toContain(surprise("", 0.999));
+    const onSend = vi.fn();
+    await act(async () => { render(h(StartScreen, { model: null, onSend, onContinue: vi.fn() }), root); });
+    const btn = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);
+    await act(async () => { btn("Surprise me")!.click(); });
+    const area = root.querySelector<HTMLTextAreaElement>("textarea")!;
+    expect(SURPRISES).toContain(area.value);
+    expect(onSend).not.toHaveBeenCalled();
+    await act(async () => { btn("Clear")!.click(); });
+    expect(area.value).toBe("");
+    expect(btn("Surprise me")).toBeTruthy();
+  });
+});
+
+describe("Your apps count", () => {
+  it("counts the apps, and how many match a search", async () => {
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
+    expect(root.querySelector(".bd-apps-count")?.textContent).toBe("4");
+    const field = search()!;
+    await act(async () => { field.value = "habit"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.querySelector(".bd-apps-count")?.textContent).toBe("2 of 4");
+  });
+});
+
+describe("Search marks", () => {
+  it("marks the words a search found in each name", async () => {
+    const { highlightParts } = await import("../src/ui/StartScreen");
+    expect(highlightParts("Habit tracker", "hab")).toEqual([{ text: "Hab", hit: true }, { text: "it tracker", hit: false }]);
+    expect(highlightParts("Habit tracker", "")).toEqual([{ text: "Habit tracker", hit: false }]);
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
+    const field = search()!;
+    await act(async () => { field.value = "box"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect([...root.querySelectorAll("mark.bd-app-hit")].map((m) => m.textContent)).toEqual(["box"]);
+    expect(names()).toEqual(["Recipe box"]);
+  });
+});
+
+describe("Search keys", () => {
+  it("Enter opens the first match, and Down moves into the list", async () => {
+    const onOpenApp = vi.fn();
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS, onOpenApp }), root); });
+    const field = search()!;
+    await act(async () => { field.value = "budget"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(onOpenApp).toHaveBeenCalledWith("c");
+    await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+    expect(document.activeElement?.classList.contains("bd-app-open")).toBe(true);
+  });
+});
+
+describe("Edited time", () => {
+  it("the full time is in the tooltip beside the short one", async () => {
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: [app("a", "Tally", Date.UTC(2026, 11, 17, 12))] }), root); });
+    const when = root.querySelector<HTMLElement>(".bd-app-when")!;
+    expect(when.title).toMatch(/^Last edited .*2026/);
+  });
+});

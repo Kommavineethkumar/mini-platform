@@ -19,7 +19,7 @@ vi.mock("../../state/shortcuts", async (orig) => {
 import { labHyper } from "../../state/labs";
 import { activeBindings, mapButtonHeld, mapKeepLit, recordingChord, saveShortcutPrefs, shortcutOs, shortcutPrefs } from "../../state/shortcuts";
 import { EMPTY_PREFS, formatChord } from "../../state/shortcutsModel";
-import { Shortcuts, countText, isTyping } from "./Shortcuts";
+import { Shortcuts, countShowOnly, countText, isTyping, keepFor } from "./Shortcuts";
 
 const nav = vi.fn();
 const toast = vi.fn();
@@ -77,5 +77,31 @@ describe("find an action", () => {
     expect(isTyping(document.createElement("textarea"))).toBe(true);
     const cb = document.createElement("input"); cb.type = "checkbox";
     expect(isTyping(cb)).toBe(false);
+  });
+});
+
+describe("show only", () => {
+  const chip = (t: string) => [...root.querySelectorAll<HTMLButtonElement>(".sc-chips button")].find((b) => b.textContent?.startsWith(t));
+  const cmds = () => [...root.querySelectorAll("[data-cmd]")].map((r) => r.getAttribute("data-cmd"));
+
+  it("filters to actions with no key, and to keys you changed once there are some", async () => {
+    expect(chip("Changed")).toBeUndefined();
+    act(() => chip("No key")!.click());
+    expect(chip("No key")!.getAttribute("aria-pressed")).toBe("true");
+    expect(cmds()).toContain("pane.dock");
+    expect(cmds()).not.toContain("togglePalette");
+    act(() => chip("All")!.click());
+    expect(cmds()).toContain("togglePalette");
+    shortcutPrefs.value = { ...EMPTY_PREFS, overrides: { closeView: { key: "Mod+Shift+J" } } };
+    await flush();
+    act(() => chip("Changed")!.click());
+    expect(cmds()).toEqual(["closeView"]);
+    expect(root.querySelector(".sc-count")?.textContent).toMatch(/^1 of \d+ actions match$/);
+  });
+
+  it("keeps the rules plain", () => {
+    expect(keepFor("all", { changed: false, hasKey: true })).toBe(true);
+    expect(keepFor("noKey", { changed: true, hasKey: true })).toBe(false);
+    expect(countShowOnly([{ changed: true, hasKey: false }, { changed: false, hasKey: true }])).toEqual({ all: 2, changed: 1, noKey: 1 });
   });
 });

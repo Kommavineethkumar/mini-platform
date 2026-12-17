@@ -336,3 +336,26 @@ it("keeps the device policy in More actions and shows the filter only when statu
     request.mockReset();
   }
 });
+
+it("finds a device by its name, owner or OS once the list is long", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const devices = ["Studio iMac", "Ana laptop", "Field phone", "Desk PC", "Spare Mac", "Old tablet"].map((name, i) => ({ id: `d${i}`, name, ownerName: i === 2 ? "Rosa" : "Teammate", userId: `u${i}`, os: i === 3 ? "Windows" : "macOS", miniVersion: "1", status: "approved" }));
+  request.mockImplementation(async () => ({ devices }));
+  setAccount("fixture");
+  try {
+    await act(() => render(<Devices />, root));
+    const field = await vi.waitFor(() => { const f = root.querySelector<HTMLInputElement>("input[aria-label='Find a device']"); if (!f) throw new Error("no field"); return f; });
+    const names = () => [...root.querySelectorAll("tbody b")].map((b) => b.textContent);
+    await act(() => { field.value = "rosa"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(names()).toEqual(["Field phone"]);
+    await act(() => { field.value = "windows"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(names()).toEqual(["Desk PC"]);
+    await act(() => { field.value = "zzz"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.textContent).toContain("No devices match");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    setAccount("");
+    request.mockReset();
+  }
+});

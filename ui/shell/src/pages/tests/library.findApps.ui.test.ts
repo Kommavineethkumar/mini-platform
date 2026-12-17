@@ -60,3 +60,35 @@ describe("the pill search", () => {
     expect(root.querySelector('button[aria-label="Clear search"]')).toBeNull();
   });
 });
+
+describe("how many, and in what order", () => {
+  it("says how many apps show, and out of how many while searching", async () => {
+    await show();
+    const count = () => root.querySelector('[data-testid="lib-count"]')?.textContent;
+    expect(count()).toBe("4 apps");
+    type("tim");
+    expect(count()).toBe("1 of 4 apps");
+  });
+
+  it("sorts by name when asked, and remembers it on this device", async () => {
+    await show();
+    expect(names()).toEqual(["Notes", "Calendar", "Timer", "Weather"]);
+    const sel = root.querySelector<HTMLSelectElement>('select[aria-label="Sort apps"]')!;
+    act(() => { sel.value = "name"; sel.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(names()).toEqual(["Calendar", "Notes", "Timer", "Weather"]);
+    expect(localStorage.getItem("mini.library.sort")).toBe("name");
+  });
+});
+
+describe("nothing found", () => {
+  it("names the search and offers one step: clear it", async () => {
+    await show();
+    type("zzz");
+    expect(root.textContent).toContain("No apps match “zzz”");
+    const clear = [...root.querySelectorAll("button")].find((b) => b.textContent === "Clear search")!;
+    expect(clear).toBeDefined();
+    act(() => { clear.click(); });
+    expect(names()).toHaveLength(4);
+    expect(document.activeElement).toBe(search());
+  });
+});

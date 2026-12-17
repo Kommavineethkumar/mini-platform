@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
-import { STARTERS } from "../core/examples";
+import { STARTERS, surprise } from "../core/examples";
 import type { ProjectInfo } from "../core/persist";
 import type { AppPicture } from "../core/pictures";
 import { groupWays, wayLabel, waysCount } from "../core/ways";
@@ -32,6 +32,24 @@ export const NEW_FOR_MS = 24 * 60 * 60_000;
 export const isNewApp = (a: Pick<ProjectInfo, "createdAt">, now = Date.now()): boolean =>
   typeof a.createdAt === "number" && now - a.createdAt >= 0 && now - a.createdAt < NEW_FOR_MS;
 
+/** The name a duplicate is kept under: "Tally copy", "Tally copy 2", … never the same as an app already kept, and within the name limit. */
+export function duplicateName(name: string, taken: readonly string[] = []): string {
+  const base = (name.trim() || "Untitled app").replace(/ copy(?: \d+)?$/, "");
+  const used = new Set(taken.map((t) => t.trim().toLowerCase()));
+  for (let n = 1; ; n++) {
+    const tag = n === 1 ? " copy" : ` copy ${n}`;
+    const candidate = `${base.slice(0, MAX_NAME - tag.length).trimEnd()}${tag}`;
+    if (!used.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
+/** The full time an app was last changed, for the tooltip on "Edited 5 min ago": "Last edited Thursday, 17 December 2026 at 14:32". */
+export function editedOn(at: number): string {
+  try {
+    return `Last edited ${new Date(at).toLocaleString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" })}`;
+  } catch { return "Last edited"; }
+}
+
 export interface StartScreenProps {
   /** What is in the box when Start opens (a suggestion Builder was opened with). */
   initial?: string;
@@ -53,6 +71,8 @@ export interface StartScreenProps {
   ways?: boolean;
   onOpenApp?: (id: string) => void;
   onRenameApp?: (id: string, name: string) => void;
+  /** Keeps a copy of the app as a new app of its own; the one it came from does not change. */
+  onDuplicateApp?: (id: string) => void;
   onDeleteApp?: (id: string) => void;
   /** Opens the template picker (the studio's "What are you making?" sheet). */
   onTemplate?: () => void;
@@ -123,6 +143,9 @@ export function StartScreen(p: StartScreenProps) {
             value={text} onInput={setText} />
           <div class="bd-start-foot">
             <span class="muted small bd-start-hint">Enter to make it, Shift+Enter for a new line</span>
+            {text
+              ? <Button kind="ghost" size="sm" onClick={() => fill("")}>Clear</Button>
+              : <Button kind="ghost" size="sm" icon="wand" title="Put a random idea in the box" onClick={() => fill(surprise(text))}>Surprise me</Button>}
             <Button kind="primary" size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
           </div>
         </div>
@@ -168,12 +191,28 @@ export function orderApps(apps: readonly ProjectInfo[], order: AppsOrder): Proje
     : [...apps].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+/** A name cut into plain and matched parts, so the words a search found can be marked; one plain part when nothing matched. */
+export function highlightParts(name: string, query: string): { text: string; hit: boolean }[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [{ text: name, hit: false }];
+  const lower = name.toLowerCase();
+  const hit = new Array<boolean>(name.length).fill(false);
+  for (const w of words) for (let i = lower.indexOf(w); i !== -1; i = lower.indexOf(w, i + 1)) hit.fill(true, i, i + w.length);
+  const parts: { text: string; hit: boolean }[] = [];
+  for (let i = 0; i < name.length; i++) {
+    const last = parts[parts.length - 1];
+    if (last && last.hit === hit[i]) last.text += name[i];
+    else parts.push({ text: name[i]!, hit: hit[i]! });
+  }
+  return parts.length ? parts : [{ text: name, hit: false }];
+}
+
 /** Whether a key press happened in a place that takes typing, where "/" is a character and not a shortcut. */
 const typingIn = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 /** The search over the person's apps: a pill with "/" to jump to it from anywhere on Start, and Escape to clear it. */
-function AppsSearch({ value, onInput }: { value: string; onInput: (v: string) => void }) {
+function AppsSearch({ value, onInput, onPick }: { value: string; onInput: (v: string) => void; onPick?: () => void }) {
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -188,10 +227,16 @@ function AppsSearch({ value, onInput }: { value: string; onInput: (v: string) =>
   return (
     <label class="bd-apps-search">
       <Icon name="search" size={14} />
-      <input ref={field} type="search" class="bd-apps-search-in" aria-label="Search your apps" placeholder="Search apps" value={value}
+      <input ref={field} type="search" class="bd-apps-search-in" aria-label="Search your apps" placeholder="Search apps" value={value} title="Enter opens the first match"
         onInput={(e) => onInput((e.currentTarget as HTMLInputElement).value)}
         onKeyDown={(e) => {
           if (e.key === "Escape" && value) { e.preventDefault(); e.stopPropagation(); onInput(""); }
+          // Enter opens the first app that matches; Down moves to the list, where Tab and Enter work as usual.
+          else if (e.key === "Enter" && value.trim() && onPick) { e.preventDefault(); onPick(); }
+          else if (e.key === "ArrowDown") {
+            const first = (e.currentTarget as HTMLElement).closest(".bd-apps")?.querySelector<HTMLElement>(".bd-app-open");
+            if (first) { e.preventDefault(); first.focus(); }
+          }
         }} />
       {value
         ? <IconButton icon="x" size={12} label="Clear search" onClick={() => { onInput(""); field.current?.focus(); }} />
@@ -201,7 +246,7 @@ function AppsSearch({ value, onInput }: { value: string; onInput: (v: string) =>
 }
 
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Rename and Delete are in its menu. */
-function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, pictures, ways }: StartScreenProps) {
+function YourApps({ apps, recent, onOpenApp, onRenameApp, onDuplicateApp, onDeleteApp, notice, pictures, ways }: StartScreenProps) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // Other ways kept together (Labs): which app's copies are shown under it. One family at a time keeps the grid calm.
   const [family, setFamily] = useState<string | null>(null);
@@ -229,14 +274,16 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, p
           <span class="bd-app-mark" aria-hidden="true">{appName(a).charAt(0).toUpperCase()}</span>
           <span class="bd-app-text">
             <span class="bd-app-title">
-              <span class="bd-app-name ell">{label ?? appName(a)}</span>
+              <span class="bd-app-name ell">{label ?? (query.trim()
+                ? highlightParts(appName(a), query).map((p, i) => p.hit ? <mark key={i} class="bd-app-hit">{p.text}</mark> : p.text)
+                : appName(a))}</span>
               {isNewApp(a) && <span class="bd-app-new">New</span>}
             </span>
-            <span class="bd-app-when muted small">{editedAgo(a.updatedAt)}</span>
+            <span class="bd-app-when muted small" title={editedOn(a.updatedAt)}>{editedAgo(a.updatedAt)}</span>
           </span>
         </button>
       )}
-      {(onRenameApp || onDeleteApp) && renaming !== a.id && (
+      {(onRenameApp || onDuplicateApp || onDeleteApp) && renaming !== a.id && (
         <IconButton icon="more" label={`More for ${appName(a)}`} haspopup="menu" expanded={menu?.id === a.id}
           onClick={(e) => {
             const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -248,12 +295,19 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, p
   return (
     <section class="bd-apps" aria-labelledby="bd-apps-h">
       <div class="bd-apps-head">
-        <h2 id="bd-apps-h" class="bd-apps-h">Your apps</h2>
+        <h2 id="bd-apps-h" class="bd-apps-h">
+          Your apps
+          {all && all.length > 0 && (
+            <span class="bd-apps-count num" aria-label={query.trim() && list ? `${list.length} of ${all.length} apps` : `${all.length} apps`}>
+              {query.trim() && list ? `${list.length} of ${all.length}` : all.length}
+            </span>
+          )}
+        </h2>
         {searchable && (
           <>
             <Segmented label="Sort apps" value={order} onChange={setOrder}
               items={[{ value: "recent", label: "Recent" }, { value: "name", label: "A–Z" }]} />
-            <AppsSearch value={query} onInput={setQuery} />
+            <AppsSearch value={query} onInput={setQuery} onPick={() => { const first = list?.[0]; if (first) onOpenApp?.(first.id); }} />
           </>
         )}
       </div>
@@ -306,6 +360,7 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, p
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="App" onClose={() => setMenu(null)}>
           {onRenameApp && <MenuItem icon="edit" onClick={() => { setRenaming(menu.id); setMenu(null); }}>Rename</MenuItem>}
+          {onDuplicateApp && <MenuItem icon="copy" onClick={() => { const id = menu.id; setMenu(null); onDuplicateApp(id); }}>Duplicate</MenuItem>}
           {onDeleteApp && (
             <MenuItem icon="trash" danger onClick={() => { setDeleting(all?.find((a) => a.id === menu.id) ?? null); setMenu(null); }}>Delete…</MenuItem>
           )}
@@ -319,7 +374,7 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, p
               <Button kind="danger" onClick={() => { const id = deleting.id; setDeleting(null); onDeleteApp?.(id); }}>Delete app</Button>
             </>
           )}>
-          <p>This deletes the app and every version of it from Builder. It can't be undone. If you added it to your Mini, that copy stays.</p>
+          <p>This deletes the app and every version of it from Builder. You can undo it for a few seconds after. If you added it to your Mini, that copy stays.</p>
         </Dialog>
       )}
     </section>

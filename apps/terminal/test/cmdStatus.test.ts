@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cmdPill, elapsed, took } from "../src/cmdStatus";
+import { cmdPill, commandAlert, elapsed, outputText, took } from "../src/cmdStatus";
 
 describe("command status pill", () => {
   it("shows a running clock", () => {
@@ -16,5 +16,21 @@ describe("command status pill", () => {
     expect(failed).toMatchObject({ text: "Failed · 1m 1s", kind: "danger" });
     expect(failed.tip).toContain("exit code 2");
     expect(cmdPill({ since: 0, took: 0, exit: null }, 0).kind).toBe("neutral");
+  });
+});
+
+describe("last command's output", () => {
+  it("keeps the lines, without trailing spaces or blank edges", () => {
+    expect(outputText(["", "a  ", "", "b", "   ", ""])).toBe("a\n\nb");
+    expect(outputText(["", " "])).toBe("");
+  });
+});
+
+describe("long command alert", () => {
+  it("alerts only for a long command you were not watching", () => {
+    expect(commandAlert({ since: 0 }, 0, 10_000, false, "zsh")).toBeNull();
+    expect(commandAlert({ since: 0 }, 0, 60_000, true, "zsh")).toBeNull();
+    expect(commandAlert({ since: 0 }, null, 60_000, false, "zsh")).toBeNull();
+    expect(commandAlert({ since: 0 }, 1, 65_000, false, "zsh")).toMatchObject({ name: "command.finished", data: { exit: 1, took: "1m 5s" }, fallback: { priority: "high" } });
   });
 });

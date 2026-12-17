@@ -3,7 +3,7 @@
 // With the Hyper key lab on: a Hyper chord per action, Caps Lock as Hyper inside this window, and the Hyper map.
 // The keys and the dispatch live in state/shortcuts.ts; the rules in state/shortcutsModel.ts.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, Field, Kbd, Section, Segmented, Toggle, textPx } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Field, Kbd, Section, Segmented, Toggle, textPx } from "@mini/kit";
 import { labHyper } from "../../state/labs";
 import { launcherApps } from "../../state/launcher";
 import {
@@ -47,9 +47,21 @@ export function isTyping(t: EventTarget | null): boolean {
   return !["checkbox", "radio", "button", "submit", "reset", "range", "color", "file"].includes(type);
 }
 
+/** The chips under Find: every action, only the ones with a key you changed, only the ones with no key. */
+export type ShowOnly = "all" | "changed" | "noKey";
+export const SHOW_ONLY: [ShowOnly, string][] = [["all", "All"], ["changed", "Changed"], ["noKey", "No key"]];
+
+export function keepFor(only: ShowOnly, f: { changed: boolean; hasKey: boolean }): boolean {
+  return only === "all" || (only === "changed" ? f.changed : !f.hasKey);
+}
+
+export function countShowOnly(list: { changed: boolean; hasKey: boolean }[]): Record<ShowOnly, number> {
+  return { all: list.length, changed: list.filter((f) => f.changed).length, noKey: list.filter((f) => !f.hasKey).length };
+}
+
 /** The line under Find: how many actions there are, or how many match. */
-export function countText(shown: number, total: number, q: string): string {
-  if (!q.trim()) return `${total} ${total === 1 ? "action" : "actions"}`;
+export function countText(shown: number, total: number, q: string, filtered = false): string {
+  if (!q.trim() && !filtered) return `${total} ${total === 1 ? "action" : "actions"}`;
   return shown ? `${shown} of ${total} ${total === 1 ? "action" : "actions"} match` : "";
 }
 
@@ -67,6 +79,7 @@ export function Shortcuts(props: PageProps) {
   const list = activeBindings.value;
   const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
   const [q, setQ] = useState("");
+  const [only, setOnly] = useState<ShowOnly>("all");
   const [rec, setRec] = useState<Recording | null>(null);
   const [notesOs, setNotesOs] = useState<Os>(os);
   const [status, setStatus] = useState("");
@@ -147,7 +160,10 @@ export function Shortcuts(props: PageProps) {
   const resetAll = () => { const before = prefs.overrides; void save(resetTo(before), "Every key is back to its default.", before); };
 
   const clash = conflicts(list);
-  const shown = catalog ? findActions(catalog, q, keyText) : [];
+  const found = catalog ? findActions(catalog, q, keyText) : [];
+  const facts = (e: CatalogEntry) => ({ changed: !!prefs.overrides[e.cmd], hasKey: !!bindingOf(prefs.overrides, e.cmd, "key", opts) });
+  const tally = countShowOnly(found.map(facts));
+  const shown = found.filter((e) => keepFor(only, facts(e)));
   const groups = groupCatalog(shown);
 
   const recorder = (r: Recording) => (
@@ -248,10 +264,19 @@ export function Shortcuts(props: PageProps) {
           onKeyDown={(e) => { if (e.key === "Escape" && q && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); e.stopPropagation(); setQ(""); say("Find cleared."); } }}>
           <Field ariaLabel="Find an action" placeholder="Find an action" icon="search" value={q} onInput={setQ}
             trailing={q ? undefined : <span class="sc-slash" title="Press / to find an action" aria-hidden="true"><Kbd>/</Kbd></span>} />
-          {catalog && <div class="sc-count muted" aria-live="polite">{countText(shown.length, catalog.length, q)}</div>}
+          {catalog && <div class="sc-count muted" aria-live="polite">{countText(shown.length, catalog.length, q, only !== "all")}</div>}
         </div>
+        {catalog && (tally.changed > 0 || tally.noKey > 0 || only !== "all") && (
+          <ChipGroup label="Show" class="sc-chips">
+            {SHOW_ONLY.filter(([v]) => v === "all" || v === only || tally[v] > 0).map(([v, label]) => (
+              <Chip key={v} pressed={only === v} count={tally[v]} onClick={() => { setOnly(v); say(v === "all" ? "Showing every action." : `Showing only actions with ${v === "changed" ? "a key you changed" : "no key"}.`); }}>{label}</Chip>
+            ))}
+          </ChipGroup>
+        )}
         {!catalog && <div class="muted sc-pad" role="status">Loading the actions…</div>}
-        {catalog && !shown.length && <div class="muted sc-pad" role="status">No action matches “{q.trim()}”. Try “pane”, “agent” or “room”.</div>}
+        {catalog && !shown.length && (q.trim() || only === "all"
+          ? <div class="muted sc-pad" role="status">No action matches “{q.trim()}”{only === "all" ? "" : " here"}. Try “pane”, “agent” or “room”.</div>
+          : <div class="muted sc-pad" role="status">{only === "changed" ? "No key is changed." : "Every action has a key."} <button type="button" class="btn ghost sm" onClick={() => setOnly("all")}>Show all</button></div>)}
         {catalog && hyper && shown.length > 0 && <div class="sc-head" aria-hidden="true"><span>Action</span><span class="sc-col">Chord</span><span class="sc-col sc-hcol">Hyper</span></div>}
         {groups.map(([g, rows]) => (
           <div key={g} class="sc-group" role="group" aria-label={g}>

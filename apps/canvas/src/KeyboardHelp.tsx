@@ -55,6 +55,11 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
     { label: "Command menu", keys: [MENU_SHORTCUT, "/"] },
     { label: "Keyboard shortcuts", keys: [HELP_KEY] },
     { label: "Drag to move around the board", keys: ["Space"], hold: true },
+    { label: "Zoom in", keys: ["Mod+="] },
+    { label: "Zoom out", keys: ["Mod+-"] },
+    { label: "Zoom to fit", keys: ["Shift+1"] },
+    { label: "Zoom to 100%", keys: ["Shift+0", "Mod+0"] },
+    { label: "Zoom to selection", keys: ["Shift+2"] },
   ];
   if (!readOnly) {
     view.push(

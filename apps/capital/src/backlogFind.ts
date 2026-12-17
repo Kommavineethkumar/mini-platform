@@ -14,3 +14,34 @@ export function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
+
+export const ENERGIES = ["Low", "Medium", "High"] as const;
+
+/** How many rows carry each value of `key`, in the order given. */
+export function countBy(rows: Row[], key: string, values: readonly string[]): Record<string, number> {
+  const counts: Record<string, number> = Object.fromEntries(values.map(value => [value, 0]));
+  for (const row of rows) { const value = String(row[key] ?? ""); if (value in counts) counts[value] += 1; }
+  return counts;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** True when the row was added within the last 24 hours. */
+export function isNew(row: Row, now = Date.now()): boolean {
+  const created = Date.parse(String(row.createdAt ?? ""));
+  return Number.isFinite(created) && now - created >= 0 && now - created < DAY_MS;
+}
+
+export const SORTS = ["Newest", "Shortest", "Lowest energy"] as const;
+export type BacklogSort = typeof SORTS[number];
+const ENERGY_RANK: Record<string, number> = { Low: 0, Medium: 1, High: 2 };
+/** A sorted copy: newest added first, fewest minutes first, or lowest energy first (ties keep newest first). */
+export function sortBacklog(rows: Row[], sort: BacklogSort): Row[] {
+  const created = (row: Row) => Date.parse(String(row.createdAt ?? "")) || 0;
+  const newest = (a: Row, b: Row) => created(b) - created(a);
+  const byKey: Record<BacklogSort, (a: Row, b: Row) => number> = {
+    Newest: newest,
+    Shortest: (a, b) => (Number(a.minutes) || 0) - (Number(b.minutes) || 0) || newest(a, b),
+    "Lowest energy": (a, b) => (ENERGY_RANK[String(a.energy)] ?? 1) - (ENERGY_RANK[String(b.energy)] ?? 1) || newest(a, b),
+  };
+  return [...rows].sort(byKey[sort]);
+}

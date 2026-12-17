@@ -47,7 +47,7 @@ import { useOverview } from "./Overview";
 import type { Effect, Mode, Tool } from "./tools";
 import { alignOps, distributeOps, } from "./align";
 import { createSnapper } from "./snap";
-import { useBoardKeys, useSnapKeys, useTidyKeys } from "./keymap";
+import { useBoardKeys, useSnapKeys, useTidyKeys, type ZoomKey } from "./keymap";
 import type { TidyAction } from "./Tidy";
 import { annotateLab, queueKey, target } from "./annotate";
 import { dropletLab } from "./SelectionDroplet";
@@ -781,8 +781,16 @@ export function App() {
     const v = vpRef.current, world = { x: v.x + at.x / v.zoom, y: v.y + at.y / v.zoom };
     return create("sticky", sayStickyRect(world, DEFAULT_SIZE.sticky), text) !== null;
   };
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, mindKey: mind.key });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, mindKey: mind.key };
+  /** The view keys (keymap.ts): step in or out, fit the board, 100%, or fit the selection. */
+  const zoomKey = (what: ZoomKey) => {
+    if (what === "in") zoomBy(1.25);
+    else if (what === "out") zoomBy(1 / 1.25);
+    else if (what === "fit") fit();
+    else if (what === "actual") zoomBy(1 / vpRef.current.zoom);
+    else if (selRef.current.length) nav.goTo(selRef.current);
+  };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, zoom: zoomKey, mindKey: mind.key });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, zoom: zoomKey, mindKey: mind.key };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({

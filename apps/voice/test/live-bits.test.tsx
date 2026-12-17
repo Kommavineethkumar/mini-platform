@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setOverlayHold, setOverlayReady } from "@mini/kit";
 import { closingSeconds, emptyVoiceSession, type VoiceSessionState } from "@mini/sdk/voice-session";
-import { CLOSING_WARN_MS, COPIED, COPY_FAILED, COPY_LABEL, closingAnnouncement, historyId, keepView, replayMessage } from "../src/core/liveBits";
+import { CLOSING_WARN_MS, COPIED, COPY_FAILED, COPY_LABEL, closingAnnouncement, historyId, keepView, replayMessage, wordsLabel } from "../src/core/liveBits";
 import { ClosingCountdown, HistoryList } from "../src/ui/LiveBits";
 /** The value, or a failed test when it is missing (in place of a non-null assertion). */
 const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
@@ -153,5 +153,17 @@ describe("Copy words", () => {
     const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((t) => t.textContent?.trim() === COPY_LABEL);
     await act(async () => { must(item).click(); await Promise.resolve(); });
     expect(must(r.querySelector(".hist-status")).textContent).toBe(COPY_FAILED);
+  });
+});
+
+describe("word count on a recent request", () => {
+  it("counts the words heard", () => {
+    expect(wordsLabel("")).toBe("");
+    expect(wordsLabel("  hello ")).toBe("1 word");
+    expect(wordsLabel("book the  small room\nat 3")).toBe("6 words");
+  });
+  it("shows on each row beside when it was said", async () => {
+    const r = await mount(<HistoryList s={state({ history: [{ id: historyId(1), text: "what's on today?", at: Date.now(), agent: null, reply: "" }] })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} />);
+    expect(must(r.querySelector(".hist-words")).textContent).toBe("· 3 words");
   });
 });

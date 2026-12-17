@@ -2085,7 +2085,7 @@ describe("8 · Side panel: switch between bots and chats", () => {
     expect(trigger.getAttribute("aria-label")).toContain("bot Atlas");
     await act(() => { trigger.click(); });
     const menu = root.querySelector<HTMLElement>('[role="menu"][aria-label="Chats and bots"]')!;
-    expect([...menu.querySelectorAll(".menu-head")].map((h) => h.textContent)).toEqual(["Bots", "Recent chats"]);
+    expect([...menu.querySelectorAll(".menu-head")].map((h) => h.textContent)).toEqual(["Bots", "Today"]);
     const rows = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
     // The Bots page's order (bots/roster.ts): Orion's pin does not lift it above Atlas.
     expect(rows.map((r) => r.querySelector(".t")!.textContent)).toEqual(["Atlas", "Orion", "Plan the launch"]);

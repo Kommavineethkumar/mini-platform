@@ -9,3 +9,5 @@
 .ch-hist-cat { margin-left: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
 .ch-hist-summary { display: flex; flex-wrap: wrap; gap: var(--sp-4); margin: var(--sp-2) 0; color: var(--muted); font-size: var(--fs-sm); }
 .ch-hist-summary strong { color: var(--ink); font-weight: var(--fw-semibold); }
+.ch-hist-found { display: flex; align-items: center; gap: var(--sp-3); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.ch-hist-hit { background: color-mix(in srgb, var(--accent) 24%, transparent); color: inherit; border-radius: var(--r-2xs); }

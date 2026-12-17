@@ -22,20 +22,57 @@
 
 .mb-title {
   display: flex;
-  align-items: center;
-  gap: 7px;
-  font-weight: var(--fw-semibold);
-  font-size: var(--fs-lead);
+  flex-direction: column;
   flex: 1;
   min-width: 0;
+  line-height: var(--lh-tight);
 }
 
+.mb-name {
+  font-weight: var(--fw-semibold);
+  font-size: var(--fs-lead);
+  letter-spacing: var(--track-title);
+}
+
+/* The one line that says what Mini is doing. It is keyed on its words, so a change slides the new words in. */
+.mb-line {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  animation: mb-rise var(--dur-enter) var(--ease) backwards;
+}
+
+/* The status light: green when all is well, the accent when something waits, amber when paused, grey when locked.
+   A soft ring breathes out from it while something waits or runs. */
 .mb-dot {
-  width: 8px;
-  height: 8px;
+  position: relative;
+  width: 10px;
+  height: 10px;
+  margin: 0 var(--sp-05);
   border-radius: var(--r-round);
   background: var(--ok);
   flex: none;
+  transition: background-color var(--dur-slow) var(--ease);
+}
+
+.mb-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mb-pop[data-mood="attn"] .mb-dot { background: var(--accent); }
+
+.mb-pop.is-open[data-mood="attn"] .mb-dot::after,
+.mb-pop.is-open[data-mood="busy"] .mb-dot::after {
+  animation: mb-ping var(--dur-loop-slow) var(--ease) infinite;
 }
 
 .mb-dot.paused {
@@ -44,6 +81,23 @@
 
 .mb-dot.locked {
   background: var(--muted);
+}
+
+/* How much of the pause is left: a thin line under the head that drains toward the left. */
+.mb-pause {
+  height: 2px;
+  margin-top: calc(-1 * var(--sp-15));
+  border-radius: var(--r-2xs);
+  background: var(--hair);
+  overflow: hidden;
+}
+
+.mb-pause > span {
+  display: block;
+  height: 100%;
+  background: var(--warn);
+  transform-origin: left center;
+  transition: transform var(--dur-slow) var(--ease);
 }
 
 .mb-metrics {
@@ -80,7 +134,8 @@ button.mb-stat:hover {
 }
 
 .mb-stat .v {
-  font-size: var(--fs-lead);
+  font-size: calc(20px * var(--text-scale));
+  line-height: var(--lh-tight);
   font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
 }
@@ -90,13 +145,96 @@ button.mb-stat:hover {
   color: var(--muted);
 }
 
+/* The launcher: three tiles at the foot of the body, one press each. */
 .mb-list {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--sp-15);
+  flex: none;
+}
+
+.mb-tile {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-05);
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
+  align-items: flex-start;
+  gap: var(--sp-15);
+  min-width: 0;
+  padding: var(--sp-2) 9px;
+  border: 1px solid var(--hair);
+  border-radius: var(--c-card-r, var(--r-lg));
+  background: var(--fill);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+  transition: transform var(--t-release) var(--e-press), background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.mb-tile:hover {
+  background: var(--c-row-hov-c, var(--hover));
+  border-color: var(--hair3);
+}
+
+.mb-tile:hover .mb-tile-ico {
+  transform: translateY(-1px) scale(1.06);
+  color: var(--accent);
+}
+
+.mb-tile:active,
+.mb-stat:active {
+  transform: scale(var(--press-scale, .97));
+  transition-duration: var(--t-press);
+}
+
+.mb-tile:focus-visible,
+.mb-stat:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.mb-tile-ico {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--ink);
+  transition: transform var(--dur-base) var(--ease-pop), color var(--dur-fast) var(--ease);
+}
+
+.mb-tile-t {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-tight);
+}
+
+.mb-tile .kbd {
+  font-size: var(--fs-micro);
+  opacity: var(--op-soft);
+}
+
+/* Compact: the body has things to show, so each tile is one short centred stack and the key is left to its title. */
+.mb-list.compact .mb-tile {
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-15) var(--sp-1);
+  text-align: center;
+}
+
+.mb-list.compact .mb-tile-ico {
+  width: 24px;
+  height: 24px;
+  background: transparent;
+}
+
+.mb-list.compact .mb-tile-t {
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+
+.mb-list.compact .kbd {
+  display: none;
 }
 
 .mb-locked-card {
@@ -124,12 +262,56 @@ button.mb-stat:hover {
   max-width: 240px;
 }
 
+.mb-locked-ico,
+.mb-calm-orb {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-round);
+  background: var(--fill2);
+}
+
 .mb-foot {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  padding-top: var(--sp-2);
+  gap: var(--sp-15);
+  padding-top: var(--sp-25);
   border-top: 1px solid var(--hair);
+}
+
+/* All quiet: a calm mark, two short lines, nothing to do. */
+.mb-calm {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  padding: var(--sp-4) var(--sp-2);
+  text-align: center;
+}
+
+.mb-calm-orb {
+  margin-bottom: var(--sp-15);
+  color: var(--ok-ink, var(--ok));
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+}
+
+.mb-pop.is-open .mb-calm-orb {
+  animation: mb-pop-in var(--dur-slow) var(--ease-pop) backwards, mb-float calc(2 * var(--dur-loop-slow)) var(--ease-in-out) var(--dur-slow) infinite;
+}
+
+.mb-calm .mb-quiet {
+  padding: 0;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-semibold);
+  color: var(--ink);
+}
+
+.mb-calm-sub {
+  font-size: var(--fs-sm);
+  color: var(--muted);
 }
 
 /* Live sections drawn from the glance model (GlanceSections.tsx). */
@@ -149,6 +331,9 @@ button.mb-stat:hover {
 }
 
 .mb-h {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-15);
   margin: 0;
   padding: 0 var(--sp-05);
   font-size: var(--fs-micro);
@@ -181,8 +366,80 @@ button.mb-stat:hover {
   border: 1px solid var(--hair);
 }
 
+.mb-req,
+.mb-act,
+.mb-stat {
+  transition: transform var(--t-release) var(--e-press), background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), opacity var(--dur-base) var(--ease);
+}
+
+.mb-act:hover {
+  background: var(--c-row-hov-c, var(--hover));
+}
+
+/* A request carries a short bar on its leading edge: the accent, or amber when it is high risk. */
+.mb-req {
+  position: relative;
+  padding-left: var(--sp-3);
+}
+
+.mb-req::before {
+  content: "";
+  position: absolute;
+  left: var(--sp-1);
+  top: var(--sp-2);
+  bottom: var(--sp-2);
+  width: 3px;
+  border-radius: var(--r-2xs);
+  background: var(--accent);
+}
+
+/* The Line form keeps its two lines whole: the answer buttons sit under the text, at the trailing edge. */
+.mb-req[data-line] {
+  grid-template-columns: 1fr;
+}
+
+.mb-req[data-line] .mb-req-acts {
+  justify-content: flex-end;
+}
+
 .mb-req[data-risk="high"] {
   border-color: var(--warn);
+}
+
+.mb-req[data-risk="high"]::before {
+  background: var(--warn);
+}
+
+/* While an answer is on its way the row steps back; it leaves when the main window says so. */
+.mb-req[data-busy] {
+  opacity: var(--op-soft);
+}
+
+/* How many wait, beside the heading. Keyed on the number, so a change pops. */
+.mb-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--sp-1);
+  box-sizing: border-box;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--on-accent, #fff);
+  font-size: var(--fs-micro);
+  letter-spacing: 0;
+  animation: mb-pop-in var(--dur-slow) var(--ease-pop) backwards;
+}
+
+.mb-act-ico {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-md);
+  background: var(--fill2);
+  color: var(--muted);
 }
 
 .mb-act.ended {
@@ -284,7 +541,9 @@ button.mb-stat:hover {
 .mb-bar > span {
   display: block;
   height: 100%;
+  border-radius: inherit;
   background: var(--accent);
+  transition: width var(--dur-slow) var(--ease);
 }
 
 /* Amount unknown: a short fill sweeps across the track (the kit's indeterminate line), so it never reads as 35% done. */
@@ -329,14 +588,85 @@ button.mb-stat:hover {
   cursor: default;
 }
 
-.mb-shortcuts {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-05);
-  margin-top: auto;
-}
-
 .mb-locked-counts {
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
+}
+
+/* ---------------------------------------------------------------- motion
+   Opening: the panel drops in from the menu bar and its parts follow one after another. A row that arrives while the
+   popover is up rises in the same way. Every duration is a token, so Reduce Motion (tokens.css) shortens them, and the
+   rules at the end stop what would still move. */
+@keyframes mb-drop { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
+@keyframes mb-rise { from { opacity: 0; transform: translateY(5px); } }
+@keyframes mb-pop-in { from { opacity: 0; transform: scale(.6); } }
+@keyframes mb-ping { 0% { opacity: .5; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(2.6); } }
+@keyframes mb-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+
+.mb-pop.is-open {
+  transform-origin: top center;
+  animation: mb-drop var(--dur-enter) var(--ease) backwards;
+}
+
+.mb-pop.is-open .mb-head,
+.mb-pop.is-open .mb-sec,
+.mb-pop.is-open .mb-metrics,
+.mb-pop.is-open .mb-calm,
+.mb-pop.is-open .mb-locked-card,
+.mb-pop.is-open .mb-list,
+.mb-pop.is-open .mb-foot,
+.mb-pop.is-open .mb-req,
+.mb-pop.is-open .mb-act {
+  animation: mb-rise var(--dur-slow) var(--ease) backwards;
+}
+
+.mb-pop.is-open .mb-body > :nth-child(1) { animation-delay: calc(2 * var(--t-stagger)); }
+.mb-pop.is-open .mb-body > :nth-child(2) { animation-delay: calc(4 * var(--t-stagger)); }
+.mb-pop.is-open .mb-body > :nth-child(3) { animation-delay: calc(6 * var(--t-stagger)); }
+.mb-pop.is-open .mb-body > :nth-child(4) { animation-delay: calc(8 * var(--t-stagger)); }
+.mb-pop.is-open .mb-body > :nth-child(n + 5) { animation-delay: calc(10 * var(--t-stagger)); }
+.mb-pop.is-open .mb-locked-card { animation-delay: calc(2 * var(--t-stagger)); }
+.mb-pop.is-open .mb-foot { animation-delay: calc(8 * var(--t-stagger)); }
+.mb-pop.is-open .mb-sec > :nth-child(3) { animation-delay: calc(3 * var(--t-stagger)); }
+.mb-pop.is-open .mb-sec > :nth-child(n + 4) { animation-delay: calc(6 * var(--t-stagger)); }
+
+.mb-pop:not(.is-open) * { animation: none; }
+
+:root[data-motion="reduced"] .mb-pop,
+:root[data-motion="reduced"] .mb-pop *,
+:root[data-motion="reduced"] .mb-pop *::after {
+  animation: none;
+}
+
+:root[data-motion="reduced"] .mb-tile:hover .mb-tile-ico { transform: none; }
+
+/* Colour may still ease; nothing slides, grows or lifts. */
+:root[data-motion="reduced"] .mb-act,
+:root[data-motion="reduced"] .mb-req,
+:root[data-motion="reduced"] .mb-stat,
+:root[data-motion="reduced"] .mb-bar > span,
+:root[data-motion="reduced"] .mb-pause > span,
+:root[data-motion="reduced"] .mb-tile,
+:root[data-motion="reduced"] .mb-tile-ico {
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .mb-pop,
+  :root:not([data-motion="full"]) .mb-pop *,
+  :root:not([data-motion="full"]) .mb-pop *::after {
+    animation: none;
+  }
+
+  :root:not([data-motion="full"]) .mb-tile:hover .mb-tile-ico { transform: none; }
+
+  :root:not([data-motion="full"]) .mb-act,
+  :root:not([data-motion="full"]) .mb-req,
+  :root:not([data-motion="full"]) .mb-stat,
+  :root:not([data-motion="full"]) .mb-bar > span,
+  :root:not([data-motion="full"]) .mb-pause > span,
+  :root:not([data-motion="full"]) .mb-tile,
+  :root:not([data-motion="full"]) .mb-tile-ico {
+    transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  }
 }

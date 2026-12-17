@@ -36,3 +36,28 @@ export function cmdPill(run: CmdRun, now: number): { text: string; kind: PillKin
   if (run.exit === 0) return { text: `Done · ${d}`, kind: "ok", tip: `The last command finished in ${d}` };
   return { text: `Failed · ${d}`, kind: "danger", tip: `The last command failed with exit code ${run.exit} after ${d}` };
 }
+
+/** The text of a command's output from its screen lines: each line without trailing spaces, blank lines at either end dropped. */
+export function outputText(lines: readonly string[]): string {
+  const out = lines.map((l) => l.replace(/\s+$/, ""));
+  while (out.length && !out[0]) out.shift();
+  while (out.length && !out[out.length - 1]) out.pop();
+  return out.join("\n");
+}
+
+/** Commands shorter than this never alert: you were probably still watching. */
+export const CMD_ALERT_MIN_MS = 30_000;
+
+/**
+ * What to tell the host when a long command finishes (`mini.activities.trigger`, manifest `command-finished` and
+ * `command-failed`). Nothing while you are looking at that session, for a short command, or when the shell gave no exit code.
+ */
+export function commandAlert(run: CmdRun | undefined, exit: number | null, now: number, watching: boolean, title: string) {
+  if (!run || watching || exit === null || now - run.since < CMD_ALERT_MIN_MS) return null;
+  const name = title.slice(0, 60), d = took(now - run.since);
+  return {
+    name: "command.finished",
+    data: { title: name, exit, took: d },
+    fallback: { title: `${exit === 0 ? "Command finished" : "Command failed"} in ${name}`, priority: (exit === 0 ? "normal" : "high") as "normal" | "high" },
+  };
+}

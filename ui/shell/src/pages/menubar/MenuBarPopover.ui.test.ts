@@ -8,7 +8,7 @@ import * as bridge from "../../state/desktopBridge";
 import { CLICK_GUARD_MS } from "../../state/trustModel";
 import { platformKind } from "@mini/kit";
 import { formatChord, osOf } from "../../state/shortcutsModel";
-import { GLOBAL_PALETTE_CHORD, MenuBarPopover, PAUSE_LABEL, PAUSE_MINUTES, RESUME_LABEL } from "./MenuBarPopover";
+import { GLOBAL_PALETTE_CHORD, headLine, MenuBarPopover, PAUSE_LABEL, PAUSE_MINUTES, RESUME_LABEL } from "./MenuBarPopover";
 
 const model = (over: Partial<GlanceModel> = {}): GlanceModel => ({
   v: 1, audience: "open", requests: [], requestsMore: 0, activities: [], status: [], widgets: [], actions: [],
@@ -281,5 +281,49 @@ describe("the menu bar popover", () => {
     await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ requests: [req("r1")], counts: { requests: 1, urgent: 0, activities: 0 } }); });
     await act(() => { bridge.menubarSession.value = { shown: true, snapshot: snapshot() as never }; });
     expect(document.activeElement).toBe(button("Don't allow"));
+  });
+
+  it("says in one line under the name what Mini is doing", async () => {
+    const at = { locked: false, pausedUntil: null, now: 1000, waiting: 0, running: 0 };
+    expect(headLine(at)).toBe("Up to date");
+    expect(headLine({ ...at, waiting: 2, running: 1 })).toBe("2 waiting for you · 1 running");
+    expect(headLine({ ...at, pausedUntil: 1000 + 40 * 60_000 })).toBe("Paused · 40 min left");
+    expect(headLine({ ...at, locked: true, waiting: 2 })).toBe("Locked");
+    await show(model({ requests: [req("r1")], counts: { requests: 1, urgent: 0, activities: 2 } }));
+    expect(root.querySelector(".mb-line")?.textContent).toBe("1 waiting for you · 2 running");
+    expect(root.querySelector(".mb-pop")?.getAttribute("data-mood")).toBe("attn");
+  });
+
+  it("keeps the three shortcuts in reach in every unlocked state, smaller when there is something to show", async () => {
+    const tiles = () => [...root.querySelectorAll(".mb-list .mb-tile")].map((b) => b.textContent?.replace(/\s+/g, " ").trim().replace(/(palette).*/, "$1"));
+    expect(tiles()).toEqual(["Command palette", "Start voice", "Background tasks"]);
+    await show(model());
+    expect(tiles().length).toBe(3);
+    expect(root.querySelector(".mb-list.compact")).toBeNull();
+    await show(model({ requests: [req("r1")], counts: { requests: 1, urgent: 0, activities: 0 } }));
+    expect(tiles().length).toBe(3);
+    expect(root.querySelector(".mb-list.compact")).not.toBeNull();
+    await show(model({ audience: "locked" }), snapshot({ locked: true }));
+    expect(root.querySelector(".mb-list")).toBeNull();
+  });
+
+  it("Up, Down, Home and End walk the controls", async () => {
+    await show(model());
+    const all = [...root.querySelectorAll<HTMLElement>("button:not(:disabled)")];
+    const key = (k: string) => act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+    await key("Home");
+    expect(document.activeElement).toBe(all[0]);
+    await key("ArrowDown");
+    expect(document.activeElement).toBe(all[1]);
+    await key("ArrowUp"); await key("ArrowUp");
+    expect(document.activeElement).toBe(all[all.length - 1]);
+    await key("End");
+    expect(document.activeElement).toBe(all[all.length - 1]);
+  });
+
+  it("plays the open motion only while the popover is up", async () => {
+    expect(root.querySelector(".mb-pop.is-open")).not.toBeNull();
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; });
+    expect(root.querySelector(".mb-pop.is-open")).toBeNull();
   });
 });
