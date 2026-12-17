@@ -50,5 +50,16 @@ describe("an action on the person's own tabs", () => {
       expect(text).not.toContain("site not shown");
       expect(text).not.toContain("browser.tabs.group.v1");
     });
+
+    it("is not called Open site and is not undone by closing a tab", () => {
+      const r = req();
+      pendingRequests.value = [r]; reviewRequestId.value = r.id;
+      act(() => { render(h(RequestReview, { id: r.id }), root); });
+      const text = document.body.textContent ?? "";
+      expect(text).toContain("Your tabs · asked by");
+      expect(text).not.toContain("Open site");
+      expect(text).not.toContain("Close the tab");
+      expect(text).toContain("Ungroup by hand");
+    });
   });
 });

@@ -224,6 +224,17 @@ fn known(text: &str) -> CardCell {
     cell(text, None, false, 40)
 }
 
+/// What undoing an action on the person's own tabs means: closing a tab opened nothing, so "Close the tab" would be wrong.
+fn tab_undo(action: &str) -> UndoCell {
+    if action.contains(".close.") {
+        undo(UndoState::No, "Can't be undone", None)
+    } else if action.contains(".group.") || action.contains(".tidy.") {
+        undo(UndoState::Partly, "Ungroup by hand", Some("The tabs stay open"))
+    } else {
+        undo(UndoState::Readonly, "Read only", None)
+    }
+}
+
 fn undo(state: UndoState, text: &str, sub: Option<&str>) -> UndoCell {
     let c = cell(text, sub, false, 40);
     UndoCell { text: c.text, sub: c.sub, source: c.source, unknown: None, state, until: None }
@@ -704,7 +715,13 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                     narrow = true;
                 }
             }
-            kind_undo = if submits { undo(UndoState::No, "Can't be undone", None) } else { undo(UndoState::Undoable, "Close the tab", None) };
+            kind_undo = if action.starts_with("browser.tabs.") {
+                tab_undo(&action)
+            } else if submits {
+                undo(UndoState::No, "Can't be undone", None)
+            } else {
+                undo(UndoState::Undoable, "Close the tab", None)
+            };
             mapped = Some(if submits { Risk::Medium } else { Risk::Low });
         }
         ActionKind::Share => {
@@ -1207,6 +1224,10 @@ mod tests {
         let click = def("browser.click.v1", SideEffect::External, json!({}), json!(null));
         let c = card_for(&app("Browser", vec![click.clone()]), &click, json!({}), Some("run_1"), None, &Own::default());
         assert_eq!(c.r#where.text, "Browser · site not shown");
+        // Tidying tabs is not undone by closing a tab.
+        let g = card_for(&browser, &group, json!({ "groups": [] }), Some("run_1"), None, &Own::default());
+        assert_eq!(g.undo.text, "Ungroup by hand");
+        assert_eq!(c.undo.text, "Can't be undone");
     }
 
     #[test]
