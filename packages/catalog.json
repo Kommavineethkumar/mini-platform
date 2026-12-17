@@ -10622,6 +10622,13 @@
           "title": "Labs: Show people arriving and leaving",
           "description": "People joining and leaving a session move like people: newcomers step in a beat apart with a ring in their colour, someone who leaves stays a moment before the list closes up, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs. Was called Doorway.",
           "default": false
+        },
+        {
+          "key": "labsLightUp",
+          "type": "boolean",
+          "title": "Labs: Cards light up with votes",
+          "description": "Cards glow in the session's colour as they gather votes, brightest for the most-voted card, with the faces of the people who voted on the card's edge. A vote that lands flicks the card once. Dim cards without votes, in the session's More menu, lets the lit ones stand out on your screen. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
