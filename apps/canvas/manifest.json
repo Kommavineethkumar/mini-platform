@@ -215,7 +215,7 @@
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0",
-  "provides": [{ "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.0.0" }],
+  "provides": [{ "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.1.0", "features": ["answered"] }],
   "consumes": [
     { "id": "work.here.canvas", "range": "^1.0.0", "optional": true },
     { "id": "work.here.creative", "range": "^1.0.0", "optional": true }

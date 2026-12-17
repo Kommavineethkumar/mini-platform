@@ -9,6 +9,14 @@ export const FEEDBACK_ROOM = "canvas-feedback";
 /** The longest comment or reply, in characters: a paragraph, well inside the room's entry size. */
 export const MAX_COMMENT = 2000;
 export const MAX_NAME = 120;
+/** The longest app name a "Changed in Builder" mark keeps. */
+export const MAX_CHANGED_APP = 80;
+
+/**
+ * Closing the loop (Trail, Labs): the thread's comment was dealt with in Builder. Only when and, if the hand-off kept one, the
+ * Builder app's name; never who pressed Done. `null` is "taken back" (a field edit cannot remove a key).
+ */
+export interface ChangedMark { at: number; app?: string }
 
 export interface Author { id: string; name: string }
 /** A thread's first comment. `frame` is the frame's id: the thread follows it through moves, resizes and reparenting. */
@@ -25,6 +33,8 @@ export interface Thread {
    * still shows the thread on its frame, and a pin whose shape was deleted falls back to the frame.
    */
   shape?: ShapeId;
+  /** Closing the loop (Trail, Labs): marked "Changed in Builder"; absent or null when it is not. One per thread. */
+  changed?: ChangedMark | null;
 }
 export type VersionId = `v:${string}`;
 export const isVersionId = (id: unknown): id is VersionId => typeof id === "string" && /^v:[a-z0-9]{8,32}$/.test(id);
@@ -76,7 +86,15 @@ export function validNote(id: string, value: unknown): string | null {
   if (value.shape !== undefined && !isShapeId(value.shape)) return "the pinned shape id is malformed";
   const r = value.resolved;
   if (r !== null && (!isRecord(r) || authorProblem(r.by) || !isTime(r.at))) return "the resolution is malformed";
+  const c = value.changed;
+  if (c !== undefined && c !== null && !isChangedMark(c)) return "the Builder mark is malformed";
   return null;
+}
+
+/** A mark holds a time and maybe an app's name, nothing else: no person can ride along in it. */
+export function isChangedMark(c: unknown): c is ChangedMark {
+  if (!isRecord(c) || !isTime(c.at) || Object.keys(c).some((k) => k !== "at" && k !== "app")) return false;
+  return c.app === undefined || (typeof c.app === "string" && c.app.trim() !== "" && c.app.length <= MAX_CHANGED_APP);
 }
 
 export interface ThreadView {

@@ -143,6 +143,36 @@ the provider helper (`serveWorkFeedback`) and the consumer source (`workFeedback
 - **No new permission.** A link needs no capability; the manifests declare it under `provides` and `consumes`. The Agent gains
   nothing: it neither serves nor asks, and Change this only fills the box.
 
+## Closing the loop
+
+Part of the same lab, with no switch of its own. The person who left a comment on the board, or a card in the review session,
+learns that the app changed. When the person in Builder presses **Done** on a note, Builder tells the app the note came from,
+and that app marks the comment thread or the card with one quiet line, "Changed in Builder · Launch tracker" (the Builder app's
+name when the hand-off kept one, else just "Changed in Builder"). Everyone who can see the board or the session sees it. It is
+not a resolution: the thread stays open until the people who wrote it resolve it. When the mark arrives while the thread or the
+card is on screen, it fades in once; with reduced motion (the Settings choice, else the system's), or in a hidden frame, it
+simply appears.
+
+Back in Builder, Done leaves a short line in place of the note, "Marked done.", with **Undo** for five seconds (longer while the
+pointer or the focus is on it). Once the app says it marked the note, the line adds "Canvas will show it was changed." (or
+Creative). Undo brings the note back, takes it off this device's Done list and takes the mark off where it was written. A note
+that already carries the mark, from this device or another, counts as done and is not shown.
+
+- **How it asks.** `work.feedback` 1.1 adds one call on the same links, `answered`, with exactly `{ project, id, done }`; `id` is
+  the opaque id `notes` gave. The provider looks for that id only among the notes that project sent out (the same arrivals or
+  sessions `notes` reads), so nothing else on the board or in a session can be reached. The answer is `{ ok: true }` when the
+  board or session now says what was asked, `{ ok: false }` otherwise, and nothing more. A provider says it has the call with
+  the link feature `answered`; Builder keeps asking for `^1.0.0`, so an older Canvas or Creative still serves `notes`, answers the
+  unknown call with nothing, and Builder keeps its own Done without a word.
+- **Where the mark is kept.** One field on the thread or the card, as resolved is kept on a thread and a label on a card:
+  `changed: { at, app? }`, merged field by field so it never undoes a reply, a resolve or an edit made at the same time. Taken
+  back, it is `null`. It holds when and the app's name, never who pressed Done; the rooms' validators refuse a mark with any
+  other key. One mark per thread or card: Done again changes nothing.
+- **Without being seen.** A provider writes through the room its pane already has open, or opens one just for this with
+  presence off and closes it. A board or session that is view only for this person is not marked, and Builder says nothing.
+- **Lab off.** As for `notes`: an app whose `labsTrail` is off does not serve the link, so nothing is marked; Builder with the
+  lab off shows no notes and asks nothing. A mark already written stays on the thread or card for everyone.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one
@@ -156,7 +186,8 @@ the provider helper (`serveWorkFeedback`) and the consumer source (`workFeedback
 `ui/kit/src/trail.tsx` (the component and `useTrailHere`), `trailModel.ts` (the pure part), `trail.css`; `apps/canvas/src/trail.ts`,
 `apps/creative/src/trail.ts`, `apps/builder/src/core/trail.ts`; `sdk/js/src/workHere.ts` (the `work.here` link);
 `sdk/js/src/workFeedback.ts` (the `work.feedback` link), `apps/canvas/src/feedbackLink.ts`, `apps/creative/src/feedbackLink.ts`,
-`apps/builder/src/core/feedback.ts` and `ui/FeedbackHome.tsx` (Feedback comes home); the Labs
+`apps/builder/src/core/feedback.ts` and `ui/FeedbackHome.tsx` (Feedback comes home, and Closing the loop with
+`apps/canvas/src/ChangedMark.tsx` and `apps/creative/src/ChangedMark.tsx`); the Labs
 entries `trailcanvas`, `trailcreative`, `trailbuilder` in `ui/shell/src/state/labs.ts`. Tests: `ui/kit/src/trail.test.tsx`,
 `apps/canvas/test/trail.test.ts` and `trail.ui.test.tsx`, `apps/creative/test/trail.test.ts` and `trail-ui.test.tsx`,
 `apps/builder/test/trail.test.tsx`, `sdk/js/test/workHere.test.ts`, `ui/shell/src/state/workHereMixed.test.ts` (the real broker);

@@ -41,6 +41,7 @@ import { CATCH_UP_LABEL, catchUpLab, catchUpOf, catchUpText, facesOf, lastSeen, 
 import { BUILDING, FAN_OUT_INTENT, fanOutLab, fanOutLabel, handOffOf, sentText, toBuildOf } from "./fanOut";
 import { SessionPour, usePourSwitch } from "./SessionPour";
 import { keepOpenRoom, useStopsHere } from "./trail";
+import { ChangedMark } from "./ChangedMark";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -615,6 +616,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         {arrived && <span class="new-mark" title={`Just added by ${card.by.name}`}><span class="new-dot" aria-hidden="true" />New</span>}
         {landed && <span class="landed-mark"><Icon name="move" size={12} />Moved here</span>}
         {top && <span class="top-mark" title="Most votes in this lane"><Icon name="star" size={12} />Top</span>}
+        {/* Closing the loop (Trail, Labs): dealt with in Builder. */}
+        <ChangedMark mark={card.changed} />
         {/* Last before the gap, so coming and going it moves none of the marks beside it. */}
         {saved > 0 && <span key={saved} class="saved-mark"><Icon name="check" size={12} />Saved</span>}
         <span class="grow" />

@@ -30,8 +30,9 @@ vi.mock("@mini/sdk", async (actual) => ({
 }));
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
-import { FEEDBACK_ROOM, newThread, validNote, type Note } from "../src/feedback";
-import { arrivalsFrom, boardFeedback, readBoardFeedback, sharedBoardKey } from "../src/feedbackLink";
+import { FEEDBACK_ROOM, newThread, validNote, type Note, type Thread } from "../src/feedback";
+import { arrivalsFrom, boardFeedback, findBoardNote, markBoardNote, readBoardFeedback, sharedBoardKey } from "../src/feedbackLink";
+import { ChangedMark } from "../src/ChangedMark";
 import { validShape, type Shape, type ShapeId } from "../src/model";
 import { TRAIL_BOOK_KEY } from "../src/trail";
 
@@ -207,6 +208,12 @@ describe("work.feedback.canvas in the app (Labs, Trail)", () => {
     expect(out.place.title).toBe("Launch tracker");
     expect(out.place.back.go.split(",")).toEqual(ids);
     expect(JSON.stringify(out)).not.toContain("Asha");
+    // Closing the loop: Done in Builder marks it; the answer is { ok } and nothing else.
+    const id = (out.notes[0] as unknown as { id: string }).id;
+    expect(await served.onCall?.("answered", { project: "p1", id, done: true }, { appId: "dev.mini.builder" })).toEqual({ ok: true });
+    expect(await served.onCall?.("answered", { project: "p1", id: "n0000000000000000", done: true }, { appId: "dev.mini.builder" })).toEqual({ ok: false });
+    const marked = (await served.onCall?.("notes", { project: "p1" }, { appId: "dev.mini.builder" })) as { notes: { answered?: boolean }[] };
+    expect(marked.notes[0]?.answered).toBe(true);
     expect(await served.onCall?.("notes", { project: "someone-else" }, { appId: "dev.mini.builder" })).toBeNull();
     expect(await served.onCall?.("notes", { project: "../p1" }, { appId: "dev.mini.builder" })).toBeNull();
   });
@@ -217,5 +224,100 @@ describe("work.feedback.canvas in the app (Labs, Trail)", () => {
     mocks.link = l.link;
     await mount();
     expect(l.served.has("work.feedback.canvas")).toBe(false);
+  });
+});
+
+describe("closing the loop: Done in Builder marks the thread on the board", () => {
+  async function seeded() {
+    const f = fakeCollab(SCOPE);
+    const seed = await f.collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0 });
+    await seed.batch([
+      { op: "set", id: "t:aaaaaaaa", value: thread("f:1", "Bigger button", 5), ifSeq: 0 },
+      { op: "set", id: "t:cccccccc", value: thread("f:9", "Not from Builder", 6), ifSeq: 0 },
+    ]);
+    seed.close();
+    const kv = fakeKv();
+    await kv.set(TRAIL_BOOK_KEY, [arrival()]);
+    const pane = { collab: f.collab, kv: kv as never, feedbackRoom: null, doc: null };
+    const read = async () => must(await readBoardFeedback("p1", pane), "feedback");
+    const stored = async () => {
+      const r = await f.collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0 });
+      try { return r.get("t:aaaaaaaa")?.value as Thread; } finally { r.close(); }
+    };
+    return { f, pane, read, stored };
+  }
+
+  it("marks the thread for everyone, with when and the Builder app's name and nothing about who; undo takes it off", async () => {
+    const { f, pane, read, stored } = await seeded();
+    const [n] = (await read()).notes;
+    const id = must(n, "note").id;
+    f.opened.length = 0; f.closed.length = 0;
+    expect(await markBoardNote({ project: "p1", id, done: true }, pane, () => 77)).toBe(true);
+    // Read and written with presence off, and closed.
+    expect(f.opened.every((o) => o.opts.presenceMs === 0)).toBe(true);
+    expect(f.closed).toEqual([FEEDBACK_ROOM]);
+    const t = await stored();
+    expect(t.changed).toEqual({ at: 77, app: "Launch tracker" });
+    expect(t.resolved).toBeNull();
+    expect(JSON.stringify(t.changed)).not.toMatch(/Asha|u_asha/);
+    expect((await read()).notes).toEqual([{ id, text: "Bigger button", at: 5, answered: true }]);
+    // Twice is still one mark.
+    expect(await markBoardNote({ project: "p1", id, done: true }, pane, () => 99)).toBe(true);
+    expect((await stored()).changed).toEqual({ at: 77, app: "Launch tracker" });
+    expect(await markBoardNote({ project: "p1", id, done: false }, pane)).toBe(true);
+    expect((await stored()).changed).toBeNull();
+    expect((await read()).notes[0]?.answered).toBeUndefined();
+  });
+
+  it("an unknown note, another project's or one outside what that project sent here: not marked", async () => {
+    const { pane, stored } = await seeded();
+    expect(await markBoardNote({ project: "p1", id: "n0000000000000000", done: true }, pane)).toBe(false);
+    expect(await markBoardNote({ project: "p2", id: "n0000000000000000", done: true }, pane)).toBe(false);
+    expect(findBoardNote("p1", "x", { book: [arrival()], board: BOARD, entries: [] })).toBeNull();
+    // The other thread is on a frame no arrival from p1 put down: even its right id reaches nothing.
+    const { feedbackNoteId } = await import("@mini/sdk");
+    expect(await markBoardNote({ project: "p1", id: feedbackNoteId("canvas", BOARD, "t:cccccccc"), done: true }, pane)).toBe(false);
+    expect((await stored()).changed).toBeUndefined();
+    expect(await markBoardNote({ project: "p1", id: "n1", done: true }, { ...pane, collab: undefined })).toBe(false);
+  });
+
+  it("a mark carries a time and an app's name only: a teammate's write with a person in it is refused", () => {
+    const base = thread("f:1", "x", 1);
+    expect(validNote("t:aaaaaaaa", { ...base, changed: { at: 1, app: "Launch tracker" } })).toBeNull();
+    expect(validNote("t:aaaaaaaa", { ...base, changed: { at: 1 } })).toBeNull();
+    expect(validNote("t:aaaaaaaa", { ...base, changed: null })).toBeNull();
+    for (const bad of [{ at: 1, by: ASHA }, { at: -1 }, { app: "x" }, { at: 1, app: "" }, { at: 1, app: "x".repeat(81) }, "yes", true]) {
+      expect(validNote("t:aaaaaaaa", { ...base, changed: bad })).not.toBeNull();
+    }
+  });
+});
+
+describe("the mark on a thread", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  afterEach(() => { render(null, host); document.documentElement.removeAttribute("data-motion"); });
+  const shown = () => host.querySelector<HTMLElement>(".fb-changed");
+
+  it("says Changed in Builder and the app; fades in once only when it arrives while on screen", async () => {
+    document.documentElement.setAttribute("data-motion", "full");
+    await act(async () => { render(<ChangedMark mark={{ at: 1, app: "Launch tracker" }} />, host); });
+    expect(shown()?.textContent).toBe("Changed in Builder · Launch tracker");
+    expect(shown()?.hasAttribute("data-arriving")).toBe(false);
+    await act(async () => { render(<ChangedMark mark={null} />, host); });
+    expect(shown()).toBeNull();
+    await act(async () => { render(<ChangedMark mark={{ at: 2 }} />, host); });
+    expect(shown()?.textContent).toBe("Changed in Builder");
+    expect(shown()?.hasAttribute("data-arriving")).toBe(true);
+  });
+
+  it("with reduced motion, or in a hidden frame, simply appears", async () => {
+    for (const set of [() => document.documentElement.setAttribute("data-motion", "reduced"), () => { document.documentElement.setAttribute("data-motion", "full"); document.documentElement.setAttribute("data-frame-hidden", ""); }]) {
+      render(null, host);
+      set();
+      await act(async () => { render(<ChangedMark mark={null} />, host); });
+      await act(async () => { render(<ChangedMark mark={{ at: 2 }} />, host); });
+      expect(shown()?.hasAttribute("data-arriving")).toBe(false);
+      document.documentElement.removeAttribute("data-frame-hidden");
+    }
   });
 });

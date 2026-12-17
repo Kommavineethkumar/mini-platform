@@ -16,6 +16,7 @@ import { useFeedbackRoom, type FeedbackRoom } from "./panelHooks";
 import { leavingProps } from "./useLeaving";
 import { BoardBotsBar, TagList, tagChoices } from "./BoardBotsBar";
 import "./feedback.css";
+import { ChangedMark } from "./ChangedMark";
 import { insertTag, isBotAuthor, isMyBot, statusLine, type BoardBot, type TagStatus } from "./boardBots";
 import type { BoardBotsView } from "./useBoardBots";
 export { useFeedbackRoom, type FeedbackRoom };
@@ -733,6 +734,8 @@ function ThreadItem(p: {
         {p.pinned && <p class="fb-on">On {p.pinned}</p>}
         <p class="chat-body">{v.value.text}</p>
       </div>
+      {/* Closing the loop (Trail, Labs): dealt with in Builder. Not a resolution. */}
+      <ChangedMark mark={v.value.changed} />
       {v.replies.length > 0 && (
         <ol class="fb-replies" aria-label={v.replies.length === 1 ? "1 reply" : `${v.replies.length} replies`}>
           {v.replies.map((r) => (

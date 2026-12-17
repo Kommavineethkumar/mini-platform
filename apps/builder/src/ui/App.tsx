@@ -1077,6 +1077,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {keptTrail.length > 0 && <div class="bd-trail-line">{trailView(keptTrail, activeTitle, shownHere)}</div>}
         {/* Feedback comes home (Labs, Trail): what came back from the board or the review session, one quiet line. */}
         <FeedbackHome notes={feedbackHome.notes} onDone={feedbackHome.done} onLater={feedbackHome.later}
+          after={feedbackHome.after} onUndo={feedbackHome.undo} onHold={feedbackHome.hold}
           onChange={(n) => setFillAsk((f) => ({ ask: changeRequest(n), key: (f?.key ?? 0) + 1 }))}
           {...(view ? { onOpen: (n: HomeNote) => { const b = n.place.back; if (b) void openBack(b, setSendNote); } } : {})} />
         {/* One banner at a time: model access first, then an ask that came to nothing. */}

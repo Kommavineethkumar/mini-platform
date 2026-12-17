@@ -168,6 +168,9 @@ button.bd-work-name:hover { background: var(--hover); }
 button.bd-feedback-from { cursor: default; }
 button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 .bd-feedback-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+/* Closing the loop: the line Done leaves ("Marked done. Canvas will show it was changed.") and its Undo, for a few seconds. */
+.bd-feedback-after { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.bd-feedback-after:not(:empty) { margin-top: var(--sp-1); }
 .bd-feedback-item[data-arriving], .bd-feedback-mark[data-arriving] { opacity: 1; transition: opacity var(--dur-slow) var(--ease) calc(var(--fb-i, 0) * var(--dur-base)); }
 @starting-style { .bd-feedback-item[data-arriving], .bd-feedback-mark[data-arriving] { opacity: 0; } }
 :root[data-motion="reduced"] .bd-feedback [data-arriving], :root[data-frame-hidden] .bd-feedback [data-arriving] { transition: none; }
