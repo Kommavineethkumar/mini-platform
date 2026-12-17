@@ -2026,3 +2026,8 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-bg-page { gap: var(--sp-2); padding: var(--sp-4) var(--sp-5); overflow-y: auto; }
 .ag-bg-page > * { margin: 0; }
 .ag-bg-page > p { max-width: 64ch; line-height: 1.5; }
+
+/* Jump to latest: a small pill floating over the thread's foot once the person scrolled well up. */
+.ag-jump-latest { position: absolute; left: 50%; bottom: var(--sp-3); transform: translateX(-50%); z-index: 3; /* style-ok: above the thread, under its popovers */ display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-25); border: var(--bw) solid var(--hair2); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-meta); box-shadow: var(--pop-shadow); cursor: pointer; }
+.ag-jump-latest:hover { background: var(--hover); }
+.ag-jump-latest:focus-visible { outline: 2px solid var(--agent); outline-offset: 2px; }

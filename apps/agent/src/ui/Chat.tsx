@@ -27,6 +27,7 @@ import { SideChat } from "./SideChat";
 import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
+import { JumpToLatest } from "./JumpToLatest";
 import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail, longEnoughForRail } from "./TurnRail";
 import { pinChat, useThreadPlace } from "./chatPlace";
 import { CheckpointPicker } from "./Checkpoints";
@@ -1099,6 +1100,7 @@ export function Chat({ c }: { c: Controller }) {
             </AgentViewContext.Provider>
           )}
         </div>
+        {conv && page === "chat" && <JumpToLatest target={scroller} watch={conv.id} />}
         </div>
         {conv?.bot && <LazyQuietChecks conv={conv} />}
         {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}
