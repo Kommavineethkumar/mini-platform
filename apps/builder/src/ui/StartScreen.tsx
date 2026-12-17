@@ -60,6 +60,12 @@ export function startHint(text: string): string {
     : "Enter to make it, Shift+Enter for a new line";
 }
 
+/** The quiet count beside the hint, once there is a sentence's worth: "12 words". Empty before that. */
+export function wordCount(text: string): string {
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  return words >= 4 ? `${words} words` : "";
+}
+
 export interface StartScreenProps {
   /** What is in the box when Start opens (a suggestion Builder was opened with). */
   initial?: string;
@@ -164,6 +170,7 @@ export function StartScreen(p: StartScreenProps) {
             value={text} onInput={setText} />
           <div class="bd-start-foot">
             <span class="muted small bd-start-hint" aria-live="polite">{startHint(text)}</span>
+            {wordCount(text) && <span class="muted small bd-start-count">{wordCount(text)}</span>}
             {text
               ? <Button kind="ghost" size="sm" onClick={() => fill("")}>Clear</Button>
               : <Button kind="ghost" size="sm" icon="wand" title="Put a random idea in the box" onClick={() => fill(surprise(text))}>Surprise me</Button>}
