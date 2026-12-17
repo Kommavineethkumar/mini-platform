@@ -6,11 +6,13 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BUILTIN_TEMPLATES } from "../core/templates";
 import { sourceLabel, usable } from "../core/skills";
 import { streamOn } from "../core/stream/gate";
+import { readLook } from "../core/look";
 import { nightCrewOn } from "../core/nightcrew";
 import { INTERACTION_MODES, type Mode } from "../core/types";
 import { modelKey } from "../platform/common";
 import { openView } from "./common";
 import { pickRunPause, runPauseState, runPauseWords } from "./runPause";
+import { DICTATE_CHORD, dictationOffered, recognitionCtor, shadesOn } from "./shadesModel";
 import { keepMore, keepSpot, pinChat } from "./chatPlace";
 import type { ChatFilter, Controller, UiState } from "./controller";
 
@@ -90,6 +92,10 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   const sameChat = () => c.state.conv?.id === conv?.id && workspaceScope() === scope;
   const fail = (e: unknown) => c.set({ error: e instanceof Error ? e.message : String(e) });
   out.push({ id: "chat.new", label: "New chat", group: "Chats", icon: "plus", run: () => c.newChat() });
+  // Only where the microphone is in the message box (a device with speech recognition, the Look's Dictation, a model to write to).
+  if (dictationOffered(readLook(c.mini.settings), shadesOn(c.mini.settings), recognitionCtor()) && !(s.modelsLoaded && !s.models.length)) {
+    out.push({ id: "dictate", label: "Dictate", group: "Chats", icon: "mic", keys: DICTATE_CHORD.toLowerCase(), words: "speak voice microphone type say", run: () => c.set({ dictateAsk: Date.now() }) });
+  }
   out.push({ id: "bot.new", label: "New bot…", group: "Bots", icon: "agent", words: "create bot studio", run: () => c.openBotStudio() });
   out.push({ id: "tasks", label: "Open Tasks", group: "Workspace", icon: "list", words: "runs usage", run: () => (o.onTasks ? o.onTasks() : openView(c, { view: "tasks", slot: "full-page" })) });
   out.push({ id: "send.checks", label: "Agent send checks", group: "Workspace", icon: "clock", words: "recover pending receipt needs a check",
