@@ -13,7 +13,7 @@
 import { effect } from "@preact/signals";
 import type { ActionInfo } from "@mini/types";
 import { recordLabUse } from "../state/labUse";
-import { api } from "../api/client";
+import { api, explain, HostError } from "../api/client";
 import { recordAction } from "../state/usage";
 import { recentItems, type PaletteItem, type UsageCounts } from "../state/rank";
 import { coerceInput, type Field, type FormValues } from "../state/schema";
@@ -156,7 +156,12 @@ export async function runAction(a: ActionInfo, input: Record<string, unknown>, o
       toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
     }
     return r.status;
-  } catch (e) { failToast(e); return undefined; }
+  } catch (e) {
+    // An app answering "not now" (nothing to pause, open a tab first) is a conflict: its sentence is a plain notice, not a fault.
+    if (e instanceof HostError && e.code === "conflict") toast(explain(e), { icon: "info" });
+    else failToast(e);
+    return undefined;
+  }
   finally { if (opts.undoId && undoRunning === opts.undoId) undoRunning = null; }
 }
 /** The undo whose run has been sent and not yet answered (labs.bar), so a quick second press is not a second run. */
