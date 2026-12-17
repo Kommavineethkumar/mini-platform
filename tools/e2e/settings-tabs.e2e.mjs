@@ -1,5 +1,5 @@
 // Settings › General › Tabs against the real host and the built shell: the rows a person sees, a change that is kept over a
-// reload, the same values in the Browser's own Library settings page and in the host's stored settings, the Tidy line's choice
+// reload, the host's stored settings under the Browser's own keys, the Browser's Library settings page leaving the tab rows to this page, the Tidy line's choice
 // under More options, and Settings search lighting a row (also one inside the closed fold). Build the shell and the apps first (`pnpm build`), then:
 // MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome \
 // node tools/e2e/settings-tabs.e2e.mjs --binary target/debug/mini --packages-dir packages/.local
@@ -91,15 +91,18 @@ try {
     await days.press("Escape");
   });
 
-  await check("the Browser's Library settings page shows the same two values", async () => {
+  await check("the Browser's Library settings page shows the other rows once and leaves the tab rows to Settings > Tabs", async () => {
     await openLibrary(page);
     await page.locator("button, [role=button], article, li, div").filter({ hasText: /^Browser\s*Mini · first party/ }).last().click();
     await page.getByRole("button", { name: "Settings", exact: true }).last().click();
-    const sleep = page.locator('[data-app-setting="sleepAfterMinutes"] input').first();
-    await sleep.waitFor();
-    assert.equal(await sleep.inputValue(), "7");
-    const strip = page.locator('[data-app-setting="tabStrip"]').first();
-    assert.match(((await strip.locator("select").count()) ? await strip.locator("select").inputValue() : await strip.textContent()) ?? "", /always|Top bar/i);
+    // The page is open once a row that stays there shows.
+    await page.locator('[data-app-setting="searchEngine"]').first().waitFor();
+    for (const key of ["sleepAfterMinutes", "maxLiveTabs", "tidyAfterDays", "autoTidy", "tabStrip", "newTabsOnTop", "newTabsInGroup"]) {
+      assert.equal(await page.locator(`[data-app-setting="${key}"]`).count(), 0, `${key} is on Settings > Tabs only`);
+    }
+    // The four rarely used rows sit under More options on that page.
+    const more = page.locator("details", { has: page.locator('[data-app-setting="linkSafety"]') });
+    assert.equal(await more.count(), 1, "linkSafety is inside a fold");
     await snap(page, "settings-tabs-library");
     await page.keyboard.press("Escape");
     await page.goto(host.url); await boot();
