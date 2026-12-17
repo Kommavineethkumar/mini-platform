@@ -1505,8 +1505,8 @@ export function App() {
                   void commitRename(t.key, e.currentTarget.value, false);
                 }} />
             ) : <span class="tlabel">{name}{dup > 0 && <span class="tdup"> {dup}</span>}</span>}
-            {ids.length > 1 && <span class="tcount">{ids.length}</span>}
-            <button type="button" class="tclose" aria-label={`Close ${tabLabel(t)}`} onClick={(e) => { e.stopPropagation(); void closeTab(t.key); }}><Icon name="x" size={11} /></button>
+            {ids.length > 1 && <span class="tcount" title={`${ids.length} sessions in this tab`}>{ids.length}</span>}
+            <button type="button" class="tclose" aria-label={`Close ${tabLabel(t)}`} title="Close tab (or middle-click it)" onClick={(e) => { e.stopPropagation(); void closeTab(t.key); }}><Icon name="x" size={11} /></button>
           </div>
         );
       })}
