@@ -20,3 +20,6 @@
 
 /* "New" badge: a small accent pill beside titles added in the last day. */
 .backlog-new { display: inline-block; margin-left: var(--sp-15); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); vertical-align: middle; }
+
+/* Sort sits at the end of the filter row. */
+.backlog-sort { margin-left: auto; }

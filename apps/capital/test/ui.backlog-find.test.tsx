@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" } } }));
 import { BacklogView } from "../src/BacklogView";
-import { isNew, matchesQuery } from "../src/backlogFind";
+import { isNew, matchesQuery, sortBacklog } from "../src/backlogFind";
 import { categories, type Row } from "../src/core";
 
 const host = document.body.appendChild(document.createElement("div"));
@@ -39,7 +39,7 @@ describe("Capital Backlog search", () => {
     const input = field();
     if (!input) throw new Error("Expected the search field");
     await act(() => { input.value = "deck"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    expect(titles()).toEqual(["Ship the deck", "Read paper"]);
+    expect(titles()).toEqual(["Read paper", "Ship the deck"]);
     expect(count()).toBe("2 of 3");
     await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(input.value).toBe("");
@@ -87,5 +87,18 @@ describe("Capital Backlog New badge", () => {
     await act(() => render(<BacklogView backlog={[...rows, fresh]} act={async () => true} category={categories[0]} setCategory={noop}
       energy="Medium" setEnergy={noop} expectedOutput="" setExpected={noop} setIntention={noop} setTab={noop} setPromotion={noop} />, host));
     expect([...host.querySelectorAll(".backlog-new")].map(n => n.closest("article")?.querySelector("strong")?.textContent)).toEqual(["Fresh"]);
+  });
+});
+
+describe("Capital Backlog sort", () => {
+  it("orders newest first by default, and by minutes or energy on request", async () => {
+    expect(sortBacklog(rows, "Shortest").map(r => r.id)).toEqual(["b2", "b1", "b3"]);
+    expect(sortBacklog(rows, "Lowest energy").map(r => r.id)).toEqual(["b1", "b3", "b2"]);
+    await act(() => render(view(), host));
+    expect(titles()).toEqual(["Write tests", "Read paper", "Ship the deck"]);
+    const sort = [...host.querySelectorAll("label")].find(l => l.textContent?.startsWith("Sort"))?.querySelector("select");
+    if (!sort) throw new Error("Expected the Sort control");
+    await act(() => { sort.value = "Shortest"; sort.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(titles()).toEqual(["Read paper", "Ship the deck", "Write tests"]);
   });
 });
