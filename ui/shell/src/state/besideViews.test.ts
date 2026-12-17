@@ -72,6 +72,8 @@ describe("answerBeside", () => {
     expect(answerBeside({ appId: NOTES, itemId: "n" }, world())).toEqual([]);
     expect(answerBeside({ appId: BROWSER, itemId: "b" }, world())).toEqual([]);
     expect(answerBeside({ appId: AGENT, itemId: "a" }, world({ visible: new Set(["b", "n"]) }))).toEqual([]);
+    // a view the layout no longer holds (a parked one) is not beside anything
+    expect(answerBeside({ appId: AGENT, itemId: "a" }, world({ items: [item("b", BROWSER)], visible: new Set(["a", "b"]) }))).toEqual([]);
   });
   it("carries ids, titles and a host, nothing else", () => {
     for (const v of answerBeside({ appId: AGENT, itemId: "a" }, world())) expect(Object.keys(v).sort()).toEqual(v.kind === "page" ? ["host", "itemId", "kind", "tabId", "title"] : ["itemId", "kind", "noteId", "title"]);
@@ -90,8 +92,8 @@ describe("what the shell keeps", () => {
     noteBeside({ appId: BROWSER, itemId: "x" }, { note: { id: "n1", title: "One" } });
     expect(besideNotes.value.has("x")).toBe(false);
   });
-  it("reads the layout in on-screen order: columns, then the dock", () => {
-    layout.value = { mode: 2, items: [item("d", NOTES, "dock"), item("a", AGENT), item("b", BROWSER)] };
-    expect(besideWorldNow().items.map((i) => i.id)).toEqual(["a", "b", "d"]);
+  it("reads the layout in on-screen order: columns, then the dock, then the side panel", () => {
+    layout.value = { mode: 2, items: [item("s", AGENT, "sidebar-panel"), item("d", NOTES, "dock"), item("a", AGENT), item("b", BROWSER)] };
+    expect(besideWorldNow().items.map((i) => i.id)).toEqual(["a", "b", "d", "s"]);
   });
 });

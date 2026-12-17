@@ -9,7 +9,7 @@ import type { ToolbarState } from "@mini/types/toolbar";
 import { handleCentrally, post } from "../frame/bridge";
 import { visibleFrames } from "./frames";
 import { BROWSER_APP } from "./intentTile";
-import { columns, dockOf, type ViewItem } from "./layout";
+import { columns, dockOf, sidePanelOf, type ViewItem } from "./layout";
 import { AGENT_APP } from "./labs";
 import { layout } from "./store";
 import { toolbarStates } from "./toolbar";
@@ -30,7 +30,7 @@ export interface BesideNote { id: string; title: string }
 
 /** What the shell knows when it answers. */
 export interface BesideWorld {
-  /** Layout items in on-screen order: the columns from left to right, then the dock. */
+  /** Layout items in on-screen order: the columns from left to right, then the dock, then the side panel. */
   items: readonly ViewItem[];
   visible: ReadonlySet<string>;
   toolbars: Readonly<Record<string, Pick<ToolbarState, "url" | "web" | "private"> & { tabId?: string | null; title?: string }>>;
@@ -75,9 +75,9 @@ export function viewsBeside(askerId: string, w: BesideWorld): BesideView[] {
   return out;
 }
 
-/** Pure: what the asker is told. Only the Agent, only from a view on screen; anyone else gets an empty list, as if nothing sat beside it. */
+/** Pure: what the asker is told. Only the Agent, only from a view in the layout and on screen; anyone else gets an empty list, as if nothing sat beside it. */
 export function answerBeside(asker: { appId: string; itemId: string }, w: BesideWorld): BesideView[] {
-  if (asker.appId !== AGENT_APP || !w.visible.has(asker.itemId)) return [];
+  if (asker.appId !== AGENT_APP || !w.visible.has(asker.itemId) || !w.items.some((i) => i.id === asker.itemId)) return [];
   return viewsBeside(asker.itemId, w);
 }
 
@@ -98,8 +98,8 @@ export function noteBeside(ctx: { appId: string; itemId: string }, msg: { note: 
 /** The world as it is now. */
 export function besideWorldNow(): BesideWorld {
   const l = layout.peek();
-  const dock = dockOf(l);
-  return { items: [...columns(l), ...(dock ? [dock] : [])], visible: visibleFrames.peek(), toolbars: toolbarStates.peek(), notes: besideNotes.peek() };
+  const dock = dockOf(l), side = sidePanelOf(l);
+  return { items: [...columns(l), ...(dock ? [dock] : []), ...(side ? [side] : [])], visible: visibleFrames.peek(), toolbars: toolbarStates.peek(), notes: besideNotes.peek() };
 }
 
 handleCentrally("beside.list", (ctx, msg) => post(ctx, { type: "beside.list.result", re: msg.id, views: answerBeside(ctx, besideWorldNow()) }));
