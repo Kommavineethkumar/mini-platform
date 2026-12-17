@@ -447,16 +447,16 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** browser (branch `browser/recent-tabs-switcher`).
 - **Why:** the Browser now opens a list of your last five tabs on Ctrl+Tab and lands when Control is let go. When the shell frame has the keyboard (sidebar, rail, palette), `ui/shell/src/frame/browserKeys.ts` turns Ctrl+Tab into `browser.nextTab` and `browser.prevTab` with no key-up signal, so there Ctrl+Tab still steps one tab along the strip.
 - **Needs:** Shell (frame): send Control down, Tab and Control up to the Browser as one switch (new commands such as `browser.recentTabBack` plus a release message), or forward Ctrl+Tab, Ctrl+Shift+Tab and the Control release to the Browser's own window so its listener handles them. The Browser needs no further change for the second option.
-- **Close-out audit (2026-12-17):** confirmed from the code. Until this and `recent-tabs-C-DESKTOP` land, Ctrl+Tab opens the list only while the Browser's own window has the keyboard; in the shell it steps one tab, and on a native page it does nothing. Land both halves together so the key does one thing everywhere. Nothing in help or the shortcuts sheet promises the list.
-- **Status:** open
+- **Done (close2/shortcut-reach):** the shell sends the Browser frame a `shell.recents` step (next, back, release, cancel) and the SDK replays it as the key events the Browser's list already reads (`ui/shell/src/frame/recentTabsKeys.ts`, `sdk/js/src/shellKeys.ts`). Ctrl+PageUp and Ctrl+PageDown still step one tab. Tested with unit tests (`recentTabsKeys.test.ts`, `runKeys.test.ts`); not yet seen working in the running app.
+- **Status:** done
 
 ## recent-tabs-C-DESKTOP — Ctrl+Tab from a focused native page
 
 - **From:** browser (branch `browser/recent-tabs-switcher`).
 - **Why:** a native page that has the keyboard does not pass Ctrl+Tab to the Browser: `PAGE_SHELL_KEYS` in `crates/mini-desktop/src/autostate.rs` has no Tab combo. This was read from the code and not confirmed by running the app, so the recent tabs list may not open while a page has focus.
 - **Needs:** Desktop: add Ctrl+Tab and Ctrl+Shift+Tab to the keys a focused page hands to the shell, and also hand over the Control key release, so the Browser can land the switch.
-- **Close-out audit (2026-12-17):** same gap seen again from the code (`PAGE_SHELL_KEYS` has 8 entries and no Tab); still not run in the real app.
-- **Status:** open
+- **Done (close2/shortcut-reach):** a native page now tells the shell about Ctrl+Tab, Ctrl+Shift+Tab, the Control release and Escape (`assets/automation/page-peek.js`, `autostate.rs` `PAGE_RECENT_ACTS`, `NativeNote::PageShell`); only for a visible, person-opened, non-agent Browser page. The page also still receives the key, since the listener only watches. Rust unit tests pass on macOS; not seen on a real native page.
+- **Status:** done
 
 ## tab-tools-B3b — the parity row for the agent's tab group tools
 
@@ -480,8 +480,8 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
   - Integrator (`sdk/types/shellKeys.ts`, `sdk/js/src/shellKeys.ts`): add a bare `F11` to the keys an app frame forwards, with no modifier and Windows and Linux only.
   - Desktop (`crates/mini-desktop/src/autostate.rs`, `PAGE_SHELL_KEYS`): add F11 to the keys a focused page hands to the shell, on Windows and Linux only.
   - Shell: `receiveShellKey` then runs `toggleFullScreen`; no further shell change is expected.
-- **Close-out audit (2026-12-17):** Settings › Shortcuts now says these keys work while the sidebar or Mini's own window has the keyboard, not yet inside an app or a page. Remove that sentence when this lands.
-- **Status:** open
+- **Done (close2/shortcut-reach):** F11 is forwarded from app frames (`RUN_KEYS` in `sdk/types/shellKeys.ts`) and from native pages (`PAGE_RUN_KEYS` in `autostate.rs`) on Windows and Linux. Settings › Shortcuts now says the standard keys work inside an app or a page. Unit tests only; the Windows and Linux Rust branch compiles and runs nowhere in this run (tests ran on macOS).
+- **Status:** done
 
 ## tabs-export-copy-SF — Copy on a tab export answer copies a short summary, not the markdown
 
@@ -550,8 +550,8 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** shell-frame (branch `shell/shell-shortcuts`).
 - **Why:** "Make a stack from the picked tabs" (⌃⌘N on a Mac, Ctrl+Shift+S elsewhere) and the jumps to workspace 1 to 9 (Ctrl+1 to 9 on a Mac, Alt+1 to 9 elsewhere) are shell commands bound through the key system, so they run when the shell frame has the keyboard. While an app frame or a native page has it, the chord never reaches the shell: the SDK forwards only `SHELL_KEYS`, `LAB_KEYS` and Hyper (`sdk/types/shellKeys.ts`, `sdk/js/src/shellKeys.ts`, `crates/mini-desktop/src/macos.rs`, `assets/automation/page-peek.js`). With the Browser in front the keys do nothing for now.
 - **Needs:** SDK and desktop owners: a way to forward the person's own and the platform-default run chords (the ones `dispatchFor` answers "run" for) from an app frame and a native page to the shell. Same gap as `recent-tabs-C-SHELL`.
-- **Close-out audit (2026-12-17):** the same sentence in Settings › Shortcuts covers the workspace jumps and Make a stack (also full screen). Remove it when the forwarding lands. The palette now has "Go to workspace…" for anyone who forgets the number.
-- **Status:** open
+- **Partly done (close2/shortcut-reach):** the platform-default chords (workspace jumps, Make a stack, F11) now reach the shell from app frames and native pages (`shell.runkeys` / `shell.run`, `shellRun`), except in apps that keep those keys themselves (Terminal keeps the digits, Capital keeps Alt+1..9). Still open: a key the person has changed is not forwarded, so it works only while the shell has the keyboard. Settings › Shortcuts says so.
+- **Status:** open (custom chords not forwarded)
 
 ## shell-shortcuts-C-HINT — a key hint on a sidebar action
 
