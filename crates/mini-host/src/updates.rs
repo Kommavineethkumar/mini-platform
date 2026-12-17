@@ -1850,6 +1850,44 @@ mod tests {
         assert!(offered(list(&state, &ctx).await.unwrap()).is_empty());
     }
 
+    /// H1 (engine-pack-updates): an engine pack that is behind the bundled one is listed as an offer of kind `pack`, and the
+    /// twelve-hour pass never installs it, even with the person's policy on `auto-safe`: a pack is a big download and the
+    /// person presses the button.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_newer_engine_pack_is_listed_as_a_pack_offer_and_the_auto_pass_leaves_it_for_the_click() {
+        const PACK: &str = "dev.mini.engine.chromium";
+        let (_dir, state) = host();
+        let ctx = state.current_context().unwrap();
+        let user = Scope { kind: mini_contract::ScopeKind::User, id: None };
+        let bytes = apps::local_package_bytes(PACK).expect("the bundled catalogue has the Chromium engine pack");
+        match apps::begin_install(&state, bytes, user.clone(), "local", false, true).unwrap() {
+            apps::InstallOutcome::Installed(_) => {}
+            apps::InstallOutcome::Review(r) => {
+                let caps: Vec<String> = r["capabilities"].as_array().into_iter().flatten().filter_map(|c| c["id"].as_str().map(String::from)).collect();
+                apps::confirm_install(&state, r["id"].as_str().unwrap_or_default(), &caps).unwrap();
+            }
+        }
+        let mut old = state.store.app_get(PACK, &user).unwrap().unwrap();
+        old.version = "0.0.1".into();
+        old.manifest.version = "0.0.1".into();
+        state.store.app_upsert(&old).unwrap();
+        set_person_policy(&state, PACK, Policy::AutoSafe).unwrap();
+
+        let offers = list(&state, &ctx).await.unwrap();
+        let offer = offers["updates"].as_array().unwrap().iter().find(|u| u["appId"] == PACK).unwrap_or_else(|| panic!("no offer for the engine pack: {offers}")).clone();
+        assert_eq!(offer["kind"], json!("pack"), "{offer}");
+        assert_eq!(offer["installedVersion"], json!("0.0.1"), "{offer}");
+
+        // Twelve hours later, and a day after that, the pass still leaves it alone.
+        let _ = auto_tick(&state, now_ms()).await;
+        let later = now_ms() + 13 * 3_600_000;
+        assert!(auto_tick(&state, later).await.is_empty(), "an engine pack is never updated by the automatic pass");
+        assert!(auto_tick(&state, later + 24 * 3_600_000).await.is_empty());
+        assert_eq!(state.store.app_get(PACK, &user).unwrap().unwrap().version, "0.0.1", "nothing was installed");
+        let still = list(&state, &ctx).await.unwrap();
+        assert!(still["updates"].as_array().unwrap().iter().any(|u| u["appId"] == PACK), "the offer waits for the click: {still}");
+    }
+
     /// Golden: one pass of `offers_recorded` gives what `offers`, `record_seen`, `offers` again gave, and writes the same map.
     #[test]
     fn offers_recorded_matches_offers_twice() {
