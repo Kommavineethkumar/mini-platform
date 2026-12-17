@@ -201,17 +201,23 @@ export function AgentsPanel({ c, s, run }: { c: Controller; s: UiState; run: Run
   const opened = path?.at(-1);
   const openId = opened?.id;
   const box = useRef<HTMLDivElement>(null);
-  const last = useRef<string>();
+  const runId = run?.id;
+  const last = useRef<{ c: Controller; runId: string; id: string }>();
   useEffect(() => {
-    if (openId) {
-      last.current = openId;
-      box.current?.querySelector<HTMLElement>(".ag-agent-back button")?.focus();
-    } else if (last.current) {
-      const id = last.current;
+    const panel = box.current;
+    if (openId && runId) {
+      last.current = { c, runId, id: openId };
+      panel?.querySelector<HTMLElement>(".ag-agent-back button")?.focus();
+    } else {
+      const previous = last.current;
       last.current = undefined;
-      [...(box.current?.querySelectorAll<HTMLElement>("[data-agent-id]") ?? [])].find((el) => el.dataset.agentId === id)?.focus();
+      if (!panel || !previous || previous.c !== c || previous.runId !== runId) return;
+      const doc = panel.ownerDocument;
+      // Only return focus left behind by the closing detail, never from newer work or to a reused row in another run.
+      if (!doc.hasFocus() || (doc.activeElement && doc.activeElement !== doc.body)) return;
+      [...panel.querySelectorAll<HTMLElement>("[data-agent-id]")].find((el) => el.dataset.agentId === previous.id)?.focus({ preventScroll: true });
     }
-  }, [openId]);
+  }, [c, openId, runId]);
   if (!run) return <EmptyPanel size="compact" icon="users" title="No run yet." body="Send a message. The sub-agents its run starts are listed here." />;
   const open = (id?: string) => c.set({ agentFocus: { runId: run.id, ...(id ? { id } : {}) } });
   if (!sorted.length) return <EmptyPanel size="compact" icon="users" title="This run started no sub-agents." body="When a run hands part of its work to a sub-agent, a bot or a background helper, each one is listed here." />;

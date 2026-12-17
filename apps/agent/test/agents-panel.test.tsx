@@ -286,6 +286,60 @@ describe("the Agents list", () => {
     } finally { finish(); }
   });
 
+  it.each(["newer focus", "another run", "another controller"] as const)("does not restore a stale sub-agent row after %s", async scenario => {
+    const oldRun = run("fixture-run-a", "fixture-chat", { steps: [
+      tool("same-step", { virtual: "delegate", subRunId: "fixture-child-a", subRole: "researcher", title: "Review A" }),
+    ] });
+    const nextRun = run("fixture-run-b", "fixture-chat", { steps: [
+      tool("same-step", { virtual: "delegate", subRunId: "fixture-child-b", subRole: "researcher", title: "Review B" }),
+    ] });
+    const childA = run("fixture-child-a", "fixture-chat", { title: "Review A", parentRunId: oldRun.id });
+    const childB = run("fixture-child-b", "fixture-chat", { title: "Review B", parentRunId: nextRun.id });
+    const runs = Object.fromEntries([oldRun, nextRun, childA, childB].map(r => [r.id, r]));
+    const loadRun = vi.fn();
+    let activeRun = oldRun;
+    const create = () => ({
+      mini: { context: { workspace: "fixture" }, settings: {} },
+      loadRun,
+      set: (patch: Pick<Controller["state"], "agentFocus">) => paint(activeRun, patch.agentFocus),
+    });
+    let ctl = create();
+    const paint = (selected: Run, agentFocus?: Controller["state"]["agentFocus"]) => {
+      activeRun = selected;
+      const s = { runs, agentFocus, session: { running: false }, convs: [] } as unknown as Controller["state"];
+      render(<AgentsPanel c={ctl as unknown as Controller} s={s} run={selected} />, root);
+    };
+    const outside = document.body.appendChild(document.createElement("textarea"));
+    outside.value = "Stay in this local draft";
+    const sameRow = () => the('button[data-agent-id="same-step"]');
+    try {
+      await act(() => paint(oldRun));
+      const original = sameRow();
+      original.focus();
+      await click(original);
+      const back = the(".ag-agent-back button");
+      expect(document.activeElement).toBe(back);
+      expect(the(".ag-agent-task").textContent).toBe("Review A");
+
+      await act(() => {
+        if (scenario === "newer focus") { back.click(); outside.focus(); }
+        else if (scenario === "another run") paint(nextRun, { runId: oldRun.id, id: "same-step" });
+        else { ctl = create(); paint(oldRun); }
+      });
+      const shown = sameRow();
+      expect(shown.textContent).toContain(scenario === "another run" ? "Review B" : "Review A");
+      expect(one(".ag-agent-detail")).toBeNull();
+      expect(document.activeElement).toBe(scenario === "newer focus" ? outside : document.body);
+      expect(outside.value).toBe("Stay in this local draft");
+      expect(loadRun).not.toHaveBeenCalled();
+
+      await click(shown);
+      await click(the(".ag-agent-back button"));
+      expect(document.activeElement).toBe(sameRow());
+    } finally { outside.remove(); }
+  });
+
+
   it("goes back with the button or Escape, and puts focus on the row that was opened", async () => {
     const { c } = await setup();
     await panel(c);
