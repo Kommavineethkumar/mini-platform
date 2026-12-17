@@ -434,6 +434,12 @@ describe("templates, slash commands and mentions", () => {
       }
     });
 
+    it("stays short enough to read as the message a person sent", () => {
+      const bare = expanded("/fill");
+      expect(bare.split("\n").length).toBeLessThanOrEqual(3);
+      expect(bare.length).toBeLessThanOrEqual(700);
+    });
+
     it("shows in the slash menu", () => {
       expect(slashSuggestions("/fi", []).map((s) => s.name)).toEqual(["fill"]);
       expect(slashSuggestions("/fill", [])[0]).toMatchObject({ kind: "template", argumentHint: "[extra details]" });
