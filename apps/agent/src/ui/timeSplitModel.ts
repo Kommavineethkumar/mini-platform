@@ -131,5 +131,6 @@ export function waitNote(t: TimeSplit, isLive: boolean, title?: string): string 
   if (isLive || !t.longestWait || t.longestWait.ms < 5000) return null;
   const top = namedParts(t)[0];
   if (top?.kind !== "waiting") return null;
-  return `Most of the wait was on "${title ?? t.longestWait.title}" (${spoken(t.longestWait.ms)}).`;
+  const lead = t.longestWait.ms > t.parts.waiting / 2 ? "Most of the wait was on" : "The longest total wait was on";
+  return `${lead} "${title ?? t.longestWait.title}" (${spoken(t.longestWait.ms)}).`;
 }

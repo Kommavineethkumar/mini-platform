@@ -83,6 +83,23 @@ describe("the words", () => {
     expect(waitNote(t, true)).toBeNull();
   });
 
+  it.each([
+    { lengths: [6, 5, 5], total: 16 },
+    { lengths: [6, 6], total: 12 },
+  ])("does not call a largest non-majority wait ‘most’ ($lengths)", ({ lengths, total }) => {
+    let elapsed = 0;
+    const steps = lengths.map((seconds, index) => {
+      const startedAt = elapsed;
+      elapsed += seconds * S;
+      return step({
+        kind: "tool", virtual: "ask", title: index === 0 ? "Review wording" : "Other review", startedAt, endedAt: elapsed,
+      });
+    });
+    const t = split(run({ endedAt: elapsed, steps }), elapsed);
+    expect(t.parts.waiting).toBe(total * S);
+    expect(waitNote(t, false, "Review wording")).toBe('The longest total wait was on "Review wording" (6s).');
+  });
+
   it("says durations plainly", () => {
     expect([spoken(400), spoken(5 * S), spoken(60 * S), spoken(61 * S), spoken(3600 * S), spoken(3720 * S)]).toEqual(["under a second", "5s", "1m", "1m 1s", "1h", "1h 2m"]);
   });
