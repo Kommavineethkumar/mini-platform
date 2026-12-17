@@ -36,6 +36,14 @@ export type Repair =
 
 /** Sampling settings for every Builder model request. `thinking` stays off (see R1). */
 export const REQUEST_OPTIONS = { temperature: 0.4, thinking: "off" } as const;
+/**
+ * What the host takes for `thinking` (CONTRACT § 3; `crates/mini-caps/src/model/wire.rs` also knows "hard"). While it is
+ * on the host drops `temperature` and adds room for the reasoning on top of `maxTokens`; the reasoning comes as its own
+ * chunks, never in the reply's text.
+ */
+export type Thinking = "off" | "on";
+/** Thinking is on for planning turns only: a plan is short and worth reasoning about; the app itself is written with it off. */
+export const PLANNING_THINKING: Thinking = "on";
 
 /** Below this context window the model has a small memory and sources are capped. */
 export const SMALL_MEMORY_WINDOW = 16384;
@@ -121,10 +129,15 @@ ${platformPromptLines().join("\n")}
 - Usual swaps: live or looked-up data -> the person types the values in; sign-in or a team -> a list of names kept on this computer; AI suggestions -> rules, templates and ready-made lists written into the app; email, export or share -> the text shown in a box, ready to copy; photos -> inline SVG shapes, initials or colour tags; reminders while closed -> shown as due the next time the app opens, plus mini.notify while it is open.
 - Size: the finished file must stay under 16 KB, which is why three to five features is the limit.
 
+ONE QUESTION, ONLY WHEN IT TRULY MATTERS
+Guessing a sensible default is almost always right: the person sees the app at once and can change anything with their next message. Only when the request could mean two quite different apps, and a wrong guess would waste the whole build, may you reply with one line in place of the brief:
+@@ASK <one short question in everyday words, in the person's language>
+Never ask about details, looks, names, or anything that has a reasonable default. Never ask more than one question. When the message below says you may not ask, decide yourself and write the brief.
+
 TOKEN BUDGET
 The builder's whole prompt (its own instructions, the person's request and your brief) must fit in ${BUILD_PROMPT_TOKEN_BUDGET} tokens. Keep the brief under 700 words; anything longer is cut from the end, so put what matters most first. Spend words on behaviour and data, not on praise or repetition. Do not describe colours, fonts or spacing unless the person asked: the builder has its own design rules.
 
-OUTPUT FORMAT (plain text, these headings, in this order; no code, no HTML, no markdown fences, nothing before or after)
+OUTPUT FORMAT (plain text, these headings, in this order; no code, no HTML, no markdown fences, nothing before or after). The person can read APP, FOR, FEATURES, SWAPPED and DONE WHEN, so write those in everyday words with no key names or code.
 APP: <name, 2-4 words> - <what it is for, one sentence>
 FOR: <who uses it and the job it does for them>
 DATA: <each kind of thing kept: its fields with type and default, and the "app:" key it is saved under>
@@ -150,18 +163,62 @@ export function briefSystemPrompt(): string {
  * The first turn: the person's request, their notes for the app when they keep some (App notes, Labs), and the brief
  * planned from the request when there is one (see `briefMessages`), trimmed so the whole prompt holds its token budget.
  */
-export function createMessages(request: string, notes?: readonly string[], brief?: string): PromptMessage[] {
+export function createMessages(request: string, notes?: readonly string[], brief?: string, patterns?: readonly string[]): PromptMessage[] {
   const asked = request + notesText(notes);
   const fitted = brief ? fitBrief(brief, estimateTokens(SYSTEM_PROMPT) + estimateTokens(asked) + estimateTokens(BRIEF_INTRO)) : "";
-  return [system(), { role: "user", content: fitted ? `${asked}\n\n${BRIEF_INTRO}\n${fitted}` : asked }];
+  const content = fitted ? `${asked}\n\n${BRIEF_INTRO}\n${fitted}` : asked;
+  return [system(), { role: "user", content: content + fitPatterns(patterns, estimateTokens(SYSTEM_PROMPT) + estimateTokens(content)) }];
+}
+
+/** How the example patterns (core/app/patterns.ts) are introduced to the builder model, at the end of the build prompt. */
+export const PATTERNS_INTRO = `PATTERNS (short sketches of how an app of this kind is usually put together: the data, one render function, the events. Use the structure where it fits; the request and the brief decide what the app does. They are not finished code, so write every function in full.)`;
+
+/**
+ * The patterns that still fit the build prompt's token budget once `used` tokens are spent, as the text to add after the
+ * brief. The brief is fitted first, so a pattern is dropped before any of the brief is cut. Empty when none fits.
+ */
+function fitPatterns(patterns: readonly string[] | undefined, used: number): string {
+  let room = BUILD_PROMPT_TOKEN_BUDGET - used - estimateTokens(`\n\n${PATTERNS_INTRO}`);
+  const kept: string[] = [];
+  for (const pattern of patterns ?? []) {
+    const cost = estimateTokens(`\n\n${pattern}`);
+    if (cost > room) break;
+    kept.push(pattern);
+    room -= cost;
+  }
+  return kept.length > 0 ? `\n\n${PATTERNS_INTRO}\n\n${kept.join("\n\n")}` : "";
+}
+
+/** What the planner is told about asking the person a question (see ONE QUESTION in the meta-prompt). */
+export interface BriefAsk {
+  /** The planner may answer with one `@@ASK` question in place of a brief. Absent: it must decide itself. */
+  mayAsk?: boolean;
+  /** The question it already asked; the person's answer is the end of the request. It may not ask again. */
+  answered?: string;
 }
 
 /** The planning turn before a new app is written: the meta-prompt, then the person's request and notes. */
-export function briefMessages(request: string, notes?: readonly string[]): PromptMessage[] {
+export function briefMessages(request: string, notes?: readonly string[], ask: BriefAsk = {}): PromptMessage[] {
+  const rule = ask.answered
+    ? `You asked the person: "${ask.answered}" Their answer is the last line of the request above. You may not ask another question: decide everything else yourself.\n\n`
+    : ask.mayAsk
+      ? ""
+      : "You may not ask a question: decide yourself.\n\n";
   return [
     { role: "system", content: BRIEF_SYSTEM_PROMPT },
-    { role: "user", content: `The person's request:\n${request}${notesText(notes)}\n\nWrite the build brief.` },
+    { role: "user", content: `The person's request:\n${request}${notesText(notes)}\n\n${rule}Write the build brief.` },
   ];
+}
+
+/**
+ * A reply without the model's reasoning. The host sends reasoning as its own chunks, but some local models write it into
+ * the text between think tags; a block that never closes (the reply was cut off inside it) is dropped to the end.
+ */
+export function stripThinking(reply: string): string {
+  return reply
+    .replace(/<(think|thinking|reasoning|thought)>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<(think|thinking|reasoning|thought)>[\s\S]*$/i, "")
+    .replace(/^[\s\S]*?<\/(?:think|thinking|reasoning|thought)>/i, "");
 }
 
 /**
@@ -169,8 +226,8 @@ export function briefMessages(request: string, notes?: readonly string[]): Promp
  * cut away. Null when what is left is too short to help, so the build goes ahead on the request alone.
  */
 export function cleanBrief(reply: string): string | null {
-  let text = reply.replace(/^\s*```[a-z]*\s*\n?/i, "").replace(/\n?```\s*$/, "");
-  const app = text.search(/@@APP|@@SAY|<!doctype|<html[\s>]|<<<<<<< SEARCH/i);
+  let text = stripThinking(reply).replace(/^\s*```[a-z]*\s*\n?/i, "").replace(/\n?```\s*$/, "");
+  const app = text.search(/@@APP|@@SAY|@@ASK|<!doctype|<html[\s>]|<<<<<<< SEARCH/i);
   if (app >= 0) text = text.slice(0, app);
   text = text.trim();
   return text.length >= BRIEF_MIN_CHARS ? text : null;
@@ -199,15 +256,34 @@ export function fitBrief(brief: string, used: number): string {
  * A later turn: the first request, then the current file as if the model had just written it,
  * then the change. Older turns and older sources are left out on purpose.
  */
-export function editMessages(history: PromptHistory, current: string, change: string, notes?: readonly string[]): PromptMessage[] {
+export function editMessages(history: PromptHistory, current: string, change: string, notes?: readonly string[], plan: EditPlan = {}): PromptMessage[] {
   const first = history.turns[0]?.ask ?? change;
+  const file = `@@APP\n${JSON.stringify(history.header)}\n@@END\n${current}`;
+  const asked = EDIT_INSTRUCTION + change + notesText(notes);
+  // The plan rides inside the same token budget: the change's own plan is fitted first, then the app's brief takes what is
+  // left. A file so large that nothing is left gets neither, and the request is what it always was.
+  let used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(first) + estimateTokens(file) + estimateTokens(asked);
+  const changePlan = plan.change ? fitBrief(plan.change, used + estimateTokens(`\n\n${CHANGE_PLAN_INTRO}\n`)) : "";
+  if (changePlan) used += estimateTokens(`\n\n${CHANGE_PLAN_INTRO}\n${changePlan}`);
+  const brief = plan.brief ? fitBrief(plan.brief, used + estimateTokens(`\n\n${EDIT_BRIEF_INTRO}\n`)) : "";
   return [
     system(),
-    { role: "user", content: first },
-    { role: "assistant", content: `@@APP\n${JSON.stringify(history.header)}\n@@END\n${current}` },
-    { role: "user", content: EDIT_INSTRUCTION + change + notesText(notes) },
+    { role: "user", content: brief ? `${first}\n\n${EDIT_BRIEF_INTRO}\n${brief}` : first },
+    { role: "assistant", content: file },
+    { role: "user", content: changePlan ? `${asked}\n\n${CHANGE_PLAN_INTRO}\n${changePlan}` : asked },
   ];
 }
+
+/** The plans sent with a change: the brief kept with the app, and the plan of this change when it is a large one. */
+export interface EditPlan {
+  brief?: string;
+  change?: string;
+}
+
+/** How the app's plan is introduced on a later change, under the person's first request. */
+export const EDIT_BRIEF_INTRO = `BUILD BRIEF (the plan this app was built from, with the changes planned since. Keep the app true to it unless the change asked for says otherwise. This whole prompt is kept inside a ${BUILD_PROMPT_TOKEN_BUDGET}-token budget.)`;
+/** How a change plan is introduced, under the change itself. */
+export const CHANGE_PLAN_INTRO = "CHANGE PLAN (worked out from the change above; make all of it. Where it and the person's own words disagree, the person's words win.)";
 
 /** A repair turn: the request that was sent, the reply that failed, and what to fix. */
 export function repairMessages(sent: readonly PromptMessage[], reply: string, repair: Repair): PromptMessage[] {
