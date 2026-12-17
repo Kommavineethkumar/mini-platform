@@ -114,7 +114,7 @@ describe("the panel for a web page", () => {
   it("says what would show here when nothing is kept yet, and still offers the field", async () => {
     sources.lookupAbout.mockImplementation(only([]));
     await mount();
-    expect(text(".mini-empty .et")).toEqual(["Nothing kept about this page yet"]);
+    expect(text(".mini-empty .et")).toEqual(["No items were returned for this page"]);
     expect(text(".mini-empty .es")).toEqual(["Clips you save from this page, notes that cite it and other things kept from this site show here."]);
     expect(host.querySelector(".about-sec")).toBeNull();
     expect(host.querySelector(".about-foot textarea")).toBeTruthy();
@@ -339,7 +339,7 @@ describe("what the panel is about", () => {
     await mount();
     expect(text(".about-card .t")).toEqual(["ring.pdf"]);
     expect(text(".about-card .d")).toEqual(["/home/ada/papers/ring.pdf, page 3"]);
-    expect(text(".mini-empty .et")).toEqual(["Nothing kept about this document yet"]);
+    expect(text(".mini-empty .et")).toEqual(["No items were returned for this document"]);
   });
 
   it("draws markup in a title as text, cut to size", async () => {
@@ -361,7 +361,7 @@ describe("what the panel is about", () => {
     expect(host.querySelector(".mini-empty")).toBeNull();
     await act(async () => { answer([]); });
     await tick();
-    expect(text(".mini-empty .et")).toEqual(["Nothing kept about this page yet"]);
+    expect(text(".mini-empty .et")).toEqual(["No items were returned for this page"]);
     // Params that name nothing leave the panel on what it shows.
     await act(async () => { said("command")({ name: "view.params", args: { url: "nope" } }); });
     expect(text(".about-card .t")).toEqual(["A post"]);
@@ -377,7 +377,7 @@ describe("what the panel is about", () => {
     await act(async () => { slow(PAGE_SECTIONS); });
     await tick();
     expect(host.querySelectorAll("button.item")).toHaveLength(0);
-    expect(text(".mini-empty .et")).toEqual(["Nothing kept about this page yet"]);
+    expect(text(".mini-empty .et")).toEqual(["No items were returned for this page"]);
   });
 
   it("asks again when the panel comes back into view, keeping the rows up meanwhile", async () => {

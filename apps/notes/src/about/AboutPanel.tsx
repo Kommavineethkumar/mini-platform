@@ -37,9 +37,9 @@ const SUBJECT_ICON: Readonly<Record<AboutSubject["kind"], string>> = { page: "gl
 
 /** What an empty panel says would show here, per kind of subject. */
 export const EMPTY_WORDS: Readonly<Record<AboutSubject["kind"], { title: string; sub: string }>> = {
-  page: { title: "Nothing kept about this page yet", sub: "Clips you save from this page, notes that cite it and other things kept from this site show here." },
-  chat: { title: "Nothing kept from this chat yet", sub: "Notes this chat makes and notes you jot about it show here." },
-  document: { title: "Nothing kept about this document yet", sub: "Notes that cite this document show here." },
+  page: { title: "No items were returned for this page", sub: "Clips you save from this page, notes that cite it and other things kept from this site show here." },
+  chat: { title: "No items were returned for this chat", sub: "Notes this chat makes and notes you jot about it show here." },
+  document: { title: "No items were returned for this document", sub: "Notes that cite this document show here." },
 };
 
 /** A section's row as the list row draws it: the snippet stands in for the text, which the panel never holds. */
