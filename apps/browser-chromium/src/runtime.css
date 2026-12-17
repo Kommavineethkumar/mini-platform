@@ -24,5 +24,5 @@ body { margin: 0; font-family: var(--font); }
 @media (forced-colors: active) { .runtime-card { border: 1px solid CanvasText; } .runtime-dot { background: CanvasText; } }
 /* A download in progress breathes, so the dot reads as working rather than stuck; still for reduced motion. */
 @keyframes runtime-dot-pulse { 50% { opacity: 0.35; } }
-.runtime-dot[data-tone="progress"] { animation: runtime-dot-pulse 1.6s ease-in-out infinite; }
+.runtime-dot[data-tone="progress"] { animation: runtime-dot-pulse var(--dur-loop-slow) ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .runtime-dot[data-tone="progress"] { animation: none; } }
