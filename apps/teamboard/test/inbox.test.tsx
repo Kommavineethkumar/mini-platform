@@ -2156,3 +2156,37 @@ it("preserves the exact focused Inbox button through a live reorder", async () =
     foreground.mockRestore();
   }
 });
+
+it("distinguishes archived Mail years without adding a control or changing the current-year label", async () => {
+  seedTeam();
+  const year = new Date().getFullYear();
+  const dates = [year - 2, year - 1, year].map(y => new Date(y, 0, 5, 13, 5).getTime());
+  const noteAt = dates[1] + 60_000;
+  fake.convs[2] = conv({ id: "c3", kind: "mail", title: "Launch", head: 4, lastAt: noteAt,
+    mine: [{ address: ME, readSeq: 4, unread: 0 }] });
+  fake.hist.c3 = [
+    ...dates.map((at, i) => ({ ...msg("c3", i + 1, PRIYA, "Review notes", at), subject: "Launch" })),
+    { ...msg("c3", 4, "system:federation", "", noteAt),
+      notice: { code: "not_delivered", message: "c3-m2", to: [PRIYA], reasons: [{ to: PRIYA, code: "federation_denied" }] } },
+  ];
+  await mount(TEAM);
+  await click(host.querySelector('[data-conversation="c3"]'));
+  const time = (seq: number) => need(host.querySelector<HTMLTimeElement>(`[data-id="c3-m${seq}"] time`));
+  const format = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "long" });
+  [...dates, noteAt].forEach((at, i) => {
+    const stamp = time(i + 1);
+    expect(stamp.getAttribute("datetime")).toBe(new Date(at).toISOString());
+    expect(stamp.title).toBe(format.format(at));
+    expect(stamp.querySelector(".sr-only")?.textContent).toBe(stamp.title);
+    expect(stamp.hasAttribute("tabindex")).toBe(false);
+  });
+  expect(time(1).querySelector('[aria-hidden="true"]')?.textContent).not.toBe(time(2).querySelector('[aria-hidden="true"]')?.textContent);
+  const today = new Date(dates[2]);
+  const compact = today.toDateString() === new Date().toDateString()
+    ? today.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : today.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  expect(time(3).querySelector('[aria-hidden="true"]')?.textContent).toBe(compact);
+  expect(host.querySelector('[data-id="c3-m4"][role="note"] b')?.textContent).toBe("Portal");
+  expect(fake.sent).toEqual([]);
+  expect(fake.read).toEqual([]);
+});

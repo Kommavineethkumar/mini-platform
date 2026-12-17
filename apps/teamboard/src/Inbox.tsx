@@ -781,12 +781,28 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
   );
 }
 
+const archivedMailTime = new Intl.DateTimeFormat(undefined, {
+  day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+});
+const exactMailTime = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "long" });
+
+function MailHistoryTime({ at }: { at: number }) {
+  const date = new Date(at);
+  if (!Number.isFinite(date.getTime())) return <span class="muted">Time unavailable</span>;
+  const label = date.getFullYear() === new Date().getFullYear() ? when(at) : archivedMailTime.format(date);
+  const exact = exactMailTime.format(date);
+  return <time class="num muted" dateTime={date.toISOString()} title={exact}>
+    <span aria-hidden="true">{label}</span><span class="sr-only">{exact}</span>
+  </time>;
+}
+
 function Row({ m, me, names, kind, failed, onDm }: { m: ChatMessage; me: Address; names: Names; kind?: ConversationKind; failed?: string; onDm: (a: Address) => void }) {
   // The portal's own line ("not delivered"): never shown as something a person wrote.
   if (m.notice) {
     return (
       <li class="tb-in-notice" role="note" data-id={m.id}>
-        <Icon name="server" size={12} /> <b>Portal</b> <span>{noticeText(m.notice)}</span> <time class="num muted">{when(m.at)}</time>
+        <Icon name="server" size={12} /> <b>Portal</b> <span>{noticeText(m.notice)}</span>
+        {kind === "mail" ? <MailHistoryTime at={m.at} /> : <time class="num muted">{when(m.at)}</time>}
       </li>
     );
   }
@@ -801,7 +817,7 @@ function Row({ m, me, names, kind, failed, onDm }: { m: ChatMessage; me: Address
         {!m.pending && m.via && <span class="tb-in-via">via {m.via}</span>}
         {m.pending
           ? <span class="tb-in-state" role="status">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>
-          : <time class="num muted" dateTime={new Date(m.at).toISOString()}>{when(m.at)}</time>}
+          : kind === "mail" ? <MailHistoryTime at={m.at} /> : <time class="num muted" dateTime={new Date(m.at).toISOString()}>{when(m.at)}</time>}
       </div>
       {kind === "mail" && m.subject && <div class="tb-in-subject">{m.subject}</div>}
       <Body text={m.body} names={names} me={me} onDm={onDm} />
