@@ -2,7 +2,10 @@
 // link with the real `serveWorkFeedback`; Builder is bound by the real LinkBroker and reads the answer with the real
 // `parseWorkFeedback`. Provider absent, switched off, undeclared, or with nothing from that project: Builder reads nothing.
 import { describe, expect, it } from "vitest";
-import { parseWorkFeedback, parseWorkFeedbackAnswered, serveWorkFeedback, WORK_FEEDBACK_LINKS, type FeedbackAnswer, type WorkFeedback } from "@mini/sdk";
+import {
+  parseWorkFeedback, parseWorkFeedbackAnswered, parseWorkFeedbackUpdated, serveWorkFeedback, WORK_FEEDBACK_LINKS, WORK_FEEDBACK_VERSION, type FeedbackAnswer, type WorkFeedback,
+  type WorkOutlineUpdate, type WorkUpdateCounts,
+} from "@mini/sdk";
 import type { ProvideOptions } from "@mini/sdk/link";
 import { LinkBroker, type BrokerApp, type BrokerFrame } from "./islandLink";
 
@@ -11,14 +14,16 @@ const CONSUMES = [{ id: WORK_FEEDBACK_LINKS.canvas, range: "^1.0.0", optional: t
 const app = (id: string, provides?: string): BrokerApp => ({ id, version: "1.0.0", enabled: true, consumes: CONSUMES, ...(provides ? { provides: [{ id: provides, version: "1.0.0" }] } : {}) });
 
 /** A provider frame: the real SDK helper registers its options, and the broker's commands reach them as an app frame would. */
-function providerFrame(frameId: string, appId: string, which: "canvas" | "creative", answer: (project: string) => WorkFeedback | null, answered?: (a: FeedbackAnswer) => boolean) {
+function providerFrame(frameId: string, appId: string, which: "canvas" | "creative", answer: (project: string) => WorkFeedback | null, answered?: (a: FeedbackAnswer) => boolean,
+  update?: (u: WorkOutlineUpdate) => WorkUpdateCounts | null) {
   let opts: ProvideOptions | undefined;
-  serveWorkFeedback({ provide: (_id, o) => { opts = o; return { publish() {}, signal() {}, close() {} }; } }, which, answered ? { notes: answer, answered } : answer, { freshMs: 0 });
+  const handlers = answered || update ? { notes: answer, ...(answered ? { answered } : {}), ...(update ? { update } : {}) } : answer;
+  serveWorkFeedback({ provide: (_id, o) => { opts = o; return { publish() {}, signal() {}, close() {} }; } }, which, handlers, { freshMs: 0 });
   const frame: BrokerFrame & { posted: Record<string, unknown>[] } = {
     frameId, appId, posted: [], post(m) { this.posted.push(m); },
     command: async (name, args) => {
       const a = args as { name?: string; args?: unknown; from?: { appId: string } };
-      if (name === "link.open") return { output: { accept: true, version: opts?.version, features: [] } };
+      if (name === "link.open") return { output: { accept: true, version: opts?.version, features: opts?.features ?? [] } };
       if (name === "link.call") return { output: (await opts?.onCall?.(String(a.name), a.args, a.from ?? { appId: "" })) ?? null };
       return { output: null };
     },
@@ -104,7 +109,7 @@ describe("work.feedback through the shell", () => {
     const builder = w.consumer("f-bd", "dev.mini.builder");
     for (const link of [WORK_FEEDBACK_LINKS.canvas, WORK_FEEDBACK_LINKS.creative]) w.b.hello(builder, { type: "link.hello", link, role: "consumer", range: "^1.0.0", features: [] });
     await tick();
-    expect(lastStatus(builder, WORK_FEEDBACK_LINKS.canvas)).toMatchObject({ state: "up", peer: { appId: "dev.mini.canvas", version: "1.1.0" } });
+    expect(lastStatus(builder, WORK_FEEDBACK_LINKS.canvas)).toMatchObject({ state: "up", peer: { appId: "dev.mini.canvas", version: WORK_FEEDBACK_VERSION, features: ["answered"] } });
     const answer = async (link: string, args: unknown) => {
       await w.b.call(builder.frameId, { type: "link.call", id: `a${builder.posted.length}`, link, name: "answered", args });
       for (let i = 0; i < 5; i++) await tick();
@@ -120,5 +125,41 @@ describe("work.feedback through the shell", () => {
     // The 1.0-style provider (no mark handler) says no, and its notes still come back.
     expect((await answer(WORK_FEEDBACK_LINKS.creative, { project: "p1", id: "n2", done: true })).marked).toBe(false);
     expect(await ask(w, builder, WORK_FEEDBACK_LINKS.creative, "p1")).toEqual(SESSION);
+  });
+
+  it("keeping the board in step: `update` carries the app's outline only, and an older Canvas answers nothing", async () => {
+    const asked: WorkOutlineUpdate[] = [];
+    const w = world([app("dev.mini.builder"), app("dev.mini.canvas", WORK_FEEDBACK_LINKS.canvas)]);
+    const canvas = w.add(providerFrame("f-cv", "dev.mini.canvas", "canvas", () => BOARD, undefined, (u) => { asked.push(u); return u.project === "p1" ? { added: 2, gone: 1 } : null; }));
+    w.b.hello(canvas, { type: "link.hello", link: WORK_FEEDBACK_LINKS.canvas, role: "provider", version: "1.2.0", features: ["update"] });
+    const builder = w.consumer("f-bd", "dev.mini.builder");
+    w.b.hello(builder, { type: "link.hello", link: WORK_FEEDBACK_LINKS.canvas, role: "consumer", range: "^1.0.0", features: [] });
+    await tick();
+    expect(lastStatus(builder, WORK_FEEDBACK_LINKS.canvas)).toMatchObject({ state: "up", peer: { appId: "dev.mini.canvas", version: WORK_FEEDBACK_VERSION, features: ["update"] } });
+    const update = async (args: unknown) => {
+      await w.b.call(builder.frameId, { type: "link.call", id: `u${builder.posted.length}`, link: WORK_FEEDBACK_LINKS.canvas, name: "update", args });
+      for (let i = 0; i < 5; i++) await tick();
+      const r = result(builder) as { ok?: boolean; output?: unknown } | undefined;
+      return r?.ok ? parseWorkFeedbackUpdated(r.output) : { state: "absent" };
+    };
+    const outline = { title: "Launch tracker", groups: [{ title: "Buttons", items: ["Sign up", "Export"] }] };
+    expect(await update({ project: "p1", outline })).toEqual({ state: "updated", added: 2, gone: 1 });
+    expect(asked).toEqual([{ project: "p1", outline }]);
+    // Canvas would not (another project), or the args carry more than the outline: not done.
+    expect(await update({ project: "p2", outline })).toEqual({ state: "refused" });
+    expect(await update({ project: "p1", outline, by: "Asha" })).toEqual({ state: "refused" });
+    expect(asked).toHaveLength(2);
+    // An older Canvas (no update handler, so it does not say "update") answers nothing for the call.
+    const w2 = world([app("dev.mini.builder"), app("dev.mini.canvas", WORK_FEEDBACK_LINKS.canvas)]);
+    const old = w2.add(providerFrame("f-cv", "dev.mini.canvas", "canvas", () => BOARD, () => true));
+    w2.b.hello(old, { type: "link.hello", link: WORK_FEEDBACK_LINKS.canvas, role: "provider", version: "1.1.0", features: ["answered"] });
+    const b2 = w2.consumer("f-bd", "dev.mini.builder");
+    w2.b.hello(b2, { type: "link.hello", link: WORK_FEEDBACK_LINKS.canvas, role: "consumer", range: "^1.0.0", features: [] });
+    await tick();
+    expect(lastStatus(b2, WORK_FEEDBACK_LINKS.canvas)).toMatchObject({ state: "up", peer: { features: ["answered"] } });
+    await w2.b.call(b2.frameId, { type: "link.call", id: "u0", link: WORK_FEEDBACK_LINKS.canvas, name: "update", args: { project: "p1", outline } });
+    for (let i = 0; i < 5; i++) await tick();
+    const r = result(b2) as { ok?: boolean; output?: unknown } | undefined;
+    expect(r?.ok ? r.output : null).toBeNull();
   });
 });

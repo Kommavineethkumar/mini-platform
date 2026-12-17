@@ -3,8 +3,8 @@ import type { DocOp } from "./model";
 // Canvas: shapes, frames and text on one shared board. The document is the room's entries; the pointer is one state
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CollabConflictError, mini, serveWorkHere, workHereSource, type Kv, type MiniCollab, type MiniLink, type MiniMessages, type UiHandlerCtx } from "@mini/sdk";
-import { doorwayLab, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useCollabRoom, useDoorway, useTrailHere, withTrail, type TrailStop } from "@mini/kit";
+import { CollabConflictError, mini, serveWorkHere, workHereSource, type Kv, type MiniCollab, type MiniLink, type MiniMessages, type UiHandlerCtx, type WorkOutlineUpdate, type WorkUpdateCounts } from "@mini/sdk";
+import { doorwayLab, frameHidden, keepTrail, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useCollabRoom, useDoorway, useTrailHere, withTrail, type TrailStop } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { wantsChat } from "./chat";
 import type { WorkshopEntry } from "./workshop";
@@ -82,7 +82,8 @@ import {
 import { boundsOfAll } from "./fit";
 import { linkParams } from "./links";
 import { boardHere, boardTrail, keepArrival, readBook, selectionTrail, TRAIL_BOOK_KEY, trailLab } from "./trail";
-import { useServeBoardFeedback } from "./feedbackLink";
+import { arrivalsFrom, useServeBoardFeedback } from "./feedbackLink";
+import { arrivalRecord, INSTEP_KEY, inStepPlan, inStepWords, keepInStep, readInStep } from "./boardInStep";
 
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
@@ -231,6 +232,8 @@ export function App() {
   }), []);
   /** Hand-offs (handoff.ts): put what another app sent on the board (set each render below, once the board helpers exist). */
   const arrivalActs = useRef<(params: unknown) => Promise<void>>(async () => {});
+  /** Keeping the board in step (boardInStep.ts): set each render below, once the board helpers exist. */
+  const inStepActs = useRef<(u: WorkOutlineUpdate, until: number) => Promise<WorkUpdateCounts | null>>(async () => null);
   // A hand-off the Canvas was opened with is in its first view params.
   useEffect(() => { try { void arrivalActs.current(mini.view.params); } catch { /* not hosted yet */ } }, []);
   // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
@@ -341,6 +344,8 @@ export function App() {
   useServeBoardFeedback(trailOn, () => ({
     collab: collabApi(), kv: kvApi(), feedbackRoom: feedback.room,
     doc: !copyBoard && roomRef.current && roomRef.current.status !== "loading" ? store.current.doc : null,
+    // Keeping the board in step (boardInStep.ts): set below, once the board's edits exist.
+    update: (u, until) => inStepActs.current(u, until),
   }));
   const views = useMemo(
     () => threads(fs.entries, (id) => store.current.doc.get(id)?.kind === "frame"),
@@ -414,7 +419,7 @@ export function App() {
   }, [dupActs]);
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
-  const { invalidate, arrive, leave, rejoin, glide, grow, moved, localRect, pinsRef, placePins } = useDrawLoop({
+  const { invalidate, arrive, leave, rejoin, glide, grow, light, moved, localRect, pinsRef, placePins } = useDrawLoop({
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
@@ -1064,6 +1069,11 @@ export function App() {
     const board = boardKey(r);
     if (trail?.length && board && k) {
       void k.get(TRAIL_BOOK_KEY).then((stored) => k.set(TRAIL_BOOK_KEY, keepArrival(readBook(stored), board, h.id, placed.top, trail))).catch(() => { /* the board itself is unchanged */ });
+      // Keeping the board in step: what a Builder app put down, with its words, so a later update knows its own stickies.
+      if (h.from === "builder") {
+        const kept = arrivalRecord(`${board}#${h.id}`, placed.ops, h.title);
+        void k.get(INSTEP_KEY).then((stored) => k.set(INSTEP_KEY, keepInStep(readInStep(stored), kept))).catch(() => { /* an update falls back to the frames */ });
+      }
     }
     for (const t of placed.top) arrive(t);
     setTool("select");
@@ -1075,6 +1085,49 @@ export function App() {
     setDeleted(null);
     setLanded({ text, sub, from: h.from, ...(h.back ? { back: h.back } : {}), at: Date.now(), ...(trail && trail.length > 1 ? { trail, title: h.title } : {}) });
     say(`${text}. ${sub}`);
+  };
+  // Keeping the board in step (Labs, Trail; boardInStep.ts): Builder's "Update the board" brings the newest arrival from that
+  // app on the shared board open here up to date, as one step of Undo. New parts arrive lit for a moment; parts no longer in the
+  // app are dimmed, never deleted. A view-only board, its history, presenting or any other board: not done, nothing changed.
+  inStepActs.current = async (u, until) => {
+    const r = roomRef.current, k = kvApi();
+    const open = () => !!r && roomRef.current === r && trailRef.current && copyBoard === null && r.status !== "loading" && r.status !== "closed"
+      && r.status !== "access-removed" && !r.readOnly && !past.isOpen() && !nav.presenting && edits.current !== null;
+    if (!r || !k || !open()) return null;
+    const board = boardKey(r);
+    let book: ReturnType<typeof readBook>, records: ReturnType<typeof readInStep>;
+    try { [book, records] = [readBook(await k.get(TRAIL_BOOK_KEY)), readInStep(await k.get(INSTEP_KEY))]; } catch { return null; }
+    const entry = board ? arrivalsFrom(book, board, u.project).at(-1) : undefined;
+    if (!entry || !open() || Date.now() > until) return null;
+    if (mode.current.kind === "editingText" && editing) finishText(editing, draft);
+    if (mode.current.kind !== "idle") return null;
+    const layout = store.current;
+    const plan = inStepPlan({
+      doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id), ids: entry.ids ?? [], key: entry.key,
+      record: records.find((x) => x.key === entry.key) ?? null, outline: u.outline, nextId, now: Date.now(),
+    });
+    if (!plan) return null;
+    if (plan.ops.length) {
+      if (capacity(layout.doc.size + plan.creates - 1).state === "full" || !commit(plan.ops)) return null;
+      // The commit's own change keeps the notice; the next change (an edit, the board's Undo) takes it away.
+      arriveLanding.current = true;
+      for (const id of plan.added) arrive(id);
+      light([...plan.added, ...plan.back]);
+    }
+    void k.set(INSTEP_KEY, keepInStep(records, plan.record)).catch(() => { /* the board itself is in step */ });
+    // A new frame is one of the arrival's now, so comments on it come home too; the trail keeps the app's new name.
+    if (plan.frames.length || plan.titled) {
+      const trail = entry.trail.map((stop, i) => (i === entry.trail.length - 1 && plan.titled ? { ...stop, title: u.outline.title } : stop));
+      void k.set(TRAIL_BOOK_KEY, keepTrail(book, { key: entry.key, trail, ids: [...(entry.ids ?? []), ...plan.frames] })).catch(() => {});
+    }
+    const added = plan.added.length + plan.back.length, gone = plan.gone.length;
+    if (plan.ops.length) {
+      const text = `Updated from Builder: ${inStepWords(added, gone, plan.titled)}`;
+      // The person on this board sees the notice when Canvas is in front; everyone else just sees the board change.
+      if (!frameHidden()) { setDeleted(null); setLanded({ text, sub: u.outline.title, from: "builder", at: Date.now() }); }
+      say(`${text}.`);
+    }
+    return { added, gone };
   };
   const landedHere = useTrailHere(trailOn ? landed?.trail : null, hereSource, { onActive: activeApi() });
   const undoArrival = () => { setLanded(null); travel("undo"); };

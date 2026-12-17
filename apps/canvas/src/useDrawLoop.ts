@@ -3,7 +3,7 @@
 // teammates' live drags, a connector end on its way somewhere else; and, for the picture only, shapes still gliding to
 // where Align, Distribute or Tidy put them (`glide`). Comment markers follow the same picture.
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
-import { reducedMotion } from "@mini/kit";
+import { frameHidden, reducedMotion } from "@mini/kit";
 import type { CollabPeer } from "@mini/types";
 import { liveDrag, type CanvasRoom } from "./collab";
 import { connectorPath, type ConnectorPath } from "./connector";
@@ -33,6 +33,8 @@ import { applyLinear, invert, turnOf } from "./transform";
 const MAX_GHOSTS = 200;
 /** An Align, Distribute or Tidy that moves more shapes than this puts them in place at once, without gliding. */
 const MAX_GLIDES = 200;
+/** How long a part just brought in from the app stays outlined (Keeping the board in step, Labs). */
+const LIGHT_MS = 1600;
 /** How many shapes taken off the board are remembered, so an undo brings them back settling in. */
 const MAX_DEPARTED = 500;
 /** How far past the stage's edge a comment marker may be (in stage pixels) and still be moved: more than half a marker. */
@@ -109,6 +111,11 @@ export interface DrawLoopApi {
   glide(ids: readonly ShapeId[]): void;
   /** A connector I just drew: its line grows from its start to its end over the next few frames (not with reduced motion). */
   grow(id: ShapeId): void;
+  /**
+   * Keeping the board in step (Labs): these shapes were just brought in from the app; each is outlined in the accent, which
+   * fades over a second and a half. Not with reduced motion, and not in a hidden frame (nobody would see it).
+   */
+  light(ids: readonly ShapeId[]): void;
   /** Where shapes are drawn away from the doc: my drag or resize in progress, teammates' live drags, and what they hold. */
   moved(): Map<ShapeId, Placed>;
   peers(): readonly CollabPeer[];
@@ -312,6 +319,23 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     if (reduced()) return;
     grows.current.set(id, { t0: now(), draft });
     invalidate();
+  };
+  const lights = useRef(new Map<ShapeId, number>());
+  const light = (ids: readonly ShapeId[]) => {
+    if (!ids.length || reducedMotion() || frameHidden()) return;
+    const t = now();
+    for (const id of ids) lights.current.set(id, t);
+    invalidate();
+  };
+  /** The shapes still lit, and how strongly. */
+  const lit = (t: number, doc: Layout["doc"]) => {
+    const out = new Map<ShapeId, number>();
+    for (const [id, t0] of lights.current) {
+      const k = (t - t0) / LIGHT_MS;
+      if (!doc.has(id) || k >= 1 || reduced()) { lights.current.delete(id); continue; }
+      out.set(id, 1 - Math.max(0, k) ** 2);
+    }
+    return out;
   };
   /** The connectors still growing, and how much of each shows; and the dashed line drawn under the first, fading. */
   const growing = (t: number, doc: Layout["doc"]) => {
@@ -648,6 +672,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const gone = ghosts(t, doc), guides = guidesNow(t, m.kind === "idle");
     const look = handleLook(t, m), group = groupBoxNow(t, selRef.current, placed, m.kind === "idle" || m.kind === "editingText");
     const held = liftNow(t, m, doc), flat = printing(), flowing = flat ? { look: null, easing: false } : flowNow(t, m, doc);
+    const lighted = flat ? null : lit(t, doc);
     const lighting = flat ? { list: null, easing: false } : lanternNow(t, m, layout, placed, palette.current);
     const docking = flat ? { list: null, easing: false } : portsNow(t, m, layout, shown().zoom);
     const looping = flat ? null : loopsNow(layout);
@@ -697,6 +722,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),
       ...(gone.length ? { leaving: gone } : {}),
       ...(settling.size ? { arriving: settling } : {}),
+      ...(lighted?.size ? { lit: lighted } : {}),
       ...(fadingIn.size ? { selectionAlpha: fadingIn } : {}),
       ...(growingNow.size ? { growing: growingNow } : {}),
       ...(readout ? { readout } : {}),
@@ -706,7 +732,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     draw(g, scene, shown(), { w, h, dpr }, palette.current);
     host.afterPaint?.();
     // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
-    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing || lighting.easing || docking.easing || counting.easing) invalidate();
+    if (settling.size || lighted?.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing || lighting.easing || docking.easing || counting.easing) invalidate();
   };
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);
@@ -773,5 +799,5 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     };
   }, []);
 
-  return { invalidate, arrive, leave, rejoin, glide, grow, moved, peers, localRect, pinsRef, placePins };
+  return { invalidate, arrive, leave, rejoin, glide, grow, light, moved, peers, localRect, pinsRef, placePins };
 }
