@@ -120,6 +120,7 @@
 .bd-turn-mark.agent { color: var(--agent); }
 .bd-turn > .muted.small { font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .bd-turn[aria-current="step"] > .muted.small { color: var(--ink); }
+.bd-turn-when { padding-left: calc(var(--sp-35) + var(--sp-15)); font-size: var(--fs-meta); }
 .bd-turn-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .bd-turn-next { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 /* Ideas from your app (Labs): why the idea in the box was offered, until its words are changed. */

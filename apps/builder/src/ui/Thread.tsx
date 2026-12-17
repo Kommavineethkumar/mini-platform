@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, Icon, IconButton, TextArea } from "@mini/kit";
+import { Button, Chip, ChipGroup, Icon, IconButton, TextArea, ago } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
 import { capabilityInfo } from "@mini/types";
 import { FOLLOW_UPS, freshFollowUps } from "../core/examples";
@@ -195,6 +195,9 @@ function TurnView({ turn, last, current, undone, problem, running, onUndo, onSho
       <p class="bd-turn-ask">{asked.said}</p>
       <PointedLine names={asked.pointed} />
       <p class="bd-turn-say bd-turn-line"><span class="bd-turn-mark agent" aria-hidden="true"><Icon name="agent" size={14} /></span><span>{reply}</span></p>
+      {turn.at > 0 && (
+        <time class="bd-turn-when muted" dateTime={new Date(turn.at).toISOString()} title={new Date(turn.at).toLocaleString()}>{ago(turn.at)}</time>
+      )}
       {failed && (
         <div class="bd-turn-problem">
           <p class="bd-turn-line"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span>{problem ? `Something's still wrong: ${problem}` : "Something's still wrong."}</span></p>
