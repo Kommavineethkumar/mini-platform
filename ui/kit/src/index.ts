@@ -19,6 +19,7 @@ export * from "./motion";
 export { ICON_STACK_MIN, IconStack, layerSrc } from "./iconStack";
 export * from "./exit";
 export * from "./bump";
+export * from "./roll";
 export * from "./settle";
 export * from "./spring";
 export * from "./platform";
