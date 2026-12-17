@@ -541,3 +541,17 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Why:** The band's address bar now has a right-click menu (Paste and go, and Copy link) and Shift+Return. Paste and go sends one new command, `toolbar.paste {text, tabId?}`: the shell reads the clipboard on the person's press (never in the background), sends at most 32768 characters, and the Browser opens the text the way the same text typed and sent with Return would open (`pasteAndGo`), answering `{ok}`. `toolbar.commit` gains an optional `shift` (true only when Shift was held): the Browser then searches the text instead of opening it as an address and ignores the highlighted row. Copy link reuses the existing `toolbar.item {id: "menu:copyLink"}`. No new field in `toolbar.state`, no manifest, permission or capability change.
 - **Needs:** Integrator: (a) `docs/CONTRACT.md` (the "An app's bar in the top band" paragraph, ~line 1489): add `toolbar.paste` to the list of commands the shell sends, and say that `toolbar.commit` carries `{text, row, alt, meta, shift?, tabId?}`; an older app ignores a field it does not know. (b) `docs/PARITY.md` row B6 (Omnibox): add "Paste and go and ⇧↩ search in both address bars; Copy link in the address menu". The code does not wait for either.
 - **Status:** done (wave 7 open-items pass): applied to the docs named above.
+
+## shell-shortcuts-C-SDK — "Make a stack" and the workspace jump keys from an app frame or native page
+
+- **From:** shell-frame (branch `shell/shell-shortcuts`).
+- **Why:** "Make a stack from the picked tabs" (⌃⌘N on a Mac, Ctrl+Shift+S elsewhere) and the jumps to workspace 1 to 9 (Ctrl+1 to 9 on a Mac, Alt+1 to 9 elsewhere) are shell commands bound through the key system, so they run when the shell frame has the keyboard. While an app frame or a native page has it, the chord never reaches the shell: the SDK forwards only `SHELL_KEYS`, `LAB_KEYS` and Hyper (`sdk/types/shellKeys.ts`, `sdk/js/src/shellKeys.ts`, `crates/mini-desktop/src/macos.rs`, `assets/automation/page-peek.js`). With the Browser in front the keys do nothing for now.
+- **Needs:** SDK and desktop owners: a way to forward the person's own and the platform-default run chords (the ones `dispatchFor` answers "run" for) from an app frame and a native page to the shell. Same gap as `recent-tabs-C-SHELL`.
+- **Status:** open
+
+## shell-shortcuts-C-HINT — a key hint on a sidebar action
+
+- **From:** shell-frame (branch `shell/shell-shortcuts`).
+- **Why:** The shell's tab menu in the sidebar shows keys only for the rows the shell owns (Make a stack). The Browser's own rows (Pin, Close, Duplicate) have keys in its tab strip menu, but the sidebar protocol has no field to carry one.
+- **Needs:** Sidebar-protocol owner: an optional `hint` on a sidebar action (`sdk/types/sidebar.ts`), so the Browser can send the key for its own rows and the shell's tab menu can draw it.
+- **Status:** open
