@@ -6,7 +6,8 @@ import { act } from "preact/test-utils";
 
 vi.mock("../shell", () => ({ occlude: vi.fn(() => () => {}) }));
 
-const { ImportPreviewDialog, importChoiceLine, importPreviewLine } = await import("./ImportPreview");
+const { ImportPreviewDialog, ImportTabsDialog, importChoiceLine, importPreviewLine } = await import("./ImportPreview");
+const { parseTabFile } = await import("../core/tabImport");
 const { LOOSE_KEY, flattenImportTree, importFolderTree, parseBookmarkHtml, selectImport } = await import("../core/bookmarkImport");
 
 const FILE = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
@@ -228,5 +229,66 @@ describe("ImportPreviewDialog", () => {
     await act(async () => { must(dialog(), "the dialog").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onImport).not.toHaveBeenCalled();
+  });
+});
+
+describe("ImportTabsDialog", () => {
+  let root: HTMLElement;
+  const onImport = vi.fn();
+  const onClose = vi.fn();
+  const list = (pinned: number, other: number) => parseTabFile(JSON.stringify([
+    ...Array.from({ length: pinned }, (_, i) => ({ url: `https://p${i}.example/`, title: `P${i}`, pinned: true })),
+    ...Array.from({ length: other }, (_, i) => ({ url: `https://o${i}.example/`, title: `O${i}` })),
+  ]));
+  const box = (name: string) => must([...root.querySelectorAll<HTMLLabelElement>("label.mini-check")].find((l) => l.textContent?.startsWith(`${name} `))?.querySelector("input"), name);
+  const labels = () => [...root.querySelectorAll(".imp-tree label")].map((l) => l.textContent);
+  const button = (text: string) => must([...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text), text);
+  const show = async (imp = list(2, 3)) => { await act(async () => { render(h(ImportTabsDialog, { file: "tabs.json", imp, onImport, onClose }), root); }); };
+  beforeEach(() => { onImport.mockReset(); onClose.mockReset(); root = document.createElement("div"); document.body.appendChild(root); });
+  afterEach(() => { act(() => { render(null, root); }); root.remove(); });
+
+  it("ImportTabsDialog starts with pinned ticked and other tabs unticked", async () => {
+    await show();
+    expect(labels()).toEqual(["Pinned tabs (2)", "Other open tabs (3)"]);
+    expect(box("Pinned tabs").checked).toBe(true);
+    expect(box("Other open tabs").checked).toBe(false);
+    expect(root.querySelector(".imp-choice")?.textContent).toBe("Opens 2 tabs · 2 pinned");
+    await act(async () => { button("Import").click(); });
+    expect(onImport).toHaveBeenCalledWith({ pinned: true, other: false });
+  });
+
+  it("ImportTabsDialog disables Import when nothing is ticked and says so", async () => {
+    await show();
+    await act(async () => { box("Pinned tabs").click(); });
+    expect(button("Import").disabled).toBe(true);
+    expect(root.querySelector(".imp-choice")?.textContent).toBe("Nothing ticked");
+    await act(async () => { box("Other open tabs").click(); });
+    expect(button("Import").disabled).toBe(false);
+    expect(root.querySelector(".imp-choice")?.textContent).toBe("Opens 3 tabs");
+  });
+
+  it("ImportTabsDialog hides a row with no tabs", async () => {
+    await show(list(0, 3));
+    expect(labels()).toEqual(["Other open tabs (3)"]);
+    expect(box("Other open tabs").checked).toBe(true);
+    await act(async () => { render(null, root); });
+    await show(list(2, 0));
+    expect(labels()).toEqual(["Pinned tabs (2)"]);
+  });
+
+  it("ImportTabsDialog blocks a second press while importing and re-enables after a failure", async () => {
+    let fail!: (e: Error) => void;
+    onImport.mockImplementationOnce(() => new Promise<void>((_, rej) => { fail = rej; }));
+    await show();
+    const go = button("Import");
+    await act(async () => { go.click(); go.click(); });
+    expect(onImport).toHaveBeenCalledTimes(1);
+    expect(button("Importing…").getAttribute("aria-busy")).toBe("true");
+    await act(async () => { fail(new Error("no")); });
+    expect(root.querySelector('[role="alert"]')).not.toBeNull();
+    expect(button("Import").disabled).toBe(false);
+    onImport.mockResolvedValueOnce(undefined);
+    await act(async () => { button("Import").click(); });
+    expect(onImport).toHaveBeenCalledTimes(2);
   });
 });

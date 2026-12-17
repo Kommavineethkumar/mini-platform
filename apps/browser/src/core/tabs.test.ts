@@ -288,3 +288,26 @@ describe("blankToClear", () => {
   });
   it("returns null for an id in keep", () => { expect(blankToClear(state([a, mk()], "a"), "b", new Set(["b"]))).toBeNull(); });
 });
+
+describe("openMany for imported tabs", () => {
+  it("openMany with a profile puts that profile on each new tab and never on a private one", () => {
+    const s = r(emptyTabs(), { type: "openMany", items: [
+      { id: "a", url: "https://a.example/", profile: "work", now: 5 },
+      { id: "b", url: "https://b.example/", profile: "work", private: true, now: 5 },
+      { id: "c", url: "https://c.example/", now: 5 },
+    ] });
+    expect(s.tabs.map((t) => t.profile)).toEqual(["work", undefined, undefined]);
+  });
+
+  it("openMany with pinned and sleeping items puts pinned tabs in the pinned area and leaves the active tab alone", () => {
+    const base = open(emptyTabs(), "front");
+    const s = r(base, { type: "openMany", activateLast: false, items: [
+      { id: "p", url: "https://p.example/", pinned: true, sleeping: true, now: 9 },
+      { id: "o", url: "https://o.example/", sleeping: true, now: 9 },
+    ] });
+    expect(s.activeId).toBe("front");
+    expect(s.tabs.filter((t) => t.pinned).map((t) => t.id)).toEqual(["p"]);
+    expect(s.tabs.filter((t) => t.sleeping).map((t) => t.id)).toEqual(["p", "o"]);
+    expect(sections(s).pinned.map((t) => t.id)).toEqual(["p"]);
+  });
+});
