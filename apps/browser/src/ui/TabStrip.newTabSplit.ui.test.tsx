@@ -4,8 +4,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 
-const tabs = signal<any>({ tabs: [], groups: [] });
-const activeTab = signal<any>(undefined);
+const tabs = signal<{ tabs: unknown[]; groups: unknown[]; activeId?: string }>({ tabs: [], groups: [] });
+const activeTab = signal<unknown>(undefined);
 const context = { account: "fixture-account", workspace: "fixture-workspace", project: "fixture-project" };
 vi.mock("../mini", () => ({ standalone: true, mini: { context } }));
 vi.mock("../live", () => ({ quietToast: vi.fn() }));

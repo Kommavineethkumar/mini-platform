@@ -87,13 +87,13 @@ describe("addToSplit", () => {
     layout.value = { mode: 3, items: [pane("a", NOTES), pane("b", NOTES), pane("c", NOTES)] } as never;
     expect(addToSplit("page")).toBe(false);
     expect(opened).toEqual([]);
-    expect(toasts[0]![0]).toBe("The split is full. Close a pane to add another.");
-    expect(toasts[0]![1]).toMatchObject({ icon: "warn" });
+    expect(toasts[0]?.[0]).toBe("The split is full. Close a pane to add another.");
+    expect(toasts[0]?.[1]).toMatchObject({ icon: "warn" });
   });
   it("opens nothing when the app has gone", () => {
     apps.value = [app(NOTES, "Notes")];
     expect(addToSplit("page")).toBe(false);
     expect(opened).toEqual([]);
-    expect(toasts[0]![0]).toBe("That app is not available in this workspace.");
+    expect(toasts[0]?.[0]).toBe("That app is not available in this workspace.");
   });
 });

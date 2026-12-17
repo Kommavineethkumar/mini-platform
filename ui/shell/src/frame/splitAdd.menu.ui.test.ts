@@ -53,21 +53,21 @@ describe("Add a web page, a note, a chat in the View options menu", () => {
     expect(r.indexOf("Add a web page")).toBe(r.indexOf("Open beside") + 1);
     expect(r).not.toContain("Add a note");
     expect(r).not.toContain("Add a chat");
-    act(() => { row(VIEW_MENU_MORE)!.click(); });
+    act(() => { must(row(VIEW_MENU_MORE)).click(); });
     const after = rows();
     expect(after.indexOf("Add a note")).toBeGreaterThan(-1);
     expect(after.indexOf("Add a chat")).toBe(after.indexOf("Add a note") + 1);
   });
   it("closes the menu then adds a web page", () => {
     open(pane("v1"));
-    act(() => { row("Add a web page")!.click(); });
+    act(() => { must(row("Add a web page")).click(); });
     expect(onClose).toHaveBeenCalled();
     expect(added.calls).toEqual(["page"]);
   });
   it("adds a chat from behind More…", () => {
     open(pane("v1"));
-    act(() => { row(VIEW_MENU_MORE)!.click(); });
-    act(() => { row("Add a chat")!.click(); });
+    act(() => { must(row(VIEW_MENU_MORE)).click(); });
+    act(() => { must(row("Add a chat")).click(); });
     expect(added.calls).toEqual(["chat"]);
   });
   it("greys the web page row with the reason when the split is full, and leaves the others out", () => {

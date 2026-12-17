@@ -29,6 +29,6 @@ it("leaves the page in front, and the tab list, exactly as they were", async () 
 it("carries no page, address or tab to the new pane", () => {
   const open = vi.spyOn(browser, "openBrowserView").mockImplementation(() => {});
   newTabInSplit();
-  const sent = open.mock.calls[0]![0] as Record<string, unknown>;
-  expect(sent.params).toBeUndefined();
+  const sent = open.mock.calls[0]?.[0];
+  expect(sent?.params).toBeUndefined();
 });

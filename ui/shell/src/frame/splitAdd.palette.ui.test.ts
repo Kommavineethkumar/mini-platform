@@ -57,9 +57,9 @@ describe("Add a web page beside, Add a chat beside", () => {
     expect(entry(SPLIT_ADD_CHAT).available()).toBe(false);
   });
   it("close the bar and add the pane", () => {
-    COMMANDS[SPLIT_ADD_PAGE]!();
+    COMMANDS[SPLIT_ADD_PAGE]?.();
     expect(paletteOpen.value).toBe(false);
-    COMMANDS[SPLIT_ADD_CHAT]!();
+    COMMANDS[SPLIT_ADD_CHAT]?.();
     expect(added.calls).toEqual(["page", "chat"]);
   });
 });
