@@ -38,6 +38,7 @@ export interface ReaderZoom { condenser: Condenser; private: boolean }
 export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, position }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id?: string): void; zoom?: ReaderZoom; tab?: RailTab; position?: { top: number } }) {
   const scrollEl = useRef<HTMLElement>(null);
   const inEl = useRef<HTMLDivElement>(null);
+  const titleEl = useRef<HTMLHeadingElement>(null);
   // Restore this visit before the explicit passage jump runs. A newly extracted visit starts at zero.
   useLayoutEffect(() => {
     if (position && scrollEl.current) scrollEl.current.scrollTop = position.top;
@@ -97,9 +98,9 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
   return (
     <article ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} aria-label={article.title}
       onScroll={position ? e => { position.top = e.currentTarget.scrollTop; } : undefined}>
-      <ReaderProgress target={scroller} minutes={article.minutes} />
+      <ReaderProgress target={scroller} minutes={article.minutes} focusStart={() => titleEl.current?.focus({ preventScroll: true })} />
       <div ref={inEl} class="reader-in" style={{ fontSize: prefs.size }}>
-        <h1 class="rt">{article.title}</h1>
+        <h1 ref={titleEl} class="rt" tabIndex={-1}>{article.title}</h1>
         <div class="rm">{[article.byline, article.siteName, `${article.minutes} min read`, wordCount(article.words)].filter(Boolean).join(" · ")}</div>
         {zoom ? (
           <>

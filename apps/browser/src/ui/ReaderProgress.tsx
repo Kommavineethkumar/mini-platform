@@ -6,7 +6,7 @@ import "./ReaderProgress.css";
  * A thin line across the top of the Reader that fills as the article is read, and a "Back to top" pill once the reader is
  * more than a screen down, with a quiet "N min left" beside it. Follows `target`'s scroll.
  */
-export function ReaderProgress({ target, minutes }: { target(): HTMLElement | null; minutes?: number }) {
+export function ReaderProgress({ target, minutes, focusStart }: { target(): HTMLElement | null; minutes?: number; focusStart(): void }) {
   const bar = useRef<HTMLDivElement>(null);
   const fill = useRef<HTMLDivElement>(null);
   const [down, setDown] = useState(false);
@@ -38,9 +38,12 @@ export function ReaderProgress({ target, minutes }: { target(): HTMLElement | nu
       if (frame) cancelAnimationFrame(frame);
     };
   }, [target, minutes]);
-  const toTop = () => {
+  const toTop = (e: MouseEvent) => {
     const el = target();
     if (!el) return;
+    // The pill disappears near the top. Continue keyboard reading at the title rather than dropping focus to the page.
+    const doc = el.ownerDocument;
+    if (e.detail === 0 && doc.hasFocus() && doc.activeElement === e.currentTarget) focusStart();
     const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (typeof el.scrollTo === "function") el.scrollTo({ top: 0, behavior: still ? "auto" : "smooth" });
     else el.scrollTop = 0;

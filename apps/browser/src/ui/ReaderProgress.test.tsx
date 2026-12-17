@@ -60,3 +60,29 @@ it("offers Back to top once the reader is more than a screen down", async () => 
   expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
   expect(top()).toBeUndefined();
 });
+
+it.each([
+  { detail: 0, viewportFocused: true, movesFocus: true },
+  { detail: 1, viewportFocused: true, movesFocus: false },
+  { detail: 0, viewportFocused: false, movesFocus: false },
+])("only returns focus to the original Reader heading for a foreground keyboard activation (%j)", async ({ detail, viewportFocused, movesFocus }) => {
+  const focused = vi.spyOn(root.ownerDocument, "hasFocus").mockReturnValue(viewportFocused);
+  try {
+    await act(async () => { render(h(ReaderView, { article, prefs: DEFAULT_READER }), root); });
+    const scroller = root.querySelector<HTMLElement>(".reader");
+    const title = root.querySelector("h1");
+    if (!scroller || !title) throw new Error("Expected the Reader and its title.");
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 3000 });
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 500 });
+    scroller.scrollTop = 900;
+    await act(async () => { scroller.dispatchEvent(new Event("scroll")); await new Promise((r) => setTimeout(r, 40)); });
+    const button = root.querySelector<HTMLButtonElement>(".reader-top");
+    if (!button) throw new Error("Expected Back to top.");
+    button.focus();
+    const top = vi.fn((opts: ScrollToOptions) => { scroller.scrollTop = opts.top ?? 0; });
+    Object.defineProperty(scroller, "scrollTo", { configurable: true, value: top });
+    act(() => { button.dispatchEvent(new MouseEvent("click", { detail, bubbles: true, cancelable: true })); });
+    expect(top).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ top: 0 }));
+    expect(root.ownerDocument.activeElement).toBe(movesFocus ? title : button);
+  } finally { focused.mockRestore(); }
+});
