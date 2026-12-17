@@ -61,6 +61,7 @@ import {
   APP_NAME, addSeen, handoffId, projectParam, readPromptArrival, readSeen, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
 } from "../core/handoff";
 import { promptTrail, readBook, trailOn } from "../core/trail";
+import { askOf, dropLined, type LineHold, type LinedUp, lineUp, lineUpOn, toFront, together } from "../core/lineUp";
 
 /** The Builder's tools, in the order of the side nav. */
 export const PANES = ["compose", "code", "widget", "visual", "problems", "readiness", "bot", "ship", "workshop"] as const;
@@ -318,6 +319,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [askLab, setAskLab] = useState(() => { try { return askOn(host.settings?.()); } catch { return false; } });
   // Labs: Every size at once. Off unless the Builder setting `labsAllSizes` is on: the Device size switch gains All.
   const [sizesLab, setSizesLab] = useState(() => { try { return sizesOn(host.settings?.()); } catch { return false; } });
+  // Labs: Line up changes. Off unless the Builder setting `labsLineUp` is on. The line lives only while this app is open.
+  const [lineLab, setLineLab] = useState(() => { try { return lineUpOn(host.settings?.()); } catch { return false; } });
+  const [lined, setLined] = useState<readonly LinedUp[]>([]);
+  const [lineHold, setLineHold] = useState<LineHold | undefined>(undefined);
+  const [lifted, setLifted] = useState(false);
+  const lineSeq = useRef(0);
+  // How the last turn ended, read once when it is over: a kept change lets the line move on, anything else holds it.
+  const outcome = useRef<"ok" | LineHold | null>(null);
+  const declined = useRef(false);
   const [asked, setAsked] = useState<(Asked & { after: number })[]>([]);
   const [answering, setAnswering] = useState<{ q: string; soFar: string } | undefined>(undefined);
   const [askProblem, setAskProblem] = useState<string | undefined>(undefined);
@@ -364,6 +374,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setVersionsLab(versionsOn(s));
     setAskLab(askOn(s));
     setSizesLab(sizesOn(s));
+    const line = lineUpOn(s); setLineLab(line); if (!line) { setLined([]); setLineHold(undefined); }
     const appNotes = notesOn(s); setNotesLab(appNotes); if (!appNotes) setNotesOpen(false);
   }); }, []);
   // Lines that waited while the switch was off open as soon as it is turned on.
@@ -609,6 +620,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const live = () => runCtl.current === ctl;
     setRunning({ ask });
     setUnsent(null);
+    outcome.current = null;
+    declined.current = false;
     const engine = await loadEngine();
     try {
       if (!live()) return;
@@ -660,11 +673,16 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         const named = next.app?.header.name;
         update(!next.name.trim() && named ? { ...next, name: named } : next);
         setProblem(result.status === "failed" ? result.problems[0]?.message : undefined);
+        outcome.current = result.status === "failed" ? "failed" : declined.current ? "declined" : "ok";
       } else if (result.status === "failed") {
         setUnsent({ ask, message: result.problems[0]?.message ?? "Nothing came back that could be used." });
+        outcome.current = declined.current ? "declined" : "unsent";
+      } else {
+        outcome.current = declined.current ? "declined" : "unsent";
       }
     } catch (e) {
       if (!live()) return;
+      outcome.current = "unsent";
       if (e instanceof engine.ModelAccessError) setModelStatus({ access: "denied", message: e.message });
       else setUnsent({ ask, message: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -709,6 +727,29 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const send = (ask: string) => { void runAsk(ask, currentDraft.current ?? draft); };
   // The chat's own sends carry what is pinned on the stage (Point at your app); a fix or a retry is sent as it was.
   const sendPointed = (ask: string) => send(withPointed(ask, pointLab ? pinsRef.current : []));
+  // Line up changes (Labs): when a change is over and was kept, the first one in line starts by itself; anything else holds
+  // the line until the person says Go on. Each lined-up change runs as its own turn, so each has its own Undo step.
+  useEffect(() => {
+    if (running) return;
+    const out = outcome.current;
+    outcome.current = null;
+    if (!lineLab || lined.length === 0 || lineHold) { setLifted(false); return; }
+    if (out !== null && out !== "ok") { setLineHold(out); setLifted(false); return; }
+    const [next, ...rest] = lined;
+    if (!next || !(currentDraft.current ?? draft).app) return;
+    setLined(rest);
+    setLifted(true);
+    send(askOf(next));
+  }, [running, lined, lineHold, lineLab]);
+  // A line belongs to the app it was typed for: opening another app clears it. A new app made from Start keeps it, since the
+  // changes were typed for that app while its first version was being made (a turn is in flight then).
+  useEffect(() => { if (runCtl.current) return; setLined([]); setLineHold(undefined); }, [draft.projectId]);
+  const lineUpChange = (said: string) => {
+    const pins = pointLab ? pinsRef.current : [];
+    setLined((l) => lineUp(l, said, pins, `line-${++lineSeq.current}`));
+    // What was pointed at goes with the change in line; the box is free for the next thing.
+    if (pins.length > 0) { setPins([]); setPointing(false); }
+  };
   // Change the words: typed-over text is changed in the page itself and saved as its own step, with no model run. When the words
   // are not written once in the page (the script makes them, or they repeat), the model gets the change with the place clicked.
   // Quick style: a kept accent or typeface is written into the page's own style as one step, with no model run. When the page
@@ -745,6 +786,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const ctl = runCtl.current;
     runCtl.current = null;
     ctl?.abort();
+    if (ctl) outcome.current = "stopped";
     setRunning(undefined);
   };
   const moveTurn = (dir: "undo" | "redo") => {
@@ -1118,7 +1160,16 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)) } : {})} onStop={stop} onUndo={undoTurn} onFix={() => send(fixAsk)}
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
             canGoTo={(i) => Boolean(draft.app && canGoTo(draft.app, i))} onGoTo={goToTurn}
-            onAllow={() => answer.current?.(true)} onNotNow={() => answer.current?.(false)}
+            onAllow={() => answer.current?.(true)} onNotNow={() => { declined.current = true; answer.current?.(false); }}
+            {...(lineLab && (draft.app || running) ? { lineUp: {
+              waiting: lined, ...(lineHold ? { hold: lineHold } : {}), lifted,
+              onLineUp: lineUpChange,
+              onRemove: (id: string) => setLined((l) => dropLined(l, id)),
+              onFront: (id: string) => setLined((l) => toFront(l, id)),
+              onTogether: () => setLined((l) => { const t = together(l, `line-${++lineSeq.current}`); return t ? [t] : l; }),
+              onGoOn: () => setLineHold(undefined),
+              onClear: () => { setLined([]); setLineHold(undefined); },
+            } } : {})}
             {...(anotherLab && draft.app && canBranch(draft.app) ? { onAnother: () => setAnotherAt(draft.app?.head ?? null) } : {})}
             {...(notesLab ? { notes: {
               line: notesLine(draft.notes), count: draft.notes?.length ?? 0, onOpen: () => setNotesOpen(true),
