@@ -495,6 +495,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .spotlight-pill, .canvas-app .spotlight-dot { animation: none; }
   .canvas-app .rollcall-list { animation: none; }
   .canvas-app .hop-ring, .canvas-app .hop-note { animation: none; }
+  .canvas-app .cheer-burst { transition: opacity var(--dur-loop) linear; }
+  .canvas-app .cheer-burst[data-go] { transform: translate(-50%, -100%); }
+  .canvas-app .cheer-picker { animation: none; }
 }
 /* Forced colours (Windows contrast themes): washes and shadows are dropped there, so the newer pieces keep an edge or a
    state with system colours, as the kit does (tokens.css). The colour chips all look alike there; each keeps its name
@@ -536,6 +539,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   /* Frame hop (Labs): the frame to go into or leave in the highlight, the note with an edge. */
   .canvas-app .hop-ring { border-color: Highlight; }
   .canvas-app .hop-note { border: 1px solid CanvasText; }
+  .canvas-app .cheer-picker { border: 1px solid CanvasText; }
+  .canvas-app .cheer-pick:focus-visible { outline-color: Highlight; }
 }
 
 /* Cursor chat (Labs, SayBubble.tsx): a bubble in the writer's colour just below their pointer's name tag. It takes no
@@ -604,3 +609,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .hop-ring[data-way="out"] { border-color: var(--muted); }
 .canvas-app .hop-note { position: absolute; left: 50%; bottom: var(--sp-6); z-index: 7; max-width: min(32em, calc(100% - 2 * var(--sp-4))); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-xl); background: var(--side); color: var(--ink2); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); transform: translateX(-50%); pointer-events: none; animation: canvas-float-in var(--dur-layout) var(--ease, ease-out) both; } /* style-ok: z-index 7 keeps the note over the bubbles (6), under the toasts (10) */
 .canvas-app .hop-keys { color: var(--muted); }
+/* Quick reactions (Labs, Cheer.tsx): the row of six that opens at the pointer on E, and the reactions that rise from people's
+   pointers and fade. The layer takes no pointer, so the board stays in reach under it. */
+.canvas-app .cheer-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 4; } /* style-ok: above the overview (3), below the toast (10) */
+.canvas-app .cheer-burst { position: absolute; font-size: var(--fs-title); line-height: 1; transform: translate(-50%, -100%); opacity: 1; transition: transform var(--dur-loop) var(--ease, ease-out), opacity var(--dur-loop) var(--ease, ease-out); }
+.canvas-app .cheer-burst[data-go] { transform: translate(-50%, calc(-100% - var(--sp-12))) scale(1.2); opacity: 0; }
+.canvas-app .cheer-picker { position: absolute; display: flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-pill); background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); transform: translate(-50%, calc(-100% - var(--sp-2))); z-index: 5; animation: canvas-fade var(--dur-enter) var(--ease, ease-out) both; } /* style-ok: above the reactions (4), below the toast (10) */
+.canvas-app .cheer-pick { display: grid; place-items: center; min-width: var(--row); min-height: var(--row); padding: 0; border: 0; border-radius: var(--r-pill); background: none; font-size: var(--fs-lg); line-height: 1; cursor: pointer; transition: background-color var(--dur-fast) var(--ease, ease-out); }
+.canvas-app .cheer-pick:hover { background: var(--hover); }
+.canvas-app .cheer-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+:root[data-motion="reduced"] .canvas-app .cheer-burst { transition: opacity var(--dur-loop) linear; }
+:root[data-motion="reduced"] .canvas-app .cheer-burst[data-go] { transform: translate(-50%, -100%); }

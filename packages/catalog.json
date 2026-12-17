@@ -9589,6 +9589,13 @@
           "default": false
         },
         {
+          "key": "labsCheer",
+          "type": "boolean",
+          "title": "Labs: Quick reactions",
+          "description": "Say yes, nice or look here without typing. On a shared board, press E (or React on the board in the command menu) and pick one of six reactions with a number key or a click; it rises from your pointer for everyone on the board and fades. Nothing is added to the board and nothing is kept. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTurn",
           "type": "boolean",
           "title": "Labs: Turn by a corner",

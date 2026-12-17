@@ -14,6 +14,7 @@ import { TURN_REACH, TURN_REACH_WIDE, turnCornerAt, type Corner } from "./turn";
 import { lender } from "./borrow";
 import { sameView as sameLiveView, type LiveView } from "./follow";
 import type { LiveSpot } from "./spotlight";
+import type { LiveCheer } from "./cheer";
 import { LASER_FADE_MS, boxOf, closesLoop, ringed, sendOf, strokeAdd, type LiveLaser, type Stroke } from "./laser";
 import type { Dir } from "./connectorOps";
 import { boxAtPoint, endAt, handleAt, hitTest, ownBox, within, type Layout } from "./spatial";
@@ -151,6 +152,8 @@ export interface PointerApi {
   shareView(v: LiveView | null): void;
   /** Spotlight (Labs): asks everyone to follow me while set; null ends it. */
   spotlight(spot: LiveSpot | null): void;
+  /** Quick reactions (Labs): my latest reaction, or null to take it down. Sent at once. */
+  cheer(c: LiveCheer | null): void;
   onPointerDown(e: PointerEvent): void;
   onPointerMove(e: PointerEvent): void;
   onPointerUp(e: PointerEvent): void;
@@ -184,7 +187,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     room: null, last: 0, timer: null, pending: null,
   });
   // Presence replaces `live` whole, so a drag in flight and a running presentation are always sent together.
-  const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null; say: { text: string; done: boolean } | null; laser: LiveLaser | null; view: LiveView | null; spot: LiveSpot | null }>({ drag: null, present: null, say: null, laser: null, view: null, spot: null });
+  const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null; say: { text: string; done: boolean } | null; laser: LiveLaser | null; view: LiveView | null; spot: LiveSpot | null; cheer: LiveCheer | null }>({ drag: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null });
   const liveThrottle = useRef<{ room: CanvasRoom | null; last: number; timer: ReturnType<typeof setTimeout> | null }>({
     room: null, last: 0, timer: null,
   });
@@ -198,7 +201,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       cancelLive();
       live.room = room;
       live.last = 0;
-      liveParts.current = { drag: null, present: null, say: null, laser: null, view: null, spot: null };
+      liveParts.current = { drag: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null };
     }
     return room;
   };
@@ -272,6 +275,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const spotlight = (spot: LiveSpot | null) => {
     const room = bindLive();
     liveParts.current.spot = spot;
+    sendLiveNow(room);
+  };
+  /** Quick reactions (Labs): my latest reaction, sent at once; null takes it down. */
+  const cheer = (c: LiveCheer | null) => {
+    const room = bindLive();
+    liveParts.current.cheer = c;
     sendLiveNow(room);
   };
   const present = (state: PresentState | null) => {
@@ -765,5 +774,5 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (hit && isKnown(s) && s.kind !== "frame") { aimCaret(hit, at); dispatch({ type: "edit", id: hit }); }
   };
 
-  return { dispatch, finishText, keepRemovedText, local, sendCursor, present, say, shareView, spotlight, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
+  return { dispatch, finishText, keepRemovedText, local, sendCursor, present, say, shareView, spotlight, cheer, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
 }

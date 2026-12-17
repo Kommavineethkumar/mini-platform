@@ -31,6 +31,8 @@ export interface KeyActs {
   sayKey?(): boolean;
   /** Laser (Labs): K turns the laser on or off, and Escape turns it off; true when the key was the laser's. */
   laserKey?(what?: "off"): boolean;
+  /** Quick reactions (Labs): E opens the row of reactions at the pointer; false when the switch is off. */
+  cheerKey?(): boolean;
   /** The view keys: Mod+= and Mod+- step in and out, Shift+1 fits the board, Shift+0 (or Mod+0) shows it at 100%,
    * and Shift+2 fits the selection. They change only the view, so they work on a board I can only read too. */
   zoom?(what: ZoomKey): void;
@@ -109,6 +111,8 @@ export function useBoardKeys(host: KeyHost): void {
       if (e.key === "'" && !mod && !e.altKey && onStage && a.sayKey?.()) { e.preventDefault(); return; }
       // Laser (Labs): K, on a board I can only read too, since the laser changes nothing.
       if (k === "k" && !mod && !e.altKey && a.laserKey?.()) { e.preventDefault(); return; }
+      // Quick reactions (Labs): E, on a board I can only read too, since a reaction changes nothing.
+      if (k === "e" && !mod && !e.altKey && onStage && a.cheerKey?.()) { e.preventDefault(); return; }
       // Mod+Alt+C and Mod+Alt+V: by the key's place, since Option on a Mac types another letter.
       if (mod && e.altKey && (e.code === "KeyC" || e.code === "KeyV") && a.borrowKey?.(e.code === "KeyC" ? "copy" : "paste")) { e.preventDefault(); return; }
       if (mod && k === "d" && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
