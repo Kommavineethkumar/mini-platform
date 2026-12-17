@@ -732,7 +732,13 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const compareProposals = !personal && !!task.projectId && !!api.proposals;
   const reviewEdits = canEdit && canReview;
   const closeSheetMenu = () => setSheetMenu(null);
-  const moreButton = (reviewEdits || draftProposal || compareProposals) && !discard
+  const copyTitle = () => {
+    closeSheetMenu();
+    const text = task.title;
+    if (!navigator.clipboard?.writeText) { mini.ui.toast("Copying is not available here."); return; }
+    navigator.clipboard.writeText(text).then(() => mini.ui.toast("Task title copied"), () => mini.ui.toast("Could not copy the task title."));
+  };
+  const moreButton = !discard
     ? <IconButton icon="more" label="More task actions" haspopup="menu" expanded={!!sheetMenu}
         onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setSheetMenu((m) => m ? null : { x: Math.max(8, r.right - 240), y: r.top - 6 }); }} />
     : null;
@@ -751,6 +757,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               params: { account: ctx.account, org: bare(ctx.org), project: bare(ctx.project), taskId: task.id } });
           }}>Draft proposal with Agent</MenuItem>}
           {compareProposals && <MenuItem icon="layers" disabled={dirty || saving} onClick={() => { closeSheetMenu(); setShowProposals(true); }}>Compare proposals</MenuItem>}
+          <MenuItem icon="copy" onClick={copyTitle}>Copy title</MenuItem>
         </Popover>
       )}
       <Sheet label={`Task: ${task.title}`} width={440} onClose={close}
