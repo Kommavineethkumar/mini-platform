@@ -138,6 +138,47 @@ export function StartScreen(p: StartScreenProps) {
 }
 
 const MENU_WIDTH = 200;
+/** How many kept apps it takes before "Your apps" offers a search: fewer fit in one look. */
+export const APPS_SEARCH_FROM = 4;
+
+/** The apps whose name holds every word of the search, in any case; all of them when the search is empty. */
+export function matchApps(apps: readonly ProjectInfo[], query: string): ProjectInfo[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [...apps];
+  return apps.filter((a) => { const n = appName(a).toLowerCase(); return words.every((w) => n.includes(w)); });
+}
+
+/** Whether a key press happened in a place that takes typing, where "/" is a character and not a shortcut. */
+const typingIn = (t: EventTarget | null): boolean =>
+  t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+
+/** The search over the person's apps: a pill with "/" to jump to it from anywhere on Start, and Escape to clear it. */
+function AppsSearch({ value, onInput }: { value: string; onInput: (v: string) => void }) {
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || typingIn(e.target)) return;
+      e.preventDefault();
+      field.current?.focus();
+      field.current?.select();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+  return (
+    <label class="bd-apps-search">
+      <Icon name="search" size={14} />
+      <input ref={field} type="search" class="bd-apps-search-in" aria-label="Search your apps" placeholder="Search apps" value={value}
+        onInput={(e) => onInput((e.currentTarget as HTMLInputElement).value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && value) { e.preventDefault(); e.stopPropagation(); onInput(""); }
+        }} />
+      {value
+        ? <IconButton icon="x" size={12} label="Clear search" onClick={() => { onInput(""); field.current?.focus(); }} />
+        : <span class="kbd bd-apps-search-key" aria-hidden="true">/</span>}
+    </label>
+  );
+}
 
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Rename and Delete are in its menu. */
 function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, pictures, ways }: StartScreenProps) {
@@ -146,7 +187,10 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, p
   const [family, setFamily] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ProjectInfo | null>(null);
-  const list = apps ?? null;
+  const [query, setQuery] = useState("");
+  const all = apps ?? null;
+  const searchable = (all?.length ?? 0) >= APPS_SEARCH_FROM;
+  const list = all && searchable ? matchApps(all, query) : all;
   // One app's name (or, for another way of an app, its short label), when it was changed, and its More menu.
   const appBody = (a: ProjectInfo, label?: string) => (
     <>
@@ -175,13 +219,20 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, p
   );
   return (
     <section class="bd-apps" aria-labelledby="bd-apps-h">
-      <h2 id="bd-apps-h" class="bd-apps-h">Your apps</h2>
+      <div class="bd-apps-head">
+        <h2 id="bd-apps-h" class="bd-apps-h">Your apps</h2>
+        {searchable && <AppsSearch value={query} onInput={setQuery} />}
+      </div>
       {notice && <Banner tone="warn" role="status" title={notice} />}
       {list === null ? (
         <div class="bd-apps-grid" role="status" aria-label="Loading your apps">
           <Skeleton height={56} />
           <Skeleton height={56} />
         </div>
+      ) : list.length === 0 && query.trim() ? (
+        <p class="bd-apps-empty muted" role="status">
+          No apps match “{query.trim()}”. <Button kind="ghost" size="sm" onClick={() => setQuery("")}>Clear search</Button>
+        </p>
       ) : list.length === 0 ? (
         <p class="bd-apps-empty muted">{recent !== undefined
           ? "Your other apps show up here."
@@ -222,7 +273,7 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDeleteApp, notice, p
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="App" onClose={() => setMenu(null)}>
           {onRenameApp && <MenuItem icon="edit" onClick={() => { setRenaming(menu.id); setMenu(null); }}>Rename</MenuItem>}
           {onDeleteApp && (
-            <MenuItem icon="trash" danger onClick={() => { setDeleting(list?.find((a) => a.id === menu.id) ?? null); setMenu(null); }}>Delete…</MenuItem>
+            <MenuItem icon="trash" danger onClick={() => { setDeleting(all?.find((a) => a.id === menu.id) ?? null); setMenu(null); }}>Delete…</MenuItem>
           )}
         </Popover>
       )}

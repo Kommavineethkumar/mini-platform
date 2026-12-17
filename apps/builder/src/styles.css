@@ -78,6 +78,14 @@
 /* Your apps: a grid of cards, each one button that opens the app and a More button for Rename and Delete. */
 .bd-apps { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--hair); }
 .bd-apps-h { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.bd-apps-head { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--sp-8); }
+.bd-apps-head .bd-apps-h { flex: 1; min-width: 0; }
+.bd-apps-search { display: flex; align-items: center; gap: var(--sp-15); width: 220px; max-width: 50%; padding: 0 var(--sp-1) 0 var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--field); color: var(--muted); }
+.bd-apps-search:hover { border-color: var(--muted); }
+.bd-apps-search:focus-within { border-color: var(--focus-ring); color: var(--ink); }
+.bd-apps-search-in { flex: 1; min-width: 0; height: var(--sp-8); border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); outline: none; }
+.bd-apps-search-in::-webkit-search-cancel-button { display: none; }
+.bd-apps-search-key { margin-right: var(--sp-1); }
 .bd-apps-empty { font-size: var(--fs-body); }
 .bd-apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--sp-2); }
 .bd-app { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); }
