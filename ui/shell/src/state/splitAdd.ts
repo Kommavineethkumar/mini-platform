@@ -44,11 +44,14 @@ export function addToSplit(kind: SplitAddKind): boolean {
   const choice = splitAddChoices().find((c) => c.kind === kind);
   if (!choice) { toast("That app is not available in this workspace.", { icon: "warn" }); return false; }
   const chatOpen = kind === "chat" && layout.peek().items.some((it) => it.appId === choice.appId);
+  let opened: string | null = null;
   openOnStage(() => {
-    if (kind === "page") openView({ appId: BROWSER_APP_ID, viewId: "main", slot: "pane", placement: "beside", newInstance: true });
-    else if (kind === "note") openView({ appId: NOTES_APP, placement: "beside", newInstance: true, params: { fresh: true } });
-    else openView({ appId: choice.appId, slot: "pane", placement: "beside" });
+    if (kind === "page") opened = openView({ appId: BROWSER_APP_ID, viewId: "main", slot: "pane", placement: "beside", newInstance: true });
+    else if (kind === "note") opened = openView({ appId: NOTES_APP, placement: "beside", newInstance: true, params: { fresh: true } });
+    else opened = openView({ appId: choice.appId, slot: "pane", placement: "beside" });
   });
+  // The store says why on its own toast when it refuses; saying "Added" after that would be untrue.
+  if (!opened) return false;
   announce(chatOpen ? "Chat is already open." : `Added ${PLAIN[kind]}.`);
   return true;
 }

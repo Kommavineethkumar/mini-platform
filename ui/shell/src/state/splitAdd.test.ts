@@ -97,3 +97,11 @@ describe("addToSplit", () => {
     expect(toasts[0]?.[0]).toBe("That app is not available in this workspace.");
   });
 });
+
+describe("when the store refuses to open it", () => {
+  it("does not say it was added, and reports that nothing opened", () => {
+    vi.spyOn(store, "openView").mockImplementation(() => null);
+    expect(addToSplit("page")).toBe(false);
+    expect(said).toEqual([]);
+  });
+});
