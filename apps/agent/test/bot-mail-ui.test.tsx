@@ -168,6 +168,34 @@ describe("a bot's address in Bot Studio", () => {
   });
 });
 
+it("exposes exact stored dates for archived mail that shares a compact date and subject", async () => {
+  const loadMail = vi.fn(async () => {});
+  const checkMail = vi.fn(), approveMail = vi.fn(), declineMail = vi.fn(), deleteMail = vi.fn();
+  const c = { loadMail, checkMail, approveMail, declineMail, deleteMail } as unknown as Controller;
+  const id = "scout";
+  const from = "user:colleague";
+  const dates = [Date.UTC(2025, 0, 5, 13, 5, 0), Date.UTC(2024, 0, 5, 13, 5, 0)];
+  const records = [...dates.map((at, i) => ({
+    id: `mail:${i}`, conversation: "historic-review", seq: i + 1, from, subject: "Review notes",
+    hops: 0, at, state: "waiting", handledAt: at,
+  })), {
+    id: "unknown-date", conversation: "historic-review", seq: 3, from, subject: "Unknown date",
+    hops: 0, at: null, state: "done", handledAt: 1,
+  }];
+  const s = { convs: [{ id, title: "Scout", bot: true }], mail: { bots: [{ id, title: "Scout", unread: 0, records }], loading: false },
+    runs: {}, sessions: {} } as unknown as UiState;
+  await act(() => render(<MailView c={c} s={s} />, root));
+  const times = [...root.querySelectorAll<HTMLTimeElement>('.ag-mail-list li[data-state="waiting"] time')];
+  expect(times.map(t => t.dateTime)).toEqual(dates.map(at => new Date(at).toISOString()));
+  const fmt = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "long" });
+  expect(times.map(t => t.title)).toEqual(dates.map(at => fmt.format(at)));
+  expect(times.map(t => t.querySelector('.visually-hidden')?.textContent)).toEqual(dates.map(at => fmt.format(at)));
+  expect(times.every(t => t.querySelector('[aria-hidden="true"]') && t.tabIndex < 0)).toBe(true);
+  expect(root.textContent).toContain("Time unavailable");
+  expect(loadMail).toHaveBeenCalledTimes(1);
+  for (const action of [checkMail, approveMail, declineMail, deleteMail]) expect(action).not.toHaveBeenCalled();
+});
+
 it("refreshes the current mail roster by identity and hides late rows for replaced bots", async () => {
   const loadMail = vi.fn(async () => {});
   const checkMail = vi.fn(), approveMail = vi.fn(), declineMail = vi.fn(), deleteMail = vi.fn(), restoreMail = vi.fn();

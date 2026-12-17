@@ -155,6 +155,18 @@ const MAIL_TABS: { value: MailTab; label: string }[] = [
 
 const TAB_EMPTY: Record<MailTab, string> = { inbox: "No mail yet.", answers: "No answers yet.", held: "Nothing held for you." };
 
+const preciseMailTime = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "long" });
+
+/** Keep the row compact while exposing the recorded date and time to assistive tech. */
+function MailTime({ at }: { at: number }) {
+  const date = new Date(at);
+  if (!Number.isFinite(at) || !Number.isFinite(date.getTime())) return <span class="muted">Time unavailable</span>;
+  const precise = preciseMailTime.format(date);
+  return <time class="muted" dateTime={date.toISOString()} title={precise}>
+    <span aria-hidden="true">{ago(at)}</span><span class="visually-hidden">{precise}</span>
+  </time>;
+}
+
 /** The Mail page: each bot's mail, newest first, under the Inbox, Answers or Held tab. */
 export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewBot?: () => void }) {
   const botIds = new Set(s.convs.filter((bot) => bot.bot).map((bot) => bot.id));
@@ -220,13 +232,13 @@ export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
                         <li key={r.id} class="ag-mail-notice" role="note">
                           <span class="ag-mail-from"><Icon name="warn" size={12} /> Portal</span>
                           <span class="ag-mail-subject">{mailRecordLine(r)}</span>
-                          <span class="muted">{ago(r.at)}</span>
+                          <MailTime at={r.at} />
                         </li>
                       ) : (
                         <li key={r.id} data-state={r.state}>
                           <span class="ag-mail-from">{r.from}</span>
                           <span class="ag-mail-subject">{r.subject || "(no subject)"}</span>
-                          <span class="muted">{ago(r.at)}</span>
+                          <MailTime at={r.at} />
                           <Pill kind={recordTone(r)}>{mailRecordLine(r)}</Pill>
                           {r.state === "waiting" && <WaitingActions c={c} botId={b.id} r={r} onDeleted={(d) => setDeleted((x) => [...x.filter((y) => !(y.botId === d.botId && y.id === d.id)), d].slice(-5))} />}
                         </li>
