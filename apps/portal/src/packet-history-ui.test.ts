@@ -1670,3 +1670,36 @@ it.each(["online auto-retry", "explicit button", "explicit pointer"] as const)(
     activeDocument.mockRestore();
   }
 });
+
+it("shows the selected snapshot filters after closing More options without clearing them", async () => {
+  fx.request.mockResolvedValue({ snapshots: [] });
+  await act(() => render(h(Shared, {}), root));
+  await waitText("Nothing shared yet");
+  const fold = need(root.querySelector("#fold-shared-snapshot-filters"), "More options fold");
+  const head = need(fold.querySelector<HTMLButtonElement>(".mini-disc-head"), "More options button");
+  expect(head.querySelector(".mini-disc-sub")?.textContent).toBe("Where it was shared, and only yours");
+  await act(() => head.click());
+  const where = need(whereSelect(), "Where filter");
+  await act(() => {
+    where.value = "ws:beta";
+    where.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const mine = need(fold.querySelector<HTMLInputElement>('input[type="checkbox"]'), "Only mine filter");
+  await act(() => {
+    mine.checked = true;
+    mine.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await vi.waitFor(() => expect(fx.request).toHaveBeenCalledTimes(3));
+  await waitText("Nothing matches");
+  await act(() => head.click());
+  expect(head.getAttribute("aria-expanded")).toBe("false");
+  expect(head.querySelector(".mini-disc-sub")?.textContent).toBe("Where: Beta workspace · Only mine");
+  expect(where.value).toBe("ws:beta");
+  expect(mine.checked).toBe(true);
+  expect(fx.request.mock.calls).toEqual([
+    ["reader-account", "GET", "/orgs/org/snapshots?limit=50", undefined],
+    ["reader-account", "GET", "/orgs/org/snapshots?workspace=beta&limit=50", undefined],
+    ["reader-account", "GET", "/orgs/org/snapshots?workspace=beta&mine=1&limit=50", undefined],
+  ]);
+  expect(fx.openView).not.toHaveBeenCalled();
+});

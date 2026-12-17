@@ -66,13 +66,16 @@ function Snapshots({ takeLaunch }: { takeLaunch: () => string | undefined }) {
     { value: `ws:${bare(w.id)}`, label: w.name },
     ...w.projects.map((p) => ({ value: `p:${bare(p.id)}`, label: `${w.name} › ${p.name}` })),
   ])];
+  const matches = where ? whereOptions.filter(option => option.value === where) : [];
+  const location = matches.length === 1 ? matches[0]?.label.trim() : undefined;
+  const selectedFilters = [where ? `Where: ${location || "selection not confirmed"}` : "", mine ? "Only mine" : ""].filter(Boolean).join(" · ");
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <div class="portal-toolbar">
         <Select<KindFilter> label="Kind" width={200} value={kind} onChange={setKind} options={[{ value: "", label: "All" }, ...SNAPSHOT_KINDS.map((k) => ({ value: k, label: snapshotLabel(k) }))]} />
       </div>
-      <Fold id="shared-snapshot-filters" title="More options" sub="Where it was shared, and only yours" autoOpen={where !== "" || mine}>
+      <Fold id="shared-snapshot-filters" title="More options" sub={selectedFilters || "Where it was shared, and only yours"} autoOpen={where !== "" || mine}>
         <div class="portal-toolbar">
           {whereOptions.length > 1 && <Select label="Where" width={200} value={where} options={whereOptions} onChange={setWhere} />}
           <Checkbox checked={mine} onChange={setMine} label="Only mine" />
