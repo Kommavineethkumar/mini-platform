@@ -85,21 +85,23 @@ export function SessionTitle({ title, rename, onError, save }: TitleProps) {
     if (editing) { input.current?.focus(); input.current?.select(); }
     else { moved.current = false; button.current?.focus(); }
   }, [editing]);
+  const editIntent = useRef(0);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   // Someone else renamed the session while this edit was open: the draft is kept, and saving it waits for a look.
   const changed = draft !== null && draft.base !== title;
-  const begin = () => { if (!rename) return; moved.current = true; setDraft({ base: title, text: title }); };
-  const cancel = () => { moved.current = true; setDraft(null); };
+  const begin = () => { if (!rename) return; editIntent.current++; moved.current = true; setDraft({ base: title, text: title }); };
+  const cancel = () => { editIntent.current++; moved.current = true; setDraft(null); };
   const save_ = () => {
     if (!draft || changed || !rename) return;
     const text = draft.text.trim();
     moved.current = true;
     setDraft(null);
     if (text === "" || text === draft.base) return;
-    const base = draft.base;
+    const base = draft.base, intent = ++editIntent.current;
     rename(text, base).catch((e: unknown) => {
-      if (!alive.current) return;
+      // An older write's failure must not replace (or reopen) a newer title edit.
+      if (!alive.current || editIntent.current !== intent) return;
       // Not confirmed: the person's words come back, against the title they started from.
       setDraft({ base, text });
       onError(e);
