@@ -241,6 +241,8 @@ it("shows each event's length in Agenda and counts down to the next one only", a
   expect([...root.querySelectorAll(".agenda .row-len")].map((e) => e.textContent)).toEqual(["30 min", "1 hr 30 min"]);
   expect(root.querySelector(".agenda")?.textContent).toContain("In 2 hr");
   expect(root.querySelector(".agenda")?.textContent).not.toContain("In 4 hr");
+  // 9:30 to 6 PM is 8 hr 30 min; the two events take 2 hours of it.
+  expect(root.querySelector(".agenda-free")?.textContent).toMatch(/^6 hr 30 min free until /);
 });
 
 it("says how much of a live event is left in Up next", async () => {

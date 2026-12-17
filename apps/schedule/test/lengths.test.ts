@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { shortLength, startsIn, timeLeft } from "../src/lengths";
+import { freeLeft, shortLength, startsIn, timeLeft } from "../src/lengths";
 
 const min = 60_000;
 
@@ -20,4 +20,13 @@ it("says how much of a live event is left, rounding up", () => {
   expect(timeLeft(20 * min)).toBe("20 min left");
   expect(timeLeft(5_000)).toBe("1 min left");
   expect(timeLeft(65 * min - 10_000)).toBe("1 hr 5 min left");
+});
+
+it("counts the free working time left today, from now until 6 PM", () => {
+  const day = new Date(2024, 1, 5).getTime();
+  const at = (h: number, m = 0) => day + (h * 60 + m) * min;
+  expect(freeLeft([], day, at(9, 30))).toBe((8 * 60 + 30) * min);
+  expect(freeLeft([{ start: at(10), end: at(11) }, { start: at(10, 30), end: at(12) }], day, at(9, 30))).toBe((6 * 60 + 30) * min);
+  expect(freeLeft([{ start: at(7), end: at(19) }], day, at(9))).toBe(0);
+  expect(freeLeft([], day, at(19))).toBe(0);
 });

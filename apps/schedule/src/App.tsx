@@ -11,7 +11,7 @@ import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTim
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
-import { COUNTDOWN_AHEAD, shortLength, startsIn, timeLeft } from "./lengths";
+import { COUNTDOWN_AHEAD, freeLeft, shortLength, startsIn, timeLeft, workDay } from "./lengths";
 import { River } from "./RiverView";
 import { ImportDialog } from "./ImportDialog";
 import { MonthGrid } from "./MonthGrid";
@@ -947,6 +947,9 @@ export function App() {
   const agendaNextId = view !== "agenda" ? undefined : shown
     .filter((o) => o.value.start > now && o.value.start - now <= COUNTDOWN_AHEAD)
     .sort((a, b) => a.value.start - b.value.start)[0]?.id;
+  // Free time left today in working hours (lengths.ts), counted from every event, whatever the search shows.
+  const todayFree = view === "agenda" && days.includes(todayStart)
+    ? freeLeft(occurrences.map((o) => o.value), todayStart, now) : 0;
   const agenda = days
     .map((d) => {
       const on = overlaysOnDay(overlays, d);
@@ -1170,6 +1173,7 @@ export function App() {
           {agenda.map((g) => (
             <div key={g.day} class="agenda-day">
               <h2>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
+              {g.day === todayStart && todayFree > 0 && <p class="agenda-free">{shortLength(todayFree)} free until {clock(workDay(todayStart).to, hour12)}</p>}
               <ul>
                 {g.allDay.map((it) => (
                   <li key={it.id} class={`row ov ${it.source}`}>

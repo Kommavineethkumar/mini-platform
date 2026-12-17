@@ -21,3 +21,26 @@ export const COUNTDOWN_AHEAD = 12 * 60 * MINUTE;
 export function timeLeft(ms: number): string {
   return `${shortLength(Math.max(MINUTE, Math.ceil(ms / MINUTE) * MINUTE))} left`;
 }
+
+/** The working day the Agenda counts free time in: 8 AM to 6 PM on the clock (so it holds on a daylight-saving day), like the River. */
+export function workDay(dayStart: number): { from: number; to: number } {
+  const at = (h: number) => new Date(dayStart).setHours(h, 0, 0, 0);
+  return { from: at(8), to: at(18) };
+}
+
+/** Free time left in today's working day, from now on: the working hours not covered by any of the spans. */
+export function freeLeft(spans: { start: number; end: number }[], dayStart: number, now: number): number {
+  const day = workDay(dayStart);
+  const from = Math.max(day.from, now), to = day.to;
+  if (to <= from) return 0;
+  const busy = spans
+    .map((s) => ({ start: Math.max(s.start, from), end: Math.min(s.end, to) }))
+    .filter((s) => s.end > s.start)
+    .sort((a, b) => a.start - b.start);
+  let free = 0, at = from;
+  for (const s of busy) {
+    if (s.start > at) free += s.start - at;
+    at = Math.max(at, s.end);
+  }
+  return free + Math.max(0, to - at);
+}
