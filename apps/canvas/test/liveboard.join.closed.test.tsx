@@ -36,7 +36,7 @@ vi.mock("@mini/sdk", async (actual) => {
 import type { Run } from "../../agent/src/core/types";
 import worker from "../../agent/src/worker";
 import { ON, call, fakeCtx, runIn, say, type CapArgs, type Invoke } from "../../agent/test/liveboardHost";
-import { APPLY_ACTION, STATUS_WORD, focusKey, type FocusEntry, type StepStatus } from "../src/liveboard";
+import { APPLY_ACTION, LIVEBOARD_ROOM, READ_ACTION, STATUS_WORD, focusKey, type FocusEntry, type StepStatus } from "../src/liveboard";
 import { ASHA, SCHEMAS, joinHarness, tick, until, violations, type JoinPerson } from "./liveboardJoin";
 
 const join = joinHarness(mocks);
@@ -362,6 +362,39 @@ describe("the board is not open: the run goes on, says why, does not loop, and i
     expect(t0.s.attempts).toEqual(["canvas", "canvas", "closed", "closed", "closed"]);
     expect(join.applies()).toHaveLength(2);
     expectBoard(asha, out.runId, AFTER_D0);
+  });
+
+  it("late reopen keeps a person's newer edit without issuing a recovery call or writing either room", { timeout: 60_000 }, async () => {
+    const asha = await join.person(ASHA);
+    const { out, last } = await t0.go({ before: { 2: async () => { await join.closePane(); } } });
+    expect(out.status).toBe("done");
+    expect(last).toMatchObject({ applied: false, reason: "unavailable" });
+    expectBoard(asha, out.runId, AFTER_D0);
+
+    const step = asha.entry(out.runId)?.steps.a?.[0];
+    const shape = step ? asha.shape(step) : undefined;
+    if (!step || !shape) throw new Error("the original step was not drawn");
+    const text = "Gather the approved numbers";
+    await asha.board.update(step, { ...shape, text });
+    expect(asha.text(step)).toBe(text);
+    const books = join.net.room(LIVEBOARD_ROOM);
+    const writes = [join.net.log.length, books.log.length];
+    const attempts = t0.s.attempts.length;
+    const crossed = join.crossed.length;
+    const called = vi.spyOn(mocks, "call");
+
+    await join.openPane();
+    await tick(1500);
+    expect(called).not.toHaveBeenCalled();
+    expect(t0.s.attempts).toHaveLength(attempts);
+    expect(join.crossed).toHaveLength(crossed);
+    expect([join.net.log.length, books.log.length]).toEqual(writes);
+    expect(asha.text(step)).toBe(text);
+
+    // An explicit read reports what Canvas can actually see, not a guessed final version of the run.
+    const read = await join.toCanvas(READ_ACTION, { task: out.runId });
+    expect(read).toMatchObject({ status: "ok", output: { frames: [{ task: out.runId, status: "active", outline: expect.stringContaining(text) }] } });
+    expect([join.net.log.length, books.log.length]).toEqual(writes);
   });
 
   // FINDING: spec 10.2 ("reopening the pane catches the board up") does not hold for a run that has finished. The Agent pushes

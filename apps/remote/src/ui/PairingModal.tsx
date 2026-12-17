@@ -1,7 +1,7 @@
 // Pair a phone through a connected or custom portal, or a direct link, then show
 // the QR code, link and code, rotate or stop sharing, and revoke paired phones.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, ConnectionPill, Icon, Spinner, ago } from "@mini/kit";
+import { Button, Checkbox, ConnectionPill, Icon, Spinner, ago, useFocusScope } from "@mini/kit";
 import type { PairingStatus, StartPairingRequest } from "../protocol";
 import { fmtCountdown, friendlyError } from "../model";
 import { encodeQr, qrPath } from "../qr";
@@ -65,7 +65,6 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
   const [busy, setBusy] = useState<string | null>(null);
   const changingPairing = useRef(false);
   const activeDialog = useRef(true);
-  const close = () => { activeDialog.current = false; onClose(); };
   const [error, setError] = useState<string | null>(null);
   const [portal, setPortal] = useState<string>("");
   const [scope,setScope] = useState<NonNullable<StartPairingRequest["scope"]>>("full");
@@ -76,13 +75,36 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
   // "More pairing options" folds the duration and the other-network (relay) choices away.
   const [moreOpen, setMoreOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const owner = ref.current?.ownerDocument;
+  const before = owner?.activeElement;
+  const focusedControl = before && ref.current?.contains(before) ? before : null;
+  const close = () => {
+    activeDialog.current = false;
+    const el = ref.current;
+    const doc = el?.ownerDocument;
+    const active = doc?.activeElement;
+    if (opener.current?.isConnected && (!active || active === doc?.body || el?.contains(active))) {
+      opener.current.focus({ preventScroll: true });
+    }
+    onClose();
+  };
+  useFocusScope(ref, { onEscape: close, trap: true, autofocus: false, restore: false });
 
-  // A layout effect, so Escape works from the moment the dialog is on screen (a passive effect runs a frame later).
+  // A live status update can remove the focused device row. Only recover focus lost in this dialog.
+  useLayoutEffect(() => {
+    if (owner && focusedControl && !focusedControl.isConnected && owner.activeElement === owner.body) {
+      closeButton.current?.focus({ preventScroll: true });
+    }
+  });
+
+  // Capture the opener before focusing the dialog on its first commit.
   useLayoutEffect(() => {
     activeDialog.current = true;
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    document.addEventListener("keydown", key);
-    ref.current?.querySelector<HTMLElement>("button, select, input")?.focus({ preventScroll: true });
+    const active = ref.current?.ownerDocument.activeElement;
+    opener.current = active instanceof HTMLElement ? active : null;
+    closeButton.current?.focus({ preventScroll: true });
     // While open and visible, pick up phones as they connect (the host may also push them with remote.state).
     const fetchStatus = () => { void api?.status().catch(() => null); };
     let poll: ReturnType<typeof setInterval> | null = null;
@@ -96,7 +118,6 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
     document.addEventListener("visibilitychange", onVis);
     return () => {
       activeDialog.current = false;
-      document.removeEventListener("keydown", key);
       document.removeEventListener("visibilitychange", onVis);
       stop();
     };
@@ -131,7 +152,7 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
         <header class="modal-head">
           <Icon name="qr" size={16} />
           <div><strong>Pair a phone</strong><span class="muted">Control Mini from your phone, here or away.</span></div>
-          <button type="button" class="tb-btn icon" aria-label="Close" onClick={close}><Icon name="x" size={14} /></button>
+          <button ref={closeButton} type="button" class="tb-btn icon" aria-label="Close" onClick={close}><Icon name="x" size={14} /></button>
         </header>
         <div class="modal-body">
           {!api && <p class="muted">This Mini does not support phone pairing yet.</p>}

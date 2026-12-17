@@ -1131,6 +1131,54 @@ describe("due dates as flags", () => {
     expect(buttonStarting("Plan here")).toBeUndefined();
   });
 
+  it.each(["flag", "task list"] as const)("returns keyboard focus to the %s after planning", async origin => {
+    await openRiver();
+    const pick = origin === "flag" ? flag("Ship the docs") : need(buttonStarting("Ship the docs"), "task picker");
+    pick.focus();
+    await act(() => pick.click());
+    const here = need(buttonStarting("Plan here"), "Plan here");
+    here.focus();
+    expect(document.activeElement).toBe(here);
+
+    await act(async () => here.click());
+
+    expect(buttonStarting("Plan here")).toBeUndefined();
+    expect(document.activeElement).toBe(pick);
+    expect(pick.getAttribute("aria-pressed")).toBe("false");
+    expect(mineUpdate).toHaveBeenCalledTimes(1);
+    expect(sharedUpdate).not.toHaveBeenCalled();
+  });
+
+  it("returns focus to the task list when its bank flag disappeared", async () => {
+    await openRiver();
+    const oldFlag = flag("Ship the docs");
+    await act(() => oldFlag.click());
+    await act(() => need(root.querySelector<HTMLButtonElement>('button[aria-label="Next day"]'), "Next day").click());
+    expect(oldFlag.isConnected).toBe(false);
+    const here = need(buttonStarting("Plan here"), "Plan here");
+    here.focus();
+
+    await act(async () => here.click());
+
+    expect(document.activeElement).toBe(need(buttonStarting("Ship the docs"), "remaining task picker"));
+    expect(mineUpdate).toHaveBeenCalledTimes(1);
+    expect(sharedUpdate).not.toHaveBeenCalled();
+  });
+
+  it("does not move newer keyboard focus when a different control activates Plan here", async () => {
+    await openRiver();
+    await act(() => flag("Ship the docs").click());
+    const here = need(buttonStarting("Plan here"), "Plan here");
+    const next = need(root.querySelector<HTMLButtonElement>('button[aria-label="Next day"]'), "Next day");
+    next.focus();
+
+    await act(async () => here.click());
+
+    expect(document.activeElement).toBe(next);
+    expect(mineUpdate).toHaveBeenCalledTimes(1);
+    expect(sharedUpdate).not.toHaveBeenCalled();
+  });
+
   it("plans one private block when a person presses Plan here twice before it saves", async () => {
     await openRiver();
     let refuse!: (reason: Error) => void;

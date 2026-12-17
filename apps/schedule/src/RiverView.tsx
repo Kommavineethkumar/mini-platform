@@ -79,14 +79,14 @@ function dueWords(t: RiverTask, day: number, hour12: boolean): string {
 
 export function River({ day, entries, today, layout = "vertical", onLayout, tasks, tasksNote, now, hour12, cannotPlan, onlyMe, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned }: RiverProps) {
   const scroller = useRef<HTMLDivElement>(null);
-  const [selection, paintSelection] = useState<{ id: string } | null>(null);
+  const [selection, paintSelection] = useState<{ id: string; from: HTMLButtonElement } | null>(null);
   const currentSelection = useRef<typeof selection>(null);
   const picked = selection?.id ?? null;
-  const setPicked = (id: string | null) => {
-    currentSelection.current = id === null ? null : { id };
-    paintSelection(currentSelection.current);
+  const setPicked = (next: typeof selection) => {
+    currentSelection.current = next;
+    paintSelection(next);
   };
-  const togglePicked = (id: string) => setPicked(currentSelection.current?.id === id ? null : id);
+  const togglePicked = (id: string, from: HTMLButtonElement) => setPicked(currentSelection.current?.id === id ? null : { id, from });
   const [dragging, paintDragging] = useState<string | null>(null);
   const activeDrag = useRef<string | null>(null);
   const setDragging = (id: string | null) => { activeDrag.current = id; paintDragging(id); };
@@ -142,11 +142,17 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
     // Only when the day or the direction changes: following now every 30 seconds would pull the river out from under the person.
   }, [day, across, narrow && !wholeDay]);
 
-  const plan = (task: RiverTask, s: Stretch, minute: number) => {
+  const plan = (task: RiverTask, s: Stretch, minute: number, control?: HTMLButtonElement) => {
     if (!canPlan) return;
     const span = planSpan(s, minute, nowMinute);
     if (!span) return;
+    // Planning removes the focused Plan here button. Return to its task without moving focus from another control.
+    const from = currentSelection.current?.from;
     setPicked(null);
+    if (control && control.ownerDocument.activeElement === control) {
+      const returnTo = from?.isConnected ? from : control.closest(".river-view")?.querySelector<HTMLButtonElement>('.river-task-pick[aria-pressed="true"]');
+      returnTo?.focus();
+    }
     onPlan(task, span);
   };
 
@@ -208,7 +214,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                         draggable={canPlan}
                         aria-pressed={picked === t.id}
                         disabled={!canPlan}
-                        onClick={() => togglePicked(t.id)}
+                        onClick={(e) => togglePicked(t.id, e.currentTarget)}
                         onDragStart={(e) => { if (!canPlan) return; setDragging(t.id); setPicked(null); e.dataTransfer?.setData("text/plain", t.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy"; }}
                         onDragEnd={() => { setDragging(null); setOver(null); }}
                       >
@@ -286,7 +292,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                   >
                     {label && size >= (across ? LABEL_PX_ACROSS : LABEL_PX) && <span class="river-pool-say" aria-hidden="true">{label}</span>}
                     {pickedTask && can && (
-                      <button type="button" class="river-plan-here" onClick={() => { if (currentSelection.current === selection) plan(pickedTask, s, s.from); }}>
+                      <button type="button" class="river-plan-here" onClick={(e) => { if (currentSelection.current === selection) plan(pickedTask, s, s.from, e.currentTarget); }}>
                         Plan here
                         <span class="sr-only"> : {pickedTask.title}, {when}</span>
                       </button>
@@ -362,7 +368,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                     aria-pressed={on}
                     aria-disabled={canPlan ? undefined : "true"}
                     title={canPlan ? `${label}. Pick it, then choose Plan here.` : label}
-                    onClick={() => { if (canPlan) togglePicked(f.id); }}
+                    onClick={(e) => { if (canPlan) togglePicked(f.id, e.currentTarget); }}
                   >
                     <Icon name="flag" size={11} />
                     <span class="t">{f.title}</span>

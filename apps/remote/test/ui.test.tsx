@@ -403,6 +403,66 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(starts()).toHaveLength(1);
   });
 
+  it.each([false, true])("recovers keyboard focus after Direct Link loses a displayed device (outside focus: %s)", async (outside) => {
+    const paired: PairingStatus = {
+      ...basePairing(), active: true, mode: "direct", directPairingUrl: "http://mini.example:7420/remote/sample",
+      devices: [{ id: "fixture-phone", name: "Fixture phone", pairedAt: 1, lastSeenAt: 2, via: "direct" }],
+    };
+    m.state.pairing = paired;
+    await mountDesktop();
+    const opener = byLabel<HTMLButtonElement>("Paired phones");
+    opener.focus();
+    await click(opener);
+    const dialog = await vi.waitFor(() => must<HTMLElement>('.pairing[role="dialog"]'));
+    const close = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
+    if (!close) throw new Error("Missing pairing dialog Close control");
+    const external = document.createElement("button");
+    document.body.append(external);
+    try {
+      byLabel<HTMLButtonElement>("Revoke Fixture phone").focus();
+      if (outside) external.focus();
+      await act(async () => {
+        m.state.pairing = { ...paired, devices: [] };
+        m.emit("remote.state", { snapshot: m.state.snap, pairing: m.state.pairing });
+      });
+      expect(dialog.querySelector('[aria-label="Revoke Fixture phone"]')).toBeNull();
+      expect(dialog.textContent).toContain("No phone has connected yet");
+      expect(document.activeElement).toBe(outside ? external : close);
+      await act(async () => { (outside ? external : close).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+      expect(host.querySelector(".pairing")).toBeNull();
+      expect(document.activeElement).toBe(outside ? external : opener);
+      if (!outside) {
+        expect(opener.getAttribute("aria-label")).toBe("Pair a phone");
+        await click(opener);
+        const reopened = await vi.waitFor(() => must<HTMLElement>('.pairing[role="dialog"]'));
+        expect(reopened.textContent).toContain("No phone has connected yet");
+      }
+      expect(m.state.calls.filter((c) => c.path.includes("/remote/pairing") && c.method !== "GET")).toEqual([]);
+    } finally { external.remove(); }
+  });
+
+  it("wraps Tab from the last Direct Link dialog control without reaching the background", async () => {
+    m.state.pairing = {
+      ...basePairing(), active: true, mode: "direct", directPairingUrl: "http://mini.example:7420/remote/sample",
+      devices: [{ id: "fixture-phone", name: "Fixture phone", pairedAt: 1, lastSeenAt: 2, via: "direct" }],
+    };
+    await mountDesktop();
+    await click(byLabel("Paired phones"));
+    const dialog = await vi.waitFor(() => must<HTMLElement>('.pairing[role="dialog"]'));
+    const close = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
+    if (!close) throw new Error("Missing pairing dialog Close control");
+    const last = byLabel<HTMLButtonElement>("Revoke Fixture phone");
+    // Happy DOM doesn't lay out the active dialog's controls.
+    const rects = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue({ length: 1 } as DOMRectList);
+    try {
+      last.focus();
+      await act(async () => { last.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })); });
+      expect(document.activeElement).toBe(close);
+      await act(async () => { close.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true })); });
+      expect(document.activeElement).toBe(last);
+    } finally { rects.mockRestore(); }
+  });
+
   it("offers connected portals with phone addresses and shows the selected relay QR and devices", async () => {
     m.state.pairing.localPortalRunning = true;
     m.state.pairing.availablePortals = [

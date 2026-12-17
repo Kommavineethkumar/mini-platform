@@ -339,6 +339,28 @@ describe("Changes pane: worktree setup", () => {
     expect(worktreeSetupStatus).toHaveBeenCalledTimes(asked);
   });
 
+  it("says when stopping a running setup failed, and lets the person try again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { worktreeSetupStatus, stopWorktreeSetup } = await pane(setup({ taskId: "task-1" }), [{ state: "running" }]);
+    stopWorktreeSetup.mockRejectedValueOnce(new Error("Fixture stop unavailable"));
+    await act(async () => { button("Stop").click(); await vi.advanceTimersByTimeAsync(0); });
+    expect(statuses()).toContain("Setup is running…");
+    expect(root.querySelector(".ag-wt-setup [role='alert']")?.textContent).toBe("Could not stop setup. Try again.");
+    expect(button("Stop").disabled).toBe(false);
+    expect(stopWorktreeSetup).toHaveBeenCalledExactlyOnceWith("chat");
+
+    await act(async () => {
+      const stop = button("Stop");
+      stop.click();
+      stop.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(statuses()).toContain("Setup was stopped.");
+    expect(root.querySelector(".ag-wt-setup [role='alert']")).toBeNull();
+    expect(stopWorktreeSetup.mock.calls).toEqual([["chat"], ["chat"]]);
+    expect(worktreeSetupStatus.mock.calls).toEqual([["chat"], ["chat"], ["chat"]]);
+  });
+
   it("stops asking about a running script when the pane closes", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { worktreeSetupStatus } = await pane(setup({ taskId: "task-1" }), [{ state: "running" }]);

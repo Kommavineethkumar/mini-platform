@@ -184,6 +184,41 @@ it("does not pull the keyboard away from a new draft when a slow Undo finishes",
   expect(document.activeElement).toBe(draft);
 });
 
+it("keeps a newer card's Undo visible when an earlier Undo fails", async () => {
+  const room = await open([card("c1", "Hack week"), card("c2", "Customer day")]);
+  await deleteCard("Hack week");
+  let refuse: (() => void) | undefined;
+  room.update.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => {
+    refuse = () => reject(offline());
+  }));
+  await click(named("Undo"));
+  if (!refuse) throw new Error("Undo did not start");
+
+  await deleteCard("Customer day");
+  expect(undoNotice()?.textContent).toContain("Card deleted");
+  await act(async () => { refuse?.(); });
+  await flush();
+  expect(root.textContent).not.toContain("The card could not be put back");
+  expect(undoNotice()?.textContent).toContain("Card deleted");
+
+  await click(named("Undo"));
+  await flush();
+  expect(room.update).toHaveBeenCalledTimes(2);
+  expect(root.querySelector('[data-card="c1"]')).toBeNull();
+  expect(root.querySelector('[data-card="c2"]')).not.toBeNull();
+});
+
+it("still explains a failed Undo on the current card", async () => {
+  const room = await open([card("c1", "Hack week")]);
+  await deleteCard("Hack week");
+  room.update.mockImplementationOnce(async () => { throw offline(); });
+  await click(named("Undo"));
+  await flush();
+  expect(root.textContent).toContain("The card could not be put back");
+  expect(room.update).toHaveBeenCalledTimes(1);
+  expect(root.querySelector('[data-card="c1"]')).toBeNull();
+});
+
 it("opens the edit again with what was written when the change was not stored", async () => {
   const room = await open([card("c1", "Hack week")]);
   room.patch.mockImplementationOnce(async () => { throw offline(); });

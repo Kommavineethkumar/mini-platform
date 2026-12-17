@@ -464,6 +464,8 @@ function WorktreeSetup({ c, convId, setup }: {
   const [output, setOutput] = useState<{ state: "hidden" | "reading" | "failed" } | { state: "shown"; text: string }>({ state: "hidden" });
   const reading = useRef(false);
   const [stopping, setStopping] = useState(false);
+  const stopInFlight = useRef(false);
+  const [stopFailed, setStopFailed] = useState(false);
   const active = useRef(true);
   const poll = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
@@ -490,6 +492,9 @@ function WorktreeSetup({ c, convId, setup }: {
       }
     };
     poll.current = check;
+    stopInFlight.current = false;
+    setStopping(false);
+    setStopFailed(false);
     setStatus(null);
     setStatusFailed(false);
     setCheckingStatus(false);
@@ -521,14 +526,25 @@ function WorktreeSetup({ c, convId, setup }: {
           <Button size="sm" disabled={checkingStatus} onClick={() => void poll.current()}>Retry setup status</Button>
         </>}
         {status?.state === "running" && <Button size="sm" disabled={stopping || statusFailed || checkingStatus} onClick={() => {
+          if (stopInFlight.current) return;
           const check = poll.current;
+          const current = () => active.current && poll.current === check;
+          stopInFlight.current = true;
           setStopping(true);
-          void c.stopWorktreeSetup(convId).catch(() => {}).then(check).finally(() => { if (active.current) setStopping(false); });
+          setStopFailed(false);
+          void c.stopWorktreeSetup(convId).catch(() => {
+            if (current()) setStopFailed(true);
+          }).then(check).finally(() => {
+            if (!current()) return;
+            stopInFlight.current = false;
+            setStopping(false);
+          });
         }}>Stop</Button>}
         {(output.state === "shown" || status && status.state !== "gone") && <Button size="sm" kind="ghost" disabled={output.state === "reading"} onClick={() => void toggleOutput()}>
           {output.state === "shown" ? "Hide output" : output.state === "reading" ? "Reading output…" : output.state === "failed" ? "Retry output" : "Show output"}
         </Button>}
       </div>
+      {stopFailed && status?.state === "running" && <div class="muted" role="alert">Could not stop setup. Try again.</div>}
       {output.state === "failed" && <div class="muted" role="alert">Could not read setup output.</div>}
       {output.state === "shown" && <>
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
