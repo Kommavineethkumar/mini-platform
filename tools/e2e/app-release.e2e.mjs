@@ -263,7 +263,7 @@ async function main() {
   check("compat", "maxHost is a known manifest field (no unknown-field warning)", !noUnknown.some(Boolean));
 
   // An update outside the declared range is refused and the installed version keeps working.
-  const v140 = stage("v140-range", "1.4.0", (m) => { m.maxHost = "0.1.0"; });
+  const v140 = stage("v140-range", "1.4.0", (m) => { m.minHost = "0.1.0"; m.maxHost = "0.1.0"; });
   check("compat-update", "publish 1.4.0 (declares maxHost 0.1.0)", (await publish(v140)).status === 200);
   const before = await appRow(APP);
   const notesBefore = noteCount();
