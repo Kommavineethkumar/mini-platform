@@ -521,7 +521,7 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
       text, row, alt: !!mods.alt, meta: !!mods.meta, ...(s.tabId !== undefined ? { tabId: s.tabId } : {}),
     });
   };
-  const onKey = (e: KeyboardEvent, fromSuggestions = false) => {
+  const onKey = (e: KeyboardEvent, fromOtherControl = false) => {
     if (closed.current || composing.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     // A repeated New Tab in a blank palette should leave the draft and caret intact. Mod+L still selects all.
     if (blank && !s.private && !s.agent && edited && currentText.current && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "t") {
@@ -553,7 +553,7 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
       e.preventDefault(); e.stopPropagation();
       if (e.repeat) return;
       if (active.length && edited && text.trim()) {
-        if (fromSuggestions) input.current?.focus();
+        if (fromOtherControl) input.current?.focus();
         seq.current++; suggestedFor.current = undefined; setRows([]); moved.current = false;
       } else close(true);
     }
@@ -586,6 +586,7 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
             if (e.currentTarget.value !== currentText.current) change(e.currentTarget.value);
           }} />
         {canSearchTabs && s.tabs > 1 && <button type="button" class="bb-tab-scope" aria-pressed={searchingTabs} onMouseDown={e => e.preventDefault()}
+          onKeyDown={(e) => { if (e.key === "Escape") onKey(e, true); }}
           onClick={() => {
             if (composing.current) return;
             input.current?.focus();

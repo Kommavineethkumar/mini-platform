@@ -1021,6 +1021,41 @@ it("returns from a focused hosted suggestion to the unfinished address on Escape
   expect(calls("toolbar.commit")).toHaveLength(0);
 });
 
+it.each([false, true])("handles Escape from the hosted Search tabs button (suggestions: %s)", async (hasSuggestions) => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ tabId: "tab-one", tabStrip: "auto" }));
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  if (hasSuggestions) {
+    suggestRows = [{ kind: "history", title: "Fixture", url: "https://fixture.test/", label: "History" }];
+    act(() => { input.value = "unfinished"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await tick();
+    expect(q('[role="listbox"]')).not.toBeNull();
+  }
+  const scope = must(q<HTMLButtonElement>(".bb-tab-scope"));
+  act(() => scope.focus());
+  expect(document.activeElement).toBe(scope);
+  const escapeOn = (el: HTMLElement, more: KeyboardEventInit = {}) => {
+    const key = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...more });
+    act(() => { el.dispatchEvent(key); });
+    return key.defaultPrevented;
+  };
+  expect(escapeOn(scope, { isComposing: true })).toBe(false);
+  expect(document.activeElement).toBe(scope);
+  expect(escapeOn(scope)).toBe(true);
+  if (hasSuggestions) {
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("unfinished");
+    expect(q('[role="listbox"]')).toBeNull();
+    expect(escapeOn(input, { repeat: true })).toBe(true);
+    expect(calls("toolbar.item")).toHaveLength(0);
+    expect(escapeOn(input)).toBe(true);
+  }
+  expect(q('[data-testid="band-address"]')).toBeNull();
+  expect(calls("toolbar.item")).toEqual([{ item: "b1", name: "toolbar.item", args: { id: "focusPage" } }]);
+  expect(calls("toolbar.commit")).toHaveLength(0);
+});
+
 it("does not navigate from the hosted address field while text is composing", async () => {
   show({ mode: 1, items: [web] });
   publish("b1");
