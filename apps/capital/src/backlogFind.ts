@@ -45,3 +45,11 @@ export function sortBacklog(rows: Row[], sort: BacklogSort): Row[] {
   };
   return [...rows].sort(byKey[sort]);
 }
+
+/** Total minutes in plain words: "45 min", "2 h", "2 h 15 min". */
+export function totalTime(rows: Row[]): string {
+  const total = rows.reduce((sum, row) => sum + (Number(row.minutes) || 0), 0);
+  const hours = Math.floor(total / 60), minutes = Math.round(total % 60);
+  if (hours === 0) return `${minutes} min`;
+  return minutes === 0 ? `${hours} h` : `${hours} h ${minutes} min`;
+}
