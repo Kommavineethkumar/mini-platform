@@ -206,3 +206,17 @@ describe("Describe hint", () => {
     expect(startHint("a timer for my tea")).toMatch(/^Enter to make it/);
   });
 });
+
+describe("Arrow keys in Your apps", () => {
+  it("move between apps, and back up to the search from the first", async () => {
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
+    const opens = [...root.querySelectorAll<HTMLButtonElement>(".bd-app-open")];
+    opens[0]!.focus();
+    await act(async () => { opens[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(opens[1]);
+    await act(async () => { opens[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(opens[0]);
+    await act(async () => { opens[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(search());
+  });
+});

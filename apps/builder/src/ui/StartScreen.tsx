@@ -242,6 +242,20 @@ export function pinnedFirst(apps: readonly ProjectInfo[], pins: readonly string[
   return [...apps.filter((a) => on.has(a.id)), ...apps.filter((a) => !on.has(a.id))];
 }
 
+/** Arrow keys move between the apps in the list, so a keyboard user can walk it without tabbing past every More button. */
+function moveAmongApps(e: KeyboardEvent) {
+  const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+  if (!step || !(e.target instanceof HTMLElement) || !e.target.classList.contains("bd-app-open")) return;
+  const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(".bd-app-open")];
+  const at = all.indexOf(e.target);
+  const next = all[at + step];
+  if (next) { e.preventDefault(); next.focus(); }
+  else if (step < 0 && at === 0) {
+    const search = (e.currentTarget as HTMLElement).closest(".bd-apps")?.querySelector<HTMLElement>(".bd-apps-search-in");
+    if (search) { e.preventDefault(); search.focus(); }
+  }
+}
+
 /** Whether a key press happened in a place that takes typing, where "/" is a character and not a shortcut. */
 const typingIn = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
@@ -369,7 +383,7 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDuplicateApp, onDele
           ? "Your other apps show up here."
           : "Apps you make are kept here, so you can come back and change them any time."}</p>
       ) : (
-        <ul class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"}>
+        <ul class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"} onKeyDown={moveAmongApps}>
           {(ways ? groupWays(list) : list.map((app) => ({ app, ways: [] as ProjectInfo[] }))).map(({ app: a, ways: copies }) => {
             const pic = pictures?.[a.id];
             const shown = family === a.id && copies.length > 0;
