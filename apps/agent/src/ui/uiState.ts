@@ -184,6 +184,10 @@ export interface MemorySheetState {
   tidying?: boolean;
   /** The note the sheet was opened at (a row from Notes' shelf): shown on its tab and brought into view. */
   focus?: string;
+  /** Whether the agent remembers in this workspace and in the open chat's project, as last read. Unset until read. */
+  here?: { workspace: boolean; project: boolean };
+  /** The switches could not be read. Memory counts as off until they can. */
+  hereFailed?: boolean;
 }
 
 /** The open bot's responsibilities: Recipes routines that send it a message on a schedule. */
@@ -492,6 +496,8 @@ export interface UiState {
   boardChoice?: import("./boardModel").BoardChoice;
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
   contexts: ProjectChoice[] | null;
+  /** How many workspaces the host lists, and how many projects the current workspace has, before the picker's filtering. Unset until loaded. */
+  contextCounts?: { workspaces: number; projects: number };
   /** Ensemble (2×2 verify): the next message is answered by two teams of two and compared (`team:`). */
   ensemble: boolean;
   /** The open bot's lock and deletion claims, as last checked (the recovery banner reads them). */

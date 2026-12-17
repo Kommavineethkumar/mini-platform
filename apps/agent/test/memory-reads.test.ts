@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { selectMemory } from "../src/core/context-review";
 import { DEFAULT_MEMORY_CONFIG, KEY, MemoryEngine, type MemoryContext, type Who } from "../src/core/memory";
+import { OFF_KEY } from "../src/core/memory/keys";
 
 import { Controller } from "../src/ui/controller";
 
@@ -68,9 +69,10 @@ describe("how often memory reads storage", () => {
     expect(sel.pages.map((p) => p.scope)).toEqual(["workspace"]);
     expect(count(mine.reads, KEY.person)).toBe(1);
     for (const key of [KEY.ws, KEY.project("p1"), KEY.chat("c1")]) expect(count(ws.reads, key)).toBe(1);
-    // Nothing else but the two small checks an engine makes once: is the person's store there, is the old memory moved.
+    // Nothing else but the two small checks an engine makes once: is the person's store there, is the old memory moved,
+    // and the two "remember here" switches (the workspace's and the project's), read once.
     expect([...mine.reads].sort()).toEqual([KEY.person, KEY.probe].sort());
-    expect([...ws.reads].sort()).toEqual([KEY.chat("c1"), KEY.migrated, KEY.project("p1"), KEY.ws].sort());
+    expect([...ws.reads].sort()).toEqual([KEY.chat("c1"), KEY.migrated, OFF_KEY.workspace, OFF_KEY.project("p1"), KEY.project("p1"), KEY.ws].sort());
   });
 
   it("asks whether the person's store is there without fetching their notes", async () => {
