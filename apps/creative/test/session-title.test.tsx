@@ -142,6 +142,43 @@ it("brings the draft back with a notice when the rename is not confirmed, and sa
   expect(root.textContent).not.toContain("!");
 });
 
+it.each(["kept open", "cancelled"])("never restores an older rename over a newer edit that was %s", async (next) => {
+  let refuse: ((e: Error) => void) | undefined;
+  const first = new Promise<void>((_resolve, reject) => { refuse = reject; });
+  const rename = vi.fn<Rename>().mockImplementationOnce(() => first).mockResolvedValue(undefined);
+  await open({ rename });
+  const element = <T,>(v: T | null): T => {
+    if (v === null) throw new Error("Title control not found");
+    return v;
+  };
+  await key(element(titleButton()), "F2");
+  await type(element(titleInput()), "An older rename");
+  await submit();
+  expect(rename).toHaveBeenCalledExactlyOnceWith("An older rename", "Offsite ideas");
+
+  await key(element(titleButton()), "F2");
+  const draft = element(titleInput());
+  await type(draft, "The newer draft");
+  if (next === "cancelled") await key(draft, "Escape");
+  else draft.setSelectionRange(4, 4);
+
+  await act(() => { refuse?.(new Error("The earlier title did not reach the list.")); });
+  await flush();
+  if (next === "cancelled") {
+    expect(titleInput()).toBeNull();
+    expect(document.activeElement).toBe(titleButton());
+    expect(rename).toHaveBeenCalledTimes(1);
+  } else {
+    expect(titleInput()?.value).toBe("The newer draft");
+    expect(titleInput()).toBe(draft);
+    expect(document.activeElement).toBe(draft);
+    expect(draft.selectionStart).toBe(4);
+    await submit();
+    expect(rename.mock.calls).toEqual([["An older rename", "Offsite ideas"], ["The newer draft", "Offsite ideas"]]);
+  }
+  expect(root.querySelector(".creative-notice")?.textContent ?? "").not.toContain("The earlier title did not reach the list.");
+});
+
 it("says nothing beside the title while all is saved, and nothing for a quick save", async () => {
   vi.useFakeTimers();
   const rename = vi.fn<Rename>(async () => undefined);

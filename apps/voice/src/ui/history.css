@@ -8,3 +8,4 @@
 @media (hover: none) { .voice .history .hist-more { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .voice .history .hist-more { transition: none; } }
 :root[data-motion="reduced"] .voice .history .hist-more { transition: none; }
+.voice .hist-empty { margin: 0; }

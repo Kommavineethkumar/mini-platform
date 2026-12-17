@@ -111,11 +111,13 @@ function TimerDial(props: {
 
 type DaySummary = { recent?: Digest[]; days?: { date: string; completed: number; focusedMinutes: number }[]; streakDays?: number };
 
-/** Today's focused minutes (the last day of the summary) and the run of days with a finished block. */
-export function dayStatsOf(r: DaySummary | undefined): { minutesToday: number; streak: number } {
-  const last = Array.isArray(r?.days) ? r.days[r.days.length - 1] : undefined;
-  const minutesToday = typeof last?.focusedMinutes === "number" ? last.focusedMinutes : 0;
-  return { minutesToday, streak: typeof r?.streakDays === "number" ? r.streakDays : 0 };
+/** Today's focused minutes (the last day of the summary), the last 7 days' minutes, and the run of days with a finished block. */
+export function dayStatsOf(r: DaySummary | undefined): { minutesToday: number; minutesWeek: number; streak: number } {
+  const days = Array.isArray(r?.days) ? r.days : [];
+  const mins = (d: { focusedMinutes?: unknown } | undefined) => typeof d?.focusedMinutes === "number" ? d.focusedMinutes : 0;
+  const minutesToday = mins(days[days.length - 1]);
+  const minutesWeek = days.slice(-7).reduce((n, d) => n + mins(d), 0);
+  return { minutesToday, minutesWeek, streak: typeof r?.streakDays === "number" ? r.streakDays : 0 };
 }
 
 /** "45 min" under an hour, else "1 h 30 min". */
@@ -160,7 +162,7 @@ export function App() {
   const [drafts, setDrafts] = useState(() => new Map<string | undefined, SetupDraft>());
   const currentDrafts = useRef(drafts);
   const [recent, setRecent] = useState<Digest[]>([]), [celebration, setCelebration] = useState("");
-  const [dayStats, setDayStats] = useState({ minutesToday: 0, streak: 0 });
+  const [dayStats, setDayStats] = useState({ minutesToday: 0, minutesWeek: 0, streak: 0 });
   const [breakUntil, setBreakUntil] = useState<number>();
   const workspace = useRef(mini.context?.workspace);
   const [draftWorkspace, setDraftWorkspace] = useState(workspace.current);
@@ -367,7 +369,7 @@ export function App() {
       if (workspace.current !== mini.context?.workspace) {
         workspace.current = mini.context?.workspace; generation.current++;
         setDraftWorkspace(workspace.current);
-        setState(undefined); setDeadline(undefined); setRecent([]); setDayStats({ minutesToday: 0, streak: 0 }); setBreakUntil(undefined); setPresets([]); setPresetStatus("loading");
+        setState(undefined); setDeadline(undefined); setRecent([]); setDayStats({ minutesToday: 0, minutesWeek: 0, streak: 0 }); setBreakUntil(undefined); setPresets([]); setPresetStatus("loading");
         setAnnouncement(""); setCelebration(""); setError(""); setPresetError(""); setStatusError(""); setDigestError(""); setCheckingDigest(false); request();
       }
     });
@@ -569,6 +571,7 @@ export function App() {
       {today > 0 && <span class="stat"><b>{today}</b> {today === 1 ? "block" : "blocks"} completed today</span>}
       {today > 0 && dayStats.minutesToday > 0 && <span class="stat"><b>{minutesShort(dayStats.minutesToday)}</b> focused</span>}
       {dayStats.streak > 1 && <span class="stat streak"><b>{dayStats.streak}</b> days in a row</span>}
+      {dayStats.streak > 1 && dayStats.minutesWeek > dayStats.minutesToday && <span class="stat"><b>{minutesShort(dayStats.minutesWeek)}</b> in the last 7 days</span>}
     </p>}
     {(recent.length > 0 || problem === "history") && <section class="recent" aria-labelledby="recent-h" data-mini-region="recent" data-mini-region-label="Recent focus">
       <h2 id="recent-h">Recent focus</h2>

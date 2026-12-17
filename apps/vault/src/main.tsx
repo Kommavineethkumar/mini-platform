@@ -3,7 +3,7 @@ import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButt
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { entropy, filterItems, noMatchTitle, generatePassphrase, generatePassword, groups, kindLabel, passphraseEntropy, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
+import { entropy, filterItems, noMatchTitle, generatePassphrase, generatePassword, groups, kindLabel, passphraseEntropy, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { clearCopied, copyText } from "./clipboard";
 import { createReuseTracker, type ReuseTracker } from "./reuse";
@@ -563,7 +563,7 @@ export function App() {
                 <span class="item-icon"><Icon name={item.kind === "login" ? "globe" : item.kind === "api_key" ? "key" : "note"} size={15} /></span>
                 <span class="item-text">
                   <strong>{item.name}</strong>
-                  <small>{item.site || item.username || kindLabel(item.kind)}</small>
+                  <small>{item.site ? siteLabel(item.site) : item.username || kindLabel(item.kind)}</small>
                 </span>
                 {reused.has(item.id) && <Chip size="sm" tone="warn" icon="warn">Reused password</Chip>}
                 {item.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}

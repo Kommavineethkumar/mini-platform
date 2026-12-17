@@ -8,7 +8,7 @@ vi.mock("@mini/sdk", () => ({
   mini: { context: { workspace: "local:one" }, intents: { send: vi.fn() }, activeInterval: (fn: () => void) => { fn(); return () => {}; } },
 }));
 import type { Row } from "../src/core";
-import { currentHour, dayOf } from "../src/todayGlance";
+import { currentHour, dayOf, daySummary } from "../src/todayGlance";
 import { NowCard } from "../src/TodayGlance";
 
 const host = document.body.appendChild(document.createElement("div"));
@@ -91,10 +91,31 @@ describe("TodaySoFar", () => {
     const { TodaySoFar } = await import("../src/TodayGlance");
     const today = dayOf(new Date());
     await act(() => render(<TodaySoFar hours={[hour("a", "09:00", { date: today })]} />, host));
-    expect(host.textContent).toBe("Today so far: 1 hour planned · 0 closedFirst hour");
+    expect(host.textContent).toBe("Today so far: 1 hour planned · 0 closedFirst hourCopy today's summary");
     await act(() => render(<TodaySoFar hours={[hour("a", "09:00", { date: today }), hour("b", "10:00", { date: today, status: "completed" }), hour("c", "10:00", { date: "2020-01-01" })]} />, host));
-    expect(host.textContent).toBe("Today so far: 2 hours planned · 1 closed");
+    expect(host.textContent).toBe("Today so far: 2 hours planned · 1 closedCopy today's summary");
     await act(() => render(<TodaySoFar hours={[]} />, host));
     expect(host.innerHTML).toBe("");
+  });
+});
+
+describe("daySummary", () => {
+  it("lists the day's hours in start order with category and state, and is empty with none", () => {
+    const rows = [hour("b", "10:00", { status: "completed", intention: "  Write   notes " }), hour("a", "09:00"), hour("c", "08:00", { date: "2020-01-01" })];
+    expect(daySummary(rows, "2026-12-17")).toBe("Today, 2026-12-17\n09:00 Hour a (Deep work) - planned\n10:00 Write notes (Deep work) - closed");
+    expect(daySummary(rows, "2026-12-18")).toBe("");
+  });
+
+  it("copies the summary and shows Copied", async () => {
+    const { TodaySoFar } = await import("../src/TodayGlance");
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const today = dayOf(new Date());
+    await act(() => render(<TodaySoFar hours={[hour("a", "09:00", { date: today })]} />, host));
+    const button = host.querySelector("button.so-far-copy") as HTMLButtonElement;
+    expect(button.type).toBe("button");
+    await act(async () => { button.click(); await Promise.resolve(); });
+    expect(writeText).toHaveBeenCalledWith(`Today, ${today}\n09:00 Hour a (Deep work) - planned`);
+    expect(button.textContent).toBe("Copied");
   });
 });
