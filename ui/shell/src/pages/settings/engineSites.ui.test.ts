@@ -231,6 +231,8 @@ describe("an old engine pack (ENG-08)", () => {
     const banner = one(root, '[data-testid="engine-stale"]');
     expect(banner.querySelector(".mini-banner-actions")).toBeNull();
     expect(one(banner, '[data-testid="engine-stale-actions"]').contains(buttonIn(banner, "Check for updates") as Node)).toBe(true);
+    // The text is a live region: the buttons inside it must not make a change to "Checking…" re-read the whole warning.
+    expect(one(banner, '[data-testid="engine-stale-actions"]').getAttribute("aria-live")).toBe("off");
   });
 
   it("marks the default engine when it is behind", async () => {

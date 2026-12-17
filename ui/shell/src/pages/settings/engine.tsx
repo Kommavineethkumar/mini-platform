@@ -273,8 +273,9 @@ export function EngineRow(p: {
       {stale && (
         <Banner tone="warn" role={stale.level === "refused" ? "alert" : "note"} attrs={{ "data-testid": "engine-stale", "data-stale": stale.level }}>
           {stale.text} {staleAdvice(stale, shortName(e), !!p.inUse, p.update && howFor(p.update.state))}
+          {/* The banner text is a live region; the buttons sit inside it now, so they opt out and "Checking…" does not re-read the whole warning. */}
           {(p.update || (stale.level === "refused" && p.inUse && p.onBuiltIn)) && (
-            <div data-testid="engine-stale-actions" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", marginTop: "var(--sp-2)" }}>
+            <div data-testid="engine-stale-actions" aria-live="off" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", marginTop: "var(--sp-2)" }}>
               {p.update && <UpdateButton u={p.update} busy={p.busy} />}
               {stale.level === "refused" && p.inUse && p.onBuiltIn && <Button size="sm" kind="primary" onClick={p.onBuiltIn} disabled={p.busy}>Use Built-in</Button>}
             </div>
