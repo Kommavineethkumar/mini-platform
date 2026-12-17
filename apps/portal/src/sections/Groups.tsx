@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
-import { Field, Icon, Section, Segmented, Select, textPx } from "@mini/kit";
+import { Icon, Section, Segmented, Select, textPx } from "@mini/kit";
 import * as api from "../portal";
-import { Async, Note, Page, useResource, PageHead } from "../kitx";
+import { Async, Note, Page, SearchBox, useResource, PageHead } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, permissionGroups, type Cell, type Permission } from "../perms";
 import { useSession } from "../session";
 import { bare } from "../util";
@@ -37,7 +37,7 @@ export function Groups() {
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.5fr) minmax(300px,1fr)", gap: 28, alignItems: "start" }}>
         <Section title="Role permissions" sub="Built-in roles">
           <div style={{ maxWidth: 300, marginBottom: "var(--sp-3)" }}>
-            <Field type="search" icon="search" ariaLabel="Find a permission" placeholder="Find a permission" value={q} onInput={setQ} />
+            <SearchBox value={q} onInput={setQ} placeholder="Find a permission" />
           </div>
           {q.trim() !== "" && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-3)", fontSize: textPx(12.5) }}>
             {groups.length === 0 ? <>No permissions match “{q.trim()}”.</> : <><span class="num">{found}</span> {found === 1 ? "permission matches" : "permissions match"}</>}
