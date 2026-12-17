@@ -21,6 +21,31 @@ export const STARTERS: readonly { label: string; text: string }[] = [
   { label: "Workout timer", text: "An interval timer for workouts with work and rest rounds and a sound at each change" },
 ];
 
+/**
+ * Surprise me on Start: more small apps to try, beyond the starters, so a person short of an idea gets a fresh one each press.
+ * Full sentences for the box, like the starters; nothing is sent until the person sends it.
+ */
+export const SURPRISES: readonly string[] = [
+  "A plant watering tracker that reminds me which plants need water today",
+  "A gift idea list for friends and family, with birthdays coming up first",
+  "A packing list for trips that remembers what I always forget",
+  "A mood journal with one tap a day and a monthly calendar of colours",
+  "A meeting cost counter that ticks up while a meeting runs",
+  "A board game score keeper for up to six players with a running total",
+  "A water intake tracker with a daily goal and a gentle progress ring",
+  "A movie night picker that chooses from our watchlist at random",
+  "A flashcard deck for learning words in another language, with a daily review",
+  "A tip and bill splitter for a group dinner",
+  "A countdown to the days that matter to me, like holidays and birthdays",
+  "A pomodoro timer with a log of what I worked on in each session",
+];
+
+/** A surprise idea that is not the one already in the box; `random` is in [0, 1). */
+export function surprise(current: string, random: number = Math.random()): string {
+  const pool = SURPRISES.filter((s) => s !== current.trim());
+  return pool[Math.min(pool.length - 1, Math.floor(random * pool.length))]!;
+}
+
 /** Follow-up asks offered under a finished turn. They only fill the chat box; nothing is sent until the person sends it. */
 export const FOLLOW_UPS: readonly string[] = [
   "Make it look friendlier",

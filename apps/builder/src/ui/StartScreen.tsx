@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
-import { STARTERS } from "../core/examples";
+import { STARTERS, surprise } from "../core/examples";
 import type { ProjectInfo } from "../core/persist";
 import type { AppPicture } from "../core/pictures";
 import { groupWays, wayLabel, waysCount } from "../core/ways";
@@ -136,6 +136,9 @@ export function StartScreen(p: StartScreenProps) {
             value={text} onInput={setText} />
           <div class="bd-start-foot">
             <span class="muted small bd-start-hint">Enter to make it, Shift+Enter for a new line</span>
+            {text
+              ? <Button kind="ghost" size="sm" onClick={() => fill("")}>Clear</Button>
+              : <Button kind="ghost" size="sm" icon="wand" title="Put a random idea in the box" onClick={() => fill(surprise(text))}>Surprise me</Button>}
             <Button kind="primary" size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
           </div>
         </div>

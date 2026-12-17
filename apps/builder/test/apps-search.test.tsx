@@ -102,3 +102,21 @@ describe("Duplicate an app", () => {
     expect(onDuplicateApp).toHaveBeenCalledWith("a");
   });
 });
+
+describe("Surprise me and Clear", () => {
+  it("fills a fresh idea, and Clear empties the box", async () => {
+    const { SURPRISES, surprise } = await import("../src/core/examples");
+    expect(surprise(SURPRISES[0]!, 0)).not.toBe(SURPRISES[0]);
+    expect(SURPRISES).toContain(surprise("", 0.999));
+    const onSend = vi.fn();
+    await act(async () => { render(h(StartScreen, { model: null, onSend, onContinue: vi.fn() }), root); });
+    const btn = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);
+    await act(async () => { btn("Surprise me")!.click(); });
+    const area = root.querySelector<HTMLTextAreaElement>("textarea")!;
+    expect(SURPRISES).toContain(area.value);
+    expect(onSend).not.toHaveBeenCalled();
+    await act(async () => { btn("Clear")!.click(); });
+    expect(area.value).toBe("");
+    expect(btn("Surprise me")).toBeTruthy();
+  });
+});
