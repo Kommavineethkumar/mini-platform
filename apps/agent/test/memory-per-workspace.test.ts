@@ -1,7 +1,7 @@
 // "Remember in this workspace / project": the switch lives in the workspace's own store, absent means on, and the engine
 // obeys it for every writer that is not the person typing (the agent, bots, other apps, imports, the tidy pass).
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MEMORY_CONFIG, MemoryEngine, type MemoryContext, type Who } from "../src/core/memory";
+import { DEFAULT_MEMORY_CONFIG, MemoryEngine, runDream, type MemoryContext, type Who } from "../src/core/memory";
 import { OFF_KEY } from "../src/core/memory/keys";
 import { memoryEnabled, readMemorySwitch, setMemorySwitch } from "../src/core/memory/switch";
 import { MemoryKv } from "../src/core/store";
@@ -117,5 +117,17 @@ describe("the engine with the switch off", () => {
     const e = new MemoryEngine({ kv, config: DEFAULT_MEMORY_CONFIG });
     kv.get = async () => { throw new Error("down"); };
     expect(await e.save({ text: "Likes tea" }, ctx, agent)).toMatchObject({ status: "refused", code: "off" });
+  });
+});
+
+describe("the tidy pass with memory off", () => {
+  it("sends nothing to the model, so the notes never leave the device", async () => {
+    const { e, kv } = make();
+    for (const t of ["The staging server is called Orion", "Orion staging lives in eu-west-1", "The Lisbon offsite is next Tuesday", "Design review is every other Thursday"]) await e.save({ text: t }, ctx, agent);
+    await setMemorySwitch(kv, "project", false, { project: "p1" });
+    let asked = 0;
+    const complete = (async function* () { asked++; yield { type: "done" }; }) as never;
+    expect(await runDream(e, complete, ctx, { force: true })).toEqual({ skipped: "off" });
+    expect(asked).toBe(0);
   });
 });

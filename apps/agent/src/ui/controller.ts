@@ -4466,6 +4466,7 @@ export class Controller {
     await this.loadMemory();
     if (out.error) return say(`The tidy pass did not finish: ${out.error}`);
     if (out.skipped === "busy") return say(undefined, "A tidy pass is already running.");
+    if (out.skipped === "off") return say("Memory is off here, so nothing is tidied.");
     if (out.skipped || !out.result) return say(undefined, "Nothing to tidy yet.");
     const { applied, proposed, pages } = out.result;
     const parts = [

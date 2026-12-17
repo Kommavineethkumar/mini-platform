@@ -499,7 +499,7 @@ export class MemoryEngine {
    * obeys it for every caller: the loop, bots, channel runs, other apps and imports. A read that fails counts as off.
    * The person's own edits and forgetting never ask.
    */
-  private async off(ctx: MemoryContext): Promise<boolean> {
+  async off(ctx: MemoryContext): Promise<boolean> {
     return !(await memoryEnabled(this.kv, { project: ctx.project }));
   }
 

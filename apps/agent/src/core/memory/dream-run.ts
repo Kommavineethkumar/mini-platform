@@ -65,6 +65,8 @@ export async function runDream(engine: MemoryEngine, complete: DreamComplete, ct
   const now = o.now ?? Date.now;
   const run = `dream_${now().toString(36)}`;
   try {
+    // The notes go to the model in this pass, so the switch is checked before they are read, not only when the plan is applied.
+    if (await engine.off(ctx)) return { skipped: "off" };
     if (!o.force && !(await engine.dreamDue())) return { skipped: "not-due" };
     const pool = await engine.dreamPool(ctx);
     if (!pool.length) return { skipped: "nothing" };
