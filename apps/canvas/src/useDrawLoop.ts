@@ -13,6 +13,7 @@ import { fingerOf, hoverOf } from "./handleHover";
 import { GLIDE_MS, HANDLE_HOVER_SCALE, SWAY_SETTLE_MS, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, liftEase, readoutFade, selectionBoxEase, selectionFade, sizeText, sway } from "./motion";
 import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Doc, type Rect, type Shape, type ShapeId } from "./model";
 import { FLOW_RUN_MS, FLOW_STEP_MS, FLOW_TRAVEL_MS, followFlow, flowSummary, hushAt, type Flow } from "./flow";
+import { loopBacks } from "./loops";
 import { portMarks, type PortMark } from "./ports";
 import { LANTERN_CARRY, LANTERN_FADE_MS, LANTERN_IDLE_MS, LANTERN_MAX, LANTERN_PEER_MARGIN, LANTERN_PEER_MAX, LANTERN_PEER_STRENGTH, LANTERN_REACH, chase, fadeToward, type Lantern } from "./lantern";
 import { readPalette } from "./palette";
@@ -64,6 +65,8 @@ export interface DrawLoopHost {
   flowRef?: { current: boolean };
   /** The lit grid (Labs, `labsLantern`): when on, the grid's dots brighten around your pointer and each collaborator. */
   lanternRef?: { current: boolean };
+  /** Loops (Labs, `labsLoops`): lines that go back to an earlier step are drawn quieter and dashed (loops.ts). */
+  loopsRef?: { current: boolean };
   /** Side dots (Labs, `labsPorts`): while a line is in hand, nearby shapes show the dots it can land on (ports.ts). */
   portsRef?: { current: boolean };
   /** Told, once a selection settles, what its flow comes to in words (flow.ts `flowSummary`): for screen readers. */
@@ -499,6 +502,16 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const aim = useRef<{ x: number; y: number; at: number; over: boolean } | null>(null);
   const lamps = useRef(new Map<string, { x: number; y: number; r: number; strength: number; colour: string }>());
   const lampsAt = useRef(0);
+  // Loops (Labs): which lines go back, worked out once for each doc (the walk reads every connector).
+  const loopsSeen = useRef<{ doc: Doc; backs: ReadonlySet<ShapeId> } | null>(null);
+  const loopsNow = (layout: Layout): ReadonlySet<ShapeId> | null => {
+    if (!host.loopsRef?.current) { loopsSeen.current = null; return null; }
+    const seen = loopsSeen.current;
+    if (seen && seen.doc === layout.doc) return seen.backs;
+    const backs = loopBacks(layout.doc, (id) => layout.bounds(id));
+    loopsSeen.current = { doc: layout.doc, backs };
+    return backs;
+  };
   // Side dots (Labs): which dots show while a line is in hand, and when each taken one was taken, so it grows in.
   const portsTaken = useRef(new Map<string, number>());
   const portsNow = (t: number, m: Mode, layout: Layout, zoom: number): { list: (PortMark & { on: number })[] | null; easing: boolean } => {
@@ -589,6 +602,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const held = liftNow(t, m, doc), flat = printing(), flowing = flat ? { look: null, easing: false } : flowNow(t, m, doc);
     const lighting = flat ? { list: null, easing: false } : lanternNow(t, m, layout, placed, palette.current);
     const docking = flat ? { list: null, easing: false } : portsNow(t, m, layout, shown().zoom);
+    const looping = flat ? null : loopsNow(layout);
     const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
     // Kept for `grow`, which comes as the gesture lets go, before the next paint; any other paint forgets it.
     lastDraft.current = drafted;
@@ -610,6 +624,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(flowing.look ? { flow: flowing.look } : {}),
       ...(lighting.list ? { lanterns: lighting.list } : {}),
       ...(docking.list?.length ? { ports: docking.list } : {}),
+      ...(looping?.size ? { loops: looping } : {}),
       ...(held.lift?.size && !flat ? { lift: held.lift, ...(held.sway ? { sway: held.sway } : {}) } : {}),
       ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),
       ...(gone.length ? { leaving: gone } : {}),

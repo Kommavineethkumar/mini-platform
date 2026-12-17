@@ -9406,6 +9406,13 @@
           "default": false
         },
         {
+          "key": "labsLoops",
+          "type": "boolean",
+          "title": "Labs: Loops",
+          "description": "In a diagram, the line that goes back to an earlier step (a retry, a review that sends work back, a feedback loop) is drawn dashed, a little quieter, with soft corners and a small turning arrow, so the forward path reads first and every way back is easy to find. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsPorts",
           "type": "boolean",
           "title": "Labs: Side dots",
