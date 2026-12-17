@@ -51,6 +51,48 @@ it("drafts and hands the live text to the Agent", async () => {
   expect(mocks.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.agent", params: expect.objectContaining({ prompt: expect.stringContaining("Done work"), send: false, source: "checkin" }) }));
 });
 
+
+it.each(["not listed", "unreadable", "refused using identical raw words"])("explains an unchanged task draft when the Board action is %s", async outcome => {
+  const { mini } = await import("@mini/sdk");
+  const cap = mini.cap;
+  const calls = vi.spyOn(mini, "cap").mockImplementation((...args) => {
+    if (outcome === "not listed" && args[0] === "actions.invoke" && args[1] === "list") return Promise.resolve({ actions: [] }) as ReturnType<typeof cap>;
+    return cap(...args);
+  });
+  try {
+    if (outcome !== "not listed") mocks.call.mockRejectedValueOnce(new Error(outcome === "unreadable"
+      ? "Synthetic worker response: fixture-run-id"
+      : "No installed app provides teamboard.tasks.list.v1 here."));
+    await act(() => render(<App />, host));
+    await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+    calls.mockClear();
+    const text = must(host.querySelector("textarea"), "Completed field");
+    const health = must(host.querySelector("select"), "Health field");
+    const draft = must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Draft from my tasks"), "Draft from my tasks button");
+    await act(() => {
+      text.value = "Keep the team’s original plan";
+      text.dispatchEvent(new Event("input", { bubbles: true }));
+      health.value = "at_risk";
+      health.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(() => { draft.click(); text.focus(); });
+    await vi.waitFor(() => expect(draft.disabled).toBe(false));
+    expect(document.activeElement).toBe(text);
+    expect(text.value).toBe("Keep the team’s original plan");
+    expect(health.value).toBe("at_risk");
+    expect(draft.disabled).toBe(false);
+    expect(calls.mock.calls).toEqual([["actions.invoke", "list", {}]]);
+    if (outcome === "not listed") expect(mocks.call).not.toHaveBeenCalled();
+    else expect(mocks.call).toHaveBeenCalledExactlyOnceWith("teamboard.tasks.list.v1", { assignee: "me" });
+    expect(mocks.beforeSet).not.toHaveBeenCalled();
+    expect(mocks.portalRequest).not.toHaveBeenCalled();
+    expect(mocks.openView).not.toHaveBeenCalled();
+    const expected = outcome === "not listed" ? "Board tasks aren’t available here. Your draft is unchanged." : "Could not read your Board tasks. Your draft is unchanged.";
+    await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain(expected));
+    expect(host.textContent).not.toMatch(/teamboard\.tasks\.list|fixture-run-id/);
+  } finally { calls.mockRestore(); }
+});
+
 it("standalone keeps the Check-ins heading", async () => {
   hostInShell(false);
   await act(async () => { render(<App />, host); });

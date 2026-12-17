@@ -6,7 +6,7 @@ import { CheckPanel } from "./CheckPanel";
 import { matches, streak, timeAgo } from "./recent";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
 import { checkinJournal, type PendingCheckin } from "./checkinJournal";
-import { addLocalMilestone, board, gather, guardedInvoke, key, makeDraft, type Gathered, milestones, post, snapshot, updates, type Client } from "./service";
+import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, key, makeDraft, type Gathered, milestones, post, snapshot, updates, type Client } from "./service";
 
 function clientFor(account?: string): Client {
   return {
@@ -372,8 +372,10 @@ export function App() {
     const revision = draftRevision.current, scope = contextRevision.current;
     return run(async () => {
       const draft = await makeDraft(client, ctx).catch(error => {
-        if (scope === contextRevision.current) throw error;
-        return null;
+        if (scope !== contextRevision.current) return null;
+        throw new Error(isUnlistedAction(error)
+          ? "Board tasks aren’t available here. Your draft is unchanged."
+          : "Could not read your Board tasks. Your draft is unchanged.");
       });
       if (!draft || scope !== contextRevision.current) return;
       if (revision !== draftRevision.current) { setNotice("Your draft has changed. The task draft was not applied."); return; }

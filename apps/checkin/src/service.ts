@@ -7,6 +7,11 @@ export interface Client {
   invoke<T>(action: string, input: unknown): Promise<T>;
 }
 const enc = encodeURIComponent;
+// Retain read provenance without changing the existing Error seen by other callers.
+const unlistedActionErrors = new WeakSet<Error>();
+export function isUnlistedAction(error: unknown): boolean {
+  return error instanceof Error && unlistedActionErrors.has(error);
+}
 /**
  * Another app's action, called only when an installed app provides it. Calling one nobody provides is a failed request (a 404 the
  * host logs as an error), so the installed actions are asked first (kept for a few seconds) and a missing one is refused up front
@@ -31,7 +36,11 @@ export function guardedInvoke(
       await inflight;
     }
     // An unreadable list says nothing: try the call, as before.
-    if (known && !known.ids.has(action)) throw new Error(`No installed app provides ${action} here.`);
+    if (known && !known.ids.has(action)) {
+      const error = new Error(`No installed app provides ${action} here.`);
+      unlistedActionErrors.add(error);
+      throw error;
+    }
     return invoke<T>(action, input);
   };
 }
