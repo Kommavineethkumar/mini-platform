@@ -54,7 +54,7 @@ describe("page actions are not pages looked at", () => {
 });
 
 describe("exploreCounts for recall tools", () => {
-  const rd = (id: string, action: string): Step => ({ id, kind: "tool", name: action, action, status: "done", startedAt: 0 }) as Step;
+  const rd = (id: string, action: string): Step => ({ id, kind: "tool", name: action, action, title: action, status: "done", startedAt: 0 }) as Step;
   it("calls a read of an earlier chat a chat, not a file", () => {
     expect(exploreCounts([rd("a", "agent.conversations.read.v1")])).toBe("1 chat");
     expect(exploreCounts([rd("a", "agent.conversations.search.v1"), rd("b", "agent.conversations.read.v1"), rd("c", "agent.conversations.read.v1")])).toBe("2 chats, 1 search");
