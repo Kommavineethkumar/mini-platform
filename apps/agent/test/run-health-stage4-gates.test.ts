@@ -265,7 +265,7 @@ describe("run health stage 4 gates", () => {
     expect(catalog.map((e) => e.packageId)).toEqual([
       "dev.mini.agent", "dev.mini.browser", "dev.mini.builder", "dev.mini.canvas", "dev.mini.capital", "dev.mini.checkin", "dev.mini.creative",
       "dev.mini.dashboard", "dev.mini.editor", "dev.mini.engine.chromium", "dev.mini.files", "dev.mini.focus", "dev.mini.island", "dev.mini.moldable",
-      "dev.mini.notes", "dev.mini.portal", "dev.mini.reader", "dev.mini.recipes", "dev.mini.remote", "dev.mini.schedule", "dev.mini.sysmon",
+      "dev.mini.notes", "dev.mini.platform", "dev.mini.portal", "dev.mini.reader", "dev.mini.recipes", "dev.mini.remote", "dev.mini.schedule", "dev.mini.sysmon",
       "dev.mini.teamboard", "dev.mini.terminal", "dev.mini.theme-dusk", "dev.mini.vault", "dev.mini.voice",
     ]);
   });
