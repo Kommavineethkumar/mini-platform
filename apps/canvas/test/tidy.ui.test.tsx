@@ -85,6 +85,8 @@ const saved = async () => {
   room.close();
   return out;
 };
+/** Each line once, in the order first drawn. */
+const distinct = (ls: number[][]) => ls.filter((l, i) => ls.findIndex((o) => o.join() === l.join()) === i);
 /** The straight lines stroked since `drawn` was last cleared: the guides (shapes are rects and ellipses). */
 const lines = () => {
   const out: number[][] = [];
@@ -121,7 +123,8 @@ describe("snapping a drag on the canvas", () => {
     drawn.length = 0;
     await pointer("pointermove", 149, 85); // 99 right, 35 down: right edge 4 from B's left, top 2 from B's top
     await tick();
-    expect(lines()).toEqual([[203, 37, 203, 137], [103, 37, 303, 37]]);
+    // The shape in hand lifts over a few frames, and each frame draws the same two guides.
+    expect(distinct(lines())).toEqual([[203, 37, 203, 137], [103, 37, 303, 37]]);
     await pointer("pointerup", 149, 85);
     await tick();
     expect((await saved()).a).toMatchObject({ x: 103, y: 37 });

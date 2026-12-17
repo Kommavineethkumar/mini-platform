@@ -10,8 +10,8 @@ import { connectorPath, type ConnectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
 import { tellGlide } from "./glideSignal";
 import { fingerOf, hoverOf } from "./handleHover";
-import { GLIDE_MS, HANDLE_HOVER_SCALE, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, readoutFade, selectionBoxEase, selectionFade, sizeText } from "./motion";
-import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Rect, type Shape, type ShapeId } from "./model";
+import { GLIDE_MS, HANDLE_HOVER_SCALE, SWAY_SETTLE_MS, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, liftEase, readoutFade, selectionBoxEase, selectionFade, sizeText, sway } from "./motion";
+import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Doc, type Rect, type Shape, type ShapeId } from "./model";
 import { readPalette } from "./palette";
 import { draw, selectionBounds, type Departed, type Ghost, type Palette, type Scene } from "./render";
 import type { Guide, createSnapper } from "./snap";
@@ -426,6 +426,39 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     if (alpha === null) { lastReadout.current = null; return null; }
     return { text: last.text, at: last.at, ...(last.finger ? { finger: true } : {}), alpha };
   };
+  // Shapes in hand lift off the board on a deeper shadow, and settle back down once let go; a sticky in hand also leans
+  // a little with the way it is pulled, like paper, and comes upright as the hand slows. Not with reduced motion: there
+  // a shape in hand is lifted at once, with no lean.
+  const liftSeen = useRef<{ ids: readonly ShapeId[]; up: boolean; t0: number } | null>(null);
+  const swaySeen = useRef<{ angle: number; dx: number; t: number; speed: number } | null>(null);
+  const liftNow = (t: number, m: Mode, doc: Doc): { lift: Map<ShapeId, number> | null; sway: number; easing: boolean } => {
+    const holding = m.kind === "dragging" && m.moved ? m.ids : null, still = reduced();
+    let cur = liftSeen.current;
+    if (holding) {
+      if (!cur?.up) cur = liftSeen.current = { ids: holding, up: true, t0: still ? -Infinity : t };
+      else cur.ids = holding;
+    } else if (cur?.up) cur = liftSeen.current = { ids: cur.ids, up: false, t0: still ? -Infinity : t };
+    if (!cur) { swaySeen.current = null; return { lift: null, sway: 0, easing: false }; }
+    const k = liftEase(t - cur.t0, cur.up);
+    if (!cur.up && k === null) { liftSeen.current = null; swaySeen.current = null; return { lift: null, sway: 0, easing: false }; }
+    const level = k ?? 1, lift = new Map<ShapeId, number>();
+    for (const id of cur.ids) if (doc.has(id)) lift.set(id, level);
+    // The lean follows the hand's sideways speed on screen, smoothed, and settles to upright once the hand stops.
+    let angle = 0, swaying = false;
+    if (!still) {
+      const sw = swaySeen.current, dx = holding && m.kind === "dragging" ? m.dx * shown().zoom : sw?.dx ?? 0;
+      if (!sw) swaySeen.current = { angle: 0, dx, t, speed: 0 };
+      else {
+        const dt = Math.min(64, t - sw.t), raw = dt > 0 ? (dx - sw.dx) / dt : 0;
+        sw.speed = dt > 0 ? raw + (sw.speed - raw) * Math.exp(-dt / SWAY_SETTLE_MS) : sw.speed;
+        sw.angle = sway(sw.angle, holding ? sw.speed : 0, dt);
+        sw.dx = dx; sw.t = t;
+        angle = sw.angle;
+        swaying = Math.abs(angle) > 0.0005;
+      }
+    }
+    return { lift, sway: angle, easing: k !== null || swaying };
+  };
   const paint = () => {
     frameReq.current = 0;
     if (!dirty.current) return;
@@ -452,6 +485,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const grown = growing(t, doc), growingNow = grown.parts, settling = arriving(t, doc), fadingIn = fading(t, selRef.current, m.kind === "idle" || m.kind === "editingText");
     const gone = ghosts(t, doc), guides = guidesNow(t, m.kind === "idle");
     const look = handleLook(t, m), group = groupBoxNow(t, selRef.current, placed, m.kind === "idle" || m.kind === "editingText");
+    const held = liftNow(t, m, doc), flat = printing();
     const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
     // Kept for `grow`, which comes as the gesture lets go, before the next paint; any other paint forgets it.
     lastDraft.current = drafted;
@@ -469,6 +503,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       handles: !roomRef.current?.readOnly && m.kind !== "dragging",
       guides: guides.guides,
       grid: true,
+      ...(flat ? {} : { depth: true }),
+      ...(held.lift?.size && !flat ? { lift: held.lift, ...(held.sway ? { sway: held.sway } : {}) } : {}),
       ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),
       ...(gone.length ? { leaving: gone } : {}),
       ...(settling.size ? { arriving: settling } : {}),
@@ -481,7 +517,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     draw(g, scene, shown(), { w, h, dpr }, palette.current);
     host.afterPaint?.();
     // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
-    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing) invalidate();
+    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing) invalidate();
   };
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);
