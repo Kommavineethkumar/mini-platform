@@ -211,3 +211,8 @@ canvas-features.e2e.mjs
 # Make an app from this, Start a session about this, Get feedback in a session, and each way back), with Builder's model stubbed
 # in the page. 10 of 10 checks, three runs in a row against a debug binary built from the same tree. About a minute.
 handoffs.e2e.mjs
+
+# Added 2026-12-17: "@" in the Agent lists pages from the Browser's history (not a private tab's), answers the host's "Allow once"
+# question for searching history, adds a chip without opening or reading the page, and sends only its title, address and notice.
+# 5 of 5 checks, three runs in a row against a debug binary built from the same tree. About half a minute.
+mention-history.e2e.mjs
