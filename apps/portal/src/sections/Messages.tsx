@@ -275,6 +275,13 @@ export function Messages() {
   const open = convs.find((c) => c.id === openId);
   const listRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const clearListFilters = (event: MouseEvent) => {
+    const field = searchRef.current;
+    const doc = field?.ownerDocument;
+    if (event.detail === 0 && doc && doc.activeElement === event.currentTarget && doc.hasFocus()) field.focus();
+    setQ("");
+    setKind("all");
+  };
   const backFocus = useRef<{ doc: Document; scope: typeof confirmedReads; origin?: ListOrigin }>();
   const backToList = (event: MouseEvent) => {
     const button = event.currentTarget;
@@ -342,7 +349,10 @@ export function Messages() {
       </div>}
       {state === "ready" && !error && !shown.length && (
         convs.length
-          ? <p class="msg-note">Nothing matches. Try another search or show all kinds.</p>
+          ? <div class="msg-note">
+            <span role="status">Nothing matches these filters.</span>
+            <Button size="sm" onClick={clearListFilters}>Clear filters</Button>
+          </div>
           : <Empty icon="mail" title="No conversations yet" sub="Message someone in your organisation, start a channel or send mail." action={<Button kind="primary" onClick={() => setCreating("dm")}>Start a conversation</Button>} />
       )}
       {state === "ready" && shown.length > 0 && (

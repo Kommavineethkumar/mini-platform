@@ -212,6 +212,57 @@ describe("the list", () => {
     expect(root.textContent).toContain("Nothing matches");
   });
 
+  it.each(["wide draft", "narrow list"] as const)("clears confirmed conversation filters without rerouting: %s", async scene => {
+    const getSize = HTMLElement.prototype.getBoundingClientRect;
+    const measure = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function(this: HTMLElement) {
+      return this.classList.contains("msg-root") ? new DOMRect(0, 0, scene === "wide draft" ? 1040 : 400, 700) : getSize.call(this);
+    });
+    const owned = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      await mount();
+      const draft = scene === "wide draft" ? await (async () => {
+        await open(/^Direct message: Bea Lund/);
+        const field = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+        await type(field, "Existing unsent reply");
+        return field;
+      })() : undefined;
+      await act(() => { button(/^Mail$/).click(); });
+      const search = must(root.querySelector<HTMLInputElement>('input[type=search]'));
+      await type(search, "does not exist in this inbox");
+      expect(rows()).toHaveLength(0);
+      const clear = must(button(/^Clear filters$/), "clear filters in the no-match state");
+      clear.focus();
+      const calls = [...world.calls];
+      await act(() => { clear.dispatchEvent(new MouseEvent("click", { bubbles:true, detail:0 })); });
+      await settle();
+      expect(search.value).toBe("");
+      expect(button(/^All$/).getAttribute("aria-selected")).toBe("true");
+      expect(rows()).toHaveLength(3);
+      expect(document.activeElement).toBe(search);
+      expect(button(/^Clear filters$/)).toBeUndefined();
+      expect(world.calls).toEqual(calls);
+      if (draft) {
+        expect(root.querySelector('textarea[aria-label="Message"]')).toBe(draft);
+        expect(draft.value).toBe("Existing unsent reply");
+        expect(rowFor(/^Direct message: Bea Lund/).getAttribute("aria-current")).toBe("true");
+      }
+    } finally { measure.mockRestore(); owned.mockRestore(); }
+  });
+
+  it("does not offer a filter reset in place of a failed conversation refresh", async () => {
+    await mount();
+    const search = must(root.querySelector<HTMLInputElement>('input[type=search]'));
+    await type(search, "no matching conversations");
+    expect(button(/^Clear filters$/)).toBeTruthy();
+    world.listError = new Error("Portal did not confirm the list.");
+    await act(async () => { emitPortal("portal.resync", { account:"acct", orgId:"org1" }); await new Promise(resolve => setTimeout(resolve, 440)); });
+    await settle();
+    expect(root.textContent).toContain("Portal did not confirm the list.");
+    expect(button(/^Clear filters$/)).toBeUndefined();
+    expect(button(/^Retry conversations$/)).toBeTruthy();
+    expect(search.value).toBe("no matching conversations");
+  });
+
   it("moves a conversation up and shows its line when a message arrives live", async () => {
     await mount();
     const m = stored("c3", 3, { from: "user:zed@other.example" as Address, body: "Looks good", subject: "Launch notes", at: 9000 });
