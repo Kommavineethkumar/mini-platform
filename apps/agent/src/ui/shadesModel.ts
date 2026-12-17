@@ -125,6 +125,65 @@ export function withDictation(base: string, heard: string): string {
   return /\s$/.test(base) ? `${base}${h}` : `${base} ${h}`;
 }
 
+/** The key that starts and stops dictation in the message box (⌘⇧H is the shell's own). */
+export const DICTATE_CHORD = "Mod+Shift+U";
+
+/** `withDictation` for tidied words: a mark or a line break joins straight on ("Fix" and ", then" give "Fix, then"), and a line break said last stays. */
+export function joinDictation(base: string, tidied: string): string {
+  const joined = /^[,.?!\n]/.test(tidied) ? base.replace(/[ \t]+$/, "") + tidied.trimEnd() : withDictation(base, tidied);
+  return joined + (/\n+$/.exec(tidied)?.[0] ?? "");
+}
+
+/** The microphone is offered where the device has speech recognition and the Look's Dictation (or the Shades lab) asks for it. */
+export function dictationOffered(look: { dictation: string }, shades: boolean, ctor: unknown): boolean {
+  return !!ctor && (shades || look.dictation === "on");
+}
+
+/** What the box says under it when listening ended without the person stopping it (nothing when they did). */
+export function dictationEndNote(heard: boolean, byPerson: boolean): string | undefined {
+  if (byPerson) return undefined;
+  return heard ? "Stopped listening. Press the microphone to carry on." : "Nothing heard. Press the microphone to try again.";
+}
+
+const SPOKEN = /\b(comma|question\s+mark|exclamation\s+(?:mark|point)|full\s+stop|new\s+line|new\s+paragraph)\b(?!-)/gi;
+const MARK: Record<string, string> = { comma: ",", "question mark": "?", "exclamation mark": "!", "exclamation point": "!", "full stop": ".", "new line": "\n", "new paragraph": "\n\n" };
+/** A spoken mark is a word when it follows one of these ("a comma", "the question mark", "extra new line"). */
+const TALKED_ABOUT = new Set(["the", "a", "an", "this", "that", "each", "every", "no", "extra", "missing", "trailing", "leading", "serial", "oxford", "word", "literal"]);
+const lastWord = (t: string) => /([\p{L}\p{N}']+)[^\p{L}\p{N}']*$/u.exec(t)?.[1]?.toLowerCase() ?? "";
+const ABBREVIATION = /(?:^|\s)(?:(?:[a-z]\.)+[a-z]|vs|etc|mr|mrs|ms|dr|prof|st)$/i;
+
+/**
+ * What the device heard, with the marks a person spoke and with capitals. Pure and English only: another language comes
+ * back as heard. `before` is the text already in the box (never changed; it says whether a sentence just ended). Said
+ * again on its own output it gives the same text, so it can be run on every update from the raw words.
+ */
+export function tidyDictation(heard: string, before: string, lang: string): string {
+  if (!/^en/i.test(lang)) return heard;
+  let out = "";
+  let at = 0;
+  for (const m of heard.matchAll(SPOKEN)) {
+    const start = m.index ?? 0;
+    const so_far = out + heard.slice(at, start);
+    const prev = lastWord(so_far.trim() ? so_far : before + so_far);
+    if (TALKED_ABOUT.has(prev)) continue;
+    const mark = MARK[(m[1] ?? "").toLowerCase().replace(/\s+/g, " ")] ?? "";
+    out = so_far.replace(/[ \t]+$/, "");
+    // The device often puts a mark of its own where one was spoken: the spoken one replaces it.
+    if (!mark.startsWith("\n")) out = out.replace(/[,.?!]$/, "");
+    out += mark;
+    at = start + m[0].length;
+    // A mark the device put right after the spoken one ("comma," or "full stop.") is the same mark, not a second one.
+    if (/[,.?!]/.test(heard[at] ?? "")) at++;
+    while (heard[at] === " " || heard[at] === "\t") at++;
+    if (!mark.startsWith("\n") && at < heard.length) out += " ";
+  }
+  out += heard.slice(at);
+  if (/(?:^|[.?!\n])[ \t]*$/.test(before)) out = out.replace(/^(\s*)(\p{Ll})/u, (_, w: string, l: string) => w + l.toUpperCase());
+  out = out.replace(/([.?!]\s+|\n\s*)(\p{Ll})/gu, (all, gap: string, l: string, offset: number) =>
+    ABBREVIATION.test(out.slice(0, offset)) ? all : gap + l.toUpperCase());
+  return out.replace(/(^|[\s(])i(?=$|[\s,?!;:)]|\.(?:\s|$)|'(?:m|ll|ve|d)\b)/g, "$1I");
+}
+
 // ---------------------------------------------------------------- how a run ended, and its crew
 
 /** What the box says once a run has ended: a run that failed or was stopped stays until you dismiss it or send again;

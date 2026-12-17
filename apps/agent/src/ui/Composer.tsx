@@ -31,6 +31,7 @@ import { OFFICE_ACCEPT, OFFICE_ATTACH, droppedPdf, officeFiles } from "./officeT
 import { lazyModule } from "./lazy";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
+import { dictationOffered, recognitionCtor } from "./shadesModel";
 import { useLook } from "./look";
 import { runningPlaceholder } from "./shadesModel";
 import { SteerAsk } from "./SteerAsk";
@@ -910,6 +911,8 @@ export interface HeroStarter {
 /** What the screen with no chat open adds to the composer: its line, its starters, and anything it offers under them. */
 export interface ComposerHero { tagline: string; starters: HeroStarter[]; below?: ComponentChildren }
 /** How many chips fit under the hero card: the person's skills first, then starters. Built-in commands stay behind "/" in the box. Few, so a new person reads them all. */
+/** How long a request to start or stop dictating stays fresh, in milliseconds. */
+const DICTATE_ASK_MS = 1500;
 const HERO_CHIPS = 6;
 /** A starter's chip in plain words: its label, or its prompt without the trailing space or colon. */
 export const starterLabel = (st: HeroStarter): string => st.label ?? st.prompt.trim().replace(/[:\s]+$/, "");
@@ -980,7 +983,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const shades = useShades(c);
   // The microphone is a choice of its own (the look's Dictation), and comes with the Shades lab as before.
   const look = useLook();
-  const mic = shades || look.dictation === "on";
+  const mic = dictationOffered(look, shades, recognitionCtor());
   // Labs: Porthole (off by default): a card for the run, with its plan, where it acts, and Stop (Porthole.tsx).
   const porthole = usePorthole(c);
   const pre = s.prefill;
@@ -1023,6 +1026,14 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     setCaret(at ?? t.length);
     c.saveDraft(s.conv?.id, t);
   }, undefined, dictationTarget);
+  const dictating = mic && dict.listening;
+  // A request to start or stop dictating (the palette, the key) is honoured only when it is fresh: a box that mounts
+  // later (another page was open) never starts the microphone by surprise.
+  useEffect(() => {
+    const ask = s.dictateAsk;
+    if (!ask || Date.now() - ask > DICTATE_ASK_MS || !dictationTarget) return;
+    if (dict.listening) dict.stop(); else dict.begin(text);
+  }, [s.dictateAsk]);
   // Words typed, pasted or picked while it listens are part of the box now: dictation goes on after them.
   useLayoutEffect(() => {
     if (dict.listening && compositionTarget.current !== draftTarget) dict.edited(text);
@@ -1647,6 +1658,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         : <ErrorNote error={s.error} />)}
       {s.info && <div class="muted" role="status" style={{ fontSize: textPx(12.5) }}>{s.info}</div>}
       {mic && dict.error && <div class="muted" role="alert" style={{ fontSize: "var(--fs-sm)" }}>{dict.error}</div>}
+      {mic && !dict.error && dict.note && !dict.listening && <div class="muted ag-dict-note" role="status">{dict.note}</div>}
     </>
   );
   const pickImages = () => picker.current?.click();
@@ -1809,6 +1821,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               } else if (mentions.length && e.key === "Escape") {
                 e.preventDefault();
                 setMentionOff(at!.start);
+              } else if (dictating && e.key === "Escape") {
+                // Escape ends dictation (the words stay); any menu or choice above had Escape first.
+                e.preventDefault();
+                e.stopPropagation();
+                dict.stop();
               } else if (mentions.length && !e.shiftKey && (e.key === "Tab" || e.key === "Enter")) {
                 e.preventDefault();
                 pickMention(mentions[active]!);

@@ -1697,6 +1697,9 @@ button.todo-strip:hover { background: var(--hover); }
 @keyframes ag-shade-pulse { 50% { opacity: .35; } }
 @keyframes ag-shade-wave { to { height: 100%; } }
 @media (prefers-reduced-motion: reduce) { .ag-shade-now, .ag-shade-pulse, .ag-shade-wave i { animation: none; } }
+.ag-shade-quiet i { animation: none; opacity: .4; }
+.ag-shade-say { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
+.ag-dict-note { font-size: var(--fs-sm); }
 
 /* Labs: Live board (labsLiveBoard): the strip that says which board a task is drawn on, where it stands, and its controls. */
 .bd-strip { display: flex; flex-direction: column; gap: var(--sp-1); background: var(--raised); box-shadow: var(--card-shadow); border-radius: var(--r-2xl); padding: var(--sp-2) var(--sp-25); font-size: var(--fs-meta); color: var(--muted); }

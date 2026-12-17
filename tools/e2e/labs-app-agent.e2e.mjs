@@ -374,6 +374,49 @@ try {
     await idle();
   });
 
+  // --------------------------------------------------------------------------------------------------------- dictation
+  // A fake recogniser stands in for the device's (headless Chrome has no microphone): marks and capitals in the box, the
+  // listening line, Escape, and the key.
+  if (wanted("dictation")) await check("dictation: spoken marks, the listening line, Escape and Mod+Shift+U", async () => {
+    await setLab("shades", "labsShades", true);
+    await openAgent();
+    await agent.locator("body").evaluate(() => {
+      const w = window;
+      class Fake {
+        constructor() { this.lang = ""; w.__speech = this; }
+        start() { this.started = true; }
+        stop() { if (this.onend) this.onend(); }
+        abort() { if (this.onend) this.onend(); }
+      }
+      w.SpeechRecognition = Fake;
+      w.webkitSpeechRecognition = Fake;
+    });
+    await newChat();
+    const box = agent.locator("#ag-input");
+    const listening = agent.locator(".ag-shade-listen");
+    await agent.getByRole("button", { name: "Dictate", exact: true }).click();
+    await listening.waitFor();
+    assert.match(await text(listening), /Say something/, "listening: the line asks for words until some arrive");
+    await agent.locator("body").evaluate(() => {
+      window.__speech.onresult({ resultIndex: 0, results: [{ isFinal: false, 0: { transcript: "hello comma world question mark" } }] });
+    });
+    await delay(200);
+    assert.equal(await box.inputValue(), "Hello, world?", "the spoken marks and the capital are in the box");
+    assert.doesNotMatch(await text(listening), /Say something|Nothing heard yet/, "once words arrive the line stops asking");
+    await box.press("Escape");
+    await listening.waitFor({ state: "hidden" });
+    assert.equal(await box.inputValue(), "Hello, world?", "Escape ends listening and the words stay");
+    // The key starts and stops it while the box is here.
+    await box.click();
+    await page.keyboard.press("ControlOrMeta+Shift+U");
+    await listening.waitFor();
+    await page.keyboard.press("ControlOrMeta+Shift+U");
+    await listening.waitFor({ state: "hidden" });
+    await setLab("shades", "labsShades", false);
+    await openAgent();
+    assert.equal(await agent.locator(".ag-shade-mic").count(), 0, "off: no dictation button again");
+  });
+
   // ---------------------------------------------------------------------------------------------------------- porthole
   if (wanted("porthole")) await check("porthole: a card for the run with its plan and a Stop that halts it", async () => {
     await openAgent();
