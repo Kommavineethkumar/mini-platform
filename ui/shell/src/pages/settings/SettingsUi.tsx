@@ -163,25 +163,52 @@ export function SettingGroup({ title, sub, id, flush, children, ...rest }: { tit
 }
 
 /**
- * One setting: a title, ONE line of explanation, the control. Anything longer (a caveat, how it works) goes in `help`, which opens
- * from a "?" next to the title. `id` is what search jumps to (`focusSetting`).
+ * The "?" beside a setting's title and the tip it opens: a bubble over the page, not a block that pushes the rows down.
+ * Pointing at it or reaching it by keyboard shows it; a press keeps it open (for reading a long one, or on touch) until a
+ * second press, Escape, or a press anywhere else. It stays in the row's markup, so search and screen readers find it there.
+ */
+function HelpTip({ label, children }: { label: string; children: ComponentChildren }) {
+  const [pinned, setPinned] = useState(false);
+  const [near, setNear] = useState(false);
+  const wrap = useRef<HTMLSpanElement>(null);
+  const tipId = useId();
+  const shown = pinned || near;
+  useEffect(() => {
+    if (!shown) return;
+    const close = () => { setPinned(false); setNear(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    const onDown = (e: PointerEvent) => { if (!wrap.current?.contains(e.target as Node)) close(); };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onDown, true);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("pointerdown", onDown, true); };
+  }, [shown]);
+  return (
+    <span ref={wrap} class="set-tip-wrap" onPointerEnter={() => setNear(true)} onPointerLeave={() => setNear(false)}>
+      <button type="button" class="set-help-btn" aria-label={`About ${label}`} aria-expanded={shown} aria-describedby={shown ? tipId : undefined}
+        onFocus={(e) => { if (focusVisible(e.currentTarget)) setNear(true); }} onBlur={() => setNear(false)}
+        onClick={() => { if (shown) { setPinned(false); setNear(false); } else setPinned(true); }}>?</button>
+      {shown && <span id={tipId} class="set-tip" role="tooltip">{children}</span>}
+    </span>
+  );
+}
+const focusVisible = (el: Element): boolean => { try { return el.matches(":focus-visible"); } catch { return false; } };
+
+/**
+ * One setting: a title, ONE line of explanation, the control. Anything longer (a caveat, how it works) goes in `help`, a tip
+ * that opens from a "?" next to the title. `id` is what search jumps to (`focusSetting`).
  */
 export function Setting({ id, title, sub, help, control, lock }: { id?: string; title: ComponentChildren; sub?: ComponentChildren; help?: ComponentChildren; control?: ComponentChildren; lock?: OrgLockInfo }) {
-  const [open, setOpen] = useState(false);
   const label = typeof title === "string" ? title : "this setting";
   return (
-    <>
-      <div class="set-row" data-setting={id} data-locked={lock ? "" : undefined}>
-        <div class="tx">
-          <div class="ti">{title}{help && <button type="button" class="set-help-btn" aria-label={`About ${label}`} aria-expanded={open} title="More about this" onClick={() => setOpen((v) => !v)}>?</button>}</div>
-          {sub && <div class="su">{sub}</div>}
-          {lock && <div class="su"><OrgLock {...lock} /></div>}
-        </div>
-        {/* A locked setting keeps its control in view, showing the value the organisation chose, but nothing in it can be pressed. */}
-        {lock && control !== undefined ? <fieldset class="set-lock-ctl" disabled aria-label={`${label}, set by your organisation`}>{control}</fieldset> : control}
+    <div class="set-row" data-setting={id} data-locked={lock ? "" : undefined}>
+      <div class="tx">
+        <div class="ti">{title}{help && <HelpTip label={label}>{help}</HelpTip>}</div>
+        {sub && <div class="su">{sub}</div>}
+        {lock && <div class="su"><OrgLock {...lock} /></div>}
       </div>
-      {help && open && <div class="set-help" role="note">{help}</div>}
-    </>
+      {/* A locked setting keeps its control in view, showing the value the organisation chose, but nothing in it can be pressed. */}
+      {lock && control !== undefined ? <fieldset class="set-lock-ctl" disabled aria-label={`${label}, set by your organisation`}>{control}</fieldset> : control}
+    </div>
   );
 }
 
