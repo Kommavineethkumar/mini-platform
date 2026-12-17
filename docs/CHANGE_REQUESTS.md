@@ -431,6 +431,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Why:** a link in an Agent answer now opens in the Browser, and Shift-click shows it as a temporary preview over the page in front. The Agent sends the existing `open.url` intent with `peek: true`; the Browser's handler (`apps/browser/src/openUrlIntent.ts`) reads it, and ignores any value but `true`. No new action, permission or manifest row. The Agent builds the data as its own typed value, so the code compiles without the type change.
 - **Needs:** Integrator: add `peek?: boolean` to `IntentDataMap["open.url"]` in `sdk/types/index.ts`; update the `open.url` row of `docs/CONTRACT.md` § 3.8 ("`peek: true` asks for a temporary preview over the page the Browser is showing; only honoured for a personal profile and a live web page in front, otherwise a normal tab opens in front"); add one line to `docs/DECISIONS.md`: "Web links in Agent answers open in Browser (`open.url`); Shift previews; Cmd/Ctrl/Alt-click and middle-click keep the system browser."
 - **Status:** the `peek` field and the `docs/CONTRACT.md` § 3.8 row are done on `dia/integration`. The `docs/DECISIONS.md` line is not in the file yet (checked 2026-12-17): it needs an owner decision, because that file records the owner's own decisions. Wording to paste if the owner agrees is in **Needs** above.
+- **Checked 2026-12-18 (close-out 3):** still open, owner's call: the `peek` field (`sdk/types/index.ts` `open.url`, `apps/browser/src/openUrlIntent.ts`) and the CONTRACT row exist, but `docs/DECISIONS.md` has no line about it, and that file records the owner's own decisions. Wording to paste is in **Needs**.
 
 ## import-bookmarks-host-IB1 — Moving day reads a chosen bookmarks file from Chrome, Firefox and Safari
 
@@ -446,6 +447,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Needs:** Shell (frame): send Control down, Tab and Control up to the Browser as one switch (new commands such as `browser.recentTabBack` plus a release message), or forward Ctrl+Tab, Ctrl+Shift+Tab and the Control release to the Browser's own window so its listener handles them. The Browser needs no further change for the second option.
 - **Done (close2/shortcut-reach):** the shell sends the Browser frame a `shell.recents` step (next, back, release, cancel) and the SDK replays it as the key events the Browser's list already reads (`ui/shell/src/frame/recentTabsKeys.ts`, `sdk/js/src/shellKeys.ts`). Ctrl+PageUp and Ctrl+PageDown still step one tab. Tested with unit tests (`recentTabsKeys.test.ts`, `runKeys.test.ts`); not yet seen working in the running app.
 - **Status:** done
+- **Checked 2026-12-18 (close-out 3):** code and tests found: `ui/shell/src/frame/recentTabsKeys.ts` (`recentTabsKeys.test.ts`), `sdk/js/src/shellKeys.ts` (`sdk/js/test/runKeys.test.ts`, 9 pass). Seen with unit tests only, not in the running app.
 
 ## recent-tabs-C-DESKTOP — Ctrl+Tab from a focused native page
 
@@ -454,6 +456,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Needs:** Desktop: add Ctrl+Tab and Ctrl+Shift+Tab to the keys a focused page hands to the shell, and also hand over the Control key release, so the Browser can land the switch.
 - **Done (close2/shortcut-reach):** a native page now tells the shell about Ctrl+Tab, Ctrl+Shift+Tab, the Control release and Escape (`assets/automation/page-peek.js`, `autostate.rs` `PAGE_RECENT_ACTS`, `NativeNote::PageShell`); only for a visible, person-opened, non-agent Browser page. The page also still receives the key, since the listener only watches. Rust unit tests pass on macOS; not seen on a real native page.
 - **Status:** done
+- **Checked 2026-12-18 (close-out 3):** `PAGE_RECENT_ACTS` and `PAGE_RUN_KEYS` are in `crates/mini-desktop/src/autostate.rs`; `cargo test -p mini-desktop autostate` passes (23), including the two tests that pin them to the SDK tables and `page-peek.js`. Not seen on a real native page.
 
 ## tab-tools-B3b — the parity row for the agent's tab group tools
 
@@ -461,6 +464,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Why:** Chat can now rename, recolour and dissolve tab groups through `browser.tabs.group.v1` (`edit`, `dissolve`), and `browser.tabs.list.v1` and `browser.tabs.export.v1` carry project names. Row B3b in `docs/PARITY_PLAN.md` still says the action only groups by titles and hosts. Collapse and expand were left out on purpose: `Group.collapsed` has no reader yet.
 - **Needs:** Integrator: update the B3b status text in `docs/PARITY_PLAN.md`. Whoever publishes collapsed state (`group-header-menu`) needs an `sdk/types` change first.
 - **Status:** done for the B3b row in `docs/PARITY_PLAN.md` (wave 3 verification); the `sdk/types` collapsed-state item stays open for `group-header-menu`.
+- **Checked 2026-12-18 (close-out 3):** left open: `Group.collapsed` and a `collapsed` field are in no file of `sdk/types/sidebar.ts`, `crates/mini-host/src/sidebar.rs` or `apps/browser/src/sidebar.ts`. Needs the sidebar type, its host allow-list and a CONTRACT row, with `group-header-menu` as the publisher.
 
 ## fullscreen-C-DOCS — the `window fullscreen` row for the desktop contract
 
@@ -479,6 +483,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
   - Shell: `receiveShellKey` then runs `toggleFullScreen`; no further shell change is expected.
 - **Done (close2/shortcut-reach):** F11 is forwarded from app frames (`RUN_KEYS` in `sdk/types/shellKeys.ts`) and from native pages (`PAGE_RUN_KEYS` in `autostate.rs`) on Windows and Linux. Settings › Shortcuts now says the standard keys work inside an app or a page. Unit tests only; the Windows and Linux Rust branch compiles and runs nowhere in this run (tests ran on macOS).
 - **Status:** done
+- **Checked 2026-12-18 (close-out 3):** code and tests found: F11 is in `RUN_KEYS` (`sdk/types/shellKeys.ts`) and `PAGE_RUN_KEYS` (`crates/mini-desktop/src/autostate.rs`; `cargo test -p mini-desktop autostate` passes, 23). Unit tests only; the Windows and Linux branch has not run anywhere.
 
 ## tabs-export-copy-SF — Copy on a tab export answer copies a short summary, not the markdown
 
@@ -549,6 +554,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Needs:** SDK and desktop owners: a way to forward the person's own and the platform-default run chords (the ones `dispatchFor` answers "run" for) from an app frame and a native page to the shell. Same gap as `recent-tabs-C-SHELL`.
 - **Partly done (close2/shortcut-reach):** the platform-default chords (workspace jumps, Make a stack, F11) now reach the shell from app frames and native pages (`shell.runkeys` / `shell.run`, `shellRun`), except in apps that keep those keys themselves (Terminal keeps the digits, Capital keeps Alt+1..9). Still open: a key the person has changed is not forwarded, so it works only while the shell has the keyboard. Settings › Shortcuts says so.
 - **Status:** open (custom chords not forwarded)
+- **Checked 2026-12-18 (close-out 3):** left open: `ui/shell/src/frame/runKeys.ts` forwards only this platform's default keys (`runKeys.ui.test.ts`, `bridgeTypes.test.ts` pass); a key moved in Settings › Shortcuts is not sent from an app frame or native page. Needs the shell to tell the frame the person's chords and the SDK and `page-peek.js` to forward them.
 
 ## shell-shortcuts-C-HINT — a key hint on a sidebar action
 
@@ -556,6 +562,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Why:** The shell's tab menu in the sidebar shows keys only for the rows the shell owns (Make a stack). The Browser's own rows (Pin, Close, Duplicate) have keys in its tab strip menu, but the sidebar protocol has no field to carry one.
 - **Needs:** Sidebar-protocol owner: an optional `hint` on a sidebar action (`sdk/types/sidebar.ts`), so the Browser can send the key for its own rows and the shell's tab menu can draw it.
 - **Status:** open
+- **Checked 2026-12-18 (close-out 3):** left open: no `hint` field exists in `sdk/types/sidebar.ts` or `crates/mini-host/src/sidebar.rs`. Needs the optional field, its host allow-list entry, a CONTRACT row and the shell's tab menu drawing it.
 
 ## skill-editing (branch `agent/skill-editing`)
 
@@ -577,6 +584,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Why:** The selected pinned tile now gets a soft tint and a thin ring in the site's colour. The Browser sends the colour as an optional `accent` on a pinned tab's sidebar entry (a lowercase `#rrggbb`), and the shell draws it. The host drops fields it does not know (`redactSidebarEntry` allow-list in `crates/mini-host/src/sidebar.rs`), so until the request below is applied the tile keeps today's selected look. Nothing breaks and no error shows.
 - **Needs:** Integrator and host-core, at merge time: (a) add an optional `accent` (string, `#rrggbb`) to `SidebarEntry` in `sdk/types/sidebar.ts` and describe it in `docs/CONTRACT.md` and `developer/sdk-reference.md`; (b) add `accent` to the allow-list in `crates/mini-host/src/sidebar.rs`, accepted only as exactly `#` plus six hex digits, otherwise dropped; (c) add a pinned-row case with `accent` (kept) and a private or Agent tab with `accent` (redacted) to `sdk/js/contract/sidebar-privacy.cases.json`, mirrored in `crates/mini-contract/src/sidebar_privacy.rs` and `sdk/types/sidebarPrivacy.ts`.
 - **Status:** done (applied on dia/integration: `accent` in `sdk/types/sidebar.ts`, the host allow-list, CONTRACT, sdk-reference and two privacy cases)
+- **Checked 2026-12-18 (close-out 3):** the privacy cases now also cover a private pinned tab in full (accent kept, the person's own screen), the same tab while presenting (redacted, no accent) and a row marked public while presenting (accent kept); `sidebar-privacy.cases.json` has 24 cases, run by `sdk/js/test/sidebarPrivacy.test.ts` (27 pass) and `cargo test -p mini-contract sidebar_privacy` (3 pass).
 
 ## claude-signin-restriction-DOCS — § 4 org-policy table: `models.allowedClaudeAccounts`
 
