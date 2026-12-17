@@ -659,6 +659,22 @@ describe("gathered across your reading", () => {
     expect(openedPages).toEqual([[other, "q1"]]);
   });
 
+  it("site chips with counts narrow the gathered list to one site, and press again to show every site", async () => {
+    await show({ url: article.url, title: article.title });
+    select(2, 0, 4); await mouseup(block(2)); await press("Highlight pink");
+    await act(async () => { tab("All reading")?.click(); }); await settle();
+    const chip = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((b) => b.textContent?.startsWith(label));
+    expect(chip("All sites")?.getAttribute("aria-pressed")).toBe("true");
+    expect(chip("example.org")?.textContent).toContain("2");
+    expect(root.querySelector(".lff-count")?.textContent).toBe("3 highlights");
+    await act(async () => { chip("example.org")?.click(); }); await settle();
+    expect(chip("example.org")?.getAttribute("aria-pressed")).toBe("true");
+    expect([...root.querySelectorAll(".hl-page-title")].map((t) => t.textContent)).toEqual(["Durable queues"]);
+    expect(root.querySelector(".lff-count")?.textContent).toBe("2 highlights");
+    await act(async () => { chip("example.org")?.click(); }); await settle();
+    expect(root.querySelectorAll(".hl-page-title")).toHaveLength(2);
+  });
+
   it("a passage on the page you are reading glows in place instead", async () => {
     await show({ url: article.url, title: article.title });
     select(2, 0, 4); await mouseup(block(2)); await press("Highlight pink");
@@ -1113,5 +1129,26 @@ describe("reopening a conflicted highlight note", () => {
     }
     expect(write).not.toHaveBeenCalled();
     expect(kv.m.get(KV.highlights)).toEqual(saved);
+  });
+});
+
+describe("topSites", () => {
+  it("ranks sites by highlight count, keeps a chosen site's chip, and offers none for one site", async () => {
+    const { topSites, countWords } = await import("./highlightSites");
+    const p = (url: string, n: number) => ({ url, items: Array.from({ length: n }) });
+    expect(topSites([p("https://a.example/1", 1), p("https://b.example/", 3), p("https://a.example/2", 1)])).toEqual([{ host: "b.example", count: 3 }, { host: "a.example", count: 2 }]);
+    expect(topSites([p("https://a.example/1", 1), p("https://b.example/", 3), p("https://c.example/", 1)], 1, "c.example").map((x) => x.host)).toEqual(["b.example", "c.example"]);
+    expect(topSites([p("https://a.example/1", 1), p("https://a.example/2", 4)])).toEqual([]);
+    expect(countWords(1)).toBe("1 highlight");
+  });
+});
+
+describe("readingNoteTitle", () => {
+  it("names the chosen site in the note title, with the search words when there are any", async () => {
+    const { readingNoteTitle } = await import("./highlightSites");
+    expect(readingNoteTitle("", "example.com")).toBe("Highlights from example.com");
+    expect(readingNoteTitle(" rust ", "example.com")).toBe("Highlights from example.com: rust");
+    expect(readingNoteTitle("rust")).toBe("Highlights: rust");
+    expect(readingNoteTitle("  ")).toBe("Highlights from my reading");
   });
 });

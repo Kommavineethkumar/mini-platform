@@ -1,0 +1,358 @@
+// @vitest-environment happy-dom
+// Keeping the session in step (Trail, Labs): Builder's Update tells the newest review session started from that app what changed,
+// in one card no person wrote ("What changed in <app>": New, Not in the app now). The card names the app, never a person; while
+// nobody took it up its words are replaced, else a new one is added; people's cards are never touched; nothing new adds nothing;
+// a view-only or ended session is refused; the lab off serves nothing. The rooms are real (personal scope); the link is faked.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { personalCollabScope, type CollabScope } from "@mini/types";
+import type { TrailEntry } from "@mini/kit";
+
+const mocks = vi.hoisted(() => ({ link: undefined as unknown }));
+vi.mock("@mini/sdk", async (actual) => {
+  const real = await actual<typeof import("@mini/sdk")>();
+  return { ...real, mini: new Proxy(real.mini, { get: (t, k) => (k === "link" ? mocks.link : Reflect.get(t, k)) }) };
+});
+import {
+  createCollabRoom, liveSession, WORK_FEEDBACK_LINKS, WORK_FEEDBACK_UPDATE_CALL, type CollabHost, type CollabRoom, type CollabRoomOptions, type MiniCollab,
+  type WorkOutline,
+} from "@mini/sdk";
+import { useServeSessionFeedback, sessionNotes } from "../src/feedbackLink";
+import {
+  appOutlineId, boardOf, itemProblem, newCards, roomOf, validItem, writerOf, type AppOutline, type Card, type Item, type SessionInfo,
+} from "../src/model";
+import {
+  appCardTimes, arrivalOutline, keepArrivalOutline, newestSessionFrom, onSessionTold, outlineChanges, refreshedAppCards, TOLD_LIMITS, toldText,
+  updateSession, type Told,
+} from "../src/sessionInStep";
+import { keepOpenRoom, TRAIL_BOOK_KEY } from "../src/trail";
+import { act } from "preact/test-utils";
+
+const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
+function fakeKv() {
+  const store = new Map<string, unknown>();
+  return {
+    store,
+    async get(key: string) { const v = store.get(key); return v === undefined ? undefined : copy(v); },
+    async set(key: string, value: unknown) { store.set(key, copy(value)); },
+    async delete(key: string) { store.delete(key); },
+    async list(prefix = "") { return [...store.keys()].filter((k) => k.startsWith(prefix)); },
+  };
+}
+function fakeCollab(scope: CollabScope) {
+  const kv = fakeKv();
+  const opened: { name: string; opts: CollabRoomOptions<unknown> }[] = [];
+  const closed: string[] = [];
+  const host: CollabHost = { kv: kv as unknown as CollabHost["kv"], scope: () => scope, onScope: () => () => {}, workspace: () => scope.workspaceId, appId: () => "dev.mini.creative" };
+  const collab: MiniCollab = {
+    scope: () => host.scope(), onScope: host.onScope, setMode: vi.fn(),
+    room: (async (name: string, opts: CollabRoomOptions<unknown> = {}) => {
+      opened.push({ name, opts });
+      const r = await createCollabRoom(host, name, opts);
+      const close = r.close.bind(r);
+      r.close = () => { closed.push(name); close(); };
+      return r;
+    }) as MiniCollab["room"],
+  };
+  return { collab, opened, closed };
+}
+const SCOPE = personalCollabScope("local:ws_1", { workspace: "My space" });
+const ASHA = { id: "u_asha", name: "Asha Rao" };
+const BEN = { id: "u_ben", name: "Ben Ito" };
+const started = (session: string, project = "p1"): TrailEntry => ({ key: session, trail: [{ from: "builder", title: "Tally", at: 1, back: { project } }] });
+const LISTED: Record<string, SessionInfo> = { s1: { title: "Review: Tally", kind: "review", by: ASHA, at: 1 } };
+
+const OLD: WorkOutline = { title: "Tally", groups: [{ title: "Headings", items: ["Tally"] }, { title: "Buttons", items: ["Add one", "Reset"] }] };
+const NOW: WorkOutline = { title: "Tally", groups: [{ title: "Headings", items: ["Tally"] }, { title: "Buttons", items: ["Add one", "Sign up"] }] };
+const LATER: WorkOutline = { title: "Tally", groups: [{ title: "Headings", items: ["Tally"] }, { title: "Buttons", items: ["Add one", "Sign up", "Export"] }] };
+const PEOPLE: { id: string; value: Item }[] = [
+  { id: "c1", value: { t: "card", text: "Make the list sort by date", lane: "change", by: ASHA, at: 10 } },
+  { id: "c2", value: { t: "card", text: "Works well on a phone", lane: "good", by: BEN, at: 20 } },
+  { id: "v:c1:u_ben", value: { t: "vote", card: "c1", by: BEN, at: 30 } },
+];
+
+async function setup(o: { baseline?: WorkOutline | null; book?: TrailEntry[] } = {}) {
+  const f = fakeCollab(SCOPE);
+  const kv = fakeKv();
+  await kv.set(TRAIL_BOOK_KEY, o.book ?? [started("s1")]);
+  const seed = await f.collab.room<Item, unknown>(roomOf("s1"), { validate: validItem, presenceMs: 0 });
+  await seed.batch(PEOPLE.map((e) => ({ op: "set" as const, id: e.id, value: e.value, ifSeq: 0 })));
+  seed.close();
+  const baseline = o.baseline === undefined ? OLD : o.baseline;
+  if (baseline) await keepArrivalOutline(f.collab, "s1", baseline, 5);
+  // The session as a session screen here has it open: the provider writes through it.
+  const room = await f.collab.room<Item, unknown>(roomOf("s1"), { validate: validItem, presenceMs: 0 });
+  f.opened.length = 0; f.closed.length = 0;
+  const pane = { collab: f.collab, kv: kv as never, listed: (s: string) => LISTED[s], openRoom: () => room };
+  /** The same, with the session open nowhere here. */
+  const away = { collab: f.collab, kv: kv as never, listed: (s: string) => LISTED[s] };
+  const appCards = () => room.entries().filter((e) => e.value.t === "card" && (e.value as Card).fromApp) as { id: string; value: Card }[];
+  const kept = () => room.get(appOutlineId("builder"))?.value as AppOutline | undefined;
+  return { f, kv, room, pane, away, appCards, kept };
+}
+const FAR = Number.MAX_SAFE_INTEGER;
+
+describe("what the session keeps and refuses (model.ts)", () => {
+  const appCard: Card = { t: "card", text: "What changed in Tally", lane: "good", at: 1, fromApp: { app: "builder", at: 1 } };
+  it("takes a card written by an app and no person, and refuses any other shape of it", () => {
+    expect(itemProblem(appCard)).toBeNull();
+    expect(writerOf(appCard)).toBe("Builder");
+    expect(itemProblem({ ...appCard, by: ASHA })).not.toBeNull();
+    expect(itemProblem({ ...appCard, fromApp: { app: "builder", at: 1, by: "u_asha" } })).not.toBeNull();
+    expect(itemProblem({ ...appCard, fromApp: { app: "canvas", at: 1 } })).not.toBeNull();
+    expect(itemProblem({ t: "vote", card: "c1", at: 1, fromApp: { app: "builder", at: 1 } })).not.toBeNull();
+    expect(itemProblem({ t: "card", text: "x", lane: "good", at: 1 })).not.toBeNull();
+  });
+
+  it("keeps what an app said of itself under its own id only, text only, with no other keys", () => {
+    const told: AppOutline = { t: "outline", app: "builder", outline: OLD, at: 1 };
+    expect(validItem("o:builder", told)).toBeNull();
+    expect(validItem("o:canvas", told)).not.toBeNull();
+    expect(validItem("c9", told)).not.toBeNull();
+    expect(validItem("o:builder", appCard)).not.toBeNull();
+    expect(validItem("o:builder", { ...told, by: ASHA })).not.toBeNull();
+    expect(validItem("o:builder", { ...told, outline: { ...OLD, extra: 1 } })).not.toBeNull();
+    expect(validItem("o:builder", { ...told, outline: { title: "T", groups: [{ title: "B", items: ["x".repeat(121)] }] } })).not.toBeNull();
+  });
+
+  it("an app card arrives on the board as new for everyone, and never goes back to Builder as a note", () => {
+    const entries = [...PEOPLE, { id: "a1", value: appCard }];
+    const board = boardOf(entries, "review", "u_asha");
+    expect(newCards(new Set(["c1", "c2"]), board, "u_asha")).toEqual(["a1"]);
+    expect(sessionNotes("s1", entries).map((n) => n.text)).toEqual(["Make the list sort by date", "Works well on a phone"]);
+  });
+});
+
+describe("the words of the card", () => {
+  it("lists what is new and what is no longer in the app, by group and words", () => {
+    expect(outlineChanges(OLD, NOW)).toEqual({ added: ["Sign up"], gone: ["Reset"] });
+    expect(outlineChanges(OLD, OLD)).toEqual({ added: [], gone: [] });
+    expect(toldText("Tally", outlineChanges(OLD, NOW))).toBe("What changed in Tally\nNew: Sign up\nNot in the app now: Reset");
+    expect(toldText("Tally", { added: [], gone: ["Reset"] })).toBe("What changed in Tally\nNot in the app now: Reset");
+  });
+
+  it("stays short: a few parts each, cut, then how many more, within a card's length", () => {
+    const many = Array.from({ length: 30 }, (_, i) => `Part ${i} ${"x".repeat(100)}`);
+    const text = toldText("A".repeat(200), { added: many, gone: many });
+    expect(text.length).toBeLessThanOrEqual(500);
+    expect(text).toContain(`and ${30 - TOLD_LIMITS.items} more`);
+  });
+
+  it("reads the outline a hand-off from Builder carried, and nothing else", () => {
+    expect(arrivalOutline({ handoff: { from: "builder", outline: OLD } })).toEqual(OLD);
+    expect(arrivalOutline({ handoff: { from: "canvas", outline: OLD } })).toBeNull();
+    expect(arrivalOutline({ handoff: { from: "builder", outline: { ...OLD, by: "Asha" } } })).toBeNull();
+    expect(arrivalOutline({ handoff: { from: "builder" } })).toBeNull();
+  });
+
+  it("finds the newest session started from that app that is listed here", () => {
+    const listed = (s: string) => (s === "s3" ? undefined : LISTED.s1);
+    expect(newestSessionFrom([started("s1"), started("s2"), started("s3"), started("s4", "p2")], "p1", listed)).toBe("s2");
+    expect(newestSessionFrom([started("s4", "p2")], "p1", listed)).toBeUndefined();
+  });
+});
+
+describe("updateSession: telling the session what changed", () => {
+  it("adds one card written by no person, keeps what was told, and leaves people's cards exactly as they were", async () => {
+    const s = await setup();
+    const people = copy(s.room.entries().filter((e) => PEOPLE.some((p) => p.id === e.id)));
+    s.room.close();
+    expect(await updateSession({ project: "p1", outline: NOW }, FAR, s.away, () => 100)).toEqual({ added: 1, gone: 1 });
+    // Read without joining: presence off, closed after.
+    expect(s.f.opened).toEqual([{ name: roomOf("s1"), opts: expect.objectContaining({ presenceMs: 0 }) }]);
+    expect(s.f.closed).toEqual([roomOf("s1"), roomOf("s1")]);
+    const again = await s.f.collab.room<Item, unknown>(roomOf("s1"), { validate: validItem, presenceMs: 0 });
+    const entries = again.entries();
+    const [card, ...more] = entries.filter((e) => e.value.t === "card" && (e.value as Card).fromApp) as { id: string; value: Card }[];
+    expect(more).toEqual([]);
+    expect(card?.value).toEqual({ t: "card", text: "What changed in Tally\nNew: Sign up\nNot in the app now: Reset", lane: "good", at: 100, fromApp: { app: "builder", at: 100 } });
+    for (const leak of ["Asha", "Ben", "u_", "by"]) expect(JSON.stringify(card?.value)).not.toContain(leak);
+    expect(again.get(appOutlineId("builder"))?.value).toMatchObject({ outline: NOW, base: OLD, card: card?.id, said: card?.value.text });
+    expect(copy(entries.filter((e) => PEOPLE.some((p) => p.id === e.id)))).toEqual(people);
+    again.close();
+  });
+
+  it("replaces the words of its own card while nobody took it up, measured from what the session saw before it", async () => {
+    const s = await setup();
+    await updateSession({ project: "p1", outline: NOW }, FAR, s.pane, () => 100);
+    const first = s.appCards()[0]?.id;
+    expect(await updateSession({ project: "p1", outline: LATER }, FAR, s.pane, () => 200)).toEqual({ added: 1, gone: 0 });
+    expect(s.appCards().map((c) => [c.id, c.value.text])).toEqual([[first, "What changed in Tally\nNew: Sign up, Export\nNot in the app now: Reset"]]);
+    // Back as it was before the card: the card nobody took up goes.
+    expect(await updateSession({ project: "p1", outline: OLD }, FAR, s.pane, () => 300)).toEqual({ added: 1, gone: 2 });
+    expect(s.appCards()).toEqual([]);
+    expect(s.kept()).toEqual({ t: "outline", app: "builder", outline: OLD, at: 300 });
+  });
+
+  it("adds a new card once people voted on, reacted to, edited or labelled the last one; that one stays as they left it", async () => {
+    const takeUp: [string, (room: CollabRoom<Item, unknown>, id: string, c: Card) => Promise<unknown>][] = [
+      ["vote", (room, id) => room.update(`v:${id}:u_ben`, { t: "vote", card: id, by: BEN, at: 150 })],
+      ["reaction", (room, id) => room.update(`r:${id}:u_ben:agree`, { t: "react", card: id, kind: "agree", by: BEN, at: 150 })],
+      ["edit", (room, id, c) => room.update(id, { ...c, text: "We like the new Sign up" })],
+      ["label", (room, id, c) => room.update(id, { ...c, label: "question" })],
+    ];
+    for (const [, take] of takeUp) {
+      const s = await setup();
+      await updateSession({ project: "p1", outline: NOW }, FAR, s.pane, () => 100);
+      const first = s.appCards()[0];
+      if (!first) throw new Error("no card");
+      await take(s.room, first.id, first.value);
+      const theirs = copy(s.room.get(first.id)?.value);
+      expect(await updateSession({ project: "p1", outline: LATER }, FAR, s.pane, () => 200)).toEqual({ added: 1, gone: 0 });
+      const cards = s.appCards();
+      expect(cards).toHaveLength(2);
+      expect(copy(s.room.get(first.id)?.value)).toEqual(theirs);
+      expect(cards.find((c) => c.id !== first.id)?.value.text).toBe("What changed in Tally\nNew: Export");
+    }
+  });
+
+  it("nothing new since the session was last told: answers 0 and 0 and writes nothing", async () => {
+    const s = await setup();
+    await updateSession({ project: "p1", outline: NOW }, FAR, s.pane, () => 100);
+    const before = copy(s.room.entries());
+    expect(await updateSession({ project: "p1", outline: NOW }, FAR, s.pane, () => 200)).toEqual({ added: 0, gone: 0 });
+    expect(copy(s.room.entries())).toEqual(before);
+  });
+
+  it("a session never told of the app is told quietly where it starts, with no card", async () => {
+    const s = await setup({ baseline: null });
+    expect(await updateSession({ project: "p1", outline: NOW }, FAR, s.pane, () => 100)).toEqual({ added: 0, gone: 0 });
+    expect(s.appCards()).toEqual([]);
+    expect(s.kept()).toEqual({ t: "outline", app: "builder", outline: NOW, at: 100 });
+  });
+
+  it("refuses a view-only session, an ended one, another app's project, a late answer, and nothing listed here", async () => {
+    const s = await setup();
+    const viewOnly = { get: s.room.get.bind(s.room), entries: s.room.entries.bind(s.room), batch: vi.fn(), arrangement: () => ({}), status: "live", readOnly: true };
+    expect(await updateSession({ project: "p1", outline: NOW }, FAR, { ...s.pane, openRoom: () => viewOnly })).toBeNull();
+    expect(viewOnly.batch).not.toHaveBeenCalled();
+    expect(await updateSession({ project: "p2", outline: NOW }, FAR, s.pane)).toBeNull();
+    expect(await updateSession({ project: "p1", outline: NOW }, FAR, { ...s.pane, listed: () => undefined })).toBeNull();
+    expect(await updateSession({ project: "p1", outline: NOW }, 50, s.pane, () => 100)).toBeNull();
+    expect(s.appCards()).toEqual([]);
+    const live = liveSession(s.room);
+    expect(await live.start({ title: "Review: Tally", kind: "review" })).toEqual({ ok: true });
+    expect(await live.end()).toEqual({ ok: true });
+    live.close();
+    expect(await updateSession({ project: "p1", outline: NOW }, FAR, s.pane)).toBeNull();
+    expect(s.appCards()).toEqual([]);
+  });
+
+  it("the person with the session open here hears it and can take it back in one step, until someone takes the card up", async () => {
+    const s = await setup();
+    const heard: Told[] = [];
+    const off = onSessionTold((t) => heard.push(t));
+    try {
+      expect(await updateSession({ project: "p1", outline: NOW }, FAR, s.pane, () => 100)).toEqual({ added: 1, gone: 1 });
+      expect(heard.map((t) => [t.session, t.said, t.room === s.room])).toEqual([["s1", "Builder added what changed in Tally.", true]]);
+      expect(await heard[0]?.undo()).toBe(true);
+      expect(s.appCards()).toEqual([]);
+      expect(s.kept()).toEqual({ t: "outline", app: "builder", outline: OLD, at: 5 });
+      // Told again, then someone votes: Undo leaves it be.
+      await updateSession({ project: "p1", outline: NOW }, FAR, s.pane, () => 200);
+      const id = s.appCards()[0]?.id ?? "";
+      await s.room.update(`v:${id}:u_ben`, { t: "vote", card: id, by: BEN, at: 210 });
+      expect(await heard[1]?.undo()).toBe(false);
+      expect(s.appCards()).toHaveLength(1);
+    } finally {
+      off();
+    }
+    // A session not open here is told without anyone hearing.
+    const t = await setup();
+    const quiet: Told[] = [];
+    const off2 = onSessionTold((x) => quiet.push(x));
+    t.room.close();
+    await updateSession({ project: "p1", outline: NOW }, FAR, t.away, () => 100);
+    off2();
+    expect(quiet).toEqual([]);
+  });
+
+  it("can't undo a Builder update after a reviewer revises the card and restores the same words", async () => {
+    const s = await setup();
+    const heard: Told[] = [];
+    const off = onSessionTold((t) => heard.push(t));
+    try {
+      expect(await updateSession({ project: "p1", outline: NOW }, FAR, s.pane, () => 100)).toEqual({ added: 1, gone: 1 });
+      const card = s.appCards()[0];
+      if (!card) throw new Error("No Builder card");
+      const first = s.room.get(card.id);
+      if (!first) throw new Error("No saved Builder entry");
+      const edited = await s.room.patch(card.id, { text: "Check the sign-up page" }, card.value);
+      const restored = await s.room.patch(card.id, { text: card.value.text }, edited.value);
+      expect(restored.value).toEqual(first.value);
+      expect(restored.seq).toBeGreaterThan(first.seq);
+      expect(restored.pending).not.toBe(true);
+      const beforeUndo = s.room.entries();
+      expect(await heard[0]?.undo()).toBe(false);
+      expect(s.room.entries()).toEqual(beforeUndo);
+      const reopened = await s.f.collab.room<Item, unknown>(roomOf("s1"), { validate: validItem, presenceMs: 0 });
+      try {
+        expect(reopened.get(card.id)).toMatchObject({ value: restored.value, seq: restored.seq });
+        expect(reopened.get(appOutlineId("builder"))?.value).toMatchObject({ outline: NOW });
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      off();
+      s.room.close();
+    }
+  });
+
+  it("can undo a Builder update without touching a newer unrelated reviewer card", async () => {
+    const s = await setup();
+    const heard: Told[] = [];
+    const off = onSessionTold((t) => heard.push(t));
+    try {
+      expect(await updateSession({ project: "p1", outline: NOW }, FAR, s.pane, () => 100)).toEqual({ added: 1, gone: 1 });
+      const other = PEOPLE[0]?.value as Card;
+      const edited = await s.room.patch("c1", { text: "Sort by date or name" }, other);
+      expect(await heard[0]?.undo()).toBe(true);
+      expect(s.appCards()).toEqual([]);
+      expect(s.room.get("c1")).toMatchObject({ value: edited.value, seq: edited.seq });
+      expect(s.kept()).toEqual({ t: "outline", app: "builder", outline: OLD, at: 5 });
+    } finally {
+      off();
+      s.room.close();
+    }
+  });
+
+  it("knows a card whose words the app wrote again, so it can arrive again", () => {
+    const card = (at: number): Card => ({ t: "card", text: "What changed", lane: "good", at, fromApp: { app: "builder", at } });
+    const people: Card = { t: "card", text: "x", lane: "good", at: 1, by: ASHA };
+    const seen = appCardTimes([{ id: "a1", card: card(1) }, { id: "c1", card: people }]);
+    expect([...seen]).toEqual([["a1", 1]]);
+    expect(refreshedAppCards(seen, [{ id: "a1", card: card(1) }])).toEqual([]);
+    expect(refreshedAppCards(seen, [{ id: "a1", card: card(2) }, { id: "a2", card: card(2) }])).toEqual(["a1"]);
+  });
+});
+
+describe("work.feedback.creative serves update (Labs, Trail)", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  afterEach(() => { render(null, root); mocks.link = undefined; });
+  function fakeLink() {
+    const served = new Map<string, { features?: string[]; onCall?: (name: string, args: unknown, from: { appId: string }) => unknown }>();
+    return { served, link: { provide: (id: string, opts: { features?: string[]; onCall?: (name: string, args: unknown, from: { appId: string }) => unknown }) => { served.set(id, opts); return { publish() {}, signal() {}, close: () => { served.delete(id); } }; } } };
+  }
+  const Serve = ({ on, pane }: { on: boolean; pane: Parameters<typeof useServeSessionFeedback>[1] }) => { useServeSessionFeedback(on, pane); return null; };
+
+  it("says it has update only while the lab is on, and answers with counts only", async () => {
+    const s = await setup();
+    // The session screen has the session open, as Session.tsx says it does.
+    const shut = keepOpenRoom("s1", s.room);
+    const l = fakeLink();
+    mocks.link = l.link;
+    await act(async () => { render(h(Serve, { on: false, pane: () => s.pane }), root); });
+    expect(l.served.size).toBe(0);
+    await act(async () => { render(h(Serve, { on: true, pane: () => s.pane }), root); });
+    const served = l.served.get(WORK_FEEDBACK_LINKS.creative);
+    expect(served?.features).toEqual(["answered", "update"]);
+    const out = await served?.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: NOW }, { appId: "dev.mini.builder" });
+    expect(out).toEqual({ ok: true, added: 1, gone: 1 });
+    expect(s.appCards()).toHaveLength(1);
+    expect(await served?.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p9", outline: NOW }, { appId: "dev.mini.builder" })).toEqual({ ok: false, added: 0, gone: 0 });
+    await act(async () => { render(h(Serve, { on: false, pane: () => s.pane }), root); });
+    expect(l.served.size).toBe(0);
+    shut();
+  });
+});

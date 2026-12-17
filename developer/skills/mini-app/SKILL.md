@@ -37,7 +37,9 @@ Use this to build for Mini with the `mini` command. Mini's own scaffold, check a
 
 ## Declare only what you need
 
+- Read the capability guide before you choose: what each capability does, the manifest entry and the call. When you are connected to Mini, call `mini_capabilities` (or the action `platform.guide.v1`); otherwise read `developer/capabilities.md`.
 - List only the capabilities the app really uses. Every one is shown to the person when they install it.
+- Offer the app's useful operations as actions, each with a description that says when to use it. Mini's agent and connected agents call them as tools.
 - Give each action the lowest `sideEffect` that is true: `none` (reads or computes), `local` (changes data on this device), `external` (reaches a site or sends something), `destructive` (deletes or cannot be undone).
 - Do not add network access unless the app cannot work without it, and name the hosts.
 

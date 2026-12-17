@@ -973,6 +973,25 @@ describe("Checkpoints rewind", () => {
     }
   });
 
+  it("focuses the Files filter on / from the list, but types / inside a text field", async () => {
+    sdkMocks.slot = "full-page";
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+      { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
+    ] });
+    await mount();
+    const field = must(host.querySelector<HTMLInputElement>('input[aria-label="Filter and search workspace files"]'));
+    const list = must(host.querySelector<HTMLElement>('[role="listbox"]'));
+    expect(host.querySelector(".search-key")?.textContent).toBe("/");
+    list.focus();
+    const slash = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+    await act(() => { list.dispatchEvent(slash); });
+    expect(slash.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(field);
+    const typed = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+    await act(() => { field.dispatchEvent(typed); });
+    expect(typed.defaultPrevented).toBe(false);
+  });
+
   it.each(["Control", "Meta", "composition", "name dialog", "wide", "wide composition", "wide name dialog"] as const)(
     "focuses the visible Files filter from the existing search shortcut (%s)",
     async route => {
@@ -1587,6 +1606,19 @@ describe("Checkpoints rewind", () => {
     expect(apiMocks.list).toHaveBeenCalledExactlyOnceWith("fixtures", true);
     expect(host.querySelector("textarea")).toBeNull();
     expect(apiMocks.write).not.toHaveBeenCalled();
+  });
+
+  it("shows each search result's folder and the words around a text match on a second line", async () => {
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [] });
+    apiMocks.search.mockResolvedValueOnce({ results: [
+      { path: "notes/session.md", kind: "file", size: 11, snippet: " the kickoff is on Monday ", match: "text" },
+      { path: "kickoff.txt", kind: "file", size: 4, match: "name" },
+    ] });
+    await mount();
+    await type(must(host.querySelector<HTMLInputElement>('[aria-label="Filter and search workspace files"]')), "kickoff");
+    await vi.waitFor(() => expect(host.querySelectorAll(".file-row.with-sub")).toHaveLength(2));
+    const subs = [...host.querySelectorAll(".file-sub")].map(el => el.textContent);
+    expect(subs).toEqual(["notes · the kickoff is on Monday", "Workspace"]);
   });
 
   it("keeps Files search when parent navigation is canceled or confirmed", async () => {
@@ -2627,6 +2659,13 @@ describe("Checkpoints rewind", () => {
     await act(async () => { copy.click(); await Promise.resolve(); await Promise.resolve(); });
     expect(writeText).toHaveBeenCalledWith("README.md");
     expect(host.querySelector('[aria-label="Copied path"]')).toBeTruthy();
+  });
+  it("copies just the file name from the More menu", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await mount();
+    await click(moreRow(host, "Copy file name"));
+    expect(writeText).toHaveBeenCalledWith("README.md");
   });
   it("does not copy the previous Files path through a late clipboard fallback", async () => {
     let fail!: (error: Error) => void;

@@ -135,6 +135,12 @@ describe("Start › Your apps", () => {
     await until(() => root.querySelector(".bd-app") === null, "the app to leave the list");
     expect((await store.projects()).some((p) => p.id === "p1")).toBe(false);
     await expect(store.project("p1")).rejects.toThrow();
+    // The toast's Undo puts it back, with its name and its app.
+    await until(() => [...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Undo"), "the Undo toast");
+    expect(document.body.textContent).toContain("Deleted Tally");
+    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Undo")!.click(); });
+    await until(() => root.querySelector(".bd-app") !== null, "the app to come back");
+    expect((await store.project("p1")).name).toBe("Tally");
   });
 
   it("Start from a template opens the template picker (moved from the More menu)", async () => {
@@ -279,5 +285,20 @@ describe("keyboard shortcuts and the stage", () => {
     expect(undoBtn?.textContent?.trim()).toBe("Undo");
     expect(undoBtn?.querySelector("svg")).toBeNull();
     expect(undoBtn?.title).toMatch(/Undo the last change \((⌘Z|Ctrl\+Z)\)/);
+  });
+});
+
+describe("Duplicate in the App", () => {
+  it("keeps a copy named '<name> copy' and offers to open it", async () => {
+    const store = new Store(memoryKv());
+    await store.save({ ...draftOf("focus"), projectId: "p1", name: "Tally" });
+    await store.save({ ...draftOf("focus"), projectId: "p0", name: "Other" });
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ store }) }), root); });
+    await until(() => root.querySelector('[aria-label="More for Tally"]') !== null, "Tally in the list");
+    await press("More for Tally");
+    await press("Duplicate");
+    await until(() => (document.body.textContent ?? "").includes("Made Tally copy"), "the toast");
+    expect((await store.projects()).some((p) => p.name === "Tally copy")).toBe(true);
+    expect((await store.project("p1")).name).toBe("Tally");
   });
 });

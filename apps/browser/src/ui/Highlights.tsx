@@ -5,7 +5,7 @@
 // passage. "Ask the agent" hands the highlights to the Agent through Reader's existing hand-off. The rules are in
 // core/highlights.ts and the store in ../highlights.ts; Reader.tsx draws the marks in the article.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Field, IconButton, Segmented } from "@mini/kit";
+import { Button, Chip, ChipGroup, IconButton, Segmented } from "@mini/kit";
 import {
   HIGHLIGHT_COLORS, LIMITS, NOTES_TAG, ago, inReadingOrder, colorForKey, forNotes, gatheredMarkdown, gatheredPages, highlightMarkdown, pageKey, partsFrom, quoteOf, readingMarkdown,
   type Echo, type HighlightColor, type HighlightPart, type PageSource,
@@ -20,6 +20,8 @@ import { copyText } from "../clipboard";
 import { quietToast } from "../live";
 import { mini } from "../mini";
 import { kinPageFor, openKin, type KinPageRow } from "../kinPage";
+import { ListFilterField } from "./ListFilterField";
+import { countWords, readingNoteTitle, topSites } from "./highlightSites";
 
 const COLOR_NAMES: Record<HighlightColor, string> = { yellow: "Yellow", blue: "Blue", pink: "Pink", green: "Green" };
 
@@ -368,7 +370,12 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
       if (!removed) quietToast("Highlights changed. Review them again before removing all.");
     }, fail);
   };
-  const pages = useMemo(() => (view === "all" ? gatheredPages(store, q) : []), [view, store, q]);
+  const [site, setSite] = useState<string>();
+  const found = useMemo(() => (view === "all" ? gatheredPages(store, q) : []), [view, store, q]);
+  const onSite = site && found.some((p) => hostOf(p.url) === site) ? site : undefined;
+  const sites = useMemo(() => topSites(found, 4, onSite), [found, onSite]);
+  const pages = useMemo(() => (onSite ? found.filter((p) => hostOf(p.url) === onSite) : found), [found, onSite]);
+  const foundCount = found.reduce((n, p) => n + p.items.length, 0);
   const total = useMemo(() => Object.values(store).reduce((n, p) => n + p.items.length, 0), [store]);
   const elsewhere = Object.keys(store).some((k) => k !== here);
   const railScope = useMemo(() => Symbol(), [page.url, page.private, tab?.id, workspace]);
@@ -466,7 +473,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const readingToNotes = () => {
     if (!visible.current || workspace !== mini.context?.workspace) return;
     const r = readingMarkdown(shown, NOTES_SHEET_MAX - NOTES_TAG.length - 2, { marks: true });
-    if (highlightsToNotes({ title: q.trim() ? `Highlights: ${q.trim()}` : "Highlights from my reading", markdown: forNotes(r.text), private: page.private }) && r.cut)
+    if (highlightsToNotes({ title: readingNoteTitle(q, onSite), markdown: forNotes(r.text), private: page.private }) && r.cut)
       quietToast(`Notes got ${r.count} highlights. ${r.cut} more didn't fit. Search to narrow them down.`);
   };
   return (
@@ -563,7 +570,12 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         </section>}
       </>}
       {view === "all" && <>
-        <Field icon="search" ariaLabel="Search highlights" value={q} onInput={setQ} placeholder="Search passages, thoughts, #tags" />
+        <ListFilterField value={q} onInput={setQ} label="Search highlights" placeholder="Search passages, thoughts, sites, #tags"
+          count={found.length ? countWords(onSite ? pages.reduce((n, p) => n + p.items.length, 0) : foundCount) : undefined} />
+        {sites.length > 0 && <div class="lff-chips"><ChipGroup label="Sites">
+          <Chip size="sm" pressed={!onSite} count={foundCount} onClick={() => setSite(undefined)}>All sites</Chip>
+          {sites.map((x) => <Chip key={x.host} size="sm" pressed={onSite === x.host} count={x.count} onClick={() => setSite(onSite === x.host ? undefined : x.host)}>{x.host}</Chip>)}
+        </ChipGroup></div>}
         {!pages.length && <p class="hl-empty">{q.trim() ? "No highlights match. Try fewer words." : "No highlights yet. Select text in an article and pick a colour."}</p>}
         {shown.map((p) => (
           <section key={p.key} class="hl-page" aria-label={p.title || hostOf(p.url)}>

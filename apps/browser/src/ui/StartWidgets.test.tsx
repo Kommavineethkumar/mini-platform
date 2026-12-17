@@ -14,6 +14,8 @@ const context = { workspace: "w1" };
 const handlers: Record<string, (v?: unknown) => void> = {};
 const settings = signal({ startWidgets: true });
 vi.mock("../state", () => ({ settings }));
+vi.mock("./StartClosed", () => ({ StartClosed: () => null })); // its own test: StartClosed.test.tsx
+vi.mock("./StartSlash", () => ({ StartSlash: () => null })); // its own test: StartSlash.test.tsx
 vi.mock("../mini", () => ({
   mini: {
     call: (...a: unknown[]) => call(...a),

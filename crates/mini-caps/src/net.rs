@@ -266,7 +266,23 @@ fn origin(t: &Target) -> (Option<&str>, &str, u16) {
     (scheme, t.host.as_str(), port)
 }
 
-fn parse_target(url: &str, hosts: &[String]) -> MiniResult<Target> {
+/// The grant's `publicOnly: true`: every listed host is treated as a public one. An exact entry then gets no pass to
+/// loopback or private addresses, neither by name nor by what the name resolves to. Builder sets it on the apps it writes,
+/// whose hosts come from generated code.
+fn public_only(constraints: &Value) -> bool {
+    constraints.get("publicOnly").and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// The verdict under `publicOnly`: a local name is refused, and an explicit public name is held to public addresses.
+pub(crate) fn narrow_public(v: Verdict) -> Verdict {
+    match v {
+        Verdict::Explicit { local: true } => Verdict::Denied,
+        Verdict::Explicit { local: false } => Verdict::Public,
+        other => other,
+    }
+}
+
+fn parse_target(url: &str, hosts: &[String], public_only: bool) -> MiniResult<Target> {
     let uri: http::Uri = url
         .parse()
         .map_err(|_| MiniError::invalid("`url` is not a valid URL"))?;
@@ -289,6 +305,7 @@ fn parse_target(url: &str, hosts: &[String]) -> MiniResult<Target> {
         Some(80)
     });
     let verdict = check_host(hosts, &host, port);
+    let verdict = if public_only { narrow_public(verdict) } else { verdict };
     if verdict == Verdict::Denied {
         let msg = if is_local_host(&host) {
             format!(
@@ -427,6 +444,7 @@ fn join_location(base: &http::Uri, loc: &str) -> Option<String> {
 fn run(call: CapCall) -> MiniResult<Value> {
     let args = &call.args;
     let hosts = hosts_of(&call.constraints);
+    let public_only = public_only(&call.constraints);
     let mut method = opt_str(args, "method")
         .unwrap_or("GET")
         .to_ascii_uppercase();
@@ -437,7 +455,7 @@ fn run(call: CapCall) -> MiniResult<Value> {
         )));
     }
     let url = arg_str(args, "url")?.to_string();
-    let mut target = parse_target(&url, &hosts)?;
+    let mut target = parse_target(&url, &hosts, public_only)?;
 
     let mut headers: Vec<(String, String)> = Vec::new();
     match args.get("headers") {
@@ -489,7 +507,7 @@ fn run(call: CapCall) -> MiniResult<Value> {
                 hops += 1;
                 let next = join_location(&target.uri, &loc)
                     .ok_or_else(|| MiniError::new(ErrorCode::UpstreamError, "bad redirect"))?;
-                let next_t = parse_target(&next, &hosts).map_err(|e| {
+                let next_t = parse_target(&next, &hosts, public_only).map_err(|e| {
                     MiniError::new(
                         e.code,
                         format!(

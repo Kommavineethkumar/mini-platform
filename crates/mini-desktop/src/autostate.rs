@@ -379,8 +379,8 @@ pub enum HookEvent {
 
 /// The shell shortcuts a native page may hand to the shell, in the shell's shortcut-table spelling: `SHELL_KEYS` and
 /// `LAB_KEYS` of `sdk/types/shellKeys.ts`. A page names one of these and nothing else, so no other keystroke leaves it.
-pub const PAGE_SHELL_KEYS: [&str; 8] =
-    ["Mod+K", "Mod+Shift+K", "Mod+Shift+A", "Mod+,", "Mod+/", "Mod+\\", "Mod+Shift+G", "Mod+Shift+H"];
+pub const PAGE_SHELL_KEYS: [&str; 10] =
+    ["Mod+K", "Mod+Shift+K", "Mod+Shift+A", "Mod+,", "Mod+/", "Mod+\\", "Mod+;", "Mod+Shift+;", "Mod+Shift+G", "Mod+Shift+H"];
 
 /// Parse a hook message. Messages without the right nonce, or malformed, yield nothing; the page can send
 /// anything to the handler, so nothing here is trusted beyond being data.
@@ -930,7 +930,7 @@ mod tests {
         // accepts one. A key added to the SDK and not here would be dropped without a word.
         let sdk = include_str!("../../../sdk/types/shellKeys.ts");
         let quoted = |keys: &[&str]| keys.iter().map(|k| json!(k).to_string()).collect::<Vec<_>>().join(", ");
-        let (shell, lab) = PAGE_SHELL_KEYS.split_at(6);
+        let (shell, lab) = PAGE_SHELL_KEYS.split_at(8);
         assert!(sdk.contains(&format!("export const SHELL_KEYS = [{}] as const;", quoted(shell))), "SHELL_KEYS");
         assert!(sdk.contains(&format!("export const LAB_KEYS = [{}] as const;", quoted(lab))), "LAB_KEYS");
         let peek = include_str!("../../../assets/automation/page-peek.js");

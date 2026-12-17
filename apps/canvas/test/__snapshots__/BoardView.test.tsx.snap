@@ -195,7 +195,11 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </div>
 <div class="layers-pane">
 <header class="layers-head chat-head">
-<h2 class="chat-title">Layers</h2>
+<h2 class="chat-title">Layers<span class="layers-total">
+<span class="sr-only">, </span>
+<span class="num mini-badge" style="font-size: var(--fs-meta); line-height: 1; padding: 3px var(--sp-15); flex-grow: 0; flex-shrink: 0; flex-basis: auto;">2</span>
+</span>
+</h2>
 <button type="button" class="ib mini-ib" aria-label="Close layers" title="Close layers">
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
 <path d="M18 6 6 18">
@@ -205,6 +209,21 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </svg>
 </button>
 </header>
+<div class="layers-find">
+<div>
+<div style="position: relative;">
+<span style="position: absolute; left: 9px; top: 0px; bottom: 0px; display: flex; align-items: center; color: var(--faint); pointer-events: none;">
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
+<path d="m21 21-4.34-4.34">
+</path>
+<circle cx="11" cy="11" r="8">
+</circle>
+</svg>
+</span>
+<input id="*" class="inp" type="text" spellcheck="true" placeholder="Find a layer" aria-label="Find a layer" style="padding-left: 30px; opacity: 1;">
+</div>
+</div>
+</div>
 <ul class="layers" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
 <li style="padding-left: 8px;">
 <button type="button" data-layer-id="*" aria-pressed="false">Rectangle</button>

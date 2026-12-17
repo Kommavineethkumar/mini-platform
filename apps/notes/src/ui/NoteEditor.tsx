@@ -19,6 +19,7 @@ import { AlsoOnMenu, SurfaceStrip } from "../labs/SurfaceStrip";
 import type { Baton } from "../labs/useBaton";
 import type { Surface } from "../labs/useSurface";
 import { Markdown } from "../markdown";
+import { wordsLine } from "../readingTime";
 import type { NoteSaveFailureCard } from "../saveFailure";
 import type { NoteHistory } from "./NoteHistory";
 import { HistoryPanel } from "./NoteHistory";
@@ -211,7 +212,7 @@ export function NoteEditor({
             {save === "stored" && <>Stored text matches your draft</>}
             {!previewing && save === "idle" && current && <>Last edited · {ago(current.updatedAt)}</>}
             <span style={{ flex: 1 }} />
-            <span class="num">{wordsCount} words</span>
+            <span class="num" title="Reading time at about 220 words a minute">{wordsLine(wordsCount)}</span>
           </div>
         </>
       )}

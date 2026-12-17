@@ -11,6 +11,7 @@ export type BuildStep = "reading" | "writing" | "checking" | "fixing";
 export function stepOf(line: string): BuildStep | undefined {
   if (line.startsWith("Reading")) return "reading";
   if (line.startsWith("Writing")) return "writing";
+  if (line.startsWith("Checking")) return "checking";
   if (line.startsWith("Fixing")) return "fixing";
   return undefined;
 }

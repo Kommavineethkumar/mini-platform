@@ -82,7 +82,8 @@
 // no longer ask for clears them. Nothing new is read, stored or sent.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { StainKept, StainKeptList } from "@mini/types";
-import { Button, Empty, ErrorNote, Field, LinkButton, Portal, Sheet } from "@mini/kit";
+import { Button, Empty, ErrorNote, Field, Kbd, LinkButton, Portal, Sheet } from "@mini/kit";
+import { useSlashFind } from "./slashFind";
 import { api } from "../../api/client";
 import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
@@ -339,6 +340,8 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
   // Forget this value, "undo" its Undo, "row" the pressed value's row (each else Close). A passive effect, so it runs after the confirm's own
   // focus restore (to the Forget all a confirmed forget has just disabled) and after a busy button is enabled again.
   const box = useRef<HTMLDivElement>(null);
+  const findBox = useRef<HTMLDivElement>(null);
+  useSlashFind(findBox, () => confirming); // "/" jumps to the find box, unless the Forget all question is up
   // Round two hundred and six: "find" is the find box.
   type FocusAt = number | "mark" | "undo" | "row" | "kept-undo" | "find";
   const [focusReq, setFocusReq] = useState<{ n: number; at: FocusAt }>({ n: 0, at: -1 });
@@ -719,9 +722,9 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
           {load.error && <ErrorNote error={load.error} />}
           {empty && <Empty icon="shield" title="Stain has kept nothing" sub="When the Agent reads a web page, its addresses, amounts and numbers show here for a day." />}
           {finding && (
-            <div data-stain-kept-find>
+            <div data-stain-kept-find ref={findBox} onKeyDown={(e) => { if (e.key === "Escape" && words !== "" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); e.stopPropagation(); setWords(""); } }}>
               <Field type="search" icon="search" ariaLabel="Find a value or site" placeholder="Find a value or site" value={words} onInput={setWords}
-                trailing={words !== "" && <LinkButton tone="muted" size="sm" class="stain-find-clear" label="Clear the search" onClick={() => { setWords(""); askFocus("find"); }}>Clear</LinkButton>} />
+                trailing={words === "" ? <span class="muted" title="Press / to search" aria-hidden="true" style={{ display: "inline-flex", pointerEvents: "none" }}><Kbd>/</Kbd></span> : <LinkButton tone="muted" size="sm" class="stain-find-clear" label="Clear the search" onClick={() => { setWords(""); askFocus("find"); }}>Clear</LinkButton>} />
               {filtered && <div class="muted" role="status" data-stain-kept-found>{keptFoundSaid(shownEntries.length, list.entries.length, words)}</div>}
             </div>
           )}

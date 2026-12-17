@@ -9,7 +9,7 @@ body { overflow: hidden; background: var(--ground); }
 }
 .notes .notes-main { flex: 1; display: flex; min-width: 0; min-height: 0; }
 .notes .notes-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: 5px var(--sp-25); border-bottom: 1px solid var(--hair); background: var(--side); }
-.notes .notes-head .collab-pill { border-radius: var(--c-chip-r, var(--r-sm)); min-height: 26px; padding: 0 var(--sp-2); background: var(--c-chip-c, var(--fill2)); font-size: var(--fs-sm); }
+.notes .notes-head .collab-pill { border-radius: var(--c-chip-r, var(--r-sm)); min-height: 26px; padding: 0 var(--sp-2); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); font-size: var(--fs-sm); }
 /* The pill's own border tells its states apart (dashed, double), so it stays; drawn in the chip's hairline weight it no longer
    reads as a second, darker outline around a chip. */
 .notes .notes-head .collab-pill:not([aria-expanded="true"]) { border-color: var(--hair3); }
@@ -22,7 +22,10 @@ body { overflow: hidden; background: var(--ground); }
 .notes.compact .list { width: 100%; border-right: 0; }
 .notes .list-head { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); flex: none; }
 .notes .list-head .grow { flex: 1; min-width: 0; }
-.notes .list-head .inp { height: 30px; border-radius: var(--c-field-r, 7px); background: var(--fill); box-shadow: var(--c-field-sh, inset 0 0 0 1px var(--hair)); padding-right: var(--sp-25); font-size: calc(12.5px * var(--text-scale)); }
+.notes .list-head .inp { height: 30px; border-radius: var(--r-pill); background: var(--fill); box-shadow: var(--c-field-sh, inset 0 0 0 1px var(--hair)); padding-right: var(--sp-25); font-size: calc(12.5px * var(--text-scale)); }
+.notes .list-head .search-key { display: flex; pointer-events: none; padding-right: var(--sp-1); }
+.notes .list-head span:has(> .search-key) { pointer-events: none; }
+.notes .list-head .inp:focus + span > .search-key { display: none; }
 .notes .list-head .inp:focus { background: var(--ground); box-shadow: 0 0 0 1px var(--hair3), 0 0 0 3px var(--hover); outline: none; }
 .notes .list-head .ib { width: 28px; height: 28px; border-radius: var(--c-btn-r, 7px); }
 .notes .list-head .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
@@ -39,6 +42,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .item .title { flex: 1; min-width: 0; font-weight: 550; font-size: var(--fs-body); letter-spacing: -0.008em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notes .item .pin, .notes .item .kind { display: inline-flex; color: var(--muted); flex: none; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+.notes .item .tasks { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
 .notes .item .when { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
 .notes .item .sub { font-size: var(--fs-sm); line-height: 1.35; color: var(--muted); margin-top: var(--sp-05); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notes .item mark { background: var(--sel); color: var(--ink); border-radius: 3px; font-weight: var(--fw-semibold); }

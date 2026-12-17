@@ -6,11 +6,12 @@
 import { useEffect, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Skeleton, type CollabRoomState } from "@mini/kit";
+import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState } from "@mini/kit";
 import { scopeName, type NotesArrangement, type NotesRoom } from "../collab";
 import type { Note, NoteKind, NoteView, SearchHit } from "../core";
 import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
 import { TAG_LIMIT, visibleTags } from "./tagChips";
+import { QUICK_LABEL, type QuickFilter } from "../quickFilters";
 import { NoteRow } from "../NoteRow";
 import type { PurgeChoice, Ref, Sel } from "./types";
 
@@ -27,6 +28,8 @@ export interface NoteListProps {
   tags: { tag: string; count: number }[]; tag: string | null; setTag: (tag: string | null) => void; pickTag: (tag: string) => void;
   /** The kind filters on offer (none for a library of plain notes), and the one in use. */
   kinds: KindFilter[]; kind: NoteKind | null; setKind: (kind: NoteKind | null) => void;
+  /** The quick filter in use (pinned notes, or notes with open tasks) and how many notes each would show. */
+  quick: QuickFilter | null; setQuick: (quick: QuickFilter | null) => void; quickCount: Record<QuickFilter, number>;
   error: string | null; setError: (e: string | null) => void; listError: string | null; setListError: (e: string | null) => void; trashError: string | null;
   load: () => Promise<void>; loadTrash: () => Promise<void>;
   room: NotesRoom | null; scope: CollabScope | null; team: boolean; personalCopy: boolean; readOnly: boolean; compact: boolean;
@@ -38,14 +41,16 @@ export interface NoteListProps {
   railOn?: boolean;
 }
 
-/** Inside the header of the notes: search, my sort (in a room) and New note. */
+/** Inside the header of the notes: search, the sort (my own in a room) and New note. */
 export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOnly, startNew }: NoteListProps) {
   return (
     <>
     <div class="grow">
-      <Field value={query} onInput={setQuery} placeholder="Search notes" icon="search" />
+      {/* "/" anywhere outside a text box jumps here (App.tsx); the keycap says so while the box is empty. */}
+      <Field value={query} onInput={setQuery} placeholder="Search notes" icon="search" trailing={query ? undefined : <span class="search-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>} />
     </div>
-    {room && <IconButton icon="filter" label={sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title"} onClick={() => void toggleSort()} />}
+    {/* Keyed, so leaving Trash turns its back button into New note (keeping focus) rather than into this one. */}
+    <IconButton key="sort" icon="filter" label={room ? (sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title") : (sortBy() === "title" ? "Sort by most recent" : "Sort by title")} onClick={() => void toggleSort()} />
     <IconButton icon={readOnly ? "lock" : "plus"} label="New note" title={readOnly ? "View only: you can't add notes here" : undefined} onClick={startNew} disabled={readOnly} />
     </>
   );
@@ -64,7 +69,7 @@ export function TrashListHead({ closeTrash, setConfirmPurge, trash, purging, tra
 }
 
 /** Between the header and the rows: the kind and tag chips, and whatever could not be read (with its retry). */
-export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, tags, tag, pickTag, setTag, error, setError, load, loadTrash, listError, setListError, notes, hits, query, retryableSearch, workspace, setHits, setSearchAttempt, trashError }: NoteListProps) {
+export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, quick, setQuick, quickCount, tags, tag, pickTag, setTag, error, setError, load, loadTrash, listError, setListError, notes, hits, query, retryableSearch, workspace, setHits, setSearchAttempt, trashError }: NoteListProps) {
   // The most-used tags show; "+N more" opens the rest in place.
   const [allTags, setAllTags] = useState(false);
   const { shown: shownTags, hidden: hiddenTags } = visibleTags(tags, tag, allTags);
@@ -78,6 +83,8 @@ export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, tags, t
     (allTags ? group?.querySelectorAll<HTMLElement>("button[aria-pressed]")[TAG_LIMIT] : group?.querySelector<HTMLElement>('button[aria-expanded="false"]'))?.focus();
   }, [allTags]);
   const foldTags = (all: boolean) => { moved.current = true; setAllTags(all); };
+  // A quick filter with nothing to show is hidden, unless it is the one in use.
+  const quickShown = (["pinned", "tasks"] as const).filter((q) => quick === q || quickCount[q] > 0);
   return (
     <>
       {!inTrash && !railOn && kinds.length > 0 && (
@@ -86,6 +93,14 @@ export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, tags, t
           <Chip pressed={kind === null} onClick={() => setKind(null)}>{ALL_KINDS_LABEL}</Chip>
           {kinds.map((k) => (
             <Chip key={k.kind} icon={k.icon} pressed={kind === k.kind} count={k.count > 0 ? k.count : undefined} onClick={() => setKind(kind === k.kind ? null : k.kind)}>{k.label}</Chip>
+          ))}
+        </div>
+      )}
+      {!inTrash && quickShown.length > 0 && (
+        // biome-ignore lint/a11y/useSemanticElements: the same labelled group as the kind and tag filters; a fieldset would restyle the chips
+        <div class="tags quick" role="group" aria-label="Quick filters" data-mini-region="note-list/quick" data-mini-region-label="Quick filters">
+          {quickShown.map((q) => (
+            <Chip key={q} icon={q === "pinned" ? "pin" : "check"} pressed={quick === q} count={quickCount[q] > 0 ? quickCount[q] : undefined} onClick={() => setQuick(quick === q ? null : q)}>{QUICK_LABEL[q]}</Chip>
           ))}
         </div>
       )}
@@ -122,7 +137,7 @@ export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, tags, t
 }
 
 /** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
-export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, sections, sel, peerByNote, pickRow }: NoteListProps) {
+export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, quick, setQuick, sections, sel, peerByNote, pickRow }: NoteListProps) {
   return (
     <>
       {(inTrash && trashError !== null && !shown?.length) || (!inTrash && ((hits?.query === query && hits.error) || (notes === null && listError))) ? null : shown === null || (!inTrash && notes === null) ? (
@@ -135,6 +150,8 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
         <Empty icon="note" title="No notes yet" sub={team && !personalCopy && scope ? `Notes here are shared with everyone in ${scopeName(scope)}.` : "Capture a thought, a link or a to-do. Notes stay on this device, and your agent can read them."} action={readOnly || !compact ? undefined : <Button kind="primary" icon="plus" onClick={startNew}>New note</Button>} />
       ) : shown.length === 0 && query.trim() && !error && !listError ? (
         <Empty icon="search" title="No matches" sub={kind ? `Nothing in your ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged #${tag}` : ""} has “${query.trim()}”.` : tag ? `Nothing tagged #${tag} has “${query.trim()}”.` : `Nothing in your notes has “${query.trim()}”.`} />
+      ) : shown.length === 0 && quick && !error && !listError ? (
+        <Empty icon={quick === "pinned" ? "pin" : "check"} title={quick === "pinned" ? "No pinned notes here" : "No open tasks here"} sub={quick === "pinned" ? "Pin a note to keep it at the top." : "Write “- [ ] ” at the start of a line to add a task."} action={<Button size="sm" onClick={() => { setQuick(null); setKind(null); setTag(null); }}>Show all notes</Button>} />
       ) : shown.length === 0 && kind && !error && !listError ? (
         <Empty icon="filter" title={`No ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged #${tag}` : ""}`} sub="Nothing in this library matches the filters." action={<Button size="sm" onClick={() => { setKind(null); setTag(null); }}>Show all notes</Button>} />
       ) : shown.length === 0 && tag && !error && !listError ? (

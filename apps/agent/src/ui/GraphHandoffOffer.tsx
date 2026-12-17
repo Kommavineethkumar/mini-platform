@@ -174,8 +174,8 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
           <Button size="sm" disabled={busy || isComposing} onClick={checkMembers}>Check teammates again</Button>
           {(members.length > 0 || Object.values(text).some(Boolean)) && <>
             <div {...composition("task")}><Field label="Title to share" value={text.task} disabled={busy} onInput={(task) => changeDraft({ task })} /></div>
-            <div {...composition("note")}><TextArea label="What’s already done (optional)" value={text.note} disabled={busy} maxLength={4000} onInput={(note) => changeDraft({ note })} /></div>
-            <div {...composition("question")}><TextArea label="Decision you need" value={text.question} disabled={busy} maxLength={1000} onInput={(question) => changeDraft({ question })} /></div>
+            <div {...composition("note")}><TextArea label="What’s already done (optional)" value={text.note} disabled={busy} maxLength={4000} hint={`${text.note.length.toLocaleString()} of 4,000 characters`} onInput={(note) => changeDraft({ note })} /></div>
+            <div {...composition("question")}><TextArea label="Decision you need" value={text.question} disabled={busy} maxLength={1000} hint={`${text.question.length.toLocaleString()} of 1,000 characters`} onInput={(question) => changeDraft({ question })} /></div>
             <span ref={reviewControl}><Button size="sm" disabled={busy || isComposing || !ready(draft)}
               onClick={(event) => { if (composing.current || !ready(currentDraft.current)) return; setError(""); navigateReview(event.currentTarget, { ...currentDraft.current }); }}>Review offer</Button></span>
           </>}

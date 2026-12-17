@@ -1,7 +1,7 @@
 // Native Menu Bar Extra popover UI (?menubar=1). It draws the glance model the main shell publishes (state/glanceModel.ts)
 // and falls back to the background snapshot's counts until one arrives. Strict lock redaction when locked (Item 11).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton, Kbd, ListRow, platformKind } from "@mini/kit";
+import { Button, Icon, IconButton, Kbd, platformKind } from "@mini/kit";
 import {
   closeMenubarPopover,
   menubarSession,
@@ -27,31 +27,82 @@ export const RESUME_LABEL = "Resume background work";
 export const GLOBAL_PALETTE_CHORD = "Mod+Shift+K";
 const os = osOf(platformKind());
 
-function pauseSummary(pausedUntil: number | null): string {
-  if (!pausedUntil) return "Active";
-  const mins = Math.max(1, Math.ceil((pausedUntil - Date.now()) / 60_000));
-  return `Paused (${mins}m)`;
+const FOCUSABLE = "button:not(:disabled), a[href], [tabindex='0']";
+
+/** The head's one line under the name: what Mini is doing right now, in a few plain words. */
+export function headLine(o: { locked: boolean; pausedUntil: number | null; now: number; waiting: number; running: number }): string {
+  if (o.locked) return "Locked";
+  if (o.pausedUntil && o.pausedUntil > o.now) {
+    const mins = Math.max(1, Math.ceil((o.pausedUntil - o.now) / 60_000));
+    return `Paused · ${mins} min left`;
+  }
+  const parts = [o.waiting > 0 && `${o.waiting} waiting for you`, o.running > 0 && `${o.running} running`].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "Up to date";
+}
+
+/** How much of the pause is left, 0 to 1, for the thin line under the head. */
+const pauseLeft = (pausedUntil: number, now: number) => Math.min(1, Math.max(0, (pausedUntil - now) / (PAUSE_MINUTES * 60_000)));
+
+/** The three places a person jumps to from here. One press each; the palette shows its system-wide key. */
+function Launcher({ compact }: { compact?: boolean }) {
+  return (
+    <div class={`mb-list${compact ? " compact" : ""}`} role="group" aria-label="Shortcuts">
+      <button type="button" class="mb-tile" onClick={() => sendMenubarAction("palette")}>
+        <span class="mb-tile-ico"><Icon name="zap" size={16} /></span>
+        <span class="mb-tile-t">Command palette</span>
+        <Kbd>{formatChord(GLOBAL_PALETTE_CHORD, os)}</Kbd>
+      </button>
+      <button type="button" class="mb-tile" onClick={() => sendMenubarAction("voice")}>
+        <span class="mb-tile-ico"><Icon name="mic" size={16} /></span>
+        <span class="mb-tile-t">Start voice</span>
+      </button>
+      <button type="button" class="mb-tile" onClick={() => sendMenubarAction("running")}>
+        <span class="mb-tile-ico"><Icon name="server" size={16} /></span>
+        <span class="mb-tile-t">Background tasks</span>
+      </button>
+    </div>
+  );
 }
 
 export function MenuBarPopover() {
+  const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     requestMenubarReady();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
         closeMenubarPopover();
+        return;
       }
+      // Up and Down walk every control in order, Home and End jump to the ends: the whole popover works from the keyboard.
+      if (e.altKey || e.metaKey || e.ctrlKey) return;
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End") return;
+      const all = [...(root.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
+      if (!all.length) return;
+      e.preventDefault();
+      const at = all.indexOf(document.activeElement as HTMLElement);
+      const next = e.key === "Home" ? 0 : e.key === "End" ? all.length - 1
+        : e.key === "ArrowDown" ? (at + 1) % all.length : (at <= 0 ? all.length - 1 : at - 1);
+      all[next]?.focus();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   const { shown, snapshot: snap } = menubarSession.value;
-  const paused = !snap.locked && snap.pausedUntil !== null && snap.pausedUntil > Date.now();
+  // The pause countdown moves while the popover is up, and only then.
+  const [now, setNow] = useState(() => Date.now());
+  const pausing = shown && !snap.locked && snap.pausedUntil !== null;
+  useEffect(() => {
+    if (!pausing) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, [pausing, snap.pausedUntil]);
+  const paused = !snap.locked && snap.pausedUntil !== null && snap.pausedUntil > Math.max(now, Date.now());
   // The desktop learns of a lock before the main shell republishes: a model made for an unlocked session is not drawn then.
   const model = glance.value && (!snap.locked || glance.value.audience === "locked") ? glance.value : null;
   const locked = snap.locked || model?.audience === "locked";
-  const root = useRef<HTMLDivElement>(null);
 
   // Opening puts the keyboard on the first thing that needs the person.
   useEffect(() => {
@@ -70,19 +121,21 @@ export function MenuBarPopover() {
     seen.current = pending;
   }, [pending]);
 
+  const waiting = model ? model.counts.requests : snap.pendingApprovals;
+  const running = model ? model.counts.activities : 0;
+  const line = headLine({ locked, pausedUntil: snap.pausedUntil, now: Date.now(), waiting, running });
+  const mood = locked ? "locked" : paused ? "paused" : waiting > 0 ? "attn" : running > 0 ? "busy" : "calm";
+
   return (
-    <div class="mb-pop" role="dialog" aria-label="Mini menu bar status" ref={root}>
+    // `is-open` is on only while the window is up, so the open motion plays again each time the popover appears.
+    <div class={`mb-pop${shown ? " is-open" : ""}`} data-mood={mood} role="dialog" aria-label="Mini menu bar status" ref={root}>
       <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{said}</div>
       <div class="mb-head">
+        <span class={`mb-dot${locked ? " locked" : paused ? " paused" : ""}`} aria-hidden="true" />
         <div class="mb-title">
-          <span class={`mb-dot${locked ? " locked" : paused ? " paused" : ""}`} aria-hidden="true" />
-          <span>Mini</span>
-          <span class="muted" style={{ fontSize: "var(--fs-sm)", fontWeight: "var(--fw-regular)" }}>
-            {locked ? "Locked" : pauseSummary(snap.pausedUntil)}
-          </span>
+          <span class="mb-name">Mini</span>
+          <span class="mb-line" key={line}>{line}</span>
         </div>
-        {!locked && <IconButton icon="zap" label="Command palette" onClick={() => sendMenubarAction("palette")} />}
-        {!locked && <IconButton icon="gear" label="Settings" onClick={() => sendMenubarAction("settings")} />}
         {!locked && (
           <Button
             size="sm"
@@ -94,11 +147,15 @@ export function MenuBarPopover() {
             {paused ? "Resume" : "Pause"}
           </Button>
         )}
+        {!locked && <IconButton icon="gear" label="Settings" onClick={() => sendMenubarAction("settings")} />}
       </div>
+      {paused && snap.pausedUntil !== null && (
+        <div class="mb-pause" aria-hidden="true"><span style={{ transform: `scaleX(${pauseLeft(snap.pausedUntil, Date.now())})` }} /></div>
+      )}
 
       {locked ? (
         <div class="mb-locked-card" role="status">
-          <Icon name="lock" size={22} color="var(--muted)" />
+          <span class="mb-locked-ico"><Icon name="lock" size={20} color="var(--muted)" /></span>
           <div class="ttl">Mini is locked</div>
           <div class="sub">Background activity, approvals, and clipboard history are hidden until you unlock Mini.</div>
           {model && (model.counts.requests > 0 || model.counts.activities > 0) && (
@@ -109,7 +166,13 @@ export function MenuBarPopover() {
         </div>
       ) : model ? (
         <div class="mb-body">
-          {glanceIsQuiet(model) ? <div class="mb-quiet">All quiet</div> : (
+          {glanceIsQuiet(model) ? (
+            <div class="mb-calm">
+              <span class="mb-calm-orb" aria-hidden="true"><Icon name="check" size={18} /></span>
+              <div class="mb-quiet">All quiet</div>
+              <div class="mb-calm-sub">Nothing needs you right now.</div>
+            </div>
+          ) : (
             <>
               <NeedsYou model={model} />
               <NowList model={model} />
@@ -117,15 +180,11 @@ export function MenuBarPopover() {
               <QuickActions model={model} />
             </>
           )}
-          <div class="mb-shortcuts" role="group" aria-label="Shortcuts">
-            <ListRow icon="mic" title="Start voice" onClick={() => sendMenubarAction("voice")} />
-            <ListRow icon="server" title="Background tasks" onClick={() => sendMenubarAction("running")} />
-          </div>
         </div>
       ) : (
-        <>
+        <div class="mb-body">
           {/* A count shows only when it is above 0 (a tile that says 0 needs nothing); with all three at 0 the row is left out.
-              Open Mini below and Background tasks still reach the same places. */}
+              Open Mini below and Background tasks still reach the same places. Settings is the gear in the head. */}
           {(snap.pendingApprovals > 0 || snap.services > 0 || snap.routines > 0) && <div class="mb-metrics">
             {snap.pendingApprovals > 0 && <button
               type="button"
@@ -155,15 +214,10 @@ export function MenuBarPopover() {
               <span class="k">Routines</span>
             </button>}
           </div>}
-
-          <div class="mb-list" role="group" aria-label="Quick actions">
-            <ListRow icon="zap" title="Command palette" meta={<Kbd>{formatChord(GLOBAL_PALETTE_CHORD, os)}</Kbd>} onClick={() => sendMenubarAction("palette")} />
-            <ListRow icon="mic" title="Start voice" onClick={() => sendMenubarAction("voice")} />
-            <ListRow icon="server" title="Background tasks" onClick={() => sendMenubarAction("running")} />
-            {/* Settings is the gear in the head above; a row here would say it twice. */}
-          </div>
-        </>
+        </div>
       )}
+      {/* The launcher sits outside the scrolling body, so it is always in reach; it is smaller when the body has things to show. */}
+      {!locked && <Launcher compact={!!model && !glanceIsQuiet(model)} />}
 
       <div class="mb-foot">
         <Button kind="primary" size="sm" style={{ flex: 1 }} onClick={() => sendMenubarAction("open")}>

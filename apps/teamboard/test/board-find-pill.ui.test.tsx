@@ -1,0 +1,88 @@
+// @vitest-environment happy-dom
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+import { Board } from "../src/Board";
+import type { Task } from "../src/core";
+
+const request = vi.hoisted(() => vi.fn());
+vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
+  view: { id: "main" }, kv: { get: async () => undefined }, ui: { toast() {} },
+  on: () => () => {}, activeInterval: () => () => {}, portal: { request },
+} }));
+vi.mock("../src/live", () => ({ useLiveSync: () => false }));
+vi.mock("../src/sidebar", () => ({ syncSidebar: async () => {}, onSidebarActivate: () => () => {} }));
+
+const task = (id: string, column: string): Task => ({
+  id, title: `Task ${id}`, order: 0, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", column, notes: "",
+  assignee: null, assigneeLabel: null, due: null, labels: [], fields: {}, createdBy: { id: "u1", name: "Teammate" },
+  via: null, createdAt: 1, updatedAt: 1, commentCount: 0,
+});
+
+let root: HTMLDivElement;
+afterEach(() => { render(null, root); root.remove(); });
+
+async function mount(tasks: Task[], write = true) {
+  request.mockImplementation(async (_account: string, method: string, path: string) => {
+    if (method === "GET" && path.endsWith("/board")) return {
+      board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true,
+        columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }], fields: [] },
+      tasks, people: [], can: { write },
+    };
+    throw new Error(`Unexpected fixture request: ${method} ${path}`);
+  });
+  root = document.createElement("div");
+  document.body.append(root);
+  await act(async () => render(<Board ctx={{ account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }} />, root));
+  await vi.waitFor(() => expect(root.querySelectorAll("[data-task]")).toHaveLength(tasks.length));
+}
+
+it("shows the / key inside the search pill until something is typed", async () => {
+  await mount([task("a", "todo")]);
+  const find = root.querySelector(".tb-find");
+  if (!find) throw new Error("Missing search");
+  expect(find.querySelector(".tb-find-key")?.textContent).toBe("/");
+  const search = find.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]');
+  if (!search) throw new Error("Missing search field");
+  await act(async () => { search.value = "Task"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(find.querySelector(".tb-find-key")).toBeNull();
+  expect(find.querySelector('button[aria-label="Clear search"]')).not.toBeNull();
+});
+
+it("offers Add task at the foot of every column, and opens the quick add in that column", async () => {
+  await mount([task("a", "todo")]);
+  const adds = [...root.querySelectorAll<HTMLButtonElement>(".col-add")];
+  expect(adds.map((b) => [b.getAttribute("aria-label"), b.textContent?.trim()])).toEqual([
+    ["Add a task to To do", "Add task"], ["Add a task to Doing", "Add task"]]);
+  // the empty Doing column says so, with the next step right under it
+  const doing = adds[1].closest(".col");
+  expect(doing?.querySelector(".col-empty")).not.toBeNull();
+  await act(async () => adds[1].click());
+  expect(doing?.querySelector('input[aria-label="New task in Doing"]')).not.toBeNull();
+  expect(doing?.querySelector(".col-add")).toBeNull();
+});
+
+it("shows no Add task to someone who can only view the board", async () => {
+  await mount([task("a", "todo")], false);
+  expect(root.querySelector(".col-add")).toBeNull();
+});
+
+it("says once when nothing matches the search, with one step to show every task again", async () => {
+  await mount([task("a", "todo"), task("b", "doing")]);
+  const search = root.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]');
+  if (!search) throw new Error("Missing search field");
+  expect(root.querySelector(".tb-nomatch")).toBeNull();
+  await act(async () => { search.value = "zebra"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  await vi.waitFor(() => expect(root.querySelector(".tb-nomatch")?.textContent).toContain("No tasks match \u201czebra\u201d."));
+  const showAll = [...root.querySelectorAll<HTMLButtonElement>(".tb-nomatch button")].find((b) => b.textContent?.trim() === "Show all tasks");
+  if (!showAll) throw new Error("Missing Show all tasks");
+  await act(async () => showAll.click());
+  await vi.waitFor(() => expect(root.querySelectorAll("[data-task]")).toHaveLength(2));
+  expect(search.value).toBe("");
+  expect(root.querySelector(".tb-nomatch")).toBeNull();
+});
+
+it("says how many tasks are done in the header, counting the last column as done", async () => {
+  await mount([task("a", "todo"), task("b", "doing"), task("c", "doing")]);
+  expect(root.querySelector(".tb-head-done")?.textContent).toBe("2 of 3 done");
+});

@@ -1,7 +1,7 @@
 // Files tab of the inspector: the workspace's folders and files, read through the Files app's listing action (so the
 // person's agent mode and rules apply, as for any action the Agent calls). A folder opens in place; a file opens in Editor.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Icon, IconButton } from "@mini/kit";
 import { openInEditor } from "./common";
 import type { Controller } from "./controller";
 
@@ -32,10 +32,12 @@ async function list(c: Lister, path: string): Promise<Listing> {
   }
 }
 
-function Folder({ c, path, depth, current }: { c: Lister; path: string; depth: number; current: () => boolean }) {
+function Folder({ c, path, depth, current, fold }: { c: Lister; path: string; depth: number; current: () => boolean; fold: number }) {
   const [listing, setListing] = useState<Listing>({ state: "loading" });
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [again, setAgain] = useState(0);
+  // "Collapse all" closes every open folder, at every depth, without reading the listing again.
+  useEffect(() => { if (fold) setOpen({}); }, [fold]);
   useEffect(() => {
     let live = true;
     setListing({ state: "loading" });
@@ -65,10 +67,10 @@ function Folder({ c, path, depth, current }: { c: Lister; path: string; depth: n
         const full = path ? `${path}/${e.name}` : e.name;
         return e.dir ? (
           <div key={full} data-ag-tree-folder="">
-            <button type="button" class="ag-tree-row" style={pad} aria-expanded={!!open[e.name]} onClick={() => { if (current()) setOpen((o) => ({ ...o, [e.name]: !o[e.name] })); }}>
+            <button type="button" class="ag-tree-row" style={pad} title={`${open[e.name] ? "Close" : "Open"} folder ${full}`} aria-expanded={!!open[e.name]} onClick={() => { if (current()) setOpen((o) => ({ ...o, [e.name]: !o[e.name] })); }}>
               <Icon name={open[e.name] ? "down" : "right"} size={12} /><span class="ag-tree-name">{e.name}</span>
             </button>
-            {open[e.name] && <Folder c={c} path={full} depth={depth + 1} current={current} />}
+            {open[e.name] && <Folder c={c} path={full} depth={depth + 1} current={current} fold={fold} />}
           </div>
         ) : (
           <button key={full} type="button" class="ag-tree-row ag-tree-file" style={pad} title={`Open ${full} in Editor`} onClick={() => { if (current()) openInEditor(c, full); }}>
@@ -78,6 +80,22 @@ function Folder({ c, path, depth, current }: { c: Lister; path: string; depth: n
       })}
     </>
   );
+}
+
+/** Up and Down move between the tree's rows, Home and End to the first and last; Left closes an open folder. */
+export function treeKeys(e: KeyboardEvent): void {
+  const tree = e.currentTarget as HTMLElement | null;
+  const rows = [...(tree?.querySelectorAll<HTMLButtonElement>(".ag-tree-row") ?? [])];
+  if (!rows.length) return;
+  const i = rows.indexOf(document.activeElement as HTMLButtonElement);
+  const go = e.key === "ArrowDown" ? (i < 0 ? 0 : Math.min(i + 1, rows.length - 1))
+    : e.key === "ArrowUp" ? (i < 0 ? rows.length - 1 : Math.max(i - 1, 0))
+    : e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : -1;
+  if (e.key === "ArrowLeft" && i >= 0 && rows[i]?.getAttribute("aria-expanded") === "true") { rows[i]?.click(); e.preventDefault(); return; }
+  if (e.key === "ArrowRight" && i >= 0 && rows[i]?.getAttribute("aria-expanded") === "false") { rows[i]?.click(); e.preventDefault(); return; }
+  if (go < 0) return;
+  rows[go]?.focus();
+  e.preventDefault();
 }
 
 const scopeOf = (c: Lister) => {
@@ -102,6 +120,17 @@ export function FilesTree({ c }: { c: Lister }) {
     return () => { owner.active = false; off?.(); };
   }, [c, owner]);
   const current = () => owner.active && generation.current === stamp && scopeOf(c) === scope;
-  // biome-ignore lint/a11y/useSemanticElements: a list of folder and file buttons, not a form; a fieldset brings a form's box and disabled semantics
-  return <div class="ag-tree" role="group" aria-label="Workspace files" tabIndex={-1}><Folder key={JSON.stringify([owner.id, scope, stamp])} c={c} path="" depth={0} current={current} /></div>;
+  const [fold, setFold] = useState(0);
+  const [reread, setReread] = useState(0);
+  return (
+    <>
+      <div class="ag-tree-tools">
+        <span class="muted">Files</span>
+        <IconButton icon="up" size={12} label="Collapse all folders" onClick={() => setFold((n) => n + 1)} />
+        <IconButton icon="refresh" size={12} label="Refresh files" onClick={() => setReread((n) => n + 1)} />
+      </div>
+      {/* biome-ignore lint/a11y/useSemanticElements: a list of folder and file buttons, not a form; a fieldset brings a form's box and disabled semantics */}
+      <div class="ag-tree" role="group" aria-label="Workspace files" tabIndex={-1} onKeyDown={treeKeys}><Folder key={JSON.stringify([owner.id, scope, stamp, reread])} c={c} path="" depth={0} current={current} fold={fold} /></div>
+    </>
+  );
 }

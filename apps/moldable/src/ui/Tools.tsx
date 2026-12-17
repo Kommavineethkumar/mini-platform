@@ -21,6 +21,8 @@ export function Tools(p: SurfaceProps) {
   const [tools, setTools] = useState(() => session.listTools());
   const [selectedId, setSelectedId] = useState<string>();
   const [deleting, setDeleting] = useState(false);
+  // Views made in this visit carry a small New badge until Moldable is reopened.
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
   const root = useRef<HTMLDivElement>(null);
   useNav("tools", (r) => setSelectedId(r.toolId));
   useEffect(() => {
@@ -33,6 +35,7 @@ export function Tools(p: SurfaceProps) {
   const create = async (base: string, title: string, source: string, changes?: Tool["changes"]) => {
     const id = uniqueId(base, session.listTools().map((t) => t.id));
     await session.saveTool({ id, title, source, enabled: true, ...(changes ? { changes } : {}) });
+    setFresh((f) => new Set(f).add(id));
     setSelectedId(id);
   };
   const remove = (gone: Tool) => {
@@ -63,6 +66,7 @@ export function Tools(p: SurfaceProps) {
                 <Toggle on={t.enabled} label={`${t.title} is on`} onChange={(on) => void session.setToolEnabled(t.id, on)} />
                 <button type="button" class="sf-tool-title" aria-current={t.id === tool?.id ? "true" : undefined} onClick={() => setSelectedId(t.id)}
                   title={t.enabled ? `Tab order: ${session.views.list().find((d) => d.id === `tool:${t.id}`)?.priority ?? 0}` : undefined}>{t.title}</button>
+                {fresh.has(t.id) && <span class="sf-new">New</span>}
               </div>
               {!t.enabled && t.error && <p class="sf-error-text">View turned off after an error: {t.error}.</p>}
             </li>

@@ -491,3 +491,26 @@ fn resolver_guard_blocks_names_that_resolve_inward() {
         .unwrap();
     assert_eq!(ok.len(), 1);
 }
+
+#[test]
+fn public_only_holds_an_exact_entry_to_public_addresses() {
+    use Verdict::*;
+    assert_eq!(narrow_public(Explicit { local: true }), Denied);
+    assert_eq!(narrow_public(Explicit { local: false }), Public); // the guarded resolver then applies
+    assert_eq!(narrow_public(Public), Public);
+    assert_eq!(narrow_public(Denied), Denied);
+}
+
+#[tokio::test]
+async fn public_only_refuses_a_listed_loopback_server() {
+    let (port, seen) = serve(|_| http("200 OK", &[], b"hi"));
+    let env = FakeEnv::temp();
+    let url = format!("http://127.0.0.1:{port}/");
+    let e = call_cap(&env, &NetCap, Some("dev.net"), "local:ws_1", "request", json!({"url": url}), json!({"hosts": ["127.0.0.1"], "publicOnly": true}))
+        .await
+        .unwrap_err();
+    assert!(e.message.contains("local or private"), "{}", e.message);
+    assert!(seen.lock().unwrap().is_empty(), "nothing was sent");
+    // Without the flag the same grant still reaches it, as before.
+    assert!(fetch(json!(["127.0.0.1"]), json!({"url": format!("http://127.0.0.1:{port}/")})).await.is_ok());
+}

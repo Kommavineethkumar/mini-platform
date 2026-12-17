@@ -1,10 +1,13 @@
+import { deriveCaps } from "../core/app/permissions";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Chip, Icon, IconButton, ListRow, MenuItem, Popover, Segmented, Tabs } from "@mini/kit";
 import { readPointed, type Pointed } from "../core/point";
 import { beforeLabel, clampSplit, splitKey, type Before } from "../core/compare";
 import { readRetext, type Retext } from "../core/words";
+import { type Mark, readMarks, readToured, type Toured } from "../core/whereChanged";
 import type { Look } from "../core/look";
+import type { PreviewAnswer } from "../core/app/reach";
 import { LOOK_WIDTH, LookPanel } from "./LookPanel";
 import { AllSizes } from "./AllSizes";
 
@@ -125,7 +128,28 @@ export interface AppStageProps {
    * chat box when a size does not fit.
    */
   sizes?: { onFix?: (ask: string) => void };
+  /**
+   * Answers the app's `mini.ask` in the preview with Builder's own model (core/app/reach.ts). Absent: the call fails in the
+   * preview with a plain message. Only used when the app's kept permissions include the AI model, which the person allowed.
+   */
+  answer?: PreviewAnswer;
+  /** Show where it changed (Labs `labsWhereChanged`). Absent: nothing in the frame notes the app's parts or walks through them. */
+  where?: StageWhere;
 }
+
+/** What the stage needs to walk through a change: which walk to make, and where what it found goes. */
+export interface StageWhere {
+  /**
+   * A walk through what changed since `before` (the html of the version before), made once the version on show is the current
+   * one. A new `key` asks again.
+   */
+  tour?: { key: number; before: string };
+  /** What the walk found, for the walk with this key. */
+  onToured: (key: number, t: Toured) => void;
+}
+
+/** Parts noted per shown version are kept for this many versions, so the one before a change is still known when it lands. */
+const MARKS_KEPT = 12;
 
 /** What the stage needs for Quick style: where a kept look goes, and whether a change is running. */
 export interface StageLook {
@@ -157,7 +181,9 @@ export interface StagePoint {
  * with a label of its width, and Reload. It has no theme switch (the app follows Mini's), no tabs and no call log: an html app
  * talks to no pretend SDK.
  */
-export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look, sizes }: AppStageProps) {
+export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look, sizes, answer, where }: AppStageProps) {
+  // Answered only while the app as it stands uses the model (which the person allowed when that was added), not by what its header remembers.
+  const answers = answer && draft.app && deriveCaps(draft.app.html, [], []).caps.includes("model") ? answer : undefined;
   const [comparing, setComparing] = useState(false);
   const [allSizes, setAllSizes] = useState(false);
   const [styling, setStyling] = useState<{ x: number; y: number } | null>(null);
@@ -181,11 +207,41 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   pointRef.current = point;
   const wordsRef = useRef(words);
   wordsRef.current = words;
-  const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look ? {
+  const whereRef = useRef(where);
+  whereRef.current = where;
+  // Show where it changed: each shown version's parts, by data and page, and which page the frame last loaded.
+  const marks = useRef(new Map<string, Mark[]>());
+  const shownHtml = useRef<string | undefined>(undefined);
+  const shownData = useRef(data);
+  const htmlNow = draft.app?.html;
+  const htmlNowRef = useRef(htmlNow);
+  htmlNowRef.current = htmlNow;
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const toured = useRef(where?.tour?.key ?? 0);
+  const walking = useRef(0);
+    const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look || where || answers ? {
+    ...(answers ? { answer: answers } : {}),
     point: Boolean(point),
     words: Boolean(words),
     look: Boolean(look),
+    where: Boolean(where),
     onEvent: (e) => {
+      if (e.type === "marks") {
+        const got = readMarks(e);
+        if (!got || shownHtml.current === undefined) return;
+        const m = marks.current;
+        const k = `${shownData.current}|${shownHtml.current}`;
+        m.delete(k);
+        m.set(k, got);
+        while (m.size > MARKS_KEPT) m.delete(m.keys().next().value as string);
+        return;
+      }
+      if (e.type === "toured") {
+        const got = readToured(e);
+        if (got && walking.current) whereRef.current?.onToured(walking.current, got);
+        return;
+      }
       if (e.type === "words-off") { wordsRef.current?.onToggle(false); return; }
       if (e.type === "retext") {
         const got = readRetext(e);
@@ -211,9 +267,23 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
   };
   useEffect(sync, [on, editing, pathKey, p.command]);
   const glowed = useRef(point?.glow?.key ?? 0);
+  // A walk is sent once the version on show is the current one; the frame starts it when its page has settled.
+  const walk = () => {
+    const t = whereRef.current?.tour;
+    if (!t || t.key === toured.current || shownHtml.current !== htmlNowRef.current) return;
+    toured.current = t.key;
+    const before = marks.current.get(`${dataRef.current}|${t.before}`);
+    if (!before) return;
+    walking.current = t.key;
+    p.command("tour", { before });
+  };
+  useEffect(walk, [where?.tour?.key, p.command]);
   const loaded = () => {
     p.loaded();
+    shownHtml.current = htmlNowRef.current;
+    shownData.current = dataRef.current;
     sync();
+    walk();
     const g = pointRef.current?.glow;
     if (g && g.key !== glowed.current) {
       glowed.current = g.key;

@@ -5,7 +5,7 @@ import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
 import { sentencePrefill } from "./core/draftCreate";
 import { HANDOFF_SEEN_KEY } from "./core/handoff";
 import { FEEDBACK_DONE_KEY } from "./core/feedback";
-import { BOARDS_KEY } from "./core/inStep";
+import { BOARDS_KEY, SESSIONS_KEY } from "./core/inStep";
 import { TRAIL_BOOK_KEY } from "./core/trail";
 import { connect } from "./core/connect";
 import { Store, type KvLike } from "./core/persist";
@@ -60,7 +60,7 @@ async function fetchInstalledActions(inside: boolean): Promise<InstalledAction[]
   try {
     const result: unknown = await mini.request("GET", "/api/v1/actions?context=current");
     const rows = Array.isArray(result) ? result : result && typeof result === "object" && "actions" in result && Array.isArray(result.actions) ? result.actions : [];
-    return rows.filter(a => a && typeof a.id === "string").map(a => ({ id: a.id, title: String(a.title ?? a.id), appName: String(a.appName ?? a.appId ?? "Mini"), sideEffect:String(a.sideEffect??"local"), ...(a.input && typeof a.input === "object" ? { input: a.input } : {}) }));
+    return rows.filter(a => a && typeof a.id === "string").map(a => ({ id: a.id, title: String(a.title ?? a.id), appName: String(a.appName ?? a.appId ?? "Mini"), sideEffect:String(a.sideEffect??"local"), ...(a.input && typeof a.input === "object" ? { input: a.input } : {}), ...(typeof a.description === "string" ? { description: a.description } : {}), ...(typeof a.handler === "string" ? { handler: a.handler } : {}), ...(a.output && typeof a.output === "object" ? { output: a.output } : {}) }));
   } catch { /* The visual studio works without connected actions. */ return []; }
 }
 
@@ -157,6 +157,8 @@ async function boot() {
         done: { get: () => mini.kv.get(FEEDBACK_DONE_KEY), set: (v: unknown) => mini.kv.set(FEEDBACK_DONE_KEY, v) },
         // Keeping the board in step (Labs, core/inStep.ts): what was last put on a board, per app.
         boards: { get: () => mini.kv.get(BOARDS_KEY), set: (v: unknown) => mini.kv.set(BOARDS_KEY, v) },
+        // Keeping the session in step (Labs): what a review session was last sent or told, per app.
+        sessions: { get: () => mini.kv.get(SESSIONS_KEY), set: (v: unknown) => mini.kv.set(SESSIONS_KEY, v) },
       },
       request: (method: string, path: string) => mini.request(method, path),
       // The shell's install review takes it from here (ui/shell/src/state/builderHook.ts); it does not answer Builder.

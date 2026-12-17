@@ -1,0 +1,69 @@
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Chip, ChipGroup, Icon, LinkButton } from "@mini/kit";
+import type { Row } from "./core";
+import { categoryCounts, filterHours, groupByDay, highlight, isoDay, weekSummary } from "./history";
+import "./history.css";
+
+function typing(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+}
+
+function Marked({ text, query }: { text: string; query: string }) {
+  return <>{highlight(text, query).map((part, i) => part.hit ? <mark key={i} class="ch-hist-hit">{part.text}</mark> : part.text)}</>;
+}
+
+/** Past hours, searchable ("/" focuses the field, Escape clears it), filtered by category and grouped by day. */
+export function HistoryList({ hours, today = isoDay(new Date()), onExport }: { hours: Row[]; today?: string; onExport?: (rows: Row[]) => void }) {
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<string | null>(null);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || typing(e.target)) return;
+      e.preventDefault();
+      input.current?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+  const counts = useMemo(() => categoryCounts(hours), [hours]);
+  const active = category && counts.some((c) => c.category === category) ? category : null;
+  const shown = useMemo(() => filterHours(hours, query, active), [hours, query, active]);
+  const groups = useMemo(() => groupByDay(shown, today), [shown, today]);
+  const week = useMemo(() => weekSummary(hours, today), [hours, today]);
+  const filtering = Boolean(query.trim() || active);
+  if (!hours.length) return null;
+  return <>
+    <div class="ch-hist-summary">
+      <span><strong>{week.logged}</strong> {week.logged === 1 ? "hour" : "hours"} logged this week</span>
+      {week.topCategory && <span>Most used: <strong>{week.topCategory}</strong></span>}
+    </div>
+    <div class="ch-hist-tools">
+      <div class="ch-hist-search">
+        <span class="ch-hist-search-icon"><Icon name="search" size={14} /></span>
+        <input ref={input} class="inp" type="search" aria-label="Search hours" placeholder="Search hours" value={query}
+          onInput={(e) => setQuery(e.currentTarget.value)}
+          onKeyDown={(e) => { if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} />
+        {!query && <span class="ch-hist-key" aria-hidden="true">/</span>}
+      </div>
+      {counts.length > 1 && <ChipGroup label="Filter by category">
+        <Chip size="sm" pressed={!active} count={hours.length} onClick={() => setCategory(null)}>All</Chip>
+        {counts.map((c) => <Chip key={c.category} size="sm" pressed={active === c.category} count={c.count} onClick={() => setCategory(active === c.category ? null : c.category)}>{c.category}</Chip>)}
+      </ChipGroup>}
+    </div>
+    {(query.trim() || active) && <div class="ch-hist-found">
+      <span role="status">{shown.length ? `${shown.length} of ${hours.length} ${hours.length === 1 ? "hour" : "hours"}` : "No hours match."}</span>
+      {onExport && shown.length > 0 && <LinkButton onClick={() => onExport(shown)}>Export these as CSV</LinkButton>}
+    </div>}
+    {groups.map((g, i) => {
+      const expanded = open[g.day] ?? (filtering || i === 0 || groups.length <= 3);
+      const listId = `ch-hist-day-${g.day}`;
+      return <section key={g.day} aria-label={g.label}>
+      <h3 class="ch-hist-day">{g.label}<span class="ch-hist-day-count"><span class="sr-only">, </span>{g.hours.length}<span class="sr-only">{g.hours.length === 1 ? " hour" : " hours"}</span></span>
+        <button type="button" class="ch-hist-toggle" aria-expanded={expanded} aria-controls={listId} aria-label={`${expanded ? "Collapse" : "Expand"} ${g.label}`} onClick={() => setOpen({ ...open, [g.day]: !expanded })}>{expanded ? "Collapse" : "Expand"}</button></h3>
+      <div id={listId} hidden={!expanded}>{g.hours.map((h) => <article key={String(h.id)}><strong>{String(h.startTime ?? "")} · <Marked text={String(h.intention ?? "")} query={query} /></strong>{typeof h.category === "string" && h.category ? <span class="ch-hist-cat">{h.category}</span> : null}{h.output ? <p><Marked text={String(h.output)} query={query} /></p> : null}</article>)}</div>
+    </section>;
+    })}
+  </>;
+}

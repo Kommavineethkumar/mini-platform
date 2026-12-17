@@ -1212,3 +1212,45 @@ it("marks only off-track and at-risk check-ins with a pill", async () => {
   expect(shaky!.textContent).toMatch(/at risk/i);
   expect(shaky!.innerHTML).toContain("--r-pill");
 });
+
+it("shows how many days in a row someone has checked in", async () => {
+  const day = 24 * 3_600_000, now = Date.now();
+  mocks.store.set(key({ workspace: "local:one" }, "updates"), [0, 1, 2].map(n => ({ id: `d${n}`, body: `Day ${n}`, health: "on_track", createdAt: now - n * day })));
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Day 2"));
+  expect(host.querySelector(".streak")?.textContent).toBe("3 days in a row");
+});
+
+it("searches past check-ins, with / to jump to the search box", async () => {
+  mocks.store.set(key({ workspace: "local:one" }, "updates"), ["Shipped login", "Fixed search", "Wrote docs", "Planned launch"].map((body, n) => ({ id: `s${n}`, body, health: "on_track", createdAt: 100 + n })));
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Planned launch"));
+  const input = must(host.querySelector<HTMLInputElement>('input[aria-label="Search check-ins"]'), "search box");
+  await act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })); });
+  expect(document.activeElement).toBe(input);
+  await act(() => { input.value = "login"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(host.textContent).toContain("Shipped login");
+  expect(host.textContent).not.toContain("Wrote docs");
+  await act(() => { input.value = "nothing here"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(host.textContent).toContain("No check-ins match");
+  await act(() => { must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Clear search"), "clear").click(); });
+  expect(host.textContent).toContain("Wrote docs");
+});
+
+it("an empty feed offers one next step that puts the cursor in the form", async () => {
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+  await act(() => { must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Write your first check-in"), "start").click(); });
+  expect(document.activeElement).toBe(host.querySelector(".composer textarea"));
+});
+
+it("copies a past check-in as text", async () => {
+  const writeText = vi.fn(async () => {});
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  mocks.store.set(key({ workspace: "local:one" }, "updates"), [{ id: "c1", body: "Shipped login", health: "on_track", createdAt: 100 }]);
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Shipped login"));
+  await act(async () => { must(host.querySelector<HTMLButtonElement>('[aria-label="Copy as text"]'), "copy").click(); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Check-in copied."));
+  expect(writeText).toHaveBeenCalledWith("Shipped login");
+});

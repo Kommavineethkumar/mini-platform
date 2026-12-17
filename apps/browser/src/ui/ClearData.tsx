@@ -15,6 +15,7 @@ import { hostOf } from "../core/url";
 import { forgetSiteAnswers } from "../live";
 import { currentEngine } from "../engines/registry";
 import { wv } from "../webview";
+import { clearSummary } from "./clearSummary";
 
 type Outcome = { ok: boolean; text: string };
 
@@ -27,6 +28,7 @@ export function ClearDataPanel({ onClose }: { onClose(): void }) {
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
   const name = useId();
+  const summaryId = useId();
   const origins = scope === "site" ? siteOrigins(site) : undefined;
   const siteBad = scope === "site" && !!site.trim() && !origins;
   const ready = !busy && kinds.length > 0 && (scope === "all" || !!origins);
@@ -62,8 +64,11 @@ export function ClearDataPanel({ onClose }: { onClose(): void }) {
         <legend class="sec-title" style={{ padding: 0 }}>What to clear</legend>
         {DATA_KINDS.map((k) => <Checkbox key={k} checked={kinds.includes(k)} disabled={busy} onChange={(on) => toggle(k, on)} label={KIND_LABELS[k]} />)}
       </fieldset>
+      {!outcome?.ok && <div id={summaryId} class="muted" data-testid="clear-summary" style={{ fontSize: "var(--fs-sm)" }}>
+        {clearSummary(kinds, range, scope === "all" ? undefined : origins ? hostOf(origins[0]) : null)}
+      </div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
-        <Button size="sm" kind="danger" disabled={!ready} busy={busy} onClick={() => void clear()}>Clear</Button>
+        <Button size="sm" kind="danger" disabled={!ready} busy={busy} describedBy={outcome?.ok ? undefined : summaryId} onClick={() => void clear()}>Clear</Button>
         <Button size="sm" kind="ghost" disabled={busy} onClick={onClose}>{outcome?.ok ? "Done" : "Cancel"}</Button>
       </div>
       <div role="status" aria-live="polite" style={{ fontSize: "var(--fs-sm)" }}>{busy ? "Clearing…" : outcome?.ok ? outcome.text : ""}</div>

@@ -14,6 +14,7 @@ import { GridCtl, cellAtPoint } from "../src/ui/gridctl";
 import { DOC_KEY } from "../src/core/doc";
 import { insertIndexForCell } from "../src/core/grid";
 import { SETUP_DISMISSED_KEY } from "../src/core/setup";
+import { NEW_WIDGETS_KEY } from "../src/core/newWidgets";
 import type { HostApi } from "../src/client";
 import type { Doc, WidgetDecl } from "../src/core/types";
 
@@ -360,5 +361,109 @@ describe("custom widget preview", () => {
       expect(btn("Run and see the output")?.disabled).toBe(false);
       expect(invoke.mock.calls).toEqual([["tasks.read", { project:"First project" }]]);
     } finally { s.dispose(); }
+  });
+});
+
+describe("the catalog search shortcut", () => {
+  it("focuses the search field when you press / outside a text field, and shows the / key", async () => {
+    await mount();
+    const inp = root.querySelector<HTMLInputElement>('input[aria-label="Search widgets"]')!;
+    expect(inp.getAttribute("aria-keyshortcuts")).toBe("/");
+    expect(root.querySelector(".cat-search .kbd")?.textContent).toBe("/");
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(inp);
+  });
+
+  it("leaves / alone while you type in a field", async () => {
+    await mount();
+    const other = document.createElement("textarea");
+    document.body.append(other);
+    other.focus();
+    const ev = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+    other.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(other);
+    other.remove();
+  });
+});
+
+describe("New badges", () => {
+  afterEach(() => localStorage.removeItem(NEW_WIDGETS_KEY));
+  it("shows New on a widget the catalog had not shown before, and not on the others", async () => {
+    const all = catalogEntries({ decls: { value: DECLS }, library: { value: LIB } } as never).filter((e) => e.kind !== "library");
+    localStorage.setItem(NEW_WIDGETS_KEY, JSON.stringify(Object.fromEntries(all.filter((e) => e.key !== "a:dev.mini.agent:runs").map((e) => [e.key, 0]))));
+    await mount();
+    const card = root.querySelector('[data-entry="a:dev.mini.agent:runs"]');
+    expect(card?.querySelector(".cat-new")?.textContent).toBe("New");
+    expect(card?.getAttribute("aria-label")).toContain(", new");
+    expect(root.querySelectorAll(".cat-new").length).toBe(1);
+  });
+});
+
+describe("the New chip", () => {
+  afterEach(() => localStorage.removeItem(NEW_WIDGETS_KEY));
+  it("shows only when something is new, and narrows the list to the new widgets", async () => {
+    await mount();
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent?.startsWith("New"))).toBe(false);
+    render(null, root);
+    const all = catalogEntries({ decls: { value: DECLS }, library: { value: LIB } } as never).filter((e) => e.kind !== "library");
+    localStorage.setItem(NEW_WIDGETS_KEY, JSON.stringify(Object.fromEntries(all.filter((e) => e.key !== "a:dev.mini.agent:runs").map((e) => [e.key, 0]))));
+    await mount();
+    const chip = [...root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("New"))!;
+    expect(chip).toBeTruthy();
+    await act(async () => { chip.click(); });
+    expect([...root.querySelectorAll(".cat-list [data-entry]")].map((c) => c.getAttribute("data-entry"))).toEqual(["a:dev.mini.agent:runs"]);
+  });
+});
+
+describe("clearing the catalog search", () => {
+  it("Escape in the search field clears the words and keeps you editing", async () => {
+    const s = await mount();
+    const inp = root.querySelector<HTMLInputElement>('input[aria-label="Search widgets"]')!;
+    const every = root.querySelectorAll(".cat-list [data-entry]").length;
+    await act(async () => { inp.value = "runs widget"; inp.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.querySelectorAll(".cat-list [data-entry]").length).toBeLessThan(every);
+    await act(async () => { inp.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(inp.value).toBe("");
+    expect(root.querySelectorAll(".cat-list [data-entry]").length).toBe(every);
+    expect(s.editing.value).toBe(true);
+  });
+});
+
+describe("the catalog's widget count", () => {
+  it("shows every widget, then how many match a search", async () => {
+    await mount();
+    const count = () => root.querySelector(".cat-count")!.textContent;
+    const every = root.querySelectorAll(".cat-list [data-entry]").length;
+    expect(count()).toBe(String(every));
+    const inp = root.querySelector<HTMLInputElement>('input[aria-label="Search widgets"]')!;
+    await act(async () => { inp.value = "runs widget"; inp.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(count()).toBe(`${root.querySelectorAll(".cat-list [data-entry]").length} of ${every}`);
+  });
+});
+
+describe("the E shortcut", () => {
+  const press = (target: EventTarget = document.body) => act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true, cancelable: true })); });
+  it("leaves edit mode and enters it again, and says so in the buttons' tooltips", async () => {
+    const s = await mount();
+    expect(btn("Done")!.getAttribute("title")).toBe("Done (E)");
+    await press();
+    expect(s.editing.value).toBe(false);
+    expect(btn("Edit")!.getAttribute("title")).toBe("Edit dashboard (E)");
+    expect(btn("Edit")!.getAttribute("aria-keyshortcuts")).toBe("E");
+    await press();
+    expect(s.editing.value).toBe(true);
+  });
+  it("types an e in a text field instead", async () => {
+    const s = await mount();
+    await press(root.querySelector<HTMLInputElement>('input[aria-label="Search widgets"]')!);
+    expect(s.editing.value).toBe(true);
+  });
+  it("does nothing while a sheet is open", async () => {
+    const s = await mount();
+    modal.value = { t: "reset" };
+    await press();
+    expect(s.editing.value).toBe(true);
   });
 });

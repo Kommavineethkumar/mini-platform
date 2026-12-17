@@ -50,7 +50,7 @@ const did = (): string[] => called().filter((c) => !c.startsWith("mindKey("));
 beforeEach(() => {
   acts = {
     dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
-    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), mindKey: vi.fn(() => false),
+    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), zoom: vi.fn(), mindKey: vi.fn(() => false),
   };
   const store = new Layout();
   store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })]]) as Doc);
@@ -346,5 +346,34 @@ describe("the snap keys", () => {
     press({ key: "`", mod: true });
     window.dispatchEvent(new Event("blur"));
     expect(snap.current).toEqual({ mod: false, off: false });
+  });
+});
+
+describe("zoom keys", () => {
+  it("reads each zoom chord, and nothing else", async () => {
+    const { zoomKeyFor } = await import("../src/keymap");
+    const k = (key: string, code: string, m: { mod?: boolean; shift?: boolean; alt?: boolean } = {}) =>
+      zoomKeyFor({ key, code, metaKey: !!m.mod, ctrlKey: false, shiftKey: !!m.shift, altKey: !!m.alt });
+    expect(k("=", "Equal", { mod: true })).toBe("in");
+    expect(k("+", "Equal", { mod: true, shift: true })).toBe("in");
+    expect(k("-", "Minus", { mod: true })).toBe("out");
+    expect(k("0", "Digit0", { mod: true })).toBe("actual");
+    expect(k("!", "Digit1", { shift: true })).toBe("fit");
+    expect(k(")", "Digit0", { shift: true })).toBe("actual");
+    expect(k("@", "Digit2", { shift: true })).toBe("selection");
+    expect(k("1", "Digit1")).toBeNull();
+    expect(k("=", "Equal")).toBeNull();
+    expect(k("=", "Equal", { mod: true, alt: true })).toBeNull();
+  });
+});
+
+describe("find a layer", () => {
+  it("keeps the layers whose name has every word typed", async () => {
+    const { filterLayers } = await import("../src/BoardView");
+    const shapes = new Map<ShapeId, { kind: string; text?: string }>([[A, { kind: "sticky", text: "Launch plan" }], [B, { kind: "sticky", text: "Budget" }]]);
+    const get = (id: ShapeId) => shapes.get(id);
+    expect(filterLayers([A, B], "", get)).toEqual([A, B]);
+    expect(filterLayers([A, B], "PLAN launch", get)).toEqual([A]);
+    expect(filterLayers([A, B], "nothing", get)).toEqual([]);
   });
 });

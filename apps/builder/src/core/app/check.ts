@@ -4,12 +4,15 @@
 // the sandbox are). Pure: no DOM, no Preact. The only import is the kit's icon table.
 import { ICONS } from "@mini/kit/src/icons";
 import type { AppHeader } from "./format";
-import { BRIDGE_ATTR } from "./sanitize";
+import { fetchProblems } from "./reach";
+import { BRIDGE_ATTR, scriptType } from "./sanitize";
 
 export type CheckCode =
   | "html.no-script"
   | "html.navigate"
   | "html.network"
+  | "html.fetch-url"
+  | "html.mini-call"
   | "html.inline-handler"
   | "html.storage"
   | "html.size"
@@ -32,9 +35,10 @@ const SIZE_ERROR_BYTES = 48 * 1024;
 const MAX_PER_CODE = 5;
 
 const MESSAGES = {
+  miniCall: 'Call Mini plainly, so Mini can see what the app uses: if (typeof mini !== "undefined" && mini.fetch) { await mini.fetch("https://…") }. Do not write mini?.fetch, mini["fetch"] or keep mini.fetch in a variable; the same goes for mini.ask, mini.use and mini.inbox.',
   noScript: "The app has no script, so nothing on it can respond.",
   navigate: "The app tries to open another page or website. Mini apps stay on one screen.",
-  network: "The app tries to reach the internet. Mini apps work offline.",
+  network: 'The app uses fetch, XMLHttpRequest or a socket, which Mini blocks. To get data from a website use await mini.fetch("https://…") instead; otherwise keep everything in the page.',
   inlineHandler: "The page uses onclick-style attributes, which Mini blocks. Attach handlers in the script with addEventListener.",
   storage: "The app reaches past localStorage to the browser's own storage. Use localStorage on its own; Mini saves it for the app.",
   color: "A color is set outside the color variables, so it may not match light and dark mode. Use a variable like var(--accent).",
@@ -54,8 +58,22 @@ const REMOTE_URL_RES: readonly RegExp[] = [
   /@import\s+(?:url\(\s*)?["']?\s*(?:https?:)?\/\//gi,
 ];
 
+/**
+ * Uses of `mini` that the capability derivation cannot read (permissions.ts, reach.ts, crossApp.ts match `mini.name(`):
+ * optional calls, bracket access and a method kept in a variable. They would ship a feature that never works, so each is
+ * a problem the model is asked to rewrite as a plain call.
+ */
+const SCRIPT_MINI_RES: readonly RegExp[] = [
+  /(?<![\w$.])mini\s*\?\.\s*(?:fetch|ask|use|notify|inbox)\b/g,
+  /(?<![\w$.])mini\s*\.\s*(?:fetch|ask|use|inbox)\s*\?\.\s*\(/g,
+  /(?<![\w$.])mini\s*(?:\?\.)?\s*\[/g,
+  /[=:(,]\s*mini\s*\.\s*(?:fetch|ask|use)\s*(?=[;,)\n}]|\.bind\b)/g,
+];
+
 const SCRIPT_NAVIGATE_RES: readonly RegExp[] = [
   /\bwindow\.open\s*\(/g,
+  /\b(?:window|self|globalThis|top|parent|frames)\s*(?:\?\.)?\s*\[\s*["'`]open["'`]\s*\]/g,
+  /\b(?:self|globalThis|top|parent|frames)\s*\.\s*open\s*\(/g,
   /(?<![\w$.])(?<!(?:let|const|var)\s+)(?:(?:window|document|self|top|parent)\.)?location(?:\.href)?\s*=(?![=>])/g,
   /\blocation\.(?:assign|replace)\s*\(/g,
 ];
@@ -112,8 +130,11 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
 
   for (const { body, at } of scripts) {
     for (const re of SCRIPT_NAVIGATE_RES) found.each(body, at, re, "html.navigate", "error", MESSAGES.navigate);
+    for (const re of SCRIPT_MINI_RES) found.each(body, at, re, "html.mini-call", "error", MESSAGES.miniCall);
     for (const re of SCRIPT_NETWORK_RES) found.each(body, at, re, "html.network", "error", MESSAGES.network);
     for (const re of SCRIPT_STORAGE_RES) found.each(body, at, re, "html.storage", "error", MESSAGES.storage);
+    // The internet only through mini.fetch, and only to a site the code names in plain text (reach.ts).
+    for (const p of fetchProblems(body)) found.add("html.fetch-url", "error", p.at === undefined ? undefined : at + p.at, p.message);
   }
 
   for (const style of html.matchAll(STYLE_RE)) {
@@ -189,7 +210,7 @@ function colorProblems(found: Found, css: string, offset: number): void {
 function scriptBodies(html: string): { body: string; at: number }[] {
   const bodies: { body: string; at: number }[] = [];
   for (const match of html.matchAll(SCRIPT_RE)) {
-    const type = /\btype\s*=\s*["']?([^"'\s>]*)/i.exec(match[1])?.[1];
+    const type = scriptType(match[1]);
     if (type && !JS_TYPE_RE.test(type)) continue;
     bodies.push({ body: match[2], at: match.index + match[0].indexOf(">") + 1 });
   }

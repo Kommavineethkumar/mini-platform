@@ -1,5 +1,6 @@
 // The command palette (⌘K), the keyboard shortcuts sheet (⌘/) and the workspace's global shortcuts.
 import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName, type ExportOutcome } from "./export";
+import { openFindInChat } from "./FindInChat";
 import { Icon, IconButton, Kbd, useFocusScope } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -59,6 +60,9 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "shift+enter", label: "New line", group: "Composer" },
   { keys: "alt+up", label: "Move a focused queued message up (alt+down: down)", group: "Composer" },
   { keys: "/", label: "Commands, templates and skills", group: "Composer" },
+  { keys: "/", label: "Find in this chat (outside the message box)", group: "This chat" },
+  { keys: "end", label: "Jump to the latest message (outside the message box)", group: "This chat" },
+  { keys: "home", label: "Go to the top of the chat (outside the message box)", group: "This chat" },
   { keys: "@", label: "Mention a bot, skill, memory or file", group: "Composer" },
 ];
 
@@ -121,6 +125,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   if (typeof c.toggleFollowRemote === "function") {
     out.push({ id: "remote.follow", label: s.followRemote !== false ? "Stop following chats started from another device" : "Follow chats started from another device", group: "Workspace", icon: "sync", words: "switch remote prompt phone another device open here", run: () => c.toggleFollowRemote() });
   }
+  if (conv) out.push({ id: "chat.find", label: "Find in this chat", group: "This chat", icon: "search", keys: "/", words: "search messages answers text", run: () => openFindInChat() });
   out.push({ id: "shortcuts", label: "Keyboard shortcuts", group: "Workspace", icon: "keyboard", keys: "mod+/", run: () => c.toggleShortcuts(true) });
   for (const m of INTERACTION_MODES) {
     out.push({ id: `imode.${m}`, label: `Switch to ${IMODE_LABEL[m]}`, group: "Mode", icon: IMODE_ICON[m], sub: s.interactionMode === m ? "Current" : undefined, words: "interaction mode", run: () => c.setInteractionMode(m) });

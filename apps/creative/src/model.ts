@@ -106,10 +106,37 @@ export const LABEL_ICON: Record<Label, string> = { idea: "zap", question: "info"
 export const isLabel = (x: unknown): x is Label => typeof x === "string" && (LABELS as readonly string[]).includes(x);
 
 export interface Card {
-  t: "card"; text: string; lane: string; by: Person; at: number; label?: Label | null;
+  /** Who wrote it. Absent only on a card an app wrote (`fromApp`), which no person wrote. */
+  t: "card"; text: string; lane: string; by?: Person; at: number; label?: Label | null;
   /** Closing the loop (Trail, Labs): marked "Changed in Builder"; absent or null when it is not. */
   changed?: ChangedMark | null;
+  /**
+   * Keeping the session in step (Trail, Labs; sessionInStep.ts): a card no person wrote, "What changed in <app>", written by
+   * Creative when Builder said the app changed. Only which app and when; a card has either `by` or this, never both.
+   */
+  fromApp?: FromApp;
 }
+/** The apps that may write a card of their own into a session. */
+export const CARD_APPS = ["builder"] as const;
+export type CardApp = (typeof CARD_APPS)[number];
+export const CARD_APP_NAME: Record<CardApp, string> = { builder: "Builder" };
+export interface FromApp { app: CardApp; at: number }
+/** Who a card says wrote it, in words: a person's name, or the app's ("Builder"). */
+export const writerOf = (c: Pick<Card, "by" | "fromApp">): string => c.by?.name ?? (c.fromApp ? CARD_APP_NAME[c.fromApp.app] : "");
+/**
+ * Keeping the session in step (Trail, Labs): what a session was last told of a Builder app, kept in the session's own room under
+ * `appOutlineId(app)`, text only: the app as Builder last described it (its name and its headings, buttons and fields),
+ * `base` the outline the card `card` is measured from, and `said` the words Creative wrote on that card, so an edit by a
+ * person is never taken for Creative's own. No person, ever.
+ */
+export interface AppOutline {
+  t: "outline"; app: CardApp; outline: OutlineWords; at: number; base?: OutlineWords; card?: string; said?: string;
+}
+export interface OutlineWords { title: string; groups: { title: string; items: string[] }[] }
+/** The one place in a session that holds what an app last said of itself. */
+export const appOutlineId = (app: CardApp): string => `o:${app}`;
+/** What a kept outline may hold: the `work.feedback` outline's limits, and a whole entry well within a room's. */
+export const OUTLINE_LIMITS = { title: 120, groups: 8, groupTitle: 80, items: 40, item: 120, chars: 4096, entryChars: 10_000 } as const;
 /**
  * Closing the loop (Trail, Labs): a card that was dealt with in Builder. Only when and, if the hand-off kept one, the Builder
  * app's name; never who pressed Done. `null` is "taken back" (a field edit cannot remove a key).
@@ -153,7 +180,7 @@ export const stackNameId = (card: string): string => `sn:${card}`;
 /** The longest name a stack can have: a theme, not a sentence. */
 export const STACK_NAME_MAX = 40;
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -189,7 +216,12 @@ export function sessionProblem(x: unknown): string | null {
 /** Why a value cannot be stored in a session's room; null when it can. */
 export function itemProblem(x: unknown): string | null {
   if (!isRecord(x)) return "This is not a card.";
-  if (!isPerson(x.by) || !isTime(x.at)) return "The card does not say who wrote it.";
+  if (x.t === "outline") return isAppOutline(x) ? null : "What the app said of itself cannot be read.";
+  // A card an app wrote names the app and no person; every other item names who wrote it.
+  if (x.t === "card" && x.by === undefined && x.fromApp !== undefined) {
+    if (!isFromApp(x.fromApp) || !isTime(x.at)) return "The card does not say which app wrote it.";
+  } else if (x.fromApp !== undefined) return "A card is written by a person or by an app, not both.";
+  else if (!isPerson(x.by) || !isTime(x.at)) return "The card does not say who wrote it.";
   if (x.t === "vote") return isText(x.card, LIMITS.id) ? null : "The vote does not say which card it is for.";
   if (x.t === "react") return isText(x.card, LIMITS.id) && isReaction(x.kind) ? null : "Choose one of the reactions for a card.";
   if (x.t === "stack") return isText(x.card, LIMITS.id) && isText(x.onto, LIMITS.id) && x.card !== x.onto ? null : "Choose another card to stack this one on.";
@@ -207,6 +239,35 @@ export function itemProblem(x: unknown): string | null {
   return null;
 }
 
+/** Which app wrote a card and when, nothing else: no person can ride along in it. */
+export function isFromApp(f: unknown): f is FromApp {
+  return isRecord(f) && Object.keys(f).length === 2 && (CARD_APPS as readonly unknown[]).includes(f.app) && isTime(f.at);
+}
+
+const isOutlineWords = (o: unknown): o is OutlineWords => {
+  if (!isRecord(o) || Object.keys(o).length !== 2 || !isText(o.title, OUTLINE_LIMITS.title) || !Array.isArray(o.groups)) return false;
+  if (o.groups.length > OUTLINE_LIMITS.groups) return false;
+  const named = new Set<string>();
+  for (const g of o.groups) {
+    if (!isRecord(g) || Object.keys(g).length !== 2 || !isText(g.title, OUTLINE_LIMITS.groupTitle) || named.has(g.title) || !Array.isArray(g.items)) return false;
+    named.add(g.title);
+    if (g.items.length > OUTLINE_LIMITS.items || !g.items.every((i) => isText(i, OUTLINE_LIMITS.item))) return false;
+  }
+  return jsonChars(o) <= OUTLINE_LIMITS.chars;
+};
+const jsonChars = (v: unknown): number => { try { return JSON.stringify(v).length; } catch { return Infinity; } };
+const OUTLINE_KEYS = new Set(["t", "app", "outline", "at", "base", "card", "said"]);
+
+/** What an app last said of itself in a session: its own keys only, text and times, no person. */
+export function isAppOutline(x: unknown): x is AppOutline {
+  if (!isRecord(x) || x.t !== "outline" || Object.keys(x).some((k) => !OUTLINE_KEYS.has(k))) return false;
+  if (!(CARD_APPS as readonly unknown[]).includes(x.app) || !isTime(x.at) || !isOutlineWords(x.outline)) return false;
+  if (x.base !== undefined && !isOutlineWords(x.base)) return false;
+  if (x.card !== undefined && !isText(x.card, LIMITS.id)) return false;
+  if (x.said !== undefined && !isText(x.said, LIMITS.text)) return false;
+  return jsonChars(x) <= OUTLINE_LIMITS.entryChars;
+}
+
 /** A mark holds a time and maybe an app's name, nothing else: no person can ride along in it. */
 export function isChangedMark(c: unknown): c is ChangedMark {
   if (!isRecord(c) || !isTime(c.at) || Object.keys(c).some((k) => k !== "at" && k !== "app")) return false;
@@ -217,6 +278,10 @@ export function isChangedMark(c: unknown): c is ChangedMark {
 export const validEntry = (id: string, value: unknown): string | null => {
   const problem = itemProblem(value);
   if (problem !== null) return problem;
+  // What an app said of itself lives under its own id, and that id holds nothing else.
+  const outline = (value as { t?: unknown }).t === "outline";
+  if (outline !== id.startsWith("o:")) return outline ? "What an app said of itself has its own place in a session." : "This place holds what an app said of itself.";
+  if (outline && id !== appOutlineId((value as AppOutline).app)) return "What an app said of itself has its own place in a session.";
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
@@ -394,7 +459,7 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
 const viewSigs = new WeakMap<CardView, string>();
 const sigOf = (c: CardView): string =>
-  [c.card.text, c.card.lane, c.card.at, c.card.by.id, c.card.by.name, c.card.label ?? "", c.votes, c.mine ? 1 : 0, ...c.voters].join("\u0001");
+  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.votes, c.mine ? 1 : 0, ...c.voters].join("\u0001");
 const signed = (c: CardView): string => {
   let s = viewSigs.get(c);
   if (s === undefined) { s = sigOf(c); viewSigs.set(c, s); }
@@ -667,7 +732,7 @@ export function nextEndsTick(ends: number, now: number): number | null {
 /** The cards on a board that were not there before and that someone else wrote: what just arrived from the room. */
 export function newCards(before: ReadonlySet<string>, board: Board, me: string): string[] {
   const out: string[] = [];
-  for (const l of board.lanes) for (const c of l.cards) if (!before.has(c.id) && c.card.by.id !== me) out.push(c.id);
+  for (const l of board.lanes) for (const c of l.cards) if (!before.has(c.id) && c.card.by?.id !== me) out.push(c.id);
   return out;
 }
 

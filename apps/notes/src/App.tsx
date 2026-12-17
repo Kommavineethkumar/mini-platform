@@ -14,6 +14,7 @@ import { KIN_OPEN_WORDS, KIN_THERE_ACTION, KinThereRefusal, kinOpenRefusal, kinS
 import { rewindLookOf, type RewindLook } from "./rewindLook";
 import { stainLab, stainLine, stainsIn } from "./stainMarks";
 import { kindFilters, kindParam } from "./kinds";
+import { matchesQuick, quickCounts, quickParam, type QuickFilter } from "./quickFilters";
 import { premendedOn, usePremended } from "./premended";
 import { noteSaveFailureCard, type NoteSaveFailureCard } from "./saveFailure";
 
@@ -86,6 +87,18 @@ function legacyCopy(ta: HTMLTextAreaElement | null): Promise<void> {
   return document.execCommand("copy") ? Promise.resolve() : Promise.reject(new Error("copy blocked"));
 }
 
+
+/** Whether a key press lands in something that takes text, so a plain-letter shortcut must leave it alone. */
+export function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag !== "INPUT") return false;
+  const type = (target as HTMLInputElement).type;
+  return !["button", "checkbox", "radio", "submit", "reset", "range", "color", "file"].includes(type);
+}
+
 export function App() {
   const [notes, setNotes] = useState<NoteView[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -115,6 +128,8 @@ export function App() {
   const [tag, setTag] = useState<string | null>(null);
   /** The kind filter of the list: only notes of this kind, or every kind. It applies with the #tag filter and the search. */
   const [kind, setKind] = useState<NoteKind | null>(null);
+  /** A quick filter of the list: only pinned notes, or only notes with a task still to do. */
+  const [quick, setQuick] = useState<QuickFilter | null>(null);
   const [viewScope, setViewScope] = useState<"notes" | "trash">("notes");
   const [trash, setTrash] = useState<NoteView[] | null>(null);
   const [trashError, setTrashError] = useState<string | null>(null);
@@ -624,10 +639,10 @@ export function App() {
     return () => { offCtx(); offVis(); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
   }, []);
 
-  /** View params (CONTRACT § 5): `{ noteId }` opens a note, `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
+  /** View params (CONTRACT § 5): `{ noteId }` opens a note, `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
   function applyParams(p: unknown) {
     if (!p || typeof p !== "object") return;
-    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; trash?: unknown; fresh?: unknown; mode?: unknown; source?: unknown; item?: unknown };
+    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; filter?: unknown; trash?: unknown; fresh?: unknown; mode?: unknown; source?: unknown; item?: unknown };
     // `{ source: "dev.mini.agent/memory", item? }`: another app's source in the rail; one not here shows every note.
     if (a.source !== undefined && typeof a.noteId !== "string") {
       const want = shelfParam(a.source), item = shelfItemParam(a.item);
@@ -635,11 +650,12 @@ export function App() {
       if (selRef.current.kind === "none") shelf.want(want, item);
       else void acts.current.back().then((ok) => { if (ok) shelf.want(want, item); });
     }
-    else if (a.noteId !== undefined || a.fresh === true || a.tag !== undefined || a.kind !== undefined || a.query !== undefined || a.trash === true) shelf.leave();
+    else if (a.noteId !== undefined || a.fresh === true || a.tag !== undefined || a.kind !== undefined || a.query !== undefined || a.filter !== undefined || a.trash === true) shelf.leave();
     if (a.mode === "write" || a.mode === "split" || a.mode === "preview") setMode(a.mode);
     if (typeof a.tag === "string") { setViewScope("notes"); setTag(a.tag.replace(/^#/, "").trim().toLowerCase().slice(0, 80) || null); }
     if (typeof a.kind === "string") { setViewScope("notes"); setKind(kindParam(a.kind)); }
     if (typeof a.query === "string") { setViewScope("notes"); setQuery(a.query.slice(0, 200)); }
+    if (a.filter !== undefined) { setViewScope("notes"); setQuick(quickParam(a.filter)); }
     if (a.trash === true) void acts.current.openTrash();
     // `{ fresh: true }` (the palette's "Add a note beside"): a new, empty note, ready to type in.
     if (a.fresh === true && typeof a.noteId !== "string") void acts.current.startNew();
@@ -1022,7 +1038,17 @@ export function App() {
   const collabRefs: CollabRefs = { roomRef, teamRoom, scopeRef, copyRef, connectGen, lastBy };
   useRoomSync(refs, collabRefs, { room, selId, focused, readOnly, connect, load, flush, resetView, announce, unsynced, showConflict, baseFor, rebase, order, setScope, setNoteHidden, setNotes, setSel, setDraft, setSave, setSaveErr });
 
-  const { openCopy, backToTeam, toggleSort } = useCopyActions(collabRefs, { flush, load, connect, resetView, use, sortBy, announce, setPersonalCopy, setError, workspace });
+  const { openCopy, backToTeam, toggleSort: toggleRoomSort } = useCopyActions(collabRefs, { flush, load, connect, resetView, use, sortBy, announce, setPersonalCopy, setError, workspace });
+  /** Sort the list by title or by most recent: in a room, my own view of it; on this device, the app's "Sort notes by" setting. */
+  const toggleSort = async () => {
+    if (roomRef.current) return toggleRoomSort();
+    const next = sortBy() === "title" ? "recent" : "title";
+    try {
+      await mini.updateSettings({ sort: next });
+      setNotes((c) => (c ? order(c) : c));
+      announce(next === "title" ? "Sorted by title." : "Sorted by most recent.");
+    } catch (e) { setError(explain(e)); }
+  };
   const { peerByNote, editingByNote } = usePeersByNote(rs.peers, team, personalCopy);
   const peerEditing = selId ? editingByNote.get(selId) : undefined;
   const history = useNoteHistory(refs, { sel, selId, current, draft, save, heldNamed: baton.heldNamed, flush, upsert, batonSaved, setDraft, setSave, setSaveErr, setError });
@@ -1034,6 +1060,8 @@ export function App() {
     const h = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "n") { e.preventDefault(); void keyActs.current.startNew(); }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void keyActs.current.flush(); }
+      // "/" jumps to search, unless the person is typing somewhere.
+      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.defaultPrevented && !isTyping(e.target)) { e.preventDefault(); acts.current.focusSearch(); }
       const k = selRef.current.kind;
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "e" && (k === "note" || k === "new")) { e.preventDefault(); keyActs.current.setMode((m) => (m === "write" ? "preview" : "write")); }
     };
@@ -1049,9 +1077,10 @@ export function App() {
   const shown: (NoteView & { snippet?: string })[] | null = useMemo(() => {
     const base: (NoteView & { snippet?: string })[] | null = inTrash ? trash : query.trim() ? (hits?.query === query && hits.kind === kind ? hits.list : null) : notes;
     // Trash is not filtered. In the notes, the #tag and the kind apply together, to the search's answer as to the list.
-    if (!base || inTrash || (!tag && !kind)) return base;
-    return base.filter((n) => (!tag || hasTag(n, tag)) && (!kind || kindOf(n) === kind));
-  }, [inTrash, trash, query, hits, notes, tag, kind]);
+    if (!base || inTrash || (!tag && !kind && !quick)) return base;
+    return base.filter((n) => (!tag || hasTag(n, tag)) && (!kind || kindOf(n) === kind) && matchesQuick(n, quick));
+  }, [inTrash, trash, query, hits, notes, tag, kind, quick]);
+  const quickCount = useMemo(() => quickCounts(notes ?? []), [notes]);
   const kinds = useMemo(() => kindFilters(notes ?? [], kind), [notes, kind]);
   // The bar knows the pane: what one of Notes' actions would do, drawn here while the command bar is open over Notes.
   // Taking a note out of Trash and putting back a version draw from the Trash list and the open note's History, as held.
@@ -1188,7 +1217,7 @@ export function App() {
   // Notes as files: importing writes to this device's own notes, so it is not offered in a shared space or a view-only one.
   const files = useNoteFiles({ current, draft, canImport: !room && !readOnly, load, workspace, announce });
   const list: NoteListProps = {
-    inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind,
+    inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
     sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, pickRow, railOn,
   };

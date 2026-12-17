@@ -1,13 +1,14 @@
 // Vault (V1): status, items list, create / edit / delete, explicit reveal. Secrets stay hidden until Show.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, KV, Pill, Segmented, Select, TextArea, ago, textPx } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, KV, Pill, Segmented, Select, TextArea, ago, textPx } from "@mini/kit";
 import { api, type VaultItemMeta } from "../../api/client";
 import { vaultLocked, vaultTick } from "../../state";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
-import { KINDS, emptyItem, filterItems, itemBody, mask, revealedFields, validateItem, type ItemForm, type VaultKind } from "./vaultLogic";
+import { useSlashFind } from "./slashFind";
+import { KINDS, emptyItem, filterItems, matchesElsewhere, itemBody, mask, revealedFields, validateItem, type ItemForm, type VaultKind } from "./vaultLogic";
 
 export function Vault(props: PageProps) {
   const status = useLoad(() => api.vaultStatus(), []);
@@ -50,9 +51,12 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
   const [form, setForm] = useState<{ id?: string; init: ItemForm } | undefined>();
   const [del, setDel] = useState<VaultItemMeta | undefined>();
   const delAct = useAction();
+  const findBox = useRef<HTMLDivElement>(null);
+  useSlashFind(findBox, () => !!form || !!del);
   const all = items.data ?? [];
   const shown = filterItems(all, kind, q);
   const current = all.find((i) => i.id === sel) ?? shown[0];
+  const other = shown.length ? undefined : matchesElsewhere(all, kind, q)[0];
   const changed = () => { void items.reload(); props.onChanged(); };
 
   return (
@@ -60,13 +64,18 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
     <div style={{ display: "flex", gap: "var(--sp-4)", alignItems: "flex-start", flexWrap: "wrap", padding: "var(--sp-25) 0 var(--sp-35)" }}>
       <div style={{ width: 300, flex: "none", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
         <div style={{ display: "flex", gap: "var(--sp-2)" }}>
-          <Field value={q} onInput={setQ} icon="search" placeholder="Search vault" width="100%" />
+          <div ref={findBox} style={{ flex: 1, minWidth: 0 }}>
+            <Field value={q} onInput={setQ} icon="search" placeholder="Search vault" width="100%"
+              trailing={q ? undefined : <span class="muted" title="Press / to search" aria-hidden="true" style={{ display: "inline-flex", pointerEvents: "none" }}><Kbd>/</Kbd></span>} />
+          </div>
           <Button icon="plus" label="New item" onClick={() => setForm({ init: emptyItem(kind) })} />
         </div>
         <Segmented<VaultKind> label="Item kind" value={kind} onChange={(k) => { setKind(k); setSel(undefined); }} items={KINDS.map((k) => ({ value: k.value, label: k.plural }))} />
         {items.error && !items.data ? <ErrorState error={items.error} cause={items.cause} onRetry={items.reload} title="Mini cannot list the vault’s items" safe="Nothing in the vault was changed." />
           : items.loading && !items.data ? <Loading rows={3} />
-          : shown.length === 0 ? <Empty icon="key" title={q ? "No match" : `No ${KINDS.find((k) => k.value === kind)!.plural.toLowerCase()} yet`} sub={q ? "Try another search." : "Add one and Mini keeps it encrypted on this computer."} action={!q && <Button onClick={() => setForm({ init: emptyItem(kind) })}>New item</Button>} />
+          : shown.length === 0 ? <Empty icon="key" title={q ? `No match in ${KINDS.find((k) => k.value === kind)!.plural.toLowerCase()}` : `No ${KINDS.find((k) => k.value === kind)!.plural.toLowerCase()} yet`}
+            sub={!q ? "Add one and Mini keeps it encrypted on this computer." : other ? `${other.count} ${other.count === 1 ? "match" : "matches"} in ${other.plural.toLowerCase()}.` : "Try another search."}
+            action={!q ? <Button onClick={() => setForm({ init: emptyItem(kind) })}>New item</Button> : other ? <Button onClick={() => { setKind(other.kind); setSel(undefined); }}>Show {other.plural.toLowerCase()}</Button> : <Button kind="ghost" onClick={() => setQ("")}>Clear search</Button>} />
           : shown.map((i) => (
             <button type="button" class="row" onClick={() => setSel(i.id)} aria-current={current?.id === i.id ? "true" : undefined}
               style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", border: 0, textAlign: "left", background: current?.id === i.id ? "var(--sel)" : "transparent", borderRadius: "var(--r-lg)", gap: "var(--sp-25)" }}>

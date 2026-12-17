@@ -2,6 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
+import { readFraction, readPercent, timeLeft, wordsLeftByPage } from "./readingProgress";
 import { Button, Dialog, Icon, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
@@ -230,6 +231,8 @@ export function App() {
   const model = s.model;
   /** The reading view may show a preview while a long book is still being read; search and the agent wait for the full model. */
   const reflowModel = model ?? s.preview;
+  // Words still to read from each page on, once the whole text is in (a preview would undercount).
+  const wordsLeft = useMemo(() => (model && !model.partial && model.pages.length === s.pages ? wordsLeftByPage(model.pages, s.pages) : null), [model, s.pages]);
   const pageLabels = useMemo(() => reflowModel?.pages.map((page) => page.label) ?? null, [reflowModel]);
   const ready = s.status === "ready";
   const presenting = ready && presented?.generation === s.generation && view === "page";
@@ -1176,6 +1179,19 @@ export function App() {
     }
   };
 
+  // "Copy file path": the workspace path of the open PDF, for pasting elsewhere.
+  const copyPath = async () => {
+    const path = s.path;
+    if (!path || !currentMenuPage()) return;
+    setPopover("");
+    try {
+      await navigator.clipboard.writeText(path);
+      mini.ui.toast("File path copied");
+    } catch {
+      setNotice(path);
+    }
+  };
+
   // ---- keyboard ----------------------------------------------------------------------------------------------
   // A key acts on the state the previous key left, whether or not a render came between them, so nothing here reads this
   // render's values: the page and status are the session's, the view and prefs `prefsRef`'s, what is open `layers`'.
@@ -1407,16 +1423,18 @@ export function App() {
                 e.preventDefault();
                 if (!e.repeat) stepFind(e.shiftKey ? -1 : 1);
               }} />
+            {/* The "/" key comes back here from the page; its keycap shows while the field is empty and not in use. */}
+            {!findText && <span class="find-key" aria-hidden="true"><Kbd>/</Kbd></span>}
             {view === "page"
               ? <span class="count" aria-live="polite" aria-busy={findPending || pf.searching ? "true" : undefined}>{pf.count}</span>
               : <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${reflowMatchCount}` : "No matches") : ""}</span>}
             {/* At rest the bar is the field and Close. The steps arrive with a query; the count above stays mounted (and
                 empty) so its live region is in place before the first result is announced. */}
             {findText && <>
-              <button type="button" class="tool plain" aria-label="Previous match" onClick={() => stepFind(-1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="up" size={14} /></button>
-              <button type="button" class="tool plain" aria-label="Next match" onClick={() => stepFind(1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="down" size={14} /></button>
+              <button type="button" class="tool plain" aria-label="Previous match" title="Previous match (Shift+Enter)" onClick={() => stepFind(-1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="up" size={14} /></button>
+              <button type="button" class="tool plain" aria-label="Next match" title="Next match (Enter)" onClick={() => stepFind(1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="down" size={14} /></button>
             </>}
-            <button type="button" class="tool plain" aria-label="Close find" onClick={closeFind}><Icon name="x" size={14} /></button>
+            <button type="button" class="tool plain" aria-label="Close find" title="Close find (Esc)" onClick={closeFind}><Icon name="x" size={14} /></button>
             {findPending && <span class="searching">Searching…</span>}
             {view === "page" && (findText || matchCase || wholeWord) && <div class="opts">
               <label class="opt"><Toggle on={matchCase} onChange={setFindOption(setMatchCase, wholeWord)} label="Match case" /><span aria-hidden="true">Match case</span></label>
@@ -1460,6 +1478,7 @@ export function App() {
               {s.path && <hr />}
               {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(documentCapture({ title: s.title, path: s.path, page: s.page }))}><Icon name="bookmark" size={14} />Save PDF to Notes</button>}
               {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(keptAboutView({ title: s.title, path: s.path, page: s.page }))}><Icon name="note" size={14} />Notes about this PDF</button>}
+              {s.path && <button type="button" role="menuitem" onClick={() => void copyPath()}><Icon name="copy" size={14} />Copy file path</button>}
               <hr />
               <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
               <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("shortcuts")} onClick={openShortcuts}><Icon name="keyboard" size={14} />Keyboard shortcuts</button>
@@ -1562,6 +1581,15 @@ export function App() {
         {ready && view === "page" && !s.textless && <button type="button" class="sr skip" onClick={() => change({ view: "reflow" })}>Switch to the reading view, which works with screen readers</button>}
         {stageBody()}
       </main>
+      {ready && !presenting && s.pages > 1 && (
+        <p class="readleft" data-mini-region="reading-progress" data-mini-region-label="Reading progress">
+          {readPercent(s.page, s.pages)} read{wordsLeft && timeLeft(wordsLeft[s.page - 1] ?? 0) ? ` · ${timeLeft(wordsLeft[s.page - 1] ?? 0)}` : ""}
+        </p>
+      )}
+      {/* After the stage, so it paints over the pages without a layer of its own. */}
+      {ready && !presenting && s.pages > 1 && (
+        <div class="readbar" aria-hidden="true"><i style={{ transform: `scaleX(${readFraction(s.page, s.pages)})` }} /></div>
+      )}
       {ready && progress && view === "page" && (findOpen || (sidebar && tab === "results")) && <div class="extract" role="status" data-mini-region="progress-note" data-mini-region-label="Progress note"><Spinner size={10} />{progress}</div>}
       {/* The first waiting notice; the partial-text one draws over the reading view itself (stageBody). */}
       {waiting.some((k) => k !== "partial") && (

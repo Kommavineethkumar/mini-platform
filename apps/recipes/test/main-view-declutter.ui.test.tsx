@@ -47,7 +47,7 @@ async function open(tab: "recipes" | "routines", recipes: Recipe[] = BUILTIN, ro
 const byLabel = (label: string, scope: ParentNode = document) => scope.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 const click = async (b: HTMLElement | null | undefined) => { if (!b) throw new Error("Nothing to click"); await act(async () => { b.click(); await new Promise((r) => setTimeout(r, 0)); }); };
 const menuItem = (menu: string, text: string) => [...document.querySelectorAll<HTMLButtonElement>(`[role="menu"][aria-label="${menu}"] [role="menuitem"]`)].find((b) => b.textContent?.trim() === text);
-const segments = (root: ParentNode) => [...root.querySelectorAll('[role="tablist"][aria-label="Category"] button')].map((b) => b.textContent?.trim());
+const segments = (root: ParentNode) => [...root.querySelectorAll('[role="tablist"][aria-label="Category"] button')].map((b) => b.firstChild?.textContent?.trim());
 
 describe("header", () => {
   it("has the tabs, one primary and More; More opens the chat routine sheet", async () => {
@@ -80,7 +80,7 @@ describe("recipes tab", () => {
   it("keeps the selected category after it empties, and hides a choice with one category", async () => {
     const v = await open("recipes", [...BUILTIN, own({ category: "other" })]);
     try {
-      await click([...v.root.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Category"] button')].find((b) => b.textContent?.trim() === "Other"));
+      await click([...v.root.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Category"] button')].find((b) => b.firstChild?.textContent?.trim() === "Other"));
       data.recipes = [...BUILTIN];
       await v.rerender();
       expect(segments(v.root)).toContain("Other");
@@ -99,6 +99,22 @@ describe("recipes tab", () => {
       expect(v.root.textContent).not.toContain("Sample");
       await act(async () => { must(cards[0]).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
       expect(document.querySelector('[role="dialog"][aria-label^="Recipe "]')).toBeTruthy();
+    } finally { await v.close(); }
+  });
+});
+
+describe("search", () => {
+  it("with no match offers Clear search, and / puts the cursor in the search", async () => {
+    const v = await open("recipes");
+    try {
+      const input = must(v.root.querySelector<HTMLInputElement>('.rc-bar input'));
+      await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true })); });
+      expect(document.activeElement).toBe(input);
+      await act(async () => { input.value = "zzzz no such recipe"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+      expect(v.root.textContent).toContain("No matches");
+      const clear = [...v.root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Clear search");
+      await click(clear);
+      expect(v.root.textContent).not.toContain("No matches");
     } finally { await v.close(); }
   });
 });
@@ -150,6 +166,18 @@ describe("routines tab", () => {
       const page = must(v.root.querySelector(".rc-page"));
       const empty = [...page.querySelectorAll("button")].filter((b) => !b.closest('[role="tablist"]') && b.getAttribute("aria-label") !== "More" && b.textContent?.trim() !== "New");
       expect(empty.map((b) => b.textContent?.trim())).toEqual(["Browse recipes"]);
+    } finally { await v.close(); }
+  });
+});
+
+describe("category counts", () => {
+  it("shows how many recipes each category chip holds", async () => {
+    const v = await open("recipes", [...BUILTIN, own({ category: "notes" })]);
+    try {
+      const chip = (name: string) => [...v.root.querySelectorAll('[role="tablist"][aria-label="Category"] button')].find((b) => b.firstChild?.textContent?.trim() === name);
+      expect(chip("All")?.querySelector(".rc-n")?.textContent?.trim()).toBe(String(BUILTIN.length + 1));
+      expect(chip("Yours")?.querySelector(".rc-n")?.textContent?.trim()).toBe("1");
+      expect(chip("Notes")?.querySelector(".rc-n")?.textContent?.trim()).toBe(String(BUILTIN.filter((r) => r.category === "notes").length + 1));
     } finally { await v.close(); }
   });
 });

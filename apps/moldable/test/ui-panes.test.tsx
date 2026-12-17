@@ -91,7 +91,7 @@ describe("pane head and tabs", () => {
     const hidden = all.filter((t) => !tabs().includes(t));
     expect(hidden.length).toBeGreaterThan(0);
     const pick = must(hidden[hidden.length - 1], "a folded view");
-    click(must(current).q('button[aria-label="More views"]'));
+    click(must(current).q(`button[aria-label="${hidden.length} more views"]`));
     click(menuItem(pick));
     await settle();
     expect(selectedTab()).toBe(pick);

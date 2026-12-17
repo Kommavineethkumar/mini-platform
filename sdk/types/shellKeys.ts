@@ -11,7 +11,7 @@
 // (⌘W, ⇧⌘W stay with the native menu); nothing an app's own keys commonly need (⌘1–3 select tabs in many apps).
 
 /** The combos an app frame may forward. Names are the shell's shortcut-table spelling (`formatShortcut` input). */
-export const SHELL_KEYS = ["Mod+K", "Mod+Shift+K", "Mod+Shift+A", "Mod+,", "Mod+/", "Mod+\\"] as const;
+export const SHELL_KEYS = ["Mod+K", "Mod+Shift+K", "Mod+Shift+A", "Mod+,", "Mod+/", "Mod+\\", "Mod+;", "Mod+Shift+;"] as const;
 export type ShellKey = (typeof SHELL_KEYS)[number];
 
 type KeyLike = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
@@ -27,6 +27,8 @@ export function shellKeyOf(e: KeyLike, mac: boolean): ShellKey | null {
   if (k === ",") return "Mod+,";
   if (k === "/") return "Mod+/";
   if (k === "\\") return "Mod+\\";
+  // The side panel on the right (⌘;) and hiding both side panels for a full view (⇧⌘; which types ":" on many layouts).
+  if (k === ";" || k === ":") return e.shiftKey ? "Mod+Shift+;" : "Mod+;";
   return null;
 }
 

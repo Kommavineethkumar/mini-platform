@@ -1,0 +1,141 @@
+import { Icon, IconButton } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+
+/** The window event that opens Find in this chat (the palette's command sends it). */
+export const FIND_OPEN_EVENT = "ag-find-in-chat";
+/** Ask the open chat to show its find bar. */
+export const openFindInChat = () => window.dispatchEvent(new Event(FIND_OPEN_EVENT));
+
+/** Whether a key press lands in something that takes text, where "/" is typed rather than a shortcut. */
+export function typingIn(el: Element | null): boolean {
+  if (!el) return false;
+  const tag = el.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag === "INPUT") return !["button", "checkbox", "radio", "range", "submit", "reset"].includes((el as HTMLInputElement).type);
+  return (el as HTMLElement).isContentEditable === true || el.closest?.("[contenteditable=''],[contenteditable='true']") != null;
+}
+
+/** Whose words to look in: everything, only your messages, or only the agent's answers. */
+export type FindWho = "all" | "you" | "agent";
+const WHO_LABEL: Record<FindWho, string> = { all: "All", you: "You", agent: "Agent" };
+
+/** The thread's messages and answers whose text holds the query, in order; `who` keeps your messages or the agent's answers only. */
+export function findHits(root: ParentNode, query: string, who: FindWho = "all"): HTMLElement[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  return Array.from(root.querySelectorAll<HTMLElement>("[data-item]")).filter((el) => {
+    if (who !== "all" && (el.querySelector(".msg-user") !== null) !== (who === "you")) return false;
+    return (el.textContent ?? "").toLowerCase().includes(q);
+  });
+}
+
+/** The find box's hint: how many messages it looks through, e.g. "Find in 12 messages"; plain "Find in this chat" when empty. */
+export function findPlaceholder(count: number): string {
+  if (count <= 0) return "Find in this chat";
+  return `Find in ${count} ${count === 1 ? "message" : "messages"}`;
+}
+
+/** Where the query sits in each hit's text, as ranges (for the browser's text highlight). */
+export function matchRanges(hits: readonly HTMLElement[], query: string): Range[] {
+  const q = query.trim().toLowerCase();
+  if (!q || typeof document.createTreeWalker !== "function") return [];
+  const out: Range[] = [];
+  for (const el of hits) {
+    const walk = document.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const text = (n.nodeValue ?? "").toLowerCase();
+      for (let i = text.indexOf(q); i >= 0 && out.length < 500; i = text.indexOf(q, i + q.length)) {
+        const r = document.createRange();
+        r.setStart(n, i);
+        r.setEnd(n, i + q.length);
+        out.push(r);
+      }
+    }
+  }
+  return out;
+}
+
+type HighlightApi = { highlights?: { set: (name: string, h: unknown) => void; delete: (name: string) => void } };
+
+/** "2 of 5", "No matches", or nothing before a query is typed. */
+export function hitLine(query: string, at: number, total: number): string {
+  if (!query.trim()) return "";
+  return total ? `${at + 1} of ${total}` : "No matches";
+}
+
+/** Find in this chat: a pill search over the thread, opened with "/" (outside the message box). Enter and Shift+Enter step through matches; Escape closes. */
+export function FindInChat({ target, chatId }: { target: () => HTMLElement | null; chatId: string }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [at, setAt] = useState(0);
+  const [hits, setHits] = useState<HTMLElement[]>([]);
+  const [who, setWho] = useState<FindWho>("all");
+  const [total, setTotal] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { setOpen(false); setQuery(""); }, [chatId]);
+  useEffect(() => {
+    const show = () => { setOpen(true); requestAnimationFrame?.(() => { input.current?.focus(); input.current?.select(); }); };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || e.isComposing) return;
+      if (typingIn(document.activeElement)) return;
+      if (document.querySelector("[aria-modal='true']")) return;
+      e.preventDefault();
+      show();
+    };
+    window.addEventListener(FIND_OPEN_EVENT, show);
+    window.addEventListener("keydown", key);
+    return () => { window.removeEventListener(FIND_OPEN_EVENT, show); window.removeEventListener("keydown", key); };
+  }, []);
+
+  useEffect(() => {
+    const root = target();
+    const found = open && root ? findHits(root, query, who) : [];
+    setHits(found);
+    setAt(0);
+    setTotal(open && root ? root.querySelectorAll("[data-item]").length : 0);
+  }, [open, query, who, target]);
+
+  useEffect(() => {
+    hits.forEach((el, i) => { if (i === at) el.setAttribute("data-find-hit", "current"); else el.setAttribute("data-find-hit", ""); });
+    const cur = hits[at];
+    if (cur && typeof cur.scrollIntoView === "function") cur.scrollIntoView({ block: "center", behavior: "smooth" });
+    return () => hits.forEach((el) => el.removeAttribute("data-find-hit"));
+  }, [hits, at]);
+
+  // Paint the matched words where the browser can (CSS Custom Highlight API); elsewhere the outline on the current item is enough.
+  useEffect(() => {
+    const api = (globalThis as { CSS?: HighlightApi }).CSS?.highlights;
+    const Make = (globalThis as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
+    if (!api || !Make) return;
+    const ranges = matchRanges(hits, query);
+    if (ranges.length) api.set("ag-find", new Make(...ranges)); else api.delete("ag-find");
+    return () => api.delete("ag-find");
+  }, [hits, query]);
+
+  if (!open) return null;
+  const step = (by: number) => { if (hits.length) setAt((i) => (i + by + hits.length) % hits.length); };
+  const close = () => { setOpen(false); setQuery(""); setWho("all"); };
+  const line = hitLine(query, at, hits.length);
+  return (
+    <div class="ag-find" role="search" aria-label="Find in this chat">
+      <Icon name="search" size={13} />
+      <input ref={input} class="ag-find-input" type="search" aria-label="Find in this chat" placeholder={findPlaceholder(total)} value={query}
+        onInput={(e) => setQuery(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.isComposing) return;
+          if (e.key === "Escape") { e.preventDefault(); close(); }
+          else if (e.key === "Enter") { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
+        }} />
+      <span class="ag-find-who" role="radiogroup" aria-label="Look in">
+        {(["all", "you", "agent"] as const).map((w) => (
+          <button key={w} type="button" role="radio" aria-checked={who === w} class={`ag-find-chip${who === w ? " on" : ""}`} onClick={() => { setWho(w); input.current?.focus(); }}>{WHO_LABEL[w]}</button>
+        ))}
+      </span>
+      {line && <span class={`ag-find-count${hits.length ? "" : " none"}`} role="status">{line}</span>}
+      <IconButton icon="up" size={13} label="Previous match" disabled={hits.length < 2} onClick={() => step(-1)} />
+      <IconButton icon="down" size={13} label="Next match" disabled={hits.length < 2} onClick={() => step(1)} />
+      <IconButton icon="x" size={13} label="Close find" onClick={close} />
+    </div>
+  );
+}

@@ -22,7 +22,9 @@ import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import { GHOST_REDRAW_MS, ghostDraw, ghostDrawnText } from "./rewindGhost";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
-import { RecentStore } from "./recent";
+import { type RecentFile, RecentStore } from "./recent";
+import { copyText } from "./clipboard";
+import { countSelection, linesLabel, selectionLabel, type SelectionCount } from "./counts";
 import { autosaveOn, wrapLinesOn } from "./settings";
 import { AUTOSAVE_PAUSE_MS, Autosaver, autosaveHold } from "./autosave";
 import { FORMAT_JSON_ONLY, canFormat, formatText } from "./format";
@@ -55,10 +57,14 @@ const LazyMarkdown = lazyModule<{ text: string; onLink: (href: string) => void; 
   link.current = onLink;
   return <>{useMemo(() => m.renderMarkdown(text, { onLink: (href) => link.current(href), ...(stain ? { stain } : {}) }), [text, stain])}</>;
 }));
-interface CursorPosition { line: number; col: number }
+interface CursorPosition { line: number; col: number; sel?: SelectionCount | null; lines?: number }
 interface CursorTracker {
   current: CursorPosition;
   set(line: number, col: number): boolean;
+  /** What is selected, for the status bar; null when nothing is. Does not count as a cursor move. */
+  select(sel: SelectionCount | null): void;
+  /** How many lines the open file has, for the status bar. */
+  total(lines: number): void;
   subscribe(fn: (pos: CursorPosition) => void): () => void;
 }
 
@@ -69,9 +75,20 @@ function createCursorTracker(): CursorTracker {
     get current() { return current; },
     set(line: number, col: number) {
       if (current.line === line && current.col === col) return false;
-      current = { line, col };
+      current = { ...current, line, col };
       for (const fn of listeners) fn(current);
       return true;
+    },
+    select(sel) {
+      const was = current.sel ?? null;
+      if (was === sel || (was && sel && was.words === sel.words && was.chars === sel.chars)) return;
+      current = { ...current, sel };
+      for (const fn of listeners) fn(current);
+    },
+    total(lines) {
+      if (current.lines === lines) return;
+      current = { ...current, lines };
+      for (const fn of listeners) fn(current);
     },
     subscribe(fn) {
       listeners.add(fn);
@@ -87,7 +104,11 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
     setPos(tracker.current);
     return tracker.subscribe(setPos);
   }, [tracker]);
-  return <span class="sb num">Ln {pos.line}, Col {pos.col}</span>;
+  return <>
+    <span class="sb num">Ln {pos.line}, Col {pos.col}</span>
+    {pos.lines !== undefined && <span class="sb num">{linesLabel(pos.lines)}</span>}
+    {pos.sel && <span class="sb sel">{selectionLabel(pos.sel)}</span>}
+  </>;
 }
 
 interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string }
@@ -101,6 +122,10 @@ const toMs = (t: number): number => (t > 0 && t < 1e11 ? t * 1000 : t);
 const clock = (at: number): string => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const wholeNumber = (v: unknown): number | undefined => { const n = typeof v === "string" ? Number(v) : v; return typeof n === "number" && Number.isFinite(n) && n >= 1 ? Math.floor(n) : undefined; };
 const WALK_TTL_MS = 30_000;
+/** How many recent files the welcome screen lists. */
+const WELCOME_RECENT = 5;
+/** Selections longer than this (in UTF-16 units) show their length only. */
+const SELECTION_COUNT_MAX = 500_000;
 /** Shown again after less than this, the folder listings are left as they are; the open files are checked either way. */
 const RELIST_AFTER_PARKED_MS = 8_000;
 /** Quiet time after the last watched change before the open files are looked at. */
@@ -256,6 +281,8 @@ export function App() {
   const openTabs = useMemo(() => new SessionStore(mini.kv, browserStorage()), []);
   /** The files the person opens, per workspace, for the "Recent files" widget (recent.ts). Best effort: never fails an open. */
   const recentFiles = useMemo(() => new RecentStore(mini.kv), []);
+  /** The newest few recent files, for the welcome screen while no tab is open; tagged with the workspace they were read for. */
+  const [recentShown, setRecentShown] = useState<{ ws: string; files: RecentFile[] } | null>(null);
   const [restored, setRestored] = useState(0);
   /** True until this workspace's remembered tabs are back: the empty tab list in between must not overwrite them. */
   const restoring = useRef(true);
@@ -299,10 +326,14 @@ export function App() {
       const ws = wsRef.current;
       saver.schedule(ws, p, () => draftSource(ws, p));
       if (autosaveOn()) autosaver.touch(p);
+      cursor.total(v.state.doc.lines);
     },
     onSelection: (v: EditorView) => {
       const m = v.state.selection.main, l = v.state.doc.lineAt(m.head);
+      cursor.total(v.state.doc.lines);
       const changed = cursor.set(l.number, m.head - l.from + 1);
+      // A very large selection is only measured, not read word by word, so the status bar never slows typing.
+      cursor.select(m.empty ? null : m.to - m.from > SELECTION_COUNT_MAX ? { words: 0, chars: m.to - m.from } : countSelection(v.state.sliceDoc(m.from, m.to)));
       if (changed && !restoring.current) {
         openTabs.save(wsRef.current, toSession(tabsRef.current.map((t) => t.path), activeRef.current, { line: cursor.current.line, column: cursor.current.col }));
       }
@@ -518,6 +549,16 @@ export function App() {
       setDirs((d) => { if (!d[a]?.entries) void loadDir(a); return d; });
     }
   }, [loadDir]);
+
+  // The welcome screen offers the last files opened here, read again whenever it comes back (no tab open, folder listed).
+  const storageTaken = taken.includes(STORAGE_CAP), rootEntries = dirs[""]?.entries;
+  useEffect(() => {
+    if (tabs.length || storageTaken || !rootEntries) return;
+    const ws = wsRef.current;
+    let live = true;
+    void recentFiles.list(ws).then((files) => { if (live && wsRef.current === ws) setRecentShown({ ws, files: files.slice(0, WELCOME_RECENT) }); });
+    return () => { live = false; };
+  }, [tabs.length, storageTaken, rootEntries, recentFiles]);
 
   // ------------------------------------------------------------------ files
   const openFile = useCallback(async (input: string, at?: Pos): Promise<string> => {
@@ -1980,8 +2021,8 @@ export function App() {
           <div class="tabs" role="tablist" aria-label="Open files" data-mini-region="tabs" data-mini-region-label="Open files">
             {tabs.map((t) => (
               <div key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}>
-                <button type="button" class="name" onClick={() => activate(t.path)}><Icon name="file" size={12} /><span class="tn">{t.name}</span>{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
-                <button type="button" class="x" aria-label={`Close ${t.name}`} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
+                <button type="button" class="name" title={t.path} onClick={() => activate(t.path)}><Icon name="file" size={12} /><span class="tn">{t.name}</span>{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
+                <button type="button" class="x" aria-label={`Close ${t.name}`} title={t.dirty ? "Close (has unsaved changes)" : "Close"} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
               </div>
             ))}
             {dryTab?.ghost && <div class="tab dry-ghost" aria-hidden="true"><span class="name"><Icon name="file" size={12} /><span class="tn">{basename(dryTab.path)}</span></span></div>}
@@ -2031,6 +2072,16 @@ export function App() {
                 <div class="welcome-a">
                   <Button kind="primary" icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
                 </div>
+                {!tabs.length && !storageTaken && recentShown?.ws === wsRef.current && recentShown.files.length > 0 && (
+                  <nav class="welcome-recent" aria-label="Recent files">
+                    <h3 class="welcome-rh">Recent</h3>
+                    {recentShown.files.map((f) => (
+                      <Button key={f.path} kind="ghost" size="sm" icon="file" class="welcome-rf" title={f.path} onClick={() => void openFile(f.path).catch(() => {})}>
+                        <span class="welcome-rn">{basename(f.path)}</span>{dirname(f.path) && <span class="welcome-rd">{dirname(f.path)}</span>}
+                      </Button>
+                    ))}
+                  </nav>
+                )}
               </>}
             </div></div>
           )}
@@ -2100,6 +2151,8 @@ export function App() {
           {showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}
           {showEditor && isText && canFormat(tab.lang) && <MenuItem shortcut={formatShortcut("Shift+Alt+F")} onClick={() => { setMoreMenu(null); formatDocument(); }}>Format document</MenuItem>}
           <MenuItem icon="plus" onClick={() => { setMoreMenu(null); openNewFile(); }}>New file</MenuItem>
+          {tab && !tab.draft && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); const p = tab.path; void copyText(p).then((ok) => { if (ok) mini.ui.toast("Copied the file's path"); else mini.ui.toastError("Could not copy the path. Your browser did not allow it."); }); }}>Copy path</MenuItem>}
+          {tab && !tab.draft && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); const n = tab.name; void copyText(n).then((ok) => { if (ok) mini.ui.toast("Copied the file's name"); else mini.ui.toastError("Could not copy the name. Your browser did not allow it."); }); }}>Copy file name</MenuItem>}
           {isText && !tab.draft && mini.kv && !taken.includes(STORAGE_CAP) && <>
             <MenuSep />
             <MenuItem icon="pin" check={pinnedNow} onClick={() => { setMoreMenu(null); void togglePin(); }}>{pinnedNow ? "Unpin this file" : "Pin this file"}</MenuItem>

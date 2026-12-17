@@ -4,6 +4,7 @@
 import { toggleSidebar } from "./TopBand";
 import { windowBarKey } from "./palette/barPanes";
 import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
+import { TOOLS_COMMANDS, TOOLS_PALETTE_COMMANDS } from "./toolsCommands";
 import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
 import { KIN_BESIDE_PREFIX, KIN_CLOSED_NOTE_PREFIX, KIN_FILE_PREFIX, KIN_LOOSE_PREFIX, KIN_NOTE_PREFIX, KIN_NOT_NOW_PREFIX, KIN_PAGE_PREFIX, KIN_REOPEN_PREFIX, KIN_WINDOW_PREFIX, ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS, kinFilePaletteCommands, kinLoosePaletteCommands, kinNotNowPaletteCommands, kinNotePaletteCommands, kinPagePaletteCommands, kinRelativePaletteCommands, runKinBesideCommand, runKinClosedCommand, runKinFileCommand, runKinLooseCommand, runKinNotNowCommand, runKinNoteCommand, runKinPageCommand, runKinWindowCommand } from "./roomsCommands";
 import { POINT_COMMANDS, POINT_PALETTE_COMMANDS } from "./layoutEdit/pointCommands";
@@ -251,6 +252,7 @@ export const COMMANDS: Record<string, () => void> = {
   "quickStyle.toggle": () => { paletteOpen.value = false; toggleQuickStyle(); },
   // Resume strip and focus mode (frame/resumeFocusCommands.ts).
   ...RESUME_FOCUS_COMMANDS,
+  ...TOOLS_COMMANDS,
   // Lasso area capture (frame/lassoCommands.ts).
   ...LASSO_COMMANDS,
   ...ROOMS_COMMANDS,
@@ -368,6 +370,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "workspaceSearch", title: "Search this workspace…", sub: "Open tabs, Editor files and Agent chats in the workspace in front", keywords: ["search", "find", "workspace", "tab", "tabs", "file", "files", "chat", "chats", "conversation"], icon: "search", available: () => !isRuntimeWindow },
   // Resume strip and focus mode (frame/resumeFocusCommands.ts).
   ...RESUME_FOCUS_PALETTE_COMMANDS,
+  ...TOOLS_PALETTE_COMMANDS,
   ...LASSO_PALETTE_COMMANDS,
   ...ROOMS_PALETTE_COMMANDS,
   ...POINT_PALETTE_COMMANDS,

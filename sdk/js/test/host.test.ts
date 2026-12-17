@@ -267,6 +267,15 @@ describe("capStream", () => {
 });
 
 describe("pty", () => {
+  it("transcript calls host.pty and passes a missing conversation through as null", async () => {
+    const found = { agent: "claude", path: "abc.jsonl", lines: "{}\n" };
+    const a = await readyMini(() => ({ json: found }));
+    expect(await a.mini.pty.transcript("pty_1")).toEqual(found);
+    expect(a.calls.map((c) => [c.url.split("/cap/")[1], c.body])).toEqual([["host.pty/transcript", { id: "pty_1" }]]);
+    const b = await readyMini(() => ({ json: null }));
+    expect(await b.mini.pty.transcript("pty_1")).toBeNull();
+  });
+
   it("keep and setKeep call host.pty", async () => {
     const { mini, calls } = await readyMini(() => ({ json: { mode: "ask", available: true, forcedByEnvironment: false } }));
     expect(await mini.pty.keep()).toMatchObject({ mode: "ask" });

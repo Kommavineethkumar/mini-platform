@@ -92,6 +92,13 @@ export interface Turn {
   fixes: number;
   /** Capabilities this turn added. */
   added: string[];
+  /**
+   * Plan first: what was planned for this turn. On the first turn it is the build brief the app was written from; on a
+   * later, large change it is that change's short plan. The brief sent with every change is read from these up to `head`
+   * (core/app/plan.ts `storedBrief`), so undo and redo carry it with them. Absent on small changes and on apps made
+   * without a plan.
+   */
+  plan?: string;
 }
 
 /** An html app draft: the current source, its header, and the history undo moves through. */

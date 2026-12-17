@@ -1,0 +1,125 @@
+// @vitest-environment happy-dom
+// Edge marks (Labs): a tab on the edge of the view for each teammate whose pointer is out of it.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { EDGE_GAP, EDGE_INSET, busy, centredOn, edgeLab, edgeSpot, initialOf, spread } from "../src/edgeMarks";
+import { EdgeMarks } from "../src/EdgeTabs";
+
+describe("the Edge marks switch", () => {
+  it("is on only for an explicit true", () => {
+    expect(edgeLab({ labsEdgeMarks: true })).toBe(true);
+    for (const s of [undefined, null, {}, { labsEdgeMarks: "true" }]) expect(edgeLab(s)).toBe(false);
+  });
+});
+
+describe("where a tab goes", () => {
+  it("is nowhere while the pointer is in view", () => {
+    expect(edgeSpot({ x: 100, y: 100 }, 400, 300)).toBeNull();
+    expect(edgeSpot({ x: Number.NaN, y: 0 }, 400, 300)).toBeNull();
+    expect(edgeSpot({ x: 1000, y: 100 }, 30, 300)).toBeNull(); // a view too small for tabs
+  });
+
+  it("sits on the edge the pointer is past, pointing its way", () => {
+    expect(edgeSpot({ x: 1000, y: 150 }, 400, 300)).toEqual({ x: 400 - EDGE_INSET, y: 150, angle: 0 });
+    const left = edgeSpot({ x: -500, y: 150 }, 400, 300);
+    expect(left?.x).toBe(EDGE_INSET);
+    expect(Math.abs(left?.angle ?? 0)).toBe(180);
+    const below = edgeSpot({ x: 200, y: 900 }, 400, 300);
+    expect(below).toEqual({ x: 200, y: 300 - EDGE_INSET, angle: 90 });
+    // Up and to the right: on whichever edge the line from the middle meets first.
+    const corner = edgeSpot({ x: 2000, y: -2000 }, 400, 300);
+    expect(corner?.y).toBe(EDGE_INSET);
+    expect(corner?.angle).toBeCloseTo((Math.atan2(-2150, 1800) * 180) / Math.PI);
+  });
+
+  it("uses the nearest free slot on the same edge and leaves a clear mid-edge spot alone", () => {
+    const right = 400 - EDGE_INSET, top = EDGE_INSET;
+    const clear = { x: right, y: 170 };
+    const out = spread([{ x: right, y: 100 }, { x: right, y: 105 }, { x: 200, y: top }, { x: 205, y: top }, clear], 400, 300);
+    expect(out).toEqual([{ x: right, y: 100 }, { x: right, y: 100 + EDGE_GAP },
+      { x: 200, y: top }, { x: 200 + EDGE_GAP, y: top }, clear]);
+  });
+
+  it("keeps each tab on its own edge when two edges meet", () => {
+    const right = 400 - EDGE_INSET, bottom = 300 - EDGE_INSET;
+    const [one, two] = spread([{ x: 370, y: bottom }, { x: right, y: 273 }], 400, 300);
+    expect(one).toEqual({ x: 370, y: bottom });
+    expect(two?.x).toBe(right);
+    expect(Math.hypot((two?.x ?? 0) - 370, (two?.y ?? 0) - bottom)).toBeCloseTo(EDGE_GAP);
+  });
+
+  it("keeps all targets in order at their true positions when the edge has no free slot", () => {
+    const right = 400 - EDGE_INSET, bottom = 60 - EDGE_INSET;
+    const spots = [{ x: right, y: bottom, peer: "a" }, { x: right, y: bottom, peer: "b" }];
+    expect(spread(spots, 400, 60)).toEqual(spots);
+  });
+});
+
+describe("the rest", () => {
+  it("centres a board point at the zoom the view has", () => {
+    expect(centredOn({ x: 500, y: 300 }, { zoom: 2 }, 400, 200)).toEqual({ x: 400, y: 250, zoom: 2 });
+  });
+  it("wakes a tab while its person points, talks or moves shapes", () => {
+    expect(busy({})).toBe(false);
+    expect(busy({ live: {} })).toBe(false);
+    for (const live of [{ laser: { s: 1 } }, { say: { text: "hi" } }, { drag: { ids: [] } }]) expect(busy({ live })).toBe(true);
+  });
+  it("shows one letter of the name", () => {
+    expect(initialOf("vinny")).toBe("V");
+    expect(initialOf("  ")).toBe("?");
+    expect(initialOf("😀 Sam")).toBe("😀");
+  });
+});
+
+describe("the tabs", () => {
+  let host: HTMLElement;
+  beforeEach(() => { host = document.createElement("div"); document.body.append(host); });
+  afterEach(() => { render(null, host); host.remove(); });
+  const peers = [
+    { id: "a", session: "sa", name: "Asha", hue: 10, cursor: { x: 2000, y: 100 }, live: { laser: { s: 1 } } },
+    { id: "b", session: "sb", name: "Ben", hue: 1, cursor: { x: 100, y: 100 } },
+    { id: "c", session: "sc", name: "Cy", hue: 4 },
+  ];
+
+  it("shows a tab only for someone out of view, named for a screen reader, and goes there when pressed", () => {
+    const go = vi.fn();
+    act(() => { render(<EdgeMarks peers={peers} vp={{ x: 0, y: 0, zoom: 1 }} w={400} h={300} go={go} />, host); });
+    const tabs = host.querySelectorAll<HTMLButtonElement>("button.edge-mark");
+    expect(tabs).toHaveLength(1);
+    const tab = tabs[0] as HTMLButtonElement;
+    expect(tab.getAttribute("aria-label")).toBe("Go to Asha");
+    expect(tab.getAttribute("data-peer-hue")).toBe("2");
+    expect(tab.hasAttribute("data-busy")).toBe(true);
+    expect(tab.textContent).toBe("A");
+    act(() => { tab.click(); });
+    expect(go).toHaveBeenCalledWith({ x: 2000, y: 100 }, { key: "sa", name: "Asha", hue: 10 }, false);
+    // Shift held: Follow along takes it as "follow them" (the board decides; the tab only says so).
+    act(() => { tab.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })); });
+    expect(go).toHaveBeenLastCalledWith({ x: 2000, y: 100 }, { key: "sa", name: "Asha", hue: 10 }, true);
+  });
+
+  it("separates two corner targets without changing the exact board point each opens", () => {
+    const go = vi.fn();
+    const corner = [peers[0], peers[1]].map((peer, i) => ({ ...peer, cursor: i === 0 ? { x: 1100, y: 800 } : { x: 1280, y: 930 } }));
+    act(() => { render(<EdgeMarks peers={corner} vp={{ x: 0, y: 0, zoom: 1 }} w={400} h={300} go={go} />, host); });
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>("button.edge-mark")];
+    expect(tabs.map((tab) => tab.getAttribute("aria-label"))).toEqual(["Go to Asha", "Go to Ben"]);
+    expect(tabs.map((tab) => tab.style.transform)).toEqual([
+      "translate(380px, 280px) translate(-50%, -50%)",
+      "translate(380px, 252px) translate(-50%, -50%)",
+    ]);
+    expect(go).not.toHaveBeenCalled();
+    for (const tab of tabs) {
+      tab.focus();
+      expect(document.activeElement).toBe(tab);
+      act(() => { tab.click(); });
+    }
+    expect(go.mock.calls.map((c) => c[0])).toEqual([{ x: 1100, y: 800 }, { x: 1280, y: 930 }]);
+  });
+
+  it("shows nothing when everyone is in view", () => {
+    act(() => { render(<EdgeMarks peers={peers.slice(1)} vp={{ x: 0, y: 0, zoom: 1 }} w={400} h={300} go={() => {}} />, host); });
+    expect(host.querySelector(".edge-marks")).toBeNull();
+  });
+});

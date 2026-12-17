@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 
 vi.mock("../shell", () => ({ occlude: vi.fn(() => () => {}) }));
 
-const { ImportPreviewDialog, ImportTabsDialog, importChoiceLine, importPreviewLine } = await import("./ImportPreview");
+const { ImportPreviewDialog, ImportTabsDialog, importChoiceLine, importPreviewLine, matchFolderRows } = await import("./ImportPreview");
 const { parseTabFile } = await import("../core/tabImport");
 const { LOOSE_KEY, flattenImportTree, importFolderTree, parseBookmarkHtml, selectImport } = await import("../core/bookmarkImport");
 
@@ -290,5 +290,16 @@ describe("ImportTabsDialog", () => {
     onImport.mockResolvedValueOnce(undefined);
     await act(async () => { button("Import").click(); });
     expect(onImport).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("matchFolderRows", () => {
+  it("shows a matching folder with the folders around it and inside it, and every folder for no words", () => {
+    const rows = flattenImportTree(importFolderTree(all()).folders);
+    const names = (q: string) => rows.filter((r) => matchFolderRows(rows, q).has(r.key)).map((r) => r.name);
+    expect(names("")).toEqual(["Bookmarks bar", "Work", "Deep", "Recipes"]);
+    expect(names(" work ")).toEqual(["Bookmarks bar", "Work", "Deep"]);
+    expect(names("RECIPE")).toEqual(["Recipes"]);
+    expect(names("nothing")).toEqual([]);
   });
 });

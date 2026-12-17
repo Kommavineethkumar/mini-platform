@@ -47,7 +47,7 @@ import { useOverview } from "./Overview";
 import type { Effect, Mode, Tool } from "./tools";
 import { alignOps, distributeOps, } from "./align";
 import { createSnapper } from "./snap";
-import { useBoardKeys, useSnapKeys, useTidyKeys } from "./keymap";
+import { useBoardKeys, useSnapKeys, useTidyKeys, type ZoomKey } from "./keymap";
 import type { TidyAction } from "./Tidy";
 import { annotateLab, queueKey, target } from "./annotate";
 import { dropletLab } from "./SelectionDroplet";
@@ -62,6 +62,8 @@ import { borrowLab, borrowOps, lookOf, type Look } from "./borrow";
 import { cursorSayLab, hueOfId, sayStickyRect } from "./cursorSay";
 import { SayComposer, type SayHandle } from "./SayBubble";
 import { laserLab } from "./laser";
+import { centredOn, edgeLab } from "./edgeMarks";
+import { FOLLOW_EASE_MS, FOLLOW_OFFER_MS, followLab, followTarget, sameView as sameLiveView, stopsFollowing, viewOf, type FollowWho } from "./follow";
 import type { LaserHandle } from "./LaserLayer";
 import { turnOf } from "./transform";
 import { portsLab } from "./ports";
@@ -286,6 +288,12 @@ export function App() {
   const laserRef = useRef(false);
   laserRef.current = laserOn && laserLabOn;
   const laserHandle = useRef<LaserHandle | null>(null);
+  // Edge marks (Labs, edgeMarks.ts): tabs on the edge of the view for teammates whose pointers are out of it.
+  const [edgeOn, setEdgeOn] = useState(() => { try { return edgeLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  // Follow along (Labs, follow.ts): whether the switch is on, whom I ride along with, and whom a tab just took me to.
+  const [followOn, setFollowOn] = useState(() => { try { return followLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const [following, setFollowing] = useState<FollowWho | null>(null);
+  const [followOffer, setFollowOffer] = useState<FollowWho | null>(null);
   const door = useDoorway(rs.peers, { returnSource: doorwayOn ? room : undefined });
   // The liquid selection bar (Labs): the Canvas's own `labsDroplet` setting, followed live; off, the colour bar as before.
   const [dropletOn, setDropletOn] = useState(() => { try { return dropletLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -452,6 +460,8 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => { const on = turnLab(s); if (on !== turnRef.current) { turnRef.current = on; turnHot.current = null; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => setSayOn(cursorSayLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = laserLab(s); setLaserLabOn(on); if (!on) setLaserOn(false); }), []);
+  useEffect(() => mini.on("settings", (s) => setEdgeOn(edgeLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => { const on = followLab(s); setFollowOn(on); if (!on) { setFollowing(null); setFollowOffer(null); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = borrowLab(s); if (on !== borrowRef.current) { borrowRef.current = on; borrowHot.current = null; if (!on) copiedLook.current = null; invalidate(); } }), []);
 
   const setSelection = (ids: ShapeId[]) => {
@@ -734,7 +744,7 @@ export function App() {
     setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
       { room: original, epoch, id, text, reason }]);
   };
-  const { dispatch, finishText, keepRemovedText, local, sendCursor, present, say: sayAtPointer, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
+  const { dispatch, finishText, keepRemovedText, local, sendCursor, present, say: sayAtPointer, shareView, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind, portsRef,
     sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom,
@@ -768,6 +778,43 @@ export function App() {
         .finally(() => setInlineTextWrites(writes => writes.filter(write => write !== attempt)));
     },
   });
+  // Follow along (Labs): my view rides in presence while the switch is on, so whoever follows me sees what I see.
+  useEffect(() => {
+    if (!followOn || !room) { shareView(null); return; }
+    const st = stageRef.current;
+    shareView(viewOf(vp, st?.clientWidth ?? 0, st?.clientHeight ?? 0));
+  }, [followOn, room, vp]);
+  // The offer to follow someone a tab took me to fades on its own.
+  useEffect(() => {
+    if (!followOffer) return;
+    const t = setTimeout(() => setFollowOffer(null), FOLLOW_OFFER_MS);
+    return () => clearTimeout(t);
+  }, [followOffer]);
+  // The ride: each time their presence changes, my view eases to theirs (or to their pointer). If they leave, it ends.
+  useEffect(() => {
+    if (!following) return;
+    const peer = rs.peers.find((p) => (p.session ?? p.id) === following.key);
+    if (!peer) { setFollowing(null); setToast(`${following.name} left the board, so you're no longer following.`); return; }
+    const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
+    const t = followTarget(peer, vpRef.current, w, h, { min: ZOOM_MIN, max: ZOOM_MAX });
+    if (t && !sameLiveView(viewOf(t.view, w, h), viewOf(vpRef.current, w, h))) easeTo(t.view, { ms: FOLLOW_EASE_MS, keepOnPress: true });
+  }, [following, rs.peers]);
+  // Pressing the board, scrolling or zooming it, or a key on it takes me off the ride: my own move always wins.
+  useEffect(() => {
+    if (!following) return;
+    const st = stageRef.current, app = st?.closest(".canvas-app");
+    if (!st) return;
+    const stop = () => setFollowing(null);
+    const onKey = (e: Event) => { if (stopsFollowing(e as KeyboardEvent)) stop(); };
+    st.addEventListener("pointerdown", stop, true);
+    st.addEventListener("wheel", stop, { capture: true, passive: true });
+    app?.addEventListener("keydown", onKey, true);
+    return () => {
+      st.removeEventListener("pointerdown", stop, true);
+      st.removeEventListener("wheel", stop, { capture: true });
+      app?.removeEventListener("keydown", onKey, true);
+    };
+  }, [following]);
   // Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus.
   /** Cursor chat (Labs): open my bubble; false when the switch is off or there is no board, so the key does what it did. */
   const sayKey = () => sayOnRef.current && !!room && (sayHandle.current?.open() ?? false);
@@ -777,8 +824,16 @@ export function App() {
     const v = vpRef.current, world = { x: v.x + at.x / v.zoom, y: v.y + at.y / v.zoom };
     return create("sticky", sayStickyRect(world, DEFAULT_SIZE.sticky), text) !== null;
   };
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, mindKey: mind.key });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, mindKey: mind.key };
+  /** The view keys (keymap.ts): step in or out, fit the board, 100%, or fit the selection. */
+  const zoomKey = (what: ZoomKey) => {
+    if (what === "in") zoomBy(1.25);
+    else if (what === "out") zoomBy(1 / 1.25);
+    else if (what === "fit") fit();
+    else if (what === "actual") zoomBy(1 / vpRef.current.zoom);
+    else if (selRef.current.length) nav.goTo(selRef.current);
+  };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, zoom: zoomKey, mindKey: mind.key });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, zoom: zoomKey, mindKey: mind.key };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
@@ -1432,6 +1487,13 @@ export function App() {
   };
   return (
     <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+      edges={edgeOn ? { go: (at, who, shift) => {
+        const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
+        if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
+        if (!followOn) return;
+        if (shift) { setFollowing(who); setFollowOffer(null); } else setFollowOffer(who);
+      } } : null}
+      follow={followOn ? { offer: followOffer, following, start: (who) => { setFollowing(who); setFollowOffer(null); }, stop: () => setFollowing(null) } : null}
       laser={laserLabOn ? { handle: laserHandle, selfHue: hueOfId(room?.scope.self?.id ?? "me"), on: laserOn, stop: () => setLaserOn(false) } : null}
       peerSays={sayOn} cursorSay={sayOn && room ? <SayComposer handle={sayHandle} canvasRef={canvasRef} hue={hueOfId(room.scope.self?.id ?? "me")} send={sayAtPointer} keep={keepSay} /> : null}
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}

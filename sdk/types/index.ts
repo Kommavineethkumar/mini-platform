@@ -102,6 +102,7 @@ export interface SettingDef { key: string; type: "string" | "number" | "boolean"
 
 import type { CAPABILITY_IDS } from "./capabilities";
 export * from "./capabilities"; // the capability list and what each means to a person, shared by the shell and Builder
+export * from "./capabilityGuide"; // when and how an agent or a built app uses each capability
 export type CapabilityId = (typeof CAPABILITY_IDS)[number];
 
 export interface Manifest {

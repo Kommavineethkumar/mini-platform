@@ -69,7 +69,7 @@ export function Details({ draft, set, issues }: { draft: Draft; set: Set; issues
         <Field label="Publisher id" value={draft.publisherId} mono onInput={(v) => set({ ...draft, publisherId: v.trim().toLowerCase() })} />
         <Field label="Publisher name" value={draft.publisherName} onInput={(v) => set({ ...draft, publisherName: v })} />
       </div>
-      <TextArea label="Description" rows={3} value={draft.description} onInput={(v) => set({ ...draft, description: v })} />
+      <TextArea label="Description" rows={3} value={draft.description} hint={`${draft.description.length} ${draft.description.length === 1 ? "character" : "characters"}`} onInput={(v) => set({ ...draft, description: v })} />
     </div>
   );
 }

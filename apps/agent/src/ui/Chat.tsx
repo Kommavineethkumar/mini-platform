@@ -28,6 +28,10 @@ import { SideChat } from "./SideChat";
 import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
+import { JumpToLatest } from "./JumpToLatest";
+import { FindInChat } from "./FindInChat";
+import { LongText } from "./LongText";
+import { SentAt } from "./SentAt";
 import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail, longEnoughForRail } from "./TurnRail";
 import { pinChat, useThreadPlace } from "./chatPlace";
 import { CheckpointPicker } from "./Checkpoints";
@@ -149,8 +153,9 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
         {others.length > 0 && (
           <div class="att">{others.map((a) => <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>)}</div>
         )}
-        {it.text}
+        <LongText text={it.text} />
       </div>
+      <SentAt at={it.at} />
     </div>
   );
 }, (prev, next) =>
@@ -1103,6 +1108,8 @@ export function Chat({ c }: { c: Controller }) {
             </AgentViewContext.Provider>
           )}
         </div>
+        {conv && page === "chat" && <JumpToLatest target={scroller} watch={conv.id} count={conv.items.length} />}
+        {conv && page === "chat" && <FindInChat target={scroller} chatId={conv.id} />}
         </div>
         {conv?.bot && <LazyQuietChecks conv={conv} />}
         {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}

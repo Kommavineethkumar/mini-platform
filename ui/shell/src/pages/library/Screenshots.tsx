@@ -50,10 +50,10 @@ function Lightbox({ shots, index, onIndex, onClose }: { shots: Screenshot[]; ind
         <LightboxImage key={JSON.stringify([url, s.alt])} url={url} alt={s.alt} more={shots.length > 1} />
         <figcaption>{s.alt}<span class="muted num"> · {index + 1} of {shots.length}</span></figcaption>
       </figure>
-      <button type="button" class="lb-x" aria-label="Close" onClick={(e) => { e.stopPropagation(); onClose(); }}><Icon name="x" size={16} /></button>
+      <button type="button" class="lb-x" aria-label="Close" title="Close (Esc)" onClick={(e) => { e.stopPropagation(); onClose(); }}><Icon name="x" size={16} /></button>
       {shots.length > 1 && <>
-        <button type="button" class="lb-n lb-prev" aria-label="Previous screenshot" onClick={(e) => { e.stopPropagation(); go(-1); }}><Icon name="left" size={18} /></button>
-        <button type="button" class="lb-n lb-next" aria-label="Next screenshot" onClick={(e) => { e.stopPropagation(); go(1); }}><Icon name="right" size={18} /></button>
+        <button type="button" class="lb-n lb-prev" aria-label="Previous screenshot" title="Previous (←)" onClick={(e) => { e.stopPropagation(); go(-1); }}><Icon name="left" size={18} /></button>
+        <button type="button" class="lb-n lb-next" aria-label="Next screenshot" title="Next (→)" onClick={(e) => { e.stopPropagation(); go(1); }}><Icon name="right" size={18} /></button>
       </>}
     </div>
   );

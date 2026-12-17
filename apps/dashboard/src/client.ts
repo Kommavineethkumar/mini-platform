@@ -67,7 +67,7 @@ export function explain(e: unknown, what = "That"): string {
     case "worker_error":
     case "upstream_error": return msg;
     case "unsupported_role": return "That is not available on this Mini.";
-    default: return msg || "Something went wrong.";
+    default: return msg || "Something went wrong. Try again.";
   }
 }
 

@@ -1,7 +1,8 @@
 // A2 · Side panel: the chat as a calm transcript (earlier turns folded, the latest whole, one activity line per run), a
 // handoff card when the task waits on the person, and a compact composer to steer it. Its header switches between your
 // bots and recent chats without opening the full Agent.
-import { Button, Empty, EmptyPanel, Icon, IconButton, MenuItem, Pill, Popover } from "@mini/kit";
+import { Button, Empty, EmptyPanel, Icon, IconButton, MenuItem, Pill, Popover, ago } from "@mini/kit";
+import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { agentsLaunchParams } from "../core/launch";
 import type { ConversationSummary, Run } from "../core/types";
@@ -28,6 +29,22 @@ import { relayPlaneDrag } from "./planeDrag";
 
 const PANEL_MORE_WIDTH = 220;
 const recent = (a: ConversationSummary, b: ConversationSummary) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt;
+
+/** Recent chats in groups the menu heads: Pinned, then Today, Yesterday and Earlier by last activity. Empty groups are left out. */
+export function chatDayGroups<T extends { pinned?: boolean; updatedAt: number }>(chats: readonly T[], now = Date.now()): { label: string; rows: T[] }[] {
+  const midnight = new Date(now);
+  midnight.setHours(0, 0, 0, 0);
+  const today = midnight.getTime();
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const groups = [
+    { label: "Pinned", rows: chats.filter((x) => x.pinned) },
+    { label: "Today", rows: chats.filter((x) => !x.pinned && x.updatedAt >= today) },
+    { label: "Yesterday", rows: chats.filter((x) => !x.pinned && x.updatedAt < today && x.updatedAt >= yesterday.getTime()) },
+    { label: "Earlier", rows: chats.filter((x) => !x.pinned && x.updatedAt < yesterday.getTime()) },
+  ];
+  return groups.filter((g) => g.rows.length);
+}
 
 /** The header's switcher: the open chat or bot, and a menu of your bots (in the Bots page's order) and recent chats. */
 export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
@@ -79,6 +96,7 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
         <span class="t">{x.title}</span>
         {x.bot && x.pinned && <Icon name="pin" size={11} color="var(--muted)" />}
         {x.unread && cur?.id !== x.id && <span class="ubadge" role="img" aria-label="Unread" />}
+        {!x.bot && x.updatedAt > 0 && <span class="ag-switch-when" title={new Date(x.updatedAt).toLocaleString()}>{ago(x.updatedAt)}</span>}
       </span>
       {x.bot && x.botRole && <span class="s">{x.botRole}</span>}
     </button>
@@ -100,8 +118,10 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
             <div class="ag-switch-list" role="none">
               {bots.length > 0 && <div class="menu-head">Bots</div>}
               {bots.map(row)}
-              {chats.length > 0 && <div class="menu-head">Recent chats</div>}
-              {chats.map(row)}
+              {chatDayGroups(chats).map((g) => <Fragment key={g.label}>
+                <div class="menu-head">{g.label}</div>
+                {g.rows.map(row)}
+              </Fragment>)}
               {listRead?.phase === "checking" ? <div class="menu-head" role="status">Reading saved chats…</div>
                 : listRead?.phase === "unavailable" ? <>
                   <div class="menu-head" role="alert">Could not read saved chats.</div>

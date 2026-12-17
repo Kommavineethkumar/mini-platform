@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, motionLevel, rovingNext, Spinner, useFieldId, type CollabRoomState } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
-import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
+import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type SessionList, type Opening, type SessionInfo } from "./model";
 import { useFlipSettled } from "./flipSettled";
 import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { HOME_SHORTCUTS, KEYS } from "./shortcuts";
@@ -100,10 +100,43 @@ const SHORT: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", da
 const DAY: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
 const TIME: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
 
-function whenText(row: Listed): string {
-  if (row.starts === undefined || row.ends === undefined) return `Started here ${dateText(row.at, DAY)}`;
+/** When a session without set times was started, in the plainest words that fit: a few minutes ago, today, yesterday,
+ *  else the date. */
+export function startedText(at: number, now: number): string {
+  const ago = now - at;
+  if (ago >= 0 && ago < 60_000) return "Started here just now";
+  if (ago >= 0 && ago < 60 * 60_000) return `Started here ${Math.floor(ago / 60_000)} min ago`;
+  const day = (t: number) => new Date(t).toDateString();
+  if (day(at) === day(now)) return `Started here today at ${dateText(at, TIME)}`;
+  if (day(at) === day(now - 86_400_000)) return "Started here yesterday";
+  return `Started here ${dateText(at, DAY)}`;
+}
+
+function whenText(row: Listed, now: number): string {
+  if (row.starts === undefined || row.ends === undefined) return startedText(row.at, now);
   const end = dateText(row.ends, TIME);
   return `${dateText(row.starts, SHORT)} – ${end}`;
+}
+
+/** How many sessions of each kind the list holds. */
+export function countKinds(list: SessionList): Record<Kind, number> {
+  const out = Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<Kind, number>;
+  for (const r of [...list.now, ...list.next, ...list.earlier]) out[r.kind]++;
+  return out;
+}
+
+/** The list narrowed to one kind of session, or as it is for null. */
+export function onlyKind(list: SessionList, kind: Kind | null): SessionList {
+  if (kind === null) return list;
+  const keep = (r: Listed) => r.kind === kind;
+  return { now: list.now.filter(keep), next: list.next.filter(keep), earlier: list.earlier.filter(keep) };
+}
+
+/** A session counts as new on the list for this long after it was started. */
+export const FRESH_MS = 15 * 60_000;
+/** Whether a session was started recently enough to wear a "New" badge on the list. */
+export function isFresh(row: Pick<Listed, "at">, now: number): boolean {
+  return now >= row.at && now - row.at < FRESH_MS;
 }
 
 /** Brings a session's row into view when it is off screen: smoothly, or at once under reduced motion. */
@@ -127,6 +160,8 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, gone, onOpen, onForg
       <button type="button" class="session-open" title={`Started by ${row.by.name}`} onClick={() => onOpen(row)}>
         <span class="session-title">
           <span class="t">{row.title}</span>
+          {/* A session started in the last few minutes says so, so a newcomer to the list stands out. */}
+          {isFresh(row, now) && <span class="new-mark fresh-mark" title={`Started by ${row.by.name}`}><span class="new-dot" aria-hidden="true" />New</span>}
           {/* Only a session on now asks to be joined: the one clear next step on the list. */}
           {on && <span class="join">Join</span>}
         </span>
@@ -135,8 +170,8 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, gone, onOpen, onForg
           {on && <span class="live-mark"><span class="live-dot" aria-hidden="true" />Live</span>}
           <span class="kind-chip"><Icon name={KIND_ICON[row.kind]} size={12} />{KIND_LABEL[row.kind]}</span>
           {on && row.ends !== undefined && timeLeft(row.ends, now)
-            ? <span class="when" title={whenText(row)}>{timeLeft(row.ends, now)}</span>
-            : <span class="when">{whenText(row)}</span>}
+            ? <span class="when" title={whenText(row, now)}>{timeLeft(row.ends, now)}</span>
+            : <span class="when">{whenText(row, now)}</span>}
         </span>
       </button>
       {!readOnly && <span class="row-tools"><IconButton icon="x" label={`Remove ${row.title} from this list`} onClick={() => onForget(row)} /></span>}
@@ -187,12 +222,17 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
   const [query, setQuery] = useState("");
   // The search field shows on a long list, and stays while it holds words so the person can still clear them.
   const searchable = count > SEARCH_FROM || query !== "";
-  const list = useMemo(() => filterSessions(all, query), [all, query]);
+  /** The one kind the list is narrowed to by its chips, or null for every kind. */
+  const [only, setOnly] = useState<Kind | null>(null);
+  const kindCounts = useMemo(() => countKinds(all), [all]);
+  // The chips show beside the search when the list holds more than one kind, and stay while one is chosen.
+  const chips = searchable && (KINDS.filter((k) => kindCounts[k] > 0).length > 1 || only !== null);
+  const list = useMemo(() => onlyKind(filterSessions(all, query), only), [all, query, only]);
   const found = sessionCount(list);
-  const searching = query.trim() !== "";
+  const searching = query.trim() !== "" || only !== null;
   const searchBox = useRef<HTMLElement>(null);
   const searchInput = () => searchBox.current?.querySelector<HTMLInputElement>("input");
-  const clearSearch = () => { setQuery(""); searchInput()?.focus(); };
+  const clearSearch = () => { setQuery(""); setOnly(null); searchInput()?.focus(); };
 
   // The time each session was first in the list. Only a row new to the list plays its arrival; one that a search hid
   // and showed again, or that sat past the cap, comes back without moving.
@@ -215,8 +255,8 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
   // gives every row a fresh key (each row's data-flip-key), so typing in it just shows the rows that match, with
   // nothing moving.
   const lists = useRef<HTMLDivElement>(null);
-  const flipFor = (session: string) => `${query}\u0001${session}`;
-  const flipKeys = useMemo(() => [...opened, ...[...list.now, ...list.next, ...list.earlier].map((r) => `${query}\u0001${r.session}`)], [list, query, opened]);
+  const flipFor = (session: string) => `${query}\u0002${only ?? ""}\u0001${session}`;
+  const flipKeys = useMemo(() => [...opened, ...[...list.now, ...list.next, ...list.earlier].map((r) => `${query}\u0002${only ?? ""}\u0001${r.session}`)], [list, query, only, opened]);
   useFlipSettled(flipKeys, lists, { selector: ".session-row[data-flip-key]" });
 
   // A row the person put back, or came back from, is brought into view once it is in the list.
@@ -371,7 +411,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
     const hidden = rows.length - shown.length;
     return (
       <section class="sessions" aria-label={label}>
-        <h2>{label}</h2>
+        <h2>{label}<span class="section-count" aria-hidden="true">{rows.length}</span></h2>
         <ul>
           {shown.map((row) => (
             <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
@@ -427,10 +467,28 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       {!room && !error && <p class="hint"><Spinner /> Opening…</p>}
       {searchable && (
         <search ref={searchBox} class="session-search"
-          onKeyDown={(e) => { if (e.key === "Escape" && query !== "") { e.preventDefault(); e.stopPropagation(); setQuery(""); } }}>
+          onKeyDown={(e) => {
+            // Escape clears the words first, then the kind chip.
+            if (e.key !== "Escape" || (query === "" && only === null)) return;
+            e.preventDefault(); e.stopPropagation();
+            if (query !== "") setQuery(""); else setOnly(null);
+          }}>
           <Field ariaLabel="Search sessions" placeholder="Search sessions" icon="search" value={query} onInput={(v) => setQuery(v.slice(0, LIMITS.title))}
-            trailing={query !== "" && <IconButton icon="x" label="Clear search" size={14} onClick={clearSearch} />} />
-          <p class="sr-only" aria-live="polite">{searching ? (found === 1 ? "1 session matches" : found === 0 ? "No sessions match" : `${found} sessions match`) : ""}</p>
+            trailing={query !== "" ? <IconButton icon="x" label="Clear search" size={14} onClick={clearSearch} />
+              : <span class="kbd key-hint search-key" aria-hidden="true" title="Press / to search">/</span>} />
+          {chips && (
+            <div class="kind-filter" role="group" aria-label="Show sessions of one kind">
+              <button type="button" class="filter-chip" aria-pressed={only === null} onClick={() => setOnly(null)}>All<span class="n">{count}</span></button>
+              {KINDS.filter((k) => kindCounts[k] > 0 || only === k).map((k) => (
+                <button key={k} type="button" class={`filter-chip ${k}`} data-kind={k} aria-pressed={only === k} onClick={() => setOnly(only === k ? null : k)}>
+                  <Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}<span class="n">{kindCounts[k]}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {/* While a search or a chip narrows the list, how many sessions are left is said under it; with none left, the
+              empty note below says so instead. */}
+          <p class={searching && found > 0 ? "search-count muted" : "sr-only"} aria-live="polite">{!searching ? "" : found === 0 ? "No sessions match" : found < count ? `${found} of ${count} sessions match` : found === 1 ? "1 session matches" : `${found} sessions match`}</p>
         </search>
       )}
       <div ref={lists} class="session-lists">
@@ -440,7 +498,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       </div>
       {count > 0 && searching && found === 0 && (
         <div class="no-match">
-          <Empty icon="search" title="No sessions match" sub="No session title has those words." action={<Button size="sm" onClick={clearSearch}>Clear search</Button>} />
+          <Empty icon="search" title="No sessions match" sub={query.trim() === "" ? "No session of that kind is on the list." : "No session title has those words."} action={<Button size="sm" onClick={clearSearch}>{query.trim() === "" ? "Show all sessions" : "Clear search"}</Button>} />
         </div>
       )}
       {room && rs.status !== "loading" && count === 0 && (

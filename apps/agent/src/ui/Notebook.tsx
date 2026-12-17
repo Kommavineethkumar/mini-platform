@@ -9,6 +9,14 @@ import { useRef, useState } from "preact/hooks";
 import { notebookPage, saidBy, saidByWords, whereWords, type MemoryItem } from "../core/memory";
 import type { Run } from "../core/types";
 import type { Controller, UiState } from "./controller";
+import { useSlashFind } from "./slashFind";
+
+/** Lines whose wording or source words hold every word of the query (any case). An empty query keeps them all. */
+export function matchNotebook<T extends { text: string }>(lines: readonly T[], query: string): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [...lines];
+  return lines.filter((l) => { const t = l.text.toLowerCase(); return words.every((w) => t.includes(w)); });
+}
 
 /** The Notebook's recorded note IDs for the exact latest run, if its recorded list is available. */
 export function lastAnswerUsed(conv: { lastRunId?: string } | undefined, runs: Record<string, Pick<Run, "memory">>): string[] | undefined {
@@ -106,7 +114,12 @@ function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: Memo
 
 export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: boolean }) {
   const [showUsed, setShowUsed] = useState(false);
-  const page = notebookPage(s.memory.items, hold);
+  const [query, setQuery] = useState("");
+  useSlashFind("Find a line in the notebook");
+  const full = notebookPage(s.memory.items, hold);
+  const page = { waiting: full.waiting.filter((w) => matchNotebook([w.item], query).length), lines: matchNotebook(full.lines, query), struck: matchNotebook(full.struck, query) };
+  const total = full.waiting.length + full.lines.length + full.struck.length;
+  const found = page.waiting.length + page.lines.length + page.struck.length;
   const usedIds = lastAnswerUsed(s.conv, s.runs);
   const used = new Set(showUsed ? usedIds ?? [] : []);
   const usedHere = page.lines.filter((i) => used.has(i.id)).length;
@@ -125,6 +138,13 @@ export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: bool
           {usedStatus}
         </span>
       </div>
+      {total > 3 && (
+        <div class="nb-find">
+          <Field value={query} onInput={setQuery} icon="search" placeholder="Find a line" ariaLabel="Find a line in the notebook"
+            trailing={query ? <IconButton icon="x" size={12} label="Clear" onClick={() => setQuery("")} /> : <kbd class="ag-find-kbd" title="Press / to find">/</kbd>} />
+          {query.trim() && <span class="muted nb-count" role="status">{found ? `${found} of ${total} lines` : "No lines match."}</span>}
+        </div>
+      )}
       {page.waiting.length > 0 && (
         <section aria-label="Waiting for you" class="nb-section">
           <div class="menu-head">Waiting for you · {page.waiting.length}</div>
@@ -133,9 +153,11 @@ export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: bool
         </section>
       )}
       <section aria-label="What the agent knows" class="nb-section">
-        <div class="menu-head">What I know about you</div>
+        <div class="menu-head">What I know about you{page.lines.length ? ` · ${page.lines.length}` : ""}</div>
         {page.lines.length ? (
           <ul class="nb-list">{page.lines.map((i) => <Line key={i.id} c={c} s={s} it={i} used={used.has(i.id)} />)}</ul>
+        ) : query.trim() && total ? (
+          <div class="muted nb-note">No lines here match “{query.trim()}”. <button type="button" class="ag-look-reset" onClick={() => setQuery("")}>Clear the search</button></div>
         ) : (
           <Empty icon="note" title="The notebook is empty" sub="Tell the agent “remember that I prefer…”, or add a line under Items." />
         )}

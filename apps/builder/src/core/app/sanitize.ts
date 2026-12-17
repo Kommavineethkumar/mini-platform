@@ -86,16 +86,29 @@ function mergeScripts(html: string, notes: string[]): string {
   return out;
 }
 
+/**
+ * A tag's attributes, read one after another as a browser reads them: a name, then an optional quoted or bare value. The
+ * first of a repeated name wins. Text inside a quoted value is never taken for another attribute.
+ */
+function attrsOf(attrs: string): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const m of attrs.matchAll(/([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?|"[^"]*"|'[^']*'/g)) {
+    const name = m[1]?.toLowerCase();
+    if (name && !found.has(name)) found.set(name, m[2] ?? m[3] ?? m[4] ?? "");
+  }
+  return found;
+}
+
 function attrValue(attrs: string, name: string): string | undefined {
-  const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(attrs);
-  return m ? (m[1] ?? m[2] ?? m[3] ?? "") : undefined;
+  return attrsOf(attrs).get(name.toLowerCase());
 }
 
 function hasAttr(attrs: string, name: string): boolean {
-  return new RegExp(`(?:^|\\s)${name}(?:\\s*=|\\s|$)`, "i").test(attrs);
+  return attrsOf(attrs).has(name.toLowerCase());
 }
 
-function scriptType(attrs: string): string {
+/** The `type` of a `<script>` from its attribute text, read attribute by attribute as a browser does. Every reader of scripts uses this one. */
+export function scriptType(attrs: string): string {
   return (attrValue(attrs, "type") ?? "").trim().toLowerCase();
 }
 

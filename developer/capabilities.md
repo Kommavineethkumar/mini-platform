@@ -2,6 +2,8 @@
 
 A capability is a host service you ask for in the manifest. Each section below says what it does, how to declare it, what a call looks like, and what the person sees. Worker examples come from the **Capability Tour** app (`developer/examples/cap-tour`), which is built, installed and called against the real binary by `developer/examples/verify.mjs`; view-side examples in the same app are type-checked.
 
+For a short answer to "which capability, when, and how do I call it", read the guide table in `sdk/types/capabilityGuide.ts` (`CAPABILITY_GUIDE` in `@mini/types`): one entry per capability with what it does, when an agent should reach for it, the tools that reach it and the manifest entry with its call. Agents read the same table through the Platform tools action `platform.guide.v1` (`mini_capabilities` over MCP), and Builder puts it in the README of every app it exports. See [Platform capabilities as agent tools](actions-and-agents.md#platform-capabilities-as-agent-tools).
+
 Three rules apply to all of them:
 
 1. Declare it with a `reason` the person will understand. Without a declaration the call fails with `capability_not_declared`; without a grant, `capability_not_granted`.
@@ -91,7 +93,7 @@ Every call takes `repo` (a folder in the repository; default: the first root). R
 
 ## host.pty
 
-Interactive terminals for people (the Terminal app uses this). Ops: `spawn`, `write`, `resize`, `kill`, `list`, `info`, `rename`, `update`, `snapshot`; data flows over a WebSocket, which `mini.pty.connect` wraps. Use `host.process` for anything that is not a person typing.
+Interactive terminals for people (the Terminal app uses this). Ops: `spawn`, `write`, `resize`, `kill`, `list`, `info`, `rename`, `update`, `snapshot`, `transcript`; data flows over a WebSocket, which `mini.pty.connect` wraps. Use `host.process` for anything that is not a person typing.
 
 Sessions follow shell integration: `info` and `list` report the folder the shell last announced (OSC 7, else `startCwd`), the title it set (`oscTitle`), the name a person gave (`customName`, set with `rename`; `null` clears it), `lastExitCode` and `commandRunning` (OSC 133), and a `bells` count. `spawn` takes `name`, and a bare `command` is looked up on `PATH` (for custom profiles). `update` lets a view report `cwd` or `title` itself, and `snapshot` returns the recent scrollback as plain text (`maxBytes`).
 

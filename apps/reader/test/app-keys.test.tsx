@@ -2007,6 +2007,25 @@ it("discloses the limit when Reader Find can only step through the first matches
   expect(session().state.page).toBe(1);
 });
 
+it("shows how far through the document the reader is, in words and as a bar", async () => {
+  const s = session().state;
+  if (s.pages < 2) return;
+  expect(host.querySelector(".readleft")?.textContent).toMatch(new RegExp(`^${Math.round((s.page / s.pages) * 100)}% read`));
+  expect(host.querySelector(".readbar")).not.toBeNull();
+});
+
+it("opens Find in PDF on / and shows its keycap while the field is empty", async () => {
+  await act(() => { key("/"); });
+  const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
+  if (!field) throw new Error("Find did not open on /");
+  expect(host.querySelector(".findbar .find-key kbd, .findbar .find-key")?.textContent).toBe("/");
+  await act(() => {
+    field.value = "fixture";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(host.querySelector(".findbar .find-key")).toBeNull();
+});
+
 describe("the Keyboard shortcuts sheet in the App (APP-READER-12)", () => {
   const SHEET = '[role="dialog"][aria-label="Keyboard shortcuts"]';
   const sheet = () => document.querySelector<HTMLElement>(SHEET);

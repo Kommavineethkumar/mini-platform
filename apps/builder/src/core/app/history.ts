@@ -19,6 +19,11 @@ export const MAX_TURNS = 100;
 export const APP_BUDGET_BYTES = 600 * 1024;
 /** Matches check.ts's `html.size` error: a source this large is never stored. */
 export const MAX_SOURCE_BYTES = 48 * 1024;
+/** The most of a new app's plan (its build brief, on the first turn) that is stored or read back, in characters. */
+export const MAX_PLAN_CHARS = 8000;
+/** The most of a later change's plan that is stored or read back, so a hundred turns of plans stay well inside the budget. */
+export const MAX_CHANGE_PLAN_CHARS = 1500;
+const planOf = (plan: string, first: boolean): string => plan.trim().slice(0, first ? MAX_PLAN_CHARS : MAX_CHANGE_PLAN_CHARS);
 
 /** What one finished turn adds. `header` is required for the first turn and replaces the old one when given. */
 export interface TurnInput {
@@ -31,6 +36,8 @@ export interface TurnInput {
   added?: readonly string[];
   /** The model's raw reply, kept as `lastReply`. */
   reply?: string;
+  /** Plan first: the brief (first turn) or the change plan (a large change) this turn was made from. Kept on the turn. */
+  plan?: string;
   at?: number;
 }
 
@@ -69,6 +76,7 @@ export async function commit(app: AppDraft | undefined, input: TurnInput): Promi
     status: input.status,
     fixes: input.fixes ?? 0,
     added: [...(input.added ?? [])],
+    ...(input.plan?.trim() ? { plan: planOf(input.plan, kept.length === 0) } : {}),
   };
   const turns = [...kept, turn];
   const reply = input.reply ?? app?.lastReply;
@@ -161,7 +169,7 @@ export function withApp(draft: Draft, app: AppDraft): Draft {
   return { ...draft, app };
 }
 
-const PERMISSIONS: ReadonlySet<string> = new Set<AppPermission>(["storage.kv", "notify"]);
+const PERMISSIONS: ReadonlySet<string> = new Set<AppPermission>(["storage.kv", "notify", "net.fetch", "model"]);
 const STATUSES: ReadonlySet<string> = new Set<TurnStatus>(["done", "failed", "stopped"]);
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const isString = (v: unknown): v is string => typeof v === "string";
@@ -172,7 +180,7 @@ function reviveHeader(raw: unknown): AppHeader | undefined {
   return { name: raw.name, description: raw.description, icon: raw.icon, permissions: [...new Set(permissions)] };
 }
 
-function reviveTurn(raw: unknown): Turn | undefined {
+function reviveTurn(raw: unknown, index: number): Turn | undefined {
   if (!isRecord(raw) || !isString(raw.id) || !isString(raw.ask) || !isString(raw.sha) || !isString(raw.status) || !STATUSES.has(raw.status)) return undefined;
   return {
     id: raw.id,
@@ -184,6 +192,7 @@ function reviveTurn(raw: unknown): Turn | undefined {
     status: raw.status as TurnStatus,
     fixes: typeof raw.fixes === "number" && Number.isInteger(raw.fixes) && raw.fixes >= 0 ? raw.fixes : 0,
     added: Array.isArray(raw.added) ? raw.added.filter(isString) : [],
+    ...(isString(raw.plan) && raw.plan.trim() ? { plan: planOf(raw.plan, index === 0) } : {}),
   };
 }
 

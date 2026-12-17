@@ -17,6 +17,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useBump, useExit, useFocusScope, useRovingGrid, useScrollEdges, useTooltip } from "@mini/kit";
 import { api, type ShellApp } from "../api/client";
 import { sidePanelOf } from "../state/layout";
+import { toolsPlace } from "../state/toolsPanel";
 import {
   activeLabel, activeWorkspaceId, badges, sidebarFocused, closeRuntimeWindow, contexts, isRuntimeWindow, dragging, focusView, focused, island, islands, layout, openCore,
   paletteOpen, phoneMode, SIDEBAR_WIDTH_DEFAULT, setSidebarCollapsed, sidebarHidden, sidebarMode, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
@@ -158,7 +159,10 @@ function RunCard() {
 }
 
 function SidePanel() {
+  // On the right of the window (state/toolsPanel.ts) the panel is the frame's own column, shown or closed: not drawn here.
   const it = sidePanelOf(layout.value);
+  // On the right of the window (state/toolsPanel.ts) the panel, and the place to drop a view into it, are the frame's.
+  if (toolsPlace.value !== "left") return null;
   const drag = dragging.value ? layout.value.items.find((i) => i.id === dragging.value) : undefined;
   const canDrop = drag && slotsOf(drag).includes("sidebar-panel") && drag.slot !== "sidebar-panel";
   if (!it) {

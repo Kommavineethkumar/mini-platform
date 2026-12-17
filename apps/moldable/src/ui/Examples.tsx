@@ -18,6 +18,18 @@ export function Examples(p: SurfaceProps) {
   const [failedOnly, setFailedOnly] = useState(false);
   const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 }>();
   const [current, setCurrent] = useState<string>();
+  const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || t?.closest("input, textarea, [contenteditable='true']")) return;
+      e.preventDefault();
+      search.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const [pageOf, setPageOf] = useState<Map<string, string>>(new Map());
   const body = useRef<HTMLTableSectionElement>(null);
   useNav("examples", (r) => setCurrent(r.name));
@@ -29,9 +41,11 @@ export function Examples(p: SurfaceProps) {
   const failed = rows.filter((r) => r.status === "fail");
   const shown = useMemo(() => {
     const value = (r: ExampleRow): string | number => ({ status: ORDER[r.status], name: r.name.toLowerCase(), ms: r.ms ?? -1, after: r.after.join(", "), page: pageOf.get(r.origin ?? "") ?? "" })[sort?.key ?? "name"];
-    const list = failedOnly ? failed : rows;
+    const q = query.trim().toLowerCase();
+    const base = failedOnly ? failed : rows;
+    const list = q ? base.filter((r) => r.name.toLowerCase().includes(q) || (pageOf.get(r.origin ?? "") ?? "").toLowerCase().includes(q)) : base;
     return sort ? [...list].sort((a, b) => (value(a) < value(b) ? -sort.dir : value(a) > value(b) ? sort.dir : 0)) : list;
-  }, [rows, failedOnly, sort, pageOf]);
+  }, [rows, failedOnly, sort, pageOf, query]);
 
   if (!rows.length) return <div class="sf sf-center"><Empty icon="check" title="No examples yet. Add one from a notebook page." /></div>;
 
@@ -45,6 +59,14 @@ export function Examples(p: SurfaceProps) {
         <Button kind="primary" icon="play" onClick={() => void session.examples.runAll()}>Run all examples</Button>
         {(failed.length > 0 || failedOnly) && <label class="sf-switch"><Toggle on={failedOnly} onChange={setFailedOnly} label="Failed only" /><span aria-hidden="true">Failed only</span></label>}
         <p role="status" class="sf-grow sf-summary">{summary}</p>
+        <label class="sf-search">
+          <Icon name="search" size={13} />
+          <input ref={search} type="search" value={query} placeholder="Find examples" aria-label="Find examples"
+            onInput={(e) => setQuery(e.currentTarget.value)}
+            onKeyDown={(e) => { if (e.key === "Escape") { setQuery(""); e.currentTarget.blur(); } }} />
+          {query ? <button type="button" class="sf-search-clear" aria-label="Clear search" onClick={() => { setQuery(""); search.current?.focus(); }}><Icon name="x" size={11} /></button>
+            : <kbd aria-hidden="true">/</kbd>}
+        </label>
       </div>
       <div class="sf-scroll">
         <table class="sf-table">
@@ -76,7 +98,7 @@ export function Examples(p: SurfaceProps) {
             ))}
           </tbody>
         </table>
-        {failedOnly && shown.length === 0 && <p class="sf-muted">No failed examples.</p>}
+        {shown.length === 0 && <p class="sf-muted">{query.trim() ? `No examples match “${query.trim()}”.` : "No failed examples."}</p>}
       </div>
     </div>
   );

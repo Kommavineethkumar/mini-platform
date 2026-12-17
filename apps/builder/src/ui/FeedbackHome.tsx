@@ -7,12 +7,13 @@
 //
 // Closing the loop: Done also tells the app the note came from, which marks it "Changed in Builder" there. The line Done leaves
 // says "Marked done." (and "Canvas will show it was changed." once Canvas said so) and offers Undo for a few seconds.
+//
+// This file asks and keeps; what a person sees (the count, Read, the list, the line Done leaves) is drawn by the one strip under
+// the app's name, ui/AroundThisApp.tsx.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, frameHidden, Icon, motionLevel, TRAIL_APP_ICON, TRAIL_APP_NAME } from "@mini/kit";
 import { WORK_FEEDBACK_POLL_MS, type WorkBoardUpdate, type WorkFeedbackApp, type WorkFeedbackBack, type WorkOutline } from "@mini/sdk";
 import {
-  DONE_UNDO_MS, doneFor, doneLine, feedbackLine, homeNotes, markDone, noteOf, readDoneBook, storedDone, unmarkDone, type DoneBook, type FeedbackFrom,
-  type HomeNote,
+  DONE_UNDO_MS, doneFor, homeNotes, markDone, noteOf, readDoneBook, storedDone, unmarkDone, type DoneBook, type FeedbackFrom,
 } from "../core/feedback";
 
 /** What Builder needs from Mini to ask: the link to Canvas and Creative, the frame's on-screen state, and its kv for Done. */
@@ -21,14 +22,16 @@ export interface FeedbackHost {
     ask(project: string): Promise<WorkFeedbackBack>;
     /** Closing the loop: tell the app a note came from that it was dealt with (or not after all); true when it marked it. */
     answer?(project: string, app: WorkFeedbackApp, id: string, done: boolean): Promise<boolean>;
-    /** Keeping the board in step (ui/BoardInStep.tsx): bring the board this app was put on up to date. */
-    update?(project: string, outline: WorkOutline): Promise<WorkBoardUpdate>;
+    /** Keeping the board and session in step (ui/BoardInStep.tsx): bring the board (Canvas) or review session (Creative) up to date. */
+    update?(project: string, outline: WorkOutline, app?: WorkFeedbackApp): Promise<WorkBoardUpdate>;
     rest(): void;
   } | null;
   onActive?: (cb: (active: boolean) => void) => () => void;
   done?: { get(): Promise<unknown>; set(value: unknown): Promise<void> };
   /** Keeping the board in step: what was last put on a board, per app, kept on this device. */
   boards?: { get(): Promise<unknown>; set(value: unknown): Promise<void> };
+  /** Keeping the session in step: what a review session was last sent or told, per app, kept on this device. */
+  sessions?: { get(): Promise<unknown>; set(value: unknown): Promise<void> };
 }
 
 /** The line Done leaves: which note, the app it came from, and whether that app said it marked it. */
@@ -120,107 +123,4 @@ export function useFeedbackHome(project: string | null | undefined, on: boolean,
     later: (key: string) => setLater((s) => new Set([...s, key])),
     hold: setHeld,
   };
-}
-
-export interface FeedbackHomeProps {
-  notes: readonly HomeNote[];
-  /** Change this: put the note's change request in the chat box. */
-  onChange: (n: HomeNote) => void;
-  onDone: (key: string) => void;
-  onLater: (key: string) => void;
-  /** The line Done left, with its Undo, while it stays. */
-  after?: DoneAfter | null;
-  onUndo?: (key: string) => void;
-  /** The pointer or the focus is on the line Done left (true), or left it (false): it stays while it is held. */
-  onHold?: (held: boolean) => void;
-  /** Open where a note was written, by its re-checked way back. Absent: the chip is not a button. */
-  onOpen?: (n: HomeNote) => void;
-}
-
-/** The line and its list. Nothing when no note waits. */
-export function FeedbackHome({ notes, onChange, onDone, onLater, onOpen, after, onUndo, onHold }: FeedbackHomeProps) {
-  const [open, setOpen] = useState(false);
-  const toggle = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLUListElement>(null);
-  const afterRef = useRef<HTMLParagraphElement>(null);
-  // Which notes are new since the last time this drew: they step in, a beat apart, in the order they are listed.
-  const shown = useRef<Set<string> | null>(null);
-  const fresh = useMemo(() => {
-    const before = shown.current ?? new Set<string>();
-    return notes.filter((n) => !before.has(n.key)).map((n) => n.key);
-  }, [notes]);
-  useEffect(() => { shown.current = new Set(notes.map((n) => n.key)); }, [notes]);
-  // Nobody sees a hidden frame move; with reduced motion the notes simply appear.
-  const moving = motionLevel() === "full" && !frameHidden();
-  const step = (key: string) => (moving && fresh.includes(key) ? { "data-arriving": "", style: { "--fb-i": fresh.indexOf(key) } } : {});
-
-  // Always drawn while the section is, in the same place (the line and the list leave theirs empty when no note waits), so a
-  // screen reader hears the words when they come; empty otherwise.
-  const holdOn = () => onHold?.(true);
-  const holdOff = (e: FocusEvent | PointerEvent) => {
-    if (e.type === "focusout" && afterRef.current?.contains((e as FocusEvent).relatedTarget as Node | null)) return;
-    onHold?.(false);
-  };
-  const afterLine = (
-    <p ref={afterRef} class="bd-feedback-after" role="status" onPointerEnter={holdOn} onPointerLeave={holdOff} onFocusIn={holdOn} onFocusOut={holdOff}>
-      {after && <span>{doneLine(after.from, after.marked)}</span>}
-      {after && onUndo && <Button kind="ghost" size="sm" class="bd-feedback-undo" onClick={() => {
-        onUndo(after.key);
-        // The note is back: its Change this (else the line) takes the focus.
-        requestAnimationFrame(() => {
-          const back = list.current?.querySelector<HTMLButtonElement>(`[data-note="${CSS.escape(after.key)}"] .bd-feedback-change`);
-          (back ?? toggle.current)?.focus();
-        });
-      }}>Undo</Button>}
-    </p>
-  );
-  if (!notes.length && !after) return null;
-  const line = feedbackLine(notes);
-  const close = () => { setOpen(false); toggle.current?.focus(); };
-  // After a note leaves the list, the next one (else the line) keeps the focus, so the keyboard is never dropped.
-  const leave = (i: number, key: string, act: (key: string) => void) => {
-    act(key);
-    requestAnimationFrame(() => {
-      const rows = list.current?.querySelectorAll<HTMLButtonElement>(".bd-feedback-change");
-      const next = rows?.[Math.min(i, (rows?.length ?? 1) - 1)];
-      if (next) next.focus(); else (toggle.current ?? afterRef.current?.querySelector<HTMLButtonElement>(".bd-feedback-undo"))?.focus();
-    });
-  };
-  const froms = [...new Set(notes.map((n) => n.from))];
-  return (
-    <section class="bd-feedback" aria-label="Feedback">
-      {notes.length > 0 && <button type="button" ref={toggle} class="bd-feedback-line" aria-expanded={open} aria-controls="bd-feedback-list" onClick={() => setOpen((o) => !o)}>
-        <span class="bd-feedback-marks" aria-hidden="true">
-          {froms.map((f, i) => <span key={f} class="bd-feedback-mark" {...(moving && fresh.length ? { "data-arriving": "", style: { "--fb-i": i } } : {})}><Icon name={TRAIL_APP_ICON[f]} size={12} /></span>)}
-        </span>
-        <span class="bd-feedback-words">{line}</span>
-        <Icon name={open ? "up" : "down"} size={12} />
-      </button>}
-      {open && notes.length > 0 && (
-        <ul id="bd-feedback-list" ref={list} class="bd-feedback-list" aria-label="Notes that came back"
-          onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } }}>
-          {notes.map((n, i) => {
-            const where = `${TRAIL_APP_NAME[n.from]} · ${n.place.title}`;
-            return (
-              <li key={n.key} class="bd-feedback-item" data-note={n.key} {...step(n.key)}>
-                <p class="bd-feedback-text">{n.text}</p>
-                <p class="bd-feedback-meta">
-                  {n.place.back && onOpen
-                    ? <button type="button" class="bd-feedback-from" title={`Open in ${TRAIL_APP_NAME[n.from]}: ${n.place.title}`} onClick={() => onOpen(n)}><Icon name={TRAIL_APP_ICON[n.from]} size={12} /><span class="ell">{where}</span></button>
-                    : <span class="bd-feedback-from"><Icon name={TRAIL_APP_ICON[n.from]} size={12} /><span class="ell">{where}</span></span>}
-                  {n.part && <span class="bd-feedback-part">On {n.part}</span>}
-                </p>
-                <div class="bd-feedback-acts">
-                  <Button kind="primary" size="sm" class="bd-feedback-change" onClick={() => { setOpen(false); onChange(n); }}>Change this</Button>
-                  <Button kind="ghost" size="sm" onClick={() => leave(i, n.key, onDone)}>Done</Button>
-                  <Button kind="ghost" size="sm" onClick={() => leave(i, n.key, onLater)}>Not now</Button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {afterLine}
-    </section>
-  );
 }

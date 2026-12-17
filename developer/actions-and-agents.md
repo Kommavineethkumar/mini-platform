@@ -176,6 +176,24 @@ Over MCP, each action you may call becomes a tool named by replacing dots with d
 
 Connect Claude Code with `claude mcp add mini -- mini mcp --name "Claude Code"` and approve it once in Mini's **Requests**. The repository's `docs/EXTERNAL_AGENTS.md` covers Codex, Cursor and plain HTTP.
 
+## Platform capabilities as agent tools
+
+An agent never calls a capability directly. It reaches one in two ways:
+
+1. **Your app's actions (preferred).** An action is typed, named for the task and says when to use it, so an agent picks it correctly and the person reads a request they understand ("Add a reading to Water log", not "write a key").
+2. **The Platform tools app.** The bundled app `dev.mini.platform` offers the raw capabilities as `platform.*` actions: `platform.web.fetch.v1`, `platform.command.run.v1`, `platform.git.status.v1`, `platform.store.set.v1`, `platform.model.ask.v1`, `platform.reminder.set.v1`, `platform.notify.v1`, `platform.activity.recent.v1` and the rest. `platform.guide.v1` returns the guide: what each capability does, when to use it and which tool to call. Over MCP the same guide is the core tool `mini_capabilities`.
+
+Both are ordinary actions, so the table above, the person's rules and approvals apply the same way.
+
+To make a feature of your app that uses a capability reachable by agents:
+
+- Declare an action for it in the manifest and handle it in the worker, where `ctx.cap(...)` runs under your app's grants.
+- Give it the honest `sideEffect`. An action that calls `net.fetch` with the person's data is `external`; one that removes files is `destructive`.
+- Write a description that says when to use it, and what it does not do.
+- Keep the input narrow. Take "a city" and fetch the forecast yourself; do not take a URL and become a second `platform.web.fetch.v1`.
+
+The guide itself is one table, `sdk/types/capabilityGuide.ts` (`CAPABILITY_GUIDE` in `@mini/types`), read by Mini's agent, Builder and the Platform tools app.
+
 ## A checklist before you ship an action
 
 1. The id is `<app>.<...>.v1` and the manifest lists it under `actions`, and `src/worker.ts` exports a function for it.

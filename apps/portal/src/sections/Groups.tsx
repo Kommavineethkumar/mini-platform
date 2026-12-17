@@ -1,8 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
 import { Icon, Section, Segmented, Select, textPx } from "@mini/kit";
 import * as api from "../portal";
-import { Async, Note, Page, useResource, PageHead } from "../kitx";
-import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, permissionGroups, type Cell } from "../perms";
+import { Async, Note, Page, SearchBox, useResource, PageHead } from "../kitx";
+import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, permissionGroups, type Cell, type Permission } from "../perms";
 import { useSession } from "../session";
 import { bare } from "../util";
 import { MembershipEditor } from "./Memberships";
@@ -14,14 +14,35 @@ function CellView({ cell, role, perm }: { cell: Cell; role: string; perm: string
   return <span role="img" aria-label={label} class="chip" style={{ height: 18, fontSize: "var(--fs-micro)", padding: "0 var(--sp-15)" }}>{cell === "scoped" ? "In scope" : "If policy"}</span>;
 }
 
+/** The permission groups whose name, permission label or note holds `query` (case ignored). A group named by the query
+ *  keeps all its rows; otherwise only the matching rows stay, and a group left empty drops out. */
+export function filterPermissions(groups: readonly { group: string; items: Permission[] }[], query: string): { group: string; items: Permission[] }[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return groups.map((g) => ({ ...g }));
+  return groups.flatMap((g) => {
+    if (g.group.toLowerCase().includes(q)) return [{ ...g }];
+    const items = g.items.filter((p) => p.label.toLowerCase().includes(q) || (p.note ?? "").toLowerCase().includes(q));
+    return items.length ? [{ group: g.group, items }] : [];
+  });
+}
+
 export function Groups() {
   const s = useSession();
+  const [q, setQ] = useState("");
+  const groups = filterPermissions(permissionGroups(), q);
+  const found = groups.reduce((n, g) => n + g.items.length, 0);
   return (
     <Page>
       <PageHead title="Groups and roles" sub="Roles decide what people can do; workspace and project memberships decide where." />
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.5fr) minmax(300px,1fr)", gap: 28, alignItems: "start" }}>
         <Section title="Role permissions" sub="Built-in roles">
-          <div style={{ overflow: "auto" }}>
+          <div style={{ maxWidth: 300, marginBottom: "var(--sp-3)" }}>
+            <SearchBox value={q} onInput={setQ} placeholder="Find a permission" />
+          </div>
+          {q.trim() !== "" && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-3)", fontSize: textPx(12.5) }}>
+            {groups.length === 0 ? <>No permissions match “{q.trim()}”.</> : <><span class="num">{found}</span> {found === 1 ? "permission matches" : "permissions match"}</>}
+          </p>}
+          <div style={{ overflow: "auto" }} hidden={groups.length === 0}>
             <table class="tbl" aria-label="Role permission matrix">
               <thead>
                 <tr>
@@ -30,7 +51,7 @@ export function Groups() {
                 </tr>
               </thead>
               <tbody>
-                {permissionGroups().flatMap((g) => [
+                {groups.flatMap((g) => [
                   <tr key={g.group}><td colSpan={ORG_ROLES.length + 1} class="cap" style={{ background: "var(--wash)", height: 28 }}>{g.group}</td></tr>,
                   ...g.items.map((p) => (
                     <tr key={p.id}>

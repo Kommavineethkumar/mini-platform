@@ -1,0 +1,148 @@
+// The platform's capabilities as plain actions, so an agent reaches them through the dispatcher (rules, approvals, activity log).
+import { defineWorker } from "@mini/sdk/worker";
+import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide } from "@mini/types";
+import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, reminderId, reminderWhen, storeKey, storeValue, webRequest } from "./core";
+
+type Empty = Record<string, never>;
+type Json = Record<string, unknown>;
+type Reminder = { id: string; text: string; when: string; nextAt: number | null };
+
+export type Actions = {
+  "platform.guide.v1": { input: { capability?: string }; output: { capabilities: CapabilityGuide[] } };
+  "platform.web.fetch.v1": { input: { method?: string; url: string; headers?: Record<string, string>; body?: string }; output: { status: number; headers: Json; body: string; truncated: boolean; binary: boolean } };
+  "platform.command.run.v1": { input: { command: string; args?: string[]; cwd?: string; timeoutMs?: number }; output: { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated: boolean } };
+  "platform.git.status.v1": { input: Empty; output: Json };
+  "platform.git.diff.v1": { input: { staged?: boolean; paths?: string[]; stat?: boolean }; output: Json };
+  "platform.git.log.v1": { input: { limit?: number }; output: Json };
+  "platform.git.commit.v1": { input: { message: string; paths?: string[]; all?: boolean }; output: Json };
+  "platform.notify.v1": { input: { text: string }; output: { shown: boolean } };
+  "platform.store.get.v1": { input: { key: string }; output: { key: string; value: unknown; found: boolean } };
+  "platform.store.list.v1": { input: { prefix?: string }; output: { keys: string[] } };
+  "platform.store.set.v1": { input: { key: string; value: unknown }; output: { saved: boolean } };
+  "platform.store.delete.v1": { input: { key: string }; output: { deleted: boolean } };
+  "platform.model.list.v1": { input: Empty; output: Json };
+  "platform.model.ask.v1": { input: { prompt: string; system?: string; maxTokens?: number; model?: string }; output: { answer: string } };
+  "platform.activity.recent.v1": { input: { limit?: number }; output: { items: unknown[] } };
+  "platform.reminder.set.v1": { input: { id?: string; text: string; every?: string; daily?: string; tzOffsetMinutes?: number }; output: Reminder };
+  "platform.reminder.list.v1": { input: Empty; output: { reminders: Reminder[] } };
+  "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean } };
+  "platform.reminder.fire.v1": { input: { id: string }; output: { shown: boolean } };
+};
+
+type Schedule = { id: string; action: string; describe?: string; nextAt?: number | null; input?: { id?: string } };
+const text = (v: unknown, what: string, max: number): string => {
+  if (typeof v !== "string" || !v.trim()) throw coded("invalid_input", `${what} is required.`);
+  if (v.length > max) throw coded("invalid_input", `${what} is longer than ${max} characters.`);
+  return v;
+};
+const scheduleId = (id: string) => `reminder-${id}`;
+
+export default defineWorker<Actions>({
+  async "platform.guide.v1"(input) {
+    if (input.capability == null || input.capability === "") return { capabilities: Object.values(CAPABILITY_GUIDE) };
+    const one = capabilityGuide(input.capability);
+    if (!one) throw coded("invalid_input", `There is no capability ${input.capability}. The capabilities are: ${Object.keys(CAPABILITY_GUIDE).join(", ")}.`);
+    return { capabilities: [one] };
+  },
+
+  async "platform.web.fetch.v1"(input, ctx) {
+    const r = await ctx.cap<{ status: number; headers?: Json; body?: string; bodyBase64?: string }>("net.fetch", "request", webRequest(input));
+    const body = clip(r.body ?? "");
+    return { status: r.status, headers: r.headers ?? {}, body: body.text, truncated: body.truncated, binary: r.body == null && r.bodyBase64 != null };
+  },
+
+  async "platform.command.run.v1"(input, ctx) {
+    const r = await ctx.cap<{ code: number | null; stdout?: string; stderr?: string; timedOut?: boolean; truncated?: { stdout?: boolean; stderr?: boolean } }>("host.process", "run", commandRun(input));
+    const out = clip(r.stdout ?? ""), err = clip(r.stderr ?? "");
+    return { code: r.code ?? null, stdout: out.text, stderr: err.text, timedOut: r.timedOut === true, truncated: out.truncated || err.truncated || r.truncated?.stdout === true || r.truncated?.stderr === true };
+  },
+
+  async "platform.git.status.v1"(_input, ctx) {
+    return ctx.cap<Json>("host.git", "status", {});
+  },
+  async "platform.git.diff.v1"(input, ctx) {
+    const r = await ctx.cap<Json>("host.git", "diff", { staged: input.staged === true, stat: input.stat === true, ...(input.paths?.length ? { paths: input.paths } : {}) });
+    if (typeof r.patch === "string") { const c = clip(r.patch); return { ...r, patch: c.text, truncated: r.truncated === true || c.truncated }; }
+    return r;
+  },
+  async "platform.git.log.v1"(input, ctx) {
+    return ctx.cap<Json>("host.git", "log", { limit: bounded(input.limit, 20, 1, 100) });
+  },
+  async "platform.git.commit.v1"(input, ctx) {
+    const message = text(input.message, "A commit message", 5000);
+    const paths = input.paths ?? [];
+    if (paths.length && input.all) throw coded("invalid_input", "Give either paths or all, not both.");
+    if (paths.length) await ctx.cap("host.git", "stage", { paths });
+    return ctx.cap<Json>("host.git", "commit", input.all ? { message, all: true } : { message });
+  },
+
+  async "platform.notify.v1"(input, ctx) {
+    await ctx.cap("notify", "toast", { text: text(input.text, "The message", 300) });
+    return { shown: true };
+  },
+
+  async "platform.store.get.v1"(input, ctx) {
+    const r = await ctx.cap<{ value: unknown }>("storage.kv", "get", { key: storeKey(input.key) });
+    return { key: input.key, value: r.value ?? null, found: r.value != null };
+  },
+  async "platform.store.list.v1"(input, ctx) {
+    const r = await ctx.cap<{ keys: string[] }>("storage.kv", "list", { prefix: STORE_PREFIX + (typeof input.prefix === "string" ? input.prefix : "") });
+    return { keys: (r.keys ?? []).map(bareKey) };
+  },
+  async "platform.store.set.v1"(input, ctx) {
+    await ctx.cap("storage.kv", "set", { key: storeKey(input.key), value: storeValue(input.value) });
+    return { saved: true };
+  },
+  async "platform.store.delete.v1"(input, ctx) {
+    await ctx.cap("storage.kv", "delete", { key: storeKey(input.key) });
+    return { deleted: true };
+  },
+
+  async "platform.model.list.v1"(_input, ctx) {
+    return ctx.cap<Json>("model", "models", {});
+  },
+  async "platform.model.ask.v1"(input, ctx) {
+    const args: Json = { messages: [{ role: "user", content: text(input.prompt, "A prompt", 100_000) }], maxTokens: bounded(input.maxTokens, 800, 1, 4000) };
+    if (input.system) args.system = text(input.system, "The system text", 20_000);
+    if (input.model) args.model = text(input.model, "The model", 200);
+    return { answer: modelAnswer(await ctx.cap("model", "complete", args)) };
+  },
+
+  async "platform.activity.recent.v1"(input, ctx) {
+    const r = await ctx.cap<{ items?: unknown[] } | unknown[]>("activity.read", "list", { limit: bounded(input.limit, 20, 1, 100) });
+    return { items: Array.isArray(r) ? r : r.items ?? [] };
+  },
+
+  async "platform.reminder.set.v1"(input, ctx) {
+    const words = text(input.text, "The reminder text", 300);
+    const when = reminderWhen(input);
+    const id = reminderId(input.id, Date.now());
+    await ctx.cap("storage.kv", "set", { key: REMINDER_PREFIX + id, value: { text: words } });
+    const r = await ctx.cap<{ schedule?: Schedule }>("schedule", "set", { id: scheduleId(id), action: REMINDER_ACTION, input: { id }, label: words.slice(0, 80), ...when });
+    return { id, text: words, when: r.schedule?.describe ?? when.every ?? when.daily ?? "", nextAt: r.schedule?.nextAt ?? null };
+  },
+  async "platform.reminder.list.v1"(_input, ctx) {
+    const r = await ctx.cap<{ schedules?: Schedule[] }>("schedule", "list", {});
+    const reminders: Reminder[] = [];
+    for (const s of r.schedules ?? []) {
+      const id = s.input?.id;
+      if (s.action !== REMINDER_ACTION || !id) continue;
+      const kept = await ctx.cap<{ value: { text?: string } | null }>("storage.kv", "get", { key: REMINDER_PREFIX + id });
+      reminders.push({ id, text: kept.value?.text ?? "", when: s.describe ?? "", nextAt: s.nextAt ?? null });
+    }
+    return { reminders };
+  },
+  async "platform.reminder.remove.v1"(input, ctx) {
+    const id = reminderId(text(input.id, "The reminder id", 40), 0);
+    const r = await ctx.cap<{ removed?: boolean }>("schedule", "remove", { id: scheduleId(id) });
+    await ctx.cap("storage.kv", "delete", { key: REMINDER_PREFIX + id });
+    return { removed: r.removed === true };
+  },
+  async "platform.reminder.fire.v1"(input, ctx) {
+    const id = reminderId(text(input.id, "The reminder id", 40), 0);
+    const kept = await ctx.cap<{ value: { text?: string } | null }>("storage.kv", "get", { key: REMINDER_PREFIX + id });
+    if (!kept.value?.text) return { shown: false };
+    await ctx.cap("notify", "toast", { text: `Reminder: ${kept.value.text}` });
+    return { shown: true };
+  },
+});

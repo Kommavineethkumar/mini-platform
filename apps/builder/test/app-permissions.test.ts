@@ -11,6 +11,8 @@ describe("deriveCaps (§1.7)", () => {
     expect(deriveCaps(page("const s = JSON.parse(localStorage.getItem('app:x') || '[]');"), [], [])).toEqual({
       caps: ["storage.kv"],
       added: ["storage.kv"],
+      sites: [],
+      addedSites: [],
     });
     expect(deriveCaps(page("sessionStorage.setItem('app:y', '1');"), [], []).caps).toEqual(["storage.kv"]);
   });
@@ -26,10 +28,12 @@ describe("deriveCaps (§1.7)", () => {
   });
 
   it("gives nothing when the header asks for notify but nothing uses it", () => {
-    expect(deriveCaps(page("document.title = 'Plain';"), ["notify"], [])).toEqual({ caps: [], added: [] });
+    expect(deriveCaps(page("document.title = 'Plain';"), ["notify"], [])).toEqual({ caps: [], added: [], sites: [], addedSites: [] });
     expect(deriveCaps(page("document.title = 'Plain';"), ["storage.kv", "notify"], ["notify"])).toEqual({
       caps: [],
       added: [],
+      sites: [],
+      addedSites: [],
     });
   });
 
@@ -43,13 +47,13 @@ describe("deriveCaps (§1.7)", () => {
 
   it("computes added against prev", () => {
     const html = page("localStorage.setItem('app:a', '1');\nnew Notification('Hi');");
-    expect(deriveCaps(html, [], ["storage.kv"])).toEqual({ caps: ["storage.kv", "notify"], added: ["notify"] });
+    expect(deriveCaps(html, [], ["storage.kv"])).toEqual({ caps: ["storage.kv", "notify"], added: ["notify"], sites: [], addedSites: [] });
     expect(deriveCaps(html, [], ["storage.kv", "notify"]).added).toEqual([]);
     // A cap the new html no longer uses leaves `caps` and never shows up in `added`.
-    expect(deriveCaps(page("document.title = 'x';"), [], ["storage.kv"])).toEqual({ caps: [], added: [] });
+    expect(deriveCaps(page("document.title = 'x';"), [], ["storage.kv"])).toEqual({ caps: [], added: [], sites: [], addedSites: [] });
   });
 
-  it("never produces net.fetch or anything outside storage.kv and notify", () => {
+  it("never produces net.fetch or model from a raw fetch or the header's list, or anything outside the platform table", () => {
     const script = [
       "fetch('https://api.example.com/data');",
       "new WebSocket('wss://example.com');",
@@ -66,6 +70,6 @@ describe("deriveCaps (§1.7)", () => {
 
   it("finds storage.kv in the sanitised probe app (e7 habit tracker)", () => {
     const { html } = sanitize(readFileSync(new URL("./fixtures/e7_base.html", import.meta.url), "utf8"));
-    expect(deriveCaps(html, ["storage.kv"], [])).toEqual({ caps: ["storage.kv"], added: ["storage.kv"] });
+    expect(deriveCaps(html, ["storage.kv"], [])).toEqual({ caps: ["storage.kv"], added: ["storage.kv"], sites: [], addedSites: [] });
   });
 });

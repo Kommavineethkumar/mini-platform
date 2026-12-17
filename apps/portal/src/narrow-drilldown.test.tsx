@@ -242,3 +242,66 @@ it("the narrow list starts with Find a page", async () => {
   act(() => need(button("Back to all sections"), "Back").click());
   expect(root.querySelector("nav[aria-label='Portal sections'] input[aria-label='Find a page']")).toBeTruthy();
 });
+
+it("/ jumps to Find a page, but not while typing in another field", async () => {
+  width.px = 900;
+  await mount(session(vi.fn(), "home", quiet));
+  const field = need(root.querySelector<HTMLInputElement>("input[aria-label='Find a page']"), "find field");
+  expect(root.querySelector(".portal-find-key")?.textContent).toBe("/");
+  document.body.appendChild(root);
+  const other = document.createElement("input");
+  document.body.appendChild(other);
+  other.focus();
+  other.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+  expect(document.activeElement).toBe(other);
+  other.remove();
+  const press = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+  document.body.dispatchEvent(press);
+  expect(press.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(field);
+  act(() => { field.value = "inv"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(root.querySelector(".portal-find-key")).toBeNull();
+  root.remove();
+});
+
+it("Down and Up walk the pages found from the field", async () => {
+  width.px = 900;
+  const go = vi.fn();
+  await mount(session(go, "home", quiet));
+  document.body.appendChild(root);
+  const field = need(root.querySelector<HTMLInputElement>("input[aria-label='Find a page']"), "find field");
+  field.focus();
+  act(() => { field.value = "a"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  const rows = [...root.querySelectorAll<HTMLButtonElement>("ul[aria-label='Pages found'] button")];
+  expect(rows.length).toBeGreaterThan(1);
+  const key = (k: string) => act(() => { (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+  key("ArrowDown");
+  expect(document.activeElement).toBe(rows[0]);
+  key("ArrowDown");
+  expect(document.activeElement).toBe(rows[1]);
+  key("ArrowUp"); key("ArrowUp");
+  expect(document.activeElement).toBe(field);
+  key("ArrowDown");
+  act(() => rows[0].click());
+  expect(go).toHaveBeenCalled();
+  root.remove();
+});
+
+it("marks the part of a found page's name that matched", async () => {
+  width.px = 900;
+  await mount(session(vi.fn(), "home", quiet));
+  const field = need(root.querySelector<HTMLInputElement>("input[aria-label='Find a page']"), "find field");
+  act(() => { field.value = "MEMB"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  const hit = need(root.querySelector("ul[aria-label='Pages found'] mark.portal-find-hit"), "marked match");
+  expect(hit.textContent?.toLowerCase()).toBe("memb");
+});
+
+it("offers plain words to try when no page matches", async () => {
+  width.px = 900;
+  await mount(session(vi.fn(), "home", quiet));
+  const field = need(root.querySelector<HTMLInputElement>("input[aria-label='Find a page']"), "find field");
+  act(() => { field.value = "zzz"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  const tip = need([...root.querySelectorAll<HTMLButtonElement>("button.portal-find-tip")].find((b) => b.textContent === "invite"), "invite tip");
+  act(() => tip.click());
+  expect(root.querySelector("ul[aria-label='Pages found']")?.textContent).toContain("Members");
+});

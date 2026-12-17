@@ -3,7 +3,7 @@
 // A session is opened from the list, or by another app handing over `{ session, title, kind, starts, ends }`
 // (Schedule's "Join in Mini"). A session someone was sent to is added to the list, so it can be found again.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { mini } from "@mini/sdk";
+import { mini, type WorkOutline } from "@mini/sdk";
 import { keepTrail, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, useCollabRoom, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
 import { newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
@@ -11,6 +11,7 @@ import { addSeen, APP_NAME, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_K
 import { StartOffer } from "./StartOffer";
 import { readBook, sessionTrail, TRAIL_BOOK_KEY, trailLab, useServeSessionHere, useStopsHere } from "./trail";
 import { useServeSessionFeedback } from "./feedbackLink";
+import { arrivalOutline, keepArrivalOutline } from "./sessionInStep";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { Session } from "./Session";
 import { slideOut } from "./slide";
@@ -30,7 +31,7 @@ export function App() {
   // Start a session about this (Canvas), Get feedback in a session (Builder): a session to start, offered on a sheet until the
   // person starts it or not (handoff.ts). A send that cannot be used is said on the list. Started, the session shows where
   // it came from and adds the starting cards the person kept, once. Each hand-off is offered once on this device.
-  const [offer, setOffer] = useState<(SessionArrival & { trail?: TrailStop[] }) | null>(null);
+  const [offer, setOffer] = useState<(SessionArrival & { trail?: TrailStop[]; outline?: WorkOutline }) | null>(null);
   const [offerFailed, setOfferFailed] = useState<string | undefined>(undefined);
   const [offerBusy, setOfferBusy] = useState(false);
   const [handoffProblem, setHandoffProblem] = useState<string | undefined>(undefined);
@@ -72,7 +73,9 @@ export function App() {
         if (seen.includes(h.id)) return;
         void Promise.resolve().then(() => mini.kv.set(HANDOFF_SEEN_KEY, addSeen(seen, h.id))).catch(() => undefined);
         const trail = trailOnNow.current ? sessionTrail(params) : null;
-        setHandoffProblem(undefined); setOfferFailed(undefined); setOffer(trail ? { ...h, trail } : h);
+        // Keeping the session in step (Labs, sessionInStep.ts): what the Builder app was when it was sent.
+        const outline = trailOnNow.current ? arrivalOutline(params) : null;
+        setHandoffProblem(undefined); setOfferFailed(undefined); setOffer({ ...h, ...(trail ? { trail } : {}), ...(outline ? { outline } : {}) });
         return;
       }
       const opening = parseParams(params);
@@ -127,6 +130,8 @@ export function App() {
       setStarted((m) => new Map(m).set(session, { from: APP_NAME[h.from], title: h.title, ...(h.back ? { back: h.back } : {}), cards: o.cards }));
       // Trail (Labs): the session keeps the path the work came by. Kept on this device; the session starts either way.
       const trail = h.trail;
+      // Keeping the session in step (Labs): the new session is told what the app was then, so an update can say what changed.
+      if (trailOnNow.current && trail?.length && h.outline) void keepArrivalOutline(mini.collab, session, h.outline);
       if (trailOnNow.current && trail?.length) {
         setBook((b) => {
           const next = keepTrail(b, { key: session, trail });

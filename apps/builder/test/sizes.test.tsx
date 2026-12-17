@@ -158,7 +158,7 @@ describe("the stage's All", () => {
     await act(async () => { button("All")?.click(); });
     const copies = [...root.querySelectorAll<HTMLIFrameElement>(".bd-size iframe")];
     expect(copies.map((f) => f.title)).toEqual(["Your app at phone size", "Your app at tablet size", "Your app at wide size"]);
-    for (const f of copies) expect(f.getAttribute("sandbox")).toBe("allow-scripts allow-modals");
+    for (const f of copies) expect(f.getAttribute("sandbox")).toBe("allow-scripts allow-modals allow-downloads");
     expect(copies.map((f) => f.style.width)).toEqual(["390px", "768px", "1280px"]);
     expect(copies.at(0)?.style.transform).toBe("scale(0.5)");
     expect(root.querySelector(".bd-stage-view")?.hasAttribute("hidden")).toBe(true);

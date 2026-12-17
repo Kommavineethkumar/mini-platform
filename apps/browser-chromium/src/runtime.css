@@ -22,3 +22,7 @@ body { margin: 0; font-family: var(--font); }
 .runtime-confirm { display: grid; gap: var(--sp-2); }
 @media (prefers-contrast: more) { .runtime-card { box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair3)); } }
 @media (forced-colors: active) { .runtime-card { border: 1px solid CanvasText; } .runtime-dot { background: CanvasText; } }
+/* A download in progress breathes, so the dot reads as working rather than stuck; still for reduced motion. */
+@keyframes runtime-dot-pulse { 50% { opacity: 0.35; } }
+.runtime-dot[data-tone="progress"] { animation: runtime-dot-pulse var(--dur-loop-slow) ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .runtime-dot[data-tone="progress"] { animation: none; } }

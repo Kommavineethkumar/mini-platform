@@ -19,6 +19,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    bar fits one row rather than leaving the button alone on a second. */
 .schedule-app { container: sched-app / inline-size; }
 .schedule-app .bar-search { width: 170px; }
+/* A pill-shaped search with the "/" key that jumps to it shown at its end while it is empty. */
+.schedule-app .bar-search .inp { border-radius: var(--r-round); padding-right: var(--sp-35); }
+.schedule-app .bar-search .kbd { pointer-events: none; }
 @container sched-app (max-width: 900px) {
   .schedule-app .bar { column-gap: var(--sp-15); }
   .schedule-app .bar-search { width: 112px; }
@@ -53,6 +56,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .day-head .dom { color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .schedule-app .day-head.today .dom { min-width: 22px; padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); text-align: center; }
 .schedule-app .day-head.today { color: var(--ink); }
+.schedule-app .day-head .day-count { align-self: center; min-width: 18px; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--hair); color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; text-align: center; letter-spacing: 0; }
 .schedule-app .grid-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .schedule-app .grid-body { position: relative; display: flex; }
 .schedule-app .hour { position: absolute; right: 8px; transform: translateY(-50%); color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -112,6 +116,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- agenda */
 .schedule-app .agenda { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-35) var(--sp-5); }
+.schedule-app .agenda-free { display: inline-block; margin: 0 0 var(--sp-1); padding: 0 var(--sp-2); font-size: var(--fs-sm); border: 1px solid var(--hair); border-radius: var(--r-round); font-weight: var(--fw-regular); color: var(--muted); }
 .schedule-app .agenda-day h2 { margin: var(--sp-35) 0 var(--sp-1); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .schedule-app .agenda-day ul { margin: 0; padding: 0; list-style: none; }
 .schedule-app .row { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-15) var(--sp-05) 0; border-radius: 0; border-left: 3px solid var(--k); border-bottom: 1px solid var(--hair); }
@@ -122,6 +127,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .row-open:hover { background: var(--row, var(--sel)); }
 .schedule-app .row-time { flex: none; width: 150px; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .schedule-app .row-title { flex: 1; }
+/* How long the event lasts: a quiet note beside its title. */
+.schedule-app .row-len { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .schedule-app .row-who { flex: none; color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- dialog (rendered inside .schedule-app) */

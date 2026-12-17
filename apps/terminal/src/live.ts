@@ -1,5 +1,6 @@
 // One xterm.js instance bound to one host PTY session. Output arrives as binary frames over the PTY websocket (see
 // ptylink.ts for the flow control that keeps a flood from burying the webview); keystrokes go back the same way.
+import { outputText } from "./cmdStatus";
 import { FitAddon } from "@xterm/addon-fit";
 import type { ISearchOptions, SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
@@ -69,6 +70,8 @@ export interface LiveHooks {
   onCwd?(cwd: string, id: string): void;
   onTitle?(title: string, id: string): void;
   onCommandDone?(exitCode: number | null, id: string): void;
+  /** Shell integration: a command started running (OSC 133 C). */
+  onCommandStart?(id: string): void;
   onBell?(id: string): void;
   /** A `path:line` link was activated (Cmd/Ctrl-click); `cwd` is the folder the shell was in. */
   onFileLink?(link: FileLink, cwd: string, id: string): void;
@@ -319,6 +322,9 @@ export class LiveSession {
   /** Shell integration state: prompt marks (lines follow scrollback trimming), exit codes, the folder. */
   readonly marks = new CommandMarks();
   private prompts: IMarker[] = [];
+  /** Where the running or last finished command's output starts (OSC 133 C) and ends (D); they follow scrollback trimming. */
+  private outStart: IMarker | null = null;
+  private outEnd: IMarker | null = null;
   cwd: string;
   readonly scheduleFit: ReturnType<typeof debounce>;
   /** Labs, Co-pilot terminal: what the overlay shows now (null: nothing), and the overlay itself. */
@@ -413,6 +419,13 @@ export class LiveSession {
         if (this.prompts.length > 1000) this.prompts.shift()?.dispose();
       }
       const done = this.marks.feed(m, line);
+      if (m.kind === "commandExecuted") {
+        this.outStart?.dispose(); this.outEnd?.dispose();
+        this.outStart = t.registerMarker(0) ?? null; this.outEnd = null;
+        // A replayed screen (reattach) repeats old marks: they say nothing about when a command ran.
+        if (!this.settling) h.onCommandStart?.(this.id);
+      }
+      if (done && this.outStart && !this.outEnd) this.outEnd = t.registerMarker(0) ?? null;
       if (done) {
         h.onCommandDone?.(done.exitCode, this.id);
         if (this.settings.commandMarks && done.exitCode !== null && done.exitCode !== 0) this.flagFailure();
@@ -460,6 +473,14 @@ export class LiveSession {
     return true;
   }
 
+  /** Scroll to where the running or last command's output starts (the line before it is the command itself). */
+  showLastCommand(): boolean {
+    const a = this.outStart;
+    if (!a || a.isDisposed || a.line < 0) return false;
+    this.term.scrollToLine(Math.max(0, a.line - 1));
+    return true;
+  }
+
   /** Has the shell sent OSC 133 marks (so prompt jumps work)? */
   get integrated(): boolean { return this.prompts.length > 0; }
 
@@ -489,6 +510,22 @@ export class LiveSession {
   private sent = 0;
 
   /** How this session stands, for a seam landing (seams.ts `ShellNow`, without `front`, which the app knows). */
+  /** The text the last finished command printed, or null when there is none or it has scrolled out of the buffer. */
+  lastOutput(): string | null {
+    const a = this.outStart, b = this.outEnd;
+    if (!a || !b || a.isDisposed || b.isDisposed || a.line < 0 || b.line < a.line) return null;
+    const buf = this.term.buffer.active, lines: string[] = [];
+    for (let i = a.line; i <= b.line; i++) {
+      const l = buf.getLine(i);
+      if (!l) continue;
+      const text = l.translateToString(!buf.getLine(i + 1)?.isWrapped); // keep the full width when the line wraps on
+      if (l.isWrapped && lines.length) lines[lines.length - 1] += text;
+      else lines.push(text);
+    }
+    const text = outputText(lines);
+    return text ? text : null;
+  }
+
   seamNow(): { accepting: boolean; fullscreen: boolean; running: boolean; secret: boolean; sent: number; link: unknown } {
     const buf = this.term.buffer.active;
     const prompt = buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? "";

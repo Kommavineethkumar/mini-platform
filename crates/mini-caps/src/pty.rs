@@ -900,6 +900,19 @@ impl PtyManager {
         Ok(s.info())
     }
 
+    /// The Claude Code run in a session, for `transcript`: the session's current folder and when the agent was
+    /// first seen. `None` when no Claude Code runs there or the folder is not known.
+    pub fn claude_run(&self, id: &str) -> MiniResult<Option<(String, i64)>> {
+        let s = self.get(id)?;
+        let started = match lock(&s.agent).session() {
+            Some(a) if a.kind.id == crate::pty_transcript::CLAUDE_ID => a.started_at,
+            _ => return Ok(None),
+        };
+        let m = lock(&s.meta);
+        let cwd = if m.cwd.is_empty() { s.cwd.clone() } else { m.cwd.clone() };
+        Ok((!cwd.is_empty()).then_some((cwd, started)))
+    }
+
     /// Replace the command-line patterns the session counts as agents. They apply from the next command on.
     pub fn set_agent_patterns(&self, id: &str, patterns: Vec<UserPattern>) -> MiniResult<()> {
         lock(&self.get(id)?.agent).set_patterns(patterns);
@@ -1819,7 +1832,7 @@ impl Capability for PtyCap {
         "host.pty"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["spawn", "write", "resize", "kill", "list", "info", "rename", "update", "snapshot", "keep", "setKeep"]
+        &["spawn", "write", "resize", "kill", "list", "info", "rename", "update", "snapshot", "transcript", "keep", "setKeep"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
@@ -1958,6 +1971,13 @@ impl Capability for PtyCap {
                     let truncated = raw.len() > max;
                     let tail = &raw[raw.len().saturating_sub(max)..];
                     json(json!({ "id": id, "text": strip_ansi(tail), "bytes": raw.len(), "truncated": truncated }))
+                }
+                "transcript" => {
+                    let id = id_arg(&call.args)?;
+                    check_owner(mgr, &call, id)?;
+                    let Some((cwd, agent_started)) = mgr.claude_run(id)? else { return json(Value::Null) };
+                    let Some(root) = crate::pty_transcript::projects_root() else { return json(Value::Null) };
+                    json(blocking(move || Ok(crate::pty_transcript::claude_transcript(&root, &cwd, Some(agent_started)))).await?)
                 }
                 "keep" => {
                     let profile = call.env.profile_dir();

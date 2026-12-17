@@ -1,28 +1,33 @@
 // Capability derivation for the html app engine (build plan §1.7). What an app may use comes from
 // what its script actually does, never from what the model says it wants: the header's
-// `permissions` list is only a hint. The result is bounded to `storage.kv` and `notify`, which
-// Mini grants without asking (AUTO_GRANTED in the contract), so a hostile script can at worst
-// reach its own storage namespace and send its own notifications.
-// `net.fetch:<host>` is reserved: it may only ever come from a host the person typed *and* the
-// code uses, and engine v1 still fails `html.network`, so nothing here produces it today.
+// `permissions` list is only a hint. The result is bounded to the platform table (platform.ts).
+// `storage.kv` and `notify` are granted by Mini without asking (AUTO_GRANTED in the contract), so
+// with those alone a hostile script can at worst reach its own storage namespace and send its own
+// notifications. `net.fetch` and `model` are not: the person is asked before the turn is kept
+// (engine.ts `approve`), and again by Mini's install review. `net.fetch` comes with `sites`, the
+// only websites the app may reach: each is an https address written as a literal inside a
+// `mini.fetch(` call (reach.ts `fetchUse`), never a wildcard, a number address or a local name.
 // Pure: no DOM, no Preact.
 import type { AppPermission } from "./format";
+import { PLATFORM } from "./platform";
+import { scriptType } from "./sanitize";
+import { fetchUse } from "./reach";
 
 export interface DerivedCaps {
   /** Every capability the app needs, in a fixed order. */
   caps: AppPermission[];
   /** The ones `prev` did not have. Non-empty means the person is asked before the change is kept. */
   added: AppPermission[];
+  /** The websites the app reaches with `mini.fetch`: the `hosts` of its `net.fetch`. Empty without it. */
+  sites: string[];
+  /** The sites `prevSites` did not have. Non-empty means the person is asked, even when `net.fetch` itself is not new. */
+  addedSites: string[];
 }
 
-/** Each capability and the script uses that need it. Order here is the order of `caps`. */
-const USES: ReadonlyArray<readonly [AppPermission, RegExp]> = [
-  ["storage.kv", /(?<![\w$])(?:localStorage|sessionStorage)(?![\w$])/],
-  ["notify", /(?<![\w$])Notification(?![\w$])|(?<![\w$.])mini\s*\.\s*notify(?![\w$])/],
-];
+/** Each capability and the script uses that need it (the platform table). Order here is the order of `caps`. */
+const USES: ReadonlyArray<readonly [AppPermission, RegExp]> = PLATFORM.map((c) => [c.id, c.use] as const);
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
-const TYPE_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 /** `type` values the browser runs as script. Anything else is a data block and cannot use anything. */
 const JS_TYPES = new Set(["", "text/javascript", "application/javascript", "module", "text/ecmascript", "application/ecmascript"]);
 
@@ -30,8 +35,7 @@ const JS_TYPES = new Set(["", "text/javascript", "application/javascript", "modu
 function scriptText(html: string): string {
   const bodies: string[] = [];
   for (const m of html.matchAll(SCRIPT_RE)) {
-    const t = TYPE_RE.exec(m[1] ?? "");
-    const type = (t?.[1] ?? t?.[2] ?? t?.[3] ?? "").trim().toLowerCase();
+    const type = scriptType(m[1] ?? "");
     if (JS_TYPES.has(type)) bodies.push(m[2] ?? "");
   }
   return bodies.join("\n");
@@ -42,8 +46,15 @@ function scriptText(html: string): string {
  * `_request` is the model's header list. It is taken so callers pass the header straight through,
  * but it never adds a capability: a request without a use is dropped, a use without a request is granted.
  */
-export function deriveCaps(html: string, _request: readonly string[], prev: readonly string[]): DerivedCaps {
+export function deriveCaps(html: string, _request: readonly string[], prev: readonly string[], prevSites: readonly string[] = []): DerivedCaps {
   const script = scriptText(html);
-  const caps = USES.filter(([, use]) => use.test(script)).map(([cap]) => cap);
-  return { caps, added: caps.filter((c) => !prev.includes(c)) };
+  const sites = fetchUse(script).sites;
+  // `net.fetch` with no site it could name reaches nothing, so it is not asked for.
+  const caps = USES.filter(([cap, use]) => use.test(script) && (cap !== "net.fetch" || sites.length > 0)).map(([cap]) => cap);
+  return { caps, added: caps.filter((c) => !prev.includes(c)), sites, addedSites: sites.filter((s) => !prevSites.includes(s)) };
+}
+
+/** The websites an app's page reaches (its `net.fetch` hosts). */
+export function appSites(html: string): string[] {
+  return fetchUse(scriptText(html)).sites;
 }

@@ -1,0 +1,167 @@
+import { describe, expect, it } from "vitest";
+import type { WorkerCtx } from "@mini/sdk/worker";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+import { COMMANDS } from "../src/core";
+
+function ctx(over: Record<string, (args: any) => unknown> = {}) {
+  const calls: { capability: string; op: string; args: any }[] = [];
+  const c = {
+    actor: { kind: "agent", appId: "dev.mini.agent" }, context: {}, settings: {}, log: () => {},
+    async invoke() { throw new Error("unused"); },
+    async cap(capability: string, op: string, args: any) {
+      calls.push({ capability, op, args });
+      const f = over[`${capability}/${op}`];
+      return f ? f(args) : {};
+    },
+  } as unknown as WorkerCtx;
+  return { c, calls };
+}
+const run = (id: string, input: unknown, c: WorkerCtx) => (worker as any)[id](input, c);
+const refused = async (p: Promise<unknown>) => { const e: any = await p.then(() => null, (x) => x); expect(e?.code).toBe("invalid_input"); return e as Error; };
+
+describe("platform worker", () => {
+  it("has a handler for every action in the manifest, and no others", () => {
+    expect(Object.keys(worker).sort()).toEqual(manifest.actions.map((a) => a.id).sort());
+  });
+
+  it("guide returns every capability, one by id, and names the valid ids for an unknown one", async () => {
+    const { c, calls } = ctx();
+    const all = await run("platform.guide.v1", {}, c);
+    expect(all.capabilities.length).toBeGreaterThan(20);
+    const one = await run("platform.guide.v1", { capability: "net.fetch" }, c);
+    expect(one.capabilities).toHaveLength(1);
+    expect(one.capabilities[0].tools).toContain("platform.web.fetch.v1");
+    expect((await refused(run("platform.guide.v1", { capability: "nope" }, c))).message).toMatch(/net\.fetch/);
+    expect(calls).toEqual([]);
+  });
+
+  it("web fetch asks net.fetch and cuts a long body", async () => {
+    const { c, calls } = ctx({ "net.fetch/request": () => ({ status: 200, headers: { a: "b" }, body: "x".repeat(200_010) }) });
+    const r = await run("platform.web.fetch.v1", { url: "https://example.com/a", method: "post", headers: { "content-type": "application/json" }, body: "{}" }, c);
+    expect(calls[0]).toEqual({ capability: "net.fetch", op: "request", args: { method: "POST", url: "https://example.com/a", headers: { "content-type": "application/json" }, body: "{}" } });
+    expect(r).toMatchObject({ status: 200, truncated: true, binary: false });
+    expect(r.body).toHaveLength(200_000);
+  });
+  it("web fetch refuses other schemes, methods and a body on GET", async () => {
+    const { c, calls } = ctx();
+    await refused(run("platform.web.fetch.v1", { url: "file:///etc/passwd" }, c));
+    await refused(run("platform.web.fetch.v1", { url: "not a url" }, c));
+    await refused(run("platform.web.fetch.v1", { url: "https://example.com", method: "TRACE" }, c));
+    await refused(run("platform.web.fetch.v1", { url: "https://example.com", body: "x" }, c));
+    expect(calls).toEqual([]);
+  });
+
+  it("command run passes an allow-listed program and caps the timeout", async () => {
+    const { c, calls } = ctx({ "host.process/run": () => ({ code: 0, stdout: "ok", stderr: "", timedOut: false, truncated: { stdout: false, stderr: false } }) });
+    const r = await run("platform.command.run.v1", { command: "git", args: ["status"], cwd: "sub", timeoutMs: 9_999_999 }, c);
+    expect(calls[0]).toEqual({ capability: "host.process", op: "run", args: { command: "git", args: ["status"], cwd: "sub", timeoutMs: 600_000 } });
+    expect(r).toEqual({ code: 0, stdout: "ok", stderr: "", timedOut: false, truncated: false });
+  });
+  it("command run refuses a program off the list, and every shell", async () => {
+    const { c, calls } = ctx();
+    for (const command of ["sh", "bash", "rm", "curl", ""]) await refused(run("platform.command.run.v1", { command, args: [] }, c));
+    await refused(run("platform.command.run.v1", { command: "git", args: [1] }, c));
+    expect(calls).toEqual([]);
+    for (const shell of ["sh", "bash", "zsh", "cmd", "powershell"]) expect(COMMANDS as readonly string[]).not.toContain(shell);
+  });
+
+  it("git tools call host.git", async () => {
+    const { c, calls } = ctx({ "host.git/diff": () => ({ files: [], patch: "p" }) });
+    await run("platform.git.status.v1", {}, c);
+    expect(await run("platform.git.diff.v1", { staged: true, paths: ["a.ts"] }, c)).toMatchObject({ patch: "p", truncated: false });
+    await run("platform.git.log.v1", { limit: 5000 }, c);
+    expect(calls).toEqual([
+      { capability: "host.git", op: "status", args: {} },
+      { capability: "host.git", op: "diff", args: { staged: true, stat: false, paths: ["a.ts"] } },
+      { capability: "host.git", op: "log", args: { limit: 100 } },
+    ]);
+  });
+  it("git commit stages the paths first, or commits all", async () => {
+    const a = ctx();
+    await run("platform.git.commit.v1", { message: "Fix it", paths: ["a.ts"] }, a.c);
+    expect(a.calls.map((x) => [x.op, x.args])).toEqual([["stage", { paths: ["a.ts"] }], ["commit", { message: "Fix it" }]]);
+    const b = ctx();
+    await run("platform.git.commit.v1", { message: "All", all: true }, b.c);
+    expect(b.calls.map((x) => [x.op, x.args])).toEqual([["commit", { message: "All", all: true }]]);
+    await refused(run("platform.git.commit.v1", { message: " " }, b.c));
+    await refused(run("platform.git.commit.v1", { message: "x", paths: ["a"], all: true }, b.c));
+  });
+
+  it("notify shows a toast and refuses long text", async () => {
+    const { c, calls } = ctx();
+    expect(await run("platform.notify.v1", { text: "Done" }, c)).toEqual({ shown: true });
+    expect(calls[0]).toEqual({ capability: "notify", op: "toast", args: { text: "Done" } });
+    await refused(run("platform.notify.v1", { text: "x".repeat(301) }, c));
+  });
+
+  it("store keeps values under agent: and hides the prefix", async () => {
+    const { c, calls } = ctx({ "storage.kv/get": () => ({ value: 7 }), "storage.kv/list": () => ({ keys: ["agent:a", "agent:b/c"] }) });
+    expect(await run("platform.store.get.v1", { key: "a" }, c)).toEqual({ key: "a", value: 7, found: true });
+    expect(await run("platform.store.list.v1", { prefix: "b" }, c)).toEqual({ keys: ["a", "b/c"] });
+    await run("platform.store.set.v1", { key: "reminder:x", value: { n: 1 } }, c);
+    await run("platform.store.delete.v1", { key: "a" }, c);
+    expect(calls).toEqual([
+      { capability: "storage.kv", op: "get", args: { key: "agent:a" } },
+      { capability: "storage.kv", op: "list", args: { prefix: "agent:b" } },
+      { capability: "storage.kv", op: "set", args: { key: "agent:reminder:x", value: { n: 1 } } },
+      { capability: "storage.kv", op: "delete", args: { key: "agent:a" } },
+    ]);
+  });
+  it("store refuses a value over 100 KB and an empty key", async () => {
+    const { c, calls } = ctx();
+    await refused(run("platform.store.set.v1", { key: "big", value: "x".repeat(100_001) }, c));
+    await refused(run("platform.store.set.v1", { key: "", value: 1 }, c));
+    await refused(run("platform.store.set.v1", { key: "k" }, c));
+    expect(calls).toEqual([]);
+  });
+
+  it("model ask joins text chunks, bounds maxTokens and throws an error chunk", async () => {
+    const { c, calls } = ctx({ "model/complete": () => [{ type: "text", text: "Hel" }, { type: "text", text: "lo" }, { type: "done" }], "model/models": () => ({ models: [{ id: "m" }] }) });
+    expect(await run("platform.model.ask.v1", { prompt: "Hi", system: "Be brief", maxTokens: 99_999, model: "m" }, c)).toEqual({ answer: "Hello" });
+    expect(calls[0]).toEqual({ capability: "model", op: "complete", args: { messages: [{ role: "user", content: "Hi" }], maxTokens: 4000, system: "Be brief", model: "m" } });
+    expect(await run("platform.model.list.v1", {}, c)).toEqual({ models: [{ id: "m" }] });
+    const bad = ctx({ "model/complete": () => [{ type: "error", message: "No model is set up." }] });
+    await expect(run("platform.model.ask.v1", { prompt: "Hi" }, bad.c)).rejects.toThrow("No model is set up.");
+    expect(bad.calls[0]!.args.maxTokens).toBe(800);
+  });
+
+  it("activity reads the log with a bounded limit", async () => {
+    const { c, calls } = ctx({ "activity.read/list": () => ({ items: [{ id: 1 }] }) });
+    expect(await run("platform.activity.recent.v1", { limit: 1000 }, c)).toEqual({ items: [{ id: 1 }] });
+    expect(calls[0]).toEqual({ capability: "activity.read", op: "list", args: { limit: 100 } });
+  });
+
+  it("a reminder keeps its text and schedules this app's own fire action with its id", async () => {
+    const { c, calls } = ctx({ "schedule/set": () => ({ schedule: { id: "reminder-water", describe: "every 30 minutes", nextAt: 5 } }) });
+    expect(await run("platform.reminder.set.v1", { id: "water", text: "Drink water", every: "30m" }, c)).toEqual({ id: "water", text: "Drink water", when: "every 30 minutes", nextAt: 5 });
+    expect(calls).toEqual([
+      { capability: "storage.kv", op: "set", args: { key: "reminder:water", value: { text: "Drink water" } } },
+      { capability: "schedule", op: "set", args: { id: "reminder-water", action: "platform.reminder.fire.v1", input: { id: "water" }, label: "Drink water", every: "30m" } },
+    ]);
+    const d = ctx();
+    const made = await run("platform.reminder.set.v1", { text: "Stand up", daily: "09:00", tzOffsetMinutes: 330 }, d.c);
+    expect(made.id).toMatch(/^r[a-z0-9]+$/);
+    expect(d.calls[1]!.args).toMatchObject({ daily: "09:00", tzOffsetMinutes: 330, input: { id: made.id } });
+    await refused(run("platform.reminder.set.v1", { text: "x" }, d.c));
+    await refused(run("platform.reminder.set.v1", { text: "x", every: "30m", daily: "09:00" }, d.c));
+    await refused(run("platform.reminder.set.v1", { text: "x", daily: "25:00" }, d.c));
+    await refused(run("platform.reminder.set.v1", { id: "a b", text: "x", every: "1h" }, d.c));
+  });
+  it("reminders list, remove and fire", async () => {
+    const { c, calls } = ctx({
+      "schedule/list": () => ({ schedules: [{ id: "reminder-water", action: "platform.reminder.fire.v1", describe: "every 30 minutes", nextAt: 9, input: { id: "water" } }, { id: "other", action: "x.v1", input: {} }] }),
+      "schedule/remove": () => ({ removed: true }),
+      "storage.kv/get": (a) => ({ value: a.key === "reminder:water" ? { text: "Drink water" } : null }),
+    });
+    expect(await run("platform.reminder.list.v1", {}, c)).toEqual({ reminders: [{ id: "water", text: "Drink water", when: "every 30 minutes", nextAt: 9 }] });
+    expect(await run("platform.reminder.fire.v1", { id: "water" }, c)).toEqual({ shown: true });
+    expect(calls.at(-1)).toEqual({ capability: "notify", op: "toast", args: { text: "Reminder: Drink water" } });
+    expect(await run("platform.reminder.fire.v1", { id: "gone" }, c)).toEqual({ shown: false });
+    expect(await run("platform.reminder.remove.v1", { id: "water" }, c)).toEqual({ removed: true });
+    expect(calls.slice(-2)).toEqual([
+      { capability: "schedule", op: "remove", args: { id: "reminder-water" } },
+      { capability: "storage.kv", op: "delete", args: { key: "reminder:water" } },
+    ]);
+  });
+});

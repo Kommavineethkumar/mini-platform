@@ -196,3 +196,163 @@
 .fif-text { text-wrap: pretty; }
 .fif-fine { display: block; }
 :root[data-motion="reduced"] .fif-choice, :root[data-motion="reduced"] .fif-sketch { animation-name: mini-fade; }
+
+/* ================================================================ full-window stage
+   First run fills the stage beside the real sidebar instead of sitting in a card. The surfaces are Mini's own (ground,
+   raised cards, the accent); what is new is the motion: the mark opens the welcome screen, headings land a word at a
+   time, steps slide into focus, cards lean to the pointer, and the sidebar answers each choice (the workspace name is
+   typed into its header, picked apps drop into place, installed apps land). Class names and structure are unchanged.
+   Reduce motion: everything stands still and steps fade. */
+.shell.setup .setup-main { overflow: hidden; }
+
+.onb-aurora { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: var(--ground); }
+.onb-aurora > i { position: absolute; width: 56vmax; height: 56vmax; border-radius: 50%; filter: blur(80px); opacity: .13; will-change: transform; } /* style-ok: a soft field of the accent behind setup; no token fits */
+.onb-aurora > i:nth-child(1) { left: -20vmax; top: -30vmax; background: radial-gradient(circle, var(--sys-accent), transparent 62%); animation: onb-drift-a 26s ease-in-out infinite alternate; } /* style-ok: slow drift */
+.onb-aurora > i:nth-child(2) { right: -24vmax; bottom: -34vmax; background: radial-gradient(circle, var(--sys-accent), transparent 62%); animation: onb-drift-b 32s ease-in-out infinite alternate; } /* style-ok: slow drift */
+.onb-aurora > i:nth-child(3) { display: none; }
+/* The light under the pointer. */
+.onb-glow { position: absolute; left: 0; top: 0; width: 520px; height: 520px; margin: -260px 0 0 -260px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--sys-accent) 12%, transparent), transparent 65%); transform: translate(var(--gx, 50vw), var(--gy, calc(30 * var(--dvh)))); transition: transform 500ms cubic-bezier(0.2, 0, 0, 1); } /* style-ok: follows the pointer on the stage */
+@keyframes onb-drift-a { to { transform: translate(14vmax, 10vmax) scale(1.15); } }
+@keyframes onb-drift-b { to { transform: translate(-16vmax, -8vmax) scale(1.1); } }
+
+.onb-stage { position: relative; z-index: 1; background: transparent; } /* style-ok: above the field */
+.onb-stage > .onb-card { width: min(100%, 700px); margin-block: auto; background: transparent; border: 0; box-shadow: none; border-radius: 0; overflow: visible; animation: none; } /* style-ok: a ring drawn by the stage's own motion */
+.onb-stage[data-step="welcome"] > .onb-card { width: min(100%, 760px); }
+.onb-stage .onb-foot { border-top: 0; background: transparent; padding: var(--sp-4) var(--sp-6) var(--sp-3); }
+.onb-stage .onb-head { padding-top: var(--sp-6); }
+.onb-stage .onb-head .t-head { font-size: calc(clamp(24px, 2.6vw, 30px) * var(--text-scale)); line-height: 1.12; letter-spacing: -.02em; } /* style-ok: the step's heading at stage size */
+/* How far along setup is: one line across the top of the stage. */
+.onb-progress { position: absolute; left: 0; right: 0; top: 0; height: 2px; z-index: 2; background: var(--hair); overflow: hidden; } /* style-ok: a hairline of progress */
+.onb-progress > i { display: block; height: 100%; background: var(--sys-accent); transform-origin: left center; transition: transform 700ms var(--onb-swap-ease); box-shadow: 0 0 12px var(--sys-accent); } /* style-ok: the line grows with each step */
+:root[dir="rtl"] .onb-progress > i { transform-origin: right center; }
+/* Steps arrive from further off and come into focus. */
+.onb-stage .onb-step.fwd :is(.onb-head, .onb-body, .onb-foot) { animation: onb-stage-in-r 480ms var(--onb-swap-ease) backwards; } /* style-ok: stage motion */
+.onb-stage .onb-step.back :is(.onb-head, .onb-body, .onb-foot) { animation: onb-stage-in-l 480ms var(--onb-swap-ease) backwards; } /* style-ok: stage motion */
+.onb-stage .onb-step .onb-foot { animation-delay: 140ms; } /* style-ok: stage motion */
+@keyframes onb-stage-in-r { from { opacity: 0; transform: translateX(32px); filter: blur(6px); } to { opacity: 1; transform: none; filter: blur(0); } }
+@keyframes onb-stage-in-l { from { opacity: 0; transform: translateX(-32px); filter: blur(6px); } to { opacity: 1; transform: none; filter: blur(0); } }
+/* What a step holds comes in one piece after another. */
+.onb-stage .onb-body > * { animation: mini-line-in 420ms var(--onb-swap-ease) backwards; } /* style-ok: stage motion */
+.onb-stage .onb-body > :nth-child(1) { animation-delay: 160ms; } /* style-ok: stagger */
+.onb-stage .onb-body > :nth-child(2) { animation-delay: 220ms; } /* style-ok: stagger */
+.onb-stage .onb-body > :nth-child(3) { animation-delay: 280ms; } /* style-ok: stagger */
+.onb-stage .onb-body > :nth-child(n + 4) { animation-delay: 340ms; } /* style-ok: stagger */
+.onb-stage :is(.onb-apps, .onb-modes, .onb-choices, .onb-rows) > * { animation: onb-tile-in 460ms var(--onb-swap-ease) backwards; animation-delay: calc(200ms + min(var(--k, 0), 12) * 35ms); } /* style-ok: tiles deal in */
+.onb-stage :is(.onb-apps, .onb-modes, .onb-choices, .onb-rows) > :nth-child(2) { --k: 1; } .onb-stage :is(.onb-apps, .onb-modes, .onb-choices, .onb-rows) > :nth-child(3) { --k: 2; }
+.onb-stage :is(.onb-apps, .onb-modes, .onb-choices, .onb-rows) > :nth-child(4) { --k: 3; } .onb-stage :is(.onb-apps, .onb-modes, .onb-choices, .onb-rows) > :nth-child(5) { --k: 4; }
+.onb-stage :is(.onb-apps, .onb-modes, .onb-choices, .onb-rows) > :nth-child(6) { --k: 5; } .onb-stage :is(.onb-apps, .onb-modes, .onb-choices, .onb-rows) > :nth-child(7) { --k: 6; }
+.onb-stage :is(.onb-apps, .onb-modes, .onb-choices, .onb-rows) > :nth-child(8) { --k: 7; } .onb-stage :is(.onb-apps, .onb-modes, .onb-choices, .onb-rows) > :nth-child(n + 9) { --k: 9; }
+@keyframes onb-tile-in { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
+
+/* Cards lean a little to the pointer and light where it is. */
+.onb-stage :is(.onb-mode-card, .onb-app) { transition: transform 260ms var(--onb-swap-ease), box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); } /* style-ok: stage motion */
+.onb-stage .onb-app:not([aria-disabled="true"]):hover { transform: perspective(900px) rotateX(calc(var(--ty, 0) * -2.5deg)) rotateY(calc(var(--tx, 0) * 2.5deg)) translateY(-2px); background-image: radial-gradient(220px circle at var(--px, 50%) var(--py, 50%), color-mix(in srgb, var(--sys-accent) 7%, transparent), transparent 70%); } /* style-ok: the card leans to the pointer */
+/* A picked app answers with a quick pulse. */
+.onb-stage .onb-app.on .ck { animation: onb-pick-pop 320ms var(--ease-pop, var(--onb-swap-ease)) backwards; } /* style-ok: stage motion */
+@keyframes onb-pick-pop { from { transform: scale(.3); } 60% { transform: scale(1.25); } to { transform: none; } }
+
+@media (min-width: 721px) {
+  .onb-stage > .onb-card.has-rail { width: min(100%, 880px); }
+  .onb-stage > .onb-card.has-rail > .onb-rail { border-right: 0; background: transparent; padding-top: calc(var(--sp-6) + var(--sp-2)); }
+}
+
+/* ---------------------------------------------------------------- welcome: the mark opens the screen, the headline lands a word at a time */
+.onb-stage .onb-hello { padding: 28px var(--sp-6) 36px; gap: var(--sp-25); } /* style-ok: the welcome screen's own air */
+.onb-stage .onb-hello > .onb-mark { position: relative; scale: 1.25; margin: var(--sp-2) 0 var(--sp-6); animation: onb-mark-in 800ms var(--onb-swap-ease) backwards; } /* style-ok: stage motion */
+.onb-stage .onb-hello > .onb-mark::before, .onb-stage .onb-hello > .onb-mark::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 1.5px var(--sys-accent); opacity: 0; animation: onb-ring 2.8s var(--onb-swap-ease) 900ms infinite; } /* style-ok: rings leave the mark */
+.onb-stage .onb-hello > .onb-mark::after { animation-delay: 2300ms; } /* style-ok: second ring */
+@keyframes onb-ring { 0% { opacity: .55; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(2.1); } }
+@keyframes onb-mark-in { from { opacity: 0; transform: scale(.4) rotate(-14deg); filter: blur(10px); } 60% { opacity: 1; } to { transform: none; filter: blur(0); } }
+/* The first time the window opens, the mark holds the middle of the stage for a moment, then gives it to the page. */
+.onb-stage.intro .onb-hello > .onb-mark { animation: onb-mark-open 1700ms var(--onb-swap-ease) backwards; } /* style-ok: the opening */
+@keyframes onb-mark-open { 0% { opacity: 0; transform: translateY(calc(22 * var(--dvh))) scale(.3) rotate(-20deg); filter: blur(14px); } 28% { opacity: 1; transform: translateY(calc(22 * var(--dvh))) scale(2.1); filter: blur(0); } 55% { transform: translateY(calc(22 * var(--dvh))) scale(1.9); } 100% { transform: none; } }
+.onb-stage.intro .onb-hello > :not(.onb-mark) { --onb-open: 1150ms; }
+.onb-stage .onb-hello > .onb-hero-title { animation: none; font-size: calc(clamp(30px, 3.6vw, 44px) * var(--text-scale)); line-height: 1.05; letter-spacing: -.03em; } /* style-ok: the one large line of first run */
+.onb-word { display: inline-block; animation: onb-word-in 700ms var(--onb-swap-ease) backwards; animation-delay: calc(var(--onb-open, 0ms) + 200ms + var(--w, 0) * 90ms); } /* style-ok: words land in turn */
+@keyframes onb-word-in { from { opacity: 0; transform: translateY(.5em); filter: blur(8px); } to { opacity: 1; transform: none; filter: blur(0); } }
+/* "One calm window to browse / ask / build / focus": the last word rolls. */
+.onb-roll { display: inline-flex; align-items: baseline; gap: .3em; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); animation-delay: calc(var(--onb-open, 0ms) + 100ms) !important; } /* style-ok: follows the mark in */
+.onb-roll-win { display: inline-block; height: 1.3em; line-height: 1.3; overflow: hidden; text-align: left; vertical-align: bottom; }
+.onb-roll-list { display: flex; flex-direction: column; animation: onb-roll 8s var(--onb-swap-ease) 1.6s infinite; } /* style-ok: the word rolls */
+.onb-roll-list > b { height: 1.3em; color: var(--sys-accent); font-weight: inherit; }
+@keyframes onb-roll { 0%, 18% { transform: translateY(0); } 25%, 43% { transform: translateY(-1.3em); } 50%, 68% { transform: translateY(-2.6em); } 75%, 93% { transform: translateY(-3.9em); } 100% { transform: translateY(-5.2em); } }
+.onb-stage .onb-hello > p { animation-delay: calc(var(--onb-open, 0ms) + 520ms); } /* style-ok: stage motion */
+.onb-stage .onb-bento { animation-delay: calc(var(--onb-open, 0ms) + 660ms); animation-duration: 560ms; } /* style-ok: stage motion */
+.onb-stage .onb-bento > * { animation: onb-tile-in 520ms var(--onb-swap-ease) backwards; animation-delay: calc(var(--onb-open, 0ms) + 700ms); } /* style-ok: the three paths deal in */
+.onb-stage .onb-bento > :nth-child(2) { animation-delay: calc(var(--onb-open, 0ms) + 790ms); } /* style-ok: stagger */
+.onb-stage .onb-bento > :nth-child(3) { animation-delay: calc(var(--onb-open, 0ms) + 880ms); } /* style-ok: stagger */
+.onb-stage .onb-hello > :is(.onb-looks, .onb-fine, .fif) { animation-delay: calc(var(--onb-open, 0ms) + 980ms); } /* style-ok: stage motion */
+/* Quick start catches the light now and then. */
+.onb-stage [data-onb-quick] { position: relative; overflow: hidden; }
+.onb-stage [data-onb-quick]::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, color-mix(in srgb, var(--on-accent) 35%, transparent) 50%, transparent 65%); transform: translateX(-120%); animation: onb-sheen 4.5s var(--onb-swap-ease) 2.4s infinite; pointer-events: none; } /* style-ok: a sheen crosses the button */
+@keyframes onb-sheen { 0% { transform: translateX(-120%); } 30%, 100% { transform: translateX(120%); } }
+
+/* ---------------------------------------------------------------- done: the check lands with a burst, and paper falls across the stage */
+.onb-cheer { position: relative; display: inline-flex; animation: onb-mark-in 700ms var(--onb-swap-ease) backwards; } /* style-ok: stage motion */
+.onb-burst { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.onb-burst > i { position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: var(--sys-accent); opacity: 0; transform: rotate(var(--a)) translateY(-18px); animation: onb-burst 900ms var(--onb-swap-ease) calc(240ms + var(--d, 0ms)) both; } /* style-ok: one piece of the burst */
+.onb-burst > i:nth-child(3n) { background: var(--ok, var(--sys-accent)); }
+.onb-burst > i:nth-child(3n + 1) { width: 4px; height: 10px; border-radius: 2px; background: var(--agent, var(--sys-accent)); } /* style-ok: one piece of the burst */
+@keyframes onb-burst { 0% { opacity: 0; transform: rotate(var(--a)) translateY(-18px) scale(.4); } 25% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--a)) translateY(-78px) scale(1); } }
+.onb-confetti { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; } /* style-ok: over the stage, takes no pointer */
+.onb-confetti > i { position: absolute; top: -16px; left: var(--x); width: 7px; height: 12px; border-radius: 2px; background: var(--sys-accent); opacity: 0; animation: onb-fall var(--s) cubic-bezier(.2, .6, .4, 1) var(--d) both; } /* style-ok: one piece of paper */
+.onb-confetti > i:nth-child(4n + 1) { background: var(--ok, var(--sys-accent)); }
+.onb-confetti > i:nth-child(4n + 2) { background: var(--agent, var(--sys-accent)); width: 6px; height: 6px; border-radius: 50%; } /* style-ok: one piece of paper */
+.onb-confetti > i:nth-child(4n + 3) { background: color-mix(in srgb, var(--sys-accent) 45%, var(--ground)); }
+@keyframes onb-fall { 0% { opacity: 0; transform: translateY(0) rotate(var(--r)); } 8% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(calc(92 * var(--dvh))) translateX(calc((var(--h) - 1.5) * 26px)) rotate(calc(var(--r) + 540deg)); } }
+
+/* ================================================================ the sidebar answers setup
+   The real sidebar stands beside setup, locked, and shows each choice as it is made (state/setupDraft.ts). It comes in
+   with the window, the part a step is about is lit while that step is open, the workspace name is typed into the
+   header, picked apps drop into place and installed apps land. */
+.shell.setup > .sidebar { animation: onb-side-in 700ms cubic-bezier(0.2, 0, 0, 1) backwards; } /* style-ok: the sidebar comes in with the window */
+@keyframes onb-side-in { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+.shell.setup > .sidebar :is(.ctx-btn, .sb-pins, .sb-apps) { border-radius: var(--r-lg); transition: box-shadow 400ms cubic-bezier(0.2, 0, 0, 1), background-color 400ms cubic-bezier(0.2, 0, 0, 1); } /* style-ok: the lit part fades in and out */
+.shell.setup:has(.onb-stage:is([data-step="workspace"], [data-step="team"])) > .sidebar .ctx-btn,
+.shell.setup:has(.onb-stage:is([data-step="apps"], [data-step="done"])) > .sidebar :is(.sb-pins, .sb-apps) { background-color: color-mix(in srgb, var(--sys-accent) 8%, transparent); animation: onb-side-lit 2.2s ease-in-out infinite alternate; } /* style-ok: the part this step is about breathes */
+@keyframes onb-side-lit { from { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--sys-accent) 35%, transparent), 0 0 0 0 color-mix(in srgb, var(--sys-accent) 20%, transparent); } to { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--sys-accent) 70%, transparent), 0 0 0 6px color-mix(in srgb, var(--sys-accent) 0%, transparent); } } /* style-ok: a ring drawn by the stage's own motion */
+/* The name is being typed: a caret follows it in the header. */
+.shell.setup:has(.onb-stage[data-step="workspace"]) > .sidebar .ctx-btn .t::after { content: ""; display: inline-block; width: 1.5px; height: 1em; margin-left: 2px; vertical-align: -0.12em; background: var(--sys-accent); animation: onb-caret 1s steps(2, jump-none) infinite; } /* style-ok: a text caret */
+@keyframes onb-caret { from { opacity: 1; } to { opacity: 0; } }
+/* A picked app drops into its place; an installed one lands with a ring. */
+.shell.setup > .sidebar .sb-pending { animation: onb-side-drop 520ms cubic-bezier(.34, 1.56, .64, 1) backwards; } /* style-ok: a picked app drops in with a small bounce */
+@keyframes onb-side-drop { from { opacity: 0; transform: translateY(-14px) scale(.5); } to { opacity: 1; transform: none; } }
+.shell.setup > .sidebar .sb-pending[data-state="installing"] > .app-btn { animation: onb-side-pulse 1.1s ease-in-out infinite alternate; } /* style-ok: downloading breathes */
+@keyframes onb-side-pulse { from { transform: scale(.94); } to { transform: scale(1.04); } }
+.shell.setup > .sidebar .app-wrap:not(.sb-pending) { animation: onb-side-land 620ms cubic-bezier(.34, 1.56, .64, 1) backwards; } /* style-ok: an installed app lands */
+.shell.setup > .sidebar .app-wrap:not(.sb-pending) > .app-btn { animation: onb-side-ring 900ms cubic-bezier(0.2, 0, 0, 1) 120ms backwards; } /* style-ok: and a ring leaves it */
+@keyframes onb-side-land { from { opacity: 0; transform: scale(.4) rotate(-12deg); } to { opacity: 1; transform: none; } }
+@keyframes onb-side-ring { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok, var(--sys-accent)) 70%, transparent); } to { box-shadow: 0 0 0 10px color-mix(in srgb, var(--ok, var(--sys-accent)) 0%, transparent); } } /* style-ok: a ring drawn by the stage's own motion */
+
+:root[data-motion="reduced"] :is(.onb-aurora > i, .onb-stage .onb-hello > .onb-mark::before, .onb-stage .onb-hello > .onb-mark::after, .onb-burst > i, .onb-confetti > i, .onb-roll-list, .onb-stage [data-onb-quick]::after, .shell.setup > .sidebar *, .shell.setup > .sidebar .ctx-btn .t::after) { animation: none; }
+:root[data-motion="reduced"] :is(.onb-word, .onb-cheer, .onb-stage .onb-hello > .onb-mark, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot), .onb-stage .onb-body > *, .onb-stage :is(.onb-apps, .onb-modes, .onb-choices, .onb-rows, .onb-bento) > *, .shell.setup > .sidebar) { animation-name: mini-fade; }
+:root[data-motion="reduced"] .onb-stage :is(.onb-mode-card, .onb-app):hover { transform: none; }
+:root[data-motion="reduced"] :is(.onb-glow, .onb-progress > i) { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) :is(.onb-aurora > i, .onb-stage .onb-hello > .onb-mark::before, .onb-stage .onb-hello > .onb-mark::after, .onb-burst > i, .onb-confetti > i, .onb-roll-list, .onb-stage [data-onb-quick]::after, .shell.setup > .sidebar *, .shell.setup > .sidebar .ctx-btn .t::after) { animation: none; }
+  :root:not([data-motion="full"]) :is(.onb-word, .onb-cheer, .onb-stage .onb-hello > .onb-mark, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot), .onb-stage .onb-body > *, .onb-stage :is(.onb-apps, .onb-modes, .onb-choices, .onb-rows, .onb-bento) > *, .shell.setup > .sidebar) { animation-name: mini-fade; }
+  :root:not([data-motion="full"]) .onb-stage :is(.onb-mode-card, .onb-app):hover { transform: none; }
+  :root:not([data-motion="full"]) :is(.onb-glow, .onb-progress > i) { transition: none; }
+}
+@media (max-width: 640px) { .onb-stage .onb-hello { padding-inline: var(--sp-2); } }
+
+/* A step's heading reads as one sentence, as in the reference this follows ("A sidebar that renames itself as you
+   type"): the title in ink, then what it means in the muted colour at the same size, in a column that leaves the
+   sidebar beside it as the thing to watch. */
+.onb-stage .onb-head .t-head { display: inline; margin: 0 !important; font-size: calc(22px * var(--text-scale)); line-height: 1.3; letter-spacing: -.015em; } /* style-ok: the one-sentence heading; the inline margin is the card's */
+.onb-stage .onb-head .onb-desc { display: inline; margin: 0 0 0 .3em !important; max-width: none; font-size: calc(22px * var(--text-scale)) !important; line-height: 1.3 !important; letter-spacing: -.015em; font-weight: var(--fw-medium, 500); color: var(--muted); animation: mini-fade 600ms var(--onb-swap-ease) 300ms backwards; } /* style-ok: continues the heading's sentence; the inline size is the card's */
+.onb-stage .onb-head > :first-child:not(.t-head) { display: flex; width: fit-content; margin-bottom: var(--sp-3); }
+.onb-stage .onb-head { max-width: 30em; }
+.onb-aurora > i { opacity: .07; }
+/* The full stop that ends the title before the muted half of the sentence. Outside the heading, so its text is unchanged. */
+.onb-stop { display: none; }
+.onb-stage .onb-head .onb-stop { display: inline; font-size: calc(22px * var(--text-scale)); line-height: 1.3; font-weight: var(--fw-bold); } /* style-ok: matches the one-sentence heading */
+/* As in the reference: no list of steps beside the form (the line across the top and "Step 1 of 5" say where you are;
+   the list stays for screen readers), and the buttons sit under the form at its left edge, the count at the right. */
+@media (min-width: 721px) {
+  .onb-stage > .onb-card.has-rail { width: min(100%, 640px); }
+  .onb-stage > .onb-card.has-rail > .onb-rail { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); } /* style-ok: kept for screen readers only */
+}
+.onb-stage .onb-foot > span:nth-child(2) { display: none; }
+.onb-stage .onb-foot > .num { order: 3; margin-left: auto; }
+:root[dir="rtl"] .onb-stage .onb-foot > .num { margin-left: 0; margin-right: auto; }

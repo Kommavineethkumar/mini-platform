@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setOverlayHold, setOverlayReady } from "@mini/kit";
 import { closingSeconds, emptyVoiceSession, type VoiceSessionState } from "@mini/sdk/voice-session";
-import { CLOSING_WARN_MS, closingAnnouncement, historyId, keepView, replayMessage } from "../src/core/liveBits";
+import { CLOSING_WARN_MS, COPIED, COPY_FAILED, COPY_LABEL, closingAnnouncement, historyId, keepView, replayMessage, wordsLabel } from "../src/core/liveBits";
 import { ClosingCountdown, HistoryList } from "../src/ui/LiveBits";
 /** The value, or a failed test when it is missing (in place of a non-null assertion). */
 const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
@@ -133,5 +133,48 @@ describe("HistoryList (VOI-06)", () => {
     await act(() => { must(open[0]).click(); });
     expect(onOpenAgent).toHaveBeenCalledTimes(1);
     for (const li of r.querySelectorAll("li")) expect(li.querySelectorAll("button").length).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("Copy words", () => {
+  const history = [{ id: historyId(2), text: "book the small room at 3", at: Date.now(), agent: null, reply: "" }];
+  it("copies what was heard from a row's More menu and says so", async () => {
+    const onCopy = vi.fn(async () => true);
+    const r = await mount(<HistoryList s={state({ history })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} onCopy={onCopy} />);
+    await act(() => { must(r.querySelector<HTMLButtonElement>('button[aria-label="More for “book the small room at 3”"]')).click(); });
+    const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((t) => t.textContent?.trim() === COPY_LABEL);
+    await act(async () => { must(item).click(); await Promise.resolve(); });
+    expect(onCopy).toHaveBeenCalledWith("book the small room at 3");
+    expect(must(r.querySelector(".hist-status")).textContent).toBe(COPIED);
+  });
+  it("says when the clipboard refused", async () => {
+    const r = await mount(<HistoryList s={state({ history })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} onCopy={async () => false} />);
+    await act(() => { must(r.querySelector<HTMLButtonElement>("button[aria-haspopup]")).click(); });
+    const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((t) => t.textContent?.trim() === COPY_LABEL);
+    await act(async () => { must(item).click(); await Promise.resolve(); });
+    expect(must(r.querySelector(".hist-status")).textContent).toBe(COPY_FAILED);
+  });
+});
+
+describe("word count on a recent request", () => {
+  it("counts the words heard", () => {
+    expect(wordsLabel("")).toBe("");
+    expect(wordsLabel("  hello ")).toBe("1 word");
+    expect(wordsLabel("book the  small room\nat 3")).toBe("6 words");
+  });
+  it("shows on each row beside when it was said", async () => {
+    const r = await mount(<HistoryList s={state({ history: [{ id: historyId(1), text: "what's on today?", at: Date.now(), agent: null, reply: "" }] })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} />);
+    expect(must(r.querySelector(".hist-words")).textContent).toBe("· 3 words");
+  });
+});
+
+describe("empty recent requests", () => {
+  it("says what shows here when nothing was asked yet", async () => {
+    const r = await mount(<HistoryList s={state({ history: [] })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} empty />);
+    expect(must(r.querySelector(".hist-empty")).textContent).toMatch(/Nothing yet/);
+  });
+  it("stays out when the caller does not ask for it", async () => {
+    const r = await mount(<HistoryList s={state({ history: [] })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} />);
+    expect(r.querySelector(".hist-empty")).toBeNull();
   });
 });

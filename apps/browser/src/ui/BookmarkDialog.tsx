@@ -4,6 +4,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Select } from "@mini/kit";
 import type { BookmarkFolder } from "../core/types";
+import { suggestFolder } from "../core/bookmarkFolderHint";
 import { useOcclusion } from "../tabActions";
 
 const NO_FOLDER = "";
@@ -31,6 +32,8 @@ export function BookmarkDialog(props: {
   const [folder, setFolder] = useState<string>(startFolder);
   const nameBox = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { const el = nameBox.current?.querySelector("input"); if (el) { el.focus(); el.select(); } }, []);
+  // A new bookmark with no folder yet: offer the folder its title names, one press to take it.
+  const suggested = !props.editing && folder === NO_FOLDER ? suggestFolder(name || props.title, props.folders) : undefined;
   const folderMissing = folder !== NO_FOLDER && !props.folders.some((f) => f.id === folder);
   const saving = useRef(false);
   const composing = useRef(false);
@@ -99,6 +102,11 @@ export function BookmarkDialog(props: {
       </div>
       <Select label="Folder" value={folder} onChange={(next) => { draft.current.folder = next; setFolder(next); setError(""); }} disabled={busy}
         options={[{ value: NO_FOLDER, label: "No folder" }, ...(folderMissing ? [{ value: folder, label: "Previous folder unavailable" }] : []), ...props.folders.map((f) => ({ value: f.id, label: f.name }))]} />
+      {suggested && <div class="bm-suggest">
+        <span class="muted">Suggested</span>
+        <button type="button" class="bm-suggest-chip" disabled={busy} aria-label={`Put it in ${suggested.name}`}
+          onClick={() => { draft.current.folder = suggested.id; setFolder(suggested.id); setError(""); }}>{suggested.name}</button>
+      </div>}
       {saveReview && <ErrorNote error={saveReview} />}
       {(error || removeNeedsReview) && <ErrorNote error={error || "This bookmark or workspace changed. Reopen the bookmark dialog to review what’s saved."} />}
     </Dialog>

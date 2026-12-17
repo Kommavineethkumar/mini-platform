@@ -545,6 +545,47 @@ it.each(["Tab", "Enter"])("leaves Shift+%s to the browser while Canvas mentions 
   expect(send).toHaveBeenCalledExactlyOnceWith("Second ask @{user:usr_tester}", undefined);
 });
 
+it("leaves modified vertical arrows to the Canvas Chat text field without choosing a teammate", async () => {
+  const send = vi.fn(async () => undefined);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: { "user:usr_rhea": "Rhea", "user:usr_rita": "Rita" }, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}} />, root));
+  const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  if (!field) throw new Error("Missing chat composer");
+  const draft = "Earlier line.\nReady for @R";
+  field.focus();
+  await act(() => {
+    field.value = draft;
+    field.setSelectionRange(draft.length, draft.length);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const selected = () => root.querySelector('[role="option"][aria-selected="true"]')?.textContent;
+  expect(selected()).toBe("Rhea");
+  const press = async (key: string, modifiers: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers });
+    await act(() => { field.dispatchEvent(event); });
+    return event;
+  };
+  for (const modifiers of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+    for (const arrow of ["ArrowUp", "ArrowDown"]) {
+      expect((await press(arrow, modifiers)).defaultPrevented).toBe(false);
+      expect(selected()).toBe("Rhea");
+    }
+  }
+  expect(field.value).toBe(draft);
+  expect(document.activeElement).toBe(field);
+  expect((await press("ArrowDown")).defaultPrevented).toBe(true);
+  expect(selected()).toBe("Rita");
+  expect((await press("Enter")).defaultPrevented).toBe(true);
+  expect(field.value).toBe("Earlier line.\nReady for @Rita ");
+  expect(send).not.toHaveBeenCalled();
+});
+
 it("keeps Canvas room chat open when Escape repeats after dismissing mentions", async () => {
   const send = vi.fn(async () => undefined);
   const close = vi.fn();

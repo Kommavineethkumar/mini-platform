@@ -1,0 +1,75 @@
+# Builder: how a described app becomes part of Mini
+
+An app Builder writes from a sentence is one HTML page. Until now its package was an island: one view, a fixed icon,
+no worker, and nothing else in Mini could see or use it. This page lists the conventions that connect it. The code is
+`apps/builder/src/core/app/surfaces.ts`; the planner model reads the same conventions from
+`apps/builder/src/core/app/platform.ts` (`BUILT_IN`).
+
+Every convention switches on **only when the app's own script uses it** (read from the code, like its permissions). An
+app that uses none ships exactly as before: `manifest.json`, `icon.svg`, `ui/index.html`, no worker.
+
+| Convention | The app does | Switches on when the script | The package gains |
+| --- | --- | --- | --- |
+| Icon | names a kit icon in its header | always | `icon.svg` drawn from that icon (four squares for a name the kit lacks) |
+| Home widget | `localStorage.setItem("app:widget", JSON.stringify({ value, label, caption }))` or `{ label, items: [{ title, subtitle }] }` | names `"app:widget"` and writes localStorage | action `<app id>.widget.v1` (`sideEffect: "none"`) and a `widgets` entry (`summary`, Dashboard and sidebar, refreshed every 60 s) |
+| Added from Mini | `mini.inbox(function (text) { ... })` | uses `mini.inbox` | action `<app id>.add.v1`, title "Add to <name>", input `{ text }`, `sideEffect: "local"` |
+| Reminders | keeps `[{ at: <ms>, text }]` in localStorage `"app:reminders"` | names `"app:reminders"` and writes localStorage | action `<app id>.reminders.v1` (`local`) and a `background` block: `startup` and `interval` every 300 s |
+| Files | `<input type="file">` + `FileReader`; `Blob` + `URL.createObjectURL` + `a[download]` | n/a | nothing: no permission, no worker |
+
+When any of the middle three is on, the package also ships `worker.js`: one plain script with no imports, generated
+from functions in `surfaces.ts` (no toolchain), whose default export is the action table.
+
+## Home widget
+
+The worker's action reads the kv key `ls:app:widget` (the storage shim keeps localStorage under `ls:`) and answers
+`WidgetData`: a `metric` for `{ value }`, a `list` for `{ items }`, and an `empty` widget with a plain sentence when
+nothing is saved or the value is broken. It never fails and never writes. Limits: value 40 characters, label 60,
+caption 120, 8 items of 80 characters; control characters are dropped. The widget's `needs` is `storage.kv` only.
+
+## Added from Mini
+
+The action cleans the text (one line, no control characters, 500 characters) and stores it under its own key
+`mb:inbox:<time>-<random>`, outside `ls:`, so the app's localStorage never sees or overwrites it and two callers
+cannot lose each other's line. At most 50 lines wait; one more is refused in plain words until the app has taken them
+in. `sideEffect` is `local`: the person is not asked for their own call (search, shortcuts), an agent is, as the
+contract says for `local`.
+
+In the page, `mini.inbox(fn)` reads the waiting lines, removes them, and calls `fn(text)` once per line, in order:
+when the app starts, when it becomes visible or focused again, and every 20 s while it is showing. The text is always
+a string and is untrusted: the planner is told to treat it like typed input and to show it with `textContent`.
+A line the app's function throws on is reported as an app error and is not handed over again.
+
+## Reminders
+
+The app's list stays the app's: neither side rewrites `app:reminders`. A reminder that was shown gets a mark,
+`mb:reminded:<at>-<hash of text>`, that both sides read, so it shows once.
+
+- **While the app is open** the page checks every 20 s and sends `notify` `toast` itself.
+- **While it is closed** the worker action runs at Mini's start and every 5 minutes, so a reminder can be up to
+  5 minutes late. Each run sends at most 5; a reminder due more than 24 hours ago is marked without a notification;
+  marks of reminders the app removed are cleared. At most 100 reminders are read, 200 characters each.
+- **Consent.** `interval` and `startup` triggers need no capability, but a package from outside Mini starts with its
+  background work **off** (`developer/background.md`). Builder says so before "Add to my Mini", and Mini's install
+  review says "Does nothing until you turn it on in Settings, Running". Until then reminders show only while the app
+  is open, and ones that came due meanwhile show when it is next opened.
+- Background work runs in the workspace it was turned on in, and never while Mini itself is quit.
+
+Naming `"app:reminders"` in the script derives the `notify` permission, as `mini.notify` does.
+
+## Files
+
+Nothing in the checks, the sanitiser or either CSP blocked a file input or a Blob download. The one thing missing was
+`allow-downloads` on the preview frame, which the installed frame already has; the preview now has it too. The smoke
+frame does not, so a run that presses "Export" saves nothing. Remote addresses, `window.open`, `location` changes,
+`fetch` and form posts are refused as before.
+
+## In the preview and the smoke run
+
+Both use the in-frame store: nothing ever waits in the inbox, a due reminder's notification goes nowhere, and the
+marks never show in what the smoke run samples. The widget and the "Add to" action exist only once the app is installed.
+
+## Not verified against a running Mini
+
+The manifests are validated by the contract's own parser (`crates/mini-contract/tests/builder_manifests.rs`). The
+worker is tested against a stub of `ctx.cap`, not inside the host's QuickJS runtime, and no generated app with these
+conventions has been installed in a running Mini yet.

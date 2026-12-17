@@ -388,7 +388,7 @@ it("shows search and filters only when they can narrow the list", async () => {
   expect(host.querySelector('[aria-label="Filter vault items"]')).toBeNull();
   expect([...host.querySelectorAll(".btn.primary")].map(b => b.textContent?.trim())).toEqual(["New item"]);
   render(null, host);
-  const chips = () => [...host.querySelectorAll('[aria-label="Filter vault items"] .mini-chip')].map(c => c.textContent?.trim());
+  const chips = () => [...host.querySelectorAll('[aria-label="Filter vault items"] .mini-chip')].map(c => c.querySelector(".mini-chip-t")?.textContent?.trim());
   mock.items = [
     { id: "v1", name: "Work", kind: "login", hasTotp: true },
     { id: "v2", name: "Home", kind: "login", hasTotp: false },
@@ -447,4 +447,74 @@ it("shows one banner at a time and lets the person dismiss a failure", async () 
   expect(host.textContent).toContain("Waiting for your approval in Mini");
   await act(async () => { allow({ items: mock.items, locked: false }); await Promise.resolve(); await Promise.resolve(); });
   expect(host.querySelector(".mini-banner")).toBeNull();
+});
+
+it("jumps to the search on /, shows the key while the search is empty, and Escape clears it", async () => {
+  mock.items = [{ id: "a", kind: "login", name: "Bank", site: "https://bank.example", hasTotp: false }, { id: "b", kind: "note", name: "Wifi", hasTotp: false }];
+  await act(async () => render(<App />, host)); await flush();
+  const search = found("search box", host.querySelector<HTMLInputElement>("input[type=search]"));
+  expect(host.querySelector(".search .kbd")?.textContent).toBe("/");
+  const slash = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+  await act(() => { document.body.dispatchEvent(slash); });
+  expect(slash.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(search);
+  await act(() => { search.value = "ban"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(host.querySelector(".search .kbd")).toBeNull();
+  // In a text box "/" is just a character.
+  const typed = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+  await act(() => { search.dispatchEvent(typed); });
+  expect(typed.defaultPrevented).toBe(false);
+  await act(() => { escapeFrom(search); });
+  expect(search.value).toBe("");
+  expect(host.textContent).toContain("Wifi");
+});
+
+it("names the search that found nothing and offers one button to clear it", async () => {
+  mock.items = [{ id: "a", kind: "login", name: "Bank", site: "https://bank.example", hasTotp: false }, { id: "b", kind: "api_key", name: "Deploy", hasTotp: false }];
+  await act(async () => render(<App />, host)); await flush();
+  const search = found("search box", host.querySelector<HTMLInputElement>("input[type=search]"));
+  await act(() => { search.value = "zebra"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(host.textContent).toContain("Nothing matches “zebra”");
+  expect(host.textContent).toContain("2 items are saved");
+  await act(() => press("Clear search"));
+  expect(search.value).toBe("");
+  expect(host.textContent).toContain("Bank");
+  expect(host.textContent).toContain("Deploy");
+});
+
+it("shows on each filter chip how many items it holds for the current search", async () => {
+  mock.items = [
+    { id: "a", kind: "login", name: "Bank", site: "https://bank.example", hasTotp: true },
+    { id: "b", kind: "login", name: "Mail", site: "https://mail.example", hasTotp: false },
+    { id: "c", kind: "api_key", name: "Bank feed", hasTotp: false },
+  ];
+  await act(async () => render(<App />, host)); await flush();
+  const counts = () => Object.fromEntries([...host.querySelectorAll('[aria-label="Filter vault items"] .mini-chip')].map(chip => [chip.querySelector(".mini-chip-t")?.textContent?.trim(), chip.querySelector(".mini-chip-n")?.textContent]));
+  expect(counts()).toMatchObject({ All: "3", Logins: "2", "API keys": "1", "2FA": "1" });
+  const search = found("search box", host.querySelector<HTMLInputElement>("input[type=search]"));
+  await act(() => { search.value = "bank"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(counts()).toMatchObject({ All: "2", Logins: "1", "API keys": "1", "2FA": "1" });
+});
+
+it("copies a login's username from its details", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  try {
+    mock.items = [{ id: "v1", name: "Work", kind: "login", site: "example.com", username: "ava@example.com", hasTotp: false }];
+    await act(async () => render(<App />, host)); await flush();
+    await act(async () => host.querySelector<HTMLButtonElement>(".item")!.click());
+    const copy = found("Copy username button", host.querySelector<HTMLButtonElement>('button[title="Copy username"]'));
+    await act(async () => { copy.click(); await Promise.resolve(); await Promise.resolve(); });
+    expect(writeText).toHaveBeenCalledWith("ava@example.com");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("shows a quiet keyboard hint under the list", async () => {
+  mock.items = [{ id: "v1", name: "Work", kind: "login", site: "example.com", hasTotp: false }];
+  await act(async () => render(<App />, host)); await flush();
+  const hint = found("keyboard hint", host.querySelector(".key-hint"));
+  expect(hint.textContent).toContain("to search");
+  expect(hint.querySelectorAll(".kbd").length).toBe(2);
 });

@@ -56,6 +56,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   background: var(--hover);
   color: var(--ink);
 }
+.toolbar.unified nav button:focus-visible, .location nav button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  color: var(--ink);
+}
 .location {
   display: flex;
   align-items: center;
@@ -103,9 +108,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   flex: none;
   height: 30px;
   margin: var(--sp-2) var(--sp-2) var(--sp-15);
-  padding: 0 9px;
+  padding: 0 var(--sp-15) 0 var(--sp-3);
   cursor: text;
-  border-radius: var(--c-field-r, 7px);
+  border-radius: var(--c-field-r, var(--r-pill));
   background: var(--field);
   box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
   color: var(--faint);
@@ -295,6 +300,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .checkpoint-card:hover .checkpoint-restore, .checkpoint-card:focus-within .checkpoint-restore, .checkpoint-card.inspected .checkpoint-restore { opacity: 1; }
 @media (hover: none) { .checkpoint-card .checkpoint-restore { opacity: 1; } }
 .checkpoint-main { display: flex; align-items: center; gap: var(--sp-2); flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.checkpoint-main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
 .checkpoint-main span { display: flex; flex-direction: column; min-width: 0; gap: var(--sp-05); }
 .checkpoint-main strong, .checkpoint-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .checkpoint-main small { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); }
@@ -362,3 +368,36 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .picker-where .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .picker-list { display: flex; flex-direction: column; margin-top: var(--sp-15); max-height: 16rem; overflow: auto; }
 .picker-list .file-row { content-visibility: visible; flex: none; }
+
+/* When a file last changed, in plain words, before its size; it gives way first when the column is narrow. */
+.row-date { color: var(--faint); }
+.file-row.selected .row-date { color: var(--muted); }
+.file-list { container-type: inline-size; }
+@container (max-width: 240px) { .row-date { display: none; } }
+
+/* The "/" keycap at the end of the filter says how to jump here; it steps aside while the field is in use. */
+.search-key { flex: none; display: inline-flex; }
+.search-row:focus-within .search-key { visibility: hidden; }
+
+/* Search results: the name, then a quiet line with the folder and the words around a text match. */
+.file-row.with-sub { height: auto; min-height: 44px; padding-top: var(--sp-1); padding-bottom: var(--sp-1); contain-intrinsic-size: auto 46px; }
+.file-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.file-text .file-name { flex: none; }
+.file-sub {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-regular);
+  color: var(--muted);
+}
+.file-row.selected .file-sub { color: var(--ink2); }
+
+/* A quiet count and size of what the list shows, under the list. */
+.folder-summary {
+  margin: 0;
+  padding: var(--sp-1) var(--sp-3) var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+}

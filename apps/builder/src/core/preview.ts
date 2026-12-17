@@ -2,11 +2,14 @@
 // `mini`: the person's code talks to the pretend SDK of previewRuntime.ts. An html app (`draft.app`) is previewed as its own page
 // instead, by `buildAppDoc` (build plan §1.9).
 import { deriveCaps } from "./app/permissions";
+import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, type PreviewReachConfig, previewReach, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
 import { appBootSource } from "./app/runtime";
 import { runnableScript, sanitize } from "./app/sanitize";
+import { surfacesOf } from "./app/surfaces";
 import { blueprint, partsOf } from "./blueprints";
 import { appCapabilities, draftToManifest } from "./generate";
 import { bootPointer } from "./point";
+import { bootWhere, MAX_MARKS, MAX_STOPS } from "./whereChanged";
 import { bootFit, MAX_PART_WORDS, MIN_TAP } from "./sizes";
 import { bootWords, MAX_WORDS } from "./words";
 import { bootLook } from "./look";
@@ -14,6 +17,8 @@ import { createPreviewRuntime, type PreviewConfig, type PreviewEnv } from "./pre
 import type { AppDraft, Draft } from "./types";
 import preactSrc from "../../node_modules/preact/dist/preact.min.umd.js?raw";
 import hooksSrc from "../../node_modules/preact/hooks/dist/hooks.umd.js?raw";
+import { usesActions } from "./app/crossApp";
+import { appKitStyle } from "./app/kit";
 import tokensCss from "../../node_modules/@mini/kit/src/tokens.css?raw";
 
 export interface PreviewOptions {
@@ -134,8 +139,12 @@ export function buildFixtureDoc(cfg: PreviewConfig, channel: string, styles = ""
   ].join("\n");
 }
 
-/** The preview iframe's sandbox. An html app may use `alert` / `confirm` / `prompt`, so it also gets `allow-modals`. */
-export const previewSandbox = (d: Pick<Draft, "app">): string => (d.app ? "allow-scripts allow-modals" : "allow-scripts");
+/**
+ * The preview iframe's sandbox. An html app may use `alert` / `confirm` / `prompt`, so it also gets `allow-modals`, and it may
+ * save a file it made itself (a Blob behind `a[download]`), so it gets `allow-downloads` as the installed frame does. Nothing
+ * here lets it navigate, open a window or reach the network: the CSP below still has `default-src 'none'`.
+ */
+export const previewSandbox = (d: Pick<Draft, "app">): string => (d.app ? "allow-scripts allow-modals allow-downloads" : "allow-scripts");
 
 export interface AppPreviewOptions {
   theme: "light" | "dark";
@@ -152,8 +161,15 @@ export interface AppPreviewOptions {
   words?: boolean;
   /** Quick style (Labs `labsLook`): add the listener that shows a new accent or typeface on the live app at once (look.ts). */
   look?: boolean;
+  /** Show where it changed (Labs `labsWhereChanged`): add the script that notes the app's parts and walks through what changed (whereChanged.ts). */
+  where?: boolean;
   /** Every size at once (Labs `labsAllSizes`): add the checker that measures what runs off the side (sizes.ts). */
   fit?: { phone: boolean };
+  /**
+   * Builder answers the app's `mini.ask` over the preview channel with its own model (app/reach.ts `previewAsker`). Absent,
+   * and always in the smoke run: `mini.ask` rejects with a plain message, as `mini.fetch` always does here.
+   */
+  answers?: boolean;
 }
 
 /** What the preview reports (as an `app-error`) when it stops showing an app's dialogs. */
@@ -167,15 +183,27 @@ export const DIALOG_LOOP_MESSAGE = "The app kept opening dialogs without a click
  */
 export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): string {
   const page = sanitize(html).html;
-  const notify = deriveCaps(page, [], []).caps.includes("notify");
-  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, loop: DIALOG_LOOP_MESSAGE };
-  const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)})`;
+  const derived = deriveCaps(page, [], []);
+  const notify = derived.caps.includes("notify");
+  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, use: usesActions(page), loop: DIALOG_LOOP_MESSAGE };
+  // The internet and the AI model (app/reach.ts): never the real thing here. The smoke run is offline and the same every time.
+  const reachConfig: PreviewReachConfig = {
+    channel,
+    sites: derived.sites,
+    ask: derived.caps.includes("model"),
+    answers: Boolean(o.answers) && !o.smoke,
+    away: o.smoke ? { fetch: SMOKE_FETCH_MESSAGE, ask: SMOKE_ASK_MESSAGE } : { fetch: PREVIEW_FETCH_MESSAGE, ask: PREVIEW_ASK_MESSAGE },
+    waitMs: PREVIEW_ASK_WAIT_MS,
+  };
+  const reach = `(${inScript(previewReach.toString())})(window, ${asJson(reachConfig)})`;
+  const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)}, ${reach})`;
   const pointer = o.point && !o.smoke ? `\n(${inScript(bootPointer.toString())})(window, ${asJson({ channel })});` : "";
   const words = o.words && !o.smoke ? `\n(${inScript(bootWords.toString())})(window, ${asJson({ channel, max: MAX_WORDS })});` : "";
   const look = o.look && !o.smoke ? `\n(${inScript(bootLook.toString())})(window, ${asJson({ channel })});` : "";
+  const where = o.where && !o.smoke ? `\n(${inScript(bootWhere.toString())})(window, ${asJson({ channel, max: MAX_MARKS, stops: MAX_STOPS })});` : "";
   const fit = o.fit && !o.smoke ? `\n(${inScript(bootFit.toString())})(window, ${asJson({ channel, phone: o.fit.phone, minTap: MIN_TAP, maxWords: MAX_PART_WORDS })});` : "";
-  const boot = `${inScript(appBootSource())}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${fit}`;
-  return appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n<script>${boot}</script>\n`);
+  const boot = `${inScript(appBootSource(surfacesOf(page)))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${fit}`;
+  return appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
 }
 
 /**
@@ -204,10 +232,10 @@ const lines = (text: string) => text.split("\n").length - 1;
  * Serialised into an html app's preview after the runtime: storage, theme, and a guard against dialogs in a loop. Returns the
  * in-frame store, for `AppPreviewOptions.smoke`.
  */
-function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; loop: string }) {
-  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean }): unknown; memory(seed: Record<string, unknown>): unknown };
+function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; use?: boolean; loop: string }, reach?: unknown) {
+  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; reach?: unknown; use?: boolean }): unknown; memory(seed: Record<string, unknown>): unknown };
   const store = mb.memory(cfg.kv);
-  mb.kv(store, { notify: cfg.notify });
+  mb.kv(store, { notify: cfg.notify, reach, use: cfg.use });
   const root = win.document.documentElement;
   const setTheme = (theme: "light" | "dark") => {
     root.classList.toggle("dark", theme === "dark");

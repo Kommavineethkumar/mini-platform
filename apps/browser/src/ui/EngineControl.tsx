@@ -69,7 +69,7 @@ export function EngineItems({ tab, onDone }: { tab: EngineTabContext; onDone(): 
     {engines.value.filter(engineBusy).filter((e) => !pendingSwitches.value[tab.id] || pendingSwitches.value[tab.id].engineId !== e.id).map((e) => <div class="engine-progress" key={e.id}>
       <span>{shortName(e)} · {e.download?.phase} {bytes(e.download?.received ?? 0)}{e.download?.total ? ` / ${bytes(e.download.total)}` : ""}</span>
       <progress max={e.download?.total || 1} value={e.download?.total ? e.download.received : undefined} />
-      <button onClick={() => void engineAction({ action: "cancel", engineId: e.id }).catch(report)}>Cancel</button>
+      <button type="button" onClick={() => void engineAction({ action: "cancel", engineId: e.id }).catch(report)}>Cancel</button>
     </div>)}
     {engines.value.filter((e) => e.startError).map((engine) => <MenuItem key={`repair:${engine.id}`} onClick={() => void engineAction({ action: "repair", engineId: engine.id }).catch(report)}>Repair {shortName(engine)}</MenuItem>)}
     {usableEngines.length > 0 && (more ? <>
@@ -122,7 +122,7 @@ export function EngineProgress({ tabId, inline = false }: { tabId: string; inlin
       </>}
       {!error && !downloading && <small>Your page will switch when ready</small>}
     </div>
-    {error ? <button onClick={retry}>Retry</button> : <button disabled={request.phase === "switching"} onClick={cancel}>Cancel</button>}
+    {error ? <button type="button" onClick={retry}>Retry</button> : <button type="button" disabled={request.phase === "switching"} onClick={cancel}>Cancel</button>}
     {!inline && <IconButton icon="x" label="Dismiss engine progress" onClick={() => { if (current()) dismissEngineProgress(tabId); }} />}
   </div>;
 }

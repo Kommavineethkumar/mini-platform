@@ -4,7 +4,7 @@
   "name": "Terminal",
   "version": "1.4.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, and you can hand a selection to the agent.",
+  "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat.",
   "icon": "icon.svg",
   "category": "developer",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
@@ -64,6 +64,16 @@
       "sideEffect": "local",
       "handler": "ui",
       "preview": { "kind": "text", "template": "Clears the active session's screen and scrollback; the shell keeps running" }
+    },
+    {
+      "id": "terminal.view.v1",
+      "title": "Show a terminal session as chat or terminal",
+      "description": "Switches a session between the terminal screen and Chat, which shows a coding agent's session (Claude Code and so on) as a conversation. Without view it flips the current one. Needs the Terminal view to be open.",
+      "input": { "type": "object", "properties": { "view": { "type": "string", "enum": ["chat", "terminal"], "description": "Which one to show. Left out: the other one." }, "sessionId": { "type": "string", "maxLength": 200, "description": "Which session (an id from terminal.sessions.v1). Defaults to the one with the keyboard." } }, "additionalProperties": false },
+      "output": { "type": "object", "properties": { "sessionId": { "type": "string" }, "view": { "type": "string", "enum": ["chat", "terminal"] } }, "required": ["view"] },
+      "sideEffect": "local",
+      "handler": "ui",
+      "preview": { "kind": "text", "template": "Shows the session as chat or as a terminal; nothing is typed or run" }
     },
     {
       "id": "terminal.input.v1",
@@ -149,6 +159,18 @@
         "privacy": "private", "expiresSec": 300, "compact": { "icon": "check", "text": "{agent} finished", "tint": "ok" },
         "expanded": { "body": "{what}", "rows": [{ "label": "Session", "value": "{session}" }] },
         "triggers": [{ "id": "done", "on": "app:agent.done", "minIntervalSec": 30 }]
+      },
+      {
+        "id": "command-finished", "kind": "generic", "title": "Command finished", "subtitle": "{title}", "priority": "normal", "tint": "ok", "icon": "term",
+        "privacy": "private", "expiresSec": 300, "compact": { "icon": "check", "text": "Command finished", "tint": "ok" },
+        "expanded": { "body": "A command that ran for a while finished while you were elsewhere.", "rows": [{ "label": "Took", "value": "{took}" }] },
+        "triggers": [{ "id": "done", "on": "app:command.finished", "when": "exit=0", "minIntervalSec": 30 }]
+      },
+      {
+        "id": "command-failed", "kind": "generic", "title": "Command failed", "subtitle": "{title}", "priority": "high", "tint": "warn", "icon": "term",
+        "privacy": "private", "expiresSec": 900, "compact": { "icon": "term", "text": "Command failed: {exit}", "tint": "warn" },
+        "expanded": { "body": "A command that ran for a while ended with an error while you were elsewhere.", "rows": [{ "label": "Exit code", "value": "{exit}" }, { "label": "Took", "value": "{took}" }] },
+        "triggers": [{ "id": "failed", "on": "app:command.finished", "when": "exit!=0", "minIntervalSec": 30 }]
       }
     ]
   },

@@ -14,9 +14,9 @@
 .mini-banner[data-controls] { padding-block: var(--sp-1); }
 
 .mini-banner-glyph { flex: none; display: flex; align-items: center; height: calc(var(--fs-sm) * var(--lh)); color: var(--info-ink); }
-.mini-banner-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.mini-banner-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
 .mini-banner[data-controls] > .mini-banner-glyph, .mini-banner[data-controls] > .mini-banner-text { padding-block: calc((var(--icon-hit) - var(--fs-sm) * var(--lh)) / 2); }
-.mini-banner-title { display: block; font-weight: var(--fw-semibold); color: var(--ink); }
+.mini-banner-title { display: block; font-weight: var(--fw-semibold); color: var(--ink); text-wrap: balance; }
 .mini-banner-title + .mini-banner-body { margin-top: var(--sp-05); }
 .mini-banner-body { color: var(--ink2); }
 .mini-banner-body > :first-child { margin-top: 0; }

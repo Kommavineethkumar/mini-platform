@@ -1,7 +1,11 @@
 // From a Draft to a runnable Mini app: the manifest, and the whole folder (manifest, package.json, src/main.tsx, src/styles.css, README…).
 import { partsOf } from "./blueprints";
 import { deriveCaps } from "./app/permissions";
+import { FALLBACK_ICON, surfaceManifest } from "./app/surfaces";
+import { reachReason } from "./app/reach";
+import { invokeCapability } from "./app/crossApp";
 import { defaultReason, review, toManifestCapability } from "./capabilities";
+import { CAPABILITY_RULES, GUIDE_POINTER, capabilityBrief } from "./capabilityBrief";
 import { introOf } from "./intro";
 import { applyWidgetDesign } from "./widgetDesign";
 import type { AppDraft, CapDraft, Draft } from "./types";
@@ -51,13 +55,15 @@ export function definesHandler(worker: string, id: string): boolean {
  * header, each with the plain default reason.
  */
 export function appCapabilities(app: AppDraft): CapDraft[] {
-  return deriveCaps(app.html, app.header.permissions, []).caps.map((id) => ({ id, reason: defaultReason(id) }));
+  const derived = deriveCaps(app.html, app.header.permissions, []);
+  // `net.fetch` names exactly the sites the code names (app/reach.ts): never a wildcard, so the install review lists each one.
+  return derived.caps.map((id) => ({ id, reason: reachReason(id, derived.sites) ?? defaultReason(id), ...(id === "net.fetch" ? { hosts: derived.sites } : {}) }));
 }
 
 /** The manifest for a draft, as the object that goes into manifest.json. */
 export function draftToManifest(d: Draft): Record<string, unknown> {
   const m: Record<string, unknown> = {};
-  // An html app is one page: one view, no worker, no actions or widgets (build plan E12).
+  // An html app is one page: one view, and no worker, actions or widgets (build plan E12) unless its script uses a convention below.
   if (d.app) m.views = [{ id: "main", title: d.name, slots: ["pane", "full-page", "window"], default: "pane" }];
   else for (const p of partsOf(d)) {
     merge(m, "views", p.views);
@@ -80,6 +86,13 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
       m.widgets=[{id:"visual",title:d.name,action:"studio.widget.v1",sizes:["s","m"],defaultSize:"m",refreshSec:60}];
     }
   }
+  // What the app's own script switches on (app/surfaces.ts): a widget, an "Add to" action, reminders. None: no worker.
+  const extra = d.app ? surfaceManifest(d, d.app, appCapabilities(d.app).map((c) => c.id)) : null;
+  if (extra) {
+    m.actions = extra.actions;
+    if (extra.widgets) m.widgets = extra.widgets;
+    if (extra.background) m.background = extra.background;
+  }
   if (!d.app) applyWidgetDesign(m, d);
   const hasView = Array.isArray(m.views) && (m.views as unknown[]).length > 0;
   const out: Record<string, unknown> = {
@@ -91,10 +104,15 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
     description: d.description,
     icon: "icon.svg",
     category: "developer",
-    entry: { ...(hasView ? { ui: "ui/index.html" } : {}), ...(d.app ? {} : { worker: "worker.js" }) },
+    entry: { ...(hasView ? { ui: "ui/index.html" } : {}), ...(d.app && !extra ? {} : { worker: "worker.js" }) },
   };
   for (const k of ["views", "actions", "widgets", "skills", "background", "topbar"]) if (m[k] !== undefined) out[k] = m[k];
   out.capabilities = (d.app ? appCapabilities(d.app) : d.capabilities).map(toManifestCapability);
+  // An html app's sites come from generated code, so the host holds each to public addresses (`publicOnly`, mini-caps net.rs):
+  // a listed name can never reach this computer or the local network, whatever it resolves to.
+  if (d.app) for (const c of out.capabilities as Record<string, unknown>[]) if (c.id === "net.fetch") c.publicOnly = true;
+  // Cross-app data: the exact actions of other apps the page reads from, as the code names them (core/app/crossApp.ts).
+  if (d.app) (out.capabilities as unknown[]).push(...invokeCapability(d.app.html));
   out.roles = ["desktop", "server"];
   out.minHost = "0.1.0";
   // First look (Labs): only once the author has written a note with a title and a body.
@@ -105,8 +123,8 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
 
 export const manifestJson = (d: Draft) => JSON.stringify(draftToManifest(d), null, 2) + "\n";
 
-/** The package icon (the header's icon name is not drawn yet). */
-export const ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.2" width="4.6" height="4.6" rx="1.2"/><rect x="9.2" y="2.2" width="4.6" height="4.6" rx="1.2"/><rect x="2.2" y="9.2" width="4.6" height="4.6" rx="1.2"/><rect x="9.2" y="9.2" width="4.6" height="4.6" rx="1.2"/></svg>\n';
+/** The starter icon. An html app's package draws the icon its header names instead (app/surfaces.ts `appIcon`). */
+export const ICON = FALLBACK_ICON;
 
 function readme(d: Draft): string {
   const slug = slugify(d.name);
@@ -144,6 +162,12 @@ function readme(d: Draft): string {
     "* `src/worker.ts`: the actions. They run in the host and are the only code that reaches outside, through `ctx.cap(...)`.",
     ...(d.surfaces.includes("skill") ? ["* `static/skills/*/SKILL.md`: the agent skill. It is guidance only; the agent still asks before every action."] : []),
     ...(hasBot(d) ? [`* \`${botPath(d)}\`: the bot pack. Each bot has a persona, the skills it uses, triggers and handoff rules.`] : []),
+    "",
+    "## Changing what it can do",
+    "",
+    "For a person or a coding agent that edits this app. " + GUIDE_POINTER + " `developer/capabilities.md` in the Mini repository has every capability.",
+    "",
+    ...(d.capabilities.length ? capabilityBrief(d.capabilities.map((c) => c.id)) : ["Rules:", ...CAPABILITY_RULES.map((r) => `- ${r}`)]),
     ...(hasBot(d) ? ["", "## Set up the bot", "", "The bot pack is a description, not a running bot: Mini does not start it by installing this app.", "", "1. Install the app, so the skill and its actions are there.", "2. In Agent, make a bot and copy in the persona, triggers and handoffs from the bot pack.", "3. Point each handoff at a bot that exists on your team (`targetBotId`), or take the rule out.", "4. Triggers that are `enabled: false` stay off until someone turns them on."] : []),
     "",
   ].join("\n");

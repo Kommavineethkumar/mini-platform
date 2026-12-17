@@ -54,6 +54,22 @@ describe("the live feed", () => {
     live.stop();
   });
 
+  it("asks nothing on a timer while paused, and looks at once when resumed", async () => {
+    const f = fakeDeps(snaps());
+    const live = new Live(f.deps);
+    await live.start();
+    live.setPaused(true);
+    expect(f.pending()).toHaveLength(0);
+    await live.tick();
+    expect(f.pending()).toHaveLength(0);
+    const before = f.calls.length;
+    live.setPaused(false);
+    await settle();
+    expect(f.calls.length).toBe(before + 1);
+    expect(f.pending()).toHaveLength(1);
+    live.stop();
+  });
+
   it("asks nothing while hidden and looks at once on return", async () => {
     const f = fakeDeps(snaps());
     const live = new Live(f.deps);
