@@ -1281,8 +1281,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const newTask = can.write ? emptyHasNew ? undefined : <Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> : data ? <Pill icon="lock">View only</Pill> : undefined;
   const syncTime = syncedAt ? ` · Updated ${new Date(syncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
   const syncText = `${boardReadError ? "Last confirmed: the board could not refresh" : live ? "Live: changes from your team appear as they happen" : "Auto-refresh: checks for changes every few seconds"}${syncTime}`;
+  // A quiet "x of y done" beside the header actions: how far the whole board is, whatever the filters show.
+  const doneCount = doneColumn ? (totalByColumn[doneColumn] ?? []).length : 0;
   const headRight = (
     <>
+      {data && doneColumn && tasks.length > 0 && <span class="tb-head-done muted num">{doneCount} of {tasks.length} done</span>}
       {data && !personal && <span class="tb-sync" role="img" aria-label={syncText} title={syncText}>
         <Dot color={boardReadError ? "var(--warn)" : live ? "var(--ok)" : "var(--faint)"} />
       </span>}

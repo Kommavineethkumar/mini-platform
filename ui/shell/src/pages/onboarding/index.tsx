@@ -120,6 +120,8 @@ export function OnboardingPage(props: PageProps) {
   const [quickNote, setQuickNote] = useState<string | undefined>();
   const [portal, setPortal] = useState<{ initialPortal: string; setupCode?: string; email?: string; password?: string }>();
   const dir = useRef<1 | -1>(1);
+  const [cheer, setCheer] = useState(false);
+  const stage = useStagePointer();
   useEffect(() => { writeProgress({ v: 1, start, step, apps: picked, ...(express ? { express: true } : {}), name, ...(start !== "me" && connectedAccount ? { connectedAccount, joinedDestination } : {}) }); }, [start, step, picked, express, name, connectedAccount, joinedDestination]);
   const go = (s: Step, d: 1 | -1) => { dir.current = d; setStep(s); };
   const next = () => go(nextStep(start, step, express), 1);
@@ -208,8 +210,10 @@ export function OnboardingPage(props: PageProps) {
   const label = step === "welcome" ? "Setup, welcome" : step === "done" ? "Setup, finishing" : `Setup, step ${info.index - 1} of ${info.total - 1}`;
   return (
     <Page>
-      {labBackdrop.value ? <OnboardingBackdrop /> : <div class="onb-aurora" aria-hidden="true"><i /><i /><i /></div>}
-      <div class={`onb-wrap onb-stage${labBackdrop.value ? " has-backdrop" : ""}`} data-step={step}>
+      {labBackdrop.value ? <OnboardingBackdrop /> : <div class="onb-aurora" aria-hidden="true"><i /><i /><i /><b class="onb-glow" /></div>}
+      {step === "done" && cheer && <Confetti />}
+      <div ref={stage} class={`onb-wrap onb-stage${labBackdrop.value ? " has-backdrop" : ""}${step === "welcome" && firstWelcome ? " intro" : ""}`} data-step={step}>
+        {step !== "welcome" && <div class="onb-progress" aria-hidden="true"><i style={{ transform: `scaleX(${step === "done" ? 1 : Math.min(1, Math.max(0.04, (info.index - 1) / Math.max(1, info.total - 1)))})` }} /></div>}
         <div class={`card onb-card${wide && stepsOf(start, step, express) ? " has-rail" : ""}`}>
           <OnboardingStepper start={start} step={step} express={express} wide={wide} />
           <fieldset key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
@@ -223,7 +227,7 @@ export function OnboardingPage(props: PageProps) {
             {step === "managed" && <Managed {...ctx} accountId={connectedAccount} joinedDestination={joinedDestination}
               onChoose={(id, dest) => { setConnectedAccount(id); setJoinedDestination(dest); }} />}
             {step === "portal" && <PortalHelp {...ctx} initialLocation={portal?.initialPortal === "" ? "server" : "local"} onConnect={(initialPortal, setupCode, login) => { setPortal((prev) => ({ initialPortal, setupCode, ...(login ?? (prev && prev.initialPortal === initialPortal ? { email: prev.email, password: prev.password } : undefined)) })); next(); }} />}
-            {step === "done" && <Done {...ctx} picked={picked} express={express} onRows={setRows} />}
+            {step === "done" && <Done {...ctx} picked={picked} express={express} onRows={setRows} onCheer={setCheer} />}
           </fieldset>
           <div class="sr-only" role="status" data-onb-announce>{announce}</div>
         </div>
@@ -231,6 +235,52 @@ export function OnboardingPage(props: PageProps) {
     </Page>
   );
 }
+
+/** The welcome screen plays its long opening once per window; coming back to it is quick. */
+let firstWelcome = true;
+
+/** The pointer on the stage, as CSS variables: the glow follows it, the floating pieces part round it, and the card
+ *  under it tilts and lights where it is touched. Decoration only; nothing reads these but onboarding.css. */
+function useStagePointer() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current, root = el?.parentElement;
+    if (!el || !root) return;
+    let raf = 0, last: PointerEvent | undefined;
+    const apply = () => {
+      raf = 0;
+      const e = last; if (!e) return;
+      const r = root.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      root.style.setProperty("--mx", ((e.clientX - r.left) / r.width * 2 - 1).toFixed(3));
+      root.style.setProperty("--my", ((e.clientY - r.top) / r.height * 2 - 1).toFixed(3));
+      root.style.setProperty("--gx", `${(e.clientX - r.left).toFixed(0)}px`);
+      root.style.setProperty("--gy", `${(e.clientY - r.top).toFixed(0)}px`);
+      const card = (e.target as Element | null)?.closest?.<HTMLElement>(".onb-mode-card, .onb-app, .onb-engine");
+      if (card) {
+        const c = card.getBoundingClientRect();
+        card.style.setProperty("--px", `${(e.clientX - c.left).toFixed(0)}px`);
+        card.style.setProperty("--py", `${(e.clientY - c.top).toFixed(0)}px`);
+        card.style.setProperty("--tx", ((e.clientX - c.left) / c.width * 2 - 1).toFixed(3));
+        card.style.setProperty("--ty", ((e.clientY - c.top) / c.height * 2 - 1).toFixed(3));
+      }
+    };
+    const on = (e: PointerEvent) => { last = e; if (!raf) raf = requestAnimationFrame(apply); };
+    root.addEventListener("pointermove", on, { passive: true });
+    const t = setTimeout(() => { firstWelcome = false; }, 0);
+    return () => { root.removeEventListener("pointermove", on); if (raf) cancelAnimationFrame(raf); clearTimeout(t); };
+  }, []);
+  return ref;
+}
+
+/** Paper falling across the whole stage when setup is done. Decoration; Reduce motion draws none. */
+const Confetti = () => (
+  <div class="onb-confetti" aria-hidden="true">
+    {Array.from({ length: 44 }, (_, i) => <i style={{ "--x": `${(i * 37) % 100}%`, "--d": `${(i * 53) % 900}ms`, "--r": `${(i * 47) % 360}deg`, "--s": `${1800 + ((i * 71) % 1400)}ms`, "--h": i % 4 }} />)}
+  </div>
+);
+/** A heading whose words land one after another. Its text is unchanged. */
+const Words = ({ text }: { text: string }) => <>{text.split(" ").map((w, i) => <>{i > 0 && " "}<span class="onb-word" style={{ "--w": i }}>{w}</span></>)}</>;
 
 export interface Ctx { start: Start; next: () => void; back: () => void; toast: PageProps["toast"]; navigate: PageProps["navigate"]; info: { index: number; total: number } }
 
@@ -282,7 +332,7 @@ function Frame({ title, sub, children, left, right, lead }: { title: string; sub
     <>
       <div class="onb-head">
         {lead}
-        <h1 class="t-head" style={{ margin: lead ? "14px 0 0" : 0 }}>{title}</h1>
+        <h1 class="t-head" style={{ margin: lead ? "14px 0 0" : 0 }}><Words key={title} text={title} /></h1>
         {sub && <div class="muted onb-desc" style={{ fontSize: "var(--fs-body)", marginTop: "var(--sp-1)", lineHeight: 1.45 }}>{sub}</div>}
       </div>
       <div ref={body} class="onb-body mini-scroll-fade">{children}</div>
@@ -325,7 +375,8 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onQuick: () => Promise<v
   return (
     <div class="onb-hello">
       <span class="onb-mark" aria-hidden="true">mi</span>
-      <h1 class="t-head onb-hero-title">{"Welcome to Mini".split(" ").map((w, i) => <>{i > 0 && " "}<span class="onb-word" style={{ "--w": i }}>{w}</span></>)}</h1>
+      <span class="onb-roll" aria-hidden="true">One calm window to <span class="onb-roll-win"><span class="onb-roll-list"><b>browse</b><b>ask</b><b>build</b><b>focus</b><b>browse</b></span></span></span>
+      <h1 class="t-head onb-hero-title"><Words text="Welcome to Mini" /></h1>
       <p class="muted onb-desc">A calm browser, an agent that asks first, and apps that work together. How do you want to use it? Most people pick For me, where Quick start sets everything up in one step.</p>
       <div class="onb-bento" role="radiogroup" aria-label="How do you want to use Mini" data-onb-paths>
         {WELCOME_PATHS.map((p, i) => {
@@ -1235,7 +1286,7 @@ function RecoveryPill({ toast }: { toast: Ctx["toast"] }) {
   );
 }
 
-export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (rows: Record<string, RowState>) => void }) {
+export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (rows: Record<string, RowState>) => void; onCheer?: (on: boolean) => void }) {
   const cat = useLoad(() => api.catalog(), []);
   const prov = useLoad(() => api.providers(), []);
   const det = useLoad(() => api.detected(), []);
@@ -1328,6 +1379,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
     });
   };
   const steps = c.info.total - 1;
+  useEffect(() => { c.onCheer?.(!busy); return () => c.onCheer?.(false); }, [busy]);
   return (
     <Frame title={busy ? "Setting up Mini" : "You're all set"} sub={busy ? "Installing your starter apps. This takes a few seconds." : "Mini is ready. Everything here can be changed in Settings."}
       left={busy ? <span class="onb-count">{settled} of {total} apps</span> : <span class="onb-count">{c.express || steps <= 0 ? "Quick start done" : `${steps} of ${steps} done`}</span>}

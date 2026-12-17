@@ -428,7 +428,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
           const part = items.filter((i) => i.scope === g);
           return part.length ? (
             <section key={g}>
-              <div class="menu-head" style={{ padding: "var(--sp-2) 0 var(--sp-05)" }}>{scopeWords(g)}</div>
+              <div class="menu-head" style={{ padding: "var(--sp-2) 0 var(--sp-05)" }}>{scopeWords(g)} · {part.length}</div>
               <ul class="mem-list">{part.map((i) => <Row key={i.id} c={c} s={s} it={i} />)}</ul>
             </section>
           ) : null;

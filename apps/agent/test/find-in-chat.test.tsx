@@ -57,3 +57,25 @@ describe("find in this chat", () => {
     box.remove();
   });
 });
+
+describe("find in this chat: who said it", () => {
+  it("keeps your messages or the agent's answers only", () => {
+    const box = document.createElement("div");
+    box.innerHTML = `<div data-item="a"><div class="msg-user">deploy it</div></div><div data-item="b">deploying</div>`;
+    expect(findHits(box, "deploy", "you").map((el) => el.dataset.item)).toEqual(["a"]);
+    expect(findHits(box, "deploy", "agent").map((el) => el.dataset.item)).toEqual(["b"]);
+    expect(findHits(box, "deploy").length).toBe(2);
+  });
+});
+
+describe("find in this chat: highlights", () => {
+  it("finds each place the words sit in the hits", async () => {
+    const { matchRanges } = await import("../src/ui/FindInChat");
+    const box = document.createElement("div");
+    box.innerHTML = `<div data-item="a">Deploy, then deploy <b>again</b></div>`;
+    document.body.append(box);
+    const ranges = matchRanges([box.firstElementChild as HTMLElement], "deploy");
+    expect(ranges.map((r) => r.toString())).toEqual(["Deploy", "deploy"]);
+    box.remove();
+  });
+});

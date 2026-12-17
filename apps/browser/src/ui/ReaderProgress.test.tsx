@@ -41,3 +41,21 @@ it("fills the progress line as the article scrolls", async () => {
   expect(bar.getAttribute("aria-valuetext")).toBe("50% read");
   expect(bar.querySelector<HTMLElement>(".reader-progress-fill")?.style.transform).toBe("scaleX(0.5)");
 });
+
+it("offers Back to top once the reader is more than a screen down", async () => {
+  await act(async () => { render(h(ReaderView, { article, prefs: DEFAULT_READER }), root); });
+  const el = root.querySelector(".reader") as HTMLElement;
+  Object.defineProperty(el, "scrollHeight", { configurable: true, value: 3000 });
+  Object.defineProperty(el, "clientHeight", { configurable: true, value: 500 });
+  const top = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Back to top");
+  expect(top()).toBeUndefined();
+  const scrollTo = vi.fn((o: ScrollToOptions) => { el.scrollTop = o.top ?? 0; });
+  el.scrollTo = scrollTo as unknown as HTMLElement["scrollTo"];
+  el.scrollTop = 900;
+  await act(async () => { el.dispatchEvent(new Event("scroll")); await new Promise((r) => setTimeout(r, 40)); });
+  expect(top()?.getAttribute("type")).toBe("button");
+  await act(async () => { top()?.click(); });
+  await act(async () => { el.dispatchEvent(new Event("scroll")); await new Promise((r) => setTimeout(r, 40)); });
+  expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+  expect(top()).toBeUndefined();
+});

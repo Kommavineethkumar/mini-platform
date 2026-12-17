@@ -323,10 +323,14 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
     <div class="grid" role="group" aria-label="Week">
       <div class="grid-head">
         <div class="gutter" />
-        {days.map((d) => (
+        {days.map((d, i) => (
           <div key={d} class={`day-head${d === today ? " today" : ""}`} aria-current={d === today ? "date" : undefined}>
             <span class="dow">{dayName(d)}</span>
             <span class="dom">{new Date(d).getDate()}</span>
+            {(() => {
+              const n = (layouts[i] ?? []).filter((b) => b.value.occ).length;
+              return n > 0 && <span class="day-count" title={`${n} ${n === 1 ? "event" : "events"}`}>{n}</span>;
+            })()}
           </div>
         ))}
       </div>

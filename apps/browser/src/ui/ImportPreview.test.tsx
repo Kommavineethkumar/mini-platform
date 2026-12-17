@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 
 vi.mock("../shell", () => ({ occlude: vi.fn(() => () => {}) }));
 
-const { ImportPreviewDialog, importChoiceLine, importPreviewLine } = await import("./ImportPreview");
+const { ImportPreviewDialog, importChoiceLine, importPreviewLine, matchFolderRows } = await import("./ImportPreview");
 const { LOOSE_KEY, flattenImportTree, importFolderTree, parseBookmarkHtml, selectImport } = await import("../core/bookmarkImport");
 
 const FILE = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
@@ -228,5 +228,16 @@ describe("ImportPreviewDialog", () => {
     await act(async () => { must(dialog(), "the dialog").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onImport).not.toHaveBeenCalled();
+  });
+});
+
+describe("matchFolderRows", () => {
+  it("shows a matching folder with the folders around it and inside it, and every folder for no words", () => {
+    const rows = flattenImportTree(importFolderTree(all()).folders);
+    const names = (q: string) => rows.filter((r) => matchFolderRows(rows, q).has(r.key)).map((r) => r.name);
+    expect(names("")).toEqual(["Bookmarks bar", "Work", "Deep", "Recipes"]);
+    expect(names(" work ")).toEqual(["Bookmarks bar", "Work", "Deep"]);
+    expect(names("RECIPE")).toEqual(["Recipes"]);
+    expect(names("nothing")).toEqual([]);
   });
 });

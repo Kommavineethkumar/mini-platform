@@ -180,7 +180,10 @@ export function StartScreen(p: StartScreenProps) {
           )}
           {p.onTemplate && <Button kind="ghost" icon="layers" onClick={p.onTemplate}>Start from a template</Button>}
         </div>
-        {p.apps !== undefined && <YourApps {...p} />}
+        {p.apps !== undefined && <YourApps {...p} onMakeFrom={(words) => {
+          fill(words);
+          boxRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+        }} />}
         <p class="bd-start-keys muted small">
           <button type="button" class="bd-start-keys-btn" onClick={() => setKeysOpen(true)}>Keyboard shortcuts <span class="kbd" aria-hidden="true">?</span></button>
         </p>
@@ -242,12 +245,26 @@ export function pinnedFirst(apps: readonly ProjectInfo[], pins: readonly string[
   return [...apps.filter((a) => on.has(a.id)), ...apps.filter((a) => !on.has(a.id))];
 }
 
+/** Arrow keys move between the apps in the list, so a keyboard user can walk it without tabbing past every More button. */
+function moveAmongApps(e: KeyboardEvent) {
+  const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+  if (!step || !(e.target instanceof HTMLElement) || !e.target.classList.contains("bd-app-open")) return;
+  const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(".bd-app-open")];
+  const at = all.indexOf(e.target);
+  const next = all[at + step];
+  if (next) { e.preventDefault(); next.focus(); }
+  else if (step < 0 && at === 0) {
+    const search = (e.currentTarget as HTMLElement).closest(".bd-apps")?.querySelector<HTMLElement>(".bd-apps-search-in");
+    if (search) { e.preventDefault(); search.focus(); }
+  }
+}
+
 /** Whether a key press happened in a place that takes typing, where "/" is a character and not a shortcut. */
 const typingIn = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 /** The search over the person's apps: a pill with "/" to jump to it from anywhere on Start, and Escape to clear it. */
-function AppsSearch({ value, onInput, onPick }: { value: string; onInput: (v: string) => void; onPick?: () => void }) {
+function AppsSearch({ value, onInput, onPick, count }: { value: string; onInput: (v: string) => void; onPick?: () => void; count?: number }) {
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -262,7 +279,7 @@ function AppsSearch({ value, onInput, onPick }: { value: string; onInput: (v: st
   return (
     <label class="bd-apps-search">
       <Icon name="search" size={14} />
-      <input ref={field} type="search" class="bd-apps-search-in" aria-label="Search your apps" placeholder="Search apps" value={value} title="Enter opens the first match"
+      <input ref={field} type="search" class="bd-apps-search-in" aria-label="Search your apps" placeholder={count ? `Search ${count} apps` : "Search apps"} value={value} title="Enter opens the first match"
         onInput={(e) => onInput((e.currentTarget as HTMLInputElement).value)}
         onKeyDown={(e) => {
           if (e.key === "Escape" && value) { e.preventDefault(); e.stopPropagation(); onInput(""); }
@@ -281,7 +298,7 @@ function AppsSearch({ value, onInput, onPick }: { value: string; onInput: (v: st
 }
 
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Rename and Delete are in its menu. */
-function YourApps({ apps, recent, onOpenApp, onRenameApp, onDuplicateApp, onDeleteApp, notice, pictures, ways }: StartScreenProps) {
+function YourApps({ onMakeFrom, apps, recent, onOpenApp, onRenameApp, onDuplicateApp, onDeleteApp, notice, pictures, ways }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // Other ways kept together (Labs): which app's copies are shown under it. One family at a time keeps the grid calm.
   const [family, setFamily] = useState<string | null>(null);
@@ -350,7 +367,7 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDuplicateApp, onDele
           <>
             <Segmented label="Sort apps" value={order} onChange={setOrder}
               items={[{ value: "recent", label: "Recent" }, { value: "name", label: "A–Z" }]} />
-            <AppsSearch value={query} onInput={setQuery} onPick={() => { const first = list?.[0]; if (first) onOpenApp?.(first.id); }} />
+            <AppsSearch value={query} onInput={setQuery} count={all?.length} onPick={() => { const first = list?.[0]; if (first) onOpenApp?.(first.id); }} />
           </>
         )}
       </div>
@@ -363,13 +380,14 @@ function YourApps({ apps, recent, onOpenApp, onRenameApp, onDuplicateApp, onDele
       ) : list.length === 0 && query.trim() ? (
         <p class="bd-apps-empty muted" role="status">
           No apps match “{query.trim()}”. <Button kind="ghost" size="sm" onClick={() => setQuery("")}>Clear search</Button>
+          {onMakeFrom && <Button kind="ghost" size="sm" icon="plus" onClick={() => onMakeFrom(query.trim())}>Make “{query.trim()}”</Button>}
         </p>
       ) : list.length === 0 ? (
         <p class="bd-apps-empty muted">{recent !== undefined
           ? "Your other apps show up here."
           : "Apps you make are kept here, so you can come back and change them any time."}</p>
       ) : (
-        <ul class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"}>
+        <ul class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"} onKeyDown={moveAmongApps}>
           {(ways ? groupWays(list) : list.map((app) => ({ app, ways: [] as ProjectInfo[] }))).map(({ app: a, ways: copies }) => {
             const pic = pictures?.[a.id];
             const shown = family === a.id && copies.length > 0;

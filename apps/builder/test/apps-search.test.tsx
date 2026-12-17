@@ -26,6 +26,7 @@ describe("Your apps search", () => {
     await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
     const field = search();
     expect(field).toBeTruthy();
+    expect(field!.placeholder).toBe("Search 4 apps");
     // "/" from the describe box is a character, not the shortcut.
     (document.activeElement as HTMLElement | null)?.blur();
     await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })); });
@@ -204,5 +205,32 @@ describe("Describe hint", () => {
     expect(startHint("")).toMatch(/^Enter to make it/);
     expect(startHint("timer")).toMatch(/^A few more words help/);
     expect(startHint("a timer for my tea")).toMatch(/^Enter to make it/);
+  });
+});
+
+describe("Arrow keys in Your apps", () => {
+  it("move between apps, and back up to the search from the first", async () => {
+    await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
+    const opens = [...root.querySelectorAll<HTMLButtonElement>(".bd-app-open")];
+    opens[0]!.focus();
+    await act(async () => { opens[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(opens[1]);
+    await act(async () => { opens[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(opens[0]);
+    await act(async () => { opens[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(search());
+  });
+});
+
+describe("Make from a search", () => {
+  it("a search with no match offers to make that app, filling the box and sending nothing", async () => {
+    const onSend = vi.fn();
+    await act(async () => { render(h(StartScreen, { model: null, onSend, onContinue: vi.fn(), apps: APPS }), root); });
+    const field = search()!;
+    await act(async () => { field.value = "tea timer"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    const make = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Make “tea timer”");
+    await act(async () => { make!.click(); });
+    expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe your app"]')!.value).toBe("tea timer");
+    expect(onSend).not.toHaveBeenCalled();
   });
 });

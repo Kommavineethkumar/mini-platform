@@ -1,0 +1,3 @@
+/* ImportPreview: a pill search over the folders in a bookmarks file, above the tree. Tokens only. */
+.imp-find { margin: var(--sp-2) 0; }
+.imp-none { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }

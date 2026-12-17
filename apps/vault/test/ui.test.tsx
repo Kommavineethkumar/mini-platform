@@ -510,3 +510,11 @@ it("copies a login's username from its details", async () => {
     vi.unstubAllGlobals();
   }
 });
+
+it("shows a quiet keyboard hint under the list", async () => {
+  mock.items = [{ id: "v1", name: "Work", kind: "login", site: "example.com", hasTotp: false }];
+  await act(async () => render(<App />, host)); await flush();
+  const hint = found("keyboard hint", host.querySelector(".key-hint"));
+  expect(hint.textContent).toContain("to search");
+  expect(hint.querySelectorAll(".kbd").length).toBe(2);
+});

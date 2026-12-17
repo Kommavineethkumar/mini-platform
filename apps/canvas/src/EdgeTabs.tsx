@@ -11,8 +11,8 @@ export function EdgeMarks(p: {
   /** The stage's size in screen pixels. */
   w: number;
   h: number;
-  /** Takes the view to a board point. */
-  go(at: { x: number; y: number }): void;
+  /** Takes the view to a board point: whose pointer it is, and whether Shift was held (Follow along rides with them). */
+  go(at: { x: number; y: number }, who: { key: string; name: string; hue: number }, shift: boolean): void;
 }): JSX.Element | null {
   const { vp, w, h } = p;
   const spots: { key: string; peer: Peer; at: { x: number; y: number }; x: number; y: number; angle: number }[] = [];
@@ -28,7 +28,7 @@ export function EdgeMarks(p: {
       {spread(spots, w, h).map((s) => (
         <button key={s.key} type="button" class="edge-mark" data-peer-hue={s.peer.hue % 8} data-busy={busy(s.peer) ? "" : undefined}
           style={{ transform: `translate(${Math.round(s.x)}px, ${Math.round(s.y)}px) translate(-50%, -50%)` }}
-          aria-label={`Go to ${s.peer.name}`} title={`Go to ${s.peer.name}`} onClick={() => p.go(s.at)}>
+          aria-label={`Go to ${s.peer.name}`} title={`Go to ${s.peer.name}`} onClick={(e) => p.go(s.at, { key: s.key, name: s.peer.name, hue: s.peer.hue }, e.shiftKey)}>
           <span class="edge-mark-arrow" aria-hidden="true" style={{ transform: `rotate(${Math.round(s.angle)}deg)` }} />
           <span aria-hidden="true">{initialOf(s.peer.name)}</span>
         </button>

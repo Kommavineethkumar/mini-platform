@@ -12,6 +12,7 @@ export const START_KEYS: readonly { what: string; keys: string }[] = [
   { what: "Search your apps", keys: "/" },
   { what: "Open the first app that matches", keys: "Enter" },
   { what: "Clear the search", keys: "Esc" },
+  { what: "Move between your apps", keys: "↑ ↓ ← →" },
   { what: "Show these shortcuts", keys: "?" },
 ];
 

@@ -153,7 +153,7 @@ export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: bool
         </section>
       )}
       <section aria-label="What the agent knows" class="nb-section">
-        <div class="menu-head">What I know about you</div>
+        <div class="menu-head">What I know about you{page.lines.length ? ` · ${page.lines.length}` : ""}</div>
         {page.lines.length ? (
           <ul class="nb-list">{page.lines.map((i) => <Line key={i.id} c={c} s={s} it={i} used={used.has(i.id)} />)}</ul>
         ) : query.trim() && total ? (

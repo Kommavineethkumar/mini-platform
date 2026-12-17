@@ -82,6 +82,22 @@ function Folder({ c, path, depth, current, fold }: { c: Lister; path: string; de
   );
 }
 
+/** Up and Down move between the tree's rows, Home and End to the first and last; Left closes an open folder. */
+export function treeKeys(e: KeyboardEvent): void {
+  const tree = e.currentTarget as HTMLElement | null;
+  const rows = [...(tree?.querySelectorAll<HTMLButtonElement>(".ag-tree-row") ?? [])];
+  if (!rows.length) return;
+  const i = rows.indexOf(document.activeElement as HTMLButtonElement);
+  const go = e.key === "ArrowDown" ? (i < 0 ? 0 : Math.min(i + 1, rows.length - 1))
+    : e.key === "ArrowUp" ? (i < 0 ? rows.length - 1 : Math.max(i - 1, 0))
+    : e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : -1;
+  if (e.key === "ArrowLeft" && i >= 0 && rows[i]?.getAttribute("aria-expanded") === "true") { rows[i]?.click(); e.preventDefault(); return; }
+  if (e.key === "ArrowRight" && i >= 0 && rows[i]?.getAttribute("aria-expanded") === "false") { rows[i]?.click(); e.preventDefault(); return; }
+  if (go < 0) return;
+  rows[go]?.focus();
+  e.preventDefault();
+}
+
 const scopeOf = (c: Lister) => {
   const ctx = c.mini.context;
   return JSON.stringify([ctx?.account, ctx?.org, ctx?.workspace, ctx?.project]);
@@ -114,7 +130,7 @@ export function FilesTree({ c }: { c: Lister }) {
         <IconButton icon="refresh" size={12} label="Refresh files" onClick={() => setReread((n) => n + 1)} />
       </div>
       {/* biome-ignore lint/a11y/useSemanticElements: a list of folder and file buttons, not a form; a fieldset brings a form's box and disabled semantics */}
-      <div class="ag-tree" role="group" aria-label="Workspace files" tabIndex={-1}><Folder key={JSON.stringify([owner.id, scope, stamp, reread])} c={c} path="" depth={0} current={current} fold={fold} /></div>
+      <div class="ag-tree" role="group" aria-label="Workspace files" tabIndex={-1} onKeyDown={treeKeys}><Folder key={JSON.stringify([owner.id, scope, stamp, reread])} c={c} path="" depth={0} current={current} fold={fold} /></div>
     </>
   );
 }

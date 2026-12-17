@@ -682,6 +682,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .lane.can-drop:not(.drop-over) { outline: 1px dashed GrayText; outline-offset: -2px; }
   .creative-app .vote[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   .creative-app .vote[aria-pressed="true"]:focus-visible { outline-offset: 2px; }
+  /* The chosen kind chip loses its tint with the system's colours: it takes the selection's instead. */
+  .creative-app .filter-chip[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   .creative-app .kind-thumb { display: none; }
   /* The card on screen loses its inset ring with the shadows: it keeps a second edge so it still stands out. */
   .creative-app .card.on { outline: 1px solid CanvasText; outline-offset: -3px; }
@@ -689,7 +691,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .creative-reconnect { outline: 1px solid CanvasText; outline-offset: -1px; }
 }
 @media (prefers-contrast: more) {
-  .creative-app .kind-chip, .creative-app .lane .count, .creative-app .top-mark, .creative-app .new-mark { box-shadow: inset 0 0 0 1px currentColor; }
+  .creative-app .kind-chip, .creative-app .lane .count, .creative-app .top-mark, .creative-app .new-mark, .creative-app .section-count { box-shadow: inset 0 0 0 1px currentColor; }
+  .creative-app .filter-chip { border-color: currentColor; }
 }
 
 /* Under a look the one-token fallback var(--row, var(--sel)) read the row height as a colour, so these hovers drew no fill; they take the selection tint they were written to take. */

@@ -1,12 +1,13 @@
 // About: this build (version, build, host, engine, Copy version: SET-31), updates (check, download, Install and restart: UPD-03) and Licences (docs/LICENSING.md "About > Licences", PL-36, PL-37).
 // The notices are embedded in the host binary and served at /licenses/*, so this works in the desktop window and in `mini serve`.
-import { useEffect, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, Toggle, textPx, useAutoChunk } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, Kbd, Toggle, textPx, useAutoChunk } from "@mini/kit";
 import { api, hostUrl, normalizeEngines, type EngineInfo } from "../../api/client";
 import { status as statusSignal } from "../../state";
 import { useAction, useLoad } from "../common/hooks";
 import { Loading } from "../common/ui";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { useSlashFind } from "./slashFind";
 import { useCoreSettings } from "./core";
 import { APP_UPDATE_SETTING, appUpdate, appUpdateLine, checkAppUpdate, downloadAction, downloadAppUpdate, installAction, installAppUpdate, installing, refreshAppUpdate } from "../../state/appUpdate";
 import { DataLocation, realDeps as dataDeps } from "./AboutData";
@@ -89,6 +90,8 @@ function Row({ c, texts }: { c: LicenseComponent; texts: Licenses["texts"] }) {
 export function Licences({ data }: { data: Licenses }) {
   const [q, setQ] = useState("");
   const [lic, setLic] = useState<string | null>(null);
+  const findBox = useRef<HTMLDivElement>(null);
+  useSlashFind(findBox);
   const found = filterComponents(data.components, q);
   const hits = lic ? found.filter((c) => c.declaredLicense?.trim() === lic) : found;
   const chips = topLicences(data.components);
@@ -98,7 +101,10 @@ export function Licences({ data }: { data: Licenses }) {
     <>
       <SettingGroup id="third-party" title="Third-party software" sub={`${data.components.length} packages ship inside Mini. Select one for its copyright and licence text.`}>
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
-          <Field value={q} onInput={(v) => setQ(v)} placeholder="Search by name or licence" icon="search" name="licence-search" />
+          <div ref={findBox} class="lic-find" onKeyDown={(e) => { if (e.key === "Escape" && q && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); e.stopPropagation(); setQ(""); } }}>
+            <Field value={q} onInput={(v) => setQ(v)} placeholder="Search by name or licence" icon="search" name="licence-search"
+              trailing={q ? undefined : <span class="muted" title="Press / to search" aria-hidden="true" style={{ display: "inline-flex", pointerEvents: "none" }}><Kbd>/</Kbd></span>} />
+          </div>
           {chips.length > 1 && (
             <ChipGroup label="Licence" class="lic-chips">
               <Chip pressed={!lic} onClick={() => setLic(null)}>All</Chip>

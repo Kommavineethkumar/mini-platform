@@ -113,7 +113,7 @@ describe("copy list", () => {
   });
 
   it("copies only what Find shows", async () => {
-    const writeText = vi.fn(async () => {});
+    const writeText = vi.fn(async (_text: string) => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     act(() => { findInput().value = "inbox"; findInput().dispatchEvent(new Event("input", { bubbles: true })); });
     click("Copy these");

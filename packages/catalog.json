@@ -9512,6 +9512,13 @@
           "default": false
         },
         {
+          "key": "labsFollow",
+          "type": "boolean",
+          "title": "Labs: Follow along",
+          "description": "Ride along with a teammate on a shared board. After an Edge marks tab takes you to someone, a note offers Follow (Shift-press the tab to follow at once). Your view then moves with theirs, at their zoom, until you press, scroll or zoom the board or press a key; a thin ring in their colour runs round the board while you follow. While this is on, the middle of your view and your zoom go out with your presence so others can follow you. Nothing is kept. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTurn",
           "type": "boolean",
           "title": "Labs: Turn by a corner",

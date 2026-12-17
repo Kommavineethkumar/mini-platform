@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Disclosure, Empty, ErrorNote, Field, Kbd, IconButton, inShell, MenuItem, Pill, Popover, Segmented, Select, TextArea, useSettle, SETTLE_SM } from "@mini/kit";
+import { Button, Checkbox, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, MenuItem, Pill, Popover, Segmented, Select, TextArea, useSettle, SETTLE_SM } from "@mini/kit";
 import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { CheckPanel } from "./CheckPanel";
 import { matches, streak, timeAgo } from "./recent";
@@ -436,7 +436,12 @@ export function App() {
     {mode !== "check" && <><ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p></>}
     <div ref={view} class="mode-view">
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section class="stack">
-      <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form">
+      <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form" onKeyDown={e => {
+        // Ctrl/Cmd+Enter in a box posts, the same as pressing Post check-in.
+        if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.isComposing || !(e.target instanceof HTMLTextAreaElement)) return;
+        e.preventDefault();
+        (e.currentTarget.querySelector(".post-checkin") as HTMLButtonElement | null)?.click();
+      }}>
       <div class="actions"><Button disabled={busy} onClick={() => void draftFromTasks()}>Draft from my tasks</Button>
       <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={e => {
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -486,7 +491,7 @@ export function App() {
       <div class="actions composer-foot">
       <Select<Health> label="Health" value={health} onChange={v => { draftRevision.current++; healthTouched.current = true; setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
       {!personal(ctx) && ctx.org && <Checkbox checked={share} onChange={setShare} label="Also share with my organisation" />}
-      <Button kind="primary" disabled={busy || !!heldCheckin} onClick={() => {
+      <Button kind="primary" class="post-checkin" disabled={busy || !!heldCheckin} onClick={() => {
         if (posting.current || activeContext.current !== ctx || composingDraft.current.size > 0) return;
         posting.current = true;
         const submitted = { ...currentForm.current, health: currentHealth.current };
@@ -559,7 +564,7 @@ export function App() {
             if (isCurrent()) throw e;
           } finally { posting.current = false; }
         });
-      }}>Post check-in</Button></div>
+      }}>Post check-in</Button><span class="muted post-hint"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> to post</span></div>
       </div>
       <div class="feed-head"><h2>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}</div>
       {feedError && <div class="actions">
