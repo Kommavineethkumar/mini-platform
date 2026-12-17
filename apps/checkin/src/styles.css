@@ -33,7 +33,7 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .entry-head, .signoff { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--sp-2); }
 .entry-head { margin-bottom: var(--sp-1); }
 .entry-head strong { font-size: calc(13.5px * var(--text-scale)); font-weight: var(--fw-semibold); color: var(--ink); }
-.entry time.num { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: var(--fs-sm); }
+.entry time { font-size: var(--fs-sm); }
 .body { white-space: pre-wrap; margin: var(--sp-2) 0 0; font-size: var(--fs-body); line-height: 1.5; color: var(--ink2, var(--ink)); }
 
 /* Release gates: crisp flat readiness chips */
