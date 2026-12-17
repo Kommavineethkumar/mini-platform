@@ -16,6 +16,8 @@ import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
 import { markdownLink } from "./core/tabsMarkdown";
 import { capturePageActionSource, isCurrentPageActionSource } from "./integrations";
+import { mediaPaused } from "./pageAudio";
+import { controlTabMedia, mediaStates } from "./media";
 import { audible, sharing, evalIn, tabMuteStatus, retryTabMute, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
 import { reportsUnsupported } from "./core/automation";
 import { automationOf, engineById, menuCtx, saveRule, siteRules, engines as engineList, currentEngine } from "./engines/registry";
@@ -166,6 +168,7 @@ const liveEntries = (now: number): SidebarEntry[] => {
     owners: entryOwners(now),
     loading,
     audible: audible.value,
+    media: mediaStates(pageMap, tabs.value.tabs, audible.value, mediaPaused.value),
     sharing: sharing.value,
     icons: siteIcons.value,
     thumbs: thumbs.value,
@@ -234,7 +237,7 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, sharing.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value];
+    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, mediaPaused.value, sharing.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
@@ -376,6 +379,9 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
     case "close": if (await closeTab(e.id)) return { undo: UNDO_CLOSE_ACTION }; break;
     case "mute": await setTabMuted(e.id, e.muted); break;
     case "retryMute": await retryTabMute(e.id); break;
+    case "media":
+      try { await controlTabMedia(e.id, e.play ? "play" : "pause"); } catch (err) { mini.ui.toastError((err as Error).message); }
+      break;
     case "muteSite": {
       try {
         const done = await setSiteMute(e.id, e.on);

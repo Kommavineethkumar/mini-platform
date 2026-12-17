@@ -99,6 +99,8 @@ export interface EntryEnv {
   activeId?: string | null;
   loading?: ReadonlySet<string>;
   audible?: ReadonlySet<string>;
+  /** tab id -> "playing" (its page makes sound) or "paused" (Mini paused it): the tab's menu offers Pause or Play (media.ts). */
+  media?: Readonly<Record<string, "playing" | "paused">>;
   /** Tabs whose page shares its screen. */
   sharing?: ReadonlySet<string>;
   /** host -> data URL the page gave as its icon */
@@ -189,7 +191,7 @@ const muteVerb = (muted: boolean) => (muted ? "mute" : "unmute");
 const muteNote = (m: TabMuteStatus) => (m.state === "pending" ? (m.muted ? "Muting…" : "Unmuting…") : `Couldn't ${muteVerb(m.muted)}`);
 
 /** Menu the sidebar shows for a tab (context menu). */
-export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean, tidyReady = false, withRename = false, copy?: CopyLinkRows, closeGroup = false, reopenGroup?: SidebarAction): SidebarAction[] {
+export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean, tidyReady = false, withRename = false, copy?: CopyLinkRows, closeGroup = false, reopenGroup?: SidebarAction, media?: "playing" | "paused"): SidebarAction[] {
   const out: SidebarAction[] = [];
   if (t.agent && t.control !== "person") out.push({ id: "pause", label: "Pause agent" });
   if (t.agent) out.push(t.control === "person" ? { id: "resume", label: t.paused ? "Resume agent" : "Hand back to agent" } : { id: "takeover", label: "Take over this tab" });
@@ -243,6 +245,9 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   out.push({ id: "splitTab", label: "Open in split pane" }, { id: "windowTab", label: "Open in new window" });
   // A refused (or never confirmed) request is offered again for the same state; the toggle stays to change one's mind.
   if (mute?.state === "failed") out.push({ id: "retryMute", label: mute.muted ? "Try muting again" : "Try unmuting again" });
+  // Pause or resume the sound, offered only for a page this view runs that plays sound or that Mini paused (media.ts).
+  if (media === "playing") out.push({ id: "pauseMedia", label: "Pause" });
+  else if (media === "paused") out.push({ id: "playMedia", label: "Play" });
   out.push({ id: t.muted ? "unmute" : "mute", label: t.muted ? "Unmute tab" : "Mute tab" });
   // `siteMute` is whether the tab's site is muted; the caller leaves it out for a page with no site, so no row then.
   if (siteMute !== undefined && !t.private && !t.agent) out.push({ id: siteMute ? "unmuteSite" : "muteSite", label: siteMute ? "Unmute this site" : "Mute this site" });
@@ -301,7 +306,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
     order: index,
     openedAt: t.openedAt ?? t.lastActive,
     lastActiveAt: t.lastActive,
-    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t), env.tidyReady === true, true, copy, offersCloseGroup(t, env.closeGroups), reopenGroupRow(env.reopenGroup)),
+    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t), env.tidyReady === true, true, copy, offersCloseGroup(t, env.closeGroups), reopenGroupRow(env.reopenGroup), env.media?.[t.id]),
   };
   const mute = env.mute?.[t.id];
   const owner = env.owners?.[t.id];
@@ -395,6 +400,7 @@ interface CachedTabEntry {
   copyAll: boolean;
   copyGroup: boolean;
   siteMute: boolean | undefined;
+  media: "playing" | "paused" | undefined;
   entry: SidebarEntry;
   thumb: string | undefined;
   withThumb: SidebarEntry | undefined;
@@ -427,6 +433,7 @@ interface HoistedEnv {
   readonly reopenGroup: string;
   readonly copy: CopyLinkFlags;
   readonly siteMuted: EntryEnv["siteMuted"];
+  readonly media: EntryEnv["media"];
 }
 
 const reopenGroupKey = (offer: EntryEnv["reopenGroup"]) => { const r = reopenGroupRow(offer); return r ? `${r.id}\n${r.label}` : ""; };
@@ -457,6 +464,7 @@ function hoistEnv(s: TabsState, env: EntryEnv): HoistedEnv {
     reopenGroup: reopenGroupKey(env.reopenGroup),
     copy: copyLinkFlags(s),
     siteMuted: env.siteMuted,
+    media: env.media,
   };
 }
 
@@ -489,6 +497,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
   const reopenGroup = t.private ? "" : h.reopenGroup;
   const copyRows = copyRowsOf(t, h.copy);
   const siteMute = h.siteMuted ? h.siteMuted(t) : undefined;
+  const media = h.media ? h.media[tid] : undefined;
 
   let icon: string | undefined;
   let sameIcon = false;
@@ -534,7 +543,8 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     prev.reopenGroup === reopenGroup &&
     prev.copyAll === copyRows.all &&
     prev.copyGroup === copyRows.group &&
-    prev.siteMute === siteMute
+    prev.siteMute === siteMute &&
+    prev.media === media
   ) {
     prev.iconsRef = h.icons;
     return prev.entry;
@@ -546,7 +556,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     group: g, groupsRef: h.groupsRef, parent, openerPrivate: opener?.private,
     originalId: original?.id, originalPrivate: original?.private,
     iconsRef: h.icons, icon, enginesList: h.enginesList, enginesCurrent: h.enginesCurrent, enginesRules: h.enginesRules, effectiveEngine,
-    inspect, reopenAll, tidyReady, closeGroup, reopenGroup, copyAll: copyRows.all, copyGroup: copyRows.group, siteMute, entry, thumb: undefined, withThumb: undefined,
+    inspect, reopenAll, tidyReady, closeGroup, reopenGroup, copyAll: copyRows.all, copyGroup: copyRows.group, siteMute, media, entry, thumb: undefined, withThumb: undefined,
   });
   return entry;
 }
@@ -1017,6 +1027,8 @@ export type Effect =
   | { kind: "muteSite"; id: string; on: boolean }
   /** Send the tab's current mute state again: routed to the view that runs the page (`muteAsk`), whichever view asks. */
   | { kind: "retryMute"; id: string }
+  /** Pause the tab's playing media (`play: false`) or start the media Mini paused (media.ts). */
+  | { kind: "media"; id: string; play: boolean }
   | { kind: "splitTab" | "windowTab"; id: string }
   | { kind: "copyLink"; id: string; markdown?: boolean }
   /** Copy the addresses of several tabs (core/tabLinks.ts): `text` is built when the action is planned, `count` is how many lines it has. */
@@ -1360,6 +1372,9 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
       return { actions: [], effects: [{ kind: "muteSite", id: t.id, on: action === "muteSite" }] };
     // Ask again for the state the tab already holds (the request was refused or never confirmed).
     case "retryMute": return { actions: [], effects: [{ kind: "retryMute", id: t.id }] };
+    case "pauseMedia": case "playMedia":
+      if (t.sleeping) throw new CommandError("conflict", "This tab is asleep. Wake it first.");
+      return { actions: [], effects: [{ kind: "media", id: t.id, play: action === "playMedia" }] };
     case "duplicate": return { actions: [], effects: [{ kind: "duplicate", id: t.id }] };
     case "copyLink": return { actions: [], effects: [{ kind: "copyLink", id: t.id }] };
     case "copyMarkdownLink":
