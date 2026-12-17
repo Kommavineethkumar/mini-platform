@@ -1051,6 +1051,17 @@ Frame hop is a Labs feature and is off by default. Turn it on in Settings › La
 - The command menu has `Put selection in the frame under it` and `Take selection out of its frame`, which also work for a shape that already sits inside a frame's edges.
 - A connector follows its ends, and a shape of a kind this Canvas does not know keeps its frame, as with a drag.
 
+## People on the overview
+
+People on the overview is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `People on the overview`; the Canvas also lists it under its own settings as `Labs: People on the overview`.
+
+- On a shared board, the overview in the corner shows a dot in each person's colour where their pointer is, or in the middle of their view when their pointer is off the board.
+- When someone shares their view (Follow along on for them), a thin dashed outline shows roughly what they see. It is drawn the size of your own screen at their zoom, because only the middle of their view and their zoom travel.
+- Someone out of view brings the overview up even on a board that fits, and its map grows to take them in.
+- Point at a dot to read their name; click it to glide your view to them. Roll call does the same from the keyboard.
+- It needs the overview itself, which is on unless you turned it off in More or with `Hide overview`.
+- Everything is read from presence as it arrives; nothing is kept. A personal board has no one else, so nothing changes there.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.

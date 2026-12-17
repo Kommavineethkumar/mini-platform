@@ -9575,6 +9575,13 @@
           "default": false
         },
         {
+          "key": "labsMapFaces",
+          "type": "boolean",
+          "title": "Labs: People on the overview",
+          "description": "See where everyone is on the overview, the small map of the board in the corner. Each person shows as a dot in their colour, with a thin outline of roughly what they see when they share their view. Someone out of view brings the overview up; point at a dot for their name, click it to glide there. Read from presence; nothing is kept. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTurn",
           "type": "boolean",
           "title": "Labs: Turn by a corner",

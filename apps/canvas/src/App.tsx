@@ -65,6 +65,7 @@ import { laserLab } from "./laser";
 import { centredOn, edgeLab } from "./edgeMarks";
 import { FOLLOW_EASE_MS, FOLLOW_OFFER_MS, followLab, followTarget, sameView as sameLiveView, stopsFollowing, viewOf, type FollowWho } from "./follow";
 import { rollLab, rollOf, type RollRow } from "./rollcall";
+import { facesLab, facesOf } from "./mapFaces";
 import { hopLab, hopOps, hopTarget, outOf } from "./framehop";
 import { invite as spotInvite, liveSpot, riders, spotKey, spotlightLab, type LiveSpot } from "./spotlight";
 import type { LaserHandle } from "./LaserLayer";
@@ -304,6 +305,8 @@ export function App() {
   // Frame hop (Labs): the selection a nudge left over another frame, and that frame; Enter acts on it.
   const [hop, setHop] = useState<{ ids: ShapeId[]; to: ParentId; moving: number } | null>(null);
   const [rollOn, setRollOn] = useState(() => { try { return rollLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  // People on the overview (Labs, mapFaces.ts): everyone's place, and their view when they share it, in the overview.
+  const [facesOn, setFacesOn] = useState(() => { try { return facesLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const [followOn, setFollowOn] = useState(() => { try { return followLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const [following, setFollowing] = useState<FollowWho | null>(null);
   const [followOffer, setFollowOffer] = useState<FollowWho | null>(null);
@@ -357,7 +360,10 @@ export function App() {
   const overview = useOverview({
     layout: () => store.current, shown: () => shownRef.current, viewport: () => vpRef.current, stage: () => stageRef.current,
     palette: () => palette.current, setViewport, easeTo,
+    faces: () => (facesOn && room && room.scope.kind !== "personal" ? facesOf(rs.peers, stageRef.current?.clientWidth ?? 0, stageRef.current?.clientHeight ?? 0) : []),
   });
+  // Someone moved, came or went: the overview paints again if what it shows changed (it checks).
+  useEffect(() => { overview.paint(); }, [facesOn, rs.peers]);
   const { retryOpen, roomRef, legacy, converting, reread, convert, roomFor } = useBoardRoom({
     copyBoard, collabApi, explain, store, mode, selRef, history, gesture, frameReq,
     setRoom, setRoomBoard, setError, setSelectionState, setEditing, setToast,
@@ -483,6 +489,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => { const on = laserLab(s); setLaserLabOn(on); if (!on) setLaserOn(false); }), []);
   useEffect(() => mini.on("settings", (s) => setEdgeOn(edgeLab(s))), []);
   useEffect(() => mini.on("settings", (s) => setRollOn(rollLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => setFacesOn(facesLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = hopLab(s); setHopOn(on); if (!on) setHop(null); }), []);
   useEffect(() => mini.on("settings", (s) => { const on = followLab(s); setFollowOn(on); if (!on) { setFollowing(null); setFollowOffer(null); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = spotlightLab(s); setSpotOn(on); if (!on) setMySpot(null); }), []);

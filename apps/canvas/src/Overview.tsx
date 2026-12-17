@@ -8,6 +8,7 @@
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { worldBounds } from "./fit";
+import { faceAt, facesBounds, facesKey, union, type Face } from "./mapFaces";
 import { isConnector, type Doc, type Rect } from "./model";
 import type { Palette } from "./render";
 import type { Layout } from "./spatial";
@@ -113,6 +114,8 @@ export interface OverviewHost {
   palette: () => Palette | null;
   setViewport: (v: Viewport, immediate?: boolean) => void;
   easeTo: (v: Viewport) => void;
+  /** People on the overview (Labs, mapFaces.ts): everyone placed on the board now. Absent, or empty: the board alone. */
+  faces?: () => readonly Face[];
 }
 
 export interface OverviewApi {
@@ -130,11 +133,13 @@ export interface OverviewApi {
   boxRef: { current: HTMLDivElement | null };
   /** The box's ref: paints the first picture once it is on screen. */
   mounted: (el: HTMLDivElement | null) => void;
-  handlers: Pick<JSX.HTMLAttributes<HTMLCanvasElement>, "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel" | "onLostPointerCapture">;
+  handlers: Pick<JSX.HTMLAttributes<HTMLCanvasElement>, "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel" | "onLostPointerCapture" | "onPointerLeave">;
 }
 
-interface Painted { layout: Layout; doc: Doc; v: Viewport; w: number; h: number; dpr: number; pal: Palette; forced: boolean; canvas: HTMLCanvasElement | null; size: OverviewSize }
-interface Drag { id: number; map: OverviewMap; from: Pt; grab: Pt; inside: boolean; moved: boolean }
+interface Painted { layout: Layout; doc: Doc; v: Viewport; w: number; h: number; dpr: number; pal: Palette; forced: boolean; canvas: HTMLCanvasElement | null; size: OverviewSize; faces: string }
+interface Drag { id: number; map: OverviewMap; from: Pt; grab: Pt; inside: boolean; moved: boolean; face: Face | null }
+/** What the overview says when pointed at; pointing at a person's dot says where a click goes instead. */
+export const OVERVIEW_TITLE = "Overview: click or drag to move around the board";
 /** What the overview's shapes were drawn from: the same key, the same pixels. */
 interface BoxesKey { content: Content; scale: number; x: number; y: number; ox: number; oy: number; bw: number; bh: number; dpr: number; ink: string }
 const sameBoxes = (a: BoxesKey, b: BoxesKey) => a.content === b.content && a.scale === b.scale && a.x === b.x && a.y === b.y && a.ox === b.ox && a.oy === b.oy
@@ -153,6 +158,9 @@ export function useOverview(host: OverviewHost): OverviewApi {
   const map = useRef<OverviewMap | null>(null);
   const drag = useRef<Drag | null>(null);
   const boxes = useRef<{ last: BoxesKey | null; held: BoxesKey | null; canvas: OffscreenCanvas | null }>({ last: null, held: null, canvas: null });
+  /** The people painted last, and the one pointed at. */
+  const faces = useRef<readonly Face[]>([]);
+  const hover = useRef<string | null>(null);
   const [size, setSize] = useState(overviewSize);
   const sizeRef = useRef(size);
   sizeRef.current = size;
@@ -172,12 +180,16 @@ export function useOverview(host: OverviewHost): OverviewApi {
     const layout = h.layout(), v = h.shown(), w = stage.clientWidth, sh = stage.clientHeight;
     const dpr = (typeof window !== "undefined" && window.devicePixelRatio) || 1;
     const forced = forcedColours(), ow = sizeRef.current;
+    const people = h.faces?.() ?? [], fk = people.length ? facesKey(people, map.current, hover.current) : "";
     const was = last.current;
     if (was && was.layout === layout && was.doc === layout.doc && was.v.x === v.x && was.v.y === v.y && was.v.zoom === v.zoom
-      && was.w === w && was.h === sh && was.dpr === dpr && was.pal === pal && was.forced === forced && was.canvas === c && was.size === ow) return;
-    last.current = { layout, doc: layout.doc, v, w, h: sh, dpr, pal, forced, canvas: c, size: ow };
+      && was.w === w && was.h === sh && was.dpr === dpr && was.pal === pal && was.forced === forced && was.canvas === c && was.size === ow
+      && was.faces === fk) return;
+    last.current = { layout, doc: layout.doc, v, w, h: sh, dpr, pal, forced, canvas: c, size: ow, faces: fk };
+    faces.current = people;
     if (content.current?.doc !== layout.doc) content.current = contentOf(layout);
-    const all = content.current.all, view = viewRect(v, w, sh);
+    // Someone out of view counts as board out of view: the overview comes up to show where they are.
+    const all = people.length ? union(content.current.all, facesBounds(people)) : content.current.all, view = viewRect(v, w, sh);
     // While a drag is under way the overview keeps the map it started with, so the board stays still under the hand.
     const showing = !!drag.current || (!!w && !!sh && contentBeyond(all, view, v.zoom));
     // Not on screen until it is first needed, so a board that fits has nothing extra in it.
@@ -186,6 +198,8 @@ export function useOverview(host: OverviewHost): OverviewApi {
     if (!showing || !all) return;
     const m = drag.current?.map ?? overviewMap(all, view, ow.w, ow.h);
     map.current = m;
+    // The faces' key is kept against the map just made, so the next paint, with the same map, finds nothing new.
+    if (people.length && last.current) last.current.faces = facesKey(people, m, hover.current);
     const bw = Math.round(ow.w * dpr), bh = Math.round(ow.h * dpr);
     if (c.width !== bw || c.height !== bh) { c.width = bw; c.height = bh; }
     const g = c.getContext("2d");
@@ -220,6 +234,7 @@ export function useOverview(host: OverviewHost): OverviewApi {
     const vp = toMini(m, view), vw = view.w * m.scale, vh = view.h * m.scale;
     g.globalAlpha = 0.25; g.fillStyle = ink.view; g.fillRect(vp.x, vp.y, vw, vh);
     g.globalAlpha = 1; g.lineWidth = 1.5; g.strokeStyle = ink.view; g.strokeRect(vp.x, vp.y, vw, vh);
+    if (people.length) paintFaces(g, m, people, pal, forced, hover.current, ow);
   };
   /** Paint again whatever the last paint saw: the map may change once a drag lets go, or the canvas is new. */
   const repaint = () => { last.current = null; paint(); };
@@ -249,14 +264,17 @@ export function useOverview(host: OverviewHost): OverviewApi {
       e.stopPropagation();
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* a pointer that is already gone */ }
       const p = local(e), at = toWorld(m, p), { w, h } = stageSize(), view = viewRect(live.current.viewport(), w, h);
-      const inside = at.x >= view.x && at.x <= view.x + view.w && at.y >= view.y && at.y <= view.y + view.h;
+      // A press on a person's dot means them: let go there and the view glides to them.
+      const face = faces.current.length ? faceAt(m, faces.current, p) : null;
+      const inside = !face && at.x >= view.x && at.x <= view.x + view.w && at.y >= view.y && at.y <= view.y + view.h;
       // Grabbing the outline moves it from where it was taken; a press elsewhere brings its middle there.
       const grab = inside ? { x: at.x - (view.x + view.w / 2), y: at.y - (view.y + view.h / 2) } : { x: 0, y: 0 };
-      drag.current = { id: e.pointerId, map: m, from: p, grab, inside, moved: false };
+      drag.current = { id: e.pointerId, map: m, from: p, grab, inside, moved: false, face };
     },
     onPointerMove: (e) => {
       const d = drag.current;
-      if (!d || e.pointerId !== d.id) return;
+      if (!d) { point(e.currentTarget, local(e)); return; }
+      if (e.pointerId !== d.id) return;
       const p = local(e);
       if (!d.moved && Math.hypot(p.x - d.from.x, p.y - d.from.y) < CLICK_SLOP) return;
       d.moved = true;
@@ -269,6 +287,7 @@ export function useOverview(host: OverviewHost): OverviewApi {
       drag.current = null;
       const h = live.current, { w, h: sh } = stageSize();
       if (d.moved) h.setViewport(h.viewport(), true);
+      else if (d.face) h.easeTo(centredOn(d.face.at, h.viewport(), w, sh));
       else if (!d.inside) h.easeTo(centredOn(toWorld(d.map, local(e)), h.viewport(), w, sh));
       repaint();
     },
@@ -280,6 +299,15 @@ export function useOverview(host: OverviewHost): OverviewApi {
     },
   };
   handlers.onLostPointerCapture = handlers.onPointerCancel;
+  handlers.onPointerLeave = (e) => { if (!drag.current) point(e.currentTarget, null); };
+  /** The pointer over the overview, with no button down: a person's dot under it is named, and ringed. */
+  function point(el: HTMLCanvasElement, p: Pt | null): void {
+    const m = map.current, f = p && m && faces.current.length ? faceAt(m, faces.current, p) : null, key = f?.key ?? null;
+    if (key === hover.current) return;
+    hover.current = key;
+    if (f) el.title = `Go to ${f.name}`; else el.removeAttribute("title");
+    paint();
+  }
 
   const set = (next: boolean) => {
     keepOverviewOn(next);
@@ -296,8 +324,43 @@ export function useOverview(host: OverviewHost): OverviewApi {
  */
 export function BoardOverview({ ov }: { ov: OverviewApi }): JSX.Element {
   return (
-    <div ref={ov.mounted} class="canvas-overview" aria-hidden="true" title="Overview: click or drag to move around the board">
+    <div ref={ov.mounted} class="canvas-overview" aria-hidden="true" title={OVERVIEW_TITLE}>
       <canvas ref={ov.canvasRef} aria-hidden="true" style={{ width: ov.size.w, height: ov.size.h }} {...ov.handlers} />
     </div>
   );
+}
+
+/**
+ * People on the overview (Labs, mapFaces.ts): each person's shared view as a thin dashed outline and their place as a dot
+ * in their colour, ringed in the board's ground so it reads on any shape. The one pointed at is ringed wider and named.
+ * Under forced colours every person takes the highlight colour, like the part on screen.
+ */
+function paintFaces(g: CanvasRenderingContext2D, m: OverviewMap, people: readonly Face[], pal: Palette, forced: boolean, hover: string | null, ow: OverviewSize): void {
+  const colourOf = (f: Face) => (forced ? "Highlight" : pal.peers[f.hue % pal.peers.length] ?? pal.accent);
+  g.lineWidth = 1;
+  g.setLineDash([3, 2]);
+  for (const f of people) {
+    if (!f.view) continue;
+    const p = toMini(m, f.view);
+    g.globalAlpha = 0.85; g.strokeStyle = colourOf(f);
+    g.strokeRect(p.x + 0.5, p.y + 0.5, Math.max(2, f.view.w * m.scale), Math.max(2, f.view.h * m.scale));
+  }
+  g.setLineDash([]);
+  let named: { f: Face; p: Pt } | null = null;
+  for (const f of people) {
+    const p = toMini(m, f.at), on = f.key === hover;
+    g.globalAlpha = 1;
+    g.beginPath(); g.arc(p.x, p.y, on ? 4.5 : 3.5, 0, Math.PI * 2);
+    g.fillStyle = colourOf(f); g.fill();
+    g.lineWidth = on ? 2 : 1.5; g.strokeStyle = forced ? "Canvas" : pal.ground; g.stroke();
+    if (on) named = { f, p };
+  }
+  if (!named) return;
+  // The name sits beside the dot, on the side with room, and never past the overview's edge.
+  g.font = `600 10px ${pal.font}`;
+  const text = named.f.name, tw = g.measureText(text).width, pad = 3, bw = tw + pad * 2, bh = 14;
+  const right = named.p.x + 8 + bw <= ow.w - 2;
+  const x = right ? named.p.x + 8 : Math.max(2, named.p.x - 8 - bw), y = Math.min(ow.h - bh - 2, Math.max(2, named.p.y - bh / 2));
+  g.globalAlpha = 0.92; g.fillStyle = forced ? "Canvas" : pal.ground; g.fillRect(x, y, bw, bh);
+  g.globalAlpha = 1; g.fillStyle = forced ? "CanvasText" : pal.ink; g.textBaseline = "middle"; g.fillText(text, x + pad, y + bh / 2);
 }
