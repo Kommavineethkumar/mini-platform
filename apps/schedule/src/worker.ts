@@ -5,6 +5,7 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { READ_CAP, islandsWidget, nextWidget, scheduleRooms, storedEvents, type ScheduleWidget } from "./widgets";
 import { riverLab } from "./river";
+import { chatReadsPrivate, listEvents, type EventList } from "./agentEvents";
 import type { Stored } from "./model";
 import { REMINDER_ACTIVITY_ID, dueReminders, joinActionId, pruneSent, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
 
@@ -12,6 +13,7 @@ export type ScheduleActions = {
   "schedule.widget.next.v1": { input: Record<string, never> | undefined; output: ScheduleWidget };
   "schedule.reminder.sync.v1": { input: { me?: string } | undefined; output: { on: boolean; problem?: string } };
   "schedule.reminder.tick.v1": { input: Record<string, never> | undefined; output: { told: number } };
+  "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number } | undefined; output: EventList };
 };
 
 // Meeting reminders: one host schedule entry wakes the worker every minute while the setting is on (the host has no
@@ -77,23 +79,36 @@ async function tell(ctx: WorkerCtx, told: Told, due: Due[], now: number, me: rea
   return "activity";
 }
 
-async function readEvents(ctx: WorkerCtx): Promise<Stored[]> {
+/** The events in the rooms this person reads, and whether a room held more entries than were read (`capped`). */
+async function readEvents(ctx: WorkerCtx): Promise<{ events: Stored[]; capped: boolean }> {
   const listed = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: "collab/v1/" });
   const keys = listed?.keys ?? [];
   const rooms = scheduleRooms(keys, ctx.context).slice(0, 3);
+  let capped = false;
   const perRoom = await Promise.all(rooms.map(async (room) => {
-    const entryKeys = keys.filter((k) => k.startsWith(`${room.prefix}/e/`)).slice(0, READ_CAP);
-    const read = await Promise.all(entryKeys.map(async (k) => ({ id: k.slice(room.prefix.length + 3), record: (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: k }))?.value ?? null })));
+    const all = keys.filter((k) => k.startsWith(`${room.prefix}/e/`));
+    if (all.length > READ_CAP) capped = true;
+    const read = await Promise.all(all.slice(0, READ_CAP).map(async (k) => ({ id: k.slice(room.prefix.length + 3), record: (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: k }))?.value ?? null })));
     return storedEvents(read, room.private);
   }));
-  return perRoom.flat();
+  return { events: perRoom.flat(), capped };
 }
 
 export default defineWorker<ScheduleActions>({
   async "schedule.widget.next.v1"(_input, ctx) {
     // With the River lab on, the widget is the river's compact form: the next two islands and the water between them.
-    const events = await readEvents(ctx);
+    const { events } = await readEvents(ctx);
     return riverLab(ctx.settings) ? islandsWidget(events) : nextWidget(events);
+  },
+
+  // Chat reads the schedule (agentEvents.ts). Events only the person can see are busy blocks unless they chose otherwise.
+  async "schedule.events.list.v1"(input, ctx) {
+    try {
+      const { events, capped } = await readEvents(ctx);
+      return listEvents(events, input, Date.now(), { includePrivate: chatReadsPrivate(ctx.settings), incomplete: capped });
+    } catch {
+      return { ...listEvents([], undefined, Date.now(), { includePrivate: false, incomplete: false }), problem: "Could not read your schedule. Try again." };
+    }
   },
 
   // The app calls this when the setting or the person changes: on arms the one-minute check, off takes it away.
@@ -127,7 +142,7 @@ export default defineWorker<ScheduleActions>({
     }
     const now = Date.now();
     const me = await readMe(ctx);
-    const due = dueReminders(await readEvents(ctx), now, me, told.sent);
+    const due = dueReminders((await readEvents(ctx)).events, now, me, told.sent);
     try {
       const first = due[0];
       if (first) {

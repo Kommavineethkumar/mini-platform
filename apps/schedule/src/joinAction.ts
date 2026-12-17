@@ -74,6 +74,27 @@ function idOf(input: unknown): { id: string | undefined } | null {
   return typeof id === "string" && id.length > 0 && id.length <= ID_MAX ? { id } : null;
 }
 
+/** How a wait for the open screen ended: its answer, the screen still not ready, or a failure (never the error itself). */
+export type Waited<A> = { answer: A } | { notReady: true } | { failed: true };
+
+/**
+ * Asks the open screen until it answers, for up to `waitMs` (an action that arrives right after Mini opens Schedule can come
+ * first). `ask` returns null while the screen is not ready. Never throws: a failure is `{ failed: true }`.
+ */
+export async function waitForScreen<A>(ask: () => Promise<A | null>, waitMs = 4000, pollMs = 50): Promise<Waited<A>> {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      const answer = await ask();
+      if (answer) return { answer };
+    } catch {
+      return { failed: true };
+    }
+    if (Date.now() >= deadline) return { notReady: true };
+    await new Promise<void>((resolve) => setTimeout(resolve, pollMs));
+  }
+}
+
 /**
  * Answers a press of "Join meeting". It waits up to `waitMs` for the screen to be ready (a press right after Mini opens
  * Schedule can come first), and it never throws: a failure is one plain sentence, not the error text.
@@ -81,17 +102,9 @@ function idOf(input: unknown): { id: string | undefined } | null {
 export async function runJoin(input: unknown, waitMs = 4000, pollMs = 50): Promise<JoinAnswer> {
   const parsed = idOf(input);
   if (!parsed) return no(NO_EVENT);
-  const deadline = Date.now() + waitMs;
-  for (;;) {
-    try {
-      const answer = bound ? await bound(parsed.id) : null;
-      if (answer) return answer;
-    } catch {
-      return no("Could not join. Try again.");
-    }
-    if (Date.now() >= deadline) return no("Schedule is still opening. Try again in a moment.");
-    await new Promise<void>((resolve) => setTimeout(resolve, pollMs));
-  }
+  const waited = await waitForScreen(() => (bound ? bound(parsed.id) : Promise.resolve(null)), waitMs, pollMs);
+  if ("answer" in waited) return waited.answer;
+  return no("failed" in waited ? "Could not join. Try again." : "Schedule is still opening. Try again in a moment.");
 }
 
 /**
