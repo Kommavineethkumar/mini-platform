@@ -1,4 +1,4 @@
-import { Icon, inShell } from "@mini/kit";
+import { Chip, Icon, inShell } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BarDryRunView, timeOfDay, useBarDryRun } from "./BarDryRun";
@@ -428,6 +428,13 @@ export function App() {
     });
   };
   const toggle = () => controlTimer(paused ? "resume" : "pause");
+  /** "Again" on a recent block: its title becomes the intention, and a preset of the same length is chosen when there is one. */
+  const setUpAgain = (d: Digest) => {
+    const match = presets.find(p => p.minutes === d.focusedMin);
+    if (match) presetChoiceRevision.current++;
+    updateDraft({ title: d.title, ...(match ? { chosen: match } : {}) });
+    setAnnouncement(`Ready to start ${d.title}.`);
+  };
   const savingPreset = savingPresetAt === generation.current;
   const completed = !active && state?.session?.status === "completed";
   const linkedHourId = completed ? state.session?.linkedHourId : undefined;
@@ -572,7 +579,8 @@ export function App() {
         </button>
       </div>}
       {recent.length > 0 && <ul>
-        {recent.map(d => <li key={d.id}><strong>{d.title || "Focus block"}</strong> · {d.focusedMin} min{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt} title={new Date(d.completedAt).toLocaleString()}>{whenShort(d.completedAt)}</time></li>)}
+        {recent.map(d => <li key={d.id}><strong>{d.title || "Focus block"}</strong> · {d.focusedMin} min{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt} title={new Date(d.completedAt).toLocaleString()}>{whenShort(d.completedAt)}</time>
+          {!active && d.title && <Chip size="sm" icon="play" class="again" disabled={starting} label={`Set up ${d.title} again`} onClick={() => setUpAgain(d)}>Again</Chip>}</li>)}
       </ul>}
     </section>}
     {dryRun && <BarDryRunView run={dryRun} timeOf={timeOfDay} />}
