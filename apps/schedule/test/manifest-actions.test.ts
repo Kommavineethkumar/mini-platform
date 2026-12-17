@@ -43,10 +43,20 @@ describe("the manifest's actions for Chat", () => {
   });
 });
 
-describe("the reminders on/off action in the command bar", () => {
-  it("names its one optional field in plain words, so it is not a bare 'Me' box", () => {
-    const me = find("schedule.reminder.sync.v1").input.properties.me as { title?: string; description?: string };
-    expect(me.title).toBe("Your name in this workspace");
-    expect(me.description).toMatch(/leave.*empty/i);
+describe("the actions Schedule runs for itself", () => {
+  it("none of them shows a field to fill in that a person cannot answer (the command bar draws every property as a box)", () => {
+    const sync = find("schedule.reminder.sync.v1");
+    expect(sync.input.properties).toEqual({});
+    expect(sync.title).not.toMatch(/on or off/i);
+    expect(find("schedule.reminder.tick.v1").input.properties).toEqual({});
+    expect(find("schedule.widget.next.v1").input.properties).toEqual({});
+  });
+
+  it("every field of the Schedule actions has a plain description (or a title) so no box is labelled by its key alone", () => {
+    for (const a of manifest.actions) {
+      for (const [key, p] of Object.entries(a.input.properties as Record<string, { title?: string; description?: string }>)) {
+        expect(p.title ?? p.description, `${a.id}.${key}`).toBeTruthy();
+      }
+    }
   });
 });

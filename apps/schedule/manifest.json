@@ -95,17 +95,11 @@
     },
     {
       "id": "schedule.reminder.sync.v1",
-      "title": "Turn event reminders on or off",
-      "description": "Starts or stops the once-a-minute check to match the reminders setting.",
+      "title": "Refresh event reminders",
+      "description": "Makes the once-a-minute check match the Event reminders setting in Schedule. Nothing to fill in.",
       "input": {
         "type": "object",
-        "properties": {
-          "me": {
-            "type": "string",
-            "title": "Your name in this workspace",
-            "description": "Schedule fills this in itself. Leave it empty."
-          }
-        }
+        "properties": {}
       },
       "output": {
         "type": "object",

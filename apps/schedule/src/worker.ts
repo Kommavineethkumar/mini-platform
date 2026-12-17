@@ -7,11 +7,11 @@ import { READ_CAP, islandsWidget, nextWidget, scheduleRooms, storedEvents, type 
 import { riverLab } from "./river";
 import { chatReadsPrivate, listEvents, type EventList } from "./agentEvents";
 import type { Stored } from "./model";
-import { REMINDER_ACTIVITY_ID, dueReminders, joinActionId, pruneSent, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
+import { ME_KEY, REMINDER_ACTIVITY_ID, dueReminders, joinActionId, pruneSent, readMeIds, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
 
 export type ScheduleActions = {
   "schedule.widget.next.v1": { input: Record<string, never> | undefined; output: ScheduleWidget };
-  "schedule.reminder.sync.v1": { input: { me?: string } | undefined; output: { on: boolean; problem?: string } };
+  "schedule.reminder.sync.v1": { input: Record<string, never> | undefined; output: { on: boolean; problem?: string } };
   "schedule.reminder.tick.v1": { input: Record<string, never> | undefined; output: { told: number } };
   "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number } | undefined; output: EventList };
 };
@@ -19,10 +19,7 @@ export type ScheduleActions = {
 // Meeting reminders: one host schedule entry wakes the worker every minute while the setting is on (the host has no
 // one-shot). Two kv keys, so the sync and the tick never overwrite each other: who the person is, and what was told.
 const ALARM_ID = "meeting-reminders";
-const ME_KEY = "schedule.reminders.me.v1";
 const SENT_KEY = "schedule.reminders.sent.v1";
-const ME_MAX = 8;
-const ME_ID_MAX = 200;
 const NOT_ON = "Mini could not turn reminders on. Allow Schedule to use notifications and schedules, then try again.";
 /** `via` is how the shown reminder was told: a card, or the one text line (also what a version before cards wrote: no `via`). */
 type Via = "activity" | "island";
@@ -41,7 +38,7 @@ const writeKv = (ctx: WorkerCtx, key: string, value: unknown) => ctx.cap("storag
 
 async function readMe(ctx: WorkerCtx): Promise<string[]> {
   const v = await readKv(ctx, ME_KEY);
-  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(-ME_MAX) : [];
+  return readMeIds(v);
 }
 async function readTold(ctx: WorkerCtx): Promise<Told> {
   const v = await readKv(ctx, SENT_KEY);
@@ -113,19 +110,14 @@ export default defineWorker<ScheduleActions>({
     }
   },
 
-  // The app calls this when the setting or the person changes: on arms the one-minute check, off takes it away.
-  async "schedule.reminder.sync.v1"(input, ctx) {
+  // The app calls this, with nothing to fill in, when the setting or the person changes (it has already saved who the person is, see ME_KEY): on arms the one-minute check, off takes it away.
+  async "schedule.reminder.sync.v1"(_input, ctx) {
     if (!remindersOn(ctx.settings)) {
       await disarm(ctx);
       try { await clearNote(ctx, await readTold(ctx)); } catch { /* the note goes away by itself */ }
       return { on: false };
     }
     try {
-      const me = await readMe(ctx);
-      const id = input?.me;
-      if (typeof id === "string" && id.length > 0 && id.length <= ME_ID_MAX && me[me.length - 1] !== id) {
-        await writeKv(ctx, ME_KEY, [...me.filter((x) => x !== id), id].slice(-ME_MAX));
-      }
       await arm(ctx);
       return { on: true };
     } catch {

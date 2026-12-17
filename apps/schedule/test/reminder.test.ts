@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { collabScopeKey } from "@mini/types";
 import { PRIVATE_ROOM, type Person, type ScheduleEvent, type Stored } from "../src/model";
-import { LEAD_MIN, REMINDER_ACTIVITY_ID, dueReminders, eventIdOfJoin, joinActionId, ownOccurrences, pruneSent, reminderCard, reminderText, remindersOn } from "../src/reminders";
+import { LEAD_MIN, ME_KEY, REMINDER_ACTIVITY_ID, dueReminders, eventIdOfJoin, joinActionId, ownOccurrences, pruneSent, reminderCard, reminderText, readMeIds, remindersOn, withMe } from "../src/reminders";
 import { App } from "../src/App";
 
 // The app is drawn at the end of this file with a stand-in for the host: `mini` and the collab room hook are replaced.
@@ -20,6 +20,8 @@ const host = vi.hoisted(() => ({
   selfId: "me" as string | undefined,
   room: vi.fn(),
   call: vi.fn(),
+  kv: new Map<string, unknown>(),
+  cap: vi.fn(),
 }));
 vi.mock("@mini/sdk", async (load) => ({
   ...await load<typeof import("@mini/sdk")>(),
@@ -36,7 +38,7 @@ vi.mock("@mini/sdk", async (load) => ({
     collab: { room: host.room, onScope: (fn: typeof host.onScope) => { host.onScope = fn; return () => { host.onScope = undefined; }; } },
     ui: { setTitle: () => {}, openView: () => {} },
     activeInterval: () => () => {},
-    cap: async () => ({}),
+    cap: host.cap,
     call: host.call,
     request: async () => [],
   },
@@ -264,7 +266,6 @@ const ONLY_ME = "collab/v1/p/schedule-private";
 const PERSONAL = "collab/v1/p/schedule";
 const teamContext = { account: "acc", org: "org", workspace: "ws1" };
 const teamPrefix = (account = "acc") => `collab/v1/t/${collabScopeKey("workspace", { account, orgId: "org", workspaceId: "ws1" })}/schedule`;
-const ME_KEY = "schedule.reminders.me.v1";
 const SENT_KEY = "schedule.reminders.sent.v1";
 const PROBLEM = "Mini could not turn reminders on. Allow Schedule to use notifications and schedules, then try again.";
 
@@ -293,7 +294,7 @@ function harness(opts: { settings?: Record<string, unknown>; context?: Record<st
 const saved = (o: Partial<ScheduleEvent>) => ({ value: event(o), seq: 1 });
 const worker = async () => (await import("../src/worker")).default;
 const tick = async (h: ReturnType<typeof harness>) => (await worker())["schedule.reminder.tick.v1"](undefined, h.ctx);
-const sync = async (h: ReturnType<typeof harness>, input?: { me?: unknown }) => (await worker())["schedule.reminder.sync.v1"](input as never, h.ctx);
+const sync = async (h: ReturnType<typeof harness>) => (await worker())["schedule.reminder.sync.v1"]({}, h.ctx);
 const clock = (now: number) => vi.spyOn(Date, "now").mockReturnValue(now);
 const SOON = { start: NOW + 3 * MIN, end: NOW + 30 * MIN };
 
@@ -471,38 +472,41 @@ describe("the reminder tick", () => {
 });
 
 describe("the reminder sync", () => {
-  it("on arms one schedule that checks every minute and stores the person's id once", async () => {
+  it("on arms one schedule that checks every minute and takes nothing to fill in", async () => {
     const h = harness();
-    expect(await sync(h, { me: me.id })).toEqual({ on: true });
-    expect(await sync(h, { me: me.id })).toEqual({ on: true });
+    expect(await sync(h)).toEqual({ on: true });
+    expect(await sync(h)).toEqual({ on: true });
     expect(h.schedules()[0]).toEqual({
       cap: "schedule", op: "set",
       args: { id: "meeting-reminders", every: 1, catchUp: false, action: "schedule.reminder.tick.v1", input: {}, label: "Meeting reminders", enabled: true },
     });
-    expect(h.kv.get(ME_KEY)).toEqual([me.id]);
-  });
-
-  it("keeps at most 8 ids, newest last, and ignores a non-string or over-long id", async () => {
-    const h = harness();
-    for (let i = 0; i < 10; i++) await sync(h, { me: `id${i}` });
-    expect(h.kv.get(ME_KEY)).toEqual(["id2", "id3", "id4", "id5", "id6", "id7", "id8", "id9"]);
-    await sync(h, { me: 42 });
-    await sync(h, { me: "x".repeat(201) });
-    await sync(h, { me: "" });
-    await sync(h);
-    expect(h.kv.get(ME_KEY)).toEqual(["id2", "id3", "id4", "id5", "id6", "id7", "id8", "id9"]);
+    expect(h.writes()).toEqual([]);
   });
 
   it("off removes the schedule", async () => {
     const h = harness({ settings: { meetingReminders: false } });
-    expect(await sync(h, { me: me.id })).toEqual({ on: false });
+    expect(await sync(h)).toEqual({ on: false });
     expect(h.schedules()).toEqual([{ cap: "schedule", op: "remove", args: { id: "meeting-reminders" } }]);
     expect(h.kv.has(ME_KEY)).toBe(false);
   });
 
-  it.each(["schedule", "storage.kv"])("says so in plain words instead of throwing when %s is refused", async (refuse) => {
+  it.each(["schedule"])("says so in plain words instead of throwing when %s is refused", async (refuse) => {
     const h = harness({ refuse });
-    expect(await sync(h, { me: me.id })).toEqual({ on: false, problem: PROBLEM });
+    expect(await sync(h)).toEqual({ on: false, problem: PROBLEM });
+  });
+});
+
+describe("who the person is, as the screen saves it", () => {
+  it("keeps the newest id last, at most 8, and ignores a non-string, empty or over-long id", () => {
+    let list: string[] = [];
+    for (let i = 0; i < 10; i++) list = withMe(list, `id${i}`) ?? list;
+    expect(list).toEqual(["id2", "id3", "id4", "id5", "id6", "id7", "id8", "id9"]);
+    for (const bad of [42, "", "x".repeat(201), undefined, "id9"]) expect(withMe(list, bad)).toBeNull();
+    expect(withMe(list, "id3")).toEqual(["id2", "id4", "id5", "id6", "id7", "id8", "id9", "id3"]);
+  });
+  it("reads only strings back", () => {
+    expect(readMeIds(["a", 1, null, "b"])).toEqual(["a", "b"]);
+    expect(readMeIds("a")).toEqual([]);
   });
 });
 
@@ -569,6 +573,12 @@ describe("the app turns the check on and off", () => {
     reply = { on: true };
     host.room.mockReset();
     host.call.mockReset();
+    host.kv.clear();
+    host.cap.mockReset();
+    host.cap.mockImplementation(async (_c: string, op: string, args: { key: string; value?: unknown }) => {
+      if (op === "set") { host.kv.set(args.key, args.value); return {}; }
+      return { value: host.kv.get(args.key) };
+    });
     host.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM
       ? { scope: { key: "private", label: { workspace: "Me" }, kind: "personal" }, status: "connected", close: vi.fn(), update: vi.fn(), remove: vi.fn(), get: vi.fn() }
       : {
@@ -589,10 +599,11 @@ describe("the app turns the check on and off", () => {
     expect(syncs()).toHaveLength(0);
   });
 
-  it("turns the check on with who the person is, once", async () => {
+  it("saves who the person is, then turns the check on with nothing to fill in, once", async () => {
     await open();
     await setSetting(true);
-    expect(syncs()).toEqual([[SYNC, { me: "me" }]]);
+    expect(syncs()).toEqual([[SYNC, {}]]);
+    expect(host.kv.get(ME_KEY)).toEqual(["me"]);
     await setSetting(true);
     expect(syncs()).toHaveLength(1);
   });
@@ -600,15 +611,32 @@ describe("the app turns the check on and off", () => {
   it("turns the check on when the app opens with the setting already on", async () => {
     host.settings = { meetingReminders: true };
     await open();
-    expect(syncs()).toEqual([[SYNC, { me: "me" }]]);
+    expect(syncs()).toEqual([[SYNC, {}]]);
   });
 
-  it("sends no name in a workspace that has no teammates", async () => {
+  it("saves no name in a workspace that has no teammates", async () => {
     host.workspace = "local:home";
     host.selfId = undefined;
     await open();
     await setSetting(true);
     expect(syncs()).toEqual([[SYNC, {}]]);
+    expect(host.kv.has(ME_KEY)).toBe(false);
+  });
+
+  it("still turns the check on when who the person is cannot be saved", async () => {
+    host.cap.mockRejectedValue(new Error("no storage"));
+    await open();
+    await setSetting(true);
+    expect(syncs()).toEqual([[SYNC, {}]]);
+  });
+
+  it("saves nothing when the check is taken away", async () => {
+    await open();
+    await setSetting(true);
+    host.kv.clear();
+    await setSetting(false);
+    expect(syncs()).toHaveLength(2);
+    expect(host.kv.has(ME_KEY)).toBe(false);
   });
 
   it("shows the plain-words problem when Mini refuses", async () => {
@@ -637,6 +665,6 @@ describe("the app turns the check on and off", () => {
     host.scopeKey = "second";
     await act(async () => host.onScope?.({ key: "second", kind: "workspace" }));
     await settle();
-    expect(syncs()).toEqual([[SYNC, { me: "me" }], [SYNC, { me: "me" }]]);
+    expect(syncs()).toEqual([[SYNC, {}], [SYNC, {}]]);
   });
 });
