@@ -92,6 +92,6 @@ it("reports the clipboard failure instead of silently leaving the old clipboard 
   await show(menu("Documentation excerpt"));
   const copy = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Copy")!;
   await act(async () => { copy.click(); });
-  expect(quietToast).toHaveBeenCalledWith("Browser couldn’t copy to the clipboard.");
+  expect(quietToast).toHaveBeenCalledWith("Browser could not copy to the clipboard.");
   expect(copyText).toHaveBeenCalledWith("Documentation excerpt", expect.any(Function));
 });

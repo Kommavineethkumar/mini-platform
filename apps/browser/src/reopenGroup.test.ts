@@ -232,7 +232,7 @@ describe("buildEntries cache", () => {
 const menuRow = (id = "front") => (B.currentEntries().find((e) => e.id === id)?.actions ?? []).find((a) => a.id.startsWith(REOPEN_GROUP_PREFIX));
 const reopenGroup = (id: string, gid: string) => cmd("sidebar.action", { id, action: `${REOPEN_GROUP_PREFIX}${gid}` });
 const NONE = "This group has no closed tabs to bring back.";
-const NOT_SURE = "Couldn’t confirm which closed tabs this group has. Check your open tabs before trying again.";
+const NOT_SURE = "Could not confirm which closed tabs this group has. Check your open tabs before trying again.";
 /** The ring cannot be read completely while `fn` runs. */
 const unreadable = async (fn: () => Promise<void>) => {
   const original = mini.kv.get.bind(mini.kv);

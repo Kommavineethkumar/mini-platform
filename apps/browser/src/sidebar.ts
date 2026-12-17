@@ -444,7 +444,7 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
         const name = groupNameLine(back[0]?.entry.group?.name ?? "");
         mini.ui.toast(`Reopened group${name ? ` “${name}”` : ""} (${back.length} ${back.length === 1 ? "tab" : "tabs"}).`);
       } catch {
-        mini.ui.toastError("Couldn’t confirm which closed tabs this group has. Check your open tabs before trying again.");
+        mini.ui.toastError("Could not confirm which closed tabs this group has. Check your open tabs before trying again.");
       }
       break;
     }

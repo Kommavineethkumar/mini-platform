@@ -64,7 +64,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageM
     }).catch(e => quietToast((e as Error).message));
   };
   const copy = (text: string) => run(async () => {
-    if (!await copyText(text, current) && current()) quietToast("Browser couldn’t copy to the clipboard.");
+    if (!await copyText(text, current) && current()) quietToast("Browser could not copy to the clipboard.");
   });
   // A picture inside a link keeps its own rows and only the most used link row at rest (the menu stays within about ten rows,
   // docs/dev/SIMPLE_FIRST.md); the other link rows wait under "More…". With a selection too, every link row waits there.
