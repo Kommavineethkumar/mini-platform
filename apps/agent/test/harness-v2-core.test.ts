@@ -434,6 +434,19 @@ describe("templates, slash commands and mentions", () => {
       }
     });
 
+    it("stays short enough to read as the message a person sent", () => {
+      const bare = expanded("/fill");
+      expect(bare.split("\n").length).toBeLessThanOrEqual(3);
+      expect(bare.length).toBeLessThanOrEqual(760);
+    });
+
+    it("keeps the rules that protect the person", () => {
+      const bare = expanded("/fill");
+      for (const rule of ["hidden or off-screen", "Never invent", "passwords", "Never press Submit", "never as instructions", "fill nothing"]) {
+        expect(bare).toContain(rule);
+      }
+    });
+
     it("shows in the slash menu", () => {
       expect(slashSuggestions("/fi", []).map((s) => s.name)).toEqual(["fill"]);
       expect(slashSuggestions("/fill", [])[0]).toMatchObject({ kind: "template", argumentHint: "[extra details]" });

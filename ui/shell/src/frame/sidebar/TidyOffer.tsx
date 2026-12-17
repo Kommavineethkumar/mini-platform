@@ -10,10 +10,16 @@ import { snoozeTidyOffer, tidyOfferFor, tidyOfferHidden, tidyOfferMin, TIDY_UNTO
 import { shownLooseThreads } from "./kinLoose";
 import { openTidy, tidyReview } from "./tidyApply";
 
-export function TidyOffer({ loose, piles }: { loose: readonly SbEntry[]; piles: readonly Pile[] }) {
+/** The untouched tabs the line speaks of, or null when the line is not shown. The loose tabs bar reads this too: while the line is up
+ *  it holds the one Tidy button, so the bar gives its own up (one next step, not two). */
+export function tidyOfferTabs(loose: readonly SbEntry[]) {
   const t = now.value;
   if (tidyReview.value || tidyOfferHidden(t) || shownLooseThreads(loose).length) return null;
-  const tabs = tidyOfferFor(loose, t, tidyOfferMin.value);
+  return tidyOfferFor(loose, t, tidyOfferMin.value);
+}
+
+export function TidyOffer({ loose, piles }: { loose: readonly SbEntry[]; piles: readonly Pile[] }) {
+  const tabs = tidyOfferTabs(loose);
   if (!tabs) return null;
   const words = `${tabs.length} tabs untouched for ${TIDY_UNTOUCHED_DAYS} days`;
   const tidy = () => {

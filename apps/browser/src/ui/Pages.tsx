@@ -312,6 +312,18 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
     if (input.current) input.current.value = "";
   };
   const changed = (pick: Pick) => finishPick(pick, "The bookmarks workspace changed. Choose the bookmark file again.");
+  // The button is disabled while the file is read and the window is up, and a disabled button loses focus, so the window cannot
+  // remember it as the place to return to. When the window closes and focus has landed on the page body, put it back on the button.
+  const root = useRef<HTMLSpanElement>(null);
+  const windowOpen = !!preview || !!tabPreview;
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    const closed = wasOpen.current && !windowOpen;
+    wasOpen.current = windowOpen;
+    const at = document.activeElement;
+    const opener = root.current?.querySelector<HTMLButtonElement>(":scope > button");
+    if (closed && (!at || at === document.body) && opener && !opener.disabled) opener.focus({ preventScroll: true });
+  }, [windowOpen]);
   useLayoutEffect(() => {
     const off = mini.on("context", () => {
       const pick = activePick.current;
@@ -388,7 +400,7 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
     }, CLOSE_UNDO_MS);
   };
   return (
-    <span class="imp">
+    <span class="imp" ref={root}>
       <Button size={size} kind={kind} icon="upload" disabled={busy || !!preview || !!tabPreview} onClick={() => input.current?.click()}>{label}</Button>
       <input ref={input} type="file" accept=".html,.htm,.json,.txt,text/html,application/json,text/plain" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
       <span class="imp-status" role="status" aria-live="polite">{busy ? "Reading the file…" : status}</span>

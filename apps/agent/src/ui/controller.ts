@@ -365,6 +365,10 @@ function skillSaveError(e: unknown, name: string): string {
 /** A move to a worktree, or a new worktree thread, stopped before its folder was made: another workspace came into view (rounds one hundred and fifty-four and one hundred and fifty-seven). */
 class MovedAway extends Error {}
 
+/** The code of a read that threw, only when it says the page cannot be read in this shell at all. */
+const thrownCode = (e: unknown): { code?: string } =>
+  typeof e === "object" && e !== null && (e as { code?: unknown }).code === "unsupported_role" ? { code: "unsupported_role" } : {};
+
 export class Controller {
   readonly store: AgentStore;
   /** Labs (generative UI): the surfaces a run in this view waits on; their cards settle them (ui/SurfaceCard.tsx). */
@@ -1761,7 +1765,7 @@ export class Controller {
       if (text.length > ATTACH_MAX_CHARS) this.cutAttachments.set(a, text.length);
       this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === a.kind && x.label === a.label)), a] });
     } catch (e) {
-      if (tab) failure = { id: tab.id, title: tab.title, status: "failed" };
+      if (tab) failure = { id: tab.id, title: tab.title, status: "failed", ...thrownCode(e) };
       else error = `Could not attach ${src.label.toLowerCase()}: ${errMessage(e)}`;
     } finally {
       read.finish(error, failure);
@@ -1834,8 +1838,8 @@ export class Controller {
         chip.refId = id;
         this.set({ attachments: [...this.state.attachments.filter((a) => a.refId !== id), chip] });
       }
-    } catch {
-      failure = { id: v.tabId, title: v.title, status: "failed" };
+    } catch (e) {
+      failure = { id: v.tabId, title: v.title, status: "failed", ...thrownCode(e) };
     } finally {
       read.finish(undefined, failure);
     }
@@ -1936,8 +1940,8 @@ export class Controller {
         if (res.status !== "ok") error = tabReadError(res.status, res.status === "denied" ? res.error.code : undefined, tab.title);
         else chip = this.tabChip(res.output, tab);
       }
-    } catch {
-      error = tabReadError("failed", undefined, tab.title);
+    } catch (e) {
+      error = tabReadError("failed", thrownCode(e).code, tab.title);
     } finally {
       read.finish(error);
     }

@@ -281,6 +281,12 @@ describe("@tab: the composer", () => {
       expect(root.textContent).not.toContain("say yes in the Browser");
       await act(async () => { vi.advanceTimersByTime(3500); });
       expect(root.textContent).toContain("say yes in the Browser");
+      const openView = vi.fn();
+      (c.mini as unknown as { ui: Record<string, unknown> }).ui.openView = openView;
+      const go = [...root.querySelectorAll("button")].find((b) => b.textContent === "Open the Browser");
+      expect(go).toBeTruthy();
+      await act(async () => { go?.click(); });
+      expect(openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.browser", view: "main" }));
       await act(async () => { done(); });
       await show(c, base());
       expect(root.textContent).not.toContain("Reading that tab");

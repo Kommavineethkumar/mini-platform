@@ -200,6 +200,41 @@ describe("an old engine pack (ENG-08)", () => {
     expect(p.navigate).not.toHaveBeenCalled();
   });
 
+  it("keeps the Check for updates button focusable while it checks, so keyboard focus is not lost", async () => {
+    mockApi([system(), chromium({ stale: "warn", staleDays: 23, warning: WARN })]);
+    let finish: (v: { updates: [] }) => void = () => {};
+    const asked = vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
+    await act(() => { render(h(Engine, page({ siteRulesIo: store(undefined) })), root); });
+    await settle();
+    asked.mockClear();
+    asked.mockImplementation(() => new Promise((r) => { finish = r as typeof finish; }));
+    const banner = one(root, '[data-testid="engine-stale"]');
+    const btn = buttonIn(banner, "Check for updates") as HTMLButtonElement;
+    btn.focus();
+    await click(btn);
+    const busy = buttonIn(banner, "Checking…") as HTMLButtonElement;
+    expect(busy).toBe(btn);
+    expect(busy.disabled).toBe(false);
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(busy);
+    await click(busy);
+    expect(asked).toHaveBeenCalledTimes(1);
+    await act(async () => { finish({ updates: [] }); });
+    await settle();
+    expect(document.activeElement).toBe(buttonIn(banner, "Check for updates"));
+  });
+
+  it("puts the stale warning's buttons below its text, not in a narrow column beside it", async () => {
+    mockApi([system(), chromium({ stale: "warn", staleDays: 23, warning: WARN })]);
+    await act(() => { render(h(Engine, page({ siteRulesIo: store(undefined) })), root); });
+    await settle();
+    const banner = one(root, '[data-testid="engine-stale"]');
+    expect(banner.querySelector(".mini-banner-actions")).toBeNull();
+    expect(one(banner, '[data-testid="engine-stale-actions"]').contains(buttonIn(banner, "Check for updates") as Node)).toBe(true);
+    // The text is a live region: the buttons inside it must not make a change to "Checking…" re-read the whole warning.
+    expect(one(banner, '[data-testid="engine-stale-actions"]').getAttribute("aria-live")).toBe("off");
+  });
+
   it("marks the default engine when it is behind", async () => {
     mockApi([system(), chromium({ current: true, stale: "warn", staleDays: 30, warning: WARN })]);
     await act(() => { render(h(Engine, page({ siteRulesIo: store(undefined) })), root); });

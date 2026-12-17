@@ -12,7 +12,7 @@ import { sidebarCommand } from "./commands";
 import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
 import { KinLooseOffers } from "./kinLoose";
 import { openTidy } from "./tidyApply";
-import { TidyOffer } from "./TidyOffer";
+import { TidyOffer, tidyOfferTabs } from "./TidyOffer";
 import { TidyReview } from "./TidyReview";
 
 /** The Tidy button's words for a screen reader. */
@@ -59,6 +59,8 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   };
   const tidyPiles = [...(s.active ? [s.active] : []), ...s.piles];
   const tidy = () => openTidy(s.loose, tidyPiles);
+  // While the quiet offer line is up it holds the one Tidy button.
+  const offered = s.loose.length > 0 && tidyOfferTabs(s.loose) !== null;
   const top = showLoose && s.loose.length ? null : s.active;
   const piles = liftGroups(top ? s.piles : [...(s.active ? [s.active] : []), ...s.piles], (p) => p.entries, att);
   const topEntries = liftRows(top ? top.entries : s.loose, (e) => e, att);
@@ -93,11 +95,11 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         <div class="sb-loose">
           <span class="sb-fstack">{s.loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
           <button type="button" class="t" onClick={() => setShowLoose(true)} title="Show the loose tabs">{s.loose.length} loose {s.loose.length === 1 ? "tab" : "tabs"}</button>
-          <button type="button" class="sb-tidy" onClick={tidy} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>
+          {!offered && <button type="button" class="sb-tidy" onClick={tidy} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>}
         </div>
       )}
       {s.loose.length > 1 && <KinLooseOffers loose={s.loose} canShow={false} />}
-      {!top && s.loose.length > 1 && (
+      {!top && s.loose.length > 1 && !offered && (
         <div class="sb-loose">
           <span class="t">Sort these into piles by task</span>
           <button type="button" class="sb-tidy" onClick={tidy} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>
