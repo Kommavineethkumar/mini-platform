@@ -100,8 +100,20 @@ const SHORT: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", da
 const DAY: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
 const TIME: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
 
-function whenText(row: Listed): string {
-  if (row.starts === undefined || row.ends === undefined) return `Started here ${dateText(row.at, DAY)}`;
+/** When a session without set times was started, in the plainest words that fit: a few minutes ago, today, yesterday,
+ *  else the date. */
+export function startedText(at: number, now: number): string {
+  const ago = now - at;
+  if (ago >= 0 && ago < 60_000) return "Started here just now";
+  if (ago >= 0 && ago < 60 * 60_000) return `Started here ${Math.floor(ago / 60_000)} min ago`;
+  const day = (t: number) => new Date(t).toDateString();
+  if (day(at) === day(now)) return `Started here today at ${dateText(at, TIME)}`;
+  if (day(at) === day(now - 86_400_000)) return "Started here yesterday";
+  return `Started here ${dateText(at, DAY)}`;
+}
+
+function whenText(row: Listed, now: number): string {
+  if (row.starts === undefined || row.ends === undefined) return startedText(row.at, now);
   const end = dateText(row.ends, TIME);
   return `${dateText(row.starts, SHORT)} – ${end}`;
 }
@@ -158,8 +170,8 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, gone, onOpen, onForg
           {on && <span class="live-mark"><span class="live-dot" aria-hidden="true" />Live</span>}
           <span class="kind-chip"><Icon name={KIND_ICON[row.kind]} size={12} />{KIND_LABEL[row.kind]}</span>
           {on && row.ends !== undefined && timeLeft(row.ends, now)
-            ? <span class="when" title={whenText(row)}>{timeLeft(row.ends, now)}</span>
-            : <span class="when">{whenText(row)}</span>}
+            ? <span class="when" title={whenText(row, now)}>{timeLeft(row.ends, now)}</span>
+            : <span class="when">{whenText(row, now)}</span>}
         </span>
       </button>
       {!readOnly && <span class="row-tools"><IconButton icon="x" label={`Remove ${row.title} from this list`} onClick={() => onForget(row)} /></span>}
