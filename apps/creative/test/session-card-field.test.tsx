@@ -237,3 +237,40 @@ it("eases the field's height only with full motion", async () => {
   expect(reduced).toMatch(/\.creative-app \.card-input \{ transition: none; \}/);
   expect(css).toContain(':root[data-motion="reduced"] .creative-app .card-input { transition: none; }');
 });
+
+it.each([
+    ["add", "altKey"],
+    ["add", "ctrlKey"],
+    ["add", "metaKey"],
+    ["edit", "altKey"],
+    ["edit", "ctrlKey"],
+    ["edit", "metaKey"],
+] as const)("leaves modified Enter local while trying to %s a card (%s)", async (mode, modifier) => {
+  const room = await open();
+  if (mode === "edit") {
+    const card = root.querySelector<HTMLElement>('.card[data-card="c1"]');
+    if (!card) throw new Error("Missing original card");
+    card.focus();
+    key(card, "e");
+  }
+  const field = mode === "edit" ? root.querySelector<HTMLTextAreaElement>(".card-edit textarea") : addField();
+  if (!field) throw new Error("Missing actual Creative card field");
+  field.focus();
+  const text = "Keep this private until I press Enter\nand keep its second line.";
+  await type(field, text);
+  const modified = key(field, "Enter", { [modifier]: true });
+  expect(modified.defaultPrevented).toBe(false);
+  expect(field.value).toBe(text);
+  expect(document.activeElement).toBe(field);
+  expect(room.update).not.toHaveBeenCalled();
+  expect(room.patch).not.toHaveBeenCalled();
+  const plain = key(field, "Enter");
+  expect(plain.defaultPrevented).toBe(true);
+  if (mode === "add") {
+    expect(room.update).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ text, lane: "ideas" }));
+    expect(room.patch).not.toHaveBeenCalled();
+  } else {
+    expect(room.patch).toHaveBeenCalledExactlyOnceWith("c1", { text }, expect.anything());
+    expect(room.update).not.toHaveBeenCalled();
+  }
+});

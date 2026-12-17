@@ -91,7 +91,8 @@ export function CardField(props: {
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+    if (e.key !== "Enter" || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey ||
+        e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
     e.preventDefault();
     if (e.repeat) return;
     props.onEnter();
