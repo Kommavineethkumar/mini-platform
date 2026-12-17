@@ -7,14 +7,14 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
-const mocks = vi.hoisted(() => ({ collab: undefined as unknown }));
+const mocks = vi.hoisted(() => ({ collab: undefined as unknown, labsDroplet: false }));
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
   const handle = () => () => {};
   return {
     ...real,
     mini: {
-      get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, settings: {},
+      get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, get settings() { return { labsDroplet: mocks.labsDroplet }; },
       view: { params: {} }, on: () => () => {}, handle, duplicate: real.makeDuplicate(handle),
       ui: { setTitle: () => {}, toast: vi.fn() },
       activeInterval: () => () => {},
@@ -87,7 +87,7 @@ beforeEach(() => {
   }) as MiniCollab["room"], setMode: vi.fn() };
   mocks.collab = collab;
 });
-afterEach(() => { render(null, el); active = undefined; });
+afterEach(() => { render(null, el); active = undefined; mocks.labsDroplet = false; });
 
 describe("the colour bar on the board", () => {
   it("shows over a selected shape once the press lifts, with the current colour marked in words and a check", async () => {
@@ -108,6 +108,49 @@ describe("the colour bar on the board", () => {
     expect(bar()?.textContent).not.toContain("!");
   });
 
+  it("uses the liquid bar instead of the classic chips, undoes one colour change and lets go with Done", async () => {
+    mocks.labsDroplet = true;
+    await open({ "me1:1": rect({ x: 100, y: 200 }) });
+    await press("pointerdown", 190, 290);
+    await press("pointerup", 190, 290);
+    expect(bar()).toBeNull();
+    const toolbar = () => el.querySelector('.canvas-droplet [role="toolbar"]');
+    const colour = () => toolbar()?.querySelector<HTMLButtonElement>('button[aria-label^="Colour:"]');
+    expect(colour()?.getAttribute("aria-label")).toBe("Colour: Accent");
+    await act(async () => { colour()?.click(); });
+    const red = [...el.querySelectorAll<HTMLButtonElement>('.canvas-droplet [role="menuitemradio"]')].find((b) => b.textContent?.includes("Red"));
+    await act(async () => { red?.click(); });
+    await vi.waitFor(() => expect(fills()).toEqual({ "me1:1": "danger" }));
+    expect(colour()?.getAttribute("aria-label")).toBe("Colour: Red");
+    const undo = el.querySelector<HTMLButtonElement>('.bar button[aria-label="Undo"]');
+    await vi.waitFor(() => expect(undo?.disabled).toBe(false));
+    await act(async () => { undo?.click(); });
+    await vi.waitFor(() => expect(fills()).toEqual({ "me1:1": "accent" }));
+    expect(colour()?.getAttribute("aria-label")).toBe("Colour: Accent");
+    await vi.waitFor(() => expect(undo?.disabled).toBe(true));
+    const done = [...(toolbar()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent === "Done");
+    done?.focus();
+    expect(document.activeElement).toBe(done);
+    await act(async () => { done?.click(); });
+    await vi.waitFor(() => expect(toolbar()).toBeNull(), { timeout: 2000 });
+    expect(document.activeElement).toBe(el.querySelector("canvas"));
+    expect(el.querySelector("canvas")?.getAttribute("aria-label")).not.toContain("selected");
+    expect(fills()).toEqual({ "me1:1": "accent" });
+  });
+
+  it("does not steal focus moved elsewhere while Done gathers the liquid bar", async () => {
+    mocks.labsDroplet = true;
+    await open({ "me1:1": rect({ x: 100, y: 200 }) });
+    await press("pointerdown", 190, 290);
+    await press("pointerup", 190, 290);
+    const done = el.querySelector<HTMLButtonElement>('.canvas-droplet button[title="Done"]');
+    const more = el.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]');
+    if (!done || !more) throw new Error("Missing Done or More");
+    await act(async () => { done.focus(); done.click(); more.focus(); });
+    await vi.waitFor(() => expect(el.querySelector(".canvas-droplet")).toBeNull(), { timeout: 2000 });
+    expect(document.activeElement).toBe(more);
+  });
+
   it("recolours every selected shape as one step that one Undo takes back", async () => {
     await open({ "me1:1": rect({ x: 100, y: 200 }), "me1:2": rect({ x: 300, y: 200, fill: "ok", stroke: "ok", parent: { id: "root", pos: "W" } }) });
     // A marquee around both.
@@ -121,7 +164,7 @@ describe("the colour bar on the board", () => {
     await tick();
     expect(fills()).toEqual({ "me1:1": "danger", "me1:2": "danger" });
     expect(chip("Red")?.getAttribute("aria-pressed")).toBe("true");
-    const undo = [...el.querySelectorAll<HTMLButtonElement>(".bar button")].find((b) => b.textContent === "Undo");
+    const undo = [...el.querySelectorAll<HTMLButtonElement>(".bar button")].find((b) => b.getAttribute("aria-label") === "Undo");
     await act(async () => { undo?.click(); });
     await tick();
     expect(fills()).toEqual({ "me1:1": "accent", "me1:2": "ok" });
@@ -223,7 +266,8 @@ describe("the colour bar on its own", () => {
 });
 
 describe("the colour bar for people who can only read", () => {
-  it("is not on the board", async () => {
+  it.each([false, true])("offers no colour when the liquid bar setting is %s", async (on) => {
+    mocks.labsDroplet = on;
     const room = (await createCollabRoom<Shape, never>(host, "canvas", { validate: validShape, scope: "personal" })) as unknown as CanvasRoom;
     await room.batch([{ op: "set", id: "me1:1", value: rect({ x: 100, y: 200 }) }]);
     room.close();
@@ -236,5 +280,9 @@ describe("the colour bar for people who can only read", () => {
     await press("pointerup", 190, 290);
     expect(el.querySelector("canvas")?.getAttribute("aria-label")).toContain("1 selected");
     expect(bar()).toBeNull();
+    const drops = el.querySelector('.canvas-droplet [role="toolbar"]');
+    expect(!!drops).toBe(on);
+    expect(el.querySelector('.canvas-droplet [aria-label^="Colour:"]')).toBeNull();
+    expect(fills()).toEqual({ "me1:1": "accent" });
   });
 });

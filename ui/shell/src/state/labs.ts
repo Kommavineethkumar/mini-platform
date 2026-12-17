@@ -8,7 +8,7 @@ import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, la
 import { api } from "../api/client";
 import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "lightup" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -543,6 +543,14 @@ export const LABS: readonly Lab[] = [
     sentence: "People joining and leaving a session unfold into the people list, step in a beat apart, stay a moment as \"left\" before the list closes up, and move to their new place when a hand goes up or the host changes.",
     where: "Creative, the people at the top of a session and the People list",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsDoorway" },
+  },
+  // Creative: Light up (apps/creative/src/lightUp.ts).
+  {
+    id: "lightup",
+    name: "Cards light up with votes",
+    sentence: "Cards on a Creative board glow in the session's colour as they gather votes, the most-voted card brightest, with the faces of the people who voted pressed onto the card's edge. Dim cards without votes, in the session's More menu, lets the lit ones stand out on your screen only.",
+    where: "Creative, the cards of a session and its More menu",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsLightUp" },
   },
   // Start hub: Fifteen seconds (start.html#fifteen), built on setup's Quick start, Rooms and Seasons.
   {
@@ -1150,6 +1158,15 @@ export const LABS: readonly Lab[] = [
     where: "Builder: \"Point\"",
     switch: { kind: "app", app: BUILDER_APP, key: "labsPointAt" },
   },
+  // Before and now (docs/design/builder-compare.md): a Compare button over Builder's preview lays the version before the last
+  // change over the app, split by a line you drag. Off: no button and no second frame (apps/builder/src/core/compare.ts).
+  {
+    id: "compare",
+    name: "Before and now",
+    sentence: "In Builder, see what your last change did: the version before it lies over your app, split by a line you drag, before on the left and now on the right.",
+    where: "Builder: \"Compare\"",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsCompare" },
+  },
   // Live board (docs/superpowers/specs/2026-12-11-live-board-design.md): while the Agent works on a task it draws the
   // task's flow on a Canvas board, in a pane beside the chat, and takes edits made there as steering. Off: no board is
   // drawn and the Agent's view shows none of its controls (apps/agent/src/core/liveboard/, src/ui/BoardStrip.tsx).
@@ -1216,6 +1233,15 @@ export const LABS: readonly Lab[] = [
     sentence: "When the Browser shows pages in a frame, as it does when you open Mini in a web browser, a site that refuses to be shown inside another page gets a note saying so, with Open in a new tab, in place of a blank page. Some browsers hide the refusal, so the note can't always appear. Nothing is fetched or sent.",
     where: "Browser, in place of the page, when pages open in a frame",
     switch: { kind: "app", app: BROWSER_APP, key: "labsFrameRefused" },
+  },
+  // From a liquid-glass motion post (craft_120): a glass control that splits like a liquid and swells into a menu. The
+  // kit's droplet.tsx on the shared springs; Canvas is the first app to use it, above a selection.
+  {
+    id: "droplet",
+    name: "Liquid selection bar",
+    sentence: "The bar above a selection becomes liquid glass. It arrives as one drop that names what you picked, then splits into its colour, the commands you use most for that kind of selection, More and Done. A drop with choices swells into a glass menu and pours back when you pick, and the drops gather while the board moves.",
+    where: "Canvas, above the selected shapes",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsDroplet" },
   },
 ];
 

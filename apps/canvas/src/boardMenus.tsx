@@ -3,7 +3,7 @@
 // itself: each row calls back into the board, and every row is also a command (Mod+J) and, where it has one, a key.
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { Button, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { ToolEntry } from "./kinds";
 import { TIDY_ITEMS, needsFor, type TidyAction } from "./Tidy";
 
@@ -25,7 +25,7 @@ export function ShapePicker({ tool, shapes, onPick }: { tool: string; shapes: re
   const [at, toggle, close] = useAnchored();
   return (
     <>
-      <IconButton icon="down" label="Pick a shape" title={`Pick a shape (${shapes.map((s) => s.key.toUpperCase()).join(", ")})`} haspopup="menu" expanded={at !== null} onClick={toggle} />
+      <IconButton icon="down" label="Pick a shape" active={shapes.some((s) => s.value === tool)} title={`Pick a shape (${shapes.map((s) => s.key.toUpperCase()).join(", ")})`} haspopup="menu" expanded={at !== null} onClick={toggle} />
       {at && (
         <Popover x={at.x} y={at.y} width={220} onClose={close} label="Shapes">
           {shapes.map((s) => (
@@ -88,6 +88,44 @@ export function BoardMoreMenu({ daily, menu, rest }: { daily: readonly MoreRow[]
           {row(menu)}
           <span ref={mark} hidden />
           {rest.length > 0 && (showAll ? rest.map(row) : <MenuItem icon="more" onClick={() => { pressed.current = true; setShowAll(true); }}>More…</MenuItem>)}
+        </Popover>
+      )}
+    </>
+  );
+}
+
+export interface ZoomMenuProps {
+  zoom: number;
+  /** The zoom is changing (zoomReadout.ts): a thin line under the figure. */
+  stirring: boolean;
+  /** Something is selected, so "Zoom to selection" applies. */
+  selection: boolean;
+  onFit: () => void;
+  onActual: () => void;
+  onSelection: () => void;
+  onIn: () => void;
+  onOut: () => void;
+}
+
+/** The zoom figure in the toolbar, as a menu: fit the board, 100%, the selection, and a step in or out. */
+export function ZoomMenu(p: ZoomMenuProps) {
+  const [at, toggle, close] = useAnchored();
+  const pct = Math.round(p.zoom * 100);
+  const run = (fn: () => void) => () => { close(); fn(); };
+  return (
+    <>
+      <Button size="sm" kind="ghost" class="zoom-btn" label={`Zoom, now ${pct}%`} title="Zoom" haspopup="menu" expanded={at !== null} onClick={toggle}>
+        <span class="num zoom-readout" data-stirring={p.stirring ? "" : undefined}>{pct}%</span>
+        <Icon name="down" size={12} />
+      </Button>
+      {at && (
+        <Popover x={at.x} y={at.y} width={220} onClose={close} label="Zoom">
+          <MenuItem icon="map" onClick={run(p.onFit)}>Zoom to fit</MenuItem>
+          <MenuItem icon="search" check={pct === 100} onClick={run(p.onActual)}>Zoom to 100%</MenuItem>
+          {p.selection && <MenuItem icon="eye" onClick={run(p.onSelection)}>Zoom to selection</MenuItem>}
+          <MenuSep />
+          <MenuItem icon="plus" onClick={run(p.onIn)}>Zoom in</MenuItem>
+          <MenuItem icon="minus" onClick={run(p.onOut)}>Zoom out</MenuItem>
         </Popover>
       )}
     </>

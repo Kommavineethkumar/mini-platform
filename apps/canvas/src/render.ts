@@ -9,12 +9,14 @@ import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, wrapLines } from "./textLayout";
 import type { Handle, Viewport } from "./tools";
-import { isTranslation, type Mat, type Pt } from "./transform";
+import { isTranslation, multiply, type Mat, type Pt } from "./transform";
 
 export interface Palette {
   ground: string; ink: string; muted: string; accent: string; sel: string; font: string;
   /** The faint line colour (`--hair3`) the board's dot grid is drawn in; without it the grid uses `muted`, faded. */
   hair?: string;
+  /** The soft shade (`--scrim-picker`) under a sticky and under a shape in hand; without it the board is drawn flat. */
+  shadow?: string;
   fills: Record<Fill, { fill: string; stroke: string }>;
   peers: string[];
 }
@@ -69,7 +71,21 @@ export interface Scene {
   handleLook?: { grow?: Partial<Record<Handle, number>>; active?: Handle | null } | null;
   /** Where the one dashed box around several selected shapes is drawn, while it eases after the selection changed; otherwise it is drawn around them. */
   groupBox?: Rect | null;
+  /**
+   * Depth on the live board: each sticky rests on a soft shadow, like paper on a desk. Pictures, exports and print are
+   * drawn flat. Left out past `DEPTH_MAX_SHAPES` shapes in view or below `DEPTH_MIN_ZOOM`, where it would only cost.
+   */
+  depth?: boolean;
+  /** Shapes in hand, by how far they are lifted (0 resting, 1 in hand; motion.ts `liftEase`): a deeper shadow under each. Live board only. */
+  lift?: ReadonlyMap<ShapeId, number>;
+  /** How far a sticky in hand leans with the drag, in radians (motion.ts `sway`), times how far it is lifted. Live board only. */
+  sway?: number;
 }
+
+/** Past this many shapes in view the resting shadows are left out: a busy board stays quick. Shapes in hand keep theirs. */
+export const DEPTH_MAX_SHAPES = 400;
+/** Zoomed out below this the resting shadows are left out: from far away a board reads as flat. */
+export const DEPTH_MIN_ZOOM = 0.3;
 
 /** The box around several selected shapes, as drawn (`moved` first): null for fewer than two, or none that shows. */
 export function selectionBounds(layout: Layout, moved: ReadonlyMap<ShapeId, Placed>, ids: readonly ShapeId[]): Rect | null {
@@ -268,8 +284,11 @@ export function hairline(css: number, zoom: number, dpr: number): number {
   return Math.max(2, 2 * Math.round((css * dpr) / 2)) / (dpr * zoom);
 }
 
-/** Draw `s` placed by its world transform `m`. An unturned shape is drawn straight at its world position. */
-function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1) {
+/**
+ * Draw `s` placed by its world transform `m`. An unturned shape is drawn straight at its world position. `up` (0..1)
+ * puts a soft shadow under its fill, deeper the higher it is lifted; below 0 (the default) it is drawn flat.
+ */
+function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1) {
   const plain = isTranslation(m);
   const pxW = s.w * zoom, pxH = s.h * zoom, maxPx = Math.max(pxW, pxH);
   const { fill } = pal.fills[s.fill], { stroke } = pal.fills[s.stroke];
@@ -287,6 +306,22 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
   }
   const box: Rect = { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h };
   path(g, s.kind, box);
+  if (up >= 0 && s.fill !== "none" && pal.shadow) {
+    // The board's depth (the live board): the shadow is cast by a patch of ground under the fill, not by the fill
+    // itself, as a see-through wash would otherwise show its own shadow through it. A shape in hand casts it longer.
+    g.save();
+    castShadow(g, pal.shadow, Math.min(1, up), zoom, dpr);
+    g.fillStyle = pal.ground; g.fill();
+    g.restore();
+  } else if (s.kind === "sticky" && s.fill !== "none" && pal.hair && maxPx >= 40) {
+    // Without depth (a picture, an export, or a theme with no shade), a sticky note still sits a little above the
+    // board: a soft shadow in the theme's hairline colour (the screen's own pixels, so it is as soft at any zoom).
+    // Only where it is big enough to see, as drawing a shadow costs more than a fill.
+    g.save();
+    g.shadowColor = pal.hair; g.shadowBlur = 8 * dpr; g.shadowOffsetY = 2 * dpr;
+    g.fillStyle = fill; g.fill();
+    g.restore();
+  }
   if (s.fill !== "none") { g.fillStyle = fill; g.fill(); }
   if (s.stroke !== "none") { g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = stroke; g.stroke(); }
   if (s.kind === "text" && s.text && showText) {
@@ -347,7 +382,7 @@ function drawPlaceholder(g: CanvasRenderingContext2D, kind: string, w: number, h
 function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: number, dashed: boolean, dpr = 1) {
   g.save();
   g.strokeStyle = color;
-  g.lineWidth = hairline(dashed ? 2 : 1.5, zoom, dpr);
+  g.lineWidth = hairline(2, zoom, dpr);
   if (dashed) g.setLineDash([3 / zoom, 3 / zoom]);
   const pad = (dashed ? 4 : 0) / zoom;
   g.strokeRect(r.x - pad, r.y - pad, r.w + pad * 2, r.h + pad * 2);
@@ -463,6 +498,31 @@ class DotBatch {
 }
 
 /** `m`, then made `k` times as large about the point `cx`, `cy` of the shape's own box. */
+/** `m`, then turned by `a` radians about the point `cx`, `cy` of the shape's own box. */
+function turnedAbout(m: Mat, cx: number, cy: number, a: number): Mat {
+  const c = Math.cos(a), s = Math.sin(a);
+  return multiply(m, [c, s, -s, c, cx - (c * cx - s * cy), cy - (s * cx + c * cy)]);
+}
+
+/** Where a shape is drawn: a sticky in hand (`held`, 0..1) leans by `sway` as far as it is lifted; anything else as placed. */
+function leaning(m: Mat, s: BoxShape, held: number | undefined, sway: number | undefined): Mat {
+  if (held === undefined || !sway || s.kind !== "sticky") return m;
+  return turnedAbout(m, s.w / 2, s.h / 2, sway * held);
+}
+
+/**
+ * The soft shadow under the next fill: a short, close one for a sticky at rest (`up` 0), growing longer and further
+ * below as it is lifted (`up` 1). Shadows are drawn in device pixels whatever the zoom, so they are sized for the screen,
+ * a little smaller when zoomed out, where shapes are small too.
+ */
+function castShadow(g: CanvasRenderingContext2D, colour: string, up: number, zoom: number, dpr: number) {
+  const k = Math.min(1.25, Math.max(0.5, zoom)) * dpr;
+  g.shadowColor = colour;
+  g.shadowBlur = (2 + 16 * up) * k;
+  g.shadowOffsetX = 0;
+  g.shadowOffsetY = (1 + 7 * up) * k;
+}
+
 function scaledAbout(m: Mat, cx: number, cy: number, k: number): Mat {
   const c = { x: m[0] * cx + m[2] * cy + m[4], y: m[1] * cx + m[3] * cy + m[5] };
   return [m[0] * k, m[1] * k, m[2] * k, m[3] * k, c.x + (m[4] - c.x) * k, c.y + (m[5] - c.y) * k];
@@ -533,24 +593,26 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     }
     under = want;
   };
-  const editing = scene.editing, arriving = scene.arriving;
+  const editing = scene.editing, arriving = scene.arriving, lifted = scene.lift;
+  const resting = !!scene.depth && !!pal.shadow && zoom >= DEPTH_MIN_ZOOM && list.length <= DEPTH_MAX_SHAPES;
   for (const id of list) {
     const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id);
     if (!s) continue;
     cutTo(p ? p.clips : layout.clipOf(id));
     if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === editing); continue; }
-    const m = p ? p.m : layout.transform(id);
-    if (!m) continue;
-    if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, m, pal, zoom, dpr); continue; }
+    const at = p ? p.m : layout.transform(id);
+    if (!at) continue;
+    if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, at, pal, zoom, dpr); continue; }
+    const held = lifted?.get(id), up = held ?? (resting && s.kind === "sticky" ? 0 : -1), m = leaning(at, s, held, scene.sway);
     const a = arriving?.get(id);
     if (a) {
       g.save();
       g.globalAlpha = a.alpha;
-      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr);
+      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr, up);
       g.restore();
       continue;
     }
-    drawShape(g, s, m, pal, zoom, id === editing, dpr);
+    drawShape(g, s, m, pal, zoom, id === editing, dpr, up);
   }
   for (const ghost of scene.leaving ?? []) {
     cutTo(ghost.clips);
@@ -582,7 +644,9 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       if (scene.handles && scene.selection.length === 1) for (const p of [line.from.p, line.to.p]) grip(g, p, pal, zoom);
       return;
     }
-    const p = moved.get(id), at = p ? p.shape : doc.get(id), s = boxed(at), m = p ? p.m : layout.transform(id);
+    const p = moved.get(id), at = p ? p.shape : doc.get(id), s = boxed(at), placedAt = p ? p.m : layout.transform(id);
+    // A sticky leaning in hand: its outline leans with it.
+    const m = placedAt && s && at && !isConnector(at) && !isOpaque(at) ? leaning(placedAt, at, scene.lift?.get(id), scene.sway) : placedAt;
     // A placeholder is selected, moved and deleted, never resized: its size is its own build's to set.
     const resizable = scene.handles && scene.selection.length === 1 && !isOpaque(at);
     if (s && m && !isTranslation(m)) {

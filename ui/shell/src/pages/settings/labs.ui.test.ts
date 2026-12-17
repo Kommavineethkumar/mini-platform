@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../../api/client";
-import { LABS, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type LabId } from "../../state/labs";
+import { LABS, BUILDER_APP, CANVAS_APP, CREATIVE_APP, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type LabId } from "../../state/labs";
 import { apps, boot } from "../../state/store";
 import { Labs, labGroups, labRowId } from "./Labs";
 
@@ -141,6 +141,28 @@ describe("Settings › Labs", () => {
     await press("copilot");
     expect(api.saveSettings).toHaveBeenCalledWith(TERMINAL_APP, { labsCopilot: true });
     expect(toggle("copilot").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it.each([
+    ["compare", BUILDER_APP, "labsCompare"],
+    ["lightup", CREATIVE_APP, "labsLightUp"],
+    ["droplet", CANVAS_APP, "labsDroplet"],
+  ] as const)("keeps the %s switch in its owning app across visits", async (id, owner, key) => {
+    apps.value = [app(BUILDER_APP), app(CANVAS_APP), app(CREATIVE_APP)];
+    perApp = { [BUILDER_APP]: {}, [CANVAS_APP]: {}, [CREATIVE_APP]: {} };
+    await mount();
+    expect(toggle(id).disabled).toBe(false);
+    expect(toggle(id).getAttribute("aria-checked")).toBe("false");
+    await press(id);
+    expect(api.saveSettings).toHaveBeenLastCalledWith(owner, { [key]: true });
+    act(() => render(null, root));
+    await mount();
+    expect(toggle(id).getAttribute("aria-checked")).toBe("true");
+    await press(id);
+    expect(api.saveSettings).toHaveBeenLastCalledWith(owner, { [key]: false });
+    expect(toggle(id).getAttribute("aria-checked")).toBe("false");
+    expect(api.saveSettings).toHaveBeenCalledTimes(2);
+    expect(api.saveCoreSettings).not.toHaveBeenCalled();
   });
 
   it("lets a default-on lab be turned off and remembers it", async () => {

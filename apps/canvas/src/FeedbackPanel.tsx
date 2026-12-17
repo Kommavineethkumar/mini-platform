@@ -3,7 +3,7 @@
 // those whose frame was removed marked as such. Read-only members see everything and are told why they cannot add.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, MiniApiError, mini, type Kv } from "@mini/sdk";
-import { Button, Dialog, ErrorNote, IconButton, Pill, Spinner, useFlip, type CollabRoomState } from "@mini/kit";
+import { Button, Dialog, EmptyState, ErrorNote, IconButton, Pill, Spinner, useFlip, type CollabRoomState } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
 import {
   MAX_COMMENT, isThreadId, newReply, newThread, noteId, resolution, roomHas, textProblem,
@@ -413,7 +413,8 @@ export function FeedbackPanel(p: FeedbackProps) {
               : unconfirmed ? `${open} open, ${resolved} resolved, ${unconfirmed} awaiting confirmation`
                 : <>{open ? plural(open, "open thread") : "Every thread is resolved"}{resolved ? `, ${resolved} resolved` : ""}</>}
           </p>}
-          {!shown.length && state.status !== "offline" && <p class="chat-note">{focus ? "No comments on this frame yet." : "No comments yet. Select a frame to comment on it."}</p>}
+          {!shown.length && state.status !== "offline" && <div class="panel-empty"><EmptyState icon="pin" title={focus ? "No comments on this frame yet." : "No comments yet."}
+            sub={focus ? "Comments on this frame appear here." : "Select a frame on the board to comment on it."} /></div>}
           {reviewQueue &&
             <ReviewQueue source={reviewQueue.source} comments={reviewQueue.room} resolving={id => resolving.current.get(reviewQueue.room)?.has(id) === true}
               replyNeedsAttention={replyNeedsAttention} onShow={showComments} />}
@@ -520,7 +521,7 @@ export function FeedbackPanel(p: FeedbackProps) {
           <textarea class="inp" rows={2} aria-label="Private comment draft for a removed frame" readOnly value={draft.text} />
         </label>)}
       </details>}
-      {scope && !focus && <section aria-label="Private drafts for removed frames" class="chat-note">
+      {scope && !focus && <section aria-label="Private drafts for removed frames" class="chat-note fb-foot">
         {removal
           ? <Button size="sm" kind="ghost" class="flush" onClick={() => { if (reviewedDrafts === draftAction.current) { draftAction.current++; request.current++; setRemovalDrafts(undefined); } }}>Hide drafts for removed frames</Button>
           : <Button size="sm" kind="ghost" class="flush" onClick={() => void showRemovedDrafts(reviewedDrafts)}>View drafts for removed frames</Button>}

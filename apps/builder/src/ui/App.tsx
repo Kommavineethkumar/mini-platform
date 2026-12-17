@@ -23,6 +23,7 @@ import { rapidOn } from "../core/rapid";
 import { setupTalkOn } from "../core/setupTalk";
 import { sentenceAppOn } from "../core/sentenceApp";
 import { pinNext, pointOn, pointedPaths, withPointed, type Pointed } from "../core/point";
+import { beforeOf, compareOn } from "../core/compare";
 import type { FsApi, FsState } from "./Ship";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { StartScreen, hasRecentWork } from "./StartScreen";
@@ -238,6 +239,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Labs: Point at your app. Off unless the Builder setting `labsPointAt` is on.
   const [pointLab, setPointLab] = useState(() => { try { return pointOn(host.settings?.()); } catch { return false; } });
   const [pointing, setPointing] = useState(false);
+  // Labs: Before and now. Off unless the Builder setting `labsCompare` is on.
+  const [compareLab, setCompareLab] = useState(() => { try { return compareOn(host.settings?.()); } catch { return false; } });
   const [pins, setPins] = useState<Pointed[]>([]);
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
@@ -248,6 +251,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const said = sentenceAppOn(s); setSentenceLab(said); if (!said) { setSentencing(false); setPublished(""); }
     const rapid = rapidOn(s); setRapidLab(rapid); if (!rapid) { setRapiding(false); setPicked(""); }
     const point = pointOn(s); setPointLab(point); if (!point) { setPointing(false); setPins([]); }
+    setCompareLab(compareOn(s));
   }); }, []);
   // Esc stops pointing from anywhere in Builder (inside the app the frame says so itself).
   useEffect(() => {
@@ -745,6 +749,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               ? (previewMod
                 ? <previewMod.AppStage draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
                     onWidth={setStageWidth} sample={sample}
+                    {...(compareLab ? { compare: { before: beforeOf(draft.app) } } : {})}
                     {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => setPins((now) => pinNext(now, p, add)) } } : {})}
                     busy={running && !running.approval ? <StageBusy step={running.step} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)

@@ -138,8 +138,6 @@
       "color": 1
     },
     "apps/canvas/src/styles.css": {
-      "radius": 1,
-      "spacing": 2,
       "zIndex": 3
     },
     "apps/capital/src/styles.css": {

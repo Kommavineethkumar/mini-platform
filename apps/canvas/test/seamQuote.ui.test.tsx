@@ -251,7 +251,7 @@ describe("Quote the selection onto the Canvas", () => {
 
   it("says so, and changes nothing, when the sticky is gone or the words changed", async () => {
     const got = await send(SEAM_QUOTE, QUOTE);
-    const undoButton = must([...host.querySelectorAll("button")].find((b) => b.textContent === "Undo"), "board Undo");
+    const undoButton = must([...host.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Undo"), "board Undo");
     await act(async () => { undoButton.click(); }); // the board's own Undo takes the sticky off first
     await tick(40);
     expect(await send(SEAM_UNDO, { landing: got.landing })).toEqual({ ok: false, reason: "That sticky note is no longer on the board." });

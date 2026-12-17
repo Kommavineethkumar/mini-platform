@@ -206,3 +206,31 @@ export const FIT_MS = 120;
 export function fitEase(from: number, to: number, elapsed: number): number | null {
   return easeBetween(from, to, elapsed, FIT_MS);
 }
+
+/** How long a shape takes to lift as it is picked up, or to settle back down once it is let go. */
+export const LIFT_MS = 150;
+
+/** How far a picked-up shape is lifted (0 resting, 1 in hand), `elapsed` ms after it was picked up (`up`) or let go; null once it is there. */
+export function liftEase(elapsed: number, up: boolean): number | null {
+  if (!(elapsed < LIFT_MS)) return null;
+  const e = easeOutCubic(Math.max(0, elapsed) / LIFT_MS);
+  return up ? e : 1 - e;
+}
+
+/** The most a sticky in hand leans with the drag, in radians (about 2.5 degrees): paper swinging a little, never a spin. */
+export const SWAY_MAX = (2.5 * Math.PI) / 180;
+/** How much a sticky leans for each screen pixel per millisecond the hand moves sideways, in radians. */
+export const SWAY_PER_SPEED = (1.6 * Math.PI) / 180;
+/** How quickly the lean follows the hand, and settles once the hand stops: a time constant in ms. */
+export const SWAY_SETTLE_MS = 70;
+
+/**
+ * The next lean of a sticky in hand, `dt` ms after the last, for a hand moving sideways at `speed` screen pixels per ms:
+ * it leans the way it is pulled, its foot trailing like paper held from above, up to `SWAY_MAX`, and eases there instead of jumping. A hand at rest
+ * (speed 0) lets it settle back upright.
+ */
+export function sway(angle: number, speed: number, dt: number): number {
+  const want = Math.max(-SWAY_MAX, Math.min(SWAY_MAX, speed * SWAY_PER_SPEED));
+  if (!(dt > 0)) return angle;
+  return want + (angle - want) * Math.exp(-dt / SWAY_SETTLE_MS);
+}

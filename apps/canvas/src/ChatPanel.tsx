@@ -1,7 +1,7 @@
 // The canvas's chat panel: the room's channel (chat.ts), a composer with @ suggestions of the people here and in the
 // channel, sends that wait offline, and the read mark kept while the panel is open and the window is shown.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Icon, IconButton, Spinner, motionLevel, useScrollEdges } from "@mini/kit";
+import { Button, Dialog, EmptyState, ErrorNote, Icon, IconButton, Spinner, motionLevel, useScrollEdges } from "@mini/kit";
 import type { Kv } from "@mini/sdk";
 import { addressParts, noticeText, userAddress, type Address } from "@mini/types";
 
@@ -454,7 +454,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
         // The "New messages" button sits beside the log, not in it, so the log does not read it out as a message.
         <div class="chat-log-wrap">
           <div class="chat-log" role="log" aria-label="Messages" data-mini-region="chat/messages" data-mini-region-label="Chat messages">
-            {!chat.items.length && <p class="chat-note">No messages yet. Say something to the people on this board.</p>}
+            {!chat.items.length && <div class="chat-note panel-empty"><EmptyState icon="users" title="No messages yet" sub="Say something to the people on this board." /></div>}
             <ol ref={list} class="mini-scroll-fade" onScroll={(e) => updateFollowing(e.currentTarget)}
               onWheel={readerScrolls} onPointerDown={readerScrolls} onTouchStart={readerScrolls} onKeyDown={readerScrolls}>
               {chat.items.filter(m => !m.pending || !chat.refusals.some(row => row.clientId === m.clientId)).map((m) => {

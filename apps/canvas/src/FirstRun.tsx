@@ -1,15 +1,18 @@
-// The empty board's first-run card (docs/dev/SIMPLE_FIRST.md, rule 7): one plain next step and a quiet line of the
-// keys that pick the tools most people start with. It is not interactive, so it never sits between a click and the
-// board, and it fades out (rather than vanishing) once the board has something on it. The keys are read from the
-// toolbar's own table (kinds.ts) and the command menu's shortcut, so the card never names a key that does nothing.
-import { Fragment } from "preact";
+// The empty board's starting point (docs/dev/SIMPLE_FIRST.md, rule 7): one clear first step (add a sticky note and type
+// into it), a small row of starter layouts to drop onto the board (starters.ts), and a quiet line of the keys that pick
+// the tools most people start with. Only the card itself takes the pointer: the board around it draws as usual. It
+// fades out (rather than vanishing) once the board has something on it. The keys are read from the toolbar's own table
+// (kinds.ts) and the command menu's shortcut, so the card never names a key that does nothing. The same layout cards
+// are offered later by "Start from a layout…" (More and the command menu), in a dialog.
+import { Fragment, type JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { Kbd } from "@mini/kit";
+import { Button, Dialog, Kbd } from "@mini/kit";
 import { hintText } from "./CommandMenu";
 import type { ToolEntry } from "./kinds";
+import { STARTERS, type StarterId } from "./starters";
 
 /** The tools the card names, in order: the ones a first board is usually made of. */
-const STARTERS: readonly ToolEntry["value"][] = ["sticky", "rect", "text"];
+const FIRST_TOOLS: readonly ToolEntry["value"][] = ["sticky", "rect", "text"];
 /** How long the card stays to fade out once the board has content (the kit's exit duration, --dur-exit). */
 export const FIRST_RUN_EXIT_MS = 100;
 
@@ -18,7 +21,7 @@ export interface KeyHint { key: string; label: string }
 /** The key hints the card shows: the starter tools that are on the toolbar with a key, then the command menu. */
 export function firstRunKeys(tools: readonly ToolEntry[], menuShortcut: string): KeyHint[] {
   const out: KeyHint[] = [];
-  for (const value of STARTERS) {
+  for (const value of FIRST_TOOLS) {
     const t = tools.find((x) => x.value === value);
     if (t?.key) out.push({ key: t.key.toUpperCase(), label: t.label });
   }
@@ -26,8 +29,52 @@ export function firstRunKeys(tools: readonly ToolEntry[], menuShortcut: string):
   return out;
 }
 
+/** A small greyscale sketch of a layout: boxes in the button's own ink, so the person's content keeps the colour. */
+function StarterSketch({ id }: { id: StarterId }) {
+  const box = (x: number, y: number, w: number, h: number, k: string, rx = 2) => <rect key={`${x},${y},${k}`} class={`sk-${k}`} x={x} y={y} width={w} height={h} rx={rx} />;
+  let body: JSX.Element[];
+  if (id === "brainstorm") {
+    body = [box(8, 6, 30, 4, "ink", 1), ...[0, 1, 2, 3, 4, 5].map((i) => box(8 + (i % 3) * 22, 14 + Math.floor(i / 3) * 18, 18, 15, "note"))];
+  } else if (id === "retro") {
+    body = [0, 1, 2].flatMap((i) => [box(6 + i * 25, 6, 22, 38, "frame", 3), box(10 + i * 25, 12, 14, 11, "note"), box(10 + i * 25, 26, 14, 11, "note")]);
+  } else if (id === "flow") {
+    body = [
+      box(4, 21, 14, 8, "line", 4), box(26, 19, 14, 12, "line"), <path key="d" class="sk-line" d="M55 17l8 8-8 8-8-8z" />, box(70, 21, 8, 8, "line", 4),
+      <path key="a" class="sk-arrow" d="M18 25h8M40 25h7M63 25h7" />,
+    ];
+  } else {
+    body = [...[0, 1, 2, 3].map((i) => box(10 + i * 17, 5, 12, 3, "ink", 1)), ...[0, 1, 2].flatMap((l) => [box(5, 11 + l * 13, 72, 11, "frame", 2), ...[0, 1, 2, 3].map((i) => box(10 + i * 17, 13 + l * 13, 12, 7, "note", 1))])];
+  }
+  return <svg class="starter-sketch" viewBox="0 0 82 50" width="82" height="50" aria-hidden="true" focusable="false">{body}</svg>;
+}
+
+/** The row of layout cards: each one is a real button that adds its layout. */
+export function StarterCards({ onPick }: { onPick: (id: StarterId) => void }) {
+  return (
+    <ul class="starter-row" aria-label="Start from a layout">
+      {STARTERS.map((s) => (
+        <li key={s.id}>
+          <button type="button" class="starter-card" data-starter={s.id} title={s.blurb} onClick={() => onPick(s.id)}>
+            <StarterSketch id={s.id} />
+            <span class="starter-name">{s.label}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export interface FirstRunProps {
+  show: boolean;
+  tools: readonly ToolEntry[];
+  menuShortcut: string;
+  /** The first step: a sticky note in the middle of the view, ready to type into. */
+  onFirstStep: () => void;
+  onStarter: (id: StarterId) => void;
+}
+
 /** Shows the card while `show`, and keeps it a moment longer (marked as leaving) so it can fade out. */
-export function FirstRunCard({ show, tools, menuShortcut }: { show: boolean; tools: readonly ToolEntry[]; menuShortcut: string }) {
+export function FirstRunCard({ show, tools, menuShortcut, onFirstStep, onStarter }: FirstRunProps) {
   const [mounted, setMounted] = useState(show);
   useEffect(() => {
     if (show) { setMounted(true); return; }
@@ -37,9 +84,11 @@ export function FirstRunCard({ show, tools, menuShortcut }: { show: boolean; too
   if (!show && !mounted) return null;
   const keys = firstRunKeys(tools, menuShortcut);
   return (
-    <div class="hint first-run" data-leaving={show ? undefined : ""} aria-hidden={show ? undefined : "true"}>
-      <p class="first-run-title">Start your board</p>
-      <p class="first-run-step">Pick a tool and drag on the board to draw.</p>
+    <section class="hint first-run" aria-label="Start your board" data-leaving={show ? undefined : ""} aria-hidden={show ? undefined : "true"} inert={show ? undefined : true}>
+      <h2 class="first-run-title">Start your board</h2>
+      <p class="first-run-step">Add a note and type, or start from a layout.</p>
+      <Button kind="primary" icon="plus" class="first-run-go" onClick={onFirstStep}>Add a sticky note</Button>
+      <StarterCards onPick={onStarter} />
       <p class="first-run-keys">
         {keys.map((k, i) => (
           <Fragment key={k.label}>
@@ -48,6 +97,15 @@ export function FirstRunCard({ show, tools, menuShortcut }: { show: boolean; too
           </Fragment>
         ))}
       </p>
-    </div>
+    </section>
+  );
+}
+
+/** "Start from a layout…": the same cards in a dialog, for a board that already has something on it. */
+export function StarterDialog({ onPick, onClose }: { onPick: (id: StarterId) => void; onClose: () => void }) {
+  return (
+    <Dialog title="Start from a layout" sub="It is added in the middle of the view. Undo takes it away again." width={440} onClose={onClose} class="canvas-starters">
+      <StarterCards onPick={(id) => { onClose(); onPick(id); }} />
+    </Dialog>
   );
 }
