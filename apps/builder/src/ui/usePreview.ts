@@ -177,7 +177,7 @@ function smokePassInFrame(html: string, seed: Record<string, string>, signal: Ab
  * `kv` is what an html app's storage holds at start (the "With sample data" stage); a change to it rebuilds at once.
  */
 export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true, saves = 0, kv?: Record<string, string>,
-  pointer?: { onEvent: (event: Record<string, unknown>) => void }) {
+  pointer?: { onEvent: (event: Record<string, unknown>) => void; point?: boolean; words?: boolean }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const connection = useRef<ReturnType<typeof connectPreview> | null>(null);
   const [calls, setCalls] = useState<Call[]>([]);
@@ -202,14 +202,14 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   }, []);
   const swap = (bySave: number | null = null) => { swappedAt.current = performance.now(); swapSaves.current = bySave; setDoc(buildDoc()); };
   const lastSaves = useRef(saves);
-  const kvKey = `${kv ? JSON.stringify(kv) : ""}${pointer ? "|point" : ""}`;
+  const kvKey = `${kv ? JSON.stringify(kv) : ""}${pointer && pointer.point !== false ? "|point" : ""}${pointer?.words ? "|words" : ""}`;
   const onPointer = useRef(pointer?.onEvent);
   onPointer.current = pointer?.onEvent;
   const lastKv = useRef(kvKey);
   const buildDoc = () => {
     const channel = previewChannel();
     const html = draft.app
-      ? buildAppDoc(draft.app.html, { theme, ...(kv ? { kv } : {}), ...(pointer ? { point: true } : {}) }, channel)
+      ? buildAppDoc(draft.app.html, { theme, ...(kv ? { kv } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.words ? { words: true } : {}) }, channel)
       : buildPreviewDoc(draft, { theme, endpointUp }, channel);
     return { channel, html };
   };
@@ -281,7 +281,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
         setErrors((x) => (x.includes(message) ? x : [...x.slice(-4), message]));
       } else if (type === "title" && typeof title === "string") setTitle(title);
       else if (type === "toast" && typeof text === "string") setToast(text);
-      else if (type === "pointed" || type === "point-off") onPointer.current?.({ type, kind, what, detail, message, title, text, ...rest });
+      else if (type === "pointed" || type === "point-off" || type === "retext" || type === "words-off") onPointer.current?.({ type, kind, what, detail, message, title, text, ...rest });
     });
     connection.current = client;
     return () => { connection.current = null; client.dispose(); };
