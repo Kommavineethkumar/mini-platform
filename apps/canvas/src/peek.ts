@@ -58,8 +58,12 @@ export function landing(peek: View, from: View, at: Pt, w: number, h: number, fr
   return { box: { x: at.x - (w / 2) * k, y: at.y - (h / 2) * k, w: w * k, h: h * k }, to: { x: p.x - w / 2 / from.zoom, y: p.y - h / 2 / from.zoom, zoom: from.zoom } };
 }
 
-/** Whether a key is Peek's: Z on its own, by the key's place where the browser gives one. */
-export function isPeekKey(e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey">): boolean {
-  if (e.metaKey || e.ctrlKey || e.altKey) return false;
+/** Identity of Z for a release that already belongs to active Peek. Modifiers can change during the hold. */
+export function isPeekRelease(e: Pick<KeyboardEvent, "key" | "code">): boolean {
   return e.code ? e.code === "KeyZ" : e.key.toLowerCase() === "z";
+}
+
+/** Whether a key is Peek's unmodified key: Ctrl/Alt/Meta combinations don't count. */
+export function isPeekKey(e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey">): boolean {
+  return !e.metaKey && !e.ctrlKey && !e.altKey && isPeekRelease(e);
 }

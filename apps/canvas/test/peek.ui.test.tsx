@@ -5,7 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fitViewport } from "../src/fit";
-import { isPeekKey, landing, peekLab, peekView } from "../src/peek";
+import { isPeekKey, isPeekRelease, landing, peekLab, peekView } from "../src/peek";
 import { PeekLayer, type PeekHandle } from "../src/PeekLayer";
 
 const BOARD = { x: 0, y: 0, w: 7040, h: 5040 }, FROM = { x: 0, y: 0, zoom: 1 };
@@ -46,14 +46,18 @@ describe("Peek: rules", () => {
     expect(isPeekKey({ key: "y", code: "KeyZ", metaKey: false, ctrlKey: false, altKey: false })).toBe(true);
     expect(isPeekKey({ key: "z", code: "KeyZ", metaKey: true, ctrlKey: false, altKey: false })).toBe(false);
     expect(isPeekKey({ key: "z", code: "", metaKey: false, ctrlKey: false, altKey: false })).toBe(true);
+    expect(isPeekKey({ key: "z", code: "KeyZ", metaKey: false, ctrlKey: true, altKey: false })).toBe(false);
+    expect(isPeekKey({ key: "Ω", code: "KeyZ", metaKey: false, ctrlKey: false, altKey: true })).toBe(false);
+    expect(isPeekRelease({ key: "Z", code: "" })).toBe(true);
+    expect(isPeekRelease({ key: "z", code: "KeyY" })).toBe(false);
     expect(isPeekKey({ key: "x", code: "KeyX", metaKey: false, ctrlKey: false, altKey: false })).toBe(false);
   });
 });
 
 describe("Peek: on screen", () => {
   let root: HTMLDivElement, canvas: HTMLCanvasElement, handle: { current: PeekHandle | null }, easeTo: ReturnType<typeof vi.fn>;
-  const key = (type: "keydown" | "keyup", k: string, code = "") => {
-    const e = new KeyboardEvent(type, { key: k, code, bubbles: true, cancelable: true });
+  const key = (type: "keydown" | "keyup", k: string, code = "", modifiers: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent(type, { key: k, code, bubbles: true, cancelable: true, ...modifiers });
     act(() => { canvas.dispatchEvent(e); });
     return e;
   };
@@ -92,6 +96,23 @@ describe("Peek: on screen", () => {
     expect(document.activeElement).toBe(canvas);
   });
 
+  it.each(["ctrlKey", "altKey", "metaKey"] as const)("releases the owned Peek key after the held modifier changes: %s", modifier => {
+    mount();
+    canvas.focus();
+    act(() => { handle.current?.start(); });
+    expect(handle.current?.up).toBe(true);
+    act(() => { root.querySelector(".peek-layer")?.dispatchEvent(new PointerEvent("pointermove", { clientX: 480, clientY: 480, bubbles: true })); });
+    const mods = { [modifier]: true };
+    expect(key("keyup", "a", "KeyA", mods).defaultPrevented).toBe(false);
+    expect(handle.current?.up).toBe(true);
+    const release = key("keyup", modifier === "altKey" ? "Ω" : "z", "KeyZ", mods);
+    expect(root.querySelector(".peek-layer"), "the Z release must not leave the whole-board overlay stuck").toBeNull();
+    expect(release.defaultPrevented).toBe(true);
+    expect(easeTo).toHaveBeenCalledTimes(2);
+    expect(easeTo).toHaveBeenLastCalledWith({ x: 3920, y: 4020, zoom: 1 });
+    expect(key("keydown", "r", "KeyR").defaultPrevented).toBe(false);
+  });
+
   it("puts you back on a quick tap, on Escape, or when the window loses focus", () => {
     mount();
     act(() => { handle.current?.start(); });
@@ -110,6 +131,28 @@ describe("Peek: on screen", () => {
     act(() => { window.dispatchEvent(new Event("blur")); });
     expect(root.querySelector(".peek-layer")).toBeNull();
     expect(easeTo).toHaveBeenCalledTimes(6);
+  });
+
+  it("doesn't consume releases when Peek is not active, before start or after a window blur", () => {
+    mount();
+    const ctrl = { ctrlKey: true };
+    expect(key("keyup", "z", "KeyZ", ctrl).defaultPrevented).toBe(false);
+    expect(easeTo).not.toHaveBeenCalled();
+    act(() => { handle.current?.start(); });
+    act(() => { window.dispatchEvent(new Event("blur")); });
+    expect(easeTo).toHaveBeenLastCalledWith(FROM);
+    expect(root.querySelector(".peek-layer")).toBeNull();
+    expect(key("keyup", "z", "KeyZ", ctrl).defaultPrevented).toBe(false);
+    expect(easeTo).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns rather than diving on a quick unmoved Z release with a changed modifier", () => {
+    mount();
+    vi.spyOn(performance, "now").mockReturnValue(1_000);
+    act(() => { handle.current?.start(); });
+    expect(key("keyup", "z", "KeyZ", { ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(easeTo).toHaveBeenLastCalledWith(FROM);
+    expect(root.querySelector(".peek-layer")).toBeNull();
   });
 
   it("over a frame shows its name, and a click there fits the frame", () => {

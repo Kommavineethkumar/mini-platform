@@ -3,7 +3,7 @@
 import type { JSX } from "preact";
 import { useEffect, useImperativeHandle, useRef, useState } from "preact/hooks";
 import type { Rect } from "./model";
-import { isPeekKey, landing, PEEK_TAP_MS, peekView, screenAt, worldAt, type View } from "./peek";
+import { isPeekKey, isPeekRelease, landing, PEEK_TAP_MS, peekView, screenAt, worldAt, type View } from "./peek";
 import type { Pt } from "./tools";
 
 /** What the board asks of Peek: start drawing back. False when there is nothing worth drawing back for. */
@@ -62,7 +62,7 @@ export function PeekLayer({ handle, canvasRef, vpRef, easeTo, board, frameUnder,
   useEffect(() => {
     if (!state) return;
     const up = (e: KeyboardEvent) => {
-      if (!isPeekKey(e)) return;
+      if (!isPeekRelease(e)) return;
       e.preventDefault();
       // A quick tap that pointed nowhere new is not a jump: it puts you back where you were.
       const s = live.current;
