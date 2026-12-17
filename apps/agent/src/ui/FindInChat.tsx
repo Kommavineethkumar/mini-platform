@@ -1,4 +1,4 @@
-import { Icon, IconButton } from "@mini/kit";
+import { Icon, IconButton, rovingNext } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 /** The window event that opens Find in this chat (the palette's command sends it). */
@@ -17,7 +17,7 @@ export function typingIn(el: Element | null): boolean {
 
 /** Whose words to look in: everything, only your messages, or only the agent's answers. */
 export type FindWho = "all" | "you" | "agent";
-const WHO_LABEL: Record<FindWho, string> = { all: "All", you: "You", agent: "Agent" };
+const WHO_ITEMS = [{ value: "all", label: "All" }, { value: "you", label: "You" }, { value: "agent", label: "Agent" }] as const;
 
 /** The thread's messages and answers whose text holds the query, in order; `who` keeps your messages or the agent's answers only. */
 export function findHits(root: ParentNode, query: string, who: FindWho = "all"): HTMLElement[] {
@@ -128,8 +128,19 @@ export function FindInChat({ target, chatId }: { target: () => HTMLElement | nul
           else if (e.key === "Enter") { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
         }} />
       <span class="ag-find-who" role="radiogroup" aria-label="Look in">
-        {(["all", "you", "agent"] as const).map((w) => (
-          <button key={w} type="button" role="radio" aria-checked={who === w} class={`ag-find-chip${who === w ? " on" : ""}`} onClick={() => { setWho(w); input.current?.focus(); }}>{WHO_LABEL[w]}</button>
+        {WHO_ITEMS.map(({ value: w, label }) => (
+          <button key={w} type="button" role="radio" aria-checked={who === w} tabIndex={who === w ? 0 : -1} data-scope={w}
+            class={`ag-find-chip${who === w ? " on" : ""}`}
+            onKeyDown={event => {
+              if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+              const key = event.key === "ArrowUp" ? "ArrowLeft" : event.key === "ArrowDown" ? "ArrowRight" : event.key;
+              const next = rovingNext(WHO_ITEMS, w, key);
+              if (!next) return;
+              event.preventDefault();
+              setWho(next.value);
+              event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`button[data-scope="${next.value}"]`)?.focus({ preventScroll: true });
+            }}
+            onClick={event => { setWho(w); if (event.detail !== 0) input.current?.focus(); }}>{label}</button>
         ))}
       </span>
       {line && <span class={`ag-find-count${hits.length ? "" : " none"}`} role="status">{line}</span>}
