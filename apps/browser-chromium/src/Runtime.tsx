@@ -127,7 +127,7 @@ export function App() {
   const builtIn = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "engine", sub: "engine", switchEngine: "system" } });
   const hosted = inShell();
   if (engine === undefined) return <main class="runtime">{!hosted && <h1>Chromium</h1>}{(error || loadError) ? <><ErrorNote error={error || loadError} /><Button onClick={refresh}>Try again</Button></> : <Spinner />}</main>;
-  if (!engine) return <main class="runtime">{!hosted && <h1>Chromium</h1>}<p>This engine is not installed.</p><Button onClick={refresh}>Refresh</Button></main>;
+  if (!engine) return <main class="runtime">{!hosted && <h1>Chromium</h1>}<p>This engine is not installed.</p><div class="runtime-actions"><Button onClick={refresh}>Refresh</Button><Button kind="ghost" onClick={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "engine", sub: "engine" } })}>Open engine settings</Button></div></main>;
   const d = engine.download;
   const active = downloadActive(d) || busy === "download" || busy === "repair";
   const fraction = d?.total ? Math.max(0, Math.min(1, d.received / d.total)) : undefined;
