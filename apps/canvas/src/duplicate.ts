@@ -11,6 +11,7 @@
 import type { DiscardAnswer, DuplicateAnswer, DuplicateRequest } from "@mini/sdk";
 import { COLLAB_ROOM_NAME } from "@mini/types";
 import { COORDS, readRoom, type CanvasOp, type CanvasRoom } from "./collab";
+import { withoutMadeIn } from "./madeIn";
 import type { Shape, ShapeId } from "./model";
 
 /** Every copy's room name starts so; nothing else opens as a copy. */
@@ -77,7 +78,8 @@ export function makeCanvasDuplicate(depsNow: () => DuplicateDeps, newName: () =>
       if (deps.refusal()) return null;
       const src = deps.source();
       if (!src || src.doc.size === 0) return null;
-      const doc = new Map(src.doc);
+      // A copy board's frames are not what an app was made from: none carries the made mark (madeIn.ts).
+      const doc = new Map([...src.doc].map(([id, s]) => [id, withoutMadeIn(s)] as const));
       const expected = fingerprint(doc);
       const board = newName();
       const room = await deps.open(board);

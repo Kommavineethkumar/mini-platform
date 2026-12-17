@@ -8,7 +8,9 @@
 // comment markers drop in; with reduced motion (the Settings choice, else the system's), or in a hidden frame, it simply
 // appears. Marks that were there when the board opened do not move. With the lab off there are none.
 //
-// What a mark knows is kept on this device (Trail's book), so it shows where the app was made: on the device that told Canvas.
+// The mark is the board's (the frame's `madeIn`, madeIn.ts), so everyone on the board sees it. Where this device keeps the frame as
+// the app's sketch (Trail's book knows its project) it is the button; anywhere else it is the same pill as plain words, with no
+// pointer, hover or press, since only the device Builder told knows the way to the app.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { frameHidden, Icon, motionLevel, TRAIL_APP_ICON } from "@mini/kit";
@@ -32,7 +34,9 @@ export function useMadeMarks(on: boolean, kv: Kv | undefined, board: string | nu
   const [book, setBook] = useState<ReturnType<typeof readBook> | null>(null);
   useEffect(() => {
     setBook(null);
-    if (!on || !kv || !board) return;
+    if (!on) return;
+    // Without the device's book (no host kv, or no board yet) the marks still show, as words: the frames say so themselves.
+    if (!kv || !board) { setBook([]); return; }
     let live = true;
     const read = () => { kv.get(TRAIL_BOOK_KEY).then((stored) => { if (live) setBook(readBook(stored)); }, () => {}); };
     read();
@@ -60,22 +64,28 @@ export function MadeMarks({ marks: read, layer, place, open }: MadeMarksProps) {
   const first = had.current === null;
   const arriving = new Set(first || motionLevel() !== "full" || frameHidden() ? [] : marks.filter((m) => !had.current?.has(m.frame)).map((m) => m.frame));
   if (read) had.current = new Set(marks.map((m) => m.frame));
-  const shown = marks.map((m) => `${m.frame}:${m.project}:${m.app}`).join("|");
+  const shown = marks.map((m) => `${m.frame}:${m.project ?? ""}:${m.app}`).join("|");
   // Placed again whenever which marks show changes.
   useLayoutEffect(() => { place(); }, [shown]);
   if (!marks.length) return <div ref={layer} class="fb-pins made-pins" hidden />;
   return (
     <div ref={layer} class="fb-pins made-pins">
-      {marks.map((m) => (
-        <div key={m.frame} class="pin-at" data-frame={m.frame}>
-          <button type="button" class="made-mark" aria-label={madeLabel(m.app)} title="Open it in Builder"
-            data-arriving={arriving.has(m.frame) ? "" : undefined}
-            onAnimationEnd={(e) => { if (e.target === e.currentTarget) e.currentTarget.removeAttribute("data-arriving"); }}
-            onClick={() => open(m.project)}>
-            <Icon name={TRAIL_APP_ICON.builder} size={12} /><span>{madeWords(m.app)}</span>
-          </button>
-        </div>
-      ))}
+      {marks.map((m) => {
+        const project = m.project;
+        const arrive = {
+          "data-arriving": arriving.has(m.frame) ? "" : undefined,
+          onAnimationEnd: (e: AnimationEvent) => { if (e.target === e.currentTarget) (e.currentTarget as HTMLElement).removeAttribute("data-arriving"); },
+        };
+        const inside = <><Icon name={TRAIL_APP_ICON.builder} size={12} /><span>{madeWords(m.app)}</span></>;
+        return (
+          <div key={m.frame} class="pin-at" data-frame={m.frame}>
+            {project
+              ? <button type="button" class="made-mark" aria-label={madeLabel(m.app)} title="Open it in Builder" {...arrive} onClick={() => open(project)}>{inside}</button>
+              // Made where this device was not told: the same pill, as words only.
+              : <span class="made-mark made-mark-words" {...arrive}>{inside}</span>}
+          </div>
+        );
+      })}
     </div>
   );
 }

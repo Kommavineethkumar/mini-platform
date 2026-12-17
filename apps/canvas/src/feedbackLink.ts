@@ -154,6 +154,11 @@ export interface BoardFeedbackPane {
   ask?: (q: WorkQuestion, until: number) => Promise<string | null>;
   /** The sketch knows its app (sketchMade.ts): a copy board open here, by its name, for a `made` that names it. */
   copy?: { board: string; doc: Doc } | null;
+  /**
+   * Everyone sees the made mark (madeIn.ts): mark `frame` on the board open here as made into the app called `name`, when that is
+   * the board `board` names (undefined: the shared board). Null when it is not the board open here; false when it could not be written.
+   */
+  mark?: (frame: ShapeId, name: string, board: string | undefined) => Promise<boolean> | null;
 }
 
 /**
