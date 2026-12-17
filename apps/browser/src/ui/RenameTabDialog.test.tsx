@@ -96,6 +96,41 @@ it("keeps the dialog open and shows the sentence a failed save gives back", asyn
   expect(root.ownerDocument.body.textContent).not.toContain("Private tabs can't be renamed.");
 });
 
+it.each(["input", "save", "focus left and returned to body"] as const)(
+  "only restores the control still responsible for the failed rename (%s)",
+  async (surface) => {
+    const doc = root.ownerDocument;
+    const focused = vi.spyOn(doc, "hasFocus").mockReturnValue(true);
+    const tabindex = doc.body.getAttribute("tabindex");
+    doc.body.tabIndex = -1;
+    let answer = (_value: string | null) => {};
+    const onSave = vi.fn(() => new Promise<string | null>((resolve) => { answer = resolve; }));
+    const outside = doc.body.appendChild(doc.createElement("button"));
+    try {
+      await open({ onSave });
+      await type("Trip plans");
+      const control = surface === "save" ? must(button("Save")) : input();
+      control.focus();
+      await act(() => { if (surface === "save") control.click(); else key("Enter"); });
+      expect(onSave).toHaveBeenCalledExactlyOnceWith("Trip plans");
+      expect(input().disabled).toBe(true);
+      // Happy DOM does not move focus off a disabled control automatically as Chromium does.
+      doc.body.focus();
+      if (surface === "focus left and returned to body") { outside.focus(); doc.body.focus(); }
+      expect(doc.activeElement).toBe(doc.body);
+      await act(async () => { answer("Could not save the name."); });
+      expect(doc.body.textContent).toContain("Could not save the name.");
+      expect(input().value).toBe("Trip plans");
+      expect(doc.activeElement).toBe(surface === "focus left and returned to body" ? doc.body : control);
+    } finally {
+      outside.remove();
+      if (tabindex === null) doc.body.removeAttribute("tabindex");
+      else doc.body.setAttribute("tabindex", tabindex);
+      focused.mockRestore();
+    }
+  },
+);
+
 it("keeps the dialog open and shows the sentence a failed reset gives back", async () => {
   const onReset = vi.fn(async () => "That tab is gone.");
   const { onClose } = await open({ hasName: true, onReset });

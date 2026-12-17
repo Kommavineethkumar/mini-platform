@@ -29,6 +29,27 @@ export function RenameTabDialog(props: {
   const nameBox = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { const el = nameBox.current?.querySelector("input"); if (el) { el.focus(); el.select(); } }, []);
   useLayoutEffect(() => () => { retired.current = true; }, []);
+  const retryFocus = useRef<HTMLElement>();
+  useLayoutEffect(() => {
+    const from = retryFocus.current;
+    if (!from) return;
+    const doc = from.ownerDocument;
+    const clear = () => { retryFocus.current = undefined; };
+    if (!busy) {
+      clear();
+      if (error && from.isConnected && doc.hasFocus() && doc.activeElement === doc.body) from.focus({ preventScroll: true });
+      return;
+    }
+    // Temporarily disabling a control can leave focus on the body. Do not bring it back if the person moved on.
+    const moved = (e: FocusEvent) => { if (e.target !== from && e.target !== doc.body) clear(); };
+    doc.addEventListener("focusin", moved);
+    doc.defaultView?.addEventListener("blur", clear);
+    return () => {
+      doc.removeEventListener("focusin", moved);
+      doc.defaultView?.removeEventListener("blur", clear);
+    };
+  }, [busy, error]);
+
   const updateName = (next: string) => { draft.current = next; setName(next); setError(""); };
   const typed = Array.from(name.replace(/\s+/gu, " ").trim()).length;
   const over = typed > MAX_TAB_NAME;
@@ -49,6 +70,10 @@ export function RenameTabDialog(props: {
   };
   const dismiss = () => close(true);
   const send = async (ask: () => Promise<string | null>) => {
+    const dialog = nameBox.current?.closest('[role="dialog"]');
+    const doc = dialog?.ownerDocument;
+    const from = doc?.activeElement;
+    retryFocus.current = doc?.hasFocus() && from instanceof HTMLElement && dialog?.contains(from) ? from : undefined;
     sending.current = true;
     setBusy(true);
     setError("");
