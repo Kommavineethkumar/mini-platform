@@ -80,11 +80,11 @@ export function skillRows(skills: readonly PaneSkill[], query: string, itemId: s
 }
 
 /** The words that find the Browse skills row (each typed word must start one of them). */
-const BROWSE_WORDS = ["skills", "skill", "browse", "try"];
+const BROWSE_WORDS = ["skills", "skill", "browse", "try", "edit", "change", "customise", "customize", "reset"];
 
 /**
  * The "Browse skills" row: it opens the Agent's Skills sheet. Offered when an Agent can open (`ready`) and the person
- * typed only words that start "skills", "browse" or "try" (three letters or more, so a single letter finds nothing).
+ * typed only words that start "skills", "browse", "try", "edit", "change", "customise" or "reset" (three letters or more, so a single letter finds nothing).
  */
 export function browseRow(query: string, ready: boolean): PaletteItem | null {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
