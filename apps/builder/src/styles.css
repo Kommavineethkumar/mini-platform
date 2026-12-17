@@ -707,3 +707,12 @@ select.inp { padding-right: var(--sp-2); }
 .bd-versions-n { position: absolute; right: 2px; bottom: 2px; min-width: 14px; padding: 0 var(--sp-05); border-radius: var(--r-pill); background: var(--hover); color: var(--ink); font-size: var(--fs-meta); line-height: 14px; text-align: center; } /* style-ok: a tiny number badge */
 .bd-versions-name { margin: 0; min-height: 1.4em; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { .bd-versions button { transition: none; } }
+
+/* Ask without changing (Labs): questions about the app, answered in the chat with no change to it. */
+.bd-asked { border-left: 2px solid var(--hair); padding-left: var(--sp-2); }
+.bd-asked-tag { display: inline-block; margin-right: var(--sp-1); padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--hover); color: var(--muted); font-size: var(--fs-meta); font-weight: normal; vertical-align: 1px; }
+.bd-asked-say { margin: 0; white-space: pre-wrap; }
+.bd-asked-change { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-in); background: var(--hover); }
+.bd-asked-change > p { flex: 1 1 200px; margin: 0; }
+.bd-asked-problem { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.bd-thread-send:has(> .bd-ask-btn) { display: flex; align-items: center; gap: var(--sp-05); }
