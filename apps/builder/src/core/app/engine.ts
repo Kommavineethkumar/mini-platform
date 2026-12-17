@@ -277,14 +277,17 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     }
 
     // Capabilities come from the code, never from the model's header.
-    const prev = app?.header.permissions ?? [];
+    // What was allowed before is what the app's current file uses, not what its header remembers: after an undo the
+    // header may still list a permission the file no longer uses, and adding it again must ask again.
+    const prev = app ? deriveCaps(app.html, [], []).caps : [];
     const caps = deriveCaps(candidate.html, [ask], prev, app ? appSites(app.html) : []);
+    // Cross-app data: an app that still names an action it may not read from is never kept, because the ids in its code
+    // become its manifest. Checked before anything is asked, so the person never allows a turn that is then dropped.
+    // An action the app already read from stays allowed while the list of actions cannot be read.
+    const refused = useProblems(candidate.html, request.actions, app?.html);
+    if (refused.length > 0) return unchanged("failed", refused);
     const asks = approvalAsks(caps, Boolean(app));
     if (asks.length > 0 && request.approve && !(await request.approve(asks))) return unchanged("stopped");
-    // Cross-app data: an app that still names an action it may not read from is never kept, because the ids in its code
-    // become its manifest. What it newly reads from other apps is put to the person, for a new app too.
-    const refused = useProblems(candidate.html, request.actions);
-    if (refused.length > 0) return unchanged("failed", refused);
     const uses = addedUses(app?.html, candidate.html, request.actions);
     if (uses.length > 0 && request.approveUses && !(await request.approveUses(uses))) return unchanged("stopped");
     check(signal);
@@ -469,7 +472,7 @@ async function findProblems(request: TurnRequest, candidate: Candidate): Promise
   const found: RepairProblem[] = checkApp(candidate.html, candidate.header, candidate.fixes)
     .filter((problem) => problem.severity === "error")
     .map(({ severity: _severity, ...problem }) => problem);
-  found.push(...useProblems(candidate.html, request.actions));
+  found.push(...useProblems(candidate.html, request.actions, request.draft.app?.html));
   if (found.length > 0 || !request.smoke) return found;
   check(request.signal);
   const smoked = await request.smoke(candidate.html, request.signal);

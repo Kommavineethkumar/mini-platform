@@ -185,7 +185,7 @@ export function briefSystemPrompt(): string {
  * planned from the request when there is one (see `briefMessages`), trimmed so the whole prompt holds its token budget.
  */
 export function createMessages(request: string, notes?: readonly string[], brief?: string, patterns?: readonly string[]): PromptMessage[] {
-  const asked = request + notesText(notes);
+  const asked = fitAsk(request) + notesText(notes);
   const fitted = brief ? fitBrief(brief, estimateTokens(SYSTEM_PROMPT) + estimateTokens(asked) + estimateTokens(BRIEF_INTRO)) : "";
   const content = fitted ? `${asked}\n\n${BRIEF_INTRO}\n${fitted}` : asked;
   return [system(), { role: "user", content: content + fitPatterns(patterns, estimateTokens(SYSTEM_PROMPT) + estimateTokens(content)) }];
@@ -229,7 +229,7 @@ export function briefMessages(request: string, notes?: readonly string[], ask: B
       : "You may not ask a question: decide yourself.\n\n";
   return [
     { role: "system", content: BRIEF_SYSTEM_PROMPT },
-    { role: "user", content: `The person's request:\n${request}${notesText(notes)}${others}\n\n${rule}Write the build brief.` },
+    { role: "user", content: `The person's request:\n${fitAsk(request)}${notesText(notes)}${others}\n\n${rule}Write the build brief.` },
   ];
 }
 
@@ -256,6 +256,18 @@ export function cleanBrief(reply: string): string | null {
   return text.length >= BRIEF_MIN_CHARS ? text : null;
 }
 
+/** The most of the person's own words one prompt carries: a quarter of the budget. A request is a few sentences; this only bites on a pasted document. */
+export const ASK_MAX_TOKENS = BUILD_PROMPT_TOKEN_BUDGET / 4;
+
+/** The person's words, cut at the limit with a mark that says so, so no pasted text can push a prompt past its budget. */
+export function fitAsk(ask: string): string {
+  if (estimateTokens(ask) <= ASK_MAX_TOKENS) return ask;
+  const mark = "\n[The rest of the message was too long to send.]";
+  let kept = ask.slice(0, ASK_MAX_TOKENS * 3);
+  while (estimateTokens(kept + mark) > ASK_MAX_TOKENS) kept = kept.slice(0, Math.floor(kept.length * 0.9));
+  return kept + mark;
+}
+
 /** About how many tokens `text` takes: one per three bytes, which errs on the high side for plain words. */
 export function estimateTokens(text: string): number {
   return Math.ceil(bytes(text) / 3);
@@ -280,7 +292,8 @@ export function fitBrief(brief: string, used: number): string {
  * then the change. Older turns and older sources are left out on purpose.
  */
 export function editMessages(history: PromptHistory, current: string, change: string, notes?: readonly string[], plan: EditPlan = {}): PromptMessage[] {
-  const first = history.turns[0]?.ask ?? change;
+  const first = fitAsk(history.turns[0]?.ask ?? change);
+  change = fitAsk(change);
   const file = `@@APP\n${JSON.stringify(history.header)}\n@@END\n${current}`;
   const asked = EDIT_INSTRUCTION + change + notesText(notes);
   // The plan rides inside the same token budget: the change's own plan is fitted first, then the app's brief takes what is

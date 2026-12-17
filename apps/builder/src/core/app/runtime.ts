@@ -338,6 +338,14 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     if (doc.visibilityState === "hidden") onHide();
   });
 
+  // A generated app stays on its one screen: it may not open another window, which would also be a way to send what it
+  // holds to a website nobody allowed. The checks refuse the plain forms (check.ts); this stops the rest in this realm.
+  try {
+    Object.defineProperty(win, "open", { value: () => null, configurable: false, writable: false });
+  } catch {
+    // Already locked, or a host that will not let it be redefined: the checks and the frame's sandbox still apply.
+  }
+
   Object.defineProperty(win, "__mb", {
     value: Object.freeze({ kv, memory, start, flush: () => flush(), errors, plug }),
     configurable: false,

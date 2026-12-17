@@ -10,6 +10,7 @@
 // Pure: no DOM, no Preact.
 import type { AppPermission } from "./format";
 import { PLATFORM } from "./platform";
+import { scriptType } from "./sanitize";
 import { fetchUse } from "./reach";
 
 export interface DerivedCaps {
@@ -27,7 +28,6 @@ export interface DerivedCaps {
 const USES: ReadonlyArray<readonly [AppPermission, RegExp]> = PLATFORM.map((c) => [c.id, c.use] as const);
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
-const TYPE_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 /** `type` values the browser runs as script. Anything else is a data block and cannot use anything. */
 const JS_TYPES = new Set(["", "text/javascript", "application/javascript", "module", "text/ecmascript", "application/ecmascript"]);
 
@@ -35,8 +35,7 @@ const JS_TYPES = new Set(["", "text/javascript", "application/javascript", "modu
 function scriptText(html: string): string {
   const bodies: string[] = [];
   for (const m of html.matchAll(SCRIPT_RE)) {
-    const t = TYPE_RE.exec(m[1] ?? "");
-    const type = (t?.[1] ?? t?.[2] ?? t?.[3] ?? "").trim().toLowerCase();
+    const type = scriptType(m[1] ?? "");
     if (JS_TYPES.has(type)) bodies.push(m[2] ?? "");
   }
   return bodies.join("\n");

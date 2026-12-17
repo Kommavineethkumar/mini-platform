@@ -95,3 +95,18 @@ The preview runs the app in a sandboxed frame with no network (`default-src 'non
   name or a number address, but a public-looking name that resolves to a private address would be reached. Closing that
   needs a host change.
 - The host has no per-request size limit below 10 MB, so the 2 MB cap is applied after the answer has arrived.
+
+## Hardening after review
+
+- **Consent follows the file.** What was allowed before a change is derived from the app's current file, never from what
+  its header remembers, so adding a permission back after an undo asks again. The preview answers `mini.ask` on the same rule.
+- **Plain calls only.** `mini?.fetch`, `mini["fetch"]`, `mini.fetch?.()` and a method kept in a variable are check errors
+  (`html.mini-call`): the derivation cannot read them, so they would ship a feature that never works.
+- **One screen.** The runtime locks `window.open`, and the checks refuse its bracket and `self`/`globalThis` forms, so an
+  app that reads other apps' data has no window to send it through.
+- **Public addresses only.** Every app Builder writes sets `publicOnly` on `net.fetch`, so the host refuses local names
+  and names that resolve to a private address.
+- **One script-type parser.** The checks, the capability derivation and the sanitiser read a script's `type` with the
+  same attribute-by-attribute parser, so a script the browser runs is never taken for a data block.
+- **The person's words are cut at a quarter of the token budget** (`fitAsk`), so a pasted document cannot push a prompt
+  past 16,000 tokens. A repair turn on a very large app can still exceed it: it resends the file and the failed reply.

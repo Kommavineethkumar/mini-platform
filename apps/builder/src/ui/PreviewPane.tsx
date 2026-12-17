@@ -1,3 +1,4 @@
+import { deriveCaps } from "../core/app/permissions";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Chip, Icon, IconButton, ListRow, MenuItem, Popover, Segmented, Tabs } from "@mini/kit";
@@ -164,7 +165,8 @@ export interface StagePoint {
  * talks to no pretend SDK.
  */
 export function AppStage({ draft, theme, data, onData, width, onWidth, sample, busy, point, compare, words, look, sizes, answer }: AppStageProps) {
-  const answers = answer && draft.app?.header.permissions.includes("model") ? answer : undefined;
+  // Answered only while the app as it stands uses the model (which the person allowed when that was added), not by what its header remembers.
+  const answers = answer && draft.app && deriveCaps(draft.app.html, [], []).caps.includes("model") ? answer : undefined;
   const [comparing, setComparing] = useState(false);
   const [allSizes, setAllSizes] = useState(false);
   const [styling, setStyling] = useState<{ x: number; y: number } | null>(null);

@@ -10,6 +10,7 @@
 //     what Mini's install review shows the person;
 //   - what to put to the person before the app is kept (`addedUses`, `usesSentence`).
 // Pure: no DOM, no Preact.
+import { scriptType } from "./sanitize";
 import type { RepairProblem } from "./prompt";
 
 /** An action as the host lists it (`GET /api/v1/actions?context=current`), as far as Builder reads it. */
@@ -142,7 +143,7 @@ export function usedActions(html: string): UsedActions {
   const ids: string[] = [];
   let dynamic = false;
   for (const script of html.matchAll(SCRIPT_RE)) {
-    const type = /\btype\s*=\s*["']?([^"'\s>]*)/i.exec(script[1] ?? "")?.[1] ?? "";
+    const type = scriptType(script[1] ?? "");
     if (type && !/^(?:text\/javascript|application\/javascript|module)$/i.test(type)) continue;
     const body = script[2] ?? "";
     for (const m of body.matchAll(USE_RE)) {
@@ -172,13 +173,16 @@ export function usesActions(html: string): boolean {
  * catalog holds only actions that read, so "not in the catalog" is the refusal. With no catalog (outside Mini, or the
  * list did not load) every use is refused: nothing can be vouched for.
  */
-export function useProblems(html: string, catalog: readonly CatalogAction[] | undefined): RepairProblem[] {
+export function useProblems(html: string, catalog: readonly CatalogAction[] | undefined, before?: string): RepairProblem[] {
   const used = usedActions(html);
   const problems: RepairProblem[] = [];
   if (used.dynamic) {
     problems.push({ code: "use.dynamic", message: 'mini.use must name its action as plain text in quotes, like mini.use("notes.list.v1", {}), so Mini can show the person what the app reads.' });
   }
   const known = new Set((catalog ?? []).map((a) => a.id));
+  // What the app read from before this turn was vouched for and allowed then. It stays, so a change to such an app still
+  // works while the list of actions is empty or could not be read; Mini itself refuses an action that is gone.
+  if (before) for (const id of usedActions(before).ids) known.add(id);
   const offered = (catalog ?? []).slice(0, 6).map((a) => a.id);
   for (const id of used.ids) {
     if (known.has(id)) continue;
