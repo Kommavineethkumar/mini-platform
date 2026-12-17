@@ -43,7 +43,13 @@ vi.mock("@mini/sdk", async (original) => ({ ...await original<typeof import("@mi
   },
 } }));
 vi.mock("./sections/Projects", () => ({ openBoard: world.openBoard }));
-vi.mock("./sections/BlockedEscalation", () => ({ BlockedEscalation: () => null }));
+vi.mock("./sections/BlockedEscalation", async () => {
+  const { useLayoutEffect } = await import("preact/hooks");
+  return { BlockedEscalation: ({ onSummary }: { onSummary?: (s: { count: number; check: "settled" }) => void }) => {
+    useLayoutEffect(() => { onSummary?.({ count: 0, check: "settled" }); }, [onSummary]);
+    return null;
+  } };
+});
 
 const row = (title: string): OrgNotification => ({
   id: `notice-${title}`, title, body: title, kind: "task", taskId: `task-${title}`, commentId: "comment",

@@ -23,7 +23,7 @@ import { NEEDS_LIMIT, NEED_FILTER_LABEL, applyNeedFilter, needCounts, needFilter
 import { isoDay } from "../projects";
 import type { OrgTask } from "../types";
 import { openBoard } from "./Projects";
-import { BlockedEscalation } from "./BlockedEscalation";
+import { BlockedEscalation, type DecisionSummary } from "./BlockedEscalation";
 import { ApprovalsRow, DueLine, NEEDS_TITLE, NeedsEmpty, TaskRow } from "./WhatNeedsMe";
 
 /** What Home already has loaded and hands to the list, so one list shows it all: this person's tasks and the approvals count. */
@@ -61,7 +61,7 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
   const refresh = () => { if (active.current) void rows.reload(); };
   const [filter, setFilter] = useState<NeedFilter>("all");
   const [showAll, setShowAll] = useState(false);
-  const [deciding, setDeciding] = useState(0);
+  const [decisions, setDecisions] = useState<DecisionSummary>({ count: 0, check: "checking" });
   const today = extra?.today ?? isoDay();
   const merged = useMemo(() => whatNeedsMe({ tasks: extra?.tasks ?? [], meId: s.me.user.id, today, notifications: rows.data ?? [], approvals: extra?.approvals }),
     [extra?.tasks, extra?.approvals, rows.data, s.me.user.id, today]);
@@ -149,7 +149,7 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
   const counts = needCounts(merged.items);
   const list = applyNeedFilter(merged.items, shown);
   const visible = showAll ? list : list.slice(0, NEEDS_LIMIT);
-  const waiting = merged.waiting + deciding;
+  const waiting = merged.waiting + decisions.count;
   // The inbox read may fail while the tasks and approvals Home handed in are fine: those rows still show.
   const loaded = rows.data !== undefined;
   const noticeRow = (it: Extract<NeedItem, { type: "notice" }>) => {
@@ -197,13 +197,14 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
           <CollabAvatarStack peers={state.peers} />
         </div>
       )}
-      <BlockedEscalation org={org} routedToMe hideEmpty onCount={setDeciding} />
+      <BlockedEscalation org={org} routedToMe hideEmpty onSummary={setDecisions} />
       {readError && <p role="alert">{readError}</p>}
       {(!loaded || rows.error) && <Async res={rows} rows={3}>{() => null}</Async>}
-      {loaded && !rows.loading && !rows.error && merged.items.length === 0 && deciding === 0 &&
+      {loaded && !rows.loading && !rows.error && merged.items.length === 0 && decisions.count === 0 &&
         (extra?.dueTaskCheck === "checking" ? <p class="muted pt-need-empty" role="status">Checking for due tasks…</p>
           : extra?.dueTaskCheck === "unavailable" ? <p class="muted pt-need-empty" role="status">Could not check for due tasks.</p>
-          : <NeedsEmpty />)}
+          : decisions.check === "checking" ? <p class="muted pt-need-empty" role="status">Checking for decisions…</p>
+          : decisions.check === "settled" ? <NeedsEmpty /> : null)}
       {chips.length > 0 && (
         <ChipGroup label="Show" class="pt-inbox-filters">
           {chips.map((f) => <Chip key={f} pressed={shown === f} count={counts[f] || undefined} onClick={() => setFilter(f)}>{NEED_FILTER_LABEL[f]}</Chip>)}

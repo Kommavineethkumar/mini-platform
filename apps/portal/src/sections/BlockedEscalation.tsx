@@ -1,6 +1,6 @@
 // "Waiting on a decision" (Prompt 59): why a job is held up, who the escalation went to, and the
 // acknowledgement both teams see. Shown inside Home's "Needs you", Approvals and the Agent runs; not a feed of its own.
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Pill, textPx } from "@mini/kit";
 import { Async, useBusy, useNow, useResource } from "../kitx";
 import { useSession } from "../session";
@@ -17,36 +17,38 @@ const KIND: Record<EscStatus, "ok" | "warn" | "danger" | "neutral" | "progress">
 
 export const WAITING_TITLE = "Waiting on a decision";
 
+export type DecisionSummary = { count: number; check: "checking" | "unavailable" | "settled" };
+
 /**
  * `hideEmpty` (Home): nothing at all is rendered while there is nothing to decide, and the heading sits one level lower,
- * inside the list that hosts it. `onCount` reports how many decisions are listed, so the host can count them and choose
- * its own empty state.
+ * inside the list that hosts it. `onSummary` separates the visible count from the current check for the host empty state.
  */
-export function BlockedEscalation({ org, routedToMe = false, workOrderId, hideEmpty = false, onCount }: {
-  org: string; routedToMe?: boolean; workOrderId?: string; hideEmpty?: boolean; onCount?: (count: number) => void;
+export function BlockedEscalation({ org, routedToMe = false, workOrderId, hideEmpty = false, onSummary }: {
+  org: string; routedToMe?: boolean; workOrderId?: string; hideEmpty?: boolean; onSummary?: (summary: DecisionSummary) => void;
 }) {
   const s = useSession();
   const account = s.account;
   const meId = s.me.user.id;
   // A scope change is not a refresh: never keep the previous scope's rows on screen.
-  return <ScopedBlockedJobs key={JSON.stringify([account, meId, org, routedToMe, workOrderId])} {...{ account, meId, org, routedToMe, workOrderId, hideEmpty, onCount }} />;
+  return <ScopedBlockedJobs key={JSON.stringify([account, meId, org, routedToMe, workOrderId])} {...{ account, meId, org, routedToMe, workOrderId, hideEmpty, onSummary }} />;
 }
 
-function ScopedBlockedJobs({ account, meId, org, routedToMe, workOrderId, hideEmpty, onCount }: {
-  account: string; meId: string; org: string; routedToMe: boolean; workOrderId?: string; hideEmpty: boolean; onCount?: (count: number) => void;
+function ScopedBlockedJobs({ account, meId, org, routedToMe, workOrderId, hideEmpty, onSummary }: {
+  account: string; meId: string; org: string; routedToMe: boolean; workOrderId?: string; hideEmpty: boolean; onSummary?: (summary: DecisionSummary) => void;
 }) {
   const now = useNow();
   const res = useResource(() => blockedDecisions(account, org, { routedToMe, workOrderId }), [], false, ["tasks"]);
   const count = res.data?.length ?? 0;
-  useEffect(() => { onCount?.(count); }, [count]);
-  useEffect(() => () => onCount?.(0), []);
+  const check = res.loading || res.data === undefined && !res.error ? "checking" : res.error ? "unavailable" : "settled";
+  useLayoutEffect(() => { onSummary?.({ count, check }); }, [count, check, onSummary]);
+  const visible = count === 0 && res.error ? { ...res, data: undefined } : res;
   // On Home an empty list is not a panel: no heading, no "nothing here" line. A failed read still says so.
   if (hideEmpty && count === 0 && !res.error) return null;
   const Heading = hideEmpty ? "h4" : "h2";
   return (
     <section aria-label={WAITING_TITLE} style={{ marginBottom: "var(--sp-4)" }}>
       <Heading style={{ fontSize: hideEmpty ? "var(--fs-body)" : "var(--fs-lead)", margin: "0 0 var(--sp-2)" }}>{WAITING_TITLE}</Heading>
-      <Async res={res} rows={2} isEmpty={(l) => l.length === 0} empty={<p class="muted">Nothing is waiting on a decision. A job that needs one before its deadline shows up here.</p>}>
+      <Async res={visible} rows={2} isEmpty={(l) => l.length === 0} empty={<p class="muted">Nothing is waiting on a decision. A job that needs one before its deadline shows up here.</p>}>
         {(list) => (
           <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
             {sortDecisions(list).map((d) => (
