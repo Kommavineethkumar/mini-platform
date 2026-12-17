@@ -6,7 +6,7 @@
 // and exactly one action: Update where that place shows an older version, else Open where Builder has a way back, else none.
 //
 // Pure: which places, the words of each row, and which action.
-import type { WorkFeedback, WorkFeedbackApp } from "@mini/sdk";
+import type { WorkBoardUpdate, WorkFeedback, WorkFeedbackApp } from "@mini/sdk";
 import { askedTo, waitingQuestions, type AskedQuestion } from "./ask";
 import { isSketchNoteId, type SketchRecord } from "./arrivedSketch";
 import { noteCount, noteOf, type HomeNote } from "./feedback";
@@ -81,15 +81,35 @@ export const waitingWords = (n: number): string => (n === 1 ? "1 question waitin
 
 const isSketchNote = (n: HomeNote): boolean => { const k = noteOf(n.key); return !!k && isSketchNoteId(k.id); };
 
+/** The place a note came back from: the review session (Creative), the sketch (its own note), else the board. */
+export const placeOfNote = (n: HomeNote): WhereKind => (n.from === "creative" ? "session" : isSketchNote(n) ? "sketch" : "board");
+
 /** The notes per place: the board's (not the sketch's own), the session's, and the sketch's. */
 export function notesPerPlace(notes: readonly HomeNote[]): Record<WhereKind, number> {
   const out: Record<WhereKind, number> = { board: 0, session: 0, sketch: 0 };
-  for (const n of notes) {
-    if (n.from === "creative") out.session++;
-    else if (isSketchNote(n)) out.sketch++;
-    else out.board++;
-  }
+  for (const n of notes) out[placeOfNote(n)]++;
   return out;
+}
+
+/** Notes from one place: a row's count opens the list showing these only (view state, never kept). */
+export interface NotesFrom { kind: WhereKind; name: string }
+/** The notes that came back from that one place, in the list's order. */
+export const notesFrom = (notes: readonly HomeNote[], kind: WhereKind): HomeNote[] => notes.filter((n) => placeOfNote(n) === kind);
+/** The line at the top of a list showing one place's notes: "Notes from Launch board". */
+export const notesFromLine = (name: string): string => `Notes from ${name}`;
+/** The link that clears it. */
+export const SHOW_ALL_NOTES = "Show all notes";
+/** The row's count, read out: "3 notes from Launch board". */
+export const notesFromLabel = (count: number, name: string): string => `${count === 1 ? "1 note" : `${count} notes`} from ${name}`;
+
+/**
+ * A row's state split around its notes count, so the count can be a quiet link: "Shows an older version" and "3 notes". No count
+ * part when the place has no notes, or its phrase does not end with them.
+ */
+export function stateParts(p: Pick<WherePlace, "state" | "notes">): { lead: string; count: string | null } {
+  const count = p.notes > 0 ? noteCount(Array.from({ length: p.notes })) : null;
+  if (!count || !p.state.endsWith(count)) return { lead: p.state, count: null };
+  return { lead: p.state.slice(0, -count.length).replace(/ · $/, ""), count };
 }
 
 /** The questions still waiting for a first answer, per place they went to. */
@@ -151,3 +171,15 @@ export function actionWords(p: Pick<WherePlace, "kind" | "app" | "name" | "actio
   if (p.action === "open") return { text: OPEN_WORDS, label: `Open ${p.name} in ${APP_NAME[p.app]}` };
   return null;
 }
+
+/** What a row's own Update did, said in that row ("Updated", "Couldn't reach Canvas"). */
+export function rowUpdated(kind: WhereKind, r: WorkBoardUpdate): { text: string; ok: boolean } {
+  const app = APP_NAME[WHERE_APP[kind]];
+  if (r.state === "updated") return { text: "Updated", ok: true };
+  if (r.state === "refused") return { text: kind === "session" ? `${app} couldn't tell the review session` : `${app} couldn't update the board`, ok: false };
+  return { text: `Couldn't reach ${app}`, ok: false };
+}
+
+/** The Update's words while it is on its way: "Updating…", read out "Updating the board". */
+export const UPDATING_WORDS = "Updating…";
+export const updatingLabel = (label: string): string => label.replace(/^Update\b/, "Updating");

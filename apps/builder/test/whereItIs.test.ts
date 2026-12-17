@@ -8,6 +8,7 @@ import type { HomeNote } from "../src/core/feedback";
 import {
   actionWords, BOARD_NAME, inStepPlace, notesPerPlace, sentState, SESSION_NAME, SHOWS_OLDER, SHOWS_THIS, SKETCHED_HERE, waitingPerPlace,
   waitingWords, whereLabel, wherePlaces, WHERE_TITLE, type WhereInput,
+  notesFrom, notesFromLabel, notesFromLine, placeOfNote, rowUpdated, SHOW_ALL_NOTES, stateParts, updatingLabel,
 } from "../src/core/whereItIs";
 
 const BOARD: WorkFeedback = { notes: [], place: { title: "Launch board", back: { go: "f1:3" } } };
@@ -126,5 +127,47 @@ describe("Where this app is: words", () => {
     expect(inStepPlace("board")).toBe("canvas");
     expect(inStepPlace("session")).toBe("creative");
     expect(inStepPlace("sketch")).toBeNull();
+  });
+});
+
+describe("Notes from one place", () => {
+  it("knows which place each note came back from, and keeps only that place's notes in order", () => {
+    const sketchNote = note(sketchNoteKey(SKETCH), "canvas");
+    const notes = [note("canvas:a", "canvas"), note("creative:b", "creative"), sketchNote, note("canvas:c", "canvas")];
+    expect(notes.map(placeOfNote)).toEqual(["board", "session", "sketch", "board"]);
+    expect(notesFrom(notes, "board").map((n) => n.key)).toEqual(["canvas:a", "canvas:c"]);
+    expect(notesFrom(notes, "session").map((n) => n.key)).toEqual(["creative:b"]);
+    expect(notesFrom(notes, "sketch")).toEqual([sketchNote]);
+  });
+
+  it("names the place and reads the count out with it", () => {
+    expect(notesFromLine("Launch board")).toBe("Notes from Launch board");
+    expect(SHOW_ALL_NOTES).toBe("Show all notes");
+    expect(notesFromLabel(3, "Launch board")).toBe("3 notes from Launch board");
+    expect(notesFromLabel(1, "Tally sketch")).toBe("1 note from Tally sketch");
+  });
+
+  it("splits a row's state around its count, so the count can be a link", () => {
+    expect(stateParts({ state: "Shows an older version · 3 notes", notes: 3 })).toEqual({ lead: "Shows an older version", count: "3 notes" });
+    expect(stateParts({ state: "1 note", notes: 1 })).toEqual({ lead: "", count: "1 note" });
+    expect(stateParts({ state: `${SKETCHED_HERE} · 1 note`, notes: 1 })).toEqual({ lead: SKETCHED_HERE, count: "1 note" });
+    // No notes, or a phrase that says questions instead: no count part.
+    expect(stateParts({ state: SHOWS_THIS, notes: 0 })).toEqual({ lead: SHOWS_THIS, count: null });
+    expect(stateParts({ state: "Shows this version · 1 question waiting", notes: 2 })).toEqual({ lead: "Shows this version · 1 question waiting", count: null });
+  });
+});
+
+describe("What a row's Update did", () => {
+  it("says it in a few words, naming the app that could not be reached", () => {
+    expect(rowUpdated("board", { state: "updated", added: 1, gone: 0 })).toEqual({ text: "Updated", ok: true });
+    expect(rowUpdated("board", { state: "absent" })).toEqual({ text: "Couldn't reach Canvas", ok: false });
+    expect(rowUpdated("session", { state: "absent" })).toEqual({ text: "Couldn't reach Creative", ok: false });
+    expect(rowUpdated("board", { state: "refused" })).toEqual({ text: "Canvas couldn't update the board", ok: false });
+    expect(rowUpdated("session", { state: "refused" })).toEqual({ text: "Creative couldn't tell the review session", ok: false });
+  });
+
+  it("reads out that an Update is on its way", () => {
+    expect(updatingLabel("Update the board")).toBe("Updating the board");
+    expect(updatingLabel("Update the review session")).toBe("Updating the review session");
   });
 });

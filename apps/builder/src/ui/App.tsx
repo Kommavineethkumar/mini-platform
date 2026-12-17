@@ -70,7 +70,7 @@ import type { SketchRecord } from "../core/arrivedSketch";
 import { ArrivedSketch } from "./ArrivedSketch";
 import { useSketchBook, useSketchNotes, useTellMade } from "./sketchHome";
 import { useWhereItIs } from "./WhereItIs";
-import { wherePlaces } from "../core/whereItIs";
+import { wherePlaces, type NotesFrom } from "../core/whereItIs";
 import { sketchFor } from "../core/arrivedSketch";
 import { askOf, dropLined, type LineHold, type LinedUp, lineUp, lineUpOn, toFront, together } from "../core/lineUp";
 import { claimsAfter, forFrame, leftSearches, toggleLeft, type Tracked, type WatchPhase, watchOn } from "../core/watchWork";
@@ -1263,8 +1263,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     session: { sent: boardInStep.sentTo.includes("creative"), behind: boardInStep.to.includes("creative"), answer: feedbackHome.answers.creative },
     sketch: sketchFor(sketches.book, draft.projectId), notes: feedbackHome.notes, questions: askSession.questions,
   }) : []), [placesOn, boardInStep.sentTo.join(), boardInStep.to.join(), feedbackHome.answers, sketches.book, draft.projectId, feedbackHome.notes, askSession.questions]);
+  // Notes from one place: a row's count opens the strip's list showing that place's notes (view state, for this app only).
+  const [notesFrom, setNotesFrom] = useState<(NotesFrom & { at: number; project: string | null | undefined }) | null>(null);
   const whereIs = useWhereItIs({ on: placesOn, name: activeTitle, places: placesNow, busy: boardInStep.busy,
-    onUpdate: (to) => { void boardInStep.update(to); }, onOpen: (b) => { void openBack(b, setSendNote); } });
+    onUpdate: (to) => boardInStep.update(to).then((r) => r?.[to]), onOpen: (b) => { void openBack(b, setSendNote); },
+    onNotes: (kind, name) => setNotesFrom((f) => ({ kind, name, at: (f?.at ?? 0) + 1, project: draft.projectId })) });
 
   if (atStart) {
     const view = host.openView;
@@ -1331,7 +1334,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           {...(view ? { onOpen: (n: HomeNote) => { const b = n.place.back; if (b) void openBack(b, setSendNote); } } : {})}
           inStep={{ behind: boardInStep.behind, to: boardInStep.to, said: boardInStep.said, busy: boardInStep.busy, onUpdate: () => { void boardInStep.update(); } }}
           ask={askSession.canAsk ? { busy: askSession.busy, onAsk: askSession.send, places: askSession.places, chosen: askSession.chosen, onToggle: askSession.toggle } : null}
-          questions={askSession.questions} asked={askSession.said} />}
+          questions={askSession.questions} asked={askSession.said} notesFrom={notesFrom?.project === draft.projectId ? notesFrom : null} />}
         {whereIs.sheet}
         {/* One banner at a time: model access first, then an ask that came to nothing. */}
         {access === "none" ? (

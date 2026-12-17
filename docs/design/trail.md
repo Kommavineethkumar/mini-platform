@@ -691,12 +691,23 @@ adding to the strip:
   - the state: "Shows this version" or "Shows an older version" (only where this device sent the app, so there is something to
     compare; else "Sent here"), then "3 notes" from there, else "1 question waiting" there; the sketch says "Sketched here" and
     its own note ("· 1 note") while the app lacks parts it has;
-  - the action: **Update** where that place shows an older version, which does what the strip's Update does for that place only
-    (the strip's live region says what came of it, even while the other place is still behind); else **Open**, through the
-    re-checked way back, which closes the panel; else nothing, when Builder has no way back to it yet. The button stays the same
-    element when Update turns into Open, so the focus stays on the row; while an Update is on its way it is `aria-disabled`.
-  The notes count is plain words: the notes list has no filter by place, and a second control in the row would break the one
-  action.
+  - the action: **Update** where that place shows an older version, which does what the strip's Update does for that place only;
+    else **Open**, through the re-checked way back, which closes the panel; else nothing, when Builder has no way back to it yet.
+    The button stays the same element when Update turns into Open, so the focus stays on the row (a row left with no action
+    hands the focus to the panel).
+- **Update says what it did, in its row.** While an Update is on its way, its button reads "Updating…" (read out "Updating the
+  board") and every Update in the panel is `aria-disabled`, so the focus stays and a second press does nothing. When it is done,
+  the row says the result under its state in a polite live region of its own ("Updated", "Couldn't reach Canvas", "Canvas
+  couldn't update the board"), and the strip's live region says it too, even while the other place is still behind. Once
+  Builder's books say the place shows this version, the row's state reads "Shows this version" and its action becomes Open (or
+  none). The words stay while the panel is open; a failed one keeps its Update for another try.
+- **Notes from one place.** A row's notes count ("3 notes") is a quiet link, the kit's muted link button in the state's own
+  words, named "3 notes from Launch board"; it is not a second action (each row still has one). Pressed, it closes the panel and
+  opens the strip's notes list showing only that place's notes, under one line naming it ("Notes from Launch board", which takes
+  the focus) with a "Show all notes" link that clears it. While it shows one place, the question field and the questions still
+  waiting step aside. The strip's own Read always means every note: pressed while one place's show, it shows them all. The
+  filter is view state only: closing the list, Change this or Show all clears it, it is never kept, and when the last note from
+  that place leaves, the list shows all again. A count of questions waiting stays plain words.
 - **Motion.** The panel fades and scales in as every kit popover does; its rows arrive a beat apart, like the Trail chips. With
   reduced motion (the Settings choice, else the system's), or in a hidden frame, nothing moves. Kit tokens only; the action is
   the kit's link button in the accent, as the strip's own.
@@ -707,8 +718,10 @@ adding to the strip:
 
 Code: `apps/builder/src/core/whereItIs.ts` (which places, their state and their one action), `ui/WhereItIs.tsx` and
 `WhereItIs.css` (the panel and `useWhereItIs`, which gives the kit Trail's `here.open`), `ui/kit/src/trail.tsx` (`TrailHereOpen`:
-the last chip as a button), with `sentTo` and `update(only)` in `ui/BoardInStep.tsx` and `answers` in `ui/FeedbackHome.tsx`.
-Tests: `apps/builder/test/whereItIs.test.ts`, `whereItIs.ui.test.tsx`, `ui/kit/src/trail.test.tsx`.
+the last chip as a button), with `sentTo` and `update(only)` (which answers each place's result) in `ui/BoardInStep.tsx`, `answers` in `ui/FeedbackHome.tsx`,
+and the `notesFrom` place filter of the notes list in `ui/AroundThisApp.tsx` (with `notesFrom`, `stateParts` and `rowUpdated` in
+`core/whereItIs.ts`). Tests:
+`apps/builder/test/whereItIs.test.ts`, `whereItIs.ui.test.tsx`, `ui/kit/src/trail.test.tsx`.
 
 ## Choices
 

@@ -13,6 +13,10 @@
 // Undo, "Updated: …", a place that could not be reached) is said in one shared polite live region inside the strip, never as a
 // row of its own. On a narrow window the strip wraps to two lines at most, the path first.
 //
+// Notes from one place (Where this app is, ui/WhereItIs.tsx): a row's notes count opens this list showing that place's notes only,
+// under a line naming it ("Notes from Launch board") with "Show all notes" to clear it. View state only: Read, closing the
+// list or Show all clears it.
+//
 // One look: the strip's words have one size and colour (the Trail chips' meta words), one spacing scale (the kit's --sp-*), the
 // one action is the kit's link button in the accent, and one motion: the Trail chips and the notes' app marks arrive a beat apart,
 // left to right; everything else simply fades. With reduced motion (Settings, else the system), or in a hidden frame, nothing
@@ -28,6 +32,7 @@ import { AskField } from "./AskSession";
 import { behindShort, behindWords, UPDATE_WORDS, updateLabel, type InStepTo } from "../core/inStep";
 import type { Said } from "./BoardInStep";
 import type { DoneAfter } from "./FeedbackHome";
+import { notesFrom, notesFromLine, SHOW_ALL_NOTES, type NotesFrom } from "../core/whereItIs";
 
 /**
  * The one thing the strip asks for, by priority: bring a place up to date, else read the notes, else (no notes, and the board or
@@ -73,6 +78,8 @@ export interface AroundThisAppProps {
   } | null;
   questions?: readonly AskedQuestion[];
   asked?: Said | null;
+  /** Where this app is: open the list showing one place's notes only; a new `at` opens it again. */
+  notesFrom?: (NotesFrom & { at: number }) | null;
 }
 
 const LIST_ID = "bd-feedback-list";
@@ -87,6 +94,23 @@ export function AroundThisApp(p: AroundThisAppProps) {
   const [open, setOpen] = useState(false);
   // The list was opened from "Ask the session": the field takes the focus.
   const [askFirst, setAskFirst] = useState(false);
+  // Notes from one place: the list shows only these while it is set.
+  const [only, setOnly] = useState<NotesFrom | null>(null);
+  const fromLine = useRef<HTMLParagraphElement>(null);
+  const shownOnly = useMemo(() => (only ? notesFrom(notes, only.kind) : null), [notes, only]);
+  // When the last note from there leaves, the list shows all again.
+  useEffect(() => { if (shownOnly && shownOnly.length === 0) setOnly(null); }, [shownOnly?.length]);
+  const filtered = !!only && !!shownOnly && shownOnly.length > 0;
+  const listNotes = filtered && shownOnly ? shownOnly : notes;
+  // A row's count asked for one place's notes: the list opens with them, the focus on the line naming the place.
+  useEffect(() => {
+    const want = p.notesFrom;
+    if (!want || notesFrom(notes, want.kind).length === 0) return;
+    setOnly({ kind: want.kind, name: want.name });
+    setAskFirst(false);
+    setOpen(true);
+    requestAnimationFrame(() => fromLine.current?.focus({ preventScroll: true }));
+  }, [p.notesFrom?.at]);
   const strip = useRef<HTMLElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const said = useRef<HTMLParagraphElement>(null);
@@ -113,10 +137,10 @@ export function AroundThisApp(p: AroundThisAppProps) {
   const problem = inStep.said && !inStep.said.ok && inStep.behind ? inStep.said : null;
   const message = updated ?? problem ?? p.asked ?? null;
   // Answers to a question asked here stand under it; the rest stay as they come (core/ask.ts).
-  const rows = useMemo(() => listRows(notes, p.questions ?? []), [notes, p.questions]);
+  const rows = useMemo(() => listRows(listNotes, p.questions ?? []), [listNotes, p.questions]);
   const order = useMemo(() => rowNotes(rows), [rows]);
   // Questions sent here that nothing has answered yet: they stand under the field, so the person sees their question went somewhere.
-  const waiting = useMemo(() => (p.ask ? waitingByQuestion(p.questions ?? [], notes) : []), [p.ask, p.questions, notes]);
+  const waiting = useMemo(() => (p.ask && !filtered ? waitingByQuestion(p.questions ?? [], notes) : []), [p.ask, filtered, p.questions, notes]);
 
   // Point at the part: the note whose part the preview outlines; taken away when that note leaves the list or the list closes.
   const pointed = useRef<string | null>(null);
@@ -132,7 +156,12 @@ export function AroundThisApp(p: AroundThisAppProps) {
   const onPoint = useRef(p.onPoint);
   onPoint.current = p.onPoint;
   useEffect(() => () => { if (pointed.current) onPoint.current?.(null); }, []);
-  const close = () => { setOpen(false); toggle()?.focus(); };
+  const close = () => { setOpen(false); setOnly(null); toggle()?.focus(); };
+  const showAll = () => {
+    setOnly(null);
+    // The focus moves on to the first note of the whole list (else the count).
+    requestAnimationFrame(() => (list.current?.querySelector<HTMLButtonElement>(".bd-feedback-change") ?? toggle())?.focus());
+  };
   // After a note leaves the list, the next one (else the count, else Undo) keeps the focus, so the keyboard is never dropped.
   const leave = (i: number, key: string, act: (key: string) => void) => {
     act(key);
@@ -158,7 +187,8 @@ export function AroundThisApp(p: AroundThisAppProps) {
     <span aria-hidden="true">{noteCount(notes)}</span>
     <span class="sr-only">{feedbackLine(notes)}</span>
   </>;
-  const toggleProps = { "aria-expanded": open, "aria-controls": LIST_ID, onClick: () => { setAskFirst(false); setOpen((o) => !o); } };
+  // Read always means all the notes: pressed while the list shows one place's, it shows them all and stays open.
+  const toggleProps = { "aria-expanded": open, "aria-controls": LIST_ID, onClick: () => { setAskFirst(false); if (filtered) { setOnly(null); setOpen(true); } else setOpen((o) => !o); } };
   // The items after what a press said, each one plain words or the one action, a quiet dot between them.
   const items: { key: string; node: ComponentChildren }[] = [];
   if (notes.length > 0 && ask === "read") {
@@ -170,7 +200,7 @@ export function AroundThisApp(p: AroundThisAppProps) {
   }
   if (ask === "ask") {
     items.push({ key: "ask", node: <button type="button" class={linkButtonClass("accent", "inline", "hover", "bd-feedback-line bd-around-act")} aria-expanded={listOpen}
-      aria-label={askLabel(p.ask?.places ?? ["creative"])} aria-controls="bd-ask" onClick={() => { setAskFirst(!listOpen); setOpen(!listOpen); }}>{ASK_SESSION_WORDS}</button> });
+      aria-label={askLabel(p.ask?.places ?? ["creative"])} aria-controls="bd-ask" onClick={() => { setOnly(null); setAskFirst(!listOpen); setOpen(!listOpen); }}>{ASK_SESSION_WORDS}</button> });
   }
   if (ask === "update") {
     if (!problem) items.push({ key: "behind", node: <span class="bd-around-words" title={behindWords(inStep.to)}>{behindShort(inStep.to)}</span> });
@@ -196,7 +226,7 @@ export function AroundThisApp(p: AroundThisAppProps) {
           {n.part && <span class="bd-feedback-part">On {n.part}</span>}
         </p>
         <div class="bd-feedback-acts">
-          <Button kind="primary" size="sm" class="bd-feedback-change" onClick={() => { setOpen(false); p.onChange(n); }}>{n.act ?? "Change this"}</Button>
+          <Button kind="primary" size="sm" class="bd-feedback-change" onClick={() => { setOpen(false); setOnly(null); p.onChange(n); }}>{n.act ?? "Change this"}</Button>
           <Button kind="ghost" size="sm" onClick={() => leave(i, n.key, p.onDone)}>Done</Button>
           <Button kind="ghost" size="sm" onClick={() => leave(i, n.key, p.onLater)}>Not now</Button>
         </div>
@@ -230,12 +260,19 @@ export function AroundThisApp(p: AroundThisAppProps) {
           {items.map((x) => <span key={x.key} class="bd-around-item">{x.node}</span>)}
         </div>
       </div>
-      {listOpen && p.ask && <AskField busy={p.ask.busy} onAsk={p.ask.onAsk} onClose={close} focus={askFirst}
+      {listOpen && p.ask && !filtered && <AskField busy={p.ask.busy} onAsk={p.ask.onAsk} onClose={close} focus={askFirst}
         {...(p.ask.places ? { places: p.ask.places } : {})} {...(p.ask.chosen ? { chosen: p.ask.chosen } : {})} {...(p.ask.onToggle ? { onToggle: p.ask.onToggle } : {})} />}
       {listOpen && notes.length === 0 && <p class="bd-ask-none">{NO_NOTES_LINE}</p>}
       {listOpen && (rows.length > 0 || waiting.length > 0) && (
-        <ul id={LIST_ID} ref={list} class="bd-feedback-list" aria-label="Notes that came back"
+        <ul id={LIST_ID} ref={list} class="bd-feedback-list" aria-label={filtered && only ? notesFromLine(only.name) : "Notes that came back"}
           onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } }}>
+          {/* Notes from one place: the line naming it, at the top of the list, with the link that shows them all. */}
+          {filtered && only && (
+            <li key="from" class="bd-feedback-from-line">
+              <p ref={fromLine} class="bd-feedback-only" tabIndex={-1}>{notesFromLine(only.name)}</p>
+              <button type="button" class={linkButtonClass("muted", "inline", "hover", "bd-feedback-all")} onClick={showAll}>{SHOW_ALL_NOTES}</button>
+            </li>
+          )}
           {waiting.length > 0 && (
             <li key="waiting" class="bd-ask-group bd-ask-waiting">
               <p class="bd-ask-heading">{WAITING_HEADING}</p>

@@ -112,10 +112,10 @@ export function useBoardInStep(
     sent: (p: string | null | undefined, outline: WorkOutline, to: InStepTo = "canvas", parts?: readonly WorkScreenPart[] | null) => {
       if (live && p && store(to)) keep(to, keepSent(booksRef.current[to], p, outline, parts));
     },
-    /** Bring every place that is behind up to date, or only `only` (Where this app is: one row's Update). */
-    update: async (only?: InStepTo) => {
+    /** Bring every place that is behind up to date, or only `only` (Where this app is: one row's Update, which says its own result). */
+    update: async (only?: InStepTo): Promise<InStepResults | undefined> => {
       const asked = only ? behindIn.filter((to) => to === only) : [...behindIn];
-      if (!asked.length || busy || !project || !now || !host) return;
+      if (!asked.length || busy || !project || !now || !host) return undefined;
       const source = host.source();
       const results: InStepResults = {};
       setBusy(true);
@@ -131,6 +131,7 @@ export function useBoardInStep(
       }
       setBusy(false);
       setSaid({ ...inStepSaid(results), at: Date.now() });
+      return results;
     },
   };
 }
