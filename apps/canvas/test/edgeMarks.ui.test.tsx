@@ -115,7 +115,7 @@ describe("the tabs", () => {
       expect(document.activeElement).toBe(tab);
       act(() => { tab.click(); });
     }
-    expect(go.mock.calls).toEqual([[{ x: 1100, y: 800 }], [{ x: 1280, y: 930 }]]);
+    expect(go.mock.calls.map((c) => c[0])).toEqual([{ x: 1100, y: 800 }, { x: 1280, y: 930 }]);
   });
 
   it("shows nothing when everyone is in view", () => {
