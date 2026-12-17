@@ -1,9 +1,63 @@
 // @vitest-environment happy-dom
 // Jump to latest: shown only once the thread is scrolled well above its end; pressing it scrolls back down and hides it.
+import { Dialog } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { describe, expect, it } from "vitest";
 import { JumpToLatest, farFromBottom } from "../src/ui/JumpToLatest";
+
+describe("the transcript scroll shortcut's current owner", () => {
+  it.each(["modal", "composing End", "composing Home", "retired target"] as const)("does not steal Home or End from %s", async scenario => {
+    const box = document.createElement("div"), root = document.createElement("div"), modal = document.createElement("div");
+    document.body.append(box, root, modal);
+    box.tabIndex = -1;
+    Object.defineProperty(box, "scrollHeight", { value: 2300, configurable: true });
+    Object.defineProperty(box, "clientHeight", { value: 400, configurable: true });
+    Object.defineProperty(box, "scrollTo", { value: undefined, configurable: true });
+    box.scrollTop = 550;
+    let current: HTMLElement | null = box;
+    const target = () => current;
+    const pill = () => root.querySelector(".ag-jump-latest");
+    const press = async (key: string, from: Element, composing = false) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, isComposing: composing });
+      await act(() => { from.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    try {
+      await act(() => render(<JumpToLatest target={target} watch="this-thread" count={3} />, root));
+      await act(() => render(<JumpToLatest target={target} watch="this-thread" count={4} />, root));
+      expect(pill()?.querySelector(".ag-new-badge")?.textContent).toBe("New");
+      box.focus();
+      let from: HTMLElement = box;
+      if (scenario === "modal") {
+        await act(() => render(<Dialog title="Separate local review" onClose={() => {}}><button type="button">Review options</button></Dialog>, modal));
+        const review = modal.querySelector<HTMLButtonElement>('button:not([aria-label])');
+        if (!review) throw new Error("Missing modal control");
+        review.focus();
+        from = review;
+        expect(await press("Home", review)).toBe(false);
+      }
+      if (scenario === "retired target") current = null;
+      expect(await press(scenario === "composing Home" ? "Home" : "End", from, scenario.startsWith("composing"))).toBe(false);
+      expect(box.scrollTop).toBe(550);
+      expect(pill()?.querySelector(".ag-new-badge")?.textContent).toBe("New");
+      expect(document.activeElement).toBe(from);
+
+      current = box;
+      if (scenario === "modal") await act(() => render(null, modal));
+      box.focus();
+      expect(await press("End", box)).toBe(true);
+      expect(box.scrollTop).toBe(2300);
+      expect(pill()).toBeNull();
+    } finally {
+      await act(() => { render(null, modal); render(null, root); });
+      modal.remove();
+      root.remove();
+      box.remove();
+    }
+  });
+});
+
 
 describe("jump to latest", () => {
   it("counts the thread as far from the bottom only past the threshold", () => {

@@ -10,6 +10,12 @@ export function farFromBottom(el: { scrollHeight: number; scrollTop: number; cli
   return el.scrollHeight - el.scrollTop - el.clientHeight > px;
 }
 
+function threadScrollKey(event: KeyboardEvent, key: "Home" | "End"): boolean {
+  return event.key === key && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229
+    && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
+    && !typingIn(document.activeElement) && !document.querySelector("[aria-modal='true']");
+}
+
 /** A small floating "Jump to latest" pill over the thread, shown once the person has scrolled well up. It wears a "New"
  *  badge when messages arrived below while they read above, and the End key (outside a text box) does the same jump. */
 export function JumpToLatest({ target, watch, count }: { target: () => HTMLElement | null; watch?: unknown; /** How many items the thread holds; a rise while scrolled up marks the pill New. */ count?: number }) {
@@ -31,28 +37,25 @@ export function JumpToLatest({ target, watch, count }: { target: () => HTMLEleme
   }, [count]);
   const jump = () => {
     const el = target();
-    if (!el) return;
+    if (!el) return false;
     if (typeof el.scrollTo === "function") el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
     else el.scrollTop = el.scrollHeight;
     setShow(false);
     setFresh(false);
+    return true;
   };
   useEffect(() => {
     if (!show) return;
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "End" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.defaultPrevented) return;
-      if (typingIn(document.activeElement)) return;
-      e.preventDefault();
-      jump();
+      if (threadScrollKey(e, "End") && jump()) e.preventDefault();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [show]);
+  }, [show, target]);
   // Home (outside a text box) goes to the top of what the thread has loaded, the way End comes back down.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "Home" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.defaultPrevented) return;
-      if (typingIn(document.activeElement) || document.querySelector("[aria-modal='true']")) return;
+      if (!threadScrollKey(e, "Home")) return;
       const el = target();
       if (!el) return;
       e.preventDefault();
