@@ -15,8 +15,10 @@ import { KEY } from "./keys";
 import { memoryEnabled } from "./switch";
 import { dropParts, rollDigests, shadowed } from "./digest";
 import { vetDream, type Dropped } from "./dream";
+import { PASTE_HOLD, splitPaste } from "./importText";
 import { BM25_MIN, BM25_REL_MIN, MAX_DETAIL, MAX_TEXT, cleanAbout, cleanAliases, cleanText, guessType, mergeAliases, newItemId, normalize, retentionScore, scopeBoost, scopeLabel, searchText } from "./helpers";
 import { DEFAULT_MEMORY_CONFIG, DAY, webHostsSeen, hostIsNever, type MemoryConfig } from "./config";
+import { IMPORT_MAX_CHARS } from "./limits";
 import { SENSITIVE_WORD, firstSensitiveSite } from "./sensitiveHosts";
 import { renderTree, treeEntries, type MemoryFile, type TreeNames } from "./files";
 import { commitTree, diffHead, mergeLogs, prune, readHistory, withChanges, type Commit, type History } from "./history";
@@ -28,7 +30,7 @@ import { HALLWAY_REFUSAL, inRoom, isHallway, roomTag, sameRoom } from "./rooms";
 import { stopFor, stopOf, wordMatch, type CustomsStop } from "./customs";
 import { PASTE_MIN_WORDS, PasteProbe, matchSources, type PasteMatches, type PasteSource } from "../customs-paste";
 import { Bm25, contentSet, tokenEstimate, tokens } from "./text";
-import { MEMORY_TYPES, type About, type DreamOp, type DreamPlan, type LogEntry, type MemoryContext, type MemoryItem, type MemoryType, type PageScope, type SaveRequest, type SaveResult, type ScopeKind, type Shard, type Source, type Who } from "./types";
+import { MEMORY_TYPES, type About, type DreamOp, type DreamPlan, type ImportSummary, type LogEntry, type MemoryContext, type MemoryItem, type MemoryType, type PageScope, type SaveRequest, type SaveResult, type ScopeKind, type Shard, type Source, type Who } from "./types";
 
 const PAGE_SCOPES: readonly PageScope[] = ["person", "workspace", "project"];
 
@@ -812,6 +814,44 @@ export class MemoryEngine {
     return { loc: { scope: "workspace" } };
   }
 
+  /**
+   * Import notes the person pasted from another assistant. No model and no network: the text is split by rules, then each
+   * note goes through `save` as the import author, so it is screened like anything an agent writes and always waits in
+   * Suggested for a yes. Everything lands in the workspace (the person can Move it afterwards). Counts only come back;
+   * the text of a note that was left out is never carried.
+   */
+  async importNotes(raw: string, ctx: MemoryContext): Promise<ImportSummary> {
+    const out: ImportSummary = { added: 0, already: 0, leftOut: { credential: 0, sensitive: 0, injection: 0, declined: 0, tooLong: 0, other: 0 }, moreNotRead: 0, notDone: 0 };
+    if (await this.off(ctx)) return { ...out, stopped: "off" };
+    if (raw.length > IMPORT_MAX_CHARS) return { ...out, stopped: "too_long" };
+    const parts = splitPaste(raw);
+    out.already = parts.duplicatesInPaste;
+    out.moreNotRead = parts.moreNotRead;
+    out.leftOut.tooLong = parts.tooLong;
+    if (!parts.notes.length && !parts.tooLong && !parts.moreNotRead) return { ...out, stopped: "empty" };
+    await this.migrate();
+    // `save` only de-duplicates against active and dormant notes; a second paste of the same list must not stack a second copy of every proposal.
+    const have = new Set((await this.load({ scope: "workspace" })).items.filter((i) => i.status !== "superseded").map((i) => normalize(i.text)));
+    const todo: string[] = [];
+    for (const t of parts.notes) {
+      if (have.has(normalize(t))) out.already++;
+      else todo.push(t);
+    }
+    const who: Who = { author: "import", ...(ctx.chatId ? { chatId: ctx.chatId } : {}), hold: PASTE_HOLD, via: "paste" };
+    for (let i = 0; i < todo.length; i++) {
+      const r = await this.save({ text: todo[i], scope: "workspace" }, ctx, who);
+      if (r.status === "proposed" || r.status === "saved") out.added++;
+      else if (r.status === "duplicate") out.already++;
+      else if (r.code === "credential" || r.code === "sensitive" || r.code === "injection" || r.code === "declined") out.leftOut[r.code]++;
+      else if (r.code === "limit" || r.code === "off") {
+        out.stopped = r.code;
+        out.notDone = todo.length - i;
+        break;
+      } else out.leftOut.other++;
+    }
+    return out;
+  }
+
   /** Save one item through every safeguard. Never throws for a refusal; read `status`. */
   async save(req: SaveRequest, ctx: MemoryContext, who: Who): Promise<SaveResult> {
     if (who.author !== "person" && (await this.off(ctx))) return { status: "refused", code: "off", reason: "Memory is off here, so nothing was saved." };
@@ -859,6 +899,7 @@ export class MemoryEngine {
         why ??= reason;
       };
       if (who.author === "external") ask("Suggested by another tool through the CLI or MCP.");
+      else if (who.author === "import") ask(who.hold ?? PASTE_HOLD);
       else if (who.author === "agent" || who.author === "dream") {
         if (who.hold) ask(who.hold);
         else if (who.flagged) ask("A page this task read tried to give the agent instructions, so nothing was saved on its own.");
@@ -942,6 +983,7 @@ export class MemoryEngine {
         kind: who.author === "person" ? "sheet" : who.author === "external" ? "external" : who.author === "import" ? "migration" : "run",
         at: now, ...(who.runId ? { runId: who.runId } : {}), ...(who.chatId ? { chatId: who.chatId } : {}), ...(who.web?.length ? { web: who.web.slice(0, 3) } : {}), ...(who.flagged ? { flagged: true } : {}),
         ...(who.tools?.length ? { tools: who.tools.slice(0, 3) } : {}),
+        ...(who.via ? { via: who.via } : {}),
       };
       const item = this.make({ type, text, detail, scope: loc.scope, scopeId: loc.id, author: who.author, source, chats: who.chatId ? [who.chatId] : [], status, now, ctx, importance: clampInt(req.importance, 1, 5, 3), aliases, about });
       if (why) item.why = why;
