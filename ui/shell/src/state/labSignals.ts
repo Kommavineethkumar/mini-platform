@@ -173,3 +173,5 @@ export const labLibRollBack = signal(false);
 export const labTypedFields = signal(false);
 /** Molt (labs.molt): an open app that gets a new version changes in place, under a ripple, without a blank pane. */
 export const labMolt = signal(false);
+/** Unfold (labs.unfold): Mini opens with its glass flower rising to the middle of the screen and unfolding into the window (state/unfold.ts, frame/unfold.css). */
+export const labUnfold = signal(false);

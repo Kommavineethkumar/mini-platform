@@ -73,6 +73,75 @@
   }
 </script>
 <script>
+  // Unfold (Labs, `labs.unfold`): Mini's opening. The glass flower rises from the screen's lower edge to its middle, opens,
+  // and its warm centre grows into the window as Mini appears (the motion is frame/unfold.css). It is built here, before
+  // the first frame, so the window opens onto it. The switch is a core setting the host keeps; state/unfold.ts copies it
+  // into `mini.unfold` so this page can read it before there is a host. Main window only, once a launch (sessionStorage
+  // lasts as long as the window's page, so a reload of the shell does not play it again). `window.__MINI_UNFOLD__` plays it
+  // on request (turning the switch on in Labs shows it at once). Any key, click or scroll ends it early. Motion "off" skips
+  // it; reduced motion shows the flower still, in the middle, and clears.
+  (() => {
+    const play = () => {
+      const body = document.body;
+      if (!body || document.getElementById("mini-unfold")) return false;
+      let motion = "system";
+      try { motion = JSON.parse(localStorage.getItem("mini.motion") || '"system"'); } catch {}
+      if (motion === "off") return false;
+      let calm = motion === "reduced";
+      try { calm = calm || (motion !== "full" && matchMedia("(prefers-reduced-motion: reduce)").matches); } catch {}
+      const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+      const s = Math.round(Math.min(176, Math.max(88, Math.min(w, h) * 0.22)));
+      const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+      // The screen's middle in this page's coordinates (the window's own middle where the screen says nothing useful).
+      const sc = window.screen || {}, sw = sc.availWidth || 0, sh = sc.availHeight || 0;
+      const left = (Number(window.screenX) || 0) + Math.max(0, ((outerWidth || w) - w) / 2);
+      const top = (Number(window.screenY) || 0) + Math.max(0, (outerHeight || h) - h);
+      const mx = sw ? (sc.availLeft || 0) + sw / 2 - left : w / 2, my = sh ? (sc.availTop || 0) + sh / 2 - top : h / 2;
+      const cx = clamp(mx, s * 0.75, w - s * 0.75), cy = clamp(my, s * 0.75, h - s * 0.75);
+      // It starts just under the window's lower edge, below the screen's middle: where the Dock is.
+      const fx = clamp(mx, s * 0.5, w - s * 0.5), fy = h + s * 0.3;
+      const de = document.documentElement, r = de.classList.contains("mini-macos") ? 12 : 0;
+      const el = document.createElement("div");
+      el.id = "mini-unfold"; el.className = calm ? "unfold calm" : "unfold";
+      el.setAttribute("aria-hidden", "true"); el.setAttribute("data-wait", "");
+      const geo = { cx, cy, dx: fx - cx, dy: fy - cy, s, w, h, far: Math.hypot(w, h) * 0.55, r };
+      for (const k in geo) el.style.setProperty(`--uf-${k}`, `${Math.round(geo[k])}px`);
+      // The six petals of the mark (assets/brand/mini): where each sits on the 64-unit canvas, the way its glass deepens
+      // (from its tip to the centre) and its direction from the centre.
+      const petals = [[18, 2, 180, 0, -1], [31.9, 10, 240, 0.866, -0.5], [31.9, 26, 300, 0.866, 0.5], [18, 34, 0, 0, 1], [4.1, 26, 60, -0.866, 0.5], [4.1, 10, 120, -0.866, -0.5]];
+      el.innerHTML = '<i class="uf-veil"></i><i class="uf-sheet"></i><div class="uf-x"><div class="uf-y"><div class="uf-body"><i class="uf-shadow"></i>'
+        + petals.map(([x, y, a, ox, oy]) => `<i class="uf-p" style="--x:${x};--y:${y};--a:${a}deg;--ox:${ox};--oy:${oy}"></i>`).join("")
+        + '<i class="uf-core"></i><i class="uf-eyes"><b></b><b></b></i><i class="uf-shine"></i></div></div></div>';
+      const length = calm ? 900 : 1500;
+      let over = false, timer = 0;
+      const end = () => {
+        if (over) return;
+        over = true; clearTimeout(timer);
+        for (const t of ["pointerdown", "keydown", "wheel", "touchstart"]) removeEventListener(t, skip, true);
+        el.remove();
+      };
+      const skip = () => { if (over || el.hasAttribute("data-skip")) return; el.setAttribute("data-skip", ""); clearTimeout(timer); timer = setTimeout(end, 220); };
+      for (const t of ["pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(t, skip, { capture: true, passive: true });
+      body.appendChild(el);
+      // Start the clock on the first frames the window really draws: a desktop window is built hidden and draws nothing
+      // until it is shown, so the flight is not half over by the time anyone sees it.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (over) return;
+        el.removeAttribute("data-wait");
+        timer = setTimeout(end, length + 80);
+      }));
+      return true;
+    };
+    window.__MINI_UNFOLD__ = play;
+    if (/[?&](preview|palette|menubar|island|pop|runtime)=/.test(location.search)) return;
+    try {
+      if (localStorage.getItem("mini.unfold") !== "1" || sessionStorage.getItem("mini.unfold.played") === "1") return;
+      sessionStorage.setItem("mini.unfold.played", "1");
+    } catch { return; }
+    play();
+  })();
+</script>
+<script>
   // Tell the desktop the first frame is committed, so it shows its window (built hidden) on a drawn page and not a blank one: two
   // animation frames after the stand-in above is in the DOM. A page in a hidden window gets no animation frames, so a short timer
   // says it too; the desktop also shows the window on its own after a timeout if neither ever comes (this script failed).

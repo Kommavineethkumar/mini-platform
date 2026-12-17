@@ -21,6 +21,7 @@ import "./frame/frames/dial/dial.css";
 import "./frame/frames/sheet/sheet.css";
 import "./frame/frames/tint/tint.css";
 import "./motion.css";
+import "./frame/unfold.css";
 import { isLabKey, isShellKey } from "@mini/types/shellKeys";
 import { App, preloadWindow } from "./App";
 import { windowModule } from "./windowModule";
@@ -171,6 +172,9 @@ function bootShell() {
     // Kin (Labs): another window's ask to bring one of this window's tabs to the front (frame/sidebar/kinShowTab.ts). Its own
     // chunk, once the window is quiet; it reads nothing until asked, and acts only while Kin is on here.
     whenIdle(() => { void import("./frame/sidebar/kinShowTab").then((m) => { m.startShowTab(); }, () => {}); });
+    // Unfold (Labs): keeps index.html's opening player in step with the switch, and plays it once when the switch is turned
+    // on (state/unfold.ts). Main windows only; a runtime window opens without it.
+    if (!isRuntimeWindow) whenIdle(() => { void import("./state/unfold").then((m) => { m.startUnfold(); }, () => {}); });
   }
   void init();
 
